@@ -158,6 +158,16 @@ them; each gets a relative symlink in `.claude/skills/` for Claude Code.
   certs or service-account JSON in the tree.
 - **Ask via the question tool** if your agent harness has one, rather than
   asking in prose.
+- **Link Vicoa tasks** — whenever you mention a task (such as `VIC-12`) in a
+  chat reply, task description or task comment, write it as a link that opens
+  the task: `[#VIC-12](/dashboard/tasks/<task-uuid>)`. The URL must be exactly
+  that relative path with the task's UUID: with `VIC-12` in the URL or a host
+  in front, the app doesn't treat it as an in-app task link. Take the UUID from
+  context (the `id:` line of a `#` reference) or from
+  `vicoa task get VIC-12 --json` (`id`). Never guess it; if the lookup fails,
+  write the plain identifier. Don't put the link in backticks or a code block,
+  where it isn't clickable. Repo files, commit messages, PRs, issues and
+  anything sent outside Vicoa keep the plain identifier.
 - **Don't credit other products** — if you looked at another product for
   design, behavior or implementation precedent, never name it in a PR title or
   body, commit message, issue, code comment, docstring, changelog or doc, here
