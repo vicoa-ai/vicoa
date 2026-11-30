@@ -281,6 +281,7 @@ export function AssignAgentDialog({
                 <DirectoryPickerPopover
                   value={directory}
                   onChange={setDirectory}
+                  machineId={machineId}
                   projects={pickerProjects}
                   selectedProjectId={directoryProject?.project.id ?? null}
                   disabled={!selected}

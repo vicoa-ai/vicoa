@@ -1245,6 +1245,12 @@ export function SidebarSessions({
           !(isOwnTeamProject(dbProject) && projectRoleAtLeast(dbProject.role, 'editor'));
         const flatDirectory =
           isDraggableProject && !foreignProject ? instances[0]?.project ?? null : null;
+        // A project with a folder linked on any machine starts by id, so the
+        // new-session page opens its folder on the machine in use (or asks
+        // where it lives there). The newest session's folder would be a path
+        // on whichever machine ran it. Kept for a project linked nowhere,
+        // which has nothing else to go on.
+        const linkedAnywhere = !!dbProject && dbProject.directories.length > 0;
         // No one's session is in this project (withEmptyProjectGroups added
         // it): the row starts one there instead of collapsing nothing, and the
         // new-session page picks the project's folder per machine.
@@ -1261,7 +1267,7 @@ export function SidebarSessions({
           newSessionTarget: empty
             ? newSessionHref({ projectId: key })
             : flatDirectory
-              ? newSessionHref({ directory: flatDirectory })
+              ? newSessionHref(linkedAnywhere ? { projectId: key } : { directory: flatDirectory })
               : null,
           subs: [] as RenderedSubGroup[],
         };
@@ -1364,7 +1370,9 @@ export function SidebarSessions({
           isDraggableProject,
           split: true,
           empty: false,
-          newSessionTarget: splitDirectory ? newSessionHref({ directory: splitDirectory }) : null,
+          newSessionTarget: splitDirectory
+            ? newSessionHref(linkedAnywhere ? { projectId: key } : { directory: splitDirectory })
+            : null,
           subs,
         };
       }),

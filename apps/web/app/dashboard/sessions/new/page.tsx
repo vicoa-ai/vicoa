@@ -88,6 +88,10 @@ import { agentAvailability, firstInstalledAgent, providerSetupHref, splitByInsta
 import { InstallAgentPanel } from './install-agent-panel';
 import { machineSupportsProviderConfig, readAgentLabels, rpcProviderProbe } from '@/lib/desktop-provider-config';
 import { DirectoryPickerPopover } from '@/components/dashboard/directory-picker-popover';
+import {
+  SetProjectLocationDialog,
+  type SetProjectLocationTarget,
+} from '@/components/dashboard/set-project-location-dialog';
 import { AddToChatMenu } from '@/components/dashboard/add-to-chat-menu';
 import { ChatUsageIndicator } from '@/components/chat-usage-indicator';
 import {
@@ -107,9 +111,11 @@ import {
   type WorktreeMode,
 } from '@/lib/worktree-selection';
 import {
+  canLinkMyFolder,
   canonicalPath,
   directoryChipLabel,
   joinSubpath,
+  projectsNotOnMachine,
   projectsOnMachine,
   relativeSubpath,
   resolveProjectForDirectory,
@@ -450,6 +456,10 @@ function NewSessionContent() {
   // the worktree selected below). Persisted; the spawn cwd is derived from
   // this + the checkout at submit and never stored.
   const [directory, setDirectory] = useState('');
+  // A project the user picked (or followed a link to) that has no folder on
+  // the selected machine yet: the "Set project location" dialog asks where it
+  // lives there. Null while closed.
+  const [locationTarget, setLocationTarget] = useState<SetProjectLocationTarget | null>(null);
   // Worktree selection (only when the machine advertises worktree support).
   // `none` keeps today's spawn-in-directory behavior.
   const [worktreeMode, setWorktreeMode] = useState<WorktreeMode>('none');
@@ -993,8 +1003,12 @@ function NewSessionContent() {
         // Restore the directory last used on THIS machine (persisted per
         // `lastMachineId`); a `?directory=` link still wins, and a different
         // machine falls back to its own default.
+        // An empty one (a project link cleared it while asking where that
+        // project lives) restores nothing.
         const persistedDirectory =
-          persisted.lastMachineId === preferredMachine.machine_id ? persisted.lastDirectory : undefined;
+          persisted.lastMachineId === preferredMachine.machine_id
+            ? persisted.lastDirectory || undefined
+            : undefined;
         const restoredDirectory =
           pendingDirectory ?? persistedDirectory ?? initialDirectoryForMachine(preferredMachine);
         setDirectory(restoredDirectory);
@@ -1218,13 +1232,24 @@ function NewSessionContent() {
     const key = `${selectedTask.id}:${selectedMachineId}`;
     if (appliedTaskDirectoriesRef.current.has(key)) return;
 
-    const links = projects.find((p) => p.id === selectedTask.project_id)?.directories ?? [];
-    if (links.length === 0) return;
+    const project = projects.find((p) => p.id === selectedTask.project_id);
+    if (!project) return;
+    const links = project.directories;
 
     const forCurrentMachine = links.find((d) => d.machine_id === selectedMachineId);
     if (forCurrentMachine) {
       appliedTaskDirectoriesRef.current.add(key);
       setDirectory(forCurrentMachine.local_path);
+      return;
+    }
+
+    // Not set up on the machine in use, which is online: ask where it lives
+    // here rather than quietly moving the session to another machine (the
+    // dialog offers that too, as "Use <machine> instead").
+    const selectedMachine = machines.find((m) => m.machine_id === selectedMachineId);
+    if (selectedMachine && isMachineOnline(selectedMachine) && canLinkMyFolder(project)) {
+      appliedTaskDirectoriesRef.current.add(key);
+      setLocationTarget({ project, machine: selectedMachine });
       return;
     }
 
@@ -1423,16 +1448,25 @@ function NewSessionContent() {
   useEffect(() => {
     if (!projectIdParam || directoryParam || !hydratedRef.current) return;
     if (appliedProjectLinkRef.current === projectIdParam) return;
-    const links = projects.find((p) => p.id === projectIdParam)?.directories;
-    if (!links) return;
+    const project = projects.find((p) => p.id === projectIdParam);
+    if (!project) return;
+    const links = project.directories;
     appliedProjectLinkRef.current = projectIdParam;
     appliedDirectoryLinkRef.current = null;
+    const here = links.find((d) => d.machine_id === selectedMachineId);
+    // Not set up on the machine in use, which is online: ask where it lives
+    // here (with "Use <machine> instead" for one where it is), and clear the
+    // folder meanwhile so nothing starts in another project's.
+    const selectedMachine = machines.find((m) => m.machine_id === selectedMachineId);
+    if (!here && selectedMachine && isMachineOnline(selectedMachine) && canLinkMyFolder(project)) {
+      setDirectory('');
+      setLocationTarget({ project, machine: selectedMachine });
+      return;
+    }
     const onMachine = (d: { machine_id: string }, online: boolean) =>
       machines.some((m) => m.machine_id === d.machine_id && (!online || isMachineOnline(m)));
     const link =
-      links.find((d) => d.machine_id === selectedMachineId) ??
-      links.find((d) => onMachine(d, true)) ??
-      links.find((d) => onMachine(d, false));
+      here ?? links.find((d) => onMachine(d, true)) ?? links.find((d) => onMachine(d, false));
     if (!link) return;
     if (link.machine_id !== selectedMachineId) {
       setSelectedMachineId(link.machine_id);
@@ -2042,6 +2076,12 @@ function NewSessionContent() {
     () => (selectedMachineId ? projectsOnMachine(projects, selectedMachineId) : []),
     [projects, selectedMachineId],
   );
+  // The rest of the user's projects, under "Not set up on <machine>": picking
+  // one asks where it lives on this machine first.
+  const unlinkedProjects = useMemo(
+    () => (selectedMachineId ? projectsNotOnMachine(projects, selectedMachineId) : []),
+    [projects, selectedMachineId],
+  );
   const directoryProject = useMemo(
     () => resolveProjectForDirectory(directory, selectedMachineId, projects, machineHomeDir),
     [directory, selectedMachineId, projects, machineHomeDir],
@@ -2532,8 +2572,14 @@ function NewSessionContent() {
             <DirectoryPickerPopover
               value={directory}
               onChange={setDirectory}
+              machineId={selectedMachineId}
               projects={pickerProjects}
               selectedProjectId={directoryProject?.project.id ?? null}
+              unlinkedProjects={unlinkedProjects}
+              machineName={currentMachine ? getDisplayName(currentMachine) : undefined}
+              onSetLocation={(project) => {
+                if (currentMachine) setLocationTarget({ project, machine: currentMachine });
+              }}
               disabled={!api || machines.length === 0 || !isOnline}
             >
               <button
@@ -3014,6 +3060,21 @@ function NewSessionContent() {
           panel={panel}
         />
       )}
+      <SetProjectLocationDialog
+        target={locationTarget}
+        machines={machines}
+        onClose={() => setLocationTarget(null)}
+        onLinked={(_project, path) => {
+          setLocationTarget(null);
+          setDirectory(path);
+        }}
+        onUseMachine={(machineId, path) => {
+          setLocationTarget(null);
+          setSelectedMachineId(machineId);
+          setDirectory(path);
+          persistSelection({ machineId });
+        }}
+      />
     </div>
   );
 }

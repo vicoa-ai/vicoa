@@ -9,7 +9,7 @@
  * into a worktree at spawn. Mirrored on mobile in `project_paths.dart`.
  */
 
-import type { ProjectResponse } from '@/lib/backend-api';
+import { projectRoleAtLeast, type MachineSummary, type ProjectResponse } from '@/lib/backend-api';
 import { toAbsolutePath } from '@/lib/utils';
 
 /** Trailing slashes dropped (the root `/` kept), `~` expanded when the home
@@ -18,6 +18,18 @@ export function canonicalPath(path: string, homeDir?: string | null): string {
   const expanded = toAbsolutePath(path.trim(), homeDir) ?? path.trim();
   if (expanded.length > 1) return expanded.replace(/\/+$/, '');
   return expanded;
+}
+
+/** `path` with a leading `homeDir` written as `~`, trailing slashes dropped —
+ * the form wrappers report folders in and links are stored in, so a folder
+ * picked as `/Users/nick/app` reads like the rest. As is outside the home, or
+ * when the home is unknown. */
+export function tildePath(path: string, homeDir?: string | null): string {
+  const trimmed = canonicalPath(path);
+  if (!homeDir) return trimmed;
+  const below = relativeSubpath(trimmed, homeDir, homeDir);
+  if (below === null) return trimmed;
+  return below ? `~/${below}` : '~';
 }
 
 /** Last path segment — the folder's own name. */
@@ -148,9 +160,22 @@ export function newProjectFolder(
   return folder;
 }
 
-/** The projects linked to a folder on `machineId` (the picker's list), each
- * with that folder: the user's drag order first (`position`, from the
+/** The picker's order: the user's drag order first (`position`, from the
  * sidebar), then newest activity, then name — the backend's own list order. */
+function comparePickerProjects(a: ProjectResponse, b: ProjectResponse): number {
+  const pa = a.position ?? null;
+  const pb = b.position ?? null;
+  if (pa !== null && pb !== null) return pa - pb;
+  if (pa !== null) return -1;
+  if (pb !== null) return 1;
+  const at = a.last_activity_at ?? '';
+  const bt = b.last_activity_at ?? '';
+  if (at !== bt) return at > bt ? -1 : 1;
+  return a.name.localeCompare(b.name);
+}
+
+/** The projects linked to a folder on `machineId` (the picker's list), each
+ * with that folder, in the picker's order. */
 export function projectsOnMachine(
   projects: readonly ProjectResponse[],
   machineId: string,
@@ -161,17 +186,75 @@ export function projectsOnMachine(
     const link = project.directories.find((d) => d.machine_id === machineId);
     if (link) rows.push({ project, path: link.local_path });
   }
-  return rows.sort((a, b) => {
-    const pa = a.project.position ?? null;
-    const pb = b.project.position ?? null;
-    if (pa !== null && pb !== null) return pa - pb;
-    if (pa !== null) return -1;
-    if (pb !== null) return 1;
-    const at = a.project.last_activity_at ?? '';
-    const bt = b.project.last_activity_at ?? '';
-    if (at !== bt) return at > bt ? -1 : 1;
-    return a.project.name.localeCompare(b.project.name);
-  });
+  return rows.sort((a, b) => comparePickerProjects(a.project, b.project));
+}
+
+/**
+ * Whether the caller may link a folder on their own machine to `project`:
+ * always for their own, `editor` or above on one shared with them — what
+ * `PUT /projects/{id}/directories` asks for.
+ */
+export function canLinkMyFolder(project: ProjectResponse): boolean {
+  return project.owner == null || projectRoleAtLeast(project.role, 'editor');
+}
+
+/**
+ * The picker's "Not set up on <machine>" list: projects that would take my
+ * sessions and that I may link, but that have no folder on `machineId` yet —
+ * typically every project, on a machine that just connected. In the picker's
+ * order, so a project keeps its place when it moves up into the linked list.
+ */
+export function projectsNotOnMachine(
+  projects: readonly ProjectResponse[],
+  machineId: string,
+): ProjectResponse[] {
+  return projects
+    .filter(
+      (project) =>
+        !project.is_archived &&
+        takesMySessions(project) &&
+        canLinkMyFolder(project) &&
+        !project.directories.some((d) => d.machine_id === machineId),
+    )
+    .sort(comparePickerProjects);
+}
+
+/** `C:\…`, `C:/…` or a `\\server` share: a Windows path, which never carries
+ * over to another machine's filesystem as written. */
+function isWindowsPath(path: string): boolean {
+  return /^[A-Za-z]:[\\/]/.test(path) || path.startsWith('\\\\');
+}
+
+/**
+ * Where `project` probably lives on `machineId`, judged from its folder on
+ * the user's other machines — the "Set location" field's starting value. A
+ * `~/…` folder carries over as written, and an absolute one under that
+ * machine's home is rewritten to `~/…`, since people tend to keep the same
+ * layout under their home on every machine. Failing that, an absolute folder
+ * outside the home (`/srv/app`) as written. Null when the project has no
+ * folder anywhere else, or only Windows ones.
+ */
+export function suggestedProjectLocation(
+  project: ProjectResponse,
+  machineId: string,
+  machines: readonly Pick<MachineSummary, 'machine_id' | 'home_dir'>[],
+): string | null {
+  let fallback: string | null = null;
+  for (const link of project.directories) {
+    if (link.machine_id === machineId) continue;
+    const path = link.local_path.trim();
+    if (!path || isWindowsPath(path)) continue;
+    if (path === '~' || path.startsWith('~/')) return canonicalPath(path);
+    const home = machines.find((m) => m.machine_id === link.machine_id)?.home_dir;
+    if (home && !isWindowsPath(home)) {
+      const below = relativeSubpath(path, home);
+      if (below) return `~/${below}`;
+      // The home itself says nothing about where the project is here.
+      if (below === '') continue;
+    }
+    if (fallback === null && path.startsWith('/')) fallback = canonicalPath(path);
+  }
+  return fallback;
 }
 
 /**

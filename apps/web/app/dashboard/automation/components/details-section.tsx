@@ -258,6 +258,7 @@ export function DetailsSection({
             <DirectoryPickerPopover
               value={directory}
               onChange={onDirectoryChange}
+              machineId={machineId}
               projects={pickerProjects}
               selectedProjectId={directoryProject?.project.id ?? null}
               disabled={!selected}

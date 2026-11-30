@@ -9,16 +9,19 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { StartEllipsisText } from "@/components/ui/start-ellipsis-text";
 import type { ProjectResponse } from "@/lib/backend-api";
 import { getDesktopShellBridge } from "@/lib/desktop-shell";
+import { useIsLocalMachine } from "@/lib/use-is-local-machine";
 
 /**
  * Popover-anchored project/folder picker for the new-session page and the
  * automation editor. Trigger card renders the current value; the popover
  * holds, top to bottom, the
  * projects linked to a folder on the selected machine (newest activity
- * first), a path input for any other folder — a project's subfolder, or a
- * brand-new one the backend mints a project for on the first spawn — and, on
- * desktop, the native folder dialog. Closes on outside-click, Escape, or Enter
- * inside the input.
+ * first), the user's other projects under "Not set up on <machine>" (picking
+ * one hands it to `onSetLocation`, which asks where it lives there), a path
+ * input for any other folder — a project's subfolder, or a brand-new one the
+ * backend mints a project for on the first spawn — and, in the desktop app
+ * with its own machine selected, the native folder dialog. Closes on
+ * outside-click, Escape, or Enter inside the input.
  *
  * Web equivalent of the mobile bottom sheet — anchored to the card so the
  * user keeps spatial context while editing (Notion / Linear convention).
@@ -32,11 +35,21 @@ export interface DirectoryPickerProject {
 export interface DirectoryPickerPopoverProps {
   value: string;
   onChange: (value: string) => void;
+  /** The machine the folder is on. The native folder dialog is offered only
+   * when it is the one the desktop app runs on: it can't pick anywhere else. */
+  machineId: string | null;
   /** Projects linked to a folder on the selected machine, newest first
    * (the new-session picker). */
   projects?: DirectoryPickerProject[];
   /** The project `value` falls under, when any — its row shows the check. */
   selectedProjectId?: string | null;
+  /** The user's projects with no folder on this machine yet, listed under
+   * "Not set up on `machineName`" when `onSetLocation` is given. */
+  unlinkedProjects?: ProjectResponse[];
+  machineName?: string;
+  /** Ask where an unlinked project lives on this machine (the popover closes
+   * first). */
+  onSetLocation?: (project: ProjectResponse) => void;
   /** Plain folders to offer instead of / besides projects — the
    * project-directory link, where a project list is not the point. */
   recentDirectories?: string[];
@@ -48,13 +61,18 @@ export interface DirectoryPickerPopoverProps {
 export function DirectoryPickerPopover({
   value,
   onChange,
+  machineId,
   projects = [],
   selectedProjectId = null,
+  unlinkedProjects = [],
+  machineName,
+  onSetLocation,
   recentDirectories = [],
   disabled,
   children,
 }: DirectoryPickerPopoverProps) {
   const [open, setOpen] = useState(false);
+  const nativePicker = useIsLocalMachine(machineId);
   const [draft, setDraft] = useState(value);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -137,6 +155,36 @@ export function DirectoryPickerPopover({
           </div>
         )}
 
+        {unlinkedProjects.length > 0 && onSetLocation && (
+          <div className="space-y-1.5">
+            <div className="text-[11px] text-muted-foreground font-mono">
+              Not set up on {machineName ?? "this machine"}
+            </div>
+            <div className="space-y-0.5 max-h-48 overflow-y-auto custom-scrollbar pr-1">
+              {unlinkedProjects.map((project) => (
+                <button
+                  key={project.id}
+                  type="button"
+                  onClick={() => {
+                    setOpen(false);
+                    onSetLocation(project);
+                  }}
+                  className={`group ${rowClass}`}
+                  title={`Choose where ${project.name} lives on ${machineName ?? "this machine"}`}
+                >
+                  <ProjectIcon project={project} className="size-3.5 opacity-60" />
+                  <span className="min-w-0 flex-1 truncate text-left text-xs text-muted-foreground group-hover:text-popover-foreground">
+                    {project.name}
+                  </span>
+                  <span className="shrink-0 text-[10px] text-muted-foreground/70 group-hover:text-muted-foreground">
+                    Set location
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         {recentDirectories.length > 0 && (
           <div className="space-y-1.5">
             <div className="text-[11px] text-muted-foreground font-mono">
@@ -186,8 +234,9 @@ export function DirectoryPickerPopover({
         </div>
 
         {/* Native folder picker — desktop app only (browsers can't hand a
-            real filesystem path to the page). */}
-        {getDesktopShellBridge() !== null && (
+            real filesystem path to the page), and only for its own machine:
+            a folder picked here is a path on this computer. */}
+        {nativePicker && (
           <div>
             <div className="-mx-3 mb-1.5 h-px bg-border" />
             <button
@@ -200,7 +249,7 @@ export function DirectoryPickerPopover({
               className="flex w-full items-center gap-1.5 rounded-sm px-2.5 py-1.5 text-[11px] font-mono text-popover-foreground transition-colors hover:bg-foreground/[0.06] dark:hover:bg-foreground/10 focus-visible:bg-foreground/10 focus-visible:outline-none cursor-pointer"
             >
               <FolderOpen className="h-3 w-3 flex-shrink-0" />
-              Open folder…
+              Open folder
             </button>
           </div>
         )}

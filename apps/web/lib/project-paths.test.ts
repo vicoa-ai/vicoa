@@ -6,9 +6,12 @@ import {
   joinSubpath,
   newProjectFolder,
   pathBasename,
+  projectsNotOnMachine,
   projectsOnMachine,
   relativeSubpath,
   resolveProjectForDirectory,
+  suggestedProjectLocation,
+  tildePath,
 } from '@/lib/project-paths';
 
 const HOME = '/Users/nick';
@@ -45,6 +48,20 @@ describe('canonicalPath', () => {
 
   it('leaves ~ alone when the home dir is unknown', () => {
     expect(canonicalPath('~/src/app', null)).toBe('~/src/app');
+  });
+});
+
+describe('tildePath', () => {
+  it('writes a folder under the home with ~', () => {
+    expect(tildePath('/Users/nick/src/app/', HOME)).toBe('~/src/app');
+    expect(tildePath('/Users/nick', HOME)).toBe('~');
+    expect(tildePath('~/src/app', HOME)).toBe('~/src/app');
+  });
+
+  it('leaves a folder outside the home, or with no home known, as is', () => {
+    expect(tildePath('/srv/app', HOME)).toBe('/srv/app');
+    expect(tildePath('/Users/nickel/app', HOME)).toBe('/Users/nickel/app');
+    expect(tildePath('/Users/nick/app/', null)).toBe('/Users/nick/app');
   });
 });
 
@@ -184,6 +201,92 @@ describe('projects that take my sessions', () => {
     expect(projectsOnMachine([team, unfollowed], 'm1').map((r) => r.project.name)).toEqual([
       'team',
     ]);
+  });
+});
+
+describe('projectsNotOnMachine', () => {
+  const someone: ProjectResponse['owner'] = {
+    type: 'user',
+    id: 'u2',
+    name: 'Someone',
+    avatar_image_uri: null,
+    emoji: null,
+    updated_at: null,
+  };
+
+  it('lists the projects with no folder on this machine, in the picker order', () => {
+    const rows = projectsNotOnMachine(
+      [
+        project('here', [{ machine_id: 'm1', local_path: '/a' }]),
+        project('older', [{ machine_id: 'm2', local_path: '/b' }], {
+          last_activity_at: '2026-01-01T00:00:00Z',
+        }),
+        project('newer', [{ machine_id: 'm2', local_path: '/c' }], {
+          last_activity_at: '2026-02-01T00:00:00Z',
+        }),
+        project('nowhere', []),
+        project('ranked', [], { position: 0 }),
+        project('gone', [], { is_archived: true }),
+      ],
+      'm1',
+    );
+    expect(rows.map((p) => p.name)).toEqual(['ranked', 'newer', 'older', 'nowhere']);
+  });
+
+  it('leaves out shared projects the user can not link a folder to', () => {
+    const rows = projectsNotOnMachine(
+      [
+        project('viewer', [], { owner: someone, followed: true, role: 'viewer' }),
+        project('editor', [], { owner: someone, followed: true, role: 'editor' }),
+        project('unfollowed', [], { owner: someone, followed: false, role: 'editor' }),
+        project('team', [], { owner: someone, is_team_member: true, role: 'editor' }),
+      ],
+      'm1',
+    );
+    expect(rows.map((p) => p.name)).toEqual(['editor', 'team']);
+  });
+});
+
+describe('suggestedProjectLocation', () => {
+  const machines = [
+    { machine_id: 'm1', home_dir: '/Users/nick' },
+    { machine_id: 'm2', home_dir: '/home/nick' },
+    { machine_id: 'm3', home_dir: 'C:\\Users\\nick' },
+  ];
+
+  it('carries a ~/ folder over as written', () => {
+    const p = project('app', [{ machine_id: 'm2', local_path: '~/code/app/' }]);
+    expect(suggestedProjectLocation(p, 'm1', machines)).toBe('~/code/app');
+  });
+
+  it("rewrites a folder under the other machine's home to ~/", () => {
+    const p = project('app', [{ machine_id: 'm2', local_path: '/home/nick/code/app' }]);
+    expect(suggestedProjectLocation(p, 'm1', machines)).toBe('~/code/app');
+  });
+
+  it('prefers a folder that carries over to one outside the home', () => {
+    const p = project('app', [
+      { machine_id: 'm2', local_path: '/srv/app' },
+      { machine_id: 'm4', local_path: '~/src/app' },
+    ]);
+    expect(suggestedProjectLocation(p, 'm1', machines)).toBe('~/src/app');
+    const only = project('app', [{ machine_id: 'm2', local_path: '/srv/app' }]);
+    expect(suggestedProjectLocation(only, 'm1', machines)).toBe('/srv/app');
+  });
+
+  it('ignores the target machine, Windows folders and the home itself', () => {
+    expect(
+      suggestedProjectLocation(
+        project('app', [
+          { machine_id: 'm1', local_path: '~/here' },
+          { machine_id: 'm3', local_path: 'C:\\Users\\nick\\app' },
+          { machine_id: 'm2', local_path: '/home/nick' },
+        ]),
+        'm1',
+        machines,
+      ),
+    ).toBeNull();
+    expect(suggestedProjectLocation(project('app', []), 'm1', machines)).toBeNull();
   });
 });
 
