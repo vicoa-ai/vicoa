@@ -329,6 +329,81 @@ export function worktreeListingTarget(instances: AgentInstanceResponse[]): Workt
   };
 }
 
+/** One project's sessions on one machine (see `splitProjectByMachine`). */
+export interface MachineSessionGroup {
+  /** Null for sessions that carry no machine (registered before sessions
+   *  recorded one, or whose machine was forgotten), and for a project with no
+   *  session on any known machine. */
+  machineId: string | null;
+  instances: AgentInstanceResponse[];
+}
+
+/**
+ * Split one project's sessions by the machine they ran on. A main checkout, a
+ * worktree and the branch it is on are all facts of one machine's disk: the
+ * same `~/code/app` on two machines is two checkouts, and a `git worktree
+ * list` from one of them says nothing about the other's folders.
+ *
+ * Sessions on at most one known machine stay a single group, machine-less ones
+ * included (they most likely ran there), so a project that never left one
+ * machine renders exactly as it did before machines were considered. With two
+ * or more, one group per machine: `firstMachineId` (this computer) first, then
+ * by each machine's newest session, with the machine-less sessions trailing in
+ * a group of their own.
+ *
+ * `instances` is expected newest-first, as `groupSessions` returns it; each
+ * group keeps that order.
+ */
+export function splitProjectByMachine(
+  instances: AgentInstanceResponse[],
+  firstMachineId: string | null = null,
+): MachineSessionGroup[] {
+  const byMachine = new Map<string, AgentInstanceResponse[]>();
+  const unplaced: AgentInstanceResponse[] = [];
+  for (const inst of instances) {
+    const id = inst.machine_id;
+    if (!id) {
+      unplaced.push(inst);
+      continue;
+    }
+    const list = byMachine.get(id);
+    if (list) list.push(inst);
+    else byMachine.set(id, [inst]);
+  }
+  if (byMachine.size <= 1) {
+    const [only] = byMachine.keys();
+    return [{ machineId: only ?? null, instances }];
+  }
+  // A Map iterates in insertion order, which over a newest-first list is the
+  // order of each machine's newest session.
+  const groups: MachineSessionGroup[] = Array.from(byMachine, ([machineId, list]) => ({
+    machineId,
+    instances: list,
+  }));
+  const first = firstMachineId ? groups.findIndex((g) => g.machineId === firstMachineId) : -1;
+  if (first > 0) groups.unshift(...groups.splice(first, 1));
+  if (unplaced.length > 0) groups.push({ machineId: null, instances: unplaced });
+  return groups;
+}
+
+/** Whether a project's sessions ran on two or more machines (see
+ *  `splitProjectByMachine`): the case where its rows say which machine. */
+export function spansMachines(instances: readonly AgentInstanceResponse[]): boolean {
+  let seen: string | null = null;
+  for (const inst of instances) {
+    if (!inst.machine_id) continue;
+    if (seen === null) seen = inst.machine_id;
+    else if (inst.machine_id !== seen) return true;
+  }
+  return false;
+}
+
+/** Key of one project's git view on one machine: a project spread over two
+ *  machines has two repos to list, one per machine. */
+export function gitViewKey(projectKey: string, machineId: string | null): string {
+  return `${projectKey}::${machineId ?? ''}`;
+}
+
 /** Claude Code's own scratch worktrees (`EnterWorktree`) — agent-internal, so
  *  one with no Vicoa session in it is noise in a sidebar, not a workspace. */
 export function isAgentScratchWorktree(path: string): boolean {

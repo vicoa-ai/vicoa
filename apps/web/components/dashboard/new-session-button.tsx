@@ -3,11 +3,17 @@
 import { Plus } from 'lucide-react';
 
 /** What a "+" starts a session in: a folder (optionally with one of its
-    worktrees preselected), or a project, whose machine and folder the
-    new-session page picks (`pickProjectMachine`), with `recentMachineId` —
-    the machine of the project's newest session — as a hint. */
+    worktrees preselected) on `machineId`, the machine that folder is on, or a
+    project, whose machine and folder the new-session page picks
+    (`pickProjectMachine`), with `recentMachineId` — the machine of the
+    project's newest session — as a hint. */
 export type NewSessionTarget =
-  | { directory: string; worktreePath?: string; worktreeBranch?: string }
+  | {
+      directory: string;
+      machineId?: string | null;
+      worktreePath?: string;
+      worktreeBranch?: string;
+    }
   | { projectId: string; recentMachineId?: string | null };
 
 /** Where a project or worktree header's "+" goes. Shared with the header rows
@@ -20,6 +26,7 @@ export function newSessionHref(target: NewSessionTarget): string {
     return `/dashboard/sessions/new?${params.toString()}`;
   }
   const params = new URLSearchParams({ directory: target.directory });
+  if (target.machineId) params.set('machineId', target.machineId);
   if (target.worktreePath) params.set('worktreePath', target.worktreePath);
   if (target.worktreeBranch) params.set('worktreeBranch', target.worktreeBranch);
   return `/dashboard/sessions/new?${params.toString()}`;

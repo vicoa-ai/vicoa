@@ -20,6 +20,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
+import { MachineBadge } from '@/components/dashboard/machine-badge';
 import { NewSessionButton, newSessionHref } from '@/components/dashboard/new-session-button';
 import { PrHoverCard } from '@/components/dashboard/pr-hover-card';
 import { prPresentation, type PrInfo } from '@/components/dashboard/pr-status';
@@ -43,6 +44,11 @@ export interface WorktreeSubGroupHeaderProps {
   /** Target of this group's "+" — the PROJECT's folder (the repo's main
       checkout), never the worktree — or null to hide it. */
   newSessionDirectory: string | null;
+  /** The machine this checkout is on: its "+" starts there, since the folder
+      is a path on that machine. Null when the sessions carry no machine. */
+  machineId?: string | null;
+  /** Shown as a badge when the project's checkouts span machines. */
+  machineLabel?: string | null;
   /** Preselect this worktree on the new-session page; absent for main. */
   worktreePath?: string;
   worktreeBranch?: string;
@@ -80,6 +86,8 @@ export function WorktreeSubGroupHeader({
   collapsed,
   onToggleCollapsed,
   newSessionDirectory,
+  machineId,
+  machineLabel,
   worktreePath,
   worktreeBranch,
   empty = false,
@@ -102,7 +110,7 @@ export function WorktreeSubGroupHeader({
   // the list a second after load; only the glyph and colour may change.
   const branchIcon = <BranchIcon className={cn('h-3 w-3 shrink-0', branchIconClassName)} />;
   const newSessionTarget = newSessionDirectory
-    ? newSessionHref({ directory: newSessionDirectory, worktreePath, worktreeBranch })
+    ? newSessionHref({ directory: newSessionDirectory, machineId, worktreePath, worktreeBranch })
     : null;
   // An empty row with a "+" target starts a session on click instead.
   const startTarget = empty ? newSessionTarget : null;
@@ -131,6 +139,7 @@ export function WorktreeSubGroupHeader({
             {label}
           </span>
           {checkoutRef && <CheckoutRefTag checkoutRef={checkoutRef} />}
+          {machineLabel && <MachineBadge label={machineLabel} />}
           {missing && (
             <span
               title="This worktree's folder no longer exists"

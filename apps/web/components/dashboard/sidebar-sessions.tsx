@@ -55,11 +55,14 @@ import {
 } from '@/components/dashboard/session-project-choices';
 import { NewSessionButton, newSessionHref } from '@/components/dashboard/new-session-button';
 import { WorktreeSubGroupHeader } from '@/components/dashboard/worktree-sub-group-header';
+import { MachineBadge } from '@/components/dashboard/machine-badge';
 import type { AgentInstanceResponse, ProjectResponse } from '@/lib/backend-api';
 import { ProjectIcon } from '@/components/dashboard/task-ui';
 import { projectSettingsHref as settingsHrefForProject } from '@/lib/project-settings-route';
 import { newProjectFolder } from '@/lib/project-paths';
 import { useProjects } from '@/lib/use-projects';
+import { useMachineLabels } from '@/lib/use-machines';
+import { useLocalMachineId } from '@/lib/use-is-local-machine';
 import {
   formatSidebarTime,
   getSessionTitle,
@@ -71,6 +74,7 @@ import {
   DISPLAY_WORKTREE_STORAGE_KEY,
   distinctAgentNames,
   filterWantsActiveOnly,
+  gitViewKey,
   groupSessions,
   isAgentScratchWorktree,
   mergeRenderedOrder,
@@ -78,6 +82,8 @@ import {
   projectGroupKey,
   rankProjects,
   normalizeWorktreePath,
+  spansMachines,
+  splitProjectByMachine,
   splitProjectByWorktree,
   withEmptyProjectGroups,
   worktreeListingTarget,
@@ -201,6 +207,11 @@ interface RenderedSubGroup {
   /** Target of this group's "+" — the project's folder (the repo's main
       checkout, never the worktree) — or null to hide it. */
   directory: string | null;
+  /** The machine this checkout is on (null: its sessions carry none). The "+"
+      starts there, since `directory` is a path on that machine. */
+  machineId: string | null;
+  /** Its name, shown when the project's checkouts span machines. */
+  machineLabel: string | null;
   /** Preselect this worktree on the new-session page; absent for main. */
   worktreePath?: string;
   worktreeBranch?: string;
@@ -246,7 +257,13 @@ function wantsPoll(view: ProjectGitView): boolean {
   return (view.worktrees ?? []).some((w) => !w.prunable && !isAgentScratchWorktree(w.path));
 }
 
-/** A project whose git view the sidebar keeps (see `useProjectWorktrees`). */
+/** A checkout's identity across machines: its folder on its machine. */
+function checkoutKey(machineId: string, path: string): string {
+  return `${machineId}::${path}`;
+}
+
+/** A project's repo on one machine, whose git view the sidebar keeps (see
+    `useProjectWorktrees`). `key` is `gitViewKey(project, machine)`. */
 interface GitViewTarget {
   key: string;
   machineId: string | null;
@@ -889,20 +906,27 @@ export function SidebarSessions({
         ? []
         : sidebarGroups
             .filter((g) => g.key !== 'PINNED' && g.label !== null && g.instances.length > 0)
-            .map((g) => {
-              // From the repo's main checkout, not the newest session's cwd
-              // (a worktree whose folder is gone can't host the git call), and
-              // from the repo the worktree sessions belong to: a project that
-              // also holds sessions of another repo must not list from that one.
-              const { listPath, mainPath, worktreePaths } = worktreeListingTarget(g.instances);
-              return {
-                key: g.key,
-                machineId: g.instances[0]?.machine_id ?? null,
-                listPath,
-                mainPath,
-                worktreePaths,
-              };
-            }),
+            // One per machine the project's sessions ran on: each machine has
+            // its own checkouts, and a list from one can't speak for another.
+            .flatMap((g) =>
+              splitProjectByMachine(g.instances)
+                .filter((m) => m.machineId !== null)
+                .map((m) => {
+                  // From the repo's main checkout, not the newest session's
+                  // cwd (a worktree whose folder is gone can't host the git
+                  // call), and from the repo the worktree sessions belong to:
+                  // a project that also holds sessions of another repo must
+                  // not list from that one.
+                  const { listPath, mainPath, worktreePaths } = worktreeListingTarget(m.instances);
+                  return {
+                    key: gitViewKey(g.key, m.machineId),
+                    machineId: m.machineId,
+                    listPath,
+                    mainPath,
+                    worktreePaths,
+                  };
+                }),
+            ),
     [sidebarGroups, worktreesOn, groupBy],
   );
   const { views: projectGitViews, requestProjectRefresh } = useProjectWorktrees(
@@ -926,7 +950,7 @@ export function SidebarSessions({
         WORKING_STATUSES.has(before) &&
         !WORKING_STATUSES.has(inst.status)
       ) {
-        requestProjectRefresh(projectGroupKey(inst));
+        requestProjectRefresh(gitViewKey(projectGroupKey(inst), inst.machine_id ?? null));
       }
     }
     lastStatusRef.current = next;
@@ -957,17 +981,23 @@ export function SidebarSessions({
   // entry is only dropped when a fresh git view no longer lists the folder,
   // which is what keeps the group from flashing back in the gap between the
   // daemon's reply and the refetch that reflects it.
+  // Keyed by `checkoutKey(machine, path)`: two machines can each have a
+  // checkout at the same `~/…` path.
   const [removingWorktrees, setRemovingWorktrees] = useState<
     ReadonlyMap<string, { settled: boolean }>
   >(new Map());
-  const setWorktreeRemoving = useCallback((path: string, settled: boolean | null) => {
-    setRemovingWorktrees((prev) => {
-      const next = new Map(prev);
-      if (settled === null) next.delete(path);
-      else next.set(path, { settled });
-      return next;
-    });
-  }, []);
+  const setWorktreeRemoving = useCallback(
+    (machineId: string, path: string, settled: boolean | null) => {
+      const key = checkoutKey(machineId, path);
+      setRemovingWorktrees((prev) => {
+        const next = new Map(prev);
+        if (settled === null) next.delete(key);
+        else next.set(key, { settled });
+        return next;
+      });
+    },
+    [],
+  );
 
   // The daemon keeps the branch on remove, so commits survive; only the checkout
   // is deleted. The RPC runs from the repo's main checkout (`repoDir`), never
@@ -987,42 +1017,47 @@ export function SidebarSessions({
       force: boolean,
       missing: boolean,
     ) => {
-      setWorktreeRemoving(path, false);
+      setWorktreeRemoving(machineId, path, false);
       try {
         await rpcGitWorktreeRemove(machineId, repoDir, path, force);
       } catch (e) {
         if (!missing) {
-          setWorktreeRemoving(path, null);
+          setWorktreeRemoving(machineId, path, null);
           throw e;
         }
       }
-      setWorktreeRemoving(path, true);
+      setWorktreeRemoving(machineId, path, true);
       setGitViewNonce((n) => n + 1);
     },
     [setWorktreeRemoving],
   );
 
-  // Retire settled removals once no git view lists the folder any more (either
-  // spelling: git's absolute path or the daemon's `~/…` display path).
+  // Retire settled removals once no git view of that machine lists the folder
+  // any more (either spelling: git's absolute path or the daemon's `~/…`
+  // display path).
   useEffect(() => {
     if (removingWorktrees.size === 0) return;
     const listed = new Set<string>();
-    for (const view of projectGitViews.values()) {
+    for (const target of worktreeTargets) {
+      const view = projectGitViews.get(target.key);
+      if (!view || !target.machineId) continue;
       for (const w of view.worktrees ?? []) {
-        listed.add(normalizeWorktreePath(w.path));
-        if (w.display_path) listed.add(normalizeWorktreePath(w.display_path));
+        listed.add(checkoutKey(target.machineId, normalizeWorktreePath(w.path)));
+        if (w.display_path) {
+          listed.add(checkoutKey(target.machineId, normalizeWorktreePath(w.display_path)));
+        }
       }
     }
     const done = Array.from(removingWorktrees).filter(
-      ([path, { settled }]) => settled && !listed.has(path),
+      ([key, { settled }]) => settled && !listed.has(key),
     );
     if (done.length === 0) return;
     setRemovingWorktrees((prev) => {
       const next = new Map(prev);
-      for (const [path] of done) next.delete(path);
+      for (const [key] of done) next.delete(key);
       return next;
     });
-  }, [projectGitViews, removingWorktrees]);
+  }, [projectGitViews, removingWorktrees, worktreeTargets]);
 
   const requestWorktreeDelete = useCallback(
     async (target: {
@@ -1085,7 +1120,7 @@ export function SidebarSessions({
     // Nothing here is worth watching a spinner for: close the dialog and hide
     // the group now; the archive round-trip and the daemon's reply follow.
     setWorktreeDelete(null);
-    setWorktreeRemoving(path, false);
+    setWorktreeRemoving(machineId, path, false);
     try {
       // All of the worktree's sessions in one parallel round-trip (they used to
       // go one at a time, each with a full list refresh — that was the wait that
@@ -1097,7 +1132,7 @@ export function SidebarSessions({
       await performWorktreeRemove(machineId, repoDir, path, true, missing);
     } catch (e) {
       const error = e instanceof Error ? e.message : 'Failed to delete worktree';
-      setWorktreeRemoving(path, null);
+      setWorktreeRemoving(machineId, path, null);
       setWorktreeDelete({ ...target, error });
     }
   }, [
@@ -1226,6 +1261,17 @@ export function SidebarSessions({
     }
   }, [isLoading, recentInstances]);
 
+  // A project whose sessions ran on two or more machines labels its rows with
+  // the machine; only then is the machine list worth fetching.
+  const { id: localMachineId } = useLocalMachineId();
+  const anyProjectSpansMachines = useMemo(
+    () =>
+      groupBy === 'project' &&
+      sidebarGroups.some((g) => g.key !== 'PINNED' && spansMachines(g.instances)),
+    [sidebarGroups, groupBy],
+  );
+  const machineLabel = useMachineLabels(anyProjectSpansMachines);
+
   // Second pass over the pure groups: fold in live git data to build the
   // rendered worktree layout. A project splits only when worktree display is on
   // and git reports ≥1 worktree; otherwise it stays flat.
@@ -1260,18 +1306,27 @@ export function SidebarSessions({
           !foreignProject &&
           instances.length === 0 &&
           (teamByProject.get(key)?.length ?? 0) === 0;
+        // A project's sessions by machine. Two or more machines: each machine's
+        // checkouts are rows of their own, and every row names its machine.
+        const machineGroups =
+          isDraggableProject && !empty
+            ? splitProjectByMachine(instances, localMachineId)
+            : [{ machineId: instances[0]?.machine_id ?? null, instances }];
+        const multiMachine = machineGroups.length > 1;
         const notSplit = {
           group,
           isDraggableProject,
           split: false,
           empty,
+          // Flat rows of a project that spans machines say which machine.
+          machineBadges: multiMachine,
           newSessionTarget: empty
             ? newSessionHref({ projectId: key })
             : flatDirectory
               ? newSessionHref(
                   linkedAnywhere
                     ? { projectId: key, recentMachineId: instances[0]?.machine_id }
-                    : { directory: flatDirectory },
+                    : { directory: flatDirectory, machineId: instances[0]?.machine_id },
                 )
               : null,
           subs: [] as RenderedSubGroup[],
@@ -1284,108 +1339,136 @@ export function SidebarSessions({
         if (!worktreesOn || groupBy !== 'project' || label === null || key === 'PINNED' || empty)
           return notSplit;
 
-        const view = projectGitViews.get(key);
-        const gitWorktrees = view?.worktrees ?? null;
-        const { mainInstances, worktrees: allWorktrees } = splitProjectByWorktree(
-          instances,
-          gitWorktrees,
-          view?.judgeable,
-        );
-        // A worktree being deleted is gone from the user's point of view the
-        // moment they confirmed; its (archived) sessions go with it.
-        const worktrees =
-          removingWorktrees.size === 0
-            ? allWorktrees
-            : allWorktrees.filter((w) => !removingWorktrees.has(w.path));
+        // Per machine: its git view (none for sessions without a machine),
+        // and its sessions split into main checkout and worktrees by it.
+        const perMachine = machineGroups.map((m) => {
+          const view = m.machineId ? projectGitViews.get(gitViewKey(key, m.machineId)) : undefined;
+          const { mainInstances, worktrees: allWorktrees } = splitProjectByWorktree(
+            m.instances,
+            view?.worktrees ?? null,
+            view?.judgeable,
+          );
+          // A worktree being deleted is gone from the user's point of view the
+          // moment they confirmed; its (archived) sessions go with it.
+          const machineId = m.machineId;
+          const worktrees =
+            removingWorktrees.size === 0 || !machineId
+              ? allWorktrees
+              : allWorktrees.filter((w) => !removingWorktrees.has(checkoutKey(machineId, w.path)));
+          return { ...m, view, mainInstances, worktrees };
+        });
 
-        // No worktrees → nothing to sub-group: render the project flat rather
-        // than a lone "main" bucket. This also stops a non-git folder (whose
-        // `git status` yields no branch) from showing a spurious "main" header.
-        if (worktrees.length === 0) return notSplit;
+        // No worktrees on any machine → nothing to sub-group: render the
+        // project flat rather than a lone "main" bucket. This also stops a
+        // non-git folder (whose `git status` yields no branch) from showing a
+        // spurious "main" header.
+        if (perMachine.every((m) => m.worktrees.length === 0)) return notSplit;
 
-        const repoMachineId = instances[0]?.machine_id ?? null;
-        const mainDirectory = instances.find((i) => !i.worktree_name)?.project ?? null;
-        // Every worktree RPC runs from the main checkout of the repo the
-        // worktrees belong to: the `repo_root` the daemon stamped on a worktree
-        // session at registration, else a main-checkout session's cwd. Not the
-        // newest main-checkout session's cwd first: in a project that also holds
-        // sessions of another repo it can be that repo, which has none of these
-        // worktrees to remove or to start a session in.
-        const repoDirectory = worktreeListingTarget(instances).repoRoot ?? mainDirectory;
         const subs: RenderedSubGroup[] = [];
-        const prs = view?.prs ?? {};
-        const mainRef = view?.mainRef ?? null;
-        if (mainInstances.length > 0) {
-          subs.push({
-            key: `${key}::__main__`,
-            label: mainRef ? checkoutRefLabel(mainRef) : 'main',
-            checkoutRef: mainRef ?? undefined,
-            instances: mainInstances,
-            directory: foreignProject ? null : mainDirectory,
-            missing: false,
-            remove: null,
-            // The default branch rarely has a PR of its own; when it does
-            // (a release branch checked out as main) it labels correctly.
-            pr: prForCheckout(prs, { branch: mainRef ? checkoutRefBranch(mainRef) : '' }),
-          });
-        }
-        for (const w of worktrees) {
-          const checkoutRef = checkoutRefOf(w);
-          // The branch the user sees it on: a worktree mid-rebase is still on
-          // its branch, for the "+" preselect and the PR lookup alike.
-          const branch = checkoutRefBranch(checkoutRef);
-          subs.push({
-            // Keyed on the folder, like the group itself: a branch switch inside
-            // the worktree relabels the row without resetting its collapse state.
-            key: `${key}::wt::${w.path}`,
-            label: checkoutRefLabel(checkoutRef),
-            checkoutRef,
-            instances: w.instances,
-            // The "+" starts at the PROJECT's folder with this worktree
-            // preselected; the new-session page derives the cwd. No "+" on a
-            // folder that is gone — there is nowhere to start in — and none
-            // without a known main checkout to anchor the project chip on.
-            directory: w.missing || foreignProject ? null : repoDirectory,
-            worktreePath: w.missing ? undefined : w.path,
-            worktreeBranch: branch || undefined,
-            missing: w.missing,
-            // Any real linked worktree is removable (the daemon confines
-            // removal to actual worktrees of the repo, not just managed ones);
-            // we only need a reachable machine to route the RPC to — so this
-            // works on web over the relay, not just desktop. An offline machine
-            // just makes the delete RPC reject, surfaced to the user. Without a
-            // known main checkout the worktree's own path is the best cwd left.
-            remove: repoMachineId
-              ? {
-                  machineId: repoMachineId,
-                  repoDir: repoDirectory ?? w.path,
-                  path: w.path,
-                  checkoutRef,
-                }
-              : null,
-            pr: prForCheckout(prs, { ...w, branch }),
-          });
+        for (const { machineId, instances: machineInstances, view, mainInstances, worktrees } of perMachine) {
+          const rowMachineLabel = multiMachine ? machineLabel(machineId) : null;
+          // A one-machine project keeps the keys it always had (collapse state).
+          const subKey = multiMachine ? `${key}::${machineId ?? ''}` : key;
+          const mainDirectory = machineInstances.find((i) => !i.worktree_name)?.project ?? null;
+          // Every worktree RPC runs from the main checkout of the repo the
+          // worktrees belong to: the `repo_root` the daemon stamped on a
+          // worktree session at registration, else a main-checkout session's
+          // cwd. Not the newest main-checkout session's cwd first: in a project
+          // that also holds sessions of another repo it can be that repo, which
+          // has none of these worktrees to remove or to start a session in.
+          const repoDirectory = worktreeListingTarget(machineInstances).repoRoot ?? mainDirectory;
+          const prs = view?.prs ?? {};
+          const mainRef = view?.mainRef ?? null;
+          if (mainInstances.length > 0) {
+            subs.push({
+              key: `${subKey}::__main__`,
+              label: mainRef ? checkoutRefLabel(mainRef) : 'main',
+              checkoutRef: mainRef ?? undefined,
+              instances: mainInstances,
+              directory: foreignProject ? null : mainDirectory,
+              machineId,
+              machineLabel: rowMachineLabel,
+              missing: false,
+              remove: null,
+              // The default branch rarely has a PR of its own; when it does
+              // (a release branch checked out as main) it labels correctly.
+              pr: prForCheckout(prs, { branch: mainRef ? checkoutRefBranch(mainRef) : '' }),
+            });
+          }
+          for (const w of worktrees) {
+            const checkoutRef = checkoutRefOf(w);
+            // The branch the user sees it on: a worktree mid-rebase is still on
+            // its branch, for the "+" preselect and the PR lookup alike.
+            const branch = checkoutRefBranch(checkoutRef);
+            subs.push({
+              // Keyed on the folder, like the group itself: a branch switch
+              // inside the worktree relabels the row without resetting its
+              // collapse state.
+              key: `${subKey}::wt::${w.path}`,
+              label: checkoutRefLabel(checkoutRef),
+              checkoutRef,
+              instances: w.instances,
+              // The "+" starts at the PROJECT's folder with this worktree
+              // preselected; the new-session page derives the cwd. No "+" on a
+              // folder that is gone — there is nowhere to start in — and none
+              // without a known main checkout to anchor the project chip on.
+              directory: w.missing || foreignProject ? null : repoDirectory,
+              machineId,
+              machineLabel: rowMachineLabel,
+              worktreePath: w.missing ? undefined : w.path,
+              worktreeBranch: branch || undefined,
+              missing: w.missing,
+              // Any real linked worktree is removable (the daemon confines
+              // removal to actual worktrees of the repo, not just managed
+              // ones); we only need a reachable machine to route the RPC to —
+              // so this works on web over the relay, not just desktop. An
+              // offline machine just makes the delete RPC reject, surfaced to
+              // the user. Without a known main checkout the worktree's own path
+              // is the best cwd left.
+              remove: machineId
+                ? {
+                    machineId,
+                    repoDir: repoDirectory ?? w.path,
+                    path: w.path,
+                    checkoutRef,
+                  }
+                : null,
+              pr: prForCheckout(prs, { ...w, branch }),
+            });
+          }
         }
         if (subs.length === 0) return notSplit;
         // Even when split, keep a "+" on the project label; it starts a session
         // in the repo's main checkout (falling back to any session's cwd).
-        const splitDirectory = foreignProject ? null : mainDirectory ?? instances[0]?.project ?? null;
+        const splitSource = instances.find((i) => !i.worktree_name) ?? instances[0];
+        const splitDirectory = foreignProject ? null : splitSource?.project ?? null;
         return {
           group,
           isDraggableProject,
           split: true,
           empty: false,
+          machineBadges: false,
           newSessionTarget: splitDirectory
             ? newSessionHref(
                 linkedAnywhere
                   ? { projectId: key, recentMachineId: instances[0]?.machine_id }
-                  : { directory: splitDirectory },
+                  : { directory: splitDirectory, machineId: splitSource?.machine_id },
               )
             : null,
           subs,
         };
       }),
-    [sidebarGroups, worktreesOn, groupBy, projectGitViews, removingWorktrees, projectsById, teamByProject],
+    [
+      sidebarGroups,
+      worktreesOn,
+      groupBy,
+      projectGitViews,
+      removingWorktrees,
+      projectsById,
+      teamByProject,
+      localMachineId,
+      machineLabel,
+    ],
   );
 
   // Session-switching shortcuts: ⌘1–⌘9 jump to the nth session in the list
@@ -1464,7 +1547,12 @@ export function SidebarSessions({
 
   const { byId: agentProfilesById } = useAgentProfiles();
 
-  const renderSession = useCallback((instance: AgentInstanceResponse) => {
+  const renderSession = useCallback((
+    instance: AgentInstanceResponse,
+    /** The machine it ran on, for a project whose sessions span machines. */
+    opts?: { machineLabel?: string | null },
+  ) => {
+    const rowMachineLabel = opts?.machineLabel ?? null;
     const isSelected = instance.id === selectedInstanceId;
     const isNavigating = navigatingId === instance.id;
     const done = CLOSED_STATUSES.has(instance.status);
@@ -1622,6 +1710,9 @@ export function SidebarSessions({
                 for the two hover actions and fades out on hover so they take
                 over the same space without covering the title. */}
             <span className="flex-shrink-0 pl-2 min-w-[3rem] flex items-center justify-end gap-1.5 transition-opacity group-hover/session:opacity-0">
+              {rowMachineLabel && (
+                <MachineBadge label={rowMachineLabel} className="max-w-[5rem]" />
+              )}
               <SessionRowAvatars people={people} />
               {unread ? (
                 <span
@@ -1835,7 +1926,8 @@ export function SidebarSessions({
             <div className="space-y-1 pb-2">
               {renderLayout.map((entry) => {
                 const { key, label, instances } = entry.group;
-                const { isDraggableProject, split, empty, newSessionTarget, subs } = entry;
+                const { isDraggableProject, split, empty, machineBadges, newSessionTarget, subs } =
+                  entry;
                 // Other people's open sessions here, under the Team row.
                 const team = teamByProject.get(key) ?? [];
                 if (!split && !empty && instances.length === 0 && team.length === 0) return null;
@@ -2077,7 +2169,14 @@ export function SidebarSessions({
                       // split's pl-2, whether or not worktree display is on.
                       <div className={cn('space-y-0.5', !split && 'pl-2')}>
                         {!split
-                          ? instances.map(renderSession)
+                          ? instances.map((instance) =>
+                              renderSession(
+                                instance,
+                                machineBadges
+                                  ? { machineLabel: machineLabel(instance.machine_id ?? null) }
+                                  : undefined,
+                              ),
+                            )
                           : subs.map((rsub) => {
                               const isSubCollapsed = collapsedGroups.has(rsub.key);
                               const remove = rsub.remove;
@@ -2089,6 +2188,8 @@ export function SidebarSessions({
                                     collapsed={isSubCollapsed}
                                     onToggleCollapsed={() => toggleGroupCollapsed(rsub.key)}
                                     newSessionDirectory={rsub.directory}
+                                    machineId={rsub.machineId}
+                                    machineLabel={rsub.machineLabel}
                                     worktreePath={rsub.worktreePath}
                                     worktreeBranch={rsub.worktreeBranch}
                                     empty={rsub.instances.length === 0}
@@ -2108,7 +2209,7 @@ export function SidebarSessions({
                                   />
                                   {!isSubCollapsed && rsub.instances.length > 0 && (
                                     <div className="space-y-0.5 pl-2">
-                                      {rsub.instances.map(renderSession)}
+                                      {rsub.instances.map((instance) => renderSession(instance))}
                                     </div>
                                   )}
                                 </div>
@@ -2129,7 +2230,7 @@ export function SidebarSessions({
                             i.status === 'ACTIVE' &&
                             isReachable(resolveLiveState(i, undefined, livenessNow)),
                         )}
-                        renderSession={renderSession}
+                        renderSession={(instance) => renderSession(instance)}
                       />
                     )}
                   </div>

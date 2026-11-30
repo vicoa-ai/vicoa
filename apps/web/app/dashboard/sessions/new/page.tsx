@@ -399,9 +399,13 @@ function NewSessionContent() {
   // `?machineId=` / `?agent=` come from a fork (the chat page's per-message
   // fork button): a forked session must land on the SAME machine and agent as
   // the session it continues, otherwise the carried-over paths are meaningless.
-  // Machine is snapshotted into a ref and consumed once by loadMachines, like
-  // `?directory=`; agent is applied in the config-hydration effect below.
-  const pendingMachineRef = useRef<string | null>(searchParams.get('machineId'));
+  // The sidebar's checkout "+" sends `?machineId=` too, for the same reason:
+  // its `?directory=` is a path on that machine. Machine is snapshotted into a
+  // ref and consumed once by loadMachines, like `?directory=` (and re-applied
+  // with it by the link effect below); agent is applied in the
+  // config-hydration effect below.
+  const machineIdParam = searchParams.get('machineId');
+  const pendingMachineRef = useRef<string | null>(machineIdParam);
   const agentParam = searchParams.get('agent');
   // `?fork=1` marks the chat-history payload in sessionStorage as ours to pick
   // up (kept out of the URL — a transcript is far too big for a query string).
@@ -1437,31 +1441,51 @@ function NewSessionContent() {
   // does NOT remount the page — `useSearchParams()` updates, yet those refs are
   // already spent, so without this the URL changes and the chips don't. We
   // re-arm the same pendingWorktreeRef the mount path uses, then set the
-  // directory; the worktree clear/restore effect above fires on that change and
-  // applies the branch (or resets to `none` for a plain project link) in step.
+  // directory (and the machine the link names, in the same render); the
+  // worktree clear/restore effect above fires on that change and applies the
+  // branch (or resets to `none` for a plain project link) in step.
   //
   // `appliedDirectoryLinkRef` is seeded with the mount-time link so this skips
   // what loadMachines already applied, and dedupes repeat clicks of the same
-  // "+". Deliberately does NOT strip the param (a refresh should re-preselect,
-  // matching cold-nav) or touch the machine (the "+" carries no machine, same
-  // as the cold-nav path).
+  // "+". The machine is part of the key: two machines' "main" rows can link
+  // the same `~/…` path. Deliberately does NOT strip the param (a refresh
+  // should re-preselect, matching cold-nav). A link without a machine leaves
+  // the selected one, as the cold-nav path does.
   const worktreePathParam = searchParams.get('worktreePath');
   const worktreeBranchParam = searchParams.get('worktreeBranch');
-  const appliedDirectoryLinkRef = useRef<string | null>(
-    directoryParam ? `${directoryParam}|${worktreePathParam ?? ''}|${worktreeBranchParam ?? ''}` : null,
-  );
+  const directoryLinkKey = directoryParam
+    ? `${machineIdParam ?? ''}|${directoryParam}|${worktreePathParam ?? ''}|${worktreeBranchParam ?? ''}`
+    : null;
+  const appliedDirectoryLinkRef = useRef<string | null>(directoryLinkKey);
   // The project link last applied (below). Each kind of link clears the
   // other's, so going back to a link already followed applies it again.
   const appliedProjectLinkRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!directoryParam) return;
-    const key = `${directoryParam}|${worktreePathParam ?? ''}|${worktreeBranchParam ?? ''}`;
-    if (appliedDirectoryLinkRef.current === key) return;
-    appliedDirectoryLinkRef.current = key;
+    if (!directoryParam || !directoryLinkKey) return;
+    if (appliedDirectoryLinkRef.current === directoryLinkKey) return;
+    // A link naming a machine waits for the list, to switch to it.
+    if (machineIdParam && machines.length === 0) return;
+    appliedDirectoryLinkRef.current = directoryLinkKey;
     appliedProjectLinkRef.current = null;
     pendingWorktreeRef.current = readWorktreePreselect(searchParams);
+    if (
+      machineIdParam &&
+      machineIdParam !== selectedMachineId &&
+      machines.some((m) => m.machine_id === machineIdParam)
+    ) {
+      setSelectedMachineId(machineIdParam);
+      persistSelection({ machineId: machineIdParam });
+    }
     setDirectory(directoryParam);
-  }, [directoryParam, worktreePathParam, worktreeBranchParam, searchParams]);
+  }, [
+    directoryParam,
+    directoryLinkKey,
+    machineIdParam,
+    machines,
+    selectedMachineId,
+    persistSelection,
+    searchParams,
+  ]);
 
   // `?projectId=` (the sidebar's project "+"): start at that project's folder
   // on an online machine that has it — this computer first, then the machine
