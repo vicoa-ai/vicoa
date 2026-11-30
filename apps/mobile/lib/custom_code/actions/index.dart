@@ -56,6 +56,7 @@ export 'api_create_task.dart' show apiCreateTask;
 export 'api_update_task.dart' show apiUpdateTask;
 export 'api_delete_task.dart' show apiDeleteTask;
 export 'api_get_projects.dart' show apiGetProjects;
+export 'api_set_project_directory.dart' show apiSetProjectDirectory, apiRefusalReason;
 export 'api_get_task_labels.dart' show apiGetTaskLabels;
 export 'api_get_task.dart' show apiGetTask;
 export 'api_get_task_timeline.dart' show apiGetTaskTimeline;

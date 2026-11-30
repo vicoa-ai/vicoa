@@ -20,9 +20,12 @@ import '/components/connect_computer/connect_computer_widget.dart';
 import '/backend/agent_catalog.dart';
 import '/pages/new_session/components/agent_config_sheet.dart';
 import '/pages/new_session/components/directory_picker_sheet.dart';
+import '/pages/new_session/components/set_project_location_sheet.dart';
 import '/pages/new_session/components/worktree_picker_sheet.dart';
 import '/pages/tasks/task_glyphs.dart' show TaskProjectIcon;
+import '/custom_code/utils/project_paths.dart';
 import '/custom_code/utils/worktree_selection.dart';
+import '/components/start_ellipsis_text.dart';
 import '/pages/snack_bar/snack_bar_widget.dart';
 import '/pages/info_dialog/info_dialog_widget.dart';
 import '/pages/agent_chat/components/voice_dictation_bar.dart';
@@ -79,6 +82,11 @@ class _NewSessionWidgetState extends State<NewSessionWidget>
   final scaffoldKey = GlobalKey<ScaffoldState>();
   bool _isProcessing = false;
 
+  /// Bumped to rebuild the machine picker on the selected machine when a pick
+  /// didn't switch (the project isn't set up there, so the location sheet
+  /// asks first): the form field otherwise keeps showing the machine tapped.
+  int _machinePickerResets = 0;
+
   final animationsMap = <String, AnimationInfo>{};
 
   @override
@@ -88,6 +96,9 @@ class _NewSessionWidgetState extends State<NewSessionWidget>
     _model = createModel(context, () => NewSessionModel(forkContext: widget.forkContext, annotationHandoff: widget.annotationHandoff, seedTaskId: widget.taskId, seedProjectId: widget.projectId));
     _model.onStateChanged = () {
       if (mounted) setState(() {});
+    };
+    _model.onRequestProjectLocation = (project, machine) {
+      if (mounted) _openProjectLocation(project, machine);
     };
     _model.restoreDraftPrompt();
     // Seeding from a task overrides any saved draft — the user chose to start
@@ -305,6 +316,7 @@ class _NewSessionWidgetState extends State<NewSessionWidget>
       );
     }
 
+    final projectMatch = _model.directoryProject;
     return Container(
       decoration: BoxDecoration(
         color: FlutterFlowTheme.of(context).primaryBackground,
@@ -313,53 +325,88 @@ class _NewSessionWidgetState extends State<NewSessionWidget>
       child: Padding(
         padding: EdgeInsets.symmetric(horizontal: 16.0, vertical: 4.0),
         child: DropdownButtonFormField<String>(
-          value: _model.selectedMachineId,
+          key: ValueKey('machine-picker-$_machinePickerResets'),
+          initialValue: _model.selectedMachineId,
           decoration: InputDecoration(border: InputBorder.none),
           hint: Text(AppLocalizations.of(context).newSessionSelectMachine, style: FlutterFlowTheme.of(context).bodyMedium.override(
                 color: FlutterFlowTheme.of(context).secondaryText.withValues(alpha: 0.5), fontSize: 16.0)),
           isExpanded: true,
           borderRadius: BorderRadius.circular(16.0),
           dropdownColor: FlutterFlowTheme.of(context).primaryBackground,
+          // The closed field shows the machine alone; the open menu adds, for
+          // the project in the folder card, where it is on each machine.
+          selectedItemBuilder: (context) => _model.machines.map<Widget>((machine) => _machineRow(machine)).toList(),
+          itemHeight: null,
           items: _model.machines.map<DropdownMenuItem<String>>((machine) {
-            final machineId = machine['machine_id'] ?? machine['id'];
-            final isOnline = _model.isMachineOnline(machine);
-            final displayName = _model.getMachineDisplayName(machine);
             return DropdownMenuItem<String>(
-              value: machineId,
-              enabled: isOnline,
-              child: Row(
-                children: [
-                  Container(
-                    width: 8.0, height: 8.0,
-                    decoration: BoxDecoration(
-                      color: isOnline ? Colors.green : FlutterFlowTheme.of(context).secondaryText.withValues(alpha: 0.3),
-                      borderRadius: BorderRadius.circular(4.0),
-                    ),
-                  ),
-                  SizedBox(width: 12.0),
-                  Expanded(
-                    child: Text(displayName, style: FlutterFlowTheme.of(context).bodyMedium.override(
-                          font: GoogleFonts.sourceSans3(), fontSize: 16.0,
-                          color: isOnline ? FlutterFlowTheme.of(context).primaryText : FlutterFlowTheme.of(context).secondaryText.withValues(alpha: 0.5)),
-                      overflow: TextOverflow.ellipsis),
-                  ),
-                  if (!isOnline)
-                    Text(AppLocalizations.of(context).newSessionOffline, style: FlutterFlowTheme.of(context).bodySmall.override(
-                          fontSize: 13.0, color: FlutterFlowTheme.of(context).secondaryText.withValues(alpha: 0.5))),
-                ],
-              ),
+              value: machine['machine_id'] ?? machine['id'],
+              enabled: _model.isMachineOnline(machine),
+              child: _machineRow(machine, projectMatch: projectMatch),
             );
           }).toList(),
           onChanged: (value) {
             if (value != null) {
               HapticFeedback.lightImpact();
-              setState(() { _model.selectMachine(value); });
+              _model.switchMachine(value);
+              setState(() {
+                if (_model.selectedMachineId != value) _machinePickerResets++;
+              });
             }
           },
           style: FlutterFlowTheme.of(context).bodyMedium.override(font: GoogleFonts.sourceSans3(), fontSize: 16.0),
           icon: Icon(Icons.keyboard_arrow_down_rounded, color: FlutterFlowTheme.of(context).secondaryText, size: 24.0),
         ),
       ),
+    );
+  }
+
+  /// A machine in the picker: status dot, name, `(offline)`. With
+  /// [projectMatch] (the open menu, while the folder is in a project), a
+  /// second line says where that project is on this machine, or that it isn't
+  /// set up there.
+  Widget _machineRow(dynamic machine, {ProjectDirectoryMatch? projectMatch}) {
+    final theme = FlutterFlowTheme.of(context);
+    final isOnline = _model.isMachineOnline(machine);
+    final name = Text(
+      _model.getMachineDisplayName(machine),
+      style: theme.bodyMedium.override(
+          font: GoogleFonts.sourceSans3(), fontSize: 16.0,
+          color: isOnline ? theme.primaryText : theme.secondaryText.withValues(alpha: 0.5)),
+      overflow: TextOverflow.ellipsis,
+    );
+    Widget? detail;
+    if (projectMatch != null) {
+      final path = projectFolderOn(projectMatch.project, (machine['machine_id'] ?? machine['id'])?.toString());
+      detail = path != null
+          ? StartEllipsisText(path, style: theme.bodySmall.override(font: GoogleFonts.firaCode(), fontSize: 11.0, color: theme.secondaryText))
+          : Text(
+              AppLocalizations.of(context).newSessionProjectNotSetUp(projectMatch.projectName),
+              style: theme.bodySmall.override(font: GoogleFonts.sourceSans3(), fontSize: 12.0, color: theme.secondaryText.withValues(alpha: 0.7)),
+              overflow: TextOverflow.ellipsis,
+            );
+    }
+    return Row(
+      children: [
+        Container(
+          width: 8.0, height: 8.0,
+          decoration: BoxDecoration(
+            color: isOnline ? Colors.green : theme.secondaryText.withValues(alpha: 0.3),
+            borderRadius: BorderRadius.circular(4.0),
+          ),
+        ),
+        const SizedBox(width: 12.0),
+        Expanded(
+          child: detail == null
+              ? name
+              : Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6.0),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [name, detail]),
+                ),
+        ),
+        if (!isOnline)
+          Text(AppLocalizations.of(context).newSessionOffline, style: theme.bodySmall.override(
+                fontSize: 13.0, color: theme.secondaryText.withValues(alpha: 0.5))),
+      ],
     );
   }
 
@@ -423,17 +470,39 @@ class _NewSessionWidgetState extends State<NewSessionWidget>
   Future<void> _openDirectoryPicker() async {
     HapticFeedback.lightImpact();
     FocusScope.of(context).unfocus();
+    final machine = _model.getSelectedMachine();
     final picked = await showDirectoryPickerSheet(
       context: context,
       initial: _model.directoryController.text,
       projects: _model.pickerProjects,
       selectedProjectId: _model.directoryProject?.projectId,
+      unlinkedProjects: _model.unlinkedProjects,
+      machineName: machine == null ? null : _model.getMachineDisplayName(machine),
+      onSetLocation: machine == null ? null : (project) => _openProjectLocation(project, machine),
     );
     if (!mounted || picked == null) return;
     _model.directoryController.value = TextEditingValue(
       text: picked, selection: TextSelection.collapsed(offset: picked.length));
     _model.onDirectoryChanged();
     setState(() {});
+  }
+
+  /// "Set project location" for [project] on [machine]: from the picker's "Not
+  /// set up on <machine>" group, a project Home opened this screen on, or a
+  /// machine switch. Saving (or "Use <machine> instead") starts in that folder,
+  /// switching machines when it is another one; dismissing changes nothing.
+  Future<void> _openProjectLocation(Map<String, dynamic> project, dynamic machine) async {
+    final result = await showSetProjectLocationSheet(
+      context: context,
+      project: project,
+      machine: machine,
+      machines: _model.machines,
+      isOnline: _model.isMachineOnline,
+    );
+    if (!mounted || result == null) return;
+    final updated = result.project;
+    if (updated != null) _model.replaceProject(updated);
+    _model.useFolder(result.machineId, result.path);
   }
 
   /// Worktree selection card. Shows the current choice — `Current branch`,

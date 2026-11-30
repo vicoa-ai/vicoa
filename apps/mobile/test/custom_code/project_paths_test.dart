@@ -22,6 +22,9 @@ Map<String, dynamic> project(
       'directories': directories,
     };
 
+/// Someone else, as the owner of a project shared with the user.
+const someone = {'type': 'user', 'id': 'u2', 'name': 'Someone'};
+
 void main() {
   group('canonicalPath', () {
     test('expands ~ and drops trailing slashes', () {
@@ -31,6 +34,32 @@ void main() {
 
     test('leaves ~ alone when the home dir is unknown', () {
       expect(canonicalPath('~/src/app', null), '~/src/app');
+    });
+  });
+
+  group('tildePath', () {
+    test('writes a folder under the home with ~', () {
+      expect(tildePath('/Users/nick/src/app/', home), '~/src/app');
+      expect(tildePath('/Users/nick', home), '~');
+      expect(tildePath('~/src/app', home), '~/src/app');
+    });
+
+    test('leaves a folder outside the home, or with no home known, as is', () {
+      expect(tildePath('/srv/app', home), '/srv/app');
+      expect(tildePath('/Users/nickel/app', home), '/Users/nickel/app');
+      expect(tildePath('/Users/nick/app/', null), '/Users/nick/app');
+    });
+  });
+
+  group('homeRelative', () {
+    test('is the part of a ~/ path below the home', () {
+      expect(homeRelative('~/src/app/'), 'src/app');
+      expect(homeRelative('~'), '');
+    });
+
+    test('is null outside the home', () {
+      expect(homeRelative('/srv/app'), isNull);
+      expect(homeRelative('~other/app'), isNull);
     });
   });
 
@@ -142,7 +171,6 @@ void main() {
   });
 
   group('projects that take my sessions', () {
-    const someone = {'type': 'user', 'id': 'u2', 'name': 'Someone'};
     final link = [
       {'machine_id': 'm1', 'local_path': '~/src/alpha'}
     ];
@@ -194,32 +222,174 @@ void main() {
     });
   });
 
-  group('projectStartFolder', () {
-    final p = project('vicoa', [
-      {'machine_id': 'm1', 'local_path': '/a'},
-      {'machine_id': 'm2', 'local_path': '/b'},
-      {'machine_id': 'm3', 'local_path': '/c'},
-    ]);
-    final machines = [
-      {'machine_id': 'm1', 'online': false},
-      {'machine_id': 'm2', 'online': true},
+  group('projectsNotOnMachine', () {
+    test('lists the projects with no folder on this machine, in the picker order', () {
+      final rows = projectsNotOnMachine(
+        [
+          project('here', [{'machine_id': 'm1', 'local_path': '/a'}]),
+          project('older', [{'machine_id': 'm2', 'local_path': '/b'}],
+              lastActivityAt: '2026-01-01T00:00:00Z'),
+          project('newer', [{'machine_id': 'm2', 'local_path': '/c'}],
+              lastActivityAt: '2026-02-01T00:00:00Z'),
+          project('nowhere', []),
+          project('ranked', [], position: 0),
+          project('gone', [], archived: true),
+        ],
+        'm1',
+      );
+      expect(rows.map((p) => p['name']).toList(), ['ranked', 'newer', 'older', 'nowhere']);
+    });
+
+    test('leaves out shared projects the user can not link a folder to', () {
+      final rows = projectsNotOnMachine(
+        [
+          {...project('viewer', []), 'owner': someone, 'followed': true, 'role': 'viewer'},
+          {...project('editor', []), 'owner': someone, 'followed': true, 'role': 'editor'},
+          {...project('unfollowed', []), 'owner': someone, 'followed': false, 'role': 'editor'},
+          {...project('team', []), 'owner': someone, 'is_team_member': true, 'role': 'editor'},
+          // No role reported reads as a viewer.
+          {...project('unknown', []), 'owner': someone, 'followed': true},
+        ],
+        'm1',
+      );
+      expect(rows.map((p) => p['name']).toList(), ['editor', 'team']);
+    });
+  });
+
+  group('pickProjectMachine', () {
+    const List<MachineAvailability> machines = [
+      (machineId: 'desk', online: true),
+      (machineId: 'laptop', online: true),
+      (machineId: 'cloud', online: false),
     ];
-    bool online(dynamic m) => m['online'] == true;
+    final onLaptopAndCloud = project('app', [
+      {'machine_id': 'laptop', 'local_path': '~/code/app'},
+      {'machine_id': 'cloud', 'local_path': '/srv/app'},
+    ]);
 
-    test("is the selected machine's folder when it has one", () {
-      final start = projectStartFolder(p, 'm1', machines, online);
-      expect(start?.machineId, 'm1');
-      expect(start?.path, '/a');
+    test('starts on an online machine that has the project, without asking', () {
+      // Selected the desktop, which has never seen it: the laptop has it, use it.
+      expect(
+        pickProjectMachine(onLaptopAndCloud, machines, ['desk']),
+        const ProjectMachineChoice.linked('laptop', '~/code/app'),
+      );
     });
 
-    test('else a folder on an online machine, else on any of the machines', () {
-      expect(projectStartFolder(p, 'other', machines, online)?.machineId, 'm2');
-      expect(projectStartFolder(p, 'other', machines, (_) => false)?.machineId, 'm1');
+    test('takes the first preferred machine that has it, then the machine order', () {
+      final everywhere = project('app', [
+        {'machine_id': 'desk', 'local_path': '~/a'},
+        {'machine_id': 'laptop', 'local_path': '~/b'},
+      ]);
+      expect(pickProjectMachine(everywhere, machines, ['desk', 'laptop'])?.machineId, 'desk');
+      expect(pickProjectMachine(everywhere, machines, [null, 'laptop', 'desk'])?.machineId, 'laptop');
+      expect(pickProjectMachine(everywhere, machines, [])?.machineId, 'desk');
+      // A preference the list doesn't know (a removed machine) is skipped.
+      expect(pickProjectMachine(everywhere, machines, ['gone', 'laptop'])?.machineId, 'laptop');
     });
 
-    test('is null when none of the machines has a folder for it', () {
-      expect(projectStartFolder(p, null, [{'machine_id': 'm9'}], online), isNull);
-      expect(projectStartFolder(null, 'm1', machines, online), isNull);
+    test('asks where it lives only when no online machine has it', () {
+      final onCloud = project('app', [{'machine_id': 'cloud', 'local_path': '/srv/app'}]);
+      expect(
+        pickProjectMachine(onCloud, machines, ['laptop', 'desk']),
+        const ProjectMachineChoice.setUp('laptop'),
+      );
+      expect(
+        pickProjectMachine(project('new', []), machines, [null, 'desk']),
+        const ProjectMachineChoice.setUp('desk'),
+      );
+    });
+
+    test('falls back to an offline machine that has it', () {
+      const List<MachineAvailability> offlineOnly = [
+        (machineId: 'desk', online: false),
+        (machineId: 'cloud', online: false),
+      ];
+      final onCloud = project('app', [{'machine_id': 'cloud', 'local_path': '/srv/app'}]);
+      expect(
+        pickProjectMachine(onCloud, offlineOnly, ['desk']),
+        const ProjectMachineChoice.offline('cloud', '/srv/app'),
+      );
+      expect(pickProjectMachine(project('new', []), offlineOnly, ['desk']), isNull);
+    });
+
+    test('never offers to set up a shared project the user can not link', () {
+      final viewerOnly = {
+        ...project('shared', [{'machine_id': 'cloud', 'local_path': '/srv/app'}]),
+        'owner': someone,
+        'role': 'viewer',
+      };
+      final choice = pickProjectMachine(viewerOnly, machines, ['desk']);
+      expect(choice?.kind, ProjectMachineChoiceKind.offline);
+      expect(choice?.machineId, 'cloud');
+    });
+  });
+
+  group('suggestedProjectLocation', () {
+    final machines = [
+      {'machine_id': 'm1', 'home_dir': '/Users/nick'},
+      {'machine_id': 'm2', 'home_dir': '/home/nick'},
+      {'machine_id': 'm3', 'home_dir': r'C:\Users\nick'},
+    ];
+
+    test('carries a ~/ folder over as written', () {
+      final p = project('app', [{'machine_id': 'm2', 'local_path': '~/code/app/'}]);
+      expect(suggestedProjectLocation(p, 'm1', machines), '~/code/app');
+    });
+
+    test("rewrites a folder under the other machine's home to ~/", () {
+      final p = project('app', [{'machine_id': 'm2', 'local_path': '/home/nick/code/app'}]);
+      expect(suggestedProjectLocation(p, 'm1', machines), '~/code/app');
+    });
+
+    test('reads the home from the metadata of a machine row too', () {
+      final p = project('app', [{'machine_id': 'm5', 'local_path': '/home/ci/code/app'}]);
+      final withMetadata = [
+        {
+          'machine_id': 'm5',
+          'metadata': {'home_dir': '/home/ci'},
+        },
+      ];
+      expect(suggestedProjectLocation(p, 'm1', withMetadata), '~/code/app');
+    });
+
+    test('prefers a folder that carries over to one outside the home', () {
+      final p = project('app', [
+        {'machine_id': 'm2', 'local_path': '/srv/app'},
+        {'machine_id': 'm4', 'local_path': '~/src/app'},
+      ]);
+      expect(suggestedProjectLocation(p, 'm1', machines), '~/src/app');
+      final only = project('app', [{'machine_id': 'm2', 'local_path': '/srv/app'}]);
+      expect(suggestedProjectLocation(only, 'm1', machines), '/srv/app');
+    });
+
+    test('ignores the target machine, Windows folders and the home itself', () {
+      expect(
+        suggestedProjectLocation(
+          project('app', [
+            {'machine_id': 'm1', 'local_path': '~/here'},
+            {'machine_id': 'm3', 'local_path': r'C:\Users\nick\app'},
+            {'machine_id': 'm2', 'local_path': '/home/nick'},
+          ]),
+          'm1',
+          machines,
+        ),
+        isNull,
+      );
+      expect(suggestedProjectLocation(project('app', []), 'm1', machines), isNull);
+    });
+  });
+
+  group('projectFolderOn', () {
+    final p = project('app', [
+      {'machine_id': 'm1', 'local_path': '~/code/app'},
+      {'machine_id': 'm2', 'local_path': ''},
+    ]);
+
+    test("is the project's folder on the machine, or null when it has none", () {
+      expect(projectFolderOn(p, 'm1'), '~/code/app');
+      expect(projectFolderOn(p, 'm2'), isNull);
+      expect(projectFolderOn(p, 'm3'), isNull);
+      expect(projectFolderOn(p, null), isNull);
     });
   });
 }

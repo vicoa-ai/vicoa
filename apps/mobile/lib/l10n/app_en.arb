@@ -347,6 +347,12 @@
   "directoryPickerFolder": "Folder",
   "directoryPickerRecent": "Recent",
   "directoryPickerProject": "Project",
+  "directoryPickerNotSetUpOn": "Not set up on {machine}",
+  "@directoryPickerNotSetUpOn": {
+    "placeholders": {"machine": {"type": "Object"}}
+  },
+  "directoryPickerSetLocation": "Set location",
+  "directoryPickerThisMachine": "this machine",
   "errorStateDisplaySignInAgain": "Sign In Again",
   "errorStateDisplayTryAgain": "Try Again",
   "errorStateDisplayUnexpectedError": "An unexpected error occurred",
@@ -714,6 +720,10 @@
   "newSessionUnableToStart": "Unable to Start Session",
   "newSessionUnableToStartBody": "This could be due to:\n\n• The machine is not responding\n• Network connection issues\n• The directory path is invalid\n\nPlease check machine status and try again.",
   "newSessionProject": "Project",
+  "newSessionProjectNotSetUp": "{project} not set up",
+  "@newSessionProjectNotSetUp": {
+    "placeholders": {"project": {"type": "Object"}}
+  },
   "newSessionWorktree": "Worktree",
   "newsAndConnector": " and ",
   "newsBadNewsPrefix": "The bad news is that\n",
@@ -764,6 +774,46 @@
   "personalizingHeadline": "Your AI Agents\nare almost ready",
   "personalizingSettingUp": "Setting Up",
   "personalizingSocialProof": "People who use Vicoa get more done\nwith coding agents.",
+  "projectLocationTitle": "Set project location",
+  "projectLocationDescription": "Choose where {project} lives on {machine}.",
+  "@projectLocationDescription": {
+    "placeholders": {"project": {"type": "Object"}, "machine": {"type": "Object"}}
+  },
+  "projectLocationBrowse": "Browse",
+  "projectLocationSetLocation": "Set location",
+  "projectLocationUseInstead": "Use {machine} instead",
+  "@projectLocationUseInstead": {
+    "placeholders": {"machine": {"type": "Object"}}
+  },
+  "projectLocationOffline": "{machine} is offline, so this folder can't be checked.",
+  "@projectLocationOffline": {
+    "placeholders": {"machine": {"type": "Object"}}
+  },
+  "projectLocationChecking": "Looking on {machine}…",
+  "@projectLocationChecking": {
+    "placeholders": {"machine": {"type": "Object"}}
+  },
+  "projectLocationFound": "Found on {machine}.",
+  "@projectLocationFound": {
+    "placeholders": {"machine": {"type": "Object"}}
+  },
+  "projectLocationNotAtSamePath": "It isn't at the same path on {machine}. Browse or type where it is.",
+  "@projectLocationNotAtSamePath": {
+    "placeholders": {"machine": {"type": "Object"}}
+  },
+  "projectLocationMissing": "There's no folder at this path on {machine}.",
+  "@projectLocationMissing": {
+    "placeholders": {"machine": {"type": "Object"}}
+  },
+  "projectLocationNotAFolder": "This path is a file, not a folder.",
+  "projectLocationElsewhere": "On {machine} it's in {path}.",
+  "@projectLocationElsewhere": {
+    "placeholders": {"machine": {"type": "Object"}, "path": {"type": "Object"}}
+  },
+  "projectLocationAnotherMachine": "another machine",
+  "projectLocationSaveFailed": "Couldn't set the location",
+  "projectLocationListFailed": "Couldn't list this folder.",
+  "projectLocationNoFolders": "No folders here.",
   "proBenefitsPrioritySupportDesc": "Get faster response times and priority support when you need help.",
   "proBenefitsPrioritySupportTitle": "Priority Support",
   "proBenefitsSubtitle": "You're enjoying all the premium features:",

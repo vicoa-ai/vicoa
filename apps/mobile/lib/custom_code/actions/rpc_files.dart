@@ -88,6 +88,48 @@ Future<List<FilesEntry>> rpcListFiles({
       .toList();
 }
 
+/// What a machine says about a folder, for "Set project location".
+/// [unknown] covers an older daemon and any failure to ask: it never blocks
+/// saving.
+enum FolderCheck { found, missing, notAFolder, unknown }
+
+/// Whether [path] is a folder on [machineId]. Listing the folder itself is the
+/// check: `list-files` answers `path_not_found` / `not_a_directory` for
+/// anything that isn't one. Never throws.
+Future<FolderCheck> rpcCheckFolder({
+  required RpcCaller call,
+  required String machineId,
+  required String path,
+}) async {
+  try {
+    await rpcListFiles(call: call, machineId: machineId, cwd: path, path: '');
+    return FolderCheck.found;
+  } on FileOpsException catch (e) {
+    if (e.code == 'path_not_found') return FolderCheck.missing;
+    if (e.code == 'not_a_directory') return FolderCheck.notAFolder;
+    return FolderCheck.unknown;
+  } catch (_) {
+    return FolderCheck.unknown;
+  }
+}
+
+/// The folders directly inside [dir] (relative to the home, `''` for `~`
+/// itself) on [machineId], by name, hidden ones left out to keep the list to
+/// likely checkouts — the "Set project location" folder browser. Rooted at
+/// `~`: the RPC refuses to list outside the folder it is given, and the home
+/// is where projects live. Throws like [rpcListFiles].
+Future<List<String>> rpcListHomeFolders({
+  required RpcCaller call,
+  required String machineId,
+  required String dir,
+}) async {
+  final entries = await rpcListFiles(call: call, machineId: machineId, cwd: '~', path: dir);
+  return [
+    for (final e in entries)
+      if (e.isDir && !e.name.startsWith('.')) e.name,
+  ];
+}
+
 Future<FileContent> rpcReadFile({
   required RpcCaller call,
   required String machineId,
