@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 
 from vicoa.commands import instance as I
+from vicoa.commands import project as P
 
 
 def _args(**over):
@@ -333,3 +334,166 @@ class TestCmdUpdate:
     def test_nothing_to_update_mentions_worktree(self, capsys):
         assert I._cmd_update(_args(), "k") == 2
         assert "--worktree" in capsys.readouterr().err
+
+
+class TestWorktreeFromProject:
+    """``--project P --worktree B``: the branch is looked up in P's folder on
+    the session's machine, for a session started in some other repo (here
+    ``~/src``, a folder that holds the app repo the way a workspace folder
+    holds its repos)."""
+
+    _PROJECT = {
+        "id": "p-app",
+        "key": "APP",
+        "name": "app",
+        "is_archived": False,
+        "directories": [
+            {"machine_id": "m-2", "machine_name": "beta", "local_path": "~/far/app"},
+            {"machine_id": "m-1", "machine_name": "alpha", "local_path": "~/src/app"},
+        ],
+    }
+    _SESSION = {
+        "id": "s-1",
+        "project": "~/src",
+        "machine_id": "m-1",
+        "instance_metadata": {"repo_root": "~/src"},
+    }
+
+    def _wire(self, monkeypatch, checkouts, project: dict | None = None):
+        """A current server, plus a git that knows two repos: the app repo
+        (with the worktrees) and the session's own (no worktrees)."""
+        sent: list[tuple] = []
+        listed: list[str] = []
+        own_listing = {
+            "main_path": os.path.expanduser("~/src"),
+            "main_display_path": "~/src",
+            "main_branch": "main",
+            "worktrees": [],
+        }
+
+        def fake_request(
+            args,
+            api_key,
+            method,
+            endpoint,
+            *,
+            params=None,
+            json=None,
+            raise_on_error=False,
+        ):
+            sent.append((method, endpoint, json))
+            if method == "GET" and endpoint == "/api/v1/projects":
+                return [project or self._PROJECT]
+            if method == "GET":
+                return self._SESSION
+            # A current server echoes the row it wrote.
+            written = json or {}
+            return {
+                "agent_instance_id": "s-1",
+                "project": written.get("project"),
+                "project_id": written.get("project_id"),
+            }
+
+        def fake_list(cwd: str) -> dict:
+            listed.append(cwd)
+            if cwd == os.path.expanduser("~/src/app"):
+                return checkouts["listing"]
+            return own_listing
+
+        monkeypatch.setattr(I, "request", fake_request)
+        monkeypatch.setattr(P, "request", fake_request)
+        monkeypatch.setattr(I, "_require_session_id", lambda ref: "s-1")
+        monkeypatch.setattr(I, "_local_machine_id", lambda args: "m-1")
+        monkeypatch.setattr("vicoa.rpc.worktree_ops.list_worktrees", fake_list)
+        return sent, listed
+
+    def test_branch_is_found_in_the_projects_repo(self, monkeypatch, checkouts, capsys):
+        sent, listed = self._wire(monkeypatch, checkouts)
+
+        assert I._cmd_update(_args(project="APP", worktree="feat-x"), "k") == 0
+        assert listed == [os.path.expanduser("~/src/app")]
+        patches = [call for call in sent if call[0] == "PATCH"]
+        assert len(patches) == 1
+        assert patches[0][2] == {
+            "project_id": "p-app",
+            # ~/src is in none of the app repo's checkouts: the target's root
+            "project": "~/vicoa/workspaces/app-worktrees/feat-x/app",
+            "worktree_name": "feat-x",
+            "repo_root": "~/src/app",
+        }
+        out = capsys.readouterr().out
+        assert "moved to worktree feat-x" in out
+        assert "filed under project app" in out
+
+    def test_without_project_the_sessions_own_repo_is_used(
+        self, monkeypatch, checkouts, capsys
+    ):
+        """Today's behavior, kept: the branch lives in another repo, so the
+        session's own repo has no checkout of it and nothing is patched."""
+        sent, listed = self._wire(monkeypatch, checkouts)
+
+        assert I._cmd_update(_args(worktree="feat-x"), "k") == 1
+        assert listed == [os.path.expanduser("~/src")]
+        assert "PATCH" not in [call[0] for call in sent]
+        assert "No checkout of ~/src has 'feat-x'" in capsys.readouterr().err
+
+    def test_project_none_keeps_the_sessions_own_repo(
+        self, monkeypatch, checkouts, capsys
+    ):
+        sent, listed = self._wire(monkeypatch, checkouts)
+
+        assert I._cmd_update(_args(project="none", worktree="main"), "k") == 0
+        assert listed == [os.path.expanduser("~/src")]
+        assert sent[-1][2] == {
+            "project_id": None,
+            "project": "~/src",
+            "worktree_name": None,
+            "repo_root": "~/src",
+        }
+
+    def test_project_without_a_folder_here_changes_nothing(
+        self, monkeypatch, checkouts, capsys
+    ):
+        elsewhere = dict(self._PROJECT, directories=[self._PROJECT["directories"][0]])
+        sent, listed = self._wire(monkeypatch, checkouts, project=elsewhere)
+
+        assert I._cmd_update(_args(project="APP", worktree="feat-x"), "k") == 1
+        assert listed == []
+        assert "PATCH" not in [call[0] for call in sent]
+        assert "has no folder on this session's machine" in capsys.readouterr().err
+
+    def test_unknown_branch_in_the_project_applies_neither(
+        self, monkeypatch, checkouts, capsys
+    ):
+        sent, _ = self._wire(monkeypatch, checkouts)
+
+        assert I._cmd_update(_args(project="APP", worktree="nope"), "k") == 1
+        assert "PATCH" not in [call[0] for call in sent]
+        assert "No checkout of ~/src/app has 'nope'" in capsys.readouterr().err
+
+    def test_session_on_another_machine_is_still_refused(
+        self, monkeypatch, checkouts, capsys
+    ):
+        sent, listed = self._wire(monkeypatch, checkouts)
+        monkeypatch.setattr(I, "_local_machine_id", lambda args: "m-2")
+
+        assert I._cmd_update(_args(project="APP", worktree="feat-x"), "k") == 1
+        assert listed == []
+        assert "PATCH" not in [call[0] for call in sent]
+        assert "another machine" in capsys.readouterr().err
+
+
+class TestProjectFolderOn:
+    def test_picks_the_folder_on_the_given_machine(self):
+        project = TestWorktreeFromProject._PROJECT
+        assert I._project_folder_on(project, "m-1") == "~/src/app"
+        assert I._project_folder_on(project, "m-2") == "~/far/app"
+
+    @pytest.mark.parametrize("machine", [None, "m-3"])
+    def test_no_folder_for_the_machine_is_an_error(self, machine):
+        with pytest.raises(ValueError, match="Project APP has no folder"):
+            I._project_folder_on(TestWorktreeFromProject._PROJECT, machine)
+
+    def test_project_with_no_folders_is_an_error(self):
+        with pytest.raises(ValueError, match="no folder"):
+            I._project_folder_on({"id": "p-x", "name": "x"}, "m-1")

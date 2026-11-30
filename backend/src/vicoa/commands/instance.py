@@ -620,8 +620,31 @@ def _worktree_move(detail: dict, branch: str, listing: dict) -> dict[str, Any]:
     }
 
 
+def _project_folder_on(project: dict, machine_id: Optional[str]) -> str:
+    """The folder ``project`` binds on ``machine_id``, for ``--worktree`` to
+    look the branch up in. A project has one folder per machine
+    (``directories``), and git runs on the session's machine, so a folder
+    elsewhere is no use: raises ``ValueError`` when there is none here."""
+    for entry in project.get("directories") or []:
+        if machine_id and str(entry.get("machine_id") or "") == str(machine_id):
+            path = str(entry.get("local_path") or "")
+            if path:
+                return path
+    name = project.get("key") or project.get("name") or project.get("id")
+    raise ValueError(
+        f"Project {name} has no folder on this session's machine, so "
+        "`--worktree` has no repo to look the branch up in. Nothing changed."
+    )
+
+
 def _resolve_worktree_move(
-    args, api_key: str, instance_id: str, branch: str, *, raise_on_error: bool = False
+    args,
+    api_key: str,
+    instance_id: str,
+    branch: str,
+    *,
+    project: Optional[dict] = None,
+    raise_on_error: bool = False,
 ) -> dict[str, Any]:
     """Look the session up, list its repo's checkouts with local git, and
     turn ``--worktree BRANCH`` into PATCH fields (see ``_worktree_move``).
@@ -629,7 +652,10 @@ def _resolve_worktree_move(
     Git has to run where the session's folders are, so this refuses a
     session the backend files under another machine. The repo is found from
     the ``repo_root`` registration stored on the session (the main checkout,
-    even for a worktree session) or, for older rows, its cwd.
+    even for a worktree session) or, for older rows, its cwd. With
+    ``project`` (``session update --project P --worktree B``) it is that
+    project's folder on the session's machine instead, so a session started
+    in one repo can be moved to a worktree of another.
     ``raise_on_error`` turns a refused lookup into ``RequestError``.
     """
     from vicoa.rpc.worktree_ops import list_worktrees
@@ -649,9 +675,12 @@ def _resolve_worktree_move(
             "--worktree` there (git has to resolve the worktree locally)."
         )
 
-    metadata = detail.get("instance_metadata") or {}
-    project = str(detail.get("project") or "")
-    repo_hint = str(metadata.get("repo_root") or project)
+    if project is not None:
+        repo_hint = _project_folder_on(project, remote_machine or local_machine)
+    else:
+        metadata = detail.get("instance_metadata") or {}
+        folder = str(detail.get("project") or "")
+        repo_hint = str(metadata.get("repo_root") or folder)
     if not repo_hint:
         raise ValueError("This session has no folder recorded; nothing to move.")
     repo_dir = os.path.expanduser(repo_hint)
@@ -678,7 +707,9 @@ def _cmd_update(args, api_key: str) -> int:
     local git — see ``_resolve_worktree_move``); the agent itself keeps
     running where it is, only the folder the session is filed under changes.
     ``--project`` sets ``project_id`` (the app's "Project" menu on a session):
-    only the grouping changes, not the folder.
+    alone, only the grouping changes, not the folder. With ``--worktree`` the
+    branch is looked up in that project's folder instead of the session's own
+    repo, and the two apply together or not at all.
     """
     if getattr(args, "task", None) and getattr(args, "unlink_task", False):
         print("Pass either --task or --unlink-task, not both.", file=sys.stderr)
@@ -704,6 +735,7 @@ def _cmd_update(args, api_key: str) -> int:
 
     instance_id = _require_session_id(args.session_id)
     project_label: str | None = None
+    project: Optional[dict] = None
     if project_ref:
         # Deferred like the other cross-command imports here.
         from vicoa.commands.project import NO_PROJECT, find_project
@@ -716,7 +748,11 @@ def _cmd_update(args, api_key: str) -> int:
             project_label = str(project.get("name") or project["id"])
     if worktree:
         try:
-            body.update(_resolve_worktree_move(args, api_key, instance_id, worktree))
+            body.update(
+                _resolve_worktree_move(
+                    args, api_key, instance_id, worktree, project=project
+                )
+            )
         except ValueError as exc:
             print(str(exc), file=sys.stderr)
             return 1
