@@ -383,6 +383,25 @@ export async function rpcGitStatus(
   return result as unknown as GitStatusResult;
 }
 
+/** Which repository a folder is a checkout of (`git-identity`). `remote` is
+ *  origin's URL as configured; compare it with `sameGitRemote`. */
+export interface GitIdentityResult {
+  is_repo: boolean;
+  /** The main checkout, `~/…`; null outside a repo. */
+  repo_root: string | null;
+  remote: string | null;
+}
+
+/** Rejects with `RpcError`: `not_found` for no folder there, `no_handler` on a
+ *  daemon from before the method. */
+export async function rpcGitIdentity(machineId: string, cwd: string): Promise<GitIdentityResult> {
+  const result = await getRpcClient(machineId).callRpc(machineId, 'git-identity', { cwd });
+  if (typeof result.error === 'string') {
+    throw new RpcError(result.error);
+  }
+  return result as unknown as GitIdentityResult;
+}
+
 export async function rpcGitDiff(
   machineId: string,
   cwd: string,

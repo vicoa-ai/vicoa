@@ -13,14 +13,21 @@
  * native folder dialog for its own machine or a folder browser over RPC for
  * any other. Saving links the folder, which also files the sessions that
  * already ran there under the project.
+ *
+ * For a project with a git remote it also checks what the folder holds: a
+ * checkout of another repo, or no checkout at all, gets a warning (not a
+ * refusal: forks, mirrors and copies are legitimate). A folder that isn't
+ * there yet gets the `git clone` command for it, and in the composer a
+ * terminal on that machine with the command typed in, so git's own prompts
+ * (key passphrase, host key, login) and errors reach the user as they are.
  */
 
 import { useEffect, useMemo, useState } from 'react';
-import { Check, FolderOpen, FolderSearch, Loader2 } from 'lucide-react';
+import { AlertTriangle, Check, Copy, FolderOpen, FolderSearch, Loader2, SquareTerminal } from 'lucide-react';
 
 import { homeRelative, MachineFolderBrowser } from '@/components/dashboard/machine-folder-browser';
 import { ProjectIcon } from '@/components/dashboard/task-ui';
-import { rpcListFiles } from '@/components/files-git-panel/rpc';
+import { rpcGitIdentity, rpcListFiles } from '@/components/files-git-panel/rpc';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -38,6 +45,7 @@ import {
   type ProjectResponse,
 } from '@/lib/backend-api';
 import { getDesktopShellBridge } from '@/lib/desktop-shell';
+import { gitCloneCommand, gitRemoteLabel, sameGitRemote } from '@/lib/git-remote';
 import { machineDisplayName } from '@/lib/machine-display';
 import { suggestedProjectLocation, tildePath } from '@/lib/project-paths';
 import { isMachineOnline } from '@/lib/session-liveness';
@@ -66,6 +74,38 @@ async function checkFolder(machineId: string, path: string): Promise<FolderCheck
   }
 }
 
+/** What a found folder holds, for a project with a remote. `unknown` covers
+ * an older daemon, any failure to ask, and nothing to compare. */
+type FolderIdentity =
+  | { kind: 'unknown' }
+  | { kind: 'not_repo' }
+  | { kind: 'other_repo'; remote: string };
+
+async function checkIdentity(
+  machineId: string,
+  path: string,
+  project: ProjectResponse,
+): Promise<FolderIdentity> {
+  const projectRemote = project.git_remote_url;
+  if (!projectRemote) return { kind: 'unknown' };
+  try {
+    const found = await rpcGitIdentity(machineId, path);
+    if (!found.is_repo) return { kind: 'not_repo' };
+    // A checkout with no origin can't be told apart: say nothing.
+    if (found.remote && !sameGitRemote(projectRemote, found.remote, project.git_remote_key)) {
+      return { kind: 'other_repo', remote: found.remote };
+    }
+    return { kind: 'unknown' };
+  } catch {
+    return { kind: 'unknown' };
+  }
+}
+
+/** The folder typed for a (project, machine) before the user left to clone
+ * it, so coming back to set the location picks up where they were. Lives as
+ * long as the page. */
+const cloneDrafts = new Map<string, string>();
+
 export interface SetProjectLocationTarget {
   project: ProjectResponse;
   machine: MachineSummary;
@@ -77,6 +117,7 @@ export function SetProjectLocationDialog({
   onClose,
   onLinked,
   onUseMachine,
+  onOpenTerminal,
 }: {
   /** What to set up, and on which machine; null keeps the dialog closed. */
   target: SetProjectLocationTarget | null;
@@ -89,6 +130,9 @@ export function SetProjectLocationDialog({
   /** The new-session page: start on another machine where the project is
    * already set up, instead. Leave out where that makes no sense. */
   onUseMachine?: (machineId: string, path: string) => void;
+  /** Where there is a terminal to open (the new-session page): open one on
+   * `machineId` with `command` typed in, not run. The dialog closes first. */
+  onOpenTerminal?: (machineId: string, command: string) => void;
 }) {
   return (
     <Dialog open={target !== null} onOpenChange={(open) => !open && onClose()}>
@@ -102,6 +146,7 @@ export function SetProjectLocationDialog({
             onClose={onClose}
             onLinked={onLinked}
             onUseMachine={onUseMachine}
+            onOpenTerminal={onOpenTerminal}
           />
         )}
       </DialogContent>
@@ -115,12 +160,14 @@ function LocationForm({
   onClose,
   onLinked,
   onUseMachine,
+  onOpenTerminal,
 }: {
   target: SetProjectLocationTarget;
   machines: readonly MachineSummary[];
   onClose: () => void;
   onLinked: (project: ProjectResponse, path: string) => void;
   onUseMachine?: (machineId: string, path: string) => void;
+  onOpenTerminal?: (machineId: string, command: string) => void;
 }) {
   const machineName = machineDisplayName(machine);
   const online = isMachineOnline(machine);
@@ -128,8 +175,11 @@ function LocationForm({
   const [suggested] = useState(
     () => existing ?? suggestedProjectLocation(project, machine.machine_id, machines) ?? '',
   );
-  const [draft, setDraft] = useState(suggested);
+  const draftKey = `${project.id}:${machine.machine_id}`;
+  const [draft, setDraft] = useState(() => cloneDrafts.get(draftKey) ?? suggested);
   const [check, setCheck] = useState<FolderCheck>('unknown');
+  const [identity, setIdentity] = useState<FolderIdentity>({ kind: 'unknown' });
+  const [copied, setCopied] = useState(false);
   const [browsing, setBrowsing] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -157,6 +207,41 @@ function LocationForm({
     };
   }, [online, path, machine.machine_id]);
 
+  // A folder that isn't there may be on its way (a clone in a terminal): look
+  // again now and then, and when the window comes back into focus, so the line
+  // turns to "Found" without the user retyping. Quietly: only a change shows.
+  useEffect(() => {
+    if (check !== 'missing' || !online || !path) return;
+    let cancelled = false;
+    const recheck = () => {
+      void checkFolder(machine.machine_id, path).then((result) => {
+        if (!cancelled && result !== 'missing') setCheck(result);
+      });
+    };
+    const timer = setInterval(recheck, 4000);
+    window.addEventListener('focus', recheck);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+      window.removeEventListener('focus', recheck);
+    };
+  }, [check, online, path, machine.machine_id]);
+
+  // A found folder of a project with a remote: is it a checkout of that repo?
+  useEffect(() => {
+    if (check !== 'found') {
+      setIdentity({ kind: 'unknown' });
+      return;
+    }
+    let cancelled = false;
+    void checkIdentity(machine.machine_id, path, project).then((result) => {
+      if (!cancelled) setIdentity(result);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [check, path, project, machine.machine_id]);
+
   // Where it is already set up, named in the hint and, on the new-session
   // page, offered as the machine to use instead.
   const elsewhere = useMemo(
@@ -176,6 +261,29 @@ function LocationForm({
   );
   const switchTo = onUseMachine ? elsewhere.find((d) => d.online) : undefined;
 
+  const projectRemote = project.git_remote_url;
+  const projectRepo = projectRemote ? gitRemoteLabel(projectRemote, project.git_remote_key) : null;
+  // Not there yet, and the project says where to get it from.
+  const cloneCommand =
+    check === 'missing' && online && projectRemote && path ? gitCloneCommand(projectRemote, path) : null;
+
+  const copyCloneCommand = () => {
+    if (!cloneCommand) return;
+    void navigator.clipboard.writeText(cloneCommand).then(
+      () => {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1500);
+      },
+      () => toast.error("Couldn't copy the command"),
+    );
+  };
+
+  const openCloneTerminal = () => {
+    if (!cloneCommand || !onOpenTerminal) return;
+    cloneDrafts.set(draftKey, path);
+    onOpenTerminal(machine.machine_id, cloneCommand);
+  };
+
   const blocked = check === 'missing' || check === 'not_a_folder';
   const canSave = !!path && !saving && !blocked && check !== 'checking';
 
@@ -189,6 +297,7 @@ function LocationForm({
         local_path: localPath,
       });
       replaceCachedProject(updated);
+      cloneDrafts.delete(draftKey);
       onLinked(updated, localPath);
     } catch (err) {
       toast.error("Couldn't set the location", { description: refusalReason(err) });
@@ -274,7 +383,53 @@ function LocationForm({
             // expected, not a mistake to flag.
             isSuggestion={!!suggested && path === suggested.trim()}
           />
+          {identity.kind !== 'unknown' && projectRepo && (
+            <p className="flex items-start gap-1 text-[11px] text-warning">
+              <AlertTriangle className="mt-px size-3 shrink-0" />
+              {identity.kind === 'other_repo'
+                ? `This folder is a checkout of ${gitRemoteLabel(identity.remote)}, not ${projectRepo}.`
+                : `This folder isn't a git checkout of ${projectRepo}.`}
+            </p>
+          )}
         </div>
+
+        {cloneCommand && (
+          <div className="space-y-1.5 rounded-md border bg-muted/40 p-2">
+            <p className="text-[11px] text-muted-foreground">To put it there, clone it on {machineName}:</p>
+            <div className="flex items-center gap-1.5">
+              <code className="min-w-0 flex-1 truncate font-mono text-[11px]" title={cloneCommand}>
+                {cloneCommand}
+              </code>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-6 shrink-0 cursor-pointer gap-1 px-1.5 text-[11px]"
+                onClick={copyCloneCommand}
+              >
+                {copied ? <Check className="size-3" /> : <Copy className="size-3" />}
+                {copied ? 'Copied' : 'Copy'}
+              </Button>
+            </div>
+            {onOpenTerminal && (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 cursor-pointer gap-1.5 text-xs"
+                  onClick={openCloneTerminal}
+                >
+                  <SquareTerminal className="size-3.5" />
+                  Open terminal on {machineName}
+                </Button>
+                <p className="text-[11px] text-muted-foreground/60">
+                  The command is typed in for you to run. Set the location again once it has finished.
+                </p>
+              </>
+            )}
+          </div>
+        )}
 
         {browsing && online && !isLocal && (
           <MachineFolderBrowser

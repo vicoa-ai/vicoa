@@ -7,6 +7,7 @@ the Flutter Git tab consumes.
 
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 
@@ -1292,3 +1293,47 @@ def test_git_commit_non_git_directory_returns_not_a_repo(tmp_path: Path):
     from vicoa.rpc.git_ops import git_commit
 
     assert git_commit(cwd=str(tmp_path), message="m") == {"error": "not_a_repo"}
+
+
+# --- git_identity ------------------------------------------------------------
+
+
+def test_git_identity_reports_origin_and_main_checkout(committed_repo: Path) -> None:
+    from vicoa.rpc.git_ops import git_identity
+
+    _git(committed_repo, "remote", "add", "origin", "git@github.com:org/repo.git")
+    sub = committed_repo / "pkg"
+    sub.mkdir()
+    out = git_identity(str(sub))
+    assert out["is_repo"] is True
+    assert out["remote"] == "git@github.com:org/repo.git"
+    assert out["repo_root"] is not None
+    assert (
+        Path(os.path.expanduser(out["repo_root"])).resolve() == committed_repo.resolve()
+    )
+
+
+def test_git_identity_repo_without_origin(committed_repo: Path) -> None:
+    from vicoa.rpc.git_ops import git_identity
+
+    out = git_identity(str(committed_repo))
+    assert out["is_repo"] is True
+    assert out["remote"] is None
+
+
+def test_git_identity_plain_folder(tmp_path: Path) -> None:
+    from vicoa.rpc.git_ops import git_identity
+
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    assert git_identity(str(plain)) == {
+        "is_repo": False,
+        "repo_root": None,
+        "remote": None,
+    }
+
+
+def test_git_identity_missing_folder(tmp_path: Path) -> None:
+    from vicoa.rpc.git_ops import git_identity
+
+    assert git_identity(str(tmp_path / "nope")) == {"error": "not_found"}

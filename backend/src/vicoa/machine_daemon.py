@@ -2781,6 +2781,10 @@ class MachineDaemon:
             from vicoa.rpc import git_ops
 
             return git_ops.git_status(**(frame.get("params") or {}))
+        if method == "git-identity":
+            from vicoa.rpc import git_ops
+
+            return git_ops.git_identity(**(frame.get("params") or {}))
         if method == "git-diff":
             from vicoa.rpc import git_ops
 
@@ -2954,6 +2958,7 @@ class MachineDaemon:
             "plugin-logs-read",
             "plugin-link",
             "git-status",
+            "git-identity",
             "git-diff",
             "git-log",
             "git-commit-files",

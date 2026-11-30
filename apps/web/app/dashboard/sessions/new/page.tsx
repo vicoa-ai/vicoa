@@ -131,7 +131,12 @@ import { currentPathname, openCreatedSession } from '@/lib/new-session-navigatio
 import { getSessionPrewarmer, machineSupportsPrewarm, shouldPrewarm } from '@/lib/session-prewarm';
 import { getDesktopConfig } from '@/lib/runtime-config';
 import { DRAG_REGION, NO_DRAG } from '@/lib/app-region';
-import { DesktopCollapsedLead, DesktopWindowControlsSpacer } from '@/components/desktop/window-chrome';
+import {
+  DesktopCollapsedLead,
+  DesktopWindowControlsSpacer,
+  useDesktopWindows,
+} from '@/components/desktop/window-chrome';
+import { useTerminalSessions } from '@/components/terminal-pane/terminal-sessions';
 import { comboInline, getShortcutCombo, matchesShortcut } from '@/lib/desktop-shortcuts';
 import { getDesktopShellBridge } from '@/lib/desktop-shell';
 import { collectComposerDrop, folderPathToMention } from '@/lib/chat-drop';
@@ -457,6 +462,11 @@ function NewSessionContent() {
   // Right panel (files/git/terminal) for the selected project folder, before a
   // session exists — mirrors the chat page's panel.
   const panel = usePanelState('new-session');
+  // "Open terminal on <machine>" from the location dialog's clone hint: a tab
+  // in this page's panel, on that machine (no terminals on Windows desktop,
+  // where the panel offers none either).
+  const { addTerminal, focusTerminal } = useTerminalSessions();
+  const terminalsUnavailable = useDesktopWindows();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const promptContainerRef = useRef<HTMLDivElement>(null);
 
@@ -3162,6 +3172,18 @@ function NewSessionContent() {
           setDirectory(path);
           persistSelection({ machineId });
         }}
+        onOpenTerminal={
+          terminalsUnavailable
+            ? undefined
+            : (machineId, command) => {
+                setLocationTarget(null);
+                panel.setOpen(true);
+                // At home: the command names the full path, and git creates
+                // the folders on the way to it.
+                const id = addTerminal('new-session', machineId, '~', command);
+                focusTerminal('new-session', id);
+              }
+        }
       />
     </div>
   );
