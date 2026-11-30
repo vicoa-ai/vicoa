@@ -304,6 +304,24 @@ Launch Claude Code, Codex, or OpenCode sessions directly from your mobile or web
 3. The session starts on your connected machine
 4. Continue working from any device
 
+## Projects on More Than One Machine
+
+A project is the same on all your machines; where its folder is can differ on each. Vicoa recognises a repository by its git remote, so a clone on a second machine joins the project you already have even if one clone uses ssh and the other https.
+
+### Set Up a Project on a New Machine
+
+When you pick a machine in the new session composer, the folder picker lists your other projects under **Not set up on** that machine. Pick one and choose **Set location**:
+
+- Vicoa suggests the folder the project uses on your other machines and checks whether it exists on this one. **Browse** shows that machine's folders; in the desktop app, **Choose folder** opens your own computer's folder picker.
+- If the folder holds a different repository, or isn't a git checkout, Vicoa warns you before you save.
+- If the project isn't on that machine yet, Vicoa shows the `git clone` command for it. **Open terminal** opens a terminal on that machine with the command typed in, ready for you to run.
+
+When you start a session from a project's **+** in the sidebar, Vicoa uses a connected machine that already has the project, this computer first. It only asks where the project is when no connected machine has it.
+
+### See Which Machine a Session Ran On
+
+When a project has sessions on more than one machine, each of its rows in the sidebar shows the machine's name. With worktrees shown, each machine's checkouts get their own rows. To see everything by machine instead, open **View options**, then **Display**, and turn on **Machines**: the sidebar then shows one section per machine, with your projects inside each one.
+
 
 ## Interrupt Agent Execution
 
