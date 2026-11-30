@@ -889,6 +889,10 @@ class ProjectResponse(BaseModel):
     # Task-identifier prefix; None until the project's first task allocates one.
     key: str | None = None
     git_remote_url: str | None = None
+    # The remote's canonical form (`host/owner/repo`, see shared.git_remotes),
+    # for comparing it with another spelling of the same repo; None for a
+    # local-path remote or none at all.
+    git_remote_key: str | None = None
     color: str | None = None
     icon: str | None = None
     # Served image-icon URL + who set it ('user' | 'git' | None). Clients render

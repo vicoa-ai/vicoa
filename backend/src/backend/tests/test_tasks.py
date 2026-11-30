@@ -1483,6 +1483,85 @@ class TestProjectAutoMatch:
             == project.id
         )
 
+    def test_remote_tier_matches_another_spelling(self, test_db, test_user):
+        """An https clone on a new machine finds the project an ssh clone made."""
+        from shared.database.project_matching import (
+            resolve_or_create_project_id_for_session,
+        )
+
+        laptop = _make_machine(test_db, test_user.id)
+        project = Project(
+            user_id=test_user.id,
+            name="vicoa",
+            git_remote_url="git@github.com:Vicoa-AI/vicoa.git",
+        )
+        test_db.add(project)
+        test_db.commit()
+        assert project.git_remote_key == "github.com/vicoa-ai/vicoa"
+
+        other = _make_machine(test_db, test_user.id)
+        assert other.id != laptop.id
+        matched = resolve_or_create_project_id_for_session(
+            test_db,
+            test_user.id,
+            other.id,
+            "~/src/vicoa",
+            git_remote_url="https://github.com/vicoa-ai/vicoa",
+            repo_root="~/src/vicoa",
+        )
+        assert matched == project.id
+        # No twin, and the new machine's folder is linked to the project.
+        assert (
+            test_db.query(Project).filter(Project.user_id == test_user.id).count() == 1
+        )
+        links = test_db.query(ProjectDirectory).filter(
+            ProjectDirectory.project_id == project.id
+        )
+        assert {d.machine_id for d in links} == {other.id}
+        # The project keeps the URL it was made with.
+        assert project.git_remote_url == "git@github.com:Vicoa-AI/vicoa.git"
+
+    def test_remote_tier_compares_local_remotes_exactly(self, test_db, test_user):
+        from shared.database.project_matching import resolve_project_id_for_session
+
+        machine = _make_machine(test_db, test_user.id)
+        project = Project(
+            user_id=test_user.id, name="Local", git_remote_url="/srv/git/repo.git"
+        )
+        test_db.add(project)
+        test_db.commit()
+        assert project.git_remote_key is None
+        assert (
+            resolve_project_id_for_session(
+                test_db,
+                test_user.id,
+                machine.id,
+                "/elsewhere",
+                git_remote_url="/srv/git/repo.git",
+            )
+            == project.id
+        )
+        assert (
+            resolve_project_id_for_session(
+                test_db,
+                test_user.id,
+                machine.id,
+                "/elsewhere",
+                git_remote_url="/srv/git/other.git",
+            )
+            is None
+        )
+
+    def test_remote_key_follows_every_url_write(self, test_db, test_user):
+        project = Project(user_id=test_user.id, name="P")
+        test_db.add(project)
+        test_db.commit()
+        assert project.git_remote_key is None
+        project.git_remote_url = "https://github.com/org/repo.git"
+        assert project.git_remote_key == "github.com/org/repo"
+        project.git_remote_url = None
+        assert project.git_remote_key is None
+
     def test_backfill_fills_nulls_without_stealing(
         self, test_db, test_user, test_agent_type
     ):

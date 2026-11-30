@@ -10,6 +10,7 @@
  */
 
 import { projectRoleAtLeast, type MachineSummary, type ProjectResponse } from '@/lib/backend-api';
+import { sameGitRemote } from '@/lib/git-remote';
 import { toAbsolutePath } from '@/lib/utils';
 
 /** Trailing slashes dropped (the root `/` kept), `~` expanded when the home
@@ -151,7 +152,12 @@ export function newProjectFolder(
   const remote = session.instance_metadata?.git_remote_url;
   for (const project of projects) {
     if (!takesMySessions(project)) continue;
-    if (typeof remote === 'string' && remote && project.git_remote_url === remote) return null;
+    if (
+      typeof remote === 'string' &&
+      sameGitRemote(project.git_remote_url, remote, project.git_remote_key)
+    ) {
+      return null;
+    }
     for (const link of project.directories) {
       if (link.machine_id !== machineId) continue;
       if (relativeSubpath(link.local_path, folder, home) !== null) return null;

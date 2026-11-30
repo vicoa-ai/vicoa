@@ -548,6 +548,10 @@ export interface ProjectResponse {
    */
   key: string | null;
   git_remote_url: string | null;
+  /** `git_remote_url` in canonical form (`host/owner/repo`, see
+   *  lib/git-remote.ts), what the backend matches sessions by. Null for a
+   *  local-path remote or none; absent from an older backend. */
+  git_remote_key?: string | null;
   color: string | null;
   icon: string | null;
   /**

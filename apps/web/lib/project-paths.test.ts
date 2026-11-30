@@ -453,6 +453,25 @@ describe('newProjectFolder', () => {
     ).toBeNull();
   });
 
+  it('hides when a project carries the session remote under another spelling', () => {
+    const hq = [
+      project('hq', [], {
+        git_remote_url: 'https://github.com/someone/hq',
+        git_remote_key: 'github.com/someone/hq',
+      }),
+    ];
+    expect(
+      newProjectFolder(
+        session({
+          project: '~/projects/hq',
+          repo_root: '~/projects/hq',
+          git_remote_url: 'git@github.com:someone/hq.git',
+        }),
+        hq,
+      ),
+    ).toBeNull();
+  });
+
   it('never offers the home folder or root, or a session with no machine', () => {
     expect(newProjectFolder(session({ project: '~' }), [])).toBeNull();
     expect(newProjectFolder(session({ project: HOME }), [])).toBeNull();

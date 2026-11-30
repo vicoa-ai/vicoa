@@ -27,7 +27,9 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.dialects.postgresql import UUID as PostgresUUID, JSONB
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, mapped_column, relationship, validates
+
+from shared.git_remotes import canonical_git_remote
 
 from .models import Base
 
@@ -86,7 +88,10 @@ class Project(Base):
     __table_args__ = (
         Index("ix_projects_user", "user_id"),
         # Soft auto-match on remote URL (not unique — forks/local-only break that).
+        # By canonical key first; the raw URL for a remote with no canonical
+        # form (a local path), which is matched exactly.
         Index("ix_projects_user_remote", "user_id", "git_remote_url"),
+        Index("ix_projects_user_remote_key", "user_id", "git_remote_key"),
         # DEPRECATED: the per-user Inbox row is gone ("No project" is NULL —
         # see the tasks_no_project migration). The column and this index stay
         # one release so clients that still read `is_inbox` see `false`; both
@@ -141,8 +146,14 @@ class Project(Base):
         default=None,
     )
     name: Mapped[str] = mapped_column(String(255))
-    # Soft grouping hint for future session↔project auto-match; never unique.
+    # The repo's remote as reported (clonable, shown in Settings, parsed for the
+    # owner avatar). Soft grouping hint for session↔project auto-match; never
+    # unique.
     git_remote_url: Mapped[str | None] = mapped_column(Text, default=None)
+    # `canonical_git_remote(git_remote_url)`: what matching compares, so an ssh
+    # and an https clone of one repo land in one project. Derived — set only by
+    # the validator below, whenever `git_remote_url` is assigned.
+    git_remote_key: Mapped[str | None] = mapped_column(Text, default=None)
     # Default agent/model/effort/mode for sessions started from this project.
     default_session_config: Mapped[dict | None] = mapped_column(
         JSONB, nullable=True, default=None
@@ -190,6 +201,13 @@ class Project(Base):
         cascade="all, delete-orphan",
         order_by="ProjectDirectory.created_at",
     )
+
+    @validates("git_remote_url")
+    def _derive_git_remote_key(self, _key: str, value: str | None) -> str | None:
+        """Keep `git_remote_key` in step with every write of the URL: the
+        constructor, a PATCH, the matcher's remote backfill."""
+        self.git_remote_key = canonical_git_remote(value)
+        return value
 
 
 class ProjectDirectory(Base):
