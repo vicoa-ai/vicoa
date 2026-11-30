@@ -10,6 +10,7 @@ import {
   moveRenderedKey,
   projectGroupKey,
   rankProjects,
+  sessionsByMachine,
   spansMachines,
   splitProjectByMachine,
   splitProjectByWorktree,
@@ -387,6 +388,43 @@ describe('splitProjectByMachine', () => {
     expect(splitA.worktrees).toEqual([]);
     expect(splitB.mainInstances.map((i) => i.id)).toEqual(['mainB']);
     expect(splitB.worktrees.map((w) => [w.branch, w.missing])).toEqual([['x', false]]);
+  });
+});
+
+describe('sessionsByMachine', () => {
+  const on = (id: string, machine_id: string | null, iso: string) =>
+    make({ id, machine_id, latest_message_at: iso });
+  const order = (sections: ReturnType<typeof sessionsByMachine>) =>
+    sections.map((s) => [s.machineId, s.instances.map((i) => i.id)]);
+
+  it('puts this computer first, then online, then offline, machine-less last', () => {
+    const list = [
+      on('off-new', 'off', '2026-01-09T00:00:00.000Z'),
+      on('none', null, '2026-01-08T00:00:00.000Z'),
+      on('on-old', 'onA', '2026-01-02T00:00:00.000Z'),
+      on('on-new', 'onB', '2026-01-07T00:00:00.000Z'),
+      on('here', 'local', '2026-01-01T00:00:00.000Z'),
+    ];
+    const online = new Set(['onA', 'onB', 'local']);
+    expect(order(sessionsByMachine(list, 'local', (id) => online.has(id)))).toEqual([
+      ['local', ['here']],
+      ['onB', ['on-new']],
+      ['onA', ['on-old']],
+      ['off', ['off-new']],
+      [null, ['none']],
+    ]);
+  });
+
+  it('orders by each machine\'s newest session, whatever the input order', () => {
+    const list = [
+      on('a-old', 'a', '2026-01-01T00:00:00.000Z'),
+      on('b', 'b', '2026-01-03T00:00:00.000Z'),
+      on('a-new', 'a', '2026-01-05T00:00:00.000Z'),
+    ];
+    expect(order(sessionsByMachine(list, null, () => true))).toEqual([
+      ['a', ['a-old', 'a-new']],
+      ['b', ['b']],
+    ]);
   });
 });
 

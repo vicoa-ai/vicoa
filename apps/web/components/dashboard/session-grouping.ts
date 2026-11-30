@@ -35,6 +35,10 @@ export const AGENT_FILTER_STORAGE_KEY = 'sidebar-agent-filter';
 export const PROJECT_ORDER_STORAGE_KEY = 'sidebar-project-order';
 /** Desktop-only (see the divergence note above): sub-group projects by worktree. */
 export const DISPLAY_WORKTREE_STORAGE_KEY = 'sidebar-display-worktree';
+/** Display → Machines: one section per machine at the top level. */
+export const DISPLAY_MACHINES_STORAGE_KEY = 'sidebar-display-machines';
+/** The Machines view's collapsed sections, by machine id (`''` for none). */
+export const MACHINE_SECTIONS_COLLAPSED_STORAGE_KEY = 'sidebar-machine-collapsed';
 
 /** Group-key for sessions with no project at all. */
 export const NO_PROJECT_KEY = '__no_project__';
@@ -396,6 +400,43 @@ export function spansMachines(instances: readonly AgentInstanceResponse[]): bool
     else if (inst.machine_id !== seen) return true;
   }
   return false;
+}
+
+/** One machine's sessions in the Machines view (see `sessionsByMachine`). */
+export interface MachineSection {
+  /** Null: sessions that carry no machine. */
+  machineId: string | null;
+  instances: AgentInstanceResponse[];
+}
+
+/**
+ * The Machines view's sections: sessions by the machine they ran on, this
+ * computer (`firstMachineId`) first, then the online machines, then the
+ * offline ones, each by its newest session; sessions with no machine last.
+ * Each section keeps the input's order.
+ */
+export function sessionsByMachine(
+  instances: readonly AgentInstanceResponse[],
+  firstMachineId: string | null,
+  isOnline: (machineId: string) => boolean,
+): MachineSection[] {
+  const byMachine = new Map<string | null, AgentInstanceResponse[]>();
+  const newest = new Map<string | null, number>();
+  for (const inst of instances) {
+    const id = inst.machine_id ?? null;
+    const list = byMachine.get(id);
+    if (list) list.push(inst);
+    else byMachine.set(id, [inst]);
+    const at = new Date(inst.latest_message_at || inst.started_at).getTime();
+    newest.set(id, Math.max(newest.get(id) ?? -Infinity, at));
+  }
+  const rank = (id: string | null): number =>
+    id === null ? 3 : id === firstMachineId ? 0 : isOnline(id) ? 1 : 2;
+  return Array.from(byMachine, ([machineId, list]) => ({ machineId, instances: list })).sort(
+    (a, b) =>
+      rank(a.machineId) - rank(b.machineId) ||
+      (newest.get(b.machineId) ?? 0) - (newest.get(a.machineId) ?? 0),
+  );
 }
 
 /** Key of one project's git view on one machine: a project spread over two

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   CalendarClock,
@@ -61,7 +61,8 @@ import { ProjectIcon } from '@/components/dashboard/task-ui';
 import { projectSettingsHref as settingsHrefForProject } from '@/lib/project-settings-route';
 import { newProjectFolder } from '@/lib/project-paths';
 import { useProjects } from '@/lib/use-projects';
-import { useMachineLabels } from '@/lib/use-machines';
+import { machineLabeler, useMachines } from '@/lib/use-machines';
+import { MachineSectionHeader } from '@/components/dashboard/machine-section-header';
 import { useLocalMachineId } from '@/lib/use-is-local-machine';
 import {
   formatSidebarTime,
@@ -71,17 +72,20 @@ import {
   AGENT_FILTER_STORAGE_KEY,
   CLOSED_STATUSES,
   DEFAULT_STATUS_FILTER,
+  DISPLAY_MACHINES_STORAGE_KEY,
   DISPLAY_WORKTREE_STORAGE_KEY,
   distinctAgentNames,
   filterWantsActiveOnly,
   gitViewKey,
   groupSessions,
   isAgentScratchWorktree,
+  MACHINE_SECTIONS_COLLAPSED_STORAGE_KEY,
   mergeRenderedOrder,
   moveRenderedKey,
   projectGroupKey,
   rankProjects,
   normalizeWorktreePath,
+  sessionsByMachine,
   spansMachines,
   splitProjectByMachine,
   splitProjectByWorktree,
@@ -92,9 +96,16 @@ import {
   STATUS_FILTER_OPTIONS,
   STATUS_FILTER_STORAGE_KEY,
   type GroupBy,
+  type SessionGroup,
   type StatusFilter,
 } from '@/components/dashboard/session-grouping';
-import { isReachable, liveStateHint, liveStateLabel, resolveLiveState } from '@/lib/session-liveness';
+import {
+  isMachineOnline,
+  isReachable,
+  liveStateHint,
+  liveStateLabel,
+  resolveLiveState,
+} from '@/lib/session-liveness';
 import {
   canResumeSession,
   isWithinResumeGrace,
@@ -650,6 +661,10 @@ export function SidebarSessions({
   // the flat list.
   const [displayWorktrees, setDisplayWorktrees] = useState(true);
   const worktreesOn = enableWorktrees && displayWorktrees;
+  // One section per machine at the top level (Display → Machines). Off by
+  // default: the project list is the everyday view, this one is for looking
+  // at a machine as a whole (one that went offline, a box being retired).
+  const [displayMachines, setDisplayMachines] = useState(false);
 
   // Custom project order (drag-and-drop when grouped by project): the full
   // ranked list of project ids, first to last. The backend is the source of
@@ -676,6 +691,8 @@ export function SidebarSessions({
     if (savedOrder) applyProjectOrder(savedOrder);
     const savedWorktrees = getPref<boolean>(DISPLAY_WORKTREE_STORAGE_KEY);
     if (typeof savedWorktrees === 'boolean') setDisplayWorktrees(savedWorktrees);
+    const savedMachines = getPref<boolean>(DISPLAY_MACHINES_STORAGE_KEY);
+    if (typeof savedMachines === 'boolean') setDisplayMachines(savedMachines);
     const filter = getPref<StatusFilter>(STATUS_FILTER_STORAGE_KEY) ?? DEFAULT_STATUS_FILTER;
     setStatusFilter(filter);
     setActiveOnly(filterWantsActiveOnly(filter));
@@ -700,6 +717,10 @@ export function SidebarSessions({
   const handleSetDisplayWorktrees = useCallback((value: boolean) => {
     setDisplayWorktrees(value);
     setPref(DISPLAY_WORKTREE_STORAGE_KEY, value);
+  }, []);
+  const handleSetDisplayMachines = useCallback((value: boolean) => {
+    setDisplayMachines(value);
+    setPref(DISPLAY_MACHINES_STORAGE_KEY, value);
   }, []);
 
   // Agent names present in the loaded list (submenu options).
@@ -1270,196 +1291,218 @@ export function SidebarSessions({
       sidebarGroups.some((g) => g.key !== 'PINNED' && spansMachines(g.instances)),
     [sidebarGroups, groupBy],
   );
-  const machineLabel = useMachineLabels(anyProjectSpansMachines);
+  // The Machines view is offered once the list holds sessions of two or more
+  // machines; with one there is nothing to divide.
+  const machinesOffered = useMemo(
+    () => new Set(recentInstances.map((i) => i.machine_id).filter(Boolean)).size >= 2,
+    [recentInstances],
+  );
+  const machinesViewOn = displayMachines && machinesOffered;
+  const { machines: machineRows } = useMachines(anyProjectSpansMachines || machinesViewOn);
+  const machineLabel = useMemo(() => machineLabeler(machineRows), [machineRows]);
 
   // Second pass over the pure groups: fold in live git data to build the
   // rendered worktree layout. A project splits only when worktree display is on
-  // and git reports ≥1 worktree; otherwise it stays flat.
-  const renderLayout = useMemo(
-    () =>
-      sidebarGroups.map((group) => {
-        const { key, label, instances } = group;
-        const isDraggableProject =
-          groupBy === 'project' && key !== 'PINNED' && label !== null;
-        // Someone else's project: its folder is on their machine, so there is
-        // nowhere here to start a session in. A project of the user's own team
-        // is theirs to work in: each member has their own checkout. Not for a
-        // team viewer, who reads the team's work but does not run sessions in it.
-        const dbProject = groupBy === 'project' ? projectsById.get(key) : undefined;
-        const foreignProject =
-          !!dbProject?.owner &&
-          !(isOwnTeamProject(dbProject) && projectRoleAtLeast(dbProject.role, 'editor'));
-        const flatDirectory =
-          isDraggableProject && !foreignProject ? instances[0]?.project ?? null : null;
-        // A project with a folder linked on any machine starts by id, so the
-        // new-session page picks an online machine that has it (this computer
-        // first, then the newest session's machine, passed along) and opens
-        // its folder there. The newest session's folder would be a path on
-        // whichever machine ran it. Kept for a project linked nowhere, which
-        // has nothing else to go on.
-        const linkedAnywhere = !!dbProject && dbProject.directories.length > 0;
-        // No one's session is in this project (withEmptyProjectGroups added
-        // it): the row starts one there instead of collapsing nothing, and the
-        // new-session page picks the project's folder per machine.
-        const empty =
-          isDraggableProject &&
-          !foreignProject &&
-          instances.length === 0 &&
-          (teamByProject.get(key)?.length ?? 0) === 0;
-        // A project's sessions by machine. Two or more machines: each machine's
-        // checkouts are rows of their own, and every row names its machine.
-        const machineGroups =
-          isDraggableProject && !empty
-            ? splitProjectByMachine(instances, localMachineId)
-            : [{ machineId: instances[0]?.machine_id ?? null, instances }];
-        const multiMachine = machineGroups.length > 1;
-        const notSplit = {
-          group,
-          isDraggableProject,
-          split: false,
-          empty,
-          // Flat rows of a project that spans machines say which machine.
-          machineBadges: multiMachine,
-          newSessionTarget: empty
-            ? newSessionHref({ projectId: key })
-            : flatDirectory
-              ? newSessionHref(
-                  linkedAnywhere
-                    ? { projectId: key, recentMachineId: instances[0]?.machine_id }
-                    : { directory: flatDirectory, machineId: instances[0]?.machine_id },
-                )
-              : null,
-          subs: [] as RenderedSubGroup[],
-        };
-
-        // An empty project lists no worktree rows. Checked before the git view
-        // because that view outlives the project's last session until the next
-        // fetch: read here, an archive would show the session-less worktree
-        // rows for a moment before the row settled into "+".
-        if (!worktreesOn || groupBy !== 'project' || label === null || key === 'PINNED' || empty)
-          return notSplit;
-
-        // Per machine: its git view (none for sessions without a machine),
-        // and its sessions split into main checkout and worktrees by it.
-        const perMachine = machineGroups.map((m) => {
-          const view = m.machineId ? projectGitViews.get(gitViewKey(key, m.machineId)) : undefined;
-          const { mainInstances, worktrees: allWorktrees } = splitProjectByWorktree(
-            m.instances,
-            view?.worktrees ?? null,
-            view?.judgeable,
-          );
-          // A worktree being deleted is gone from the user's point of view the
-          // moment they confirmed; its (archived) sessions go with it.
-          const machineId = m.machineId;
-          const worktrees =
-            removingWorktrees.size === 0 || !machineId
-              ? allWorktrees
-              : allWorktrees.filter((w) => !removingWorktrees.has(checkoutKey(machineId, w.path)));
-          return { ...m, view, mainInstances, worktrees };
-        });
-
-        // No worktrees on any machine → nothing to sub-group: render the
-        // project flat rather than a lone "main" bucket. This also stops a
-        // non-git folder (whose `git status` yields no branch) from showing a
-        // spurious "main" header.
-        if (perMachine.every((m) => m.worktrees.length === 0)) return notSplit;
-
-        const subs: RenderedSubGroup[] = [];
-        for (const { machineId, instances: machineInstances, view, mainInstances, worktrees } of perMachine) {
-          const rowMachineLabel = multiMachine ? machineLabel(machineId) : null;
-          // A one-machine project keeps the keys it always had (collapse state).
-          const subKey = multiMachine ? `${key}::${machineId ?? ''}` : key;
-          const mainDirectory = machineInstances.find((i) => !i.worktree_name)?.project ?? null;
-          // Every worktree RPC runs from the main checkout of the repo the
-          // worktrees belong to: the `repo_root` the daemon stamped on a
-          // worktree session at registration, else a main-checkout session's
-          // cwd. Not the newest main-checkout session's cwd first: in a project
-          // that also holds sessions of another repo it can be that repo, which
-          // has none of these worktrees to remove or to start a session in.
-          const repoDirectory = worktreeListingTarget(machineInstances).repoRoot ?? mainDirectory;
-          const prs = view?.prs ?? {};
-          const mainRef = view?.mainRef ?? null;
-          if (mainInstances.length > 0) {
-            subs.push({
-              key: `${subKey}::__main__`,
-              label: mainRef ? checkoutRefLabel(mainRef) : 'main',
-              checkoutRef: mainRef ?? undefined,
-              instances: mainInstances,
-              directory: foreignProject ? null : mainDirectory,
-              machineId,
-              machineLabel: rowMachineLabel,
-              missing: false,
-              remove: null,
-              // The default branch rarely has a PR of its own; when it does
-              // (a release branch checked out as main) it labels correctly.
-              pr: prForCheckout(prs, { branch: mainRef ? checkoutRefBranch(mainRef) : '' }),
-            });
-          }
-          for (const w of worktrees) {
-            const checkoutRef = checkoutRefOf(w);
-            // The branch the user sees it on: a worktree mid-rebase is still on
-            // its branch, for the "+" preselect and the PR lookup alike.
-            const branch = checkoutRefBranch(checkoutRef);
-            subs.push({
-              // Keyed on the folder, like the group itself: a branch switch
-              // inside the worktree relabels the row without resetting its
-              // collapse state.
-              key: `${subKey}::wt::${w.path}`,
-              label: checkoutRefLabel(checkoutRef),
-              checkoutRef,
-              instances: w.instances,
-              // The "+" starts at the PROJECT's folder with this worktree
-              // preselected; the new-session page derives the cwd. No "+" on a
-              // folder that is gone — there is nowhere to start in — and none
-              // without a known main checkout to anchor the project chip on.
-              directory: w.missing || foreignProject ? null : repoDirectory,
-              machineId,
-              machineLabel: rowMachineLabel,
-              worktreePath: w.missing ? undefined : w.path,
-              worktreeBranch: branch || undefined,
-              missing: w.missing,
-              // Any real linked worktree is removable (the daemon confines
-              // removal to actual worktrees of the repo, not just managed
-              // ones); we only need a reachable machine to route the RPC to —
-              // so this works on web over the relay, not just desktop. An
-              // offline machine just makes the delete RPC reject, surfaced to
-              // the user. Without a known main checkout the worktree's own path
-              // is the best cwd left.
-              remove: machineId
-                ? {
-                    machineId,
-                    repoDir: repoDirectory ?? w.path,
-                    path: w.path,
-                    checkoutRef,
-                  }
-                : null,
-              pr: prForCheckout(prs, { ...w, branch }),
-            });
-          }
-        }
-        if (subs.length === 0) return notSplit;
-        // Even when split, keep a "+" on the project label; it starts a session
-        // in the repo's main checkout (falling back to any session's cwd).
-        const splitSource = instances.find((i) => !i.worktree_name) ?? instances[0];
-        const splitDirectory = foreignProject ? null : splitSource?.project ?? null;
-        return {
-          group,
-          isDraggableProject,
-          split: true,
-          empty: false,
-          machineBadges: false,
-          newSessionTarget: splitDirectory
+  // and git reports ≥1 worktree; otherwise it stays flat. `section` is the
+  // machine whose section the group sits in, in the Machines view.
+  const buildEntry = useCallback(
+    (group: SessionGroup, section: { machineId: string | null } | null) => {
+      const { key, label, instances } = group;
+      const isDraggableProject =
+        groupBy === 'project' && key !== 'PINNED' && label !== null;
+      // Someone else's project: its folder is on their machine, so there is
+      // nowhere here to start a session in. A project of the user's own team
+      // is theirs to work in: each member has their own checkout. Not for a
+      // team viewer, who reads the team's work but does not run sessions in it.
+      const dbProject = groupBy === 'project' ? projectsById.get(key) : undefined;
+      const foreignProject =
+        !!dbProject?.owner &&
+        !(isOwnTeamProject(dbProject) && projectRoleAtLeast(dbProject.role, 'editor'));
+      const flatDirectory =
+        isDraggableProject && !foreignProject ? instances[0]?.project ?? null : null;
+      // A project with a folder linked on any machine starts by id, so the
+      // new-session page picks an online machine that has it (this computer
+      // first, then the newest session's machine, passed along) and opens
+      // its folder there. The newest session's folder would be a path on
+      // whichever machine ran it. Kept for a project linked nowhere, which
+      // has nothing else to go on.
+      const linkedAnywhere = !!dbProject && dbProject.directories.length > 0;
+      // No one's session is in this project (withEmptyProjectGroups added
+      // it): the row starts one there instead of collapsing nothing, and the
+      // new-session page picks the project's folder per machine.
+      const empty =
+        section === null &&
+        isDraggableProject &&
+        !foreignProject &&
+        instances.length === 0 &&
+        (teamByProject.get(key)?.length ?? 0) === 0;
+      // A project's sessions by machine. Two or more machines: each machine's
+      // checkouts are rows of their own, and every row names its machine.
+      const machineGroups =
+        isDraggableProject && !empty
+          ? splitProjectByMachine(instances, localMachineId)
+          : [{ machineId: instances[0]?.machine_id ?? null, instances }];
+      const multiMachine = machineGroups.length > 1;
+      // In a machine's section (the Machines view), "+" starts on that
+      // machine: in the project's folder there, else its newest session's.
+      const sectionTarget = (fallback: string | null): string | null => {
+        if (!section?.machineId || !isDraggableProject || foreignProject) return null;
+        const linked = dbProject?.directories.find(
+          (d) => d.machine_id === section.machineId,
+        )?.local_path;
+        const directory = linked ?? fallback;
+        return directory ? newSessionHref({ directory, machineId: section.machineId }) : null;
+      };
+      const notSplit = {
+        group,
+        isDraggableProject,
+        split: false,
+        empty,
+        // Flat rows of a project that spans machines say which machine.
+        machineBadges: multiMachine,
+        newSessionTarget: section
+          ? sectionTarget(flatDirectory)
+          : empty
+          ? newSessionHref({ projectId: key })
+          : flatDirectory
             ? newSessionHref(
                 linkedAnywhere
                   ? { projectId: key, recentMachineId: instances[0]?.machine_id }
-                  : { directory: splitDirectory, machineId: splitSource?.machine_id },
+                  : { directory: flatDirectory, machineId: instances[0]?.machine_id },
               )
             : null,
-          subs,
-        };
-      }),
+        subs: [] as RenderedSubGroup[],
+      };
+
+      // An empty project lists no worktree rows. Checked before the git view
+      // because that view outlives the project's last session until the next
+      // fetch: read here, an archive would show the session-less worktree
+      // rows for a moment before the row settled into "+".
+      if (!worktreesOn || groupBy !== 'project' || label === null || key === 'PINNED' || empty)
+        return notSplit;
+
+      // Per machine: its git view (none for sessions without a machine),
+      // and its sessions split into main checkout and worktrees by it.
+      const perMachine = machineGroups.map((m) => {
+        const view = m.machineId ? projectGitViews.get(gitViewKey(key, m.machineId)) : undefined;
+        const { mainInstances, worktrees: allWorktrees } = splitProjectByWorktree(
+          m.instances,
+          view?.worktrees ?? null,
+          view?.judgeable,
+        );
+        // A worktree being deleted is gone from the user's point of view the
+        // moment they confirmed; its (archived) sessions go with it.
+        const machineId = m.machineId;
+        const worktrees =
+          removingWorktrees.size === 0 || !machineId
+            ? allWorktrees
+            : allWorktrees.filter((w) => !removingWorktrees.has(checkoutKey(machineId, w.path)));
+        return { ...m, view, mainInstances, worktrees };
+      });
+
+      // No worktrees on any machine → nothing to sub-group: render the
+      // project flat rather than a lone "main" bucket. This also stops a
+      // non-git folder (whose `git status` yields no branch) from showing a
+      // spurious "main" header.
+      if (perMachine.every((m) => m.worktrees.length === 0)) return notSplit;
+
+      const subs: RenderedSubGroup[] = [];
+      for (const { machineId, instances: machineInstances, view, mainInstances, worktrees } of perMachine) {
+        const rowMachineLabel = multiMachine ? machineLabel(machineId) : null;
+        // A one-machine project keeps the keys it always had (collapse state).
+        const subKey = multiMachine ? `${key}::${machineId ?? ''}` : key;
+        const mainDirectory = machineInstances.find((i) => !i.worktree_name)?.project ?? null;
+        // Every worktree RPC runs from the main checkout of the repo the
+        // worktrees belong to: the `repo_root` the daemon stamped on a
+        // worktree session at registration, else a main-checkout session's
+        // cwd. Not the newest main-checkout session's cwd first: in a project
+        // that also holds sessions of another repo it can be that repo, which
+        // has none of these worktrees to remove or to start a session in.
+        const repoDirectory = worktreeListingTarget(machineInstances).repoRoot ?? mainDirectory;
+        const prs = view?.prs ?? {};
+        const mainRef = view?.mainRef ?? null;
+        if (mainInstances.length > 0) {
+          subs.push({
+            key: `${subKey}::__main__`,
+            label: mainRef ? checkoutRefLabel(mainRef) : 'main',
+            checkoutRef: mainRef ?? undefined,
+            instances: mainInstances,
+            directory: foreignProject ? null : mainDirectory,
+            machineId,
+            machineLabel: rowMachineLabel,
+            missing: false,
+            remove: null,
+            // The default branch rarely has a PR of its own; when it does
+            // (a release branch checked out as main) it labels correctly.
+            pr: prForCheckout(prs, { branch: mainRef ? checkoutRefBranch(mainRef) : '' }),
+          });
+        }
+        for (const w of worktrees) {
+          const checkoutRef = checkoutRefOf(w);
+          // The branch the user sees it on: a worktree mid-rebase is still on
+          // its branch, for the "+" preselect and the PR lookup alike.
+          const branch = checkoutRefBranch(checkoutRef);
+          subs.push({
+            // Keyed on the folder, like the group itself: a branch switch
+            // inside the worktree relabels the row without resetting its
+            // collapse state.
+            key: `${subKey}::wt::${w.path}`,
+            label: checkoutRefLabel(checkoutRef),
+            checkoutRef,
+            instances: w.instances,
+            // The "+" starts at the PROJECT's folder with this worktree
+            // preselected; the new-session page derives the cwd. No "+" on a
+            // folder that is gone — there is nowhere to start in — and none
+            // without a known main checkout to anchor the project chip on.
+            directory: w.missing || foreignProject ? null : repoDirectory,
+            machineId,
+            machineLabel: rowMachineLabel,
+            worktreePath: w.missing ? undefined : w.path,
+            worktreeBranch: branch || undefined,
+            missing: w.missing,
+            // Any real linked worktree is removable (the daemon confines
+            // removal to actual worktrees of the repo, not just managed
+            // ones); we only need a reachable machine to route the RPC to —
+            // so this works on web over the relay, not just desktop. An
+            // offline machine just makes the delete RPC reject, surfaced to
+            // the user. Without a known main checkout the worktree's own path
+            // is the best cwd left.
+            remove: machineId
+              ? {
+                  machineId,
+                  repoDir: repoDirectory ?? w.path,
+                  path: w.path,
+                  checkoutRef,
+                }
+              : null,
+            pr: prForCheckout(prs, { ...w, branch }),
+          });
+        }
+      }
+      if (subs.length === 0) return notSplit;
+      // Even when split, keep a "+" on the project label; it starts a session
+      // in the repo's main checkout (falling back to any session's cwd).
+      const splitSource = instances.find((i) => !i.worktree_name) ?? instances[0];
+      const splitDirectory = foreignProject ? null : splitSource?.project ?? null;
+      return {
+        group,
+        isDraggableProject,
+        split: true,
+        empty: false,
+        machineBadges: false,
+        newSessionTarget: section
+          ? sectionTarget(splitDirectory)
+          : splitDirectory
+          ? newSessionHref(
+              linkedAnywhere
+                ? { projectId: key, recentMachineId: instances[0]?.machine_id }
+                : { directory: splitDirectory, machineId: splitSource?.machine_id },
+            )
+          : null,
+        subs,
+      };
+    },
     [
-      sidebarGroups,
       worktreesOn,
       groupBy,
       projectGitViews,
@@ -1470,17 +1513,94 @@ export function SidebarSessions({
       machineLabel,
     ],
   );
+  type LayoutEntry = ReturnType<typeof buildEntry>;
+  const renderLayout = useMemo(
+    () => sidebarGroups.map((group) => buildEntry(group, null)),
+    [sidebarGroups, buildEntry],
+  );
+
+  // The Machines view: Pinned stays one group at the top (a pin is about the
+  // session, wherever it runs); every other session goes in its machine's
+  // section, grouped inside by the usual Group by. A project with sessions on
+  // two machines is under both, which is the point of the view, so its rows
+  // carry no machine badges here.
+  const machineSections = useMemo(() => {
+    if (!machinesViewOn) return null;
+    const online = new Set(
+      (machineRows ?? [])
+        .filter((m) => isMachineOnline(m, livenessNow))
+        .map((m) => m.machine_id),
+    );
+    return sessionsByMachine(
+      recentInstances.filter((i) => !i.pinned_at),
+      localMachineId,
+      (id) => online.has(id),
+    )
+      .map((section) => {
+        const entries = groupSessions(
+          section.instances,
+          statusFilter,
+          groupBy,
+          agentFilter,
+          projectOrder,
+          projectsById,
+        ).map((group) => buildEntry(group, { machineId: section.machineId }));
+        return {
+          machineId: section.machineId,
+          offline:
+            section.machineId !== null &&
+            machineRows !== undefined &&
+            !online.has(section.machineId),
+          entries,
+          count: entries.reduce((n, entry) => n + entry.group.instances.length, 0),
+        };
+      })
+      .filter((section) => section.count > 0);
+  }, [
+    machinesViewOn,
+    machineRows,
+    livenessNow,
+    recentInstances,
+    localMachineId,
+    statusFilter,
+    groupBy,
+    agentFilter,
+    projectOrder,
+    projectsById,
+    buildEntry,
+  ]);
+
+  // Collapsed machine sections, remembered (`''` for sessions with no machine).
+  const [collapsedMachines, setCollapsedMachines] = useState<Set<string>>(() => {
+    const saved = getPref<unknown>(MACHINE_SECTIONS_COLLAPSED_STORAGE_KEY);
+    return new Set(Array.isArray(saved) ? saved.filter((k): k is string => typeof k === 'string') : []);
+  });
+  const toggleMachineCollapsed = useCallback((machineKey: string) => {
+    setCollapsedMachines((prev) => {
+      const next = new Set(prev);
+      if (next.has(machineKey)) next.delete(machineKey);
+      else next.add(machineKey);
+      return next;
+    });
+  }, []);
+  useEffect(() => {
+    setPref(MACHINE_SECTIONS_COLLAPSED_STORAGE_KEY, [...collapsedMachines]);
+  }, [collapsedMachines]);
 
   // Session-switching shortcuts: ⌘1–⌘9 jump to the nth session in the list
   // (display order, pinned first), ⌘] / ⌘[ move to the session below / above the
   // current one. Order must match the render exactly.
-  const flatSessions = useMemo(
-    () =>
-      renderLayout.flatMap((entry) =>
+  const flatSessions = useMemo(() => {
+    const flatten = (entries: LayoutEntry[]) =>
+      entries.flatMap((entry) =>
         entry.split ? entry.subs.flatMap((s) => s.instances) : entry.group.instances,
-      ),
-    [renderLayout],
-  );
+      );
+    if (!machineSections) return flatten(renderLayout);
+    return [
+      ...flatten(renderLayout.filter((entry) => entry.group.key === 'PINNED')),
+      ...machineSections.flatMap((section) => flatten(section.entries)),
+    ];
+  }, [renderLayout, machineSections]);
 
   useEffect(() => {
     if (!enableKeyboardShortcuts) return;
@@ -1792,6 +1912,330 @@ export function SidebarSessions({
     livenessNow,
   ]);
 
+  // One group of the list (a project, a time bucket, a status, or Pinned) as
+  // rendered. `scope` is the machine section it sits in, in the Machines view:
+  // it keys the group's collapse state apart from the same project under
+  // another machine, and leaves out what only makes sense once in the list
+  // (dragging to reorder, the Team row).
+  const renderEntry = (entry: LayoutEntry, scope: string | null): ReactNode => {
+    const { key, label, instances } = entry.group;
+    const { isDraggableProject, split, empty, machineBadges, newSessionTarget, subs } =
+      entry;
+    // Reordering is by project, once in the list: not inside a machine's
+    // section, where a project can sit under several machines.
+    const canDrag = isDraggableProject && scope === null;
+    const groupKey = scope === null ? key : `${scope}::${key}`;
+    // Other people's open sessions here, under the Team row. They ran on
+    // their machines, so a section of one of yours has none.
+    const team = scope === null ? (teamByProject.get(key) ?? []) : [];
+    if (!split && !empty && instances.length === 0 && team.length === 0) return null;
+    const isGroupCollapsed = label !== null && collapsedGroups.has(groupKey);
+    // The DB project this group maps to (only meaningful when
+    // grouping by project — time/status keys aren't project ids).
+    // Drives the leading icon, the Archive action, and the settings
+    // link's project identity.
+    const dbProject = groupBy === 'project' ? projectsById.get(key) : undefined;
+    // Settings and Archive are admin+ on the project; hidden, not
+    // just refused, for anyone below (the backend 403s anyway).
+    const canManageProject =
+      dbProject !== undefined && projectRoleAtLeast(dbProject.role, 'admin');
+    const canArchiveProject = canManageProject && !dbProject.is_archived;
+    // Share links need the DB project and admin standing on it
+    // (an absent role reads as viewer — never as owner).
+    const canShareProject =
+      canShare &&
+      dbProject !== undefined &&
+      projectRoleAtLeast(dbProject.role, 'admin');
+    // "Project settings" opens the per-project pane in Settings,
+    // routed by the DB project id (the pane resolves folders and
+    // worktree config from the project's own directory rows).
+    const projectSettingsHref =
+      dbProject && canManageProject ? settingsHrefForProject(dbProject.id) : null;
+    // A project someone shared with us that we follow into this list:
+    // it can be taken out again, left, and — with the tasks
+    // scope — its board opened, like under "Shared with me".
+    const followedShared =
+      dbProject !== undefined && isFollowedSharedProject(dbProject) ? dbProject : null;
+    const sharedBoard = followedShared?.scopes?.includes('tasks') ?? false;
+    // A followed shared project's automations, beside its task
+    // board, like under "Shared with me". Your own project's menu
+    // manages the project instead; its tasks and automations are
+    // each a page with a project picker.
+    const projectAutomationsHref =
+      followedShared && (followedShared.scopes ?? []).includes('automations')
+        ? `/dashboard/automation?project=${encodeURIComponent(followedShared.id)}`
+        : null;
+    const projectHeader = label ? (
+      // Wrapper carries the drag handle and hover group so the
+      // collapse toggle, actions menu, and "+" can be sibling buttons
+      // (a button cannot nest inside a button).
+      <div
+        draggable={canDrag}
+        onDragStart={
+          canDrag
+            ? (event) => {
+                event.dataTransfer.effectAllowed = 'move';
+                event.dataTransfer.setData('text/plain', key);
+                handleProjectDragStart(key);
+              }
+            : undefined
+        }
+        onDragEnd={canDrag ? handleProjectDragEnd : undefined}
+        className={cn(
+          'group/label flex w-full items-center gap-1 px-2 py-1 mt-2 first:mt-0',
+          canDrag && 'cursor-grab active:cursor-grabbing',
+        )}
+      >
+        <button
+          type="button"
+          onClick={
+            empty && newSessionTarget
+              ? () => router.push(newSessionTarget)
+              : () => toggleGroupCollapsed(groupKey)
+          }
+          aria-expanded={empty ? undefined : !isGroupCollapsed}
+          className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left"
+        >
+          {/* Project groups show the DB project's image/emoji, or a
+              folder that opens with the group; time/status groups
+              have no project identity, so no icon (§5a). */}
+          {groupBy === 'project' &&
+            (dbProject?.owner ? (
+              <ProjectIconWithOwner
+                project={dbProject}
+                owner={dbProject.owner}
+                open={!isGroupCollapsed && !empty}
+              />
+            ) : (
+              <ProjectIcon
+                project={dbProject ?? { id: key, name: label }}
+                open={!isGroupCollapsed && !empty}
+                className="size-4"
+              />
+            ))}
+          <span className="truncate text-[0.8rem] font-normal text-muted-foreground">
+            {label}
+          </span>
+          {!empty && (
+            <ChevronRight
+              className={cn(
+                'h-3 w-3 shrink-0 text-muted-foreground/50 transition-transform group-hover/label:text-muted-foreground',
+                !isGroupCollapsed && 'rotate-90',
+              )}
+            />
+          )}
+        </button>
+        {(projectSettingsHref ||
+          canArchiveProject ||
+          canShareProject ||
+          followedShared) && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                title="Project actions"
+                aria-label="Project actions"
+                className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground opacity-0 transition-opacity hover:bg-muted-foreground/20 hover:text-foreground group-hover/label:opacity-100 focus:opacity-100"
+              >
+                <MoreHorizontal className="h-3 w-3" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="font-mono">
+              {projectSettingsHref && (
+                <DropdownMenuItem
+                  className="cursor-pointer gap-2 text-xs"
+                  onSelect={() => router.push(projectSettingsHref)}
+                >
+                  <Settings className="h-3.5 w-3.5" />
+                  Project settings
+                </DropdownMenuItem>
+              )}
+              {canShareProject && dbProject && (
+                <DropdownMenuItem
+                  className="cursor-pointer gap-2 text-xs"
+                  onSelect={() =>
+                    setShareTarget({
+                      kind: 'project',
+                      projectId: dbProject.id,
+                      name: dbProject.name,
+                      initialScope: 'sessions',
+                    })
+                  }
+                >
+                  <Share className="h-3.5 w-3.5" />
+                  Share project…
+                </DropdownMenuItem>
+              )}
+              {canArchiveProject && dbProject && (
+                <DropdownMenuItem
+                  className="cursor-pointer gap-2 text-xs"
+                  onSelect={() => void handleArchiveProject(dbProject.id)}
+                >
+                  <Archive className="h-3.5 w-3.5" />
+                  Archive project
+                </DropdownMenuItem>
+              )}
+              {followedShared && sharedBoard && (
+                <DropdownMenuItem
+                  className="cursor-pointer gap-2 text-xs"
+                  onSelect={() =>
+                    router.push(`/dashboard/tasks?project=${encodeURIComponent(followedShared.id)}`)
+                  }
+                >
+                  <ListTodo className="h-3.5 w-3.5" />
+                  Tasks
+                </DropdownMenuItem>
+              )}
+              {projectAutomationsHref && (
+                <DropdownMenuItem
+                  className="cursor-pointer gap-2 text-xs"
+                  onSelect={() => router.push(projectAutomationsHref)}
+                >
+                  <CalendarClock className="h-3.5 w-3.5" />
+                  Automations
+                </DropdownMenuItem>
+              )}
+              {followedShared && (
+                <DropdownMenuItem
+                  className="cursor-pointer gap-2 text-xs"
+                  onSelect={() => void handleSetFollowed(followedShared, false)}
+                >
+                  <PanelLeftClose className="h-3.5 w-3.5" />
+                  Remove from sidebar
+                </DropdownMenuItem>
+              )}
+              {followedShared && (
+                <DropdownMenuItem
+                  className="cursor-pointer gap-2 text-xs"
+                  onSelect={() => setLeavingProject(followedShared)}
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  Leave project
+                </DropdownMenuItem>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+        {newSessionTarget && (
+          <NewSessionButton
+            href={newSessionTarget}
+            label={label}
+            onNavigate={router.push}
+          />
+        )}
+      </div>
+    ) : null;
+    return (
+      <div
+        key={groupKey}
+        className={cn('mb-1', draggingProject === key && 'opacity-50')}
+        onDragOver={
+          canDrag && draggingProject !== null
+            ? (event) => {
+                event.preventDefault();
+                const rect = event.currentTarget.getBoundingClientRect();
+                handleProjectDragOver(key, event.clientY > rect.top + rect.height / 2);
+              }
+            : undefined
+        }
+        onDrop={
+          canDrag && draggingProject !== null
+            ? (event) => event.preventDefault()
+            : undefined
+        }
+      >
+        {projectHeader &&
+          (projectSettingsHref ? (
+            <ContextMenu>
+              <ContextMenuTrigger asChild>{projectHeader}</ContextMenuTrigger>
+              <ContextMenuContent className="font-mono">
+                <ContextMenuItem
+                  className="cursor-pointer gap-2 text-xs"
+                  onSelect={() => router.push(projectSettingsHref)}
+                >
+                  <Settings className="h-3.5 w-3.5" />
+                  Project settings
+                </ContextMenuItem>
+              </ContextMenuContent>
+            </ContextMenu>
+          ) : (
+            projectHeader
+          ))}
+        {!isGroupCollapsed && (
+          // Indent sessions a step in from their group header so they
+          // read as children, not siblings — matching the worktree
+          // split's pl-2, whether or not worktree display is on.
+          <div className={cn('space-y-0.5', !split && 'pl-2')}>
+            {!split
+              ? instances.map((instance) =>
+                  renderSession(
+                    instance,
+                    machineBadges
+                      ? { machineLabel: machineLabel(instance.machine_id ?? null) }
+                      : undefined,
+                  ),
+                )
+              : subs.map((rsub) => {
+                  const subKey = scope === null ? rsub.key : `${scope}::${rsub.key}`;
+                const isSubCollapsed = collapsedGroups.has(subKey);
+                  const remove = rsub.remove;
+                  return (
+                    <div key={rsub.key}>
+                      <WorktreeSubGroupHeader
+                        label={rsub.label}
+                        checkoutRef={rsub.checkoutRef}
+                        collapsed={isSubCollapsed}
+                        onToggleCollapsed={() => toggleGroupCollapsed(subKey)}
+                        newSessionDirectory={rsub.directory}
+                        machineId={rsub.machineId}
+                        machineLabel={rsub.machineLabel}
+                        worktreePath={rsub.worktreePath}
+                        worktreeBranch={rsub.worktreeBranch}
+                        empty={rsub.instances.length === 0}
+                        missing={rsub.missing}
+                        pr={rsub.pr}
+                        onNavigate={router.push}
+                        onRequestDelete={
+                          remove
+                            ? () =>
+                                void requestWorktreeDelete({
+                                  ...remove,
+                                  missing: rsub.missing,
+                                  instances: rsub.instances,
+                                })
+                            : undefined
+                        }
+                      />
+                      {!isSubCollapsed && rsub.instances.length > 0 && (
+                        <div className="space-y-0.5 pl-2">
+                          {rsub.instances.map((instance) => renderSession(instance))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+          </div>
+        )}
+        {/* Other people's sessions in this project, after your own
+            and apart from them — a sibling of the branch rows. */}
+        {!isGroupCollapsed && team.length > 0 && (
+          <TeamSubGroup
+            label={teamRowLabel(team, dbProject)}
+            sessions={team}
+            expanded={expandedTeams.has(key)}
+            onToggle={() => toggleTeamExpanded(key)}
+            working={team.some(
+              (i) =>
+                i.status === 'ACTIVE' &&
+                isReachable(resolveLiveState(i, undefined, livenessNow)),
+            )}
+            renderSession={(instance) => renderSession(instance)}
+          />
+        )}
+      </div>
+    );
+  };
+
   return (
     <>
       <div className="flex-1 flex flex-col min-h-0">
@@ -1843,15 +2287,35 @@ export function SidebarSessions({
                     />
                   ))}
                 </FilterSubRow>
-                {/* Worktree is a sub-dimension of project and desktop-only, so
-                    the row only appears where it does anything. */}
-                {enableWorktrees && groupBy === 'project' && (
-                  <FilterSubRow label="Display" value={displayWorktrees ? 'Worktree' : 'Off'}>
-                    <FilterOptionItem
-                      label="Worktree"
-                      selected={displayWorktrees}
-                      onSelect={() => handleSetDisplayWorktrees(!displayWorktrees)}
-                    />
+                {/* Worktree is a sub-dimension of project, and Machines needs
+                    sessions of two machines, so each option only appears where
+                    it does anything (and the row with them). */}
+                {((enableWorktrees && groupBy === 'project') || machinesOffered) && (
+                  <FilterSubRow
+                    label="Display"
+                    value={
+                      [
+                        enableWorktrees && groupBy === 'project' && displayWorktrees ? 'Worktree' : null,
+                        machinesViewOn ? 'Machines' : null,
+                      ]
+                        .filter(Boolean)
+                        .join(', ') || 'Off'
+                    }
+                  >
+                    {enableWorktrees && groupBy === 'project' && (
+                      <FilterOptionItem
+                        label="Worktree"
+                        selected={displayWorktrees}
+                        onSelect={() => handleSetDisplayWorktrees(!displayWorktrees)}
+                      />
+                    )}
+                    {machinesOffered && (
+                      <FilterOptionItem
+                        label="Machines"
+                        selected={displayMachines}
+                        onSelect={() => handleSetDisplayMachines(!displayMachines)}
+                      />
+                    )}
                   </FilterSubRow>
                 )}
                 <DropdownMenuSeparator />
@@ -1924,318 +2388,33 @@ export function SidebarSessions({
             </div>
           ) : (
             <div className="space-y-1 pb-2">
-              {renderLayout.map((entry) => {
-                const { key, label, instances } = entry.group;
-                const { isDraggableProject, split, empty, machineBadges, newSessionTarget, subs } =
-                  entry;
-                // Other people's open sessions here, under the Team row.
-                const team = teamByProject.get(key) ?? [];
-                if (!split && !empty && instances.length === 0 && team.length === 0) return null;
-                const isGroupCollapsed = label !== null && collapsedGroups.has(key);
-                // The DB project this group maps to (only meaningful when
-                // grouping by project — time/status keys aren't project ids).
-                // Drives the leading icon, the Archive action, and the settings
-                // link's project identity.
-                const dbProject = groupBy === 'project' ? projectsById.get(key) : undefined;
-                // Settings and Archive are admin+ on the project; hidden, not
-                // just refused, for anyone below (the backend 403s anyway).
-                const canManageProject =
-                  dbProject !== undefined && projectRoleAtLeast(dbProject.role, 'admin');
-                const canArchiveProject = canManageProject && !dbProject.is_archived;
-                // Share links need the DB project and admin standing on it
-                // (an absent role reads as viewer — never as owner).
-                const canShareProject =
-                  canShare &&
-                  dbProject !== undefined &&
-                  projectRoleAtLeast(dbProject.role, 'admin');
-                // "Project settings" opens the per-project pane in Settings,
-                // routed by the DB project id (the pane resolves folders and
-                // worktree config from the project's own directory rows).
-                const projectSettingsHref =
-                  dbProject && canManageProject ? settingsHrefForProject(dbProject.id) : null;
-                // A project someone shared with us that we follow into this list:
-                // it can be taken out again, left, and — with the tasks
-                // scope — its board opened, like under "Shared with me".
-                const followedShared =
-                  dbProject !== undefined && isFollowedSharedProject(dbProject) ? dbProject : null;
-                const sharedBoard = followedShared?.scopes?.includes('tasks') ?? false;
-                // A followed shared project's automations, beside its task
-                // board, like under "Shared with me". Your own project's menu
-                // manages the project instead; its tasks and automations are
-                // each a page with a project picker.
-                const projectAutomationsHref =
-                  followedShared && (followedShared.scopes ?? []).includes('automations')
-                    ? `/dashboard/automation?project=${encodeURIComponent(followedShared.id)}`
-                    : null;
-                const projectHeader = label ? (
-                  // Wrapper carries the drag handle and hover group so the
-                  // collapse toggle, actions menu, and "+" can be sibling buttons
-                  // (a button cannot nest inside a button).
-                  <div
-                    draggable={isDraggableProject}
-                    onDragStart={
-                      isDraggableProject
-                        ? (event) => {
-                            event.dataTransfer.effectAllowed = 'move';
-                            event.dataTransfer.setData('text/plain', key);
-                            handleProjectDragStart(key);
-                          }
-                        : undefined
-                    }
-                    onDragEnd={isDraggableProject ? handleProjectDragEnd : undefined}
-                    className={cn(
-                      'group/label flex w-full items-center gap-1 px-2 py-1 mt-2 first:mt-0',
-                      isDraggableProject && 'cursor-grab active:cursor-grabbing',
-                    )}
-                  >
-                    <button
-                      type="button"
-                      onClick={
-                        empty && newSessionTarget
-                          ? () => router.push(newSessionTarget)
-                          : () => toggleGroupCollapsed(key)
-                      }
-                      aria-expanded={empty ? undefined : !isGroupCollapsed}
-                      className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left"
-                    >
-                      {/* Project groups show the DB project's image/emoji, or a
-                          folder that opens with the group; time/status groups
-                          have no project identity, so no icon (§5a). */}
-                      {groupBy === 'project' &&
-                        (dbProject?.owner ? (
-                          <ProjectIconWithOwner
-                            project={dbProject}
-                            owner={dbProject.owner}
-                            open={!isGroupCollapsed && !empty}
+              {!machineSections
+                ? renderLayout.map((entry) => renderEntry(entry, null))
+                : [
+                    ...renderLayout
+                      .filter((entry) => entry.group.key === 'PINNED')
+                      .map((entry) => renderEntry(entry, null)),
+                    ...machineSections.map((section) => {
+                      const machineKey = section.machineId ?? '';
+                      const collapsed = collapsedMachines.has(machineKey);
+                      return (
+                        <div key={`machine::${machineKey}`} className="mt-2 first:mt-0">
+                          <MachineSectionHeader
+                            label={machineLabel(section.machineId) ?? '…'}
+                            offline={section.offline}
+                            count={section.count}
+                            collapsed={collapsed}
+                            onToggle={() => toggleMachineCollapsed(machineKey)}
                           />
-                        ) : (
-                          <ProjectIcon
-                            project={dbProject ?? { id: key, name: label }}
-                            open={!isGroupCollapsed && !empty}
-                            className="size-4"
-                          />
-                        ))}
-                      <span className="truncate text-[0.8rem] font-normal text-muted-foreground">
-                        {label}
-                      </span>
-                      {!empty && (
-                        <ChevronRight
-                          className={cn(
-                            'h-3 w-3 shrink-0 text-muted-foreground/50 transition-transform group-hover/label:text-muted-foreground',
-                            !isGroupCollapsed && 'rotate-90',
+                          {!collapsed && (
+                            <div className="space-y-1 border-l border-border/50 ml-3.5 pl-1">
+                              {section.entries.map((entry) => renderEntry(entry, `m:${machineKey}`))}
+                            </div>
                           )}
-                        />
-                      )}
-                    </button>
-                    {(projectSettingsHref ||
-                      canArchiveProject ||
-                      canShareProject ||
-                      followedShared) && (
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <button
-                            type="button"
-                            title="Project actions"
-                            aria-label="Project actions"
-                            className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground opacity-0 transition-opacity hover:bg-muted-foreground/20 hover:text-foreground group-hover/label:opacity-100 focus:opacity-100"
-                          >
-                            <MoreHorizontal className="h-3 w-3" />
-                          </button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="font-mono">
-                          {projectSettingsHref && (
-                            <DropdownMenuItem
-                              className="cursor-pointer gap-2 text-xs"
-                              onSelect={() => router.push(projectSettingsHref)}
-                            >
-                              <Settings className="h-3.5 w-3.5" />
-                              Project settings
-                            </DropdownMenuItem>
-                          )}
-                          {canShareProject && dbProject && (
-                            <DropdownMenuItem
-                              className="cursor-pointer gap-2 text-xs"
-                              onSelect={() =>
-                                setShareTarget({
-                                  kind: 'project',
-                                  projectId: dbProject.id,
-                                  name: dbProject.name,
-                                  initialScope: 'sessions',
-                                })
-                              }
-                            >
-                              <Share className="h-3.5 w-3.5" />
-                              Share project…
-                            </DropdownMenuItem>
-                          )}
-                          {canArchiveProject && dbProject && (
-                            <DropdownMenuItem
-                              className="cursor-pointer gap-2 text-xs"
-                              onSelect={() => void handleArchiveProject(dbProject.id)}
-                            >
-                              <Archive className="h-3.5 w-3.5" />
-                              Archive project
-                            </DropdownMenuItem>
-                          )}
-                          {followedShared && sharedBoard && (
-                            <DropdownMenuItem
-                              className="cursor-pointer gap-2 text-xs"
-                              onSelect={() =>
-                                router.push(`/dashboard/tasks?project=${encodeURIComponent(followedShared.id)}`)
-                              }
-                            >
-                              <ListTodo className="h-3.5 w-3.5" />
-                              Tasks
-                            </DropdownMenuItem>
-                          )}
-                          {projectAutomationsHref && (
-                            <DropdownMenuItem
-                              className="cursor-pointer gap-2 text-xs"
-                              onSelect={() => router.push(projectAutomationsHref)}
-                            >
-                              <CalendarClock className="h-3.5 w-3.5" />
-                              Automations
-                            </DropdownMenuItem>
-                          )}
-                          {followedShared && (
-                            <DropdownMenuItem
-                              className="cursor-pointer gap-2 text-xs"
-                              onSelect={() => void handleSetFollowed(followedShared, false)}
-                            >
-                              <PanelLeftClose className="h-3.5 w-3.5" />
-                              Remove from sidebar
-                            </DropdownMenuItem>
-                          )}
-                          {followedShared && (
-                            <DropdownMenuItem
-                              className="cursor-pointer gap-2 text-xs"
-                              onSelect={() => setLeavingProject(followedShared)}
-                            >
-                              <LogOut className="h-3.5 w-3.5" />
-                              Leave project
-                            </DropdownMenuItem>
-                          )}
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    )}
-                    {newSessionTarget && (
-                      <NewSessionButton
-                        href={newSessionTarget}
-                        label={label}
-                        onNavigate={router.push}
-                      />
-                    )}
-                  </div>
-                ) : null;
-                return (
-                  <div
-                    key={key}
-                    className={cn('mb-1', draggingProject === key && 'opacity-50')}
-                    onDragOver={
-                      isDraggableProject && draggingProject !== null
-                        ? (event) => {
-                            event.preventDefault();
-                            const rect = event.currentTarget.getBoundingClientRect();
-                            handleProjectDragOver(key, event.clientY > rect.top + rect.height / 2);
-                          }
-                        : undefined
-                    }
-                    onDrop={
-                      isDraggableProject && draggingProject !== null
-                        ? (event) => event.preventDefault()
-                        : undefined
-                    }
-                  >
-                    {projectHeader &&
-                      (projectSettingsHref ? (
-                        <ContextMenu>
-                          <ContextMenuTrigger asChild>{projectHeader}</ContextMenuTrigger>
-                          <ContextMenuContent className="font-mono">
-                            <ContextMenuItem
-                              className="cursor-pointer gap-2 text-xs"
-                              onSelect={() => router.push(projectSettingsHref)}
-                            >
-                              <Settings className="h-3.5 w-3.5" />
-                              Project settings
-                            </ContextMenuItem>
-                          </ContextMenuContent>
-                        </ContextMenu>
-                      ) : (
-                        projectHeader
-                      ))}
-                    {!isGroupCollapsed && (
-                      // Indent sessions a step in from their group header so they
-                      // read as children, not siblings — matching the worktree
-                      // split's pl-2, whether or not worktree display is on.
-                      <div className={cn('space-y-0.5', !split && 'pl-2')}>
-                        {!split
-                          ? instances.map((instance) =>
-                              renderSession(
-                                instance,
-                                machineBadges
-                                  ? { machineLabel: machineLabel(instance.machine_id ?? null) }
-                                  : undefined,
-                              ),
-                            )
-                          : subs.map((rsub) => {
-                              const isSubCollapsed = collapsedGroups.has(rsub.key);
-                              const remove = rsub.remove;
-                              return (
-                                <div key={rsub.key}>
-                                  <WorktreeSubGroupHeader
-                                    label={rsub.label}
-                                    checkoutRef={rsub.checkoutRef}
-                                    collapsed={isSubCollapsed}
-                                    onToggleCollapsed={() => toggleGroupCollapsed(rsub.key)}
-                                    newSessionDirectory={rsub.directory}
-                                    machineId={rsub.machineId}
-                                    machineLabel={rsub.machineLabel}
-                                    worktreePath={rsub.worktreePath}
-                                    worktreeBranch={rsub.worktreeBranch}
-                                    empty={rsub.instances.length === 0}
-                                    missing={rsub.missing}
-                                    pr={rsub.pr}
-                                    onNavigate={router.push}
-                                    onRequestDelete={
-                                      remove
-                                        ? () =>
-                                            void requestWorktreeDelete({
-                                              ...remove,
-                                              missing: rsub.missing,
-                                              instances: rsub.instances,
-                                            })
-                                        : undefined
-                                    }
-                                  />
-                                  {!isSubCollapsed && rsub.instances.length > 0 && (
-                                    <div className="space-y-0.5 pl-2">
-                                      {rsub.instances.map((instance) => renderSession(instance))}
-                                    </div>
-                                  )}
-                                </div>
-                              );
-                            })}
-                      </div>
-                    )}
-                    {/* Other people's sessions in this project, after your own
-                        and apart from them — a sibling of the branch rows. */}
-                    {!isGroupCollapsed && team.length > 0 && (
-                      <TeamSubGroup
-                        label={teamRowLabel(team, dbProject)}
-                        sessions={team}
-                        expanded={expandedTeams.has(key)}
-                        onToggle={() => toggleTeamExpanded(key)}
-                        working={team.some(
-                          (i) =>
-                            i.status === 'ACTIVE' &&
-                            isReachable(resolveLiveState(i, undefined, livenessNow)),
-                        )}
-                        renderSession={(instance) => renderSession(instance)}
-                      />
-                    )}
-                  </div>
-                );
-              })}
+                        </div>
+                      );
+                    }),
+                  ]}
               {enableInfiniteScroll && isLoadingMoreInstances ? (
                 <div className="flex items-center justify-center py-3 text-muted-foreground">
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
