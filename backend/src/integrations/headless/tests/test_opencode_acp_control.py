@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
+from integrations.headless.inline_reasoning import InlineReasoningSplitter
 from integrations.headless.opencode_acp import OpenCodeACPConfig, OpenCodeACPWrapper
 
 
@@ -45,6 +46,7 @@ def _build_wrapper(
     wrapper._awaiting_input_requested_for_message_id = None
     wrapper._awaiting_after_next_agent_output = False
     wrapper._assistant_chunk_buffer = ""
+    wrapper._inline_reasoning = InlineReasoningSplitter()
     wrapper._drop_stream_output_until_next_prompt = False
 
     # Live ACP session state (populated by _apply_session_state in real runs).

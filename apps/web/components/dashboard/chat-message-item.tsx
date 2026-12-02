@@ -16,6 +16,7 @@ import { stripPermissionModeCommandTokens } from '@/lib/session-control-messages
 import { isTextSelectionClick } from '@/lib/text-selection';
 import { CONTROL_COMMAND_JSON_REGEX, isControlEnvelope } from '@/lib/control-messages';
 import { HighlightedText, useFindHighlight } from '@/components/dashboard/chat-find-context';
+import { splitInlineReasoning } from '@/lib/inline-reasoning';
 
 export type UiAgentType = 'claude' | 'codex' | 'opencode';
 
@@ -31,9 +32,30 @@ export function getMessageVisibleText(message: MessageResponse): string {
   if (USER_SENDER_TYPES.has(message.sender_type)) {
     return formatTaskNotifications(stripPermissionModeCommandTokens(content) || content);
   }
+  const text = agentText(content);
+  // Inline reasoning (`<mm:think>…`) is not part of the reply: it renders as
+  // its own Thinking card (see getInlineReasoning). A row that is nothing but
+  // reasoning keeps its text — it renders as a thinking row.
+  return splitInlineReasoning(text)?.answer || text;
+}
+
+function agentText(content: string): string {
   return isControlEnvelope(content)
     ? content.replace(CONTROL_COMMAND_JSON_REGEX, '').trim() || content
     : content;
+}
+
+/**
+ * The inline reasoning of an agent reply that also has an answer, or null.
+ * Rows stored before the daemon split `<mm:think>…</mm:think>` off into a
+ * thinking row of their own carry both; MessageItem draws the reasoning as a
+ * Thinking card above the answer. (A row that is *only* reasoning is a
+ * thinking row already — `parseThinkingPayload`.)
+ */
+export function getInlineReasoning(message: MessageResponse): string | null {
+  if (USER_SENDER_TYPES.has(message.sender_type)) return null;
+  const split = splitInlineReasoning(agentText(extractMessageOptions(message.content).content));
+  return split && split.reasoning && split.answer ? split.reasoning : null;
 }
 
 /** Fallback for a tool message rendered outside a tool-group chat item —
@@ -142,6 +164,8 @@ export const MessageItem = memo(function MessageItem({ message, onOptionClick, o
     );
   }
 
+  const inlineReasoning = !isUser ? getInlineReasoning(message) : null;
+
   // Shared bubble chrome, now applied to the image bubble and the text bubble
   // independently (they used to be one element).
   // Agent messages are flat (no bg / border / shadow) so they read as plain
@@ -180,6 +204,11 @@ export const MessageItem = memo(function MessageItem({ message, onOptionClick, o
         </div> */}
         <div className={`flex min-w-0 flex-1 flex-col gap-1.5 ${isUser ? 'items-end' : 'items-stretch'}`}>
           {isUser && byline && <MessageByline person={byline} />}
+          {inlineReasoning && (
+            <div className={`${compact ? '' : 'px-4'} py-0.5 text-sm leading-relaxed font-mono`}>
+              <StandaloneThinkingCard content={inlineReasoning} agentType={agentType} />
+            </div>
+          )}
           {/* Images get their OWN bubble stacked above the text bubble, so an
               image + caption reads as two user messages rather than one. */}
           {attachments.length > 0 && (
