@@ -219,6 +219,54 @@ export function projectsNotOnMachine(
     .sort(comparePickerProjects);
 }
 
+/** Where a session in a project starts when only the project is named. */
+export type ProjectMachineChoice =
+  /** Set up on this online machine: start in its folder there. */
+  | { kind: 'linked'; machineId: string; path: string }
+  /** Set up on no online machine: ask where it lives on this one. */
+  | { kind: 'set-up'; machineId: string }
+  /** Set up only on offline machines: point at one, so the composer says
+   * why nothing can start. */
+  | { kind: 'offline'; machineId: string; path: string };
+
+/**
+ * The machine a session in `project` starts on when the user named only the
+ * project: the sidebar's project "+", a task, a `?projectId=` link. A machine
+ * where the project is set up and that is online wins, so nobody is asked
+ * where a project lives while one of their machines already has it; the
+ * first such machine in `preferred` (the caller's order, e.g. this computer,
+ * then the project's newest session's machine, then the selected one), else
+ * in `machines` order. With none, the first online machine in that same order
+ * is the one to set it up on (when the user may link a folder), and failing
+ * that an offline machine that has it. Null when there is nowhere to go.
+ */
+export function pickProjectMachine(
+  project: ProjectResponse,
+  machines: readonly { machine_id: string; online: boolean }[],
+  preferred: readonly (string | null | undefined)[],
+): ProjectMachineChoice | null {
+  const online = new Set(machines.filter((m) => m.online).map((m) => m.machine_id));
+  const known = new Set(machines.map((m) => m.machine_id));
+  const order = [...preferred, ...machines.map((m) => m.machine_id)].filter(
+    (id): id is string => !!id && known.has(id),
+  );
+  const linkOn = (id: string) => project.directories.find((d) => d.machine_id === id);
+
+  for (const id of order) {
+    const link = linkOn(id);
+    if (link && online.has(id)) return { kind: 'linked', machineId: id, path: link.local_path };
+  }
+  if (canLinkMyFolder(project)) {
+    const target = order.find((id) => online.has(id));
+    if (target) return { kind: 'set-up', machineId: target };
+  }
+  for (const id of order) {
+    const link = linkOn(id);
+    if (link) return { kind: 'offline', machineId: id, path: link.local_path };
+  }
+  return null;
+}
+
 /** `C:\…`, `C:/…` or a `\\server` share: a Windows path, which never carries
  * over to another machine's filesystem as written. */
 function isWindowsPath(path: string): boolean {

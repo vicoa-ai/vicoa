@@ -6,6 +6,7 @@ import {
   joinSubpath,
   newProjectFolder,
   pathBasename,
+  pickProjectMachine,
   projectsNotOnMachine,
   projectsOnMachine,
   relativeSubpath,
@@ -244,6 +245,82 @@ describe('projectsNotOnMachine', () => {
       'm1',
     );
     expect(rows.map((p) => p.name)).toEqual(['editor', 'team']);
+  });
+});
+
+describe('pickProjectMachine', () => {
+  const machines = [
+    { machine_id: 'desk', online: true },
+    { machine_id: 'laptop', online: true },
+    { machine_id: 'cloud', online: false },
+  ];
+  const onLaptopAndCloud = project('app', [
+    { machine_id: 'laptop', local_path: '~/code/app' },
+    { machine_id: 'cloud', local_path: '/srv/app' },
+  ]);
+
+  it('starts on an online machine that has the project, without asking', () => {
+    // Sitting at the desktop, which has never seen it: the laptop has it, use it.
+    expect(pickProjectMachine(onLaptopAndCloud, machines, ['desk'])).toEqual({
+      kind: 'linked',
+      machineId: 'laptop',
+      path: '~/code/app',
+    });
+  });
+
+  it('takes the first preferred machine that has it, then the machine order', () => {
+    const everywhere = project('app', [
+      { machine_id: 'desk', local_path: '~/a' },
+      { machine_id: 'laptop', local_path: '~/b' },
+    ]);
+    expect(pickProjectMachine(everywhere, machines, ['desk', 'laptop'])).toMatchObject({
+      machineId: 'desk',
+    });
+    expect(pickProjectMachine(everywhere, machines, [null, 'laptop', 'desk'])).toMatchObject({
+      machineId: 'laptop',
+    });
+    expect(pickProjectMachine(everywhere, machines, [])).toMatchObject({ machineId: 'desk' });
+    // A preference the list doesn't know (a removed machine) is skipped.
+    expect(pickProjectMachine(everywhere, machines, ['gone', 'laptop'])).toMatchObject({
+      machineId: 'laptop',
+    });
+  });
+
+  it('asks where it lives only when no online machine has it', () => {
+    const onCloud = project('app', [{ machine_id: 'cloud', local_path: '/srv/app' }]);
+    expect(pickProjectMachine(onCloud, machines, ['laptop', 'desk'])).toEqual({
+      kind: 'set-up',
+      machineId: 'laptop',
+    });
+    expect(pickProjectMachine(project('new', []), machines, [null, 'desk'])).toEqual({
+      kind: 'set-up',
+      machineId: 'desk',
+    });
+  });
+
+  it('falls back to an offline machine that has it', () => {
+    const offlineOnly = [
+      { machine_id: 'desk', online: false },
+      { machine_id: 'cloud', online: false },
+    ];
+    const onCloud = project('app', [{ machine_id: 'cloud', local_path: '/srv/app' }]);
+    expect(pickProjectMachine(onCloud, offlineOnly, ['desk'])).toEqual({
+      kind: 'offline',
+      machineId: 'cloud',
+      path: '/srv/app',
+    });
+    expect(pickProjectMachine(project('new', []), offlineOnly, ['desk'])).toBeNull();
+  });
+
+  it('never offers to set up a shared project the user can not link', () => {
+    const viewerOnly = project('shared', [{ machine_id: 'cloud', local_path: '/srv/app' }], {
+      owner: { type: 'user', id: 'u2', name: 'S', avatar_image_uri: null, emoji: null, updated_at: null },
+      role: 'viewer',
+    });
+    expect(pickProjectMachine(viewerOnly, machines, ['desk'])).toMatchObject({
+      kind: 'offline',
+      machineId: 'cloud',
+    });
   });
 });
 

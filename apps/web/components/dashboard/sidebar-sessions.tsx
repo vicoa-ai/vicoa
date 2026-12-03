@@ -1246,10 +1246,11 @@ export function SidebarSessions({
         const flatDirectory =
           isDraggableProject && !foreignProject ? instances[0]?.project ?? null : null;
         // A project with a folder linked on any machine starts by id, so the
-        // new-session page opens its folder on the machine in use (or asks
-        // where it lives there). The newest session's folder would be a path
-        // on whichever machine ran it. Kept for a project linked nowhere,
-        // which has nothing else to go on.
+        // new-session page picks an online machine that has it (this computer
+        // first, then the newest session's machine, passed along) and opens
+        // its folder there. The newest session's folder would be a path on
+        // whichever machine ran it. Kept for a project linked nowhere, which
+        // has nothing else to go on.
         const linkedAnywhere = !!dbProject && dbProject.directories.length > 0;
         // No one's session is in this project (withEmptyProjectGroups added
         // it): the row starts one there instead of collapsing nothing, and the
@@ -1267,7 +1268,11 @@ export function SidebarSessions({
           newSessionTarget: empty
             ? newSessionHref({ projectId: key })
             : flatDirectory
-              ? newSessionHref(linkedAnywhere ? { projectId: key } : { directory: flatDirectory })
+              ? newSessionHref(
+                  linkedAnywhere
+                    ? { projectId: key, recentMachineId: instances[0]?.machine_id }
+                    : { directory: flatDirectory },
+                )
               : null,
           subs: [] as RenderedSubGroup[],
         };
@@ -1371,7 +1376,11 @@ export function SidebarSessions({
           split: true,
           empty: false,
           newSessionTarget: splitDirectory
-            ? newSessionHref(linkedAnywhere ? { projectId: key } : { directory: splitDirectory })
+            ? newSessionHref(
+                linkedAnywhere
+                  ? { projectId: key, recentMachineId: instances[0]?.machine_id }
+                  : { directory: splitDirectory },
+              )
             : null,
           subs,
         };
