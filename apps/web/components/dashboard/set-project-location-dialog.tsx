@@ -24,7 +24,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Check, Copy, FolderOpen, Loader2 } from 'lucide-react';
 
 import { homeRelative, MachineFolderBrowser } from '@/components/dashboard/machine-folder-browser';
-import { ProjectIcon } from '@/components/dashboard/task-ui';
 import { rpcGitIdentity, rpcListFiles } from '@/components/files-git-panel/rpc';
 import { Button } from '@/components/ui/button';
 import {
@@ -308,11 +307,8 @@ function LocationForm({
   return (
     <>
       <DialogHeader>
-        <DialogTitle className="flex min-w-0 items-center gap-2">
-          <ProjectIcon project={project} />
-          <span className="truncate">
-            Set up {project.name} on {machineName}
-          </span>
+        <DialogTitle className="truncate">
+          Set up {project.name} on {machineName}
         </DialogTitle>
         <DialogDescription className="sr-only">
           Choose where {project.name} lives on {machineName}.
