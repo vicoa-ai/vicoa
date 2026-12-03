@@ -19,23 +19,24 @@ String? _sessionMachineId(dynamic session) {
   return id.isEmpty ? null : id;
 }
 
-/// [sessions] (newest first) by the machine they ran on: the online machines,
-/// then the offline ones, each by its newest session; sessions with no machine
-/// last. Each section keeps the input's order.
-List<MachineSessions> sessionsByMachine(List<dynamic> sessions, bool Function(String machineId) isOnline) {
-  // A LinkedHashMap: first appearance is the newest session, so insertion
-  // order is the "by newest" order within a rank.
+/// [sessions] by the machine they ran on, in [order]: the machine ids as
+/// `GET /machines` lists them, which puts the owner's dragged order (made in
+/// the web or desktop sidebar) first. A machine missing from [order] (the list
+/// not loaded yet) follows the known ones, by id; sessions with no machine
+/// come last. Neither a session's activity nor a machine going offline moves a
+/// section. Each section keeps the input's order.
+List<MachineSessions> sessionsByMachine(List<dynamic> sessions, List<String> order) {
   final byMachine = <String?, List<dynamic>>{};
   for (final session in sessions) {
     byMachine.putIfAbsent(_sessionMachineId(session), () => []).add(session);
   }
-  int rank(String? id) => id == null ? 2 : (isOnline(id) ? 0 : 1);
-  final ids = byMachine.keys.toList();
-  final order = {for (var i = 0; i < ids.length; i++) ids[i]: i};
-  ids.sort((a, b) {
-    final byRank = rank(a).compareTo(rank(b));
-    return byRank != 0 ? byRank : order[a]!.compareTo(order[b]!);
-  });
+  final rank = {for (var i = 0; i < order.length; i++) order[i]: i};
+  int place(String? id) => id == null ? order.length + 1 : (rank[id] ?? order.length);
+  final ids = byMachine.keys.toList()
+    ..sort((a, b) {
+      final byPlace = place(a).compareTo(place(b));
+      return byPlace != 0 ? byPlace : (a ?? '').compareTo(b ?? '');
+    });
   return [for (final id in ids) MachineSessions(machineId: id, sessions: byMachine[id]!)];
 }
 

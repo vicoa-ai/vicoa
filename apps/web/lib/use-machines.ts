@@ -2,13 +2,13 @@
 
 /**
  * The caller's machines, as one SWR read that readers share (the sidebar's
- * machine badges, for now). Like `useProjects`, a remount starts from the last
+ * machine badges and its Machines view). Like `useProjects`, a remount starts from the last
  * list while SWR revalidates behind it. Machines live on the cloud backend, so
  * the logged-out desktop (local daemon only) has nothing to ask; the key goes
  * null there, and when `enabled` is false, and SWR never fetches.
  */
 
-import useSWR from 'swr';
+import useSWR, { type KeyedMutator } from 'swr';
 
 import { getBackendAPI, type MachineSummary } from '@/lib/backend-api';
 import { machineDisplayName } from '@/lib/machine-display';
@@ -19,13 +19,15 @@ export const MACHINES_KEY = 'machines';
 export function useMachines(enabled: boolean = true): {
   /** undefined until the first load (or when the load failed with no cache). */
   machines: MachineSummary[] | undefined;
+  /** Rewrites the shared list (a reorder) or, called bare, refetches it. */
+  mutate: KeyedMutator<MachineSummary[]>;
 } {
-  const { data } = useSWR<MachineSummary[]>(
+  const { data, mutate } = useSWR<MachineSummary[]>(
     enabled && !isDesktopLocal() ? MACHINES_KEY : null,
     () => getBackendAPI(true).listMachines(),
     { shouldRetryOnError: false },
   );
-  return { machines: data };
+  return { machines: data, mutate };
 }
 
 /**

@@ -7,7 +7,7 @@ Map<String, dynamic> _session(String id, String? machineId) => {'id': id, if (ma
 
 void main() {
   group('sessionsByMachine', () {
-    test('online machines first, then offline, then no machine; each by its newest session', () {
+    test('follows the machine order, whatever the sessions\' activity; no machine last', () {
       // Newest first, as Home sorts them.
       final sessions = [
         _session('1', 'cloud'),
@@ -16,14 +16,26 @@ void main() {
         _session('4', 'desk'),
         _session('5', 'laptop'),
       ];
-      final sections = sessionsByMachine(sessions, (id) => id != 'cloud');
-      expect(sections.map((s) => s.machineId), ['laptop', 'desk', 'cloud', null]);
-      expect(sections.first.sessions.map((s) => s['id']), ['3', '5']);
+      final sections = sessionsByMachine(sessions, ['desk', 'cloud', 'laptop']);
+      expect(sections.map((s) => s.machineId), ['desk', 'cloud', 'laptop', null]);
+      expect(sections[2].sessions.map((s) => s['id']), ['3', '5']);
       expect(sections.last.sessions.map((s) => s['id']), ['2']);
     });
 
+    test('a machine missing from the order follows the known ones, by id', () {
+      final sessions = [
+        _session('1', 'zeta'),
+        _session('2', null),
+        _session('3', 'alpha'),
+        _session('4', 'known'),
+      ];
+      expect(sessionsByMachine(sessions, ['known']).map((s) => s.machineId), ['known', 'alpha', 'zeta', null]);
+      // The list not loaded yet: still a fixed order, not one by activity.
+      expect(sessionsByMachine(sessions, []).map((s) => s.machineId), ['alpha', 'known', 'zeta', null]);
+    });
+
     test('an empty list has no sections', () {
-      expect(sessionsByMachine([], (_) => true), isEmpty);
+      expect(sessionsByMachine([], const []), isEmpty);
     });
   });
 }

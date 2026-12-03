@@ -870,6 +870,19 @@ ENDPOINTS: list[Endpoint] = [
         "owner",
         lambda c, w: c.get(f"/api/v1/machines/{w.owner_machine.id}"),
     ),
+    # Anyone may send an order, but only their own machines are stored: the
+    # owner's machine is dropped from everyone else's echo, and their order
+    # never touches its rank.
+    Endpoint(
+        "PUT /machines/order",
+        "owner_only",
+        "owner",
+        lambda c, w: c.put(
+            "/api/v1/machines/order",
+            json={"machine_ids": [str(w.owner_machine.id)]},
+        ),
+        listed_ids=lambda r: {str(i) for i in r.json()["machine_ids"]},
+    ),
     Endpoint(
         "DELETE /auth/api-keys/{id}",
         "owner_only",
@@ -954,6 +967,7 @@ _LISTED_OBJECT: dict[str, Callable[[World], str]] = {
     "GET /automations?project_id={id}": lambda w: str(w.automation.id),
     "GET /automations?scope=all": lambda w: str(w.automation.id),
     "PUT /automations/order": lambda w: str(w.automation.id),
+    "PUT /machines/order": lambda w: str(w.owner_machine.id),
     "GET /references": lambda w: str(w.task.id),
 }
 

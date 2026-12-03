@@ -441,6 +441,11 @@ class MachineSummary(BaseModel):
     last_heartbeat_at: datetime | None = None
     metadata: dict | None = None
     recent_directories: list[str] = Field(default_factory=list)
+    # The owner's manual rank (0-based) from PUT /machines/order, None for a
+    # machine never dragged into place. The list endpoint already returns
+    # machines in rank order; clients only need this to tell "has a custom
+    # order" from the default one.
+    position: int | None = None
 
     @field_serializer("last_heartbeat_at")
     def serialize_datetime(self, dt: datetime | None, _info):
@@ -451,6 +456,19 @@ class MachineSummary(BaseModel):
 
 class MachineListResponse(BaseModel):
     machines: list[MachineSummary] = Field(default_factory=list)
+
+
+class SetMachineOrderRequest(BaseModel):
+    """The caller's full machine order, first to last. Replaces the previous
+    order wholesale; an empty list resets every machine to the default."""
+
+    machine_ids: list[UUID] = Field(default_factory=list, max_length=1000)
+
+
+class MachineOrderResponse(BaseModel):
+    """The order actually stored: ids that aren't the caller's are dropped."""
+
+    machine_ids: list[UUID]
 
 
 class AgentModelEntry(BaseModel):

@@ -6,10 +6,12 @@ import {
   filterWantsActiveOnly,
   getLastPathPart,
   groupSessions,
+  machineSectionOrder,
   matchesSessionFilters,
   mergeRenderedOrder,
   moveRenderedKey,
   projectGroupKey,
+  rankMachines,
   rankProjects,
   sessionsByMachine,
   spansMachines,
@@ -398,33 +400,81 @@ describe('sessionsByMachine', () => {
   const order = (sections: ReturnType<typeof sessionsByMachine>) =>
     sections.map((s) => [s.machineId, s.instances.map((i) => i.id)]);
 
-  it('puts this computer first, then online, then offline, machine-less last', () => {
+  it('follows the machine order, whatever the sessions\' activity; machine-less last', () => {
     const list = [
       on('off-new', 'off', '2026-01-09T00:00:00.000Z'),
       on('none', null, '2026-01-08T00:00:00.000Z'),
-      on('on-old', 'onA', '2026-01-02T00:00:00.000Z'),
-      on('on-new', 'onB', '2026-01-07T00:00:00.000Z'),
-      on('here', 'local', '2026-01-01T00:00:00.000Z'),
+      on('b-new', 'b', '2026-01-07T00:00:00.000Z'),
+      on('a', 'a', '2026-01-02T00:00:00.000Z'),
+      on('b-old', 'b', '2026-01-01T00:00:00.000Z'),
     ];
-    const online = new Set(['onA', 'onB', 'local']);
-    expect(order(sessionsByMachine(list, 'local', (id) => online.has(id)))).toEqual([
-      ['local', ['here']],
-      ['onB', ['on-new']],
-      ['onA', ['on-old']],
+    expect(order(sessionsByMachine(list, ['a', 'off', 'b']))).toEqual([
+      ['a', ['a']],
       ['off', ['off-new']],
+      ['b', ['b-new', 'b-old']],
       [null, ['none']],
     ]);
   });
 
-  it('orders by each machine\'s newest session, whatever the input order', () => {
+  it('puts a machine missing from the order after the known ones, by id', () => {
     const list = [
-      on('a-old', 'a', '2026-01-01T00:00:00.000Z'),
-      on('b', 'b', '2026-01-03T00:00:00.000Z'),
-      on('a-new', 'a', '2026-01-05T00:00:00.000Z'),
+      on('z', 'z', '2026-01-03T00:00:00.000Z'),
+      on('none', null, '2026-01-02T00:00:00.000Z'),
+      on('y', 'y', '2026-01-02T00:00:00.000Z'),
+      on('k', 'known', '2026-01-01T00:00:00.000Z'),
     ];
-    expect(order(sessionsByMachine(list, null, () => true))).toEqual([
-      ['a', ['a-old', 'a-new']],
-      ['b', ['b']],
+    expect(order(sessionsByMachine(list, ['known']))).toEqual([
+      ['known', ['k']],
+      ['y', ['y']],
+      ['z', ['z']],
+      [null, ['none']],
+    ]);
+    // Not loaded yet: still a fixed order, not one by activity.
+    expect(order(sessionsByMachine(list, [])).map(([id]) => id)).toEqual([
+      'known',
+      'y',
+      'z',
+      null,
+    ]);
+  });
+});
+
+describe('machineSectionOrder', () => {
+  const m = (machine_id: string, position: number | null = null) => ({ machine_id, position });
+
+  it('puts this computer first while nothing is ranked', () => {
+    expect(machineSectionOrder([m('c'), m('b'), m('local'), m('a')], 'local')).toEqual([
+      'local',
+      'c',
+      'b',
+      'a',
+    ]);
+  });
+
+  it('keeps the list order once the owner has one, this computer included', () => {
+    expect(
+      machineSectionOrder([m('b', 0), m('local', 1), m('a', 2), m('new')], 'local'),
+    ).toEqual(['b', 'local', 'a', 'new']);
+  });
+
+  it('is empty before the list loads', () => {
+    expect(machineSectionOrder(undefined, 'local')).toEqual([]);
+  });
+});
+
+describe('rankMachines', () => {
+  it('ranks the given ids first, numbered, and leaves the rest unranked in place', () => {
+    const list = [
+      { machine_id: 'a', position: 0 },
+      { machine_id: 'b', position: null },
+      { machine_id: 'c', position: null },
+      { machine_id: 'd', position: 1 },
+    ];
+    expect(rankMachines(list, ['c', 'a'])).toEqual([
+      { machine_id: 'c', position: 0 },
+      { machine_id: 'a', position: 1 },
+      { machine_id: 'b', position: null },
+      { machine_id: 'd', position: null },
     ]);
   });
 });

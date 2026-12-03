@@ -10,22 +10,42 @@ import { cn } from '@/lib/utils';
  * and needs none), and a collapse toggle, on a tinted, outlined band. The band
  * is what sets the machine apart from the project headers under it, so those
  * rows keep their usual place (no indent, no guide line).
+ *
+ * With `onDragStart` it is also the handle that drags the section into a new
+ * place, as a project header is for its group.
  */
 export function MachineSectionHeader({
   label,
   offline,
   collapsed,
   onToggle,
+  onDragStart,
+  onDragEnd,
 }: {
   label: string;
   offline: boolean;
   collapsed: boolean;
   onToggle: () => void;
+  onDragStart?: () => void;
+  onDragEnd?: () => void;
 }) {
   return (
     // pr-1.5 leaves the band as far from the sidebar's right edge as the list's
     // own pl-2 leaves it from the left.
-    <div className="pr-1.5">
+    <div
+      draggable={onDragStart !== undefined}
+      onDragStart={
+        onDragStart
+          ? (event) => {
+              event.dataTransfer.effectAllowed = 'move';
+              event.dataTransfer.setData('text/plain', label);
+              onDragStart();
+            }
+          : undefined
+      }
+      onDragEnd={onDragEnd}
+      className={cn('pr-1.5', onDragStart && 'cursor-grab active:cursor-grabbing')}
+    >
       <button
         type="button"
         onClick={onToggle}

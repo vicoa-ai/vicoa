@@ -929,8 +929,9 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
   }
 
   /// The list in the Machines view: Pinned on top as in every grouping, then
-  /// each machine's sessions under its name, grouped the way the list is. A
-  /// project with no session isn't listed under any machine.
+  /// each machine's sessions under its name, grouped the way the list is, the
+  /// machines in the order `GET /machines` lists them (the owner's drag order
+  /// first). A project with no session isn't listed under any machine.
   ({SessionGroup? pinned, List<HomeMachineSection> sections}) getMachineSections() {
     final split = _splitPinned();
     final byId = <String, dynamic>{
@@ -943,7 +944,7 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
           ? null
           : SessionGroup(key: kPinnedGroupKey, label: 'Pinned', sessions: split.pinned),
       sections: [
-        for (final section in sessionsByMachine(split.unpinned, online))
+        for (final section in sessionsByMachine(split.unpinned, byId.keys.toList()))
           HomeMachineSection(
             key: 'machine:${section.machineId ?? ''}',
             label: section.machineId != null && byId[section.machineId] != null

@@ -1,6 +1,7 @@
 import {
   projectRoleAtLeast,
   type AgentInstanceResponse,
+  type MachineSummary,
   type ProjectResponse,
 } from '@/lib/backend-api';
 import { isOwnTeamProject } from '@/lib/shared-with-me';
@@ -410,32 +411,67 @@ export interface MachineSection {
 }
 
 /**
- * The Machines view's sections: sessions by the machine they ran on, this
- * computer (`firstMachineId`) first, then the online machines, then the
- * offline ones, each by its newest session; sessions with no machine last.
- * Each section keeps the input's order.
+ * The order of the Machines view's sections, as machine ids: the machine list
+ * as the backend answers it (the owner's dragged order first, then the
+ * machines never ranked). While nothing is ranked, this computer
+ * (`firstMachineId`) goes first; once the owner has an order, that order is
+ * the same on every device, this one included. Neither a session's activity
+ * nor a machine going on- or offline moves a section.
+ */
+export function machineSectionOrder(
+  machines: readonly Pick<MachineSummary, 'machine_id' | 'position'>[] | undefined,
+  firstMachineId: string | null,
+): string[] {
+  const ids = (machines ?? []).map((m) => m.machine_id);
+  if ((machines ?? []).some((m) => m.position != null)) return ids;
+  const first = firstMachineId ? ids.indexOf(firstMachineId) : -1;
+  if (first > 0) ids.unshift(...ids.splice(first, 1));
+  return ids;
+}
+
+/**
+ * A machine list in the order the server answers with after
+ * `PUT /machines/order`: the ranked ids first, numbered from 0, then
+ * everything else unranked in its current order. Lets a drop reorder the
+ * cached list without a refetch.
+ */
+export function rankMachines<T extends Pick<MachineSummary, 'machine_id' | 'position'>>(
+  list: readonly T[],
+  ranked: readonly string[],
+): T[] {
+  const rank = new Map(ranked.map((id, i) => [id, i]));
+  const head = list
+    .filter((m) => rank.has(m.machine_id))
+    .sort((a, b) => (rank.get(a.machine_id) ?? 0) - (rank.get(b.machine_id) ?? 0))
+    .map((m) => ({ ...m, position: rank.get(m.machine_id) ?? null }));
+  const tail = list.filter((m) => !rank.has(m.machine_id)).map((m) => ({ ...m, position: null }));
+  return [...head, ...tail];
+}
+
+/**
+ * The Machines view's sections: sessions by the machine they ran on, in
+ * `order` (see `machineSectionOrder`). A machine missing from `order` (the
+ * list not loaded yet) follows the known ones, by id so it holds still too;
+ * sessions with no machine come last. Each section keeps the input's order.
  */
 export function sessionsByMachine(
   instances: readonly AgentInstanceResponse[],
-  firstMachineId: string | null,
-  isOnline: (machineId: string) => boolean,
+  order: readonly string[],
 ): MachineSection[] {
   const byMachine = new Map<string | null, AgentInstanceResponse[]>();
-  const newest = new Map<string | null, number>();
   for (const inst of instances) {
     const id = inst.machine_id ?? null;
     const list = byMachine.get(id);
     if (list) list.push(inst);
     else byMachine.set(id, [inst]);
-    const at = new Date(inst.latest_message_at || inst.started_at).getTime();
-    newest.set(id, Math.max(newest.get(id) ?? -Infinity, at));
   }
-  const rank = (id: string | null): number =>
-    id === null ? 3 : id === firstMachineId ? 0 : isOnline(id) ? 1 : 2;
+  const rank = new Map(order.map((id, i) => [id, i]));
+  const place = (id: string | null): number =>
+    id === null ? order.length + 1 : (rank.get(id) ?? order.length);
   return Array.from(byMachine, ([machineId, list]) => ({ machineId, instances: list })).sort(
     (a, b) =>
-      rank(a.machineId) - rank(b.machineId) ||
-      (newest.get(b.machineId) ?? 0) - (newest.get(a.machineId) ?? 0),
+      place(a.machineId) - place(b.machineId) ||
+      (a.machineId ?? '').localeCompare(b.machineId ?? ''),
   );
 }
 
