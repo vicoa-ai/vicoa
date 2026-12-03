@@ -7,19 +7,16 @@ import { cn } from '@/lib/utils';
 /**
  * The header of one machine's section in the sidebar's Machines view: its
  * name, a mark only when it is offline (an online machine is the normal case
- * and needs none), how many sessions are listed under it, and a collapse
- * toggle.
+ * and needs none), and a collapse toggle.
  */
 export function MachineSectionHeader({
   label,
   offline,
-  count,
   collapsed,
   onToggle,
 }: {
   label: string;
   offline: boolean;
-  count: number;
   collapsed: boolean;
   onToggle: () => void;
 }) {
@@ -43,7 +40,6 @@ export function MachineSectionHeader({
           !collapsed && 'rotate-90',
         )}
       />
-      <span className="ml-auto shrink-0 text-[10px] text-muted-foreground/50">{count}</span>
     </button>
   );
 }

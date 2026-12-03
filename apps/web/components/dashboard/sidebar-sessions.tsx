@@ -2402,7 +2402,6 @@ export function SidebarSessions({
                           <MachineSectionHeader
                             label={machineLabel(section.machineId) ?? '…'}
                             offline={section.offline}
-                            count={section.count}
                             collapsed={collapsed}
                             onToggle={() => toggleMachineCollapsed(machineKey)}
                           />
