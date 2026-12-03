@@ -132,13 +132,19 @@ finishing the task is a `task update`.
 | `--title <text>` | Rename the session |
 | `--task <TASK_UUID>` | Link to this task |
 | `--unlink-task` | Clear the task link (mutually exclusive with `--task`) |
-| `--worktree <BRANCH>` | File the session under the checkout of its repo with BRANCH checked out |
+| `--worktree <BRANCH>` | File the session under the checkout of its repo with BRANCH checked out. With `--project`, the repo is that project's folder on this machine |
 | `--project <PROJECT>` | File the session under this project: key (`VIC`), name, or id; `none` = No project |
 
-`--project` only changes the project the session is listed under; the folder,
-the running agent and the next resume stay put. It takes the caller's own
-projects (same lookup as `task --project`); team and shared projects are
-app-only.
+On its own, `--project` only changes the project the session is listed under;
+the folder, the running agent and the next resume stay put. It takes the
+caller's own projects (same lookup as `task --project`); team and shared
+projects are app-only.
+
+Together, `--project` and `--worktree` move a session into a worktree of a
+different repo: the branch is looked up in that project's folder on this
+machine instead of the session's own repo, and the session is filed under both
+the project and the worktree. Both apply or neither does: if the project has no
+folder on this machine, or no checkout of it has that branch, nothing changes.
 
 `--worktree` resolves the branch with **local git**, so run it on the machine
 the session lives on. Pass the main checkout's branch to move it back. The agent

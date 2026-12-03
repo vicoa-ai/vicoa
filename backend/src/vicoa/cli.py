@@ -2531,18 +2531,22 @@ Examples:
         help=(
             "File the session under the checkout of its repo that has BRANCH "
             "checked out — a linked worktree, or the main checkout's branch to "
-            "move it back. Resolved with git on this machine, so run it where "
-            "the session lives. The agent keeps running where it is; the "
-            "sidebar group and the next resume follow the new folder."
+            "move it back. With --project, the repo is that project's folder "
+            "on this machine instead of the session's own. Resolved with git on "
+            "this machine, so run it where the session lives. The agent keeps "
+            "running where it is; the sidebar group and the next resume follow "
+            "the new folder."
         ),
     )
     session_update.add_argument(
         "--project",
         metavar="PROJECT",
         help=(
-            f"File the session under this project — {_PROJECT_HELP}. Only the "
-            "grouping changes: the folder, the running agent and the next "
-            "resume stay where they are"
+            f"File the session under this project — {_PROJECT_HELP}. Alone, "
+            "only the grouping changes: the folder, the running agent and the "
+            "next resume stay where they are. With --worktree, BRANCH is looked "
+            "up in this project's folder on this machine (for a session started "
+            "in another repo), and both apply or neither does"
         ),
     )
 

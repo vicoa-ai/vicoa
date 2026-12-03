@@ -171,6 +171,18 @@ checkout's branch to move it back). It is resolved with local git, so run it on
 the machine the session lives on. The agent keeps running where it is; only the
 sidebar group and the next resume follow.
 
+A session filed under a folder outside the worktree's repo (for example, a
+workspace folder that holds several repos) also passes that repo's project:
+
+```bash
+vicoa session update "$VICOA_AGENT_INSTANCE_ID" --project <ref> --worktree <branch>
+```
+
+The branch is then looked up in the project's folder on this machine instead of
+the session's own repo, and the session is filed under both. Both apply or
+neither does: if the project has no folder on this machine, or none of its
+checkouts has that branch, nothing changes.
+
 ### Starting a session
 
 Locally, in this terminal:

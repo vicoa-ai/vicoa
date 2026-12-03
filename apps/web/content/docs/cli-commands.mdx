@@ -308,6 +308,7 @@ vicoa session update <SESSION_ID> --worktree feat/auth
 vicoa session update <SESSION_ID> --worktree main
 vicoa session update <SESSION_ID> --project VIC
 vicoa session update <SESSION_ID> --project none
+vicoa session update <SESSION_ID> --project VIC --worktree feat/auth
 ```
 
 | Flag | Meaning |
@@ -315,14 +316,16 @@ vicoa session update <SESSION_ID> --project none
 | `--title <text>` | Rename the session |
 | `--task <TASK_UUID>` | Link to this task |
 | `--unlink-task` | Clear the task link (mutually exclusive with `--task`) |
-| `--worktree <branch>` | File the session under the checkout of its repo that has `<branch>` checked out — a linked worktree, or the main checkout's branch to move it back |
+| `--worktree <branch>` | File the session under the checkout of its repo that has `<branch>` checked out — a linked worktree, or the main checkout's branch to move it back. With `--project`, the repo is that project's folder on this machine |
 | `--project <project>` | File the session under this project: key (`VIC`), name, or id from `vicoa project ls`; `none` = No project |
 
 Linking drives the task's status from the session's status: a running linked session moves a `backlog` or `todo` task to `in_progress`, and the session finishing moves an `in_progress` task to `done`. A status someone set (in the app, or with `vicoa task update`, including from inside the session) is left alone, so an agent that marks its task `blocked` and then exits leaves it `blocked`.
 
 `--worktree` is for a session whose agent moved into a worktree on its own (the sidebar keeps it under the folder it was started in): the session's sidebar group and the folder its next resume launches in follow the new checkout, while the running agent is left where it is. A session started in a subfolder of the repo lands in the same subfolder of the target. The worktree is resolved with `git worktree list` on this machine, so run it where the session lives; the name is the checked-out branch (the label the sidebar shows), or the directory name for a detached checkout.
 
-`--project` is the CLI side of the **Project** menu on a session in the app's sidebar. It only changes which project the session is listed under: its folder stays the same, and so do the running agent and the folder a resume launches in. It takes your own projects; to file a session under a team project or one shared with you, use the app.
+`--project` is the CLI side of the **Project** menu on a session in the app's sidebar. On its own, it only changes which project the session is listed under: its folder stays the same, and so do the running agent and the folder a resume launches in. It takes your own projects; to file a session under a team project or one shared with you, use the app.
+
+Together, `--project` and `--worktree` move a session into a worktree of a different repo: the branch is looked up in that project's folder on this machine instead of the session's own repo, and the session is filed under both the project and the worktree. Both apply or neither does: if the project has no folder on this machine, or no checkout of it has that branch, nothing changes.
 
 ### vicoa session message
 
