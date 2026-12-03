@@ -30,6 +30,8 @@ import 'package:provider/provider.dart';
 import 'package:go_router/go_router.dart';
 import 'home_model.dart';
 import 'home_group_header.dart';
+import 'home_machine_header.dart';
+import 'project_groups.dart' show SessionGroup;
 export 'home_model.dart';
 import '/auth/supabase_auth/auth_util.dart';
 
@@ -340,48 +342,75 @@ class _HomeWidgetState extends State<HomeWidget>
   }
 
   List<Widget> _buildGroupedSessions() {
-    final groupedSessions = _model.getGroupedSessions();
-    final widgets = <Widget>[];
-    final groupBy = _model.selectedGroupBy;
-    final useLargeHeader = groupBy == 'Project' || groupBy == 'Status';
-
-    for (final group in groupedSessions) {
-      final isCollapsed = _model.isGroupCollapsed(group);
-
-      widgets.add(
-        HomeGroupHeader(
-          group: group,
-          collapsed: isCollapsed,
-          large: useLargeHeader,
-          onTap: group.isEmptyProject
-              ? () => _startNewSessionFlow(projectId: group.key)
-              : () {
-                  setState(() => _model.toggleGroupCollapsed(group));
-                },
+    if (!_model.machinesViewOn) {
+      return [for (final group in _model.getGroupedSessions()) ..._buildGroup(group)];
+    }
+    final view = _model.getMachineSections();
+    return [
+      if (view.pinned != null) ..._buildGroup(view.pinned!),
+      for (final section in view.sections) ...[
+        HomeMachineHeader(
+          label: section.label,
+          offline: section.offline,
+          collapsed: _model.isMachineCollapsed(section),
+          onTap: () => setState(() => _model.toggleMachineCollapsed(section)),
         ),
-      );
-
-      widgets.add(
-        ClipRect(
-          child: AnimatedAlign(
-            duration: const Duration(milliseconds: 200),
-            curve: Curves.easeInOut,
-            alignment: Alignment.topCenter,
-            heightFactor: isCollapsed ? 0.0 : 1.0,
-            child: Column(
-              children: [
-                for (final session in group.sessions)
-                  _buildSessionCard(session, session['status'] ?? 'UNKNOWN',
-                      groupBy: groupBy),
-              ],
+        _collapsible(
+          collapsed: _model.isMachineCollapsed(section),
+          // The machine's groups hang off a guide line, like the web sidebar.
+          child: Container(
+            margin: const EdgeInsetsDirectional.only(start: 13.0, bottom: 4.0),
+            padding: const EdgeInsetsDirectional.only(start: 6.0),
+            decoration: BoxDecoration(
+              border: BorderDirectional(start: BorderSide(color: FlutterFlowTheme.of(context).alternate, width: 1.0)),
             ),
+            child: Column(children: [
+              for (final group in section.groups) ..._buildGroup(group, scope: section.key),
+            ]),
           ),
         ),
-      );
-    }
-
-    return widgets;
+      ],
+    ];
   }
+
+  /// A group's header and its sessions, folded away when collapsed. [scope] is
+  /// the machine section it sits in, in the Machines view.
+  List<Widget> _buildGroup(SessionGroup group, {String? scope}) {
+    final groupBy = _model.selectedGroupBy;
+    final useLargeHeader = groupBy == 'Project' || groupBy == 'Status';
+    final isCollapsed = _model.isGroupCollapsed(group, scope: scope);
+    return [
+      HomeGroupHeader(
+        group: group,
+        collapsed: isCollapsed,
+        large: useLargeHeader,
+        onTap: group.isEmptyProject
+            ? () => _startNewSessionFlow(projectId: group.key)
+            : () {
+                setState(() => _model.toggleGroupCollapsed(group, scope: scope));
+              },
+      ),
+      _collapsible(
+        collapsed: isCollapsed,
+        child: Column(
+          children: [
+            for (final session in group.sessions)
+              _buildSessionCard(session, session['status'] ?? 'UNKNOWN', groupBy: groupBy),
+          ],
+        ),
+      ),
+    ];
+  }
+
+  Widget _collapsible({required bool collapsed, required Widget child}) => ClipRect(
+        child: AnimatedAlign(
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeInOut,
+          alignment: Alignment.topCenter,
+          heightFactor: collapsed ? 0.0 : 1.0,
+          child: child,
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {

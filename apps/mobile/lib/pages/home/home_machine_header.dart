@@ -1,0 +1,74 @@
+import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
+
+import '/flutter_flow/flutter_flow_theme.dart';
+import '/l10n/app_localizations.dart';
+
+/// The header of one machine's section in the Home Machines view: a computer
+/// mark, the machine's name, an "offline" tag only when it is offline (online
+/// is the normal case and needs none), and a chevron that turns as the
+/// section folds. The twin of the web sidebar's `MachineSectionHeader`.
+class HomeMachineHeader extends StatelessWidget {
+  const HomeMachineHeader({
+    super.key,
+    required this.label,
+    required this.offline,
+    required this.collapsed,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool offline;
+  final bool collapsed;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = FlutterFlowTheme.of(context);
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(4.0, 10.0, 0.0, 6.0),
+        child: Row(children: [
+          Icon(Icons.computer_outlined, color: theme.primaryText, size: 18.0),
+          const SizedBox(width: 8.0),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.titleMedium.override(
+                font: GoogleFonts.sourceSans3(fontWeight: FontWeight.w600),
+                fontSize: 17.0,
+                fontWeight: FontWeight.w600,
+                color: theme.primaryText,
+              ),
+            ),
+          ),
+          if (offline) ...[
+            const SizedBox(width: 6.0),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 5.0, vertical: 1.0),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(4.0),
+                border: Border.all(color: theme.alternate, width: 1.0),
+              ),
+              child: Text(
+                AppLocalizations.of(context).homeMachineOffline,
+                style: theme.bodySmall.override(font: GoogleFonts.sourceSans3(), fontSize: 11.0, color: theme.secondaryText),
+              ),
+            ),
+          ],
+          const SizedBox(width: 4.0),
+          AnimatedRotation(
+            turns: collapsed ? -0.25 : 0.0,
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeInOut,
+            child: Icon(Icons.expand_more_rounded, color: theme.secondaryText, size: 20.0),
+          ),
+        ]),
+      ),
+    );
+  }
+}

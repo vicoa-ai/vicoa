@@ -189,7 +189,15 @@ class _AgentFiltersPanelState extends State<AgentFiltersPanel> {
   }
 
   bool _hasNonDefaultGroupBy() {
-    return widget.model.selectedGroupBy != 'Time';
+    return widget.model.selectedGroupBy != 'Time' || widget.model.machinesViewOn;
+  }
+
+  void _onMachinesToggled() {
+    HapticFeedback.lightImpact();
+    setState(() {
+      widget.model.setDisplayMachines(!widget.model.displayMachines);
+    });
+    widget.onStateChanged();
   }
 
   @override
@@ -245,6 +253,20 @@ class _AgentFiltersPanelState extends State<AgentFiltersPanel> {
                               onTap: () => _onGroupBySelected(opt),
                               icon: _kGroupByIcons[opt],
                             ),
+                          // Machines splits the list per machine, on top of
+                          // the grouping; only offered once the sessions ran
+                          // on two or more machines.
+                          if (widget.model.machinesOffered) ...[
+                            _buildHorizontalDivider(),
+                            _buildSectionHeader('DISPLAY'),
+                            _buildOptionRow(
+                              label: 'Machines',
+                              isSelected: widget.model.displayMachines,
+                              onTap: _onMachinesToggled,
+                              icon: Icons.computer_outlined,
+                            ),
+                            const SizedBox(height: 4.0),
+                          ],
                         ],
                       ),
                     ),
