@@ -87,7 +87,14 @@ flutter {
     source '../..'
 }
 
+// Superwall 2.8+ asks for Play Billing 9.1.0, but purchases_flutter 10.x (RevenueCat)
+// is built on Billing 8. Billing 8.3.0 still meets Google's 2026 requirement and
+// Superwall runs on both. Drop this once RevenueCat supports Billing 9.
+configurations.all {
+    resolutionStrategy.force 'com.android.billingclient:billing:8.3.0'
+}
+
 dependencies {
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'
-    implementation "org.jetbrains.kotlin:kotlin-stdlib-jdk7:2.1.0"
+    implementation "org.jetbrains.kotlin:kotlin-stdlib-jdk7:2.3.0"
 }

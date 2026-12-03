@@ -214,7 +214,7 @@ class _WorktreesWidgetState extends State<WorktreesWidget> {
     }
     if (_model.worktrees.isEmpty) {
       return _MessageState(
-        icon: FontAwesomeIcons.codeBranch,
+        icon: FontAwesomeIcons.codeBranch.data,
         title: l10n.worktreesNoWorktreesYet,
         subtitle: l10n.worktreesNoWorktreesSubtitle,
         onRetry: _refresh,

@@ -378,7 +378,7 @@ class _NoCachePlaceholder extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(FontAwesomeIcons.fileCircleXmark, size: 42, color: theme.secondaryText),
+            Icon(FontAwesomeIcons.fileCircleXmark.data, size: 42, color: theme.secondaryText),
             const SizedBox(height: 24),
             Text(
               AppLocalizations.of(context).fileViewerXFileNotDownloaded,

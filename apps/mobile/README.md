@@ -11,7 +11,7 @@ patterns; this file only covers getting a build running.
 ## Prerequisites
 
 - Flutter, managed via [FVM](https://fvm.app/) — `.fvmrc` pins the exact
-  version (`3.38.5`); invoke `flutter` through FVM (`fvm flutter ...`) or
+  version (`3.47.9`); invoke `flutter` through FVM (`fvm flutter ...`) or
   install that Flutter version directly.
 - Xcode (iOS) / Android Studio + an Android SDK (Android).
 - CocoaPods for iOS (`cd ios && pod install`).
