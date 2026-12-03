@@ -348,10 +348,21 @@ class _HomeWidgetState extends State<HomeWidget>
     final view = _model.getMachineSections();
     return [
       if (view.pinned != null) ..._buildGroup(view.pinned!),
-      // Each machine's groups as they always look, under the machine's name.
+      // Each machine's groups as they always look, under a header that folds
+      // them away.
       for (final section in view.sections) ...[
-        HomeMachineHeader(label: section.label, offline: section.offline),
-        for (final group in section.groups) ..._buildGroup(group, scope: section.key),
+        HomeMachineHeader(
+          label: section.label,
+          offline: section.offline,
+          collapsed: _model.isMachineCollapsed(section),
+          onTap: () => setState(() => _model.toggleMachineCollapsed(section)),
+        ),
+        _collapsible(
+          collapsed: _model.isMachineCollapsed(section),
+          child: Column(children: [
+            for (final group in section.groups) ..._buildGroup(group, scope: section.key),
+          ]),
+        ),
       ],
     ];
   }

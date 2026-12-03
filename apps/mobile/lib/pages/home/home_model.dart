@@ -957,6 +957,17 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
     );
   }
 
+  /// Whether a machine's sessions are folded under its header; remembered
+  /// across launches like the Project and Status folds.
+  bool isMachineCollapsed(HomeMachineSection section) =>
+      FFAppState().userPreferences.homeCollapsedGroups.contains(section.key);
+
+  void toggleMachineCollapsed(HomeMachineSection section) {
+    final collapse = !isMachineCollapsed(section);
+    FFAppState().updateUserPreferences((p) =>
+        p..homeCollapsedGroups = withCollapsedGroup(p.homeCollapsedGroups, section.key, collapse));
+  }
+
   List<SessionGroup> getGroupedSessions() {
     final split = _splitPinned();
     return [
