@@ -6,6 +6,7 @@ import {
   filterWantsActiveOnly,
   getLastPathPart,
   groupSessions,
+  matchesSessionFilters,
   mergeRenderedOrder,
   moveRenderedKey,
   projectGroupKey,
@@ -861,3 +862,27 @@ describe('distinctAgentNames', () => {
     expect(distinctAgentNames(list)).toEqual(['Claude Code', 'Codex']);
   });
 });
+
+describe('matchesSessionFilters', () => {
+  const statuses = ['ACTIVE', 'STALE', 'AWAITING_INPUT', 'REVIEWED', 'COMPLETED', 'KILLED'] as const;
+  const passing = (filter: Parameters<typeof matchesSessionFilters>[1]) =>
+    statuses.filter((status) => matchesSessionFilters(make({ status }), filter));
+
+  it('applies each status filter', () => {
+    expect(passing('all')).toEqual([...statuses]);
+    expect(passing('not_closed')).toEqual(['ACTIVE', 'STALE', 'AWAITING_INPUT', 'REVIEWED']);
+    expect(passing('in_progress')).toEqual(['ACTIVE', 'STALE']);
+    expect(passing('in_review')).toEqual(['AWAITING_INPUT']);
+    expect(passing('done')).toEqual(['REVIEWED']);
+    expect(passing('closed')).toEqual(['COMPLETED', 'KILLED']);
+  });
+
+  it('applies the agent filter on top', () => {
+    const codex = make({ agent_type_name: 'codex' });
+    expect(matchesSessionFilters(codex, 'all', 'all')).toBe(true);
+    expect(matchesSessionFilters(codex, 'all', 'codex')).toBe(true);
+    expect(matchesSessionFilters(codex, 'all', 'claude')).toBe(false);
+    expect(matchesSessionFilters(make({ agent_type_name: 'codex', status: 'COMPLETED' }), 'not_closed', 'codex')).toBe(false);
+  });
+});
+

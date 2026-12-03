@@ -259,24 +259,21 @@ class _AgentFiltersPanelState extends State<AgentFiltersPanel> {
                     ),
                     _buildHorizontalDivider(),
                     // Machines heads each machine's sessions with its name, on
-                    // top of the grouping; only offered once the sessions ran
-                    // on two or more machines.
-                    if (widget.model.machinesOffered) ...[
-                      _buildCollapsibleSection(
-                        title: 'Display',
-                        isExpanded: _displayExpanded,
-                        hasActive: widget.model.displayMachines,
-                        onToggle: () => setState(
-                            () => _displayExpanded = !_displayExpanded),
-                        content: _buildOptionRow(
-                          label: 'Machines',
-                          isSelected: widget.model.displayMachines,
-                          onTap: _onMachinesToggled,
-                          icon: Icons.computer_outlined,
-                        ),
+                    // top of the grouping. Always offered, off by default.
+                    _buildCollapsibleSection(
+                      title: 'Display',
+                      isExpanded: _displayExpanded,
+                      hasActive: widget.model.displayMachines,
+                      onToggle: () => setState(
+                          () => _displayExpanded = !_displayExpanded),
+                      content: _buildOptionRow(
+                        label: 'Machines',
+                        isSelected: widget.model.displayMachines,
+                        onTap: _onMachinesToggled,
+                        icon: Icons.dns_outlined,
                       ),
-                      _buildHorizontalDivider(),
-                    ],
+                    ),
+                    _buildHorizontalDivider(),
                     _buildCollapsibleSection(
                       title: 'Filter',
                       isExpanded: _filterExpanded,

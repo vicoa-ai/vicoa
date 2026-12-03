@@ -78,6 +78,7 @@ import {
   filterWantsActiveOnly,
   gitViewKey,
   groupSessions,
+  matchesSessionFilters,
   isAgentScratchWorktree,
   MACHINE_SECTIONS_COLLAPSED_STORAGE_KEY,
   mergeRenderedOrder,
@@ -822,21 +823,30 @@ export function SidebarSessions({
   // desktop has no account for anyone to share with.
   const shared = useSharedSessions({ api: canShare ? api : null, onAccessChanged: refreshProjects });
   const refreshShared = shared.refresh;
-  // Other people's open sessions in the projects listed here — your own, or
-  // shared ones you added — shown under each project's collapsed Team row,
-  // never mixed in with yours (see team-sessions.ts for why). Project view
-  // only: the time and status views are a list of your own work.
+  // Other people's sessions in the projects listed here — your own, or shared
+  // ones you added — shown under each project's collapsed Team row, never
+  // mixed in with yours (see team-sessions.ts for why), through the same
+  // Status and Agent filters as yours. Project view only: the time and status
+  // views are a list of your own work.
   const teamByProject = useMemo(
     () =>
       groupBy === 'project'
-        ? teamSessionsByProject(shared.instances, projectsById)
+        ? teamSessionsByProject(shared.instances, projectsById, (i) =>
+            matchesSessionFilters(i, statusFilter, agentFilter),
+          )
         : new Map<string, AgentInstanceResponse[]>(),
-    [groupBy, shared.instances, projectsById],
+    [groupBy, shared.instances, projectsById, statusFilter, agentFilter],
   );
-  // Follow them live: their frames reach this socket only through the relay's
-  // watcher rooms. Bounded — the relay caps watches per connection.
+  // Follow the open ones live: their frames reach this socket only through
+  // the relay's watcher rooms. Bounded — the relay caps watches per
+  // connection, so a finished session shown under Archived or All takes none.
   const watchedSharedIds = useMemo(
-    () => [...teamByProject.values()].flat().slice(0, 50).map((i) => i.id),
+    () =>
+      [...teamByProject.values()]
+        .flat()
+        .filter((i) => !CLOSED_STATUSES.has(i.status))
+        .slice(0, 50)
+        .map((i) => i.id),
     [teamByProject],
   );
   useWatchInstances(watchedSharedIds);
@@ -1291,13 +1301,10 @@ export function SidebarSessions({
       sidebarGroups.some((g) => g.key !== 'PINNED' && spansMachines(g.instances)),
     [sidebarGroups, groupBy],
   );
-  // The Machines view is offered once the list holds sessions of two or more
-  // machines; with one there is nothing to divide.
-  const machinesOffered = useMemo(
-    () => new Set(recentInstances.map((i) => i.machine_id).filter(Boolean)).size >= 2,
-    [recentInstances],
-  );
-  const machinesViewOn = displayMachines && machinesOffered;
+  // The Machines view follows its toggle alone, whatever the loaded sessions
+  // are: tied to them, the list would regroup on its own as a session was
+  // archived, a page loaded or the status filter changed.
+  const machinesViewOn = displayMachines;
   const { machines: machineRows } = useMachines(anyProjectSpansMachines || machinesViewOn);
   const machineLabel = useMemo(() => machineLabeler(machineRows), [machineRows]);
 
@@ -2287,37 +2294,32 @@ export function SidebarSessions({
                     />
                   ))}
                 </FilterSubRow>
-                {/* Worktree is a sub-dimension of project, and Machines needs
-                    sessions of two machines, so each option only appears where
-                    it does anything (and the row with them). */}
-                {((enableWorktrees && groupBy === 'project') || machinesOffered) && (
-                  <FilterSubRow
-                    label="Display"
-                    value={
-                      [
-                        enableWorktrees && groupBy === 'project' && displayWorktrees ? 'Worktree' : null,
-                        machinesViewOn ? 'Machines' : null,
-                      ]
-                        .filter(Boolean)
-                        .join(', ') || 'Off'
-                    }
-                  >
-                    {enableWorktrees && groupBy === 'project' && (
-                      <FilterOptionItem
-                        label="Worktree"
-                        selected={displayWorktrees}
-                        onSelect={() => handleSetDisplayWorktrees(!displayWorktrees)}
-                      />
-                    )}
-                    {machinesOffered && (
-                      <FilterOptionItem
-                        label="Machines"
-                        selected={displayMachines}
-                        onSelect={() => handleSetDisplayMachines(!displayMachines)}
-                      />
-                    )}
-                  </FilterSubRow>
-                )}
+                {/* Worktree is a sub-dimension of project, so it only appears
+                    where it does anything; Machines is always offered. */}
+                <FilterSubRow
+                  label="Display"
+                  value={
+                    [
+                      enableWorktrees && groupBy === 'project' && displayWorktrees ? 'Worktree' : null,
+                      machinesViewOn ? 'Machines' : null,
+                    ]
+                      .filter(Boolean)
+                      .join(', ') || 'Off'
+                  }
+                >
+                  {enableWorktrees && groupBy === 'project' && (
+                    <FilterOptionItem
+                      label="Worktree"
+                      selected={displayWorktrees}
+                      onSelect={() => handleSetDisplayWorktrees(!displayWorktrees)}
+                    />
+                  )}
+                  <FilterOptionItem
+                    label="Machines"
+                    selected={displayMachines}
+                    onSelect={() => handleSetDisplayMachines(!displayMachines)}
+                  />
+                </FilterSubRow>
                 <DropdownMenuSeparator />
                 <FilterSubRow
                   label="Status"
@@ -2405,8 +2407,11 @@ export function SidebarSessions({
                             collapsed={collapsed}
                             onToggle={() => toggleMachineCollapsed(machineKey)}
                           />
+                          {/* The rows sit where they do without the view:
+                              the band above marks the machine, so they need
+                              no indent or guide line of their own. */}
                           {!collapsed && (
-                            <div className="space-y-1 border-l border-border/50 ml-3.5 pl-1">
+                            <div className="mt-1 space-y-1">
                               {section.entries.map((entry) => renderEntry(entry, `m:${machineKey}`))}
                             </div>
                           )}
@@ -2428,6 +2433,9 @@ export function SidebarSessions({
               api={api}
               instances={shared.instances}
               projectsById={projectsById}
+              statusFilter={statusFilter}
+              agentFilter={agentFilter}
+              now={livenessNow}
               onProjectsChanged={() => {
                 refreshProjects();
                 refreshShared();

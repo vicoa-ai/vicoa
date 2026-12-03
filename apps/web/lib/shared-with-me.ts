@@ -111,3 +111,18 @@ export function groupSharedWithMe(
   }
   return [...groups, ...byOwner.values()];
 }
+
+/**
+ * `groups` with only the sessions that pass `matches` (the sidebar's Status and
+ * Agent filters). A project keeps its header when none pass, as the user's own
+ * projects stay listed with no session; a group of sessions shared on their
+ * own is nothing but those sessions, so it goes once they are all filtered out.
+ */
+export function filterSharedGroups(
+  groups: readonly SharedGroup[],
+  matches: (instance: AgentInstanceResponse) => boolean,
+): SharedGroup[] {
+  return groups
+    .map((group) => ({ ...group, instances: group.instances.filter(matches) }))
+    .filter((group) => group.kind === 'project' || group.instances.length > 0);
+}

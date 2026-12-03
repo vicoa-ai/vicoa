@@ -38,12 +38,18 @@ import { PrincipalAvatar } from '@/components/ui/principal-avatar';
 import { AgentTypeIcon } from '@/components/dashboard/agent-type-icon';
 import { ProjectIcon } from '@/components/dashboard/task-ui';
 import { ConfirmDeleteDialog } from '@/components/dashboard/session-dialogs';
+import { SnakeLoader } from '@/components/dashboard/snake-loader';
 import { formatSidebarTime, getSessionTitle } from '@/components/dashboard/session-display';
 import type BackendAPI from '@/lib/backend-api';
 import type { AgentInstanceResponse, PrincipalResponse, ProjectResponse } from '@/lib/backend-api';
-import { CLOSED_STATUSES } from '@/components/dashboard/session-grouping';
+import {
+  CLOSED_STATUSES,
+  matchesSessionFilters,
+  type StatusFilter,
+} from '@/components/dashboard/session-grouping';
 import { principalFromResponse } from '@/lib/principals';
-import { canFollowProject, groupSharedWithMe } from '@/lib/shared-with-me';
+import { canFollowProject, filterSharedGroups, groupSharedWithMe } from '@/lib/shared-with-me';
+import { isReachable, resolveLiveState } from '@/lib/session-liveness';
 import { sessionRowPeople } from '@/lib/session-people';
 import { SessionRowAvatars } from '@/components/dashboard/session-participants';
 import { cn } from '@/lib/utils';
@@ -57,13 +63,20 @@ function sessionHref(instanceId: string): string {
 function SharedSessionRow({
   instance,
   selected,
+  now,
   onOpen,
 }: {
   instance: AgentInstanceResponse;
   selected: boolean;
+  /** The sidebar's liveness clock. */
+  now: number;
   onOpen: () => void;
 }) {
   const done = CLOSED_STATUSES.has(instance.status);
+  // Working, by the rule the user's own rows and the Team row use: an ACTIVE
+  // session whose machine still answers. Without it a running session here
+  // looked exactly like an idle one.
+  const working = instance.status === 'ACTIVE' && isReachable(resolveLiveState(instance, undefined, now));
   return (
     <Button
       variant="subtle"
@@ -76,7 +89,11 @@ function SharedSessionRow({
     >
       <span className="flex w-full min-w-0 items-center justify-between gap-1">
         <span className="flex min-w-0 items-center gap-1 truncate">
-          <AgentTypeIcon agentTypeName={instance.agent_type_name ?? null} whiteForOpenAI />
+          {working ? (
+            <SnakeLoader size={13} />
+          ) : (
+            <AgentTypeIcon agentTypeName={instance.agent_type_name ?? null} whiteForOpenAI />
+          )}
           <span
             className={cn(
               'truncate text-xs font-normal',
@@ -168,12 +185,21 @@ export function SidebarSharedWithMe({
   api,
   instances,
   projectsById,
+  statusFilter,
+  agentFilter,
+  now,
   onProjectsChanged,
   onSetFollowed,
 }: {
   api: BackendAPI | null;
   /** `useSharedSessions` — every session shared with the user. */
   instances: AgentInstanceResponse[];
+  /** The sidebar's Status and Agent filters, which apply here as to the
+      user's own sessions. */
+  statusFilter: StatusFilter;
+  agentFilter: string;
+  /** The sidebar's liveness clock, for the rows' working spinner. */
+  now: number;
   /** The sidebar's own `listProjects(true)` result; shared ones carry `owner`. */
   projectsById: Map<string, ProjectResponse>;
   /** Refetch the project list and the shared sessions, after leaving one. */
@@ -188,8 +214,11 @@ export function SidebarSharedWithMe({
   const [leaving, setLeaving] = useState<ProjectResponse | null>(null);
 
   const groups = useMemo(
-    () => groupSharedWithMe(instances, projectsById.values()),
-    [instances, projectsById],
+    () =>
+      filterSharedGroups(groupSharedWithMe(instances, projectsById.values()), (i) =>
+        matchesSessionFilters(i, statusFilter, agentFilter),
+      ),
+    [instances, projectsById, statusFilter, agentFilter],
   );
   if (groups.length === 0) return null;
 
@@ -321,6 +350,7 @@ export function SidebarSharedWithMe({
                         key={instance.id}
                         instance={instance}
                         selected={pathname === href}
+                        now={now}
                         onOpen={() => router.push(href)}
                       />
                     );

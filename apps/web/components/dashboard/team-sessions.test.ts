@@ -76,6 +76,18 @@ describe('teamSessionsByProject', () => {
     expect(byProject.size).toBe(0);
   });
 
+  it('takes the sidebar filter in place of "open only"', () => {
+    const rows = [
+      session({ id: 'running', owner: bo, project_id: 'mine' }),
+      session({ id: 'waiting', owner: bo, project_id: 'mine', status: 'AWAITING_INPUT' }),
+      session({ id: 'done', owner: bo, project_id: 'mine', status: 'COMPLETED' }),
+    ];
+    const ids = (matches: (i: AgentInstanceResponse) => boolean) =>
+      teamSessionsByProject(rows, all, matches).get('mine')?.map((i) => i.id) ?? [];
+    expect(ids((i) => i.status === 'AWAITING_INPUT')).toEqual(['waiting']);
+    expect(ids(() => true).sort()).toEqual(['done', 'running', 'waiting']);
+  });
+
   it('puts the most recently active first', () => {
     const byProject = teamSessionsByProject(
       [
