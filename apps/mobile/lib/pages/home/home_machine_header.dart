@@ -7,7 +7,8 @@ import '/l10n/app_localizations.dart';
 /// The header above one machine's sessions in the Home Machines view: a
 /// computer mark, the machine's name, an "offline" tag only when it is offline
 /// (online is the normal case and needs none), and a chevron that turns as the
-/// machine's sessions fold. The groups under it look as they do without it.
+/// machine's sessions fold, on a tinted, outlined band. The groups under it
+/// look as they do without it.
 class HomeMachineHeader extends StatelessWidget {
   const HomeMachineHeader({
     super.key,
@@ -25,11 +26,19 @@ class HomeMachineHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = FlutterFlowTheme.of(context);
+    // A tinted band with a hairline border sets the machine apart from the
+    // project headers and the session cards (solid, borderless) under it.
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(4.0, 10.0, 0.0, 6.0),
+      child: Container(
+        margin: const EdgeInsets.only(top: 8.0, bottom: 8.0),
+        padding: const EdgeInsets.fromLTRB(12.0, 10.0, 8.0, 10.0),
+        decoration: BoxDecoration(
+          color: theme.primaryText.withValues(alpha: 0.04),
+          borderRadius: BorderRadius.circular(14.0),
+          border: Border.all(color: theme.alternate, width: 1.0),
+        ),
         child: Row(children: [
           Icon(Icons.computer_outlined, color: theme.primaryText, size: 18.0),
           const SizedBox(width: 8.0),
