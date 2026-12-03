@@ -293,11 +293,11 @@ PODS:
     - Flutter
   - pointer_interceptor_ios (0.0.1):
     - Flutter
-  - PostHog (3.57.3)
+  - PostHog (3.98.2)
   - posthog_flutter (0.0.1):
     - Flutter
     - FlutterMacOS
-    - PostHog (< 4.0.0, >= 3.56.0)
+    - PostHog (< 4.0.0, >= 3.92.3)
   - PromisesObjC (2.4.0)
   - PromisesSwift (2.4.0):
     - PromisesObjC (= 2.4.0)
@@ -589,8 +589,8 @@ SPEC CHECKSUMS:
   path_provider_foundation: 080d55be775b7414fd5a5ef3ac137b97b097e564
   permission_handler_apple: 4ed2196e43d0651e8ff7ca3483a069d469701f2d
   pointer_interceptor_ios: ec847ef8b0915778bed2b2cef636f4d177fa8eed
-  PostHog: c33925273e18b9c6bf3b33401416b08fa3db578e
-  posthog_flutter: 03b15ff7a78e2a4162baaf11f8db37b079412106
+  PostHog: 5c282f8dad4937abfe451db73dd42975253b13fa
+  posthog_flutter: fa0828ac09cfe449a87e06ce846bc00f350ad456
   PromisesObjC: f5707f49cb48b9636751c5b2e7d227e43fba9f47
   PromisesSwift: 9d77319bbe72ebf6d872900551f7eeba9bce2851
   purchases_flutter: dba456f0bfa0370ffdb25fb884be827f3b446c1f

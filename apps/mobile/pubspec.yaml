@@ -164,7 +164,7 @@ dependencies:
   flutter_inappwebview: 6.1.5
   youtube_player_flutter: ^9.1.1
   flutter_svg: ^2.0.9
-  posthog_flutter: ^5.24.0
+  posthog_flutter: ^5.61.3
 
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
