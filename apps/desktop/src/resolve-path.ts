@@ -20,12 +20,20 @@
  *  - an interactive login shell first (where nvm/pnpm/conda usually put
  *    themselves on PATH), then a non-interactive one if that printed nothing
  *    (an rc that `exec`s tmux, …);
- *  - a 15s budget for both. A heavy profile takes ~1.5s on an idle machine and
+ *  - a 30s budget for both. A heavy profile takes ~1.5s on an idle machine and
  *    several times that on one busy launching apps; the old 2s budget lost that
  *    race now and then and left the daemon on the bare launchd PATH until the
- *    next relaunch;
- *  - when it still fails, the PATH the last good probe returned (saved on disk)
- *    stands in for it, so one slow launch doesn't strip the user's tools.
+ *    next relaunch. The first login after a macOS update is slower still: the
+ *    first `/usr/bin/git` call (oh-my-zsh's git plugin makes one on every shell
+ *    start) re-validates Xcode by running `xcodebuild`, which can take several
+ *    seconds on a machine that is still booting, and a 10s interactive share
+ *    did not cover it;
+ *  - the non-interactive fallback does NOT read `~/.zshrc`, which is where
+ *    nvm/pnpm/bun/conda put themselves on PATH, so its answer is incomplete. It
+ *    is used, but never saved as the last good PATH, and that PATH (saved on
+ *    disk by the last complete probe) is merged in front of it;
+ *  - when both attempts fail, the saved PATH stands in alone, so one slow launch
+ *    doesn't strip the user's tools.
  *
  * It is ASYNC on purpose: sourcing a real zsh/bash profile (nvm, conda, oh-my-
  * zsh, …) routinely takes 1-1.5s, and a synchronous spawn would block the
@@ -39,7 +47,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 
 /** Budget for the whole probe, both attempts together. */
-const SHELL_RESOLVE_TIMEOUT_MS = 15_000;
+const SHELL_RESOLVE_TIMEOUT_MS = 30_000;
 /** The interactive attempt's share of the budget; the fallback gets the rest. */
 const INTERACTIVE_ATTEMPT_SHARE = 2 / 3;
 
@@ -126,7 +134,14 @@ export type LoginShellMode = 'interactive' | 'login';
 export type LoginShellFailure = 'timeout' | 'spawn-error' | 'no-output' | 'unsupported';
 
 export type LoginShellProbe =
-  | { ok: true; env: Record<string, string>; mode: LoginShellMode; durationMs: number }
+  | {
+      ok: true;
+      env: Record<string, string>;
+      mode: LoginShellMode;
+      /** Why the interactive attempt gave no answer, when `mode` is 'login'. */
+      fellBackFrom?: LoginShellFailure;
+      durationMs: number;
+    }
   | { ok: false; reason: LoginShellFailure; durationMs: number };
 
 /**
@@ -259,7 +274,13 @@ export async function readLoginShellEnv(
       index === 0 ? Math.min(remainingMs, Math.floor(timeoutMs * INTERACTIVE_ATTEMPT_SHARE)) : remainingMs;
     const result = await runProbeAttempt(shell, attempt.args, env, marker, budgetMs);
     if ('env' in result) {
-      return { ok: true, env: result.env, mode: attempt.mode, durationMs: Date.now() - started };
+      return {
+        ok: true,
+        env: result.env,
+        mode: attempt.mode,
+        ...(index > 0 ? { fellBackFrom: reason } : {}),
+        durationMs: Date.now() - started,
+      };
     }
     reason = result.failure;
     if (reason === 'spawn-error') {
@@ -342,6 +363,13 @@ export interface ResolvedDaemonEnv extends MergedDaemonPath {
   /** Login-shell variables to layer over the inherited env; empty unless `source` is 'shell'. */
   shellVars: Record<string, string>;
   source: DaemonEnvSource;
+  /**
+   * True only when the interactive login shell answered, i.e. the user's rc
+   * files ran. Anything else (the non-interactive fallback, the saved PATH, the
+   * inherited one) may be missing the tools the rc adds, so a deliberate restart
+   * probes again instead of reusing it.
+   */
+  complete: boolean;
   /** Which attempt answered when `source` is 'shell', else why the probe failed. */
   detail: string;
   durationMs: number;
@@ -352,8 +380,9 @@ export interface ResolvedDaemonEnv extends MergedDaemonPath {
  *   PATH = loginShellPath (or the saved one) ∪ process.env.PATH ∪ fallback dirs
  *   plus the login shell's other variables (see shellVarsForDaemon).
  *
- * `savedPathFile` keeps the last good probe's PATH across launches: a good probe
- * refreshes it, a failed one falls back to it. Never rejects.
+ * `savedPathFile` keeps the last complete probe's PATH across launches: a
+ * complete probe (interactive) refreshes it; a failed or fallback-only one leans
+ * on it without overwriting it. Never rejects.
  */
 export async function resolveDaemonEnv(
   env: NodeJS.ProcessEnv = process.env,
@@ -365,24 +394,37 @@ export async function resolveDaemonEnv(
   } catch {
     probe = { ok: false, reason: 'spawn-error', durationMs: 0 };
   }
+  const saved = options.savedPathFile !== undefined ? readSavedShellPath(options.savedPathFile) : null;
   if (probe.ok) {
     const shellPath = probe.env.PATH ?? null;
-    if (options.savedPathFile !== undefined && shellPath !== null) {
+    const complete = probe.mode === 'interactive';
+    if (complete && options.savedPathFile !== undefined && shellPath !== null) {
       saveShellPath(options.savedPathFile, shellPath);
     }
+    // The fallback shell never read the user's rc files, so what it printed has
+    // no nvm/pnpm/bun/conda. Put the last complete answer in front of it (that
+    // is the order the user's own terminal has) rather than losing those tools,
+    // and don't let it overwrite that answer on disk.
+    const mergedShellPath = complete ? shellPath : mergePathEntries([saved, shellPath]);
+    const via =
+      probe.mode === 'interactive'
+        ? probe.mode
+        : `${probe.mode}, interactive ${probe.fellBackFrom ?? 'failed'}; ` +
+          (saved !== null ? 'saved PATH merged' : 'no saved PATH to merge');
     return {
-      ...mergeDaemonPath(shellPath, env),
+      ...mergeDaemonPath(mergedShellPath, env),
       shellVars: shellVarsForDaemon(probe.env),
       source: 'shell',
-      detail: probe.mode,
+      complete,
+      detail: via,
       durationMs: probe.durationMs,
     };
   }
-  const saved = options.savedPathFile !== undefined ? readSavedShellPath(options.savedPathFile) : null;
   return {
     ...mergeDaemonPath(saved, env),
     shellVars: {},
     source: saved !== null ? 'saved' : 'inherited',
+    complete: false,
     detail: probe.reason,
     durationMs: probe.durationMs,
   };

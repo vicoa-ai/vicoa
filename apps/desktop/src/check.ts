@@ -474,6 +474,37 @@ async function checkLoginShellProbe(): Promise<void> {
     assert.equal(fromSaved.detail, 'spawn-error');
     assert.ok(fromSaved.path?.startsWith('/fake/one:/fake/two:'), 'saved PATH first');
     assert.deepEqual(fromSaved.shellVars, {}, 'no shell vars without a probe');
+    assert.equal(fromSaved.complete, false, 'a saved PATH is a stand-in, not a complete answer');
+    assert.equal(fromShell.complete, true, 'the interactive login shell is a complete answer');
+
+    // The non-interactive fallback never read the rc files, so it must neither
+    // overwrite the saved PATH nor hide it: the saved (complete) PATH goes in
+    // front of what the fallback printed. This is the shape of the Xcode-update
+    // incident: the interactive attempt timed out, `-l -c` answered without
+    // nvm/pnpm, and that degraded PATH used to replace the saved one.
+    const hangsInteractive = writeFakeShell(
+      tmp,
+      'hangs-interactive-shell',
+      '[ "$2" = "-i" ] && exec sleep 10\nPATH=/fake/login /bin/sh -c "$last"',
+    );
+    const degraded = await resolveDaemonEnv({ ...base, SHELL: hangsInteractive }, { savedPathFile, timeoutMs: 3_000 });
+    assert.equal(degraded.source, 'shell', 'the fallback shell did answer');
+    assert.equal(degraded.complete, false, 'but it is not a complete answer');
+    assert.ok(degraded.detail.includes('interactive timeout'), `says why it fell back (${degraded.detail})`);
+    assert.ok(degraded.path?.startsWith('/fake/one:/fake/two:/fake/login:'), `saved PATH merged in front (${degraded.path})`);
+    assert.equal(readSavedShellPath(savedPathFile), '/fake/one:/fake/two', 'fallback PATH does not overwrite the saved one');
+
+    const noSaved = await resolveDaemonEnv(
+      { ...base, SHELL: noInteractive },
+      { savedPathFile: path.join(tmp, 'never-saved.json') },
+    );
+    assert.equal(noSaved.complete, false, 'fallback with nothing saved is still incomplete');
+    assert.ok(noSaved.path?.startsWith('/fake/login:'), 'fallback PATH used as is without a saved one');
+    assert.equal(
+      readSavedShellPath(path.join(tmp, 'never-saved.json')),
+      null,
+      'a fallback-only answer is never saved as the last good PATH',
+    );
 
     const fromNothing = await resolveDaemonEnv(
       { ...base, SHELL: missing },
