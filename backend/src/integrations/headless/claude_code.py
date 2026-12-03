@@ -50,6 +50,7 @@ from integrations.utils.heartbeat import AsyncSessionHeartbeat
 from integrations.utils.registration import (
     REGISTRATION_ATTEMPT_TIMEOUT_SECONDS,
     register_with_retry,
+    report_fatal_before_registration,
 )
 from integrations.headless.format_tools import (
     format_background_task_notification,
@@ -3763,7 +3764,7 @@ class HeadlessClaudeRunner:
                 # instance row (`/messages/agent` creates-or-retrieves), which
                 # is exactly the orphan "fatal error" session this guards
                 # against. The daemon reads stderr instead.
-                print(f"Fatal error before registration: {e}", file=sys.stderr)
+                report_fatal_before_registration(e)
         finally:
             self.running = False
             self._auq_registry.cancel_all()

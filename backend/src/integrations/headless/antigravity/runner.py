@@ -35,7 +35,9 @@ from integrations.headless.session_lifecycle import instance_update_requests_sto
 from integrations.utils.heartbeat import AsyncSessionHeartbeat
 from integrations.utils.registration import (
     REGISTRATION_ATTEMPT_TIMEOUT_SECONDS,
+    RegistrationError,
     register_with_retry,
+    report_fatal_before_registration,
 )
 from vicoa.attachments import AttachmentRef, extract_attachment_refs
 from vicoa.sdk.async_client import AsyncVicoaClient
@@ -211,6 +213,13 @@ class AntigravityRunner:
             logger.error("antigravity: startup failed: %s", exc)
             await self._report_startup_failure(str(exc))
             return 1
+        except RegistrationError as exc:
+            # The server never accepted the session, so there is no row to
+            # post to and no agent output worth showing: the daemon tells the
+            # user to try again.
+            logger.error("antigravity: %s", exc)
+            report_fatal_before_registration(exc)
+            return 1
         except Exception as exc:
             logger.exception("antigravity: fatal error")
             await self._report_startup_failure(
@@ -301,7 +310,7 @@ class AntigravityRunner:
         orphan instance this runner must never mint.
         """
         if not self._registered:
-            print(f"Fatal error before registration: {message}", file=sys.stderr)
+            report_fatal_before_registration(message)
             return
         if self.vicoa_client is None:
             return

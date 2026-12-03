@@ -20,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import random
+import sys
 import threading
 import time
 from typing import Awaitable, Callable, TypeVar
@@ -47,6 +48,28 @@ _RETRYABLE_STATUSES = frozenset({0, 408, 425, 429, 500, 502, 503, 504})
 
 class RegistrationError(RuntimeError):
     """Registration did not succeed within the budget (or was refused)."""
+
+
+# A runner that gives up before it registers can't post the reason (that would
+# mint the instance row), so it writes one line to stderr for the daemon, which
+# shows it as the reason the session couldn't start
+# (`machine_daemon._wait_for_registration`). It wins over anything the runner
+# logs after it, and of a reason that spans several lines only the first shows.
+FATAL_BEFORE_REGISTRATION = "Fatal error before registration: "
+# The same, when registration itself ran out of attempts: the server never
+# answered, or only said "not now". Trying again is the advice there, so the
+# daemon says that instead of echoing a bare TimeoutError.
+SERVER_UNAVAILABLE_BEFORE_REGISTRATION = "Server unavailable before registration: "
+
+
+def report_fatal_before_registration(reason: BaseException | str) -> None:
+    """Write the reason a runner stops before registering, for the daemon."""
+    prefix = (
+        SERVER_UNAVAILABLE_BEFORE_REGISTRATION
+        if isinstance(reason, RegistrationError)
+        else FATAL_BEFORE_REGISTRATION
+    )
+    print(f"{prefix}{reason}", file=sys.stderr, flush=True)
 
 
 def _is_retryable(exc: BaseException) -> bool:

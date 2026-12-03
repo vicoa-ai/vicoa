@@ -44,6 +44,7 @@ from integrations.utils.heartbeat import AsyncSessionHeartbeat
 from integrations.utils.registration import (
     REGISTRATION_ATTEMPT_TIMEOUT_SECONDS,
     register_with_retry,
+    report_fatal_before_registration,
 )
 from vicoa.agents.codex_acp import read_codex_auth_openai_key
 from vicoa.attachments import AttachmentRef, extract_attachment_refs
@@ -446,7 +447,7 @@ class CodexNativeRunner:
             logger.exception("codex_native: fatal error")
             if not self._registered:
                 # The daemon reads stderr for the spawn error it reports.
-                print(f"Fatal error before registration: {exc}", file=sys.stderr)
+                report_fatal_before_registration(exc)
             return 1
         finally:
             self.running = False

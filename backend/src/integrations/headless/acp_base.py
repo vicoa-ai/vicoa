@@ -56,6 +56,7 @@ from integrations.utils.heartbeat import SessionHeartbeat
 from integrations.utils.registration import (
     REGISTRATION_ATTEMPT_TIMEOUT_SECONDS,
     register_with_retry_sync,
+    report_fatal_before_registration,
 )
 from vicoa.attachments import (
     AttachmentRef,
@@ -485,7 +486,7 @@ class ACPWrapperBase(ABC):
             # (`/messages/agent` creates-or-retrieves) — the orphan "fatal
             # error" session this runner must never mint. The daemon reads
             # stderr for the reason it reports instead.
-            print(f"Fatal error before registration: {error}", file=sys.stderr)
+            report_fatal_before_registration(error)
             return
         try:
             self._send_feedback_message(self._startup_failure_message(error))
