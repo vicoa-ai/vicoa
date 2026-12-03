@@ -1657,7 +1657,7 @@ class _ProfileWidgetState extends State<ProfileWidget>
                         ).animateOnPageLoad(
                             animationsMap['containerOnPageLoadAnimation11']!),
                         _settingsRow(
-                          icon: FontAwesomeIcons.github,
+                          icon: FontAwesomeIcons.github.data,
                           iconSize: 18.0,
                           label: AppLocalizations.of(context).profileStarGithub,
                           animationKey: 'containerOnPageLoadAnimationGithub',

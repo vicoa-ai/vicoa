@@ -171,7 +171,7 @@ class _WorktreeDetailSheetState extends State<_WorktreeDetailSheet> {
               children: [
                 _group(theme, [
                   _infoRow(theme,
-                      icon: FontAwesomeIcons.codeBranch,
+                      icon: FontAwesomeIcons.codeBranch.data,
                       faIcon: true,
                       label: l10n.worktreeDetailBranch,
                       value: branch,
@@ -448,7 +448,7 @@ class _WorktreeDetailSheetState extends State<_WorktreeDetailSheet> {
             height: 20.0,
             child: Center(
               child: faIcon
-                  ? FaIcon(icon, color: theme.secondaryText, size: 15.0)
+                  ? FaIcon(FaIconData(icon), color: theme.secondaryText, size: 15.0)
                   : Icon(icon, color: theme.secondaryText, size: 20.0),
             ),
           ),

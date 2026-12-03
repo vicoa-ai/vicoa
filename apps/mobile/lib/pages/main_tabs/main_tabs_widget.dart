@@ -93,8 +93,8 @@ class _MainTabsWidgetState extends State<MainTabsWidget> {
               onTap: (i) => setState(() => _index = i),
               items: [
                 FloatingTabItem(
-                  icon: FontAwesomeIcons.comment,
-                  selectedIcon: FontAwesomeIcons.comment,
+                  icon: FontAwesomeIcons.comment.data,
+                  selectedIcon: FontAwesomeIcons.comment.data,
                   label: l10n.tabAgents,
                   // FontAwesome glyph reads heavier than the Material icons —
                   // shrink it so all four tabs feel optically the same size.

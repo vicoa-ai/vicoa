@@ -78,7 +78,7 @@ abstract final class PrColors {
 /// while one is open, draft or closed, the merge icon once merged. Same size
 /// for every state, so a row doesn't jog when the PR data lands a beat after
 /// the first paint; only the glyph and color change.
-IconData prIcon(PrInfo? pr) => switch (pr?.state) {
+FaIconData prIcon(PrInfo? pr) => switch (pr?.state) {
       null => FontAwesomeIcons.codeBranch,
       PrState.merged => FontAwesomeIcons.codeMerge,
       _ => FontAwesomeIcons.codePullRequest,

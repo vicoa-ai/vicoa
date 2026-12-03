@@ -23,6 +23,8 @@ Flutter/app.flx
 Flutter/app.zip
 Flutter/flutter_assets/
 Flutter/flutter_export_environment.sh
+# Flutter 3.44+: holds the build's --dart-define values and local paths.
+Flutter/ephemeral/flutter_native_integration.env
 ServiceDefinitions.json
 Runner/GeneratedPluginRegistrant.*
 

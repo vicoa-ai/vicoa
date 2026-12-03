@@ -177,7 +177,7 @@ class _WorktreePickerSheetState extends State<_WorktreePickerSheet> {
             ),
             children: [
               _OptionTile(
-                icon: FontAwesomeIcons.codeBranch,
+                icon: FontAwesomeIcons.codeBranch.data,
                 faIcon: true,
                 title: AppLocalizations.of(context).worktreePickerCurrentBranch,
                 subtitle: AppLocalizations.of(context).worktreePickerCurrentBranchSubtitle,
@@ -285,7 +285,7 @@ class _OptionTile extends StatelessWidget {
         ),
         child: Row(children: [
           faIcon
-              ? FaIcon(icon, color: iconColor, size: 15.0)
+              ? FaIcon(FaIconData(icon), color: iconColor, size: 15.0)
               : Icon(icon, color: iconColor, size: 20.0),
           const SizedBox(width: 12.0),
           Expanded(
