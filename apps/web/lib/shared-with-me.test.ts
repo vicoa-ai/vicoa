@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentInstanceResponse, PrincipalResponse, ProjectResponse } from './backend-api';
-import { canFollowProject, groupSharedWithMe, isFollowedSharedProject } from './shared-with-me';
+import {
+  canFollowProject,
+  filterSharedGroups,
+  groupSharedWithMe,
+  isFollowedSharedProject,
+} from './shared-with-me';
 
 const ada: PrincipalResponse = {
   type: 'user',
@@ -142,3 +147,27 @@ describe('sidebar membership of shared projects', () => {
     expect(canFollowProject(project('p', { owner: null }))).toBe(false);
   });
 });
+
+describe('filterSharedGroups', () => {
+  const done = (id: string, projectId: string | null) => ({ ...session(id, projectId), status: 'COMPLETED' as const });
+  const open = (i: AgentInstanceResponse) => i.status !== 'COMPLETED';
+
+  it('keeps only the sessions that pass', () => {
+    const groups = filterSharedGroups(
+      groupSharedWithMe([session('a', 'p1'), done('b', 'p1')], [project('p1')]),
+      open,
+    );
+    expect(groups.map((g) => [g.key, g.instances.map((i) => i.id)])).toEqual([['p1', ['a']]]);
+  });
+
+  it('keeps a project with nothing left, as an own project with no session stays listed', () => {
+    const groups = filterSharedGroups(groupSharedWithMe([done('b', 'p1')], [project('p1')]), open);
+    expect(groups.map((g) => [g.key, g.instances.length])).toEqual([['p1', 0]]);
+  });
+
+  it('drops a group of sessions shared on their own once none pass', () => {
+    const groups = filterSharedGroups(groupSharedWithMe([done('b', null)], []), open);
+    expect(groups).toEqual([]);
+  });
+});
+

@@ -42,9 +42,13 @@ import { SnakeLoader } from '@/components/dashboard/snake-loader';
 import { formatSidebarTime, getSessionTitle } from '@/components/dashboard/session-display';
 import type BackendAPI from '@/lib/backend-api';
 import type { AgentInstanceResponse, PrincipalResponse, ProjectResponse } from '@/lib/backend-api';
-import { CLOSED_STATUSES } from '@/components/dashboard/session-grouping';
+import {
+  CLOSED_STATUSES,
+  matchesSessionFilters,
+  type StatusFilter,
+} from '@/components/dashboard/session-grouping';
 import { principalFromResponse } from '@/lib/principals';
-import { canFollowProject, groupSharedWithMe } from '@/lib/shared-with-me';
+import { canFollowProject, filterSharedGroups, groupSharedWithMe } from '@/lib/shared-with-me';
 import { isReachable, resolveLiveState } from '@/lib/session-liveness';
 import { sessionRowPeople } from '@/lib/session-people';
 import { SessionRowAvatars } from '@/components/dashboard/session-participants';
@@ -181,6 +185,8 @@ export function SidebarSharedWithMe({
   api,
   instances,
   projectsById,
+  statusFilter,
+  agentFilter,
   now,
   onProjectsChanged,
   onSetFollowed,
@@ -188,6 +194,10 @@ export function SidebarSharedWithMe({
   api: BackendAPI | null;
   /** `useSharedSessions` — every session shared with the user. */
   instances: AgentInstanceResponse[];
+  /** The sidebar's Status and Agent filters, which apply here as to the
+      user's own sessions. */
+  statusFilter: StatusFilter;
+  agentFilter: string;
   /** The sidebar's liveness clock, for the rows' working spinner. */
   now: number;
   /** The sidebar's own `listProjects(true)` result; shared ones carry `owner`. */
@@ -204,8 +214,11 @@ export function SidebarSharedWithMe({
   const [leaving, setLeaving] = useState<ProjectResponse | null>(null);
 
   const groups = useMemo(
-    () => groupSharedWithMe(instances, projectsById.values()),
-    [instances, projectsById],
+    () =>
+      filterSharedGroups(groupSharedWithMe(instances, projectsById.values()), (i) =>
+        matchesSessionFilters(i, statusFilter, agentFilter),
+      ),
+    [instances, projectsById, statusFilter, agentFilter],
   );
   if (groups.length === 0) return null;
 

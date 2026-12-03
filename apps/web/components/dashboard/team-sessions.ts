@@ -29,17 +29,20 @@ function activityTime(instance: AgentInstanceResponse): number {
 }
 
 /**
- * Other people's open sessions (`scope=shared` rows, which carry `owner`) by
- * the project they belong to, most recently active first — only for projects
- * the sidebar lists as the user's own. The rest stay in "Shared with me".
+ * Other people's sessions (`scope=shared` rows, which carry `owner`) that pass
+ * `matches` — the sidebar's Status and Agent filters; open ones by default —
+ * by the project they belong to, most recently active first, only for
+ * projects the sidebar lists as the user's own. The rest stay in "Shared with
+ * me".
  */
 export function teamSessionsByProject(
   others: readonly AgentInstanceResponse[],
   projectsById: ReadonlyMap<string, ProjectResponse>,
+  matches: (instance: AgentInstanceResponse) => boolean = (i) => !CLOSED_STATUSES.has(i.status),
 ): Map<string, AgentInstanceResponse[]> {
   const byProject = new Map<string, AgentInstanceResponse[]>();
   for (const instance of others) {
-    if (!instance.owner || CLOSED_STATUSES.has(instance.status)) continue;
+    if (!instance.owner || !matches(instance)) continue;
     const projectId = instance.project_id;
     if (!projectId || !listedInSidebar(projectsById.get(projectId))) continue;
     const list = byProject.get(projectId);

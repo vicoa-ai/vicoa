@@ -629,6 +629,28 @@ export function withEmptyProjectGroups(
 }
 
 /**
+ * Whether a session passes the sidebar's Status and Agent filters. The one
+ * rule for every session row: the user's own, other people's under a
+ * project's Team row, and "Shared with me".
+ */
+export function matchesSessionFilters(
+  instance: AgentInstanceResponse,
+  statusFilter: StatusFilter,
+  agentFilter: string = 'all',
+): boolean {
+  if (agentFilter !== 'all' && instance.agent_type_name !== agentFilter) return false;
+  switch (statusFilter) {
+    case 'all':         return true;
+    case 'not_closed':  return !CLOSED_STATUSES.has(instance.status);
+    case 'in_progress': return instance.status === 'ACTIVE' || instance.status === 'STALE';
+    case 'in_review':   return instance.status === 'AWAITING_INPUT';
+    case 'done':        return instance.status === 'REVIEWED';
+    case 'closed':      return CLOSED_STATUSES.has(instance.status);
+    default:            return true;
+  }
+}
+
+/**
  * Sort (newest first, pinned pulled to the top), filter by status and agent,
  * then group by the chosen dimension. Pinned sessions always form the first
  * "Pinned" group, are excluded from the other groups, and (like the status
@@ -652,22 +674,9 @@ export function groupSessions(
   const pinnedIds = new Set(pinnedInstances.map((i) => i.id));
   const unpinnedSorted = sortedInstances.filter((i) => !pinnedIds.has(i.id));
 
-  const statusVisible = (() => {
-    switch (statusFilter) {
-      case 'all':         return unpinnedSorted;
-      case 'not_closed':  return unpinnedSorted.filter((i) => !CLOSED_STATUSES.has(i.status));
-      case 'in_progress': return unpinnedSorted.filter((i) => ['ACTIVE', 'STALE'].includes(i.status));
-      case 'in_review':   return unpinnedSorted.filter((i) => i.status === 'AWAITING_INPUT');
-      case 'done':        return unpinnedSorted.filter((i) => i.status === 'REVIEWED');
-      case 'closed':      return unpinnedSorted.filter((i) => CLOSED_STATUSES.has(i.status));
-      default:            return unpinnedSorted;
-    }
-  })();
-
-  const agentVisible =
-    agentFilter === 'all'
-      ? statusVisible
-      : statusVisible.filter((i) => i.agent_type_name === agentFilter);
+  const agentVisible = unpinnedSorted.filter((i) =>
+    matchesSessionFilters(i, statusFilter, agentFilter),
+  );
 
   // Archived projects drop out of the sidebar (cross-device declutter, §5b —
   // replaces the old per-device localStorage hide). Sessions with no project, or

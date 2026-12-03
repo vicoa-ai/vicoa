@@ -78,6 +78,7 @@ import {
   filterWantsActiveOnly,
   gitViewKey,
   groupSessions,
+  matchesSessionFilters,
   isAgentScratchWorktree,
   MACHINE_SECTIONS_COLLAPSED_STORAGE_KEY,
   mergeRenderedOrder,
@@ -822,21 +823,30 @@ export function SidebarSessions({
   // desktop has no account for anyone to share with.
   const shared = useSharedSessions({ api: canShare ? api : null, onAccessChanged: refreshProjects });
   const refreshShared = shared.refresh;
-  // Other people's open sessions in the projects listed here — your own, or
-  // shared ones you added — shown under each project's collapsed Team row,
-  // never mixed in with yours (see team-sessions.ts for why). Project view
-  // only: the time and status views are a list of your own work.
+  // Other people's sessions in the projects listed here — your own, or shared
+  // ones you added — shown under each project's collapsed Team row, never
+  // mixed in with yours (see team-sessions.ts for why), through the same
+  // Status and Agent filters as yours. Project view only: the time and status
+  // views are a list of your own work.
   const teamByProject = useMemo(
     () =>
       groupBy === 'project'
-        ? teamSessionsByProject(shared.instances, projectsById)
+        ? teamSessionsByProject(shared.instances, projectsById, (i) =>
+            matchesSessionFilters(i, statusFilter, agentFilter),
+          )
         : new Map<string, AgentInstanceResponse[]>(),
-    [groupBy, shared.instances, projectsById],
+    [groupBy, shared.instances, projectsById, statusFilter, agentFilter],
   );
-  // Follow them live: their frames reach this socket only through the relay's
-  // watcher rooms. Bounded — the relay caps watches per connection.
+  // Follow the open ones live: their frames reach this socket only through
+  // the relay's watcher rooms. Bounded — the relay caps watches per
+  // connection, so a finished session shown under Archived or All takes none.
   const watchedSharedIds = useMemo(
-    () => [...teamByProject.values()].flat().slice(0, 50).map((i) => i.id),
+    () =>
+      [...teamByProject.values()]
+        .flat()
+        .filter((i) => !CLOSED_STATUSES.has(i.status))
+        .slice(0, 50)
+        .map((i) => i.id),
     [teamByProject],
   );
   useWatchInstances(watchedSharedIds);
@@ -2423,6 +2433,8 @@ export function SidebarSessions({
               api={api}
               instances={shared.instances}
               projectsById={projectsById}
+              statusFilter={statusFilter}
+              agentFilter={agentFilter}
               now={livenessNow}
               onProjectsChanged={() => {
                 refreshProjects();
