@@ -285,7 +285,7 @@ function FoldersSection({
 }) {
   const api = getBackendAPI(true);
   const [error, setError] = useState<string | null>(null);
-  // The machine being set up from "Set location on a machine", in the dialog.
+  // The machine being set up from "Set up on a machine", in the dialog.
   const [linking, setLinking] = useState<SetProjectLocationTarget | null>(null);
 
   const linkedMachineIds = new Set(project.directories.map((d) => d.machine_id));
@@ -366,7 +366,7 @@ function FoldersSection({
                 className="flex w-full cursor-pointer items-center gap-1.5 px-3 py-2 text-xs text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground"
               >
                 <Plus className="size-3.5" />
-                Set location on a machine
+                Set up on a machine
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="w-56 font-mono text-xs">

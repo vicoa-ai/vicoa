@@ -419,7 +419,7 @@ class NewSessionModel extends FlutterFlowModel<NewSessionWidget>
   /// machine, newest activity first.
   List<ProjectPickerEntry> get pickerProjects => projectsOnMachine(projects, selectedMachineId);
 
-  /// The rest of the user's projects, under "Project folder not set up on <machine>" in the
+  /// The rest of the user's projects, under "Project not set up" in the
   /// picker: picking one asks where it lives on this machine first.
   List<Map<String, dynamic>> get unlinkedProjects => projectsNotOnMachine(projects, selectedMachineId);
 

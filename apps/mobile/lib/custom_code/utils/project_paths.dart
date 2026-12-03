@@ -231,7 +231,7 @@ bool canLinkMyFolder(Map project) {
   return const {'editor', 'admin', 'owner'}.contains(project['role']?.toString() ?? 'viewer');
 }
 
-/// The picker's "Project folder not set up on <machine>" list: projects that would take the
+/// The picker's "Project not set up" list: projects that would take the
 /// user's sessions and that they may link, but that have no folder on
 /// [machineId] yet — typically every project, on a machine that just
 /// connected. In the picker's order, so a project keeps its place when it

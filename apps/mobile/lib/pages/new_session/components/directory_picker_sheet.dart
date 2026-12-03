@@ -20,7 +20,7 @@ import '/pages/tasks/task_glyphs.dart' show TaskProjectIcon;
 /// Two callers, two lists. The new-session screen passes [projects] — the
 /// projects linked to a folder on the selected machine, newest activity first
 /// — and the sheet shows them on top, then the user's other projects
-/// ([unlinkedProjects]) under "Project folder not set up on [machineName]", then the path
+/// ([unlinkedProjects]) under "Project not set up", then the path
 /// input for any other folder (a project's subfolder, or a brand-new one the
 /// backend mints a project for on the first spawn). Picking a project that
 /// isn't set up closes the sheet and hands it to [onSetLocation], which asks
@@ -198,7 +198,7 @@ class _DirectoryPickerSheetState extends State<_DirectoryPickerSheet> {
                           padding: EdgeInsetsDirectional.fromSTEB(0.0, showProjects ? 20.0 : 16.0, 0.0, 8.0),
                           child: Align(
                             alignment: AlignmentDirectional.centerStart,
-                            child: _sectionLabel(context, l10n.directoryPickerNotSetUpOn(widget.machineName ?? l10n.directoryPickerThisMachine)),
+                            child: _sectionLabel(context, l10n.directoryPickerNotSetUp),
                           ),
                         ),
                         for (var i = 0; i < widget.unlinked.length; i++) ...[
@@ -414,8 +414,8 @@ class _ProjectRow extends StatelessWidget {
   }
 }
 
-/// A project with no folder on the selected machine yet, under "Project folder not set up on
-/// <machine>": icon + name, muted, and a "Set location" hint on the right.
+/// A project with no folder on the selected machine yet, under "Project not set up": icon + name,
+/// muted, and a "Set up" hint on the right.
 /// Tapping asks where it lives on this machine.
 class _UnlinkedProjectRow extends StatelessWidget {
   const _UnlinkedProjectRow({required this.project, required this.onTap});

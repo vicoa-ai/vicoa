@@ -347,12 +347,8 @@
   "directoryPickerFolder": "Folder",
   "directoryPickerRecent": "Recent",
   "directoryPickerProject": "Project",
-  "directoryPickerNotSetUpOn": "Project folder not set up on {machine}",
-  "@directoryPickerNotSetUpOn": {
-    "placeholders": {"machine": {"type": "Object"}}
-  },
-  "directoryPickerSetLocation": "Set location",
-  "directoryPickerThisMachine": "this machine",
+  "directoryPickerNotSetUp": "Project not set up",
+  "directoryPickerSetLocation": "Set up",
   "errorStateDisplaySignInAgain": "Sign In Again",
   "errorStateDisplayTryAgain": "Try Again",
   "errorStateDisplayUnexpectedError": "An unexpected error occurred",
@@ -780,7 +776,7 @@
     "placeholders": {"project": {"type": "Object"}, "machine": {"type": "Object"}}
   },
   "projectLocationBrowse": "Browse",
-  "projectLocationSetLocation": "Set location",
+  "projectLocationSetLocation": "Set up",
   "projectLocationUseInstead": "Use {machine} instead",
   "@projectLocationUseInstead": {
     "placeholders": {"machine": {"type": "Object"}}

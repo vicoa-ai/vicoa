@@ -205,7 +205,7 @@ export function canLinkMyFolder(project: ProjectResponse): boolean {
 }
 
 /**
- * The picker's "Project folder not set up on <machine>" list: projects that would take my
+ * The picker's "Project not set up" list: projects that would take my
  * sessions and that I may link, but that have no folder on `machineId` yet —
  * typically every project, on a machine that just connected. In the picker's
  * order, so a project keeps its place when it moves up into the linked list.
@@ -281,7 +281,7 @@ function isWindowsPath(path: string): boolean {
 
 /**
  * Where `project` probably lives on `machineId`, judged from its folder on
- * the user's other machines — the "Set location" field's starting value. A
+ * the user's other machines — the "Set up" field's starting value. A
  * `~/…` folder carries over as written, and an absolute one under that
  * machine's home is rewritten to `~/…`, since people tend to keep the same
  * layout under their home on every machine. Failing that, an absolute folder

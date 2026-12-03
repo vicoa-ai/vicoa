@@ -16,7 +16,7 @@ import { useIsLocalMachine } from "@/lib/use-is-local-machine";
  * automation editor. Trigger card renders the current value; the popover
  * holds, top to bottom, the
  * projects linked to a folder on the selected machine (newest activity
- * first), the user's other projects under "Project folder not set up on <machine>" (picking
+ * first), the user's other projects under "Project not set up" (picking
  * one hands it to `onSetLocation`, which asks where it lives there), a path
  * input for any other folder — a project's subfolder, or a brand-new one the
  * backend mints a project for on the first spawn — and, in the desktop app
@@ -44,7 +44,7 @@ export interface DirectoryPickerPopoverProps {
   /** The project `value` falls under, when any — its row shows the check. */
   selectedProjectId?: string | null;
   /** The user's projects with no folder on this machine yet, listed under
-   * "Project folder not set up on `machineName`" when `onSetLocation` is given. */
+   * "Project not set up" when `onSetLocation` is given. */
   unlinkedProjects?: ProjectResponse[];
   machineName?: string;
   /** Ask where an unlinked project lives on this machine (the popover closes
@@ -158,7 +158,7 @@ export function DirectoryPickerPopover({
         {unlinkedProjects.length > 0 && onSetLocation && (
           <div className="space-y-1.5">
             <div className="text-[11px] text-muted-foreground font-mono">
-              Project folder not set up on {machineName ?? "this machine"}
+              Project not set up
             </div>
             <div className="space-y-0.5 max-h-48 overflow-y-auto custom-scrollbar pr-1">
               {unlinkedProjects.map((project) => (
@@ -177,7 +177,7 @@ export function DirectoryPickerPopover({
                     {project.name}
                   </span>
                   <span className="shrink-0 text-[10px] text-muted-foreground/70 group-hover:text-muted-foreground">
-                    Set location
+                    Set up
                   </span>
                 </button>
               ))}

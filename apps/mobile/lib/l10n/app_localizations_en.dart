@@ -872,15 +872,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get directoryPickerProject => 'Project';
 
   @override
-  String directoryPickerNotSetUpOn(Object machine) {
-    return 'Project folder not set up on $machine';
-  }
+  String get directoryPickerNotSetUp => 'Project not set up';
 
   @override
-  String get directoryPickerSetLocation => 'Set location';
-
-  @override
-  String get directoryPickerThisMachine => 'this machine';
+  String get directoryPickerSetLocation => 'Set up';
 
   @override
   String get errorStateDisplaySignInAgain => 'Sign In Again';
@@ -1759,7 +1754,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get projectLocationBrowse => 'Browse';
 
   @override
-  String get projectLocationSetLocation => 'Set location';
+  String get projectLocationSetLocation => 'Set up';
 
   @override
   String projectLocationUseInstead(Object machine) {

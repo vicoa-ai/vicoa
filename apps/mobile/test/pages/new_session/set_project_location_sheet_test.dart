@@ -112,7 +112,7 @@ Future<_Sheet> _open(
   return sheet;
 }
 
-Finder get _setLocation => find.text('Set location');
+Finder get _setLocation => find.text('Set up');
 
 bool _enabled(WidgetTester tester) {
   final button = tester.widget<ElevatedButton>(find.ancestor(of: _setLocation, matching: find.byType(ElevatedButton)));

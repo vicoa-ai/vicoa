@@ -841,15 +841,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get directoryPickerProject => '项目';
 
   @override
-  String directoryPickerNotSetUpOn(Object machine) {
-    return '项目文件夹尚未在 $machine 上设置';
-  }
+  String get directoryPickerNotSetUp => '项目尚未设置';
 
   @override
-  String get directoryPickerSetLocation => '设置位置';
-
-  @override
-  String get directoryPickerThisMachine => '这台机器';
+  String get directoryPickerSetLocation => '设置';
 
   @override
   String get errorStateDisplaySignInAgain => '重新登录';
@@ -1684,7 +1679,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get projectLocationBrowse => '浏览';
 
   @override
-  String get projectLocationSetLocation => '设置位置';
+  String get projectLocationSetLocation => '设置';
 
   @override
   String projectLocationUseInstead(Object machine) {

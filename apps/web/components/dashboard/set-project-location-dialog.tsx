@@ -6,8 +6,8 @@
  * A project spans machines, but where its code lives is per machine
  * (`project_directories`), so a machine that just connected has none of the
  * user's projects set up. The new-session folder picker lists those under
- * "Project folder not set up on <machine>" and opens this dialog for one; project Settings
- * opens it from "Set location on a machine". It starts from where the project
+ * "Project not set up" and opens this dialog for one; project Settings
+ * opens it from "Set up on a machine". It starts from where the project
  * lives on the user's other machines (`suggestedProjectLocation`), checks that the
  * folder exists on this one while the user types, and offers the desktop's
  * native folder dialog for its own machine or a folder browser over RPC for
@@ -475,7 +475,7 @@ function LocationForm({
             onClick={() => void save()}
           >
             {saving && <Loader2 className="size-3.5 animate-spin" />}
-            Set location
+            Set up
           </Button>
         </div>
       </DialogFooter>

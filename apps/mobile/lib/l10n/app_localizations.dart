@@ -1676,23 +1676,17 @@ abstract class AppLocalizations {
   /// **'Project'**
   String get directoryPickerProject;
 
-  /// No description provided for @directoryPickerNotSetUpOn.
+  /// No description provided for @directoryPickerNotSetUp.
   ///
   /// In en, this message translates to:
-  /// **'Project folder not set up on {machine}'**
-  String directoryPickerNotSetUpOn(Object machine);
+  /// **'Project not set up'**
+  String get directoryPickerNotSetUp;
 
   /// No description provided for @directoryPickerSetLocation.
   ///
   /// In en, this message translates to:
-  /// **'Set location'**
+  /// **'Set up'**
   String get directoryPickerSetLocation;
-
-  /// No description provided for @directoryPickerThisMachine.
-  ///
-  /// In en, this message translates to:
-  /// **'this machine'**
-  String get directoryPickerThisMachine;
 
   /// No description provided for @errorStateDisplaySignInAgain.
   ///
@@ -3233,7 +3227,7 @@ abstract class AppLocalizations {
   /// No description provided for @projectLocationSetLocation.
   ///
   /// In en, this message translates to:
-  /// **'Set location'**
+  /// **'Set up'**
   String get projectLocationSetLocation;
 
   /// No description provided for @projectLocationUseInstead.
