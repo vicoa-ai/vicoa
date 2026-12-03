@@ -8,6 +8,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from shared.database import (
@@ -26,8 +27,10 @@ from ..db import agent_profile_queries
 from ..models import (
     MachineAgentModelsResponse,
     MachineListResponse,
+    MachineOrderResponse,
     MachineSummary,
     RenameMachineRequest,
+    SetMachineOrderRequest,
     SpawnSessionRequest,
     SpawnSessionResponse,
     SpawnRequestSummary,
@@ -92,6 +95,7 @@ def _machine_summary(machine: Machine) -> MachineSummary:
         last_heartbeat_at=machine.last_heartbeat_at,
         metadata=metadata,
         recent_directories=recent_dirs[:10],
+        position=machine.position,
     )
 
 
@@ -100,16 +104,65 @@ def list_machines_endpoint(
     current_user: Annotated[User, Depends(get_current_user)],
     db: Session = Depends(get_db),
 ) -> MachineListResponse:
+    # The owner's manual order first (PUT /machines/order), then the machines
+    # never ranked, newest first as before, so the list is the order every
+    # client shows: the sidebar's Machines view, Settings, the pickers.
     machines = (
         db.query(Machine)
         .filter(Machine.user_id == current_user.id)
-        .order_by(Machine.created_at.desc())
+        .order_by(Machine.position.asc().nullslast(), Machine.created_at.desc())
         .all()
     )
 
     return MachineListResponse(
         machines=[_machine_summary(machine) for machine in machines]
     )
+
+
+@router.put("/machines/order", response_model=MachineOrderResponse)
+def set_machine_order_endpoint(
+    request: SetMachineOrderRequest,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Session = Depends(get_db),
+) -> MachineOrderResponse:
+    """Replace the caller's manual machine order (sidebar drag-and-drop).
+
+    The whole order is rewritten on every call, so a machine left out becomes
+    unranked again. Duplicates keep their first slot; an id that isn't one of
+    the caller's machines is dropped rather than rejected, so someone else's
+    machine stays indistinguishable from a nonexistent one, and a machine
+    removed on another device between load and drag doesn't fail the save.
+    Returns the ids actually stored, in order.
+    """
+    owned = set(
+        db.scalars(select(Machine.id).where(Machine.user_id == current_user.id))
+    )
+    kept: list[UUID] = []
+    seen: set[UUID] = set()
+    for machine_id in request.machine_ids:
+        if machine_id in owned and machine_id not in seen:
+            seen.add(machine_id)
+            kept.append(machine_id)
+
+    # `updated_at` is set to itself, which keeps its onupdate from firing: a
+    # rank is how the owner lists the machine, not a change to the machine,
+    # and a bumped `updated_at` would push every machine through the
+    # WebSocket catch-up fetch again.
+    db.execute(
+        update(Machine)
+        .where(Machine.user_id == current_user.id)
+        .values(position=None, updated_at=Machine.updated_at)
+        .execution_options(synchronize_session=False)
+    )
+    for index, machine_id in enumerate(kept):
+        db.execute(
+            update(Machine)
+            .where(Machine.id == machine_id, Machine.user_id == current_user.id)
+            .values(position=index, updated_at=Machine.updated_at)
+            .execution_options(synchronize_session=False)
+        )
+    db.commit()
+    return MachineOrderResponse(machine_ids=kept)
 
 
 @router.delete(

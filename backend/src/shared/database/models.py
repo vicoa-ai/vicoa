@@ -638,6 +638,11 @@ class Machine(Base):
     machine_metadata: Mapped[dict | None] = mapped_column(
         "metadata", JSONB, default=None
     )
+    # The owner's manual rank (0-based) from PUT /machines/order, None for a
+    # machine never dragged into place. A column, not a per-viewer table like
+    # project_positions: a machine is never shared, so its owner is the only
+    # one who lists it.
+    position: Mapped[int | None] = mapped_column(default=None)
 
     # passive_deletes lets the DB-level ON DELETE CASCADE remove spawn_requests
     # when a machine is hard-deleted (machine-management D6), instead of

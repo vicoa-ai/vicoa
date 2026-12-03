@@ -39,7 +39,9 @@ class MachinesModel extends FlutterFlowModel<MachinesWidget> {
     try {
       final result = await actions.apiGetMachines();
       machines = _sorted(result);
-      FFAppState().cachedMachines = machines;
+      // The shared cache keeps the server's order (the owner's machine order,
+      // which Home's Machines view follows); only this screen sorts by status.
+      FFAppState().cachedMachines = result;
       FFAppState().cachedMachinesTimestamp = getCurrentTimestamp;
     } catch (e) {
       debugPrint('Error loading machines: $e');
@@ -86,7 +88,9 @@ class MachinesModel extends FlutterFlowModel<MachinesWidget> {
       };
       machines = _sorted(List<dynamic>.from(machines)..[idx] = merged);
     }
-    FFAppState().cachedMachines = machines;
+    // Into the cache where the row stands, not re-sorted (see `load`).
+    final cached = FFAppState().cachedMachines;
+    FFAppState().cachedMachines = mutils.mergeMachineInPlace(cached, incoming) ?? [...cached, incoming];
     _bump();
   }
 

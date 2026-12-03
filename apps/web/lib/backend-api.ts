@@ -379,10 +379,22 @@ export interface MachineSummary {
   last_heartbeat_at?: string | null;
   metadata?: Record<string, unknown> | null;
   recent_directories: string[];
+  /**
+   * The owner's manual rank (0-based) from `setMachineOrder`, null for a
+   * machine never dragged into place (and absent from a backend that predates
+   * it). `listMachines` already answers in rank order; this only tells "has a
+   * custom order" from the default one.
+   */
+  position?: number | null;
 }
 
 export interface MachineListResponse {
   machines: MachineSummary[];
+}
+
+/** Echo of `setMachineOrder`: the ids actually stored, in order. */
+export interface MachineOrderResponse {
+  machine_ids: string[];
 }
 
 export type RemoteAgentType =
@@ -2055,6 +2067,18 @@ class BackendAPI {
   async listMachines(): Promise<MachineSummary[]> {
     const response = await this.request<MachineListResponse>('/api/v1/machines');
     return response.machines || [];
+  }
+
+  /**
+   * Replace the caller's manual machine order (the sidebar's Machines view),
+   * first to last. Ids that aren't the caller's machines are dropped; the echo
+   * is what got stored.
+   */
+  async setMachineOrder(machineIds: string[]): Promise<MachineOrderResponse> {
+    return this.request<MachineOrderResponse>('/api/v1/machines/order', {
+      method: 'PUT',
+      body: JSON.stringify({ machine_ids: machineIds }),
+    });
   }
 
   /**

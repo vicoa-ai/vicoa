@@ -56,6 +56,11 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
   // Lightweight new-message arrivals (not gated on chat-page watch). Advances
   // each row's `latest_message_at` so the session list's "Xm ago" stays fresh.
   StreamSubscription<Map<String, dynamic>>? _messageArrivedSubscription;
+  // Machine rows from the socket, for the Machines view (see
+  // `_handleWsMachineEvent`), and the tick that re-reads their heartbeats'
+  // age so a machine that stops beating is shown offline on time.
+  StreamSubscription<Map<String, dynamic>>? _machineSubscription;
+  Timer? _machineLivenessTimer;
   // Coalesces UI notifies during agent streaming bursts (10-50 msg/s). Without
   // this, every message triggers a full ListView rebuild — but the visible
   // "Xm ago" is minute-granular so sub-second rebuilds are pure waste. The
@@ -299,6 +304,34 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
     _wsSubscription = client.instanceEvents.listen(_handleWsInstanceEvent);
     _messageArrivedSubscription =
         client.messageArrivedEvents.listen(_handleMessageArrived);
+    _machineSubscription = client.machineEvents.listen(_handleWsMachineEvent);
+    // Online is worked out from how old `last_heartbeat_at` is, and a machine
+    // that goes offline sends nothing, so its section is re-read on a clock.
+    _machineLivenessTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (displayMachines && machines.isNotEmpty) _notifyUI?.call();
+    });
+  }
+
+  // Keep the Machines view's heartbeats current from the socket. A list
+  // fetched once read every machine as offline 90 s later, until the next
+  // full refresh. The server sends each connected daemon's row every 30 s; a
+  // reconnect refetches what was missed, and so does a machine the list
+  // lacks (registered since the fetch), so it lands in the server's order.
+  void _handleWsMachineEvent(Map<String, dynamic> event) {
+    if (!displayMachines) return;
+    final kind = event['event'];
+    if (kind == 'connected') {
+      unawaited(refreshMachines());
+      return;
+    }
+    if (kind != 'machine_updated') return;
+    final merged = machine_utils.mergeMachineInPlace(machines, event['data']);
+    if (merged == null) {
+      unawaited(refreshMachines());
+      return;
+    }
+    machines = merged;
+    _notifyUI?.call();
   }
 
   // Advance the matching instance's `latest_message_at` (and preview) when a
@@ -929,8 +962,9 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
   }
 
   /// The list in the Machines view: Pinned on top as in every grouping, then
-  /// each machine's sessions under its name, grouped the way the list is. A
-  /// project with no session isn't listed under any machine.
+  /// each machine's sessions under its name, grouped the way the list is, the
+  /// machines in the order `GET /machines` lists them (the owner's drag order
+  /// first). A project with no session isn't listed under any machine.
   ({SessionGroup? pinned, List<HomeMachineSection> sections}) getMachineSections() {
     final split = _splitPinned();
     final byId = <String, dynamic>{
@@ -943,7 +977,7 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
           ? null
           : SessionGroup(key: kPinnedGroupKey, label: 'Pinned', sessions: split.pinned),
       sections: [
-        for (final section in sessionsByMachine(split.unpinned, online))
+        for (final section in sessionsByMachine(split.unpinned, byId.keys.toList()))
           HomeMachineSection(
             key: 'machine:${section.machineId ?? ''}',
             label: section.machineId != null && byId[section.machineId] != null
@@ -1238,6 +1272,8 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
     _wsSubscription?.cancel();
     _messageArrivedSubscription?.cancel();
     _messageArrivedFlushTimer?.cancel();
+    _machineSubscription?.cancel();
+    _machineLivenessTimer?.cancel();
     actions.VicoaWsClient.instance.release();
   }
 }

@@ -62,6 +62,7 @@ import { projectSettingsHref as settingsHrefForProject } from '@/lib/project-set
 import { newProjectFolder } from '@/lib/project-paths';
 import { useProjects } from '@/lib/use-projects';
 import { machineLabeler, useMachines } from '@/lib/use-machines';
+import { toast } from '@/lib/toast';
 import { MachineSectionHeader } from '@/components/dashboard/machine-section-header';
 import { useLocalMachineId } from '@/lib/use-is-local-machine';
 import {
@@ -81,9 +82,11 @@ import {
   matchesSessionFilters,
   isAgentScratchWorktree,
   MACHINE_SECTIONS_COLLAPSED_STORAGE_KEY,
+  machineSectionOrder,
   mergeRenderedOrder,
   moveRenderedKey,
   projectGroupKey,
+  rankMachines,
   rankProjects,
   normalizeWorktreePath,
   sessionsByMachine,
@@ -1305,8 +1308,32 @@ export function SidebarSessions({
   // are: tied to them, the list would regroup on its own as a session was
   // archived, a page loaded or the status filter changed.
   const machinesViewOn = displayMachines;
-  const { machines: machineRows } = useMachines(anyProjectSpansMachines || machinesViewOn);
+  const { machines: machineRows, mutate: mutateMachines } = useMachines(
+    anyProjectSpansMachines || machinesViewOn,
+  );
   const machineLabel = useMemo(() => machineLabeler(machineRows), [machineRows]);
+
+  // The order of the Machines view's sections. The machine list carries it
+  // (`PUT /machines/order`, the owner's drag), so it is the same on every
+  // device; while nothing is ranked, this computer leads. Session activity
+  // and a machine going offline never move a section. The draft is the order
+  // mid-drag and until its save lands, so a refetch that races the save
+  // (window focus) can't pull the sections back. Mirrored in a ref because
+  // the drag handlers read and write it between renders.
+  const savedMachineOrder = useMemo(
+    () => machineSectionOrder(machineRows, localMachineId),
+    [machineRows, localMachineId],
+  );
+  const [machineOrderDraft, setMachineOrderDraft] = useState<string[] | null>(null);
+  const machineOrderDraftRef = useRef<string[] | null>(null);
+  const applyMachineOrderDraft = useCallback((next: string[] | null) => {
+    machineOrderDraftRef.current = next;
+    setMachineOrderDraft(next);
+  }, []);
+  const machineOrder = machineOrderDraft ?? savedMachineOrder;
+  const [draggingMachine, setDraggingMachine] = useState<string | null>(null);
+  const draggingMachineRef = useRef<string | null>(null);
+  const machineSavesInFlightRef = useRef(0);
 
   // Second pass over the pure groups: fold in live git data to build the
   // rendered worktree layout. A project splits only when worktree display is on
@@ -1540,8 +1567,7 @@ export function SidebarSessions({
     );
     return sessionsByMachine(
       recentInstances.filter((i) => !i.pinned_at),
-      localMachineId,
-      (id) => online.has(id),
+      machineOrder,
     )
       .map((section) => {
         const entries = groupSessions(
@@ -1568,7 +1594,7 @@ export function SidebarSessions({
     machineRows,
     livenessNow,
     recentInstances,
-    localMachineId,
+    machineOrder,
     statusFilter,
     groupBy,
     agentFilter,
@@ -1576,6 +1602,88 @@ export function SidebarSessions({
     projectsById,
     buildEntry,
   ]);
+
+  // Dragging a machine's header moves its whole section, as a project header
+  // moves its group. Only a machine in the list can be ranked, and only when
+  // there is another to pass; the sessions with no machine stay last.
+  const draggableMachineIds = useMemo(() => {
+    if (!machineSections || !machineRows) return new Set<string>();
+    const known = new Set(machineRows.map((m) => m.machine_id));
+    const ids = machineSections
+      .map((section) => section.machineId)
+      .filter((id): id is string => id !== null && known.has(id));
+    return new Set(ids.length > 1 ? ids : []);
+  }, [machineSections, machineRows]);
+
+  const handleMachineDragStart = useCallback(
+    (machineId: string) => {
+      draggingMachineRef.current = machineId;
+      setDraggingMachine(machineId);
+      applyMachineOrderDraft(machineOrderDraftRef.current ?? savedMachineOrder);
+    },
+    [applyMachineOrderDraft, savedMachineOrder],
+  );
+
+  // Move the dragged section to just before or after the hovered one, by
+  // which half of it the pointer is over. Only the sections on screen move;
+  // the merge keeps the rank of every machine with nothing to show right now.
+  const handleMachineDragOver = useCallback(
+    (overId: string, after: boolean) => {
+      const dragging = draggingMachineRef.current;
+      const draft = machineOrderDraftRef.current;
+      if (dragging === null || draft === null || !machineSections) return;
+      const rendered = machineSections
+        .map((section) => section.machineId)
+        .filter((id): id is string => id !== null && draggableMachineIds.has(id));
+      const next = moveRenderedKey(rendered, dragging, overId, after);
+      if (next) applyMachineOrderDraft(mergeRenderedOrder(draft, next));
+    },
+    [machineSections, draggableMachineIds, applyMachineOrderDraft],
+  );
+
+  // Save on drop. The shared list is reordered at once (a remount, Settings
+  // and the pickers read it too), and again from the echo once the save lands,
+  // in case a refetch slipped in between. A failed save says so and puts the
+  // server's order back.
+  const handleMachineDragEnd = useCallback(() => {
+    draggingMachineRef.current = null;
+    setDraggingMachine(null);
+    const order = machineOrderDraftRef.current;
+    const settle = () => {
+      if (machineSavesInFlightRef.current === 0) applyMachineOrderDraft(null);
+    };
+    if (!order || !api || !machineRows) {
+      settle();
+      return;
+    }
+    const known = new Set(machineRows.map((m) => m.machine_id));
+    const ranked = order.filter((id) => known.has(id));
+    const unchanged =
+      ranked.length === savedMachineOrder.length &&
+      ranked.every((id, i) => id === savedMachineOrder[i]);
+    if (unchanged) {
+      settle();
+      return;
+    }
+    machineSavesInFlightRef.current += 1;
+    void mutateMachines((list) => list && rankMachines(list, ranked), { revalidate: false });
+    api
+      .setMachineOrder(ranked)
+      .then((stored) =>
+        mutateMachines((list) => list && rankMachines(list, stored.machine_ids), {
+          revalidate: false,
+        }),
+      )
+      .catch((err) => {
+        console.error('Failed to save machine order:', err);
+        toast.error("Couldn't save the machine order");
+        void mutateMachines();
+      })
+      .finally(() => {
+        machineSavesInFlightRef.current -= 1;
+        if (draggingMachineRef.current === null) settle();
+      });
+  }, [api, machineRows, savedMachineOrder, mutateMachines, applyMachineOrderDraft]);
 
   // Collapsed machine sections, remembered (`''` for sessions with no machine).
   const [collapsedMachines, setCollapsedMachines] = useState<Set<string>>(() => {
@@ -2397,15 +2505,44 @@ export function SidebarSessions({
                       .filter((entry) => entry.group.key === 'PINNED')
                       .map((entry) => renderEntry(entry, null)),
                     ...machineSections.map((section) => {
-                      const machineKey = section.machineId ?? '';
+                      const { machineId } = section;
+                      const machineKey = machineId ?? '';
                       const collapsed = collapsedMachines.has(machineKey);
+                      const canDragMachine =
+                        machineId !== null && draggableMachineIds.has(machineId);
+                      const dropTarget = canDragMachine && draggingMachine !== null;
                       return (
-                        <div key={`machine::${machineKey}`} className="mt-2 first:mt-0">
+                        <div
+                          key={`machine::${machineKey}`}
+                          className={cn(
+                            'mt-2 first:mt-0',
+                            draggingMachine !== null &&
+                              draggingMachine === machineId &&
+                              'opacity-50',
+                          )}
+                          onDragOver={
+                            dropTarget
+                              ? (event) => {
+                                  event.preventDefault();
+                                  const rect = event.currentTarget.getBoundingClientRect();
+                                  handleMachineDragOver(
+                                    machineId,
+                                    event.clientY > rect.top + rect.height / 2,
+                                  );
+                                }
+                              : undefined
+                          }
+                          onDrop={dropTarget ? (event) => event.preventDefault() : undefined}
+                        >
                           <MachineSectionHeader
-                            label={machineLabel(section.machineId) ?? '…'}
+                            label={machineLabel(machineId) ?? '…'}
                             offline={section.offline}
                             collapsed={collapsed}
                             onToggle={() => toggleMachineCollapsed(machineKey)}
+                            onDragStart={
+                              canDragMachine ? () => handleMachineDragStart(machineId) : undefined
+                            }
+                            onDragEnd={canDragMachine ? handleMachineDragEnd : undefined}
                           />
                           {/* The rows sit where they do without the view:
                               the band above marks the machine, so they need

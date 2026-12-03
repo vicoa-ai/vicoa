@@ -178,6 +178,25 @@ Map<String, dynamic> normalizeMachine(dynamic machine) {
   return out;
 }
 
+/// [machines] with [update] (a REST row or a WS `machine-update` body) folded
+/// into the row with its id, where that row stands: the list keeps its order,
+/// which is the owner's machine order as `GET /machines` gave it. A field the
+/// update lacks (a WS body carries no `position` or `recent_directories`)
+/// keeps its value. Null when no row has the update's id.
+List<dynamic>? mergeMachineInPlace(List<dynamic> machines, dynamic update) {
+  final incoming = normalizeMachine(update);
+  final id = incoming['machine_id']?.toString();
+  if (id == null) return null;
+  final idx = machines.indexWhere((m) => machineId(m) == id);
+  if (idx == -1) return null;
+  final existing = machines[idx];
+  return List<dynamic>.from(machines)
+    ..[idx] = {
+      if (existing is Map) ...Map<String, dynamic>.from(existing),
+      ...incoming,
+    };
+}
+
 /// Vicoa CLI version from `metadata.cli_version` (machine-management D4).
 String? cliVersion(dynamic machine) {
   final meta = machineMetadata(machine);
