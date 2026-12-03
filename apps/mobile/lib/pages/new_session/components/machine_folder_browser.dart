@@ -140,14 +140,10 @@ class _MachineFolderBrowserState extends State<MachineFolderBrowser> {
           final selected = _selected == path;
           return Container(
             margin: const EdgeInsets.symmetric(horizontal: 4.0),
-            decoration: BoxDecoration(
-              color: selected ? theme.primaryText.withValues(alpha: 0.08) : Colors.transparent,
-              borderRadius: BorderRadius.circular(8.0),
-            ),
+            color: selected ? theme.primaryText.withValues(alpha: 0.08) : Colors.transparent,
             child: Row(children: [
               Expanded(
                 child: InkWell(
-                  borderRadius: BorderRadius.circular(8.0),
                   onTap: () {
                     HapticFeedback.selectionClick();
                     setState(() => _selected = path);

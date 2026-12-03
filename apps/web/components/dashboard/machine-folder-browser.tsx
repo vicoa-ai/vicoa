@@ -94,7 +94,7 @@ export function MachineFolderBrowser({
   const segments = dir ? dir.split('/') : [];
   const chosen = homePath(selected ?? dir);
   const rowClass =
-    'flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-sm px-2 py-1 text-left text-xs focus-visible:bg-foreground/10 focus-visible:outline-none';
+    'flex min-w-0 flex-1 cursor-pointer items-center gap-2 px-2 py-1 text-left text-xs focus-visible:bg-foreground/10 focus-visible:outline-none';
 
   return (
     <div className="rounded-md bg-muted/40 p-1">
@@ -140,7 +140,7 @@ export function MachineFolderBrowser({
               <div
                 key={name}
                 className={cn(
-                  'flex items-center gap-0.5 rounded-sm transition-colors',
+                  'flex items-center gap-0.5 transition-colors',
                   isSelected ? 'bg-foreground/10' : 'hover:bg-foreground/[0.06] dark:hover:bg-foreground/10',
                 )}
               >
