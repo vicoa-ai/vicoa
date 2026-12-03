@@ -7,6 +7,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import Image from 'next/image';
 import posthog from 'posthog-js';
 import { getWsClient, RpcError, type MachineBody } from '@/lib/ws-client';
+import { mergeMachineUpdate } from '@/lib/machine-update';
 import { useMachineStream } from '@/lib/hooks/use-ws-stream';
 import { Button } from '@/components/ui/button';
 import {
@@ -308,41 +309,6 @@ function composeTaskPrompt(
   }
   if (extra) parts.push(extra);
   return parts.join('\n\n').trim();
-}
-
-/**
- * Fold a live `machine-update` (a canonical WS row) into the machine list and
- * re-sort online-first — the same shape the 30s poll produces, but applied the
- * instant a daemon connects or heartbeats instead of up to 30s later.
- *
- * The WS body and the REST `MachineSummary` disagree on two field names
- * (`id`→`machine_id`, `machine_metadata`→`metadata`) and the body omits the
- * top-level `recent_directories`; we map the names and recover recent dirs from
- * the metadata blob (where the backend stores them), falling back to an existing
- * row's list so a heartbeat frame never blanks them.
- */
-function mergeMachineUpdate(list: MachineSummary[], body: MachineBody): MachineSummary[] {
-  const existing = list.find((m) => m.machine_id === body.id);
-  const metadata = body.machine_metadata ?? existing?.metadata ?? null;
-  const recentFromMeta =
-    metadata && Array.isArray((metadata as Record<string, unknown>).recent_directories)
-      ? ((metadata as Record<string, unknown>).recent_directories as unknown[]).map(String)
-      : undefined;
-  const merged: MachineSummary = {
-    ...(existing ?? { machine_id: body.id, recent_directories: [] }),
-    machine_id: body.id,
-    display_name: body.display_name,
-    hostname: body.hostname,
-    platform: body.platform,
-    home_dir: body.home_dir,
-    last_heartbeat_at: body.last_heartbeat_at,
-    metadata,
-    recent_directories: recentFromMeta ?? existing?.recent_directories ?? [],
-  };
-  const next = existing
-    ? list.map((m) => (m.machine_id === body.id ? merged : m))
-    : [...list, merged];
-  return sortMachinesOnlineFirstShared(next);
 }
 
 /** A worktree to preselect once `directory` lands on the project's folder
@@ -1150,7 +1116,9 @@ function NewSessionContent() {
   useMachineStream({
     enabled: !!api,
     onMachineUpdated: useCallback((body: MachineBody) => {
-      setMachines((prev) => mergeMachineUpdate(prev, body));
+      // The same shape the 30s poll produces, applied the instant a daemon
+      // connects or heartbeats, and re-sorted online-first as the poll is.
+      setMachines((prev) => sortMachinesOnlineFirstShared(mergeMachineUpdate(prev, body)));
     }, []),
   });
 
