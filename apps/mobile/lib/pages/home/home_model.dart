@@ -43,7 +43,7 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
   String selectedGroupBy = 'Time';
 
   /// The Machines view: the list split into one section per machine (see
-  /// [getMachineSections]). Only takes effect while [machinesOffered].
+  /// [getMachineSections]). Off by default.
   bool displayMachines = false;
 
   /// The user's machines, for the Machines view's names and offline marks.
@@ -903,11 +903,10 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
   bool get hasEmptyProjectGroups =>
       selectedGroupBy == 'Project' && !machinesViewOn && getGroupedSessions().any((g) => g.isEmptyProject);
 
-  /// Whether the loaded sessions ran on two or more machines; with one there
-  /// is nothing for the Machines view to divide.
-  bool get machinesOffered => sessionsSpanMachines(agentInstances);
-
-  bool get machinesViewOn => displayMachines && machinesOffered;
+  /// The Machines view follows its toggle alone, whatever the loaded sessions
+  /// are: tied to them, the list would regroup on its own as a session was
+  /// archived, a page loaded or a filter changed.
+  bool get machinesViewOn => displayMachines;
 
   void setDisplayMachines(bool on) {
     displayMachines = on;

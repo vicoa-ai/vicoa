@@ -1,13 +1,15 @@
 'use client';
 
-import { ChevronRight, Monitor } from 'lucide-react';
+import { ChevronRight, Server } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
 
 /**
  * The header of one machine's section in the sidebar's Machines view: its
  * name, a mark only when it is offline (an online machine is the normal case
- * and needs none), and a collapse toggle.
+ * and needs none), and a collapse toggle, on a tinted, outlined band. The band
+ * is what sets the machine apart from the project headers under it, so those
+ * rows keep their usual place (no indent, no guide line).
  */
 export function MachineSectionHeader({
   label,
@@ -21,25 +23,30 @@ export function MachineSectionHeader({
   onToggle: () => void;
 }) {
   return (
-    <button
-      type="button"
-      onClick={onToggle}
-      aria-expanded={!collapsed}
-      className="group/label flex w-full cursor-pointer items-center gap-1.5 px-2 py-1 text-left"
-    >
-      <Monitor className="size-3.5 shrink-0 text-muted-foreground" />
-      <span className="truncate text-[0.8rem] font-normal text-muted-foreground">{label}</span>
-      {offline && (
-        <span className="shrink-0 rounded border border-border/60 px-1 text-[9px] leading-4 text-muted-foreground/50">
-          offline
-        </span>
-      )}
-      <ChevronRight
-        className={cn(
-          'h-3 w-3 shrink-0 text-muted-foreground/50 transition-transform group-hover/label:text-muted-foreground',
-          !collapsed && 'rotate-90',
+    // pr-1.5 leaves the band as far from the sidebar's right edge as the list's
+    // own pl-2 leaves it from the left.
+    <div className="pr-1.5">
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={!collapsed}
+        // px-[7px] + the 1px border puts the icon where a project header's sits.
+        className="group/label flex w-full cursor-pointer items-center gap-1.5 rounded-md border border-border/60 bg-foreground/[0.03] px-[7px] py-1.5 text-left transition-colors hover:bg-foreground/[0.06] dark:bg-foreground/[0.05] dark:hover:bg-foreground/[0.08]"
+      >
+        <Server className="size-4 shrink-0 text-foreground/80" />
+        <span className="truncate text-[0.8rem] font-normal text-foreground">{label}</span>
+        {offline && (
+          <span className="shrink-0 rounded border border-border/60 px-1 text-[9px] leading-4 text-muted-foreground/50">
+            offline
+          </span>
         )}
-      />
-    </button>
+        <ChevronRight
+          className={cn(
+            'h-3 w-3 shrink-0 text-muted-foreground/50 transition-transform group-hover/label:text-muted-foreground',
+            !collapsed && 'rotate-90',
+          )}
+        />
+      </button>
+    </div>
   );
 }

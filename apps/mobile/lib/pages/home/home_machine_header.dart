@@ -5,7 +5,7 @@ import '/flutter_flow/flutter_flow_theme.dart';
 import '/l10n/app_localizations.dart';
 
 /// The header above one machine's sessions in the Home Machines view: a
-/// computer mark, the machine's name, an "offline" tag only when it is offline
+/// server mark, the machine's name, an "offline" tag only when it is offline
 /// (online is the normal case and needs none), and a chevron that turns as the
 /// machine's sessions fold, on a tinted, outlined band. The groups under it
 /// look as they do without it.
@@ -40,7 +40,7 @@ class HomeMachineHeader extends StatelessWidget {
           border: Border.all(color: theme.alternate, width: 1.0),
         ),
         child: Row(children: [
-          Icon(Icons.computer_outlined, color: theme.primaryText, size: 18.0),
+          Icon(Icons.dns_outlined, color: theme.primaryText, size: 18.0),
           const SizedBox(width: 8.0),
           Flexible(
             child: Text(

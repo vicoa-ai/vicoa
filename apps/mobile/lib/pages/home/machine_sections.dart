@@ -19,22 +19,6 @@ String? _sessionMachineId(dynamic session) {
   return id.isEmpty ? null : id;
 }
 
-/// Whether [sessions] ran on two or more machines: only then is there
-/// anything to divide, so only then is the Machines view offered.
-bool sessionsSpanMachines(Iterable<dynamic> sessions) {
-  String? seen;
-  for (final session in sessions) {
-    final id = _sessionMachineId(session);
-    if (id == null) continue;
-    if (seen == null) {
-      seen = id;
-    } else if (id != seen) {
-      return true;
-    }
-  }
-  return false;
-}
-
 /// [sessions] (newest first) by the machine they ran on: the online machines,
 /// then the offline ones, each by its newest session; sessions with no machine
 /// last. Each section keeps the input's order.

@@ -6,14 +6,6 @@ import 'package:vicoa/pages/home/machine_sections.dart';
 Map<String, dynamic> _session(String id, String? machineId) => {'id': id, if (machineId != null) 'machine_id': machineId};
 
 void main() {
-  group('sessionsSpanMachines', () {
-    test('needs sessions of two different machines', () {
-      expect(sessionsSpanMachines([]), isFalse);
-      expect(sessionsSpanMachines([_session('a', 'desk'), _session('b', 'desk'), _session('c', null)]), isFalse);
-      expect(sessionsSpanMachines([_session('a', 'desk'), _session('b', 'laptop')]), isTrue);
-    });
-  });
-
   group('sessionsByMachine', () {
     test('online machines first, then offline, then no machine; each by its newest session', () {
       // Newest first, as Home sorts them.
