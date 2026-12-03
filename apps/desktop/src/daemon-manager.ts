@@ -377,6 +377,7 @@ export class DaemonManager {
         claudePath: null,
         shellVars: {},
         source: 'inherited',
+        complete: false,
         detail: errorMessage(err),
         durationMs: 0,
       };
@@ -406,10 +407,12 @@ export class DaemonManager {
     this.localOnly = localOnly;
     this.consecutiveRapidFailures = 0;
     this.lastError = undefined;
-    // A deliberate (re)start after a failed probe asks the shell again, so the
-    // tray's "Restart daemon" recovers a stripped env without relaunching the
-    // app. Crash-restarts reuse what they have instead of each waiting on a shell.
-    if (this.daemonEnv !== null && this.daemonEnv.source !== 'shell') {
+    // A deliberate (re)start after a failed or incomplete probe (the
+    // non-interactive fallback never read the user's rc files) asks the shell
+    // again, so the tray's "Restart daemon" recovers a stripped env without
+    // relaunching the app. Crash-restarts reuse what they have instead of each
+    // waiting on a shell.
+    if (this.daemonEnv !== null && !this.daemonEnv.complete) {
       this.daemonEnv = null;
       this.envResolution = null;
     }

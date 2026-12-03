@@ -190,14 +190,18 @@ sign-in replaces it.
 - **Daemon PATH (the "not responding" fix):** launched from Finder, Electron
   inherits launchd's minimal PATH, so the daemon couldn't find the
   user-installed `claude` / `codex` binary and headless sessions never
-  responded. At startup the shell probes the login shell
-  (`$SHELL -lic … $PATH`, 2s timeout, defensive), merges that with the current
-  PATH plus a fallback list (`/opt/homebrew/bin`, `/usr/local/bin`,
-  `~/.local/bin`, `~/.npm-global/bin`, `/usr/bin`, `/bin`), de-dups, and hands
-  the result to the **daemon child only** (`buildSpawnEnv` `pathOverride`). PATH
-  is only overridden when the merge adds a new dir; it is never blanked out.
-  Startup logs `[daemon] resolved PATH (<n> entries; claude=<found|not-found>)`.
-  See `src/resolve-path.ts`.
+  responded. At startup the shell reads the login shell's environment
+  (`$SHELL -l -i -c`, then `$SHELL -l -c` if that printed nothing; 30s budget
+  for both, defensive), merges its PATH with the current PATH plus a fallback
+  list (`/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin`,
+  `~/.npm-global/bin`, `/usr/bin`, `/bin`), de-dups, and hands the result to the
+  **daemon child only** (`buildSpawnEnv` `pathOverride`). PATH is only
+  overridden when the merge adds a new dir; it is never blanked out. The PATH of
+  the last complete (interactive) answer is kept in
+  `<userData>/login-shell-path.json` and merged in when this launch only got the
+  non-interactive answer (which never reads `~/.zshrc`) or none; a deliberate
+  restart then asks the shell again. Each start logs where the env came from to
+  `<userData>/daemon-env.log`. See `src/resolve-path.ts`.
 - **macOS lifecycle (v1 choice):** closing the window keeps the app, tray,
   and daemon alive (standard macOS convention); reopen via the dock icon or
   the tray's "Open Vicoa". On Windows/Linux, closing the window quits the app
