@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * "Set project location": link a project to its folder on one machine.
+ * "Set up <project> on <machine>": link a project to its folder on one machine.
  *
  * A project spans machines, but where its code lives is per machine
  * (`project_directories`), so a machine that just connected has none of the
@@ -21,7 +21,7 @@
  */
 
 import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Check, Copy, FolderOpen, FolderSearch, Loader2 } from 'lucide-react';
+import { AlertTriangle, Check, Copy, FolderOpen, Loader2 } from 'lucide-react';
 
 import { homeRelative, MachineFolderBrowser } from '@/components/dashboard/machine-folder-browser';
 import { ProjectIcon } from '@/components/dashboard/task-ui';
@@ -291,106 +291,66 @@ function LocationForm({
     return below.split('/').slice(0, -1).join('/');
   })();
 
+  // Browse: the desktop's own folder dialog for the machine the app runs on,
+  // a folder list over RPC for any other machine that is online.
+  const browse = isLocal
+    ? () => {
+        void getDesktopShellBridge()
+          ?.pickFolder()
+          .then((picked) => {
+            if (picked) setDraft(tildePath(picked, machine.home_dir));
+          });
+      }
+    : online
+      ? () => setBrowsing((b) => !b)
+      : null;
+
   return (
     <>
       <DialogHeader>
-        <DialogTitle>Set project location</DialogTitle>
-        <DialogDescription>
+        <DialogTitle className="flex min-w-0 items-center gap-2">
+          <ProjectIcon project={project} />
+          <span className="truncate">
+            Set up {project.name} on {machineName}
+          </span>
+        </DialogTitle>
+        <DialogDescription className="sr-only">
           Choose where {project.name} lives on {machineName}.
         </DialogDescription>
       </DialogHeader>
 
-      <div className="space-y-3">
-        <div className="flex items-center gap-2 rounded-md border bg-muted/50 px-3 py-2 text-sm">
-          <ProjectIcon project={project} />
-          <span className="truncate">{project.name}</span>
-        </div>
-
-        <div className="space-y-1.5">
-          <div className="flex gap-2">
-            <Input
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  void save();
-                }
-              }}
-              placeholder="~/projects/my-app"
-              spellCheck={false}
-              autoFocus
-              className="h-9 min-w-0 flex-1 font-mono text-xs md:text-xs"
-            />
-            {isLocal ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="h-9 shrink-0 cursor-pointer gap-1.5"
-                onClick={() => {
-                  void getDesktopShellBridge()
-                    ?.pickFolder()
-                    .then((picked) => {
-                      if (picked) setDraft(tildePath(picked, machine.home_dir));
-                    });
-                }}
-              >
-                <FolderOpen className="size-3.5" />
-                Choose folder
-              </Button>
-            ) : online ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className={cn('h-9 shrink-0 cursor-pointer gap-1.5', browsing && 'bg-accent')}
-                onClick={() => setBrowsing((b) => !b)}
-              >
-                <FolderSearch className="size-3.5" />
-                Browse
-              </Button>
-            ) : null}
-          </div>
-          <FolderCheckLine
-            check={check}
-            online={online}
-            machineName={machineName}
-            hasPath={!!path}
-            // Still the guess from another machine: not finding it there is
-            // expected, not a mistake to flag.
-            isSuggestion={!!suggested && path === suggested.trim()}
+      <div className="space-y-2">
+        <div className="relative">
+          <Input
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                void save();
+              }
+            }}
+            placeholder="~/projects/my-app"
+            spellCheck={false}
+            autoFocus
+            className={cn('h-9 font-mono text-xs md:text-xs', browse && 'pr-10')}
           />
-          {identity.kind !== 'unknown' && projectRepo && (
-            <p className="flex items-start gap-1 text-[11px] text-warning">
-              <AlertTriangle className="mt-px size-3 shrink-0" />
-              {identity.kind === 'other_repo'
-                ? `This folder is a checkout of ${gitRemoteLabel(identity.remote)}, not ${projectRepo}.`
-                : `This folder isn't a git checkout of ${projectRepo}.`}
-            </p>
+          {browse && (
+            <button
+              type="button"
+              aria-label="Browse"
+              title="Browse"
+              aria-pressed={!isLocal ? browsing : undefined}
+              onClick={browse}
+              className={cn(
+                'absolute top-1/2 right-1 flex size-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground',
+                browsing && 'bg-accent text-foreground',
+              )}
+            >
+              <FolderOpen className="size-4" />
+            </button>
           )}
         </div>
-
-        {cloneCommand && (
-          <div className="space-y-1.5 rounded-md border bg-muted/40 p-2">
-            <p className="text-[11px] text-muted-foreground">To put it there, clone it on {machineName}:</p>
-            <div className="flex items-center gap-1.5">
-              <code className="min-w-0 flex-1 truncate font-mono text-[11px]" title={cloneCommand}>
-                {cloneCommand}
-              </code>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="h-6 shrink-0 cursor-pointer gap-1 px-1.5 text-[11px]"
-                onClick={copyCloneCommand}
-              >
-                {copied ? <Check className="size-3" /> : <Copy className="size-3" />}
-                {copied ? 'Copied' : 'Copy'}
-              </Button>
-            </div>
-          </div>
-        )}
 
         {browsing && online && !isLocal && (
           <MachineFolderBrowser
@@ -403,42 +363,80 @@ function LocationForm({
           />
         )}
 
+        {identity.kind !== 'unknown' && projectRepo ? (
+          <p className="flex items-start gap-1 text-[11px] text-warning">
+            <AlertTriangle className="mt-px size-3 shrink-0" />
+            {identity.kind === 'other_repo'
+              ? `This folder is a checkout of ${gitRemoteLabel(identity.remote)}, not ${projectRepo}.`
+              : `This folder isn't a git checkout of ${projectRepo}.`}
+          </p>
+        ) : (
+          <FolderCheckLine
+            check={check}
+            online={online}
+            machineName={machineName}
+            hasPath={!!path}
+            // Still the guess from another machine: not finding it there is
+            // expected, not a mistake to flag.
+            isSuggestion={!!suggested && path === suggested.trim()}
+          />
+        )}
+
+        {cloneCommand && (
+          <div className="space-y-1">
+            <p className="text-[11px] text-muted-foreground">Not there yet? Clone it on {machineName}:</p>
+            <div className="flex items-center gap-1 rounded-md bg-muted/60 py-1 pr-1 pl-2">
+              <code className="min-w-0 flex-1 truncate font-mono text-[11px]" title={cloneCommand}>
+                {cloneCommand}
+              </code>
+              <button
+                type="button"
+                aria-label={copied ? 'Copied' : 'Copy command'}
+                title={copied ? 'Copied' : 'Copy command'}
+                onClick={copyCloneCommand}
+                className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+              >
+                {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+              </button>
+            </div>
+          </div>
+        )}
+
         {elsewhere.length > 0 && (
           <p className="text-[11px] text-muted-foreground/60">
             {elsewhere
               .slice(0, 2)
               .map((d) => `On ${d.name} it's in ${d.path}.`)
               .join(' ')}
+            {switchTo && onUseMachine && (
+              <>
+                {' '}
+                <button
+                  type="button"
+                  onClick={() => onUseMachine(switchTo.machineId, switchTo.path)}
+                  className="cursor-pointer text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                >
+                  Use {switchTo.name} instead
+                </button>
+              </>
+            )}
           </p>
         )}
       </div>
 
-      <DialogFooter className="items-center gap-2 sm:justify-between">
-        {switchTo && onUseMachine ? (
-          <button
-            type="button"
-            onClick={() => onUseMachine(switchTo.machineId, switchTo.path)}
-            className="cursor-pointer text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
-          >
-            Use {switchTo.name} instead
-          </button>
-        ) : (
-          <span />
-        )}
-        <div className="flex gap-2">
-          <Button type="button" variant="ghost" className="cursor-pointer" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button
-            type="button"
-            className="cursor-pointer gap-1.5"
-            disabled={!canSave}
-            onClick={() => void save()}
-          >
-            {saving && <Loader2 className="size-3.5 animate-spin" />}
-            Set up
-          </Button>
-        </div>
+      <DialogFooter className="gap-2">
+        <Button type="button" variant="ghost" className="cursor-pointer" onClick={onClose}>
+          Cancel
+        </Button>
+        <Button
+          type="button"
+          className="cursor-pointer gap-1.5"
+          disabled={!canSave}
+          onClick={() => void save()}
+        >
+          {saving && <Loader2 className="size-3.5 animate-spin" />}
+          Set up
+        </Button>
       </DialogFooter>
     </>
   );

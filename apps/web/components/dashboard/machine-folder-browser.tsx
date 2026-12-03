@@ -4,7 +4,7 @@
  * Pick a folder under a machine's home through the daemon's `list-files` RPC,
  * one level at a time — the web stand-in for a native folder dialog, which only
  * the desktop app has and only for its own machine. Used by the project "Set
- * location" step.
+ * up" dialog.
  *
  * Choosing and opening are separate, as in a native dialog: clicking a folder
  * selects it, its arrow (or a double click) opens it, and "Use this folder"
@@ -97,8 +97,8 @@ export function MachineFolderBrowser({
     'flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-sm px-2 py-1 text-left text-xs focus-visible:bg-foreground/10 focus-visible:outline-none';
 
   return (
-    <div className="rounded-md border border-border/70">
-      <div className="flex min-w-0 flex-wrap items-center gap-0.5 border-b border-border/70 px-2 py-1.5 font-mono text-[11px] text-muted-foreground">
+    <div className="rounded-md bg-muted/40 p-1">
+      <div className="flex min-w-0 flex-wrap items-center gap-0.5 px-1 pt-0.5 pb-1 font-mono text-[11px] text-muted-foreground">
         <button
           type="button"
           onClick={() => open('')}
@@ -122,7 +122,7 @@ export function MachineFolderBrowser({
           </span>
         ))}
       </div>
-      <div className="custom-scrollbar max-h-52 overflow-y-auto p-1">
+      <div className="custom-scrollbar max-h-52 overflow-y-auto">
         {failed ? (
           <p className="px-2 py-1.5 text-xs text-muted-foreground">Couldn&apos;t list this folder.</p>
         ) : folders === null ? (
@@ -141,7 +141,7 @@ export function MachineFolderBrowser({
                 key={name}
                 className={cn(
                   'flex items-center gap-0.5 rounded-sm transition-colors',
-                  isSelected ? 'bg-accent' : 'hover:bg-foreground/[0.06] dark:hover:bg-foreground/10',
+                  isSelected ? 'bg-foreground/10' : 'hover:bg-foreground/[0.06] dark:hover:bg-foreground/10',
                 )}
               >
                 <button
@@ -169,7 +169,7 @@ export function MachineFolderBrowser({
           })
         )}
       </div>
-      <div className="flex items-center gap-2 border-t border-border/70 p-1.5">
+      <div className="flex items-center gap-2 px-1 pt-1">
         <StartEllipsisText
           value={chosen}
           className="min-w-0 flex-1 font-mono text-[11px] text-muted-foreground"
@@ -177,6 +177,7 @@ export function MachineFolderBrowser({
         <Button
           type="button"
           size="sm"
+          variant="secondary"
           className="h-7 shrink-0 cursor-pointer text-xs"
           disabled={failed || folders === null}
           onClick={() => onChoose(chosen)}
