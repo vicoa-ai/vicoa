@@ -5,6 +5,17 @@ description: Release notes for the Vicoa CLI and daemon — new agent support, b
 
 # Vicoa CLI
 
+### v1.10.4
+3 December, 2026
+- Pick Claude Haiku 5.5 and Fable 5.2 in Claude Code sessions, and GPT-6.2-Sol, GPT-6.2-Astra, GPT-6.1 Terra and GPT-6-Luna in Codex sessions. The Codex models need a recent Codex CLI, and the 6.2 ones a paid ChatGPT plan
+- Remove GPT-5.4 and GPT-5.4-Mini from the Codex model picker. Current Codex refuses them, so a new session that picked either one failed on its first turn
+- Reasoning that a model writes into its reply between tags such as `<think>` now shows as a Thinking card instead of in the answer. This covers OpenCode and the other agents that run through ACP
+- A session that can't reach the Vicoa server when it starts now says the server isn't available and to try again, instead of "registration failed after 3 attempts in 20.0s: TimeoutError". Other start failures show just the reason, such as "Couldn't start the session: Claude Code is not logged in", without a log line's timestamp in front
+- Fix an automation run that hit an error leaving no trace. It now shows as a failed run with a short reason in Run history and in `vicoa automation runs`, and the automation stays on
+- `vicoa session update --worktree <branch>` with `--project <ref>` now looks for the branch in that project's folder on the session's machine, not in the session's own repo. A session started in one repo's folder can move to a worktree of another in one call, and the project and the worktree change together or not at all
+- Projects match a repo by its address, not by how its URL is spelled, so a repo cloned over ssh on one computer and over https on another is one project, and a new computer's first session joins it instead of creating a duplicate
+- The daemon can tell the app which repo a folder is a checkout of, so the app can warn when a project is pointed at a folder that holds a different repo. An older daemon skips that check
+
 ### v1.10.3
 23 November, 2026
 - Fix a Codex or OpenCode session dying at start while the picker listed the agent as installed. This happened when the CLI was installed after the daemon started, or by Codex's Windows installer, which only edits your user PATH. The session now starts the CLI that was found, and Codex detection also looks where its PowerShell installer puts it
