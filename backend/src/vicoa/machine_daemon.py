@@ -7,6 +7,7 @@ import enum
 import logging
 import os
 import platform
+import re
 import signal
 import subprocess
 import sys
@@ -23,6 +24,10 @@ import requests
 from requests import Response
 
 from integrations.utils.heartbeat import next_interval_from_response
+from integrations.utils.registration import (
+    FATAL_BEFORE_REGISTRATION,
+    SERVER_UNAVAILABLE_BEFORE_REGISTRATION,
+)
 from vicoa.rpc.worktree_auto_name import AUTO_NAME_BUDGET_SECONDS, AutoNameInbox
 from vicoa.session_markers import (
     clear_session_registered,
@@ -262,6 +267,7 @@ SpawnFailureCode = Literal[
     "not_installed",  # the agent's CLI was not found on this machine
     "launch_failed",  # starting the session process failed
     "exited_early",  # the session process exited before it registered
+    "server_unavailable",  # it gave up: the server never accepted its registration
     "registration_timeout",  # the session process never registered in time
 ]
 
@@ -297,6 +303,37 @@ class _SpawnRefused(Exception):
     def __init__(self, failure: SpawnFailure) -> None:
         super().__init__(failure.message)
         self.failure = failure
+
+
+# How much of a session's stderr to read when it died before registering. The
+# pi family and antigravity reports embed up to 4,000 characters of the agent's
+# own stderr (up to 4 bytes each), and teardown logs follow; the file starts
+# empty at each launch, so in practice this is the whole file.
+_PRE_REGISTRATION_STDERR_BYTES = 64_000
+
+# The prefix Python's logging puts on a runner's log lines: "2026-01-05
+# 10:00:01,500 - integrations.headless.claude_code - ERROR - ".
+_LOG_LINE_PREFIX = re.compile(
+    r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3} - \S+ - [A-Z]+ - "
+)
+
+
+def _reason_before_registration(stderr_tail: str) -> tuple[bool, str]:
+    """Why a session process died before registering, from its stderr tail.
+
+    Returns whether the server never accepted its registration, and the reason
+    to show. The runner's own report line wins over whatever it logged after
+    it (the Claude runner's ``main()`` logs the same error once more, with a
+    timestamp), and is shown without its prefix. Without one, the last line,
+    minus a logging prefix.
+    """
+    lines = stderr_tail.splitlines()
+    for line in reversed(lines):
+        if line.startswith(SERVER_UNAVAILABLE_BEFORE_REGISTRATION):
+            return True, line[len(SERVER_UNAVAILABLE_BEFORE_REGISTRATION) :]
+        if line.startswith(FATAL_BEFORE_REGISTRATION):
+            return False, line[len(FATAL_BEFORE_REGISTRATION) :]
+    return False, _LOG_LINE_PREFIX.sub("", lines[-1]) if lines else ""
 
 
 def _spawn_failure_from(exc: Exception) -> SpawnFailure:
@@ -4200,11 +4237,13 @@ class MachineDaemon:
         """Block until the child's registered marker appears.
 
         Returns None once the row exists, else the failure for the RPC result:
-        `exited_early` (its message is the child's last stderr line, if it left
-        one) or `registration_timeout`. A child that is still alive at the
-        deadline is terminated — a runner that has not registered inside its
-        own budget is either wedged or about to give up, and letting it run on
-        would recreate the invisible zombie this wait exists to prevent.
+        `exited_early` (its message is the reason the child reported on stderr,
+        if it left one), `server_unavailable` (the child gave up because the
+        server never accepted its registration) or `registration_timeout`. A
+        child that is still alive at the deadline is terminated — a runner that
+        has not registered inside its own budget is either wedged or about to
+        give up, and letting it run on would recreate the invisible zombie this
+        wait exists to prevent.
         """
         marker = registered_marker_path(session_id)
         deadline = time.time() + timeout
@@ -4214,13 +4253,32 @@ class MachineDaemon:
                 return None
             code = process.poll()
             if code is not None:
-                # The child died before registering. Its last stderr line is
+                # The child died before registering. Its report line is
                 # usually the actionable reason (not logged in, bad model, a
                 # missing dependency) — surface it verbatim, since "try again"
-                # would not help. Only when there is nothing to show do we fall
-                # back to the generic, retry-friendly message.
-                tail = self._read_session_stderr_tail(session_id)
-                reason = tail.splitlines()[-1][:300] if tail else ""
+                # would not help. The exception is a registration the server
+                # never accepted: there, trying again is the advice. Only when
+                # there is nothing to show do we fall back to the generic,
+                # retry-friendly message.
+                tail = self._read_session_stderr_tail(
+                    session_id, max_bytes=_PRE_REGISTRATION_STDERR_BYTES
+                )
+                unavailable, reason = _reason_before_registration(tail)
+                if unavailable:
+                    # The retry warnings and the last error stay in the log.
+                    logger.warning(
+                        "[daemon] session %s gave up registering; stderr tail:\n%s",
+                        session_id,
+                        tail,
+                    )
+                    return SpawnFailure(
+                        "server_unavailable",
+                        "Couldn't start the session. The Vicoa server at "
+                        f"{self.base_url} isn't available right now, please try "
+                        "again.",
+                        exit_code=code,
+                    )
+                reason = reason[:300]
                 if reason:
                     message = f"Couldn't start the session: {reason}"
                 elif code >= _WINDOWS_STATUS_MIN:

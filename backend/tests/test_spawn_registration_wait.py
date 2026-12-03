@@ -81,7 +81,7 @@ def test_wait_returns_once_the_marker_appears(daemon: MachineDaemon) -> None:
     assert not process.terminated
 
 
-def test_wait_reports_the_childs_last_stderr_line(
+def test_wait_reports_the_reason_the_child_gave(
     daemon: MachineDaemon, _home: Path
 ) -> None:
     stderr = daemon._session_stderr_path("s1")
@@ -95,9 +95,150 @@ def test_wait_reports_the_childs_last_stderr_line(
     assert failure is not None
     assert failure.code == "exited_early"
     assert failure.exit_code == 1
-    assert (
-        failure.message
-        == "Couldn't start the session: Fatal error before registration: 503 busy"
+    assert failure.message == "Couldn't start the session: 503 busy"
+
+
+def _write_stderr(daemon: MachineDaemon, session_id: str, text: str) -> None:
+    stderr = daemon._session_stderr_path(session_id)
+    stderr.parent.mkdir(parents=True, exist_ok=True)
+    stderr.write_text(text)
+
+
+def _runner_report(error: object, capsys: pytest.CaptureFixture[str]) -> str:
+    """The stderr line a runner writes when it gives up before registering."""
+    from integrations.utils.registration import report_fatal_before_registration
+
+    capsys.readouterr()
+    report_fatal_before_registration(error)
+    return capsys.readouterr().err
+
+
+def test_wait_says_try_again_when_the_server_never_answered_registration(
+    daemon: MachineDaemon, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from integrations.utils.registration import RegistrationError
+
+    # What the Claude runner leaves when registration runs out of attempts:
+    # the retry warnings, its own report, then main()'s log line after it.
+    gave_up = RegistrationError(
+        "claude: agent instance registration failed after 3 attempts in 20.0s: "
+        "TimeoutError"
+    )
+    _write_stderr(
+        daemon,
+        "s1",
+        "2026-01-05 10:00:08,001 - integrations.headless.claude_code - WARNING - "
+        "claude: registration attempt 1/3 failed (TimeoutError: timed out)\n"
+        + _runner_report(gave_up, capsys)
+        + "2026-01-05 10:00:20,015 - integrations.headless.claude_code - ERROR - "
+        f"Fatal error: {gave_up}\n",
+    )
+
+    failure = daemon._wait_for_registration(
+        "s1", _FakeProcess(exit_code=1), timeout=2.0
+    )  # type: ignore[arg-type]
+
+    assert failure is not None
+    assert failure.code == "server_unavailable"
+    assert failure.exit_code == 1
+    assert failure.message == (
+        "Couldn't start the session. The Vicoa server at http://localhost:0 "
+        "isn't available right now, please try again."
+    )
+
+
+def test_wait_prefers_the_runners_report_over_log_lines_after_it(
+    daemon: MachineDaemon, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _write_stderr(
+        daemon,
+        "s1",
+        _runner_report(RuntimeError("Claude Code is not logged in"), capsys)
+        + "2026-01-05 10:00:02,015 - integrations.headless.claude_code - ERROR - "
+        "Fatal error: Claude Code is not logged in\n",
+    )
+
+    failure = daemon._wait_for_registration(
+        "s1", _FakeProcess(exit_code=1), timeout=2.0
+    )  # type: ignore[arg-type]
+
+    assert failure is not None
+    assert failure.code == "exited_early"
+    assert failure.message == "Couldn't start the session: Claude Code is not logged in"
+
+
+def test_wait_shows_the_first_line_of_a_multiline_report(
+    daemon: MachineDaemon, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The pi and antigravity runners report a chat-ready paragraph.
+    _write_stderr(
+        daemon,
+        "s1",
+        _runner_report(
+            "Pi couldn't start: no model is configured.\n\n"
+            "If this looks like a Vicoa bug, please report it.",
+            capsys,
+        ),
+    )
+
+    failure = daemon._wait_for_registration(
+        "s1", _FakeProcess(exit_code=1), timeout=2.0
+    )  # type: ignore[arg-type]
+
+    assert failure is not None
+    assert failure.message == (
+        "Couldn't start the session: Pi couldn't start: no model is configured."
+    )
+
+
+def test_wait_finds_a_report_that_carries_a_full_agent_tail(
+    daemon: MachineDaemon, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from integrations.headless.pi_family.protocol import startup_failure_message
+
+    # The report embeds up to 4,000 characters of the agent's own stderr, here
+    # three bytes each, and teardown logs follow it.
+    agent_stderr = "\n".join(f"第{i:03d}行 代理输出" for i in range(500))[-4000:]
+    _write_stderr(
+        daemon,
+        "s1",
+        _runner_report(
+            startup_failure_message(
+                "Pi", stderr_tail=agent_stderr, reason="the handshake timed out"
+            ),
+            capsys,
+        )
+        + "2026-01-05 10:00:03,100 - integrations.headless.pi_family.runner - INFO - "
+        "pi_family: agent closed\n",
+    )
+
+    failure = daemon._wait_for_registration(
+        "s1", _FakeProcess(exit_code=1), timeout=2.0
+    )  # type: ignore[arg-type]
+
+    assert failure is not None
+    assert failure.message == (
+        "Couldn't start the session: Pi couldn't start: the handshake timed out."
+    )
+
+
+def test_wait_strips_the_log_prefix_from_the_last_line(daemon: MachineDaemon) -> None:
+    # No report line (the runner died before run() could write one).
+    _write_stderr(
+        daemon,
+        "s1",
+        "2026-01-05 10:00:01,500 - integrations.headless.claude_code - ERROR - "
+        "Fatal error: unknown model 'alpha'\n",
+    )
+
+    failure = daemon._wait_for_registration(
+        "s1", _FakeProcess(exit_code=1), timeout=2.0
+    )  # type: ignore[arg-type]
+
+    assert failure is not None
+    assert failure.code == "exited_early"
+    assert failure.message == (
+        "Couldn't start the session: Fatal error: unknown model 'alpha'"
     )
 
 
@@ -177,3 +318,60 @@ async def test_pi_startup_failure_before_registration_goes_to_stderr(
 
     runner.vicoa_client.send_message.assert_not_called()
     assert "Fatal error before registration" in capsys.readouterr().err
+
+
+def test_runner_report_marks_a_registration_the_server_never_accepted(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from integrations.utils.registration import (
+        FATAL_BEFORE_REGISTRATION,
+        SERVER_UNAVAILABLE_BEFORE_REGISTRATION,
+        RegistrationError,
+    )
+
+    gave_up = _runner_report(RegistrationError("claude: gave up"), capsys)
+    other = _runner_report(RuntimeError("503 busy"), capsys)
+
+    assert gave_up == f"{SERVER_UNAVAILABLE_BEFORE_REGISTRATION}claude: gave up\n"
+    assert other == f"{FATAL_BEFORE_REGISTRATION}503 busy\n"
+
+
+@pytest.mark.parametrize(
+    "module_name, class_name",
+    [
+        ("integrations.headless.pi_family.runner", "PiFamilyRunner"),
+        ("integrations.headless.antigravity.runner", "AntigravityRunner"),
+    ],
+)
+async def test_runner_that_gives_up_registering_tells_the_daemon_to_retry(
+    module_name: str,
+    class_name: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    import importlib
+    from unittest.mock import AsyncMock, Mock
+
+    from integrations.utils.registration import (
+        SERVER_UNAVAILABLE_BEFORE_REGISTRATION,
+        RegistrationError,
+    )
+    from vicoa.standby import STANDBY_ENV
+
+    module = importlib.import_module(module_name)
+    monkeypatch.delenv(STANDBY_ENV, raising=False)
+    monkeypatch.setattr(module, "AsyncVicoaClient", Mock())
+    runner = getattr(module, class_name).__new__(getattr(module, class_name))
+    runner.api_key = "test-key"
+    runner.base_url = "http://localhost:0"
+    runner.session_id = "inst-1"
+    runner.is_resuming = False
+    runner._registered = False
+    runner._install_signal_handlers = lambda: None
+    runner._register = AsyncMock(side_effect=RegistrationError("pi: gave up"))
+    runner._teardown = AsyncMock()
+
+    assert await runner.run() == 1
+
+    err = capsys.readouterr().err
+    assert f"{SERVER_UNAVAILABLE_BEFORE_REGISTRATION}pi: gave up" in err.splitlines()
