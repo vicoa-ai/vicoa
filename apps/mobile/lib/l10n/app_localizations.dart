@@ -2126,6 +2126,18 @@ abstract class AppLocalizations {
   /// **'DATE RANGE'**
   String get filterDateRangeHeader;
 
+  /// No description provided for @filterDisplayHeader.
+  ///
+  /// In en, this message translates to:
+  /// **'DISPLAY'**
+  String get filterDisplayHeader;
+
+  /// No description provided for @filterMachines.
+  ///
+  /// In en, this message translates to:
+  /// **'Machines'**
+  String get filterMachines;
+
   /// No description provided for @filterFilter.
   ///
   /// In en, this message translates to:
@@ -2317,6 +2329,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Pinned'**
   String get homeGroupPinned;
+
+  /// No description provided for @homeMachineOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'offline'**
+  String get homeMachineOffline;
+
+  /// No description provided for @homeUnknownMachine.
+  ///
+  /// In en, this message translates to:
+  /// **'Unknown machine'**
+  String get homeUnknownMachine;
 
   /// No description provided for @homePinFailed.
   ///
@@ -2942,12 +2966,6 @@ abstract class AppLocalizations {
   /// **'Project'**
   String get newSessionProject;
 
-  /// No description provided for @newSessionProjectNotSetUp.
-  ///
-  /// In en, this message translates to:
-  /// **'{project} not set up'**
-  String newSessionProjectNotSetUp(Object project);
-
   /// No description provided for @newSessionWorktree.
   ///
   /// In en, this message translates to:
@@ -3209,20 +3227,26 @@ abstract class AppLocalizations {
   /// No description provided for @projectLocationTitle.
   ///
   /// In en, this message translates to:
-  /// **'Set project location'**
-  String get projectLocationTitle;
-
-  /// No description provided for @projectLocationDescription.
-  ///
-  /// In en, this message translates to:
-  /// **'Choose where {project} lives on {machine}.'**
-  String projectLocationDescription(Object project, Object machine);
+  /// **'Set up {project} on {machine}'**
+  String projectLocationTitle(Object project, Object machine);
 
   /// No description provided for @projectLocationBrowse.
   ///
   /// In en, this message translates to:
   /// **'Browse'**
   String get projectLocationBrowse;
+
+  /// No description provided for @projectLocationUseThisFolder.
+  ///
+  /// In en, this message translates to:
+  /// **'Use this folder'**
+  String get projectLocationUseThisFolder;
+
+  /// No description provided for @projectLocationOpenFolder.
+  ///
+  /// In en, this message translates to:
+  /// **'Open {name}'**
+  String projectLocationOpenFolder(Object name);
 
   /// No description provided for @projectLocationSetLocation.
   ///

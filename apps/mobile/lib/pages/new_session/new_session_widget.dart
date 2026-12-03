@@ -23,9 +23,7 @@ import '/pages/new_session/components/directory_picker_sheet.dart';
 import '/pages/new_session/components/set_project_location_sheet.dart';
 import '/pages/new_session/components/worktree_picker_sheet.dart';
 import '/pages/tasks/task_glyphs.dart' show TaskProjectIcon;
-import '/custom_code/utils/project_paths.dart';
 import '/custom_code/utils/worktree_selection.dart';
-import '/components/start_ellipsis_text.dart';
 import '/pages/snack_bar/snack_bar_widget.dart';
 import '/pages/info_dialog/info_dialog_widget.dart';
 import '/pages/agent_chat/components/voice_dictation_bar.dart';
@@ -316,7 +314,6 @@ class _NewSessionWidgetState extends State<NewSessionWidget>
       );
     }
 
-    final projectMatch = _model.directoryProject;
     return Container(
       decoration: BoxDecoration(
         color: FlutterFlowTheme.of(context).primaryBackground,
@@ -333,15 +330,12 @@ class _NewSessionWidgetState extends State<NewSessionWidget>
           isExpanded: true,
           borderRadius: BorderRadius.circular(16.0),
           dropdownColor: FlutterFlowTheme.of(context).primaryBackground,
-          // The closed field shows the machine alone; the open menu adds, for
-          // the project in the folder card, where it is on each machine.
-          selectedItemBuilder: (context) => _model.machines.map<Widget>((machine) => _machineRow(machine)).toList(),
           itemHeight: null,
           items: _model.machines.map<DropdownMenuItem<String>>((machine) {
             return DropdownMenuItem<String>(
               value: machine['machine_id'] ?? machine['id'],
               enabled: _model.isMachineOnline(machine),
-              child: _machineRow(machine, projectMatch: projectMatch),
+              child: _machineRow(machine),
             );
           }).toList(),
           onChanged: (value) {
@@ -360,11 +354,9 @@ class _NewSessionWidgetState extends State<NewSessionWidget>
     );
   }
 
-  /// A machine in the picker: status dot, name, `(offline)`. With
-  /// [projectMatch] (the open menu, while the folder is in a project), a
-  /// second line says where that project is on this machine, or that it isn't
-  /// set up there.
-  Widget _machineRow(dynamic machine, {ProjectDirectoryMatch? projectMatch}) {
+  /// A machine in the picker: status dot, name, `(offline)`. Where a project
+  /// is set up is the folder card's business, not the machine menu's.
+  Widget _machineRow(dynamic machine) {
     final theme = FlutterFlowTheme.of(context);
     final isOnline = _model.isMachineOnline(machine);
     final name = Text(
@@ -374,17 +366,6 @@ class _NewSessionWidgetState extends State<NewSessionWidget>
           color: isOnline ? theme.primaryText : theme.secondaryText.withValues(alpha: 0.5)),
       overflow: TextOverflow.ellipsis,
     );
-    Widget? detail;
-    if (projectMatch != null) {
-      final path = projectFolderOn(projectMatch.project, (machine['machine_id'] ?? machine['id'])?.toString());
-      detail = path != null
-          ? StartEllipsisText(path, style: theme.bodySmall.override(font: GoogleFonts.firaCode(), fontSize: 11.0, color: theme.secondaryText))
-          : Text(
-              AppLocalizations.of(context).newSessionProjectNotSetUp(projectMatch.projectName),
-              style: theme.bodySmall.override(font: GoogleFonts.sourceSans3(), fontSize: 12.0, color: theme.secondaryText.withValues(alpha: 0.7)),
-              overflow: TextOverflow.ellipsis,
-            );
-    }
     return Row(
       children: [
         Container(
@@ -395,14 +376,7 @@ class _NewSessionWidgetState extends State<NewSessionWidget>
           ),
         ),
         const SizedBox(width: 12.0),
-        Expanded(
-          child: detail == null
-              ? name
-              : Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 6.0),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [name, detail]),
-                ),
-        ),
+        Expanded(child: name),
         if (!isOnline)
           Text(AppLocalizations.of(context).newSessionOffline, style: theme.bodySmall.override(
                 fontSize: 13.0, color: theme.secondaryText.withValues(alpha: 0.5))),

@@ -512,6 +512,8 @@
   "filterDate": "Date",
   "filterDateRange": "Date Range",
   "filterDateRangeHeader": "DATE RANGE",
+  "filterDisplayHeader": "DISPLAY",
+  "filterMachines": "Machines",
   "filterFilter": "Filter",
   "filterGroupBy": "Group By",
   "filterInProgress": "In progress",
@@ -551,6 +553,8 @@
   "homeErrorSessionExpired": "Your session has expired. Please sign in again to continue.",
   "homeGroupNoProject": "No Project",
   "homeGroupPinned": "Pinned",
+  "homeMachineOffline": "offline",
+  "homeUnknownMachine": "Unknown machine",
   "homePinFailed": "Couldn't pin session",
   "homeRenameFailed": "Failed to rename session. Please try again.",
   "homeSessionClosed": "Session archived",
@@ -716,10 +720,6 @@
   "newSessionUnableToStart": "Unable to Start Session",
   "newSessionUnableToStartBody": "This could be due to:\n\n• The machine is not responding\n• Network connection issues\n• The directory path is invalid\n\nPlease check machine status and try again.",
   "newSessionProject": "Project",
-  "newSessionProjectNotSetUp": "{project} not set up",
-  "@newSessionProjectNotSetUp": {
-    "placeholders": {"project": {"type": "Object"}}
-  },
   "newSessionWorktree": "Worktree",
   "newsAndConnector": " and ",
   "newsBadNewsPrefix": "The bad news is that\n",
@@ -770,12 +770,16 @@
   "personalizingHeadline": "Your AI Agents\nare almost ready",
   "personalizingSettingUp": "Setting Up",
   "personalizingSocialProof": "People who use Vicoa get more done\nwith coding agents.",
-  "projectLocationTitle": "Set project location",
-  "projectLocationDescription": "Choose where {project} lives on {machine}.",
-  "@projectLocationDescription": {
+  "projectLocationTitle": "Set up {project} on {machine}",
+  "@projectLocationTitle": {
     "placeholders": {"project": {"type": "Object"}, "machine": {"type": "Object"}}
   },
   "projectLocationBrowse": "Browse",
+  "projectLocationUseThisFolder": "Use this folder",
+  "projectLocationOpenFolder": "Open {name}",
+  "@projectLocationOpenFolder": {
+    "placeholders": {"name": {"type": "Object"}}
+  },
   "projectLocationSetLocation": "Set up",
   "projectLocationUseInstead": "Use {machine} instead",
   "@projectLocationUseInstead": {

@@ -14,10 +14,9 @@ import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_widgets.dart';
 import '/l10n/app_localizations.dart';
 import '/pages/snack_bar/snack_bar_widget.dart';
-import '/pages/tasks/task_glyphs.dart' show TaskProjectIcon;
 import 'machine_folder_browser.dart';
 
-/// What the "Set project location" sheet settled on: the machine to work on
+/// What the "Set up <project> on <machine>" sheet settled on: the machine to work on
 /// and the project's folder there.
 class ProjectLocationResult {
   const ProjectLocationResult({required this.machineId, required this.path, this.project});
@@ -37,7 +36,7 @@ class ProjectLocationResult {
 /// Links a project to a folder on one machine (`PUT /projects/{id}/directories`).
 typedef SaveProjectLocation = Future<Map<String, dynamic>> Function(String projectId, String machineId, String localPath);
 
-/// "Set project location": link [project] to its folder on [machine].
+/// "Set up <project> on <machine>": link [project] to its folder on [machine].
 ///
 /// A project spans machines, but where its code lives is per machine, so a
 /// machine that just connected has none of the user's projects set up. The
@@ -295,10 +294,10 @@ class _SetProjectLocationSheetState extends State<_SetProjectLocationSheet> {
                 ),
                 Expanded(
                   child: Text(
-                    l10n.projectLocationTitle,
+                    l10n.projectLocationTitle(projectName, _machineName),
                     textAlign: TextAlign.center,
                     style: theme.bodyMedium.override(font: GoogleFonts.sourceSans3(fontWeight: FontWeight.w600), fontSize: 19.0, fontWeight: FontWeight.w600),
-                    maxLines: 1,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
@@ -310,33 +309,11 @@ class _SetProjectLocationSheetState extends State<_SetProjectLocationSheet> {
               child: SingleChildScrollView(
                 padding: const EdgeInsetsDirectional.fromSTEB(16.0, 16.0, 16.0, 8.0),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(
-                    l10n.projectLocationDescription(projectName, _machineName),
-                    style: theme.bodyMedium.override(font: GoogleFonts.sourceSans3(), fontSize: 15.0, color: theme.secondaryText),
-                  ),
-                  const SizedBox(height: 12.0),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 10.0),
                     decoration: BoxDecoration(color: theme.primaryBackground, borderRadius: BorderRadius.circular(12.0)),
+                    padding: EdgeInsetsDirectional.fromSTEB(12.0, 2.0, _online ? 4.0 : 12.0, 2.0),
                     child: Row(children: [
-                      TaskProjectIcon(project: widget.project, size: 18.0),
-                      const SizedBox(width: 10.0),
                       Expanded(
-                        child: Text(
-                          projectName,
-                          style: theme.bodyMedium.override(font: GoogleFonts.sourceSans3(fontWeight: FontWeight.w500), fontSize: 15.0, fontWeight: FontWeight.w500),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ]),
-                  ),
-                  const SizedBox(height: 12.0),
-                  Row(children: [
-                    Expanded(
-                      child: Container(
-                        decoration: BoxDecoration(color: theme.primaryBackground, borderRadius: BorderRadius.circular(12.0)),
-                        padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 2.0),
                         child: TextField(
                           controller: _controller,
                           autocorrect: false,
@@ -351,20 +328,37 @@ class _SetProjectLocationSheetState extends State<_SetProjectLocationSheet> {
                           style: theme.bodyMedium.override(font: GoogleFonts.firaCode(), fontSize: 14.0),
                         ),
                       ),
+                      // Browse lists the machine's folders over RPC, so only
+                      // while it is online.
+                      if (_online)
+                        IconButton(
+                          tooltip: l10n.projectLocationBrowse,
+                          isSelected: _browsing,
+                          onPressed: () {
+                            HapticFeedback.lightImpact();
+                            FocusScope.of(context).unfocus();
+                            setState(() => _browsing = !_browsing);
+                          },
+                          style: IconButton.styleFrom(
+                            backgroundColor: _browsing ? theme.primaryText.withValues(alpha: 0.10) : Colors.transparent,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10.0)),
+                          ),
+                          icon: Icon(Icons.folder_open_outlined, color: _browsing ? theme.primaryText : theme.secondaryText, size: 20.0),
+                        ),
+                    ]),
+                  ),
+                  if (_browsing && _online) ...[
+                    const SizedBox(height: 8.0),
+                    MachineFolderBrowser(
+                      machineId: _machineId,
+                      start: _browseStart,
+                      call: widget.call,
+                      onChoose: (path) {
+                        _controller.value = TextEditingValue(text: path, selection: TextSelection.collapsed(offset: path.length));
+                        setState(() => _browsing = false);
+                      },
                     ),
-                    if (_online) ...[
-                      const SizedBox(width: 8.0),
-                      _BrowseButton(
-                        label: l10n.projectLocationBrowse,
-                        active: _browsing,
-                        onTap: () {
-                          HapticFeedback.lightImpact();
-                          FocusScope.of(context).unfocus();
-                          setState(() => _browsing = !_browsing);
-                        },
-                      ),
-                    ],
-                  ]),
+                  ],
                   const SizedBox(height: 6.0),
                   _FolderCheckLine(
                     check: _check,
@@ -376,17 +370,6 @@ class _SetProjectLocationSheetState extends State<_SetProjectLocationSheet> {
                     // is expected, not a mistake to flag.
                     isSuggestion: _suggested.isNotEmpty && _path == _suggested.trim(),
                   ),
-                  if (_browsing && _online) ...[
-                    const SizedBox(height: 10.0),
-                    MachineFolderBrowser(
-                      machineId: _machineId,
-                      start: _browseStart,
-                      call: widget.call,
-                      onChange: (path) {
-                        _controller.value = TextEditingValue(text: path, selection: TextSelection.collapsed(offset: path.length));
-                      },
-                    ),
-                  ],
                   if (elsewhere.isNotEmpty) ...[
                     const SizedBox(height: 12.0),
                     Text(
@@ -439,34 +422,6 @@ class _SetProjectLocationSheetState extends State<_SetProjectLocationSheet> {
             // Clear of the home indicator; `padding.bottom` is already 0 once
             // the keyboard covers it, so this never double-counts.
             SizedBox(height: 16.0 + media.padding.bottom),
-          ]),
-        ),
-      ),
-    );
-  }
-}
-
-class _BrowseButton extends StatelessWidget {
-  const _BrowseButton({required this.label, required this.active, required this.onTap});
-  final String label;
-  final bool active;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = FlutterFlowTheme.of(context);
-    return Material(
-      color: active ? theme.primaryText.withValues(alpha: 0.10) : theme.primaryBackground,
-      borderRadius: BorderRadius.circular(12.0),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12.0),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 14.0),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(Icons.folder_open_outlined, color: active ? theme.primaryText : theme.secondaryText, size: 18.0),
-            const SizedBox(width: 6.0),
-            Text(label, style: theme.bodyMedium.override(font: GoogleFonts.sourceSans3(), fontSize: 14.0, color: theme.primaryText)),
           ]),
         ),
       ),

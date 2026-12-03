@@ -1140,6 +1140,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get filterDateRangeHeader => 'DATE RANGE';
 
   @override
+  String get filterDisplayHeader => 'DISPLAY';
+
+  @override
+  String get filterMachines => 'Machines';
+
+  @override
   String get filterFilter => 'Filter';
 
   @override
@@ -1243,6 +1249,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get homeGroupPinned => 'Pinned';
+
+  @override
+  String get homeMachineOffline => 'offline';
+
+  @override
+  String get homeUnknownMachine => 'Unknown machine';
 
   @override
   String get homePinFailed => 'Couldn\'t pin session';
@@ -1597,11 +1609,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get newSessionProject => 'Project';
 
   @override
-  String newSessionProjectNotSetUp(Object project) {
-    return '$project not set up';
-  }
-
-  @override
   String get newSessionWorktree => 'Worktree';
 
   @override
@@ -1743,15 +1750,20 @@ class AppLocalizationsEn extends AppLocalizations {
       'People who use Vicoa get more done\nwith coding agents.';
 
   @override
-  String get projectLocationTitle => 'Set project location';
-
-  @override
-  String projectLocationDescription(Object project, Object machine) {
-    return 'Choose where $project lives on $machine.';
+  String projectLocationTitle(Object project, Object machine) {
+    return 'Set up $project on $machine';
   }
 
   @override
   String get projectLocationBrowse => 'Browse';
+
+  @override
+  String get projectLocationUseThisFolder => 'Use this folder';
+
+  @override
+  String projectLocationOpenFolder(Object name) {
+    return 'Open $name';
+  }
 
   @override
   String get projectLocationSetLocation => 'Set up';

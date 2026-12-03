@@ -1,4 +1,4 @@
-// "Set project location": the folder a project lives in on one machine. It
+// "Set up <project> on <machine>": the folder a project lives in on one machine. It
 // starts from the project's folder on another machine, asks the machine
 // whether the folder is there (`list-files`), browses its home over RPC, and
 // saves the link — or points at a machine that already has the project.
@@ -129,7 +129,7 @@ void main() {
       machine: machine,
       saved: saved,
     );
-    expect(find.text('Choose where app lives on mini.'), findsOneWidget);
+    expect(find.text('Set up app on mini'), findsOneWidget);
     expect(find.widgetWithText(TextField, '~/code/app'), findsOneWidget);
     expect(find.text('Found on mini.'), findsOneWidget);
     expect(find.text("On cloud it's in /home/nick/code/app."), findsOneWidget);
@@ -140,7 +140,7 @@ void main() {
     expect(saved.projectId, 'p1');
     expect(saved.machineId, 'mini');
     expect(saved.localPath, '~/code/app');
-    expect(find.text('Set project location'), findsNothing);
+    expect(find.text('Set up app on mini'), findsNothing);
     expect(sheet.result?.machineId, 'mini');
     expect(sheet.result?.path, '~/code/app');
     // The project as the server returned it, now linked on mini too.
@@ -202,21 +202,33 @@ void main() {
       project: _project([{'machine_id': 'cloud', 'local_path': '~/code/app'}]),
       machine: machine,
     );
-    await tester.tap(find.text('Browse'));
+    await tester.tap(find.byTooltip('Browse'));
     await tester.pumpAndSettle();
     // The guess's parent: ~/code.
     expect(find.text('other'), findsOneWidget);
 
     await tester.tap(find.text('~').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('src').last);
+    await tester.tap(find.byTooltip('Open src'));
     await tester.pumpAndSettle();
+    // Tapping a folder selects it; the field waits for "Use this folder".
     await tester.tap(find.text('web'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(TextField, '~/code/app'), findsOneWidget);
+    expect(find.byIcon(Icons.check_rounded), findsOneWidget);
+
+    // Its arrow opens it: hidden folders are left out.
+    await tester.tap(find.byTooltip('Open web'));
+    await tester.pumpAndSettle();
+    expect(find.text('packages'), findsOneWidget);
+    expect(find.text('.cache'), findsNothing);
+
+    // Nothing selected in there: the open folder is the choice.
+    await tester.tap(find.text('Use this folder'));
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pumpAndSettle();
     expect(find.widgetWithText(TextField, '~/src/web'), findsOneWidget);
-    expect(find.text('packages'), findsOneWidget);
-    expect(find.text('.cache'), findsNothing);
+    expect(find.text('Use this folder'), findsNothing);
     expect(find.text('Found on mini.'), findsOneWidget);
   });
 
@@ -251,7 +263,7 @@ void main() {
       saved: saved,
     );
     expect(find.text("mini is offline, so this folder can't be checked."), findsOneWidget);
-    expect(find.text('Browse'), findsNothing);
+    expect(find.byTooltip('Browse'), findsNothing);
     expect(machine.calls, isEmpty);
     await tester.tap(_setLocation);
     await tester.pumpAndSettle();

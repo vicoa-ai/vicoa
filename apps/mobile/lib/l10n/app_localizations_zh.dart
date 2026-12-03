@@ -1090,6 +1090,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get filterDateRangeHeader => '日期范围';
 
   @override
+  String get filterDisplayHeader => '显示';
+
+  @override
+  String get filterMachines => '机器';
+
+  @override
   String get filterFilter => '筛选';
 
   @override
@@ -1186,6 +1192,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get homeGroupPinned => '置顶';
+
+  @override
+  String get homeMachineOffline => '离线';
+
+  @override
+  String get homeUnknownMachine => '未知机器';
 
   @override
   String get homePinFailed => '无法置顶任务';
@@ -1531,11 +1543,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get newSessionProject => '项目';
 
   @override
-  String newSessionProjectNotSetUp(Object project) {
-    return '$project 未设置';
-  }
-
-  @override
   String get newSessionWorktree => '工作树';
 
   @override
@@ -1668,15 +1675,20 @@ class AppLocalizationsZh extends AppLocalizations {
   String get personalizingSocialProof => '数万名用户正在使用 Vicoa，\n让 AI 持续工作，完成更多任务。';
 
   @override
-  String get projectLocationTitle => '设置项目位置';
-
-  @override
-  String projectLocationDescription(Object project, Object machine) {
-    return '选择 $project 在 $machine 上的位置。';
+  String projectLocationTitle(Object project, Object machine) {
+    return '在 $machine 上设置 $project';
   }
 
   @override
   String get projectLocationBrowse => '浏览';
+
+  @override
+  String get projectLocationUseThisFolder => '使用此文件夹';
+
+  @override
+  String projectLocationOpenFolder(Object name) {
+    return '打开 $name';
+  }
 
   @override
   String get projectLocationSetLocation => '设置';

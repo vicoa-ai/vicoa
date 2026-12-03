@@ -2,15 +2,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '/components/start_ellipsis_text.dart';
 import '/custom_code/actions/rpc_files.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/l10n/app_localizations.dart';
 
 /// Browse the folders under a machine's home, one level at a time, through the
-/// daemon's `list-files` RPC — the "Set project location" sheet's stand-in for
-/// a folder picker, which the phone can't offer for another computer. Tapping
-/// a folder opens it and makes it the chosen path ([onChange]), so there is no
-/// separate "use this folder" step; the breadcrumb goes back up.
+/// daemon's `list-files` RPC — the "Set up" sheet's stand-in for a folder
+/// picker, which the phone can't offer for another computer.
+///
+/// Choosing and opening are separate, as on the web: tapping a folder selects
+/// it, its arrow opens it, and "Use this folder" hands the choice back
+/// ([onChoose]). With nothing selected the choice is the folder that is open.
+/// The breadcrumb goes back up.
 ///
 /// Rooted at `~`: the RPC refuses to list outside the folder it is given, and
 /// the home is where projects live. A folder elsewhere is typed instead.
@@ -20,7 +24,7 @@ class MachineFolderBrowser extends StatefulWidget {
     super.key,
     required this.machineId,
     required this.start,
-    required this.onChange,
+    required this.onChoose,
     required this.call,
   });
 
@@ -30,8 +34,8 @@ class MachineFolderBrowser extends StatefulWidget {
   /// that folder can't be listed.
   final String start;
 
-  /// The folder just opened, as `~/…`.
-  final ValueChanged<String> onChange;
+  /// The folder the user confirmed, as `~/…`.
+  final ValueChanged<String> onChoose;
 
   final RpcCaller call;
 
@@ -41,6 +45,9 @@ class MachineFolderBrowser extends StatefulWidget {
 
 class _MachineFolderBrowserState extends State<MachineFolderBrowser> {
   late String _dir = widget.start;
+  // The folder tapped in the list, relative to the home; null means the open
+  // folder itself is the choice.
+  String? _selected;
   List<String>? _folders;
   bool _failed = false;
   int _loadToken = 0;
@@ -82,9 +89,11 @@ class _MachineFolderBrowserState extends State<MachineFolderBrowser> {
   void _open(String next) {
     HapticFeedback.selectionClick();
     _dir = next;
-    widget.onChange(next.isEmpty ? '~' : '~/$next');
+    _selected = null;
     _reload();
   }
+
+  static String _homePath(String below) => below.isEmpty ? '~' : '~/$below';
 
   @override
   Widget build(BuildContext context) {
@@ -127,33 +136,63 @@ class _MachineFolderBrowserState extends State<MachineFolderBrowser> {
         itemCount: folders.length,
         itemBuilder: (context, index) {
           final name = folders[index];
-          return InkWell(
-            onTap: () => _open(_dir.isEmpty ? name : '$_dir/$name'),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 10.0),
-              child: Row(children: [
-                Icon(Icons.folder_outlined, color: theme.secondaryText, size: 18.0),
-                const SizedBox(width: 10.0),
-                Expanded(
-                  child: Text(
-                    name,
-                    style: theme.bodyMedium.override(font: GoogleFonts.firaCode(), fontSize: 13.0, color: theme.primaryText),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+          final path = _dir.isEmpty ? name : '$_dir/$name';
+          final selected = _selected == path;
+          return Container(
+            margin: const EdgeInsets.symmetric(horizontal: 4.0),
+            decoration: BoxDecoration(
+              color: selected ? theme.primaryText.withValues(alpha: 0.08) : Colors.transparent,
+              borderRadius: BorderRadius.circular(8.0),
+            ),
+            child: Row(children: [
+              Expanded(
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(8.0),
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    setState(() => _selected = path);
+                  },
+                  child: Semantics(
+                    selected: selected,
+                    button: true,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(8.0, 10.0, 4.0, 10.0),
+                      child: Row(children: [
+                        Icon(Icons.folder_outlined, color: theme.secondaryText, size: 18.0),
+                        const SizedBox(width: 10.0),
+                        Expanded(
+                          child: Text(
+                            name,
+                            style: theme.bodyMedium.override(font: GoogleFonts.firaCode(), fontSize: 13.0, color: theme.primaryText),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        if (selected) Icon(Icons.check_rounded, color: theme.primaryText, size: 18.0),
+                      ]),
+                    ),
                   ),
                 ),
-              ]),
-            ),
+              ),
+              IconButton(
+                tooltip: l10n.projectLocationOpenFolder(name),
+                onPressed: () => _open(path),
+                visualDensity: VisualDensity.compact,
+                icon: Icon(Icons.chevron_right_rounded, color: theme.secondaryText, size: 20.0),
+              ),
+            ]),
           );
         },
       );
     }
 
+    final chosen = _homePath(_selected ?? _dir);
+    final ready = !_failed && _folders != null;
+
     return Container(
       decoration: BoxDecoration(
         color: theme.primaryBackground,
         borderRadius: BorderRadius.circular(12.0),
-        border: Border.all(color: theme.alternate, width: 1.0),
       ),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         // The breadcrumb scrolls sideways and opens on its tail, so the folder
@@ -170,8 +209,30 @@ class _MachineFolderBrowserState extends State<MachineFolderBrowser> {
             ],
           ]),
         ),
-        Divider(height: 1.0, thickness: 1.0, color: theme.alternate),
         ConstrainedBox(constraints: const BoxConstraints(maxHeight: 240.0), child: body),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12.0, 4.0, 8.0, 8.0),
+          child: Row(children: [
+            Expanded(child: StartEllipsisText(chosen, style: crumbStyle)),
+            const SizedBox(width: 8.0),
+            TextButton(
+              onPressed: ready
+                  ? () {
+                      HapticFeedback.lightImpact();
+                      widget.onChoose(chosen);
+                    }
+                  : null,
+              style: TextButton.styleFrom(
+                backgroundColor: theme.primaryText.withValues(alpha: ready ? 0.10 : 0.04),
+                foregroundColor: theme.primaryText,
+                padding: const EdgeInsets.symmetric(horizontal: 12.0),
+                minimumSize: const Size(0, 36.0),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10.0)),
+              ),
+              child: Text(l10n.projectLocationUseThisFolder, style: theme.bodyMedium.override(font: GoogleFonts.sourceSans3(fontWeight: FontWeight.w600), fontSize: 14.0, fontWeight: FontWeight.w600)),
+            ),
+          ]),
+        ),
       ]),
     );
   }
