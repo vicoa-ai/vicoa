@@ -58,6 +58,11 @@ class NewSessionModel extends FlutterFlowModel<NewSessionWidget>
   /// folder is applied (see [_applySeedProject]).
   String? _pendingProjectId;
 
+  /// Ask where [project] lives on [machine] ("Set project location"): the
+  /// screen opens the sheet and hands its answer to [replaceProject] and
+  /// [useFolder]. Set by the widget.
+  void Function(Map<String, dynamic> project, dynamic machine)? onRequestProjectLocation;
+
   /// Whether [_loadMachines] has restored the machine and folder, which the
   /// seed project then overrides (the 30s refresh can fill [machines] first).
   bool _machinesRestored = false;
@@ -338,8 +343,11 @@ class NewSessionModel extends FlutterFlowModel<NewSessionWidget>
     onStateChanged?.call();
   }
 
-  /// Start at the seed project's folder ([projectStartFolder]) once both the
-  /// machines and the projects have loaded, over whatever was restored.
+  /// Start in the seed project once both the machines and the projects have
+  /// loaded, over whatever was restored: on an online machine that has it, the
+  /// selected one first ([pickProjectMachine]), switching to it. Set up on no
+  /// online machine: ask where it lives on one. Only on offline machines: its
+  /// folder there, so the offline notice says why nothing can start.
   void _applySeedProject() {
     final projectId = _pendingProjectId;
     if (projectId == null || !_machinesRestored || machines.isEmpty || projects.isEmpty) return;
@@ -348,11 +356,60 @@ class NewSessionModel extends FlutterFlowModel<NewSessionWidget>
       (p) => p is Map && p['id']?.toString() == projectId,
       orElse: () => null,
     );
-    final start = projectStartFolder(project, selectedMachineId, machines, isMachineOnline);
-    if (start == null) return;
-    if (start.machineId != selectedMachineId) selectMachine(start.machineId);
-    directoryController.text = start.path;
-    onDirectoryChanged();
+    if (project is! Map) return;
+    final choice = pickProjectMachine(project, machineAvailability, [selectedMachineId]);
+    if (choice != null) _startProjectOn(Map<String, dynamic>.from(project), choice);
+  }
+
+  /// Start in [project] where [pickProjectMachine] chose: its folder on that
+  /// machine, switching to it, or — set up on no online machine — the "Set
+  /// project location" sheet for that one, with the folder cleared meanwhile
+  /// so nothing starts in another project's.
+  void _startProjectOn(Map<String, dynamic> project, ProjectMachineChoice choice) {
+    final path = choice.path;
+    if (choice.kind != ProjectMachineChoiceKind.setUp && path != null) {
+      useFolder(choice.machineId, path);
+      return;
+    }
+    useFolder(choice.machineId, '');
+    final machine = machineById(choice.machineId);
+    if (machine != null) onRequestProjectLocation?.call(project, machine);
+  }
+
+  /// The machines as [pickProjectMachine] reads them, online first (the order
+  /// [machines] is kept in).
+  List<MachineAvailability> get machineAvailability => [
+        for (final m in machines)
+          if (machineId(m) case final String id) (machineId: id, online: isMachineOnline(m)),
+      ];
+
+  dynamic machineById(String id) => machines.firstWhere((m) => machineId(m) == id, orElse: () => null);
+
+  /// Work in [directory] on [machineId], switching to that machine when it
+  /// isn't the selected one.
+  void useFolder(String machineId, String directory) {
+    if (machineId != selectedMachineId) {
+      selectMachine(machineId, directory: directory);
+    } else {
+      directoryController.text = directory;
+      onDirectoryChanged();
+    }
+    onStateChanged?.call();
+  }
+
+  /// Swap in [project] as the server now has it (a folder just linked), so the
+  /// picker and the folder card see the new link at once.
+  void replaceProject(Map<String, dynamic> project) {
+    final id = project['id']?.toString();
+    if (id == null) return;
+    final next = [...projects];
+    final index = next.indexWhere((p) => p is Map && p['id']?.toString() == id);
+    if (index < 0) {
+      next.add(project);
+    } else {
+      next[index] = project;
+    }
+    projects = next;
     onStateChanged?.call();
   }
 
@@ -361,6 +418,10 @@ class NewSessionModel extends FlutterFlowModel<NewSessionWidget>
   /// The picker sheet's list: projects linked to a folder on the selected
   /// machine, newest activity first.
   List<ProjectPickerEntry> get pickerProjects => projectsOnMachine(projects, selectedMachineId);
+
+  /// The rest of the user's projects, under "Project not set up" in the
+  /// picker: picking one asks where it lives on this machine first.
+  List<Map<String, dynamic>> get unlinkedProjects => projectsNotOnMachine(projects, selectedMachineId);
 
   /// The project the current folder falls under on the selected machine, or
   /// null for a folder no project claims yet.
@@ -720,7 +781,39 @@ class NewSessionModel extends FlutterFlowModel<NewSessionWidget>
     persistWorktreeSelection();
   }
 
-  void selectMachine(String machineId) {
+  /// Switch to [machineId] from the machine picker, keeping the project the
+  /// folder belongs to: its folder on the new machine, with the same
+  /// subfolder, or, not set up there yet, the "Set project location" sheet,
+  /// which switches once it is saved (cancelling stays here). With no project,
+  /// or to an offline machine it isn't on, the machine's own default folder.
+  /// Picking the machine already selected keeps the folder.
+  void switchMachine(String machineId) {
+    if (machineId == selectedMachineId) {
+      _rpcOfflineMarks.remove(machineId);
+      onStateChanged?.call();
+      return;
+    }
+    final match = directoryProject;
+    if (match != null) {
+      final root = projectFolderOn(match.project, machineId);
+      if (root != null) {
+        selectMachine(machineId, directory: joinSubpath(root, match.subpath));
+        onStateChanged?.call();
+        return;
+      }
+      final machine = machineById(machineId);
+      if (machine != null && isMachineOnline(machine) && canLinkMyFolder(match.project)) {
+        onRequestProjectLocation?.call(match.project, machine);
+        return;
+      }
+    }
+    selectMachine(machineId);
+    onStateChanged?.call();
+  }
+
+  /// Make [machineId] the selected machine, working in [directory] there, or
+  /// its default folder when null.
+  void selectMachine(String machineId, {String? directory}) {
     selectedMachineId = machineId;
     // Re-picking a machine is a fresh intent to use it — drop any stale local
     // offline mark so a recovered link isn't blocked by the leftover override.
@@ -733,9 +826,13 @@ class NewSessionModel extends FlutterFlowModel<NewSessionWidget>
       (m) => (m['machine_id'] ?? m['id']) == machineId,
       orElse: () => null,
     );
-    if (machine != null) _updateDirectoryForMachine(machine);
-    // The new machine gets its default directory and a cleared worktree; sync
-    // both into persistence so they're what gets restored next visit.
+    if (directory != null) {
+      directoryController.text = directory;
+    } else if (machine != null) {
+      _updateDirectoryForMachine(machine);
+    }
+    // The new machine gets its directory and a cleared worktree; sync both
+    // into persistence so they're what gets restored next visit.
     _persistDirectory();
     persistWorktreeSelection();
     _ensureAgentSupportedByMachine();

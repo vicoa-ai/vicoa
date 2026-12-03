@@ -22,7 +22,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
-import type { AgentProfile, MachineSummary, ReferenceCandidate, TaskResponse, TeamSummary } from '@/lib/backend-api';
+import type { AgentProfile, MachineSummary, ProjectResponse, ReferenceCandidate, TaskResponse, TeamSummary } from '@/lib/backend-api';
 import {
   activeReferences,
   addReference,
@@ -88,6 +88,10 @@ import { agentAvailability, firstInstalledAgent, providerSetupHref, splitByInsta
 import { InstallAgentPanel } from './install-agent-panel';
 import { machineSupportsProviderConfig, readAgentLabels, rpcProviderProbe } from '@/lib/desktop-provider-config';
 import { DirectoryPickerPopover } from '@/components/dashboard/directory-picker-popover';
+import {
+  SetProjectLocationDialog,
+  type SetProjectLocationTarget,
+} from '@/components/dashboard/set-project-location-dialog';
 import { AddToChatMenu } from '@/components/dashboard/add-to-chat-menu';
 import { ChatUsageIndicator } from '@/components/chat-usage-indicator';
 import {
@@ -107,13 +111,18 @@ import {
   type WorktreeMode,
 } from '@/lib/worktree-selection';
 import {
+  canLinkMyFolder,
   canonicalPath,
   directoryChipLabel,
   joinSubpath,
+  pickProjectMachine,
+  projectsNotOnMachine,
   projectsOnMachine,
   relativeSubpath,
   resolveProjectForDirectory,
+  type ProjectMachineChoice,
 } from '@/lib/project-paths';
+import { useLocalMachineId } from '@/lib/use-is-local-machine';
 import { ProjectIcon } from '@/components/dashboard/task-ui';
 import { loadPromptDraft, savePromptDraft, clearPromptDraft } from '@/lib/new-session-draft';
 import { clearForkContext, loadForkContext, type ForkContext } from '@/lib/fork-session';
@@ -371,6 +380,10 @@ function NewSessionContent() {
   // carry the persisted folder's worktree/task context over either.
   const projectIdParam = searchParams.get('projectId');
   const pendingProjectLinkRef = useRef<string | null>(projectIdParam);
+  // With `?projectId=`, the machine of that project's newest session (the
+  // sidebar knows it): preferred after this computer when picking where the
+  // session starts (`pickProjectMachine`).
+  const recentMachineIdParam = searchParams.get('recentMachineId');
   // The sidebar's per-worktree "+" links here with `?directory=<project root>
   // &worktreePath=<worktree>&worktreeBranch=<branch>`; we land on the project's
   // folder with that worktree preselected instead of "current branch". The
@@ -385,9 +398,13 @@ function NewSessionContent() {
   // `?machineId=` / `?agent=` come from a fork (the chat page's per-message
   // fork button): a forked session must land on the SAME machine and agent as
   // the session it continues, otherwise the carried-over paths are meaningless.
-  // Machine is snapshotted into a ref and consumed once by loadMachines, like
-  // `?directory=`; agent is applied in the config-hydration effect below.
-  const pendingMachineRef = useRef<string | null>(searchParams.get('machineId'));
+  // The sidebar's checkout "+" sends `?machineId=` too, for the same reason:
+  // its `?directory=` is a path on that machine. Machine is snapshotted into a
+  // ref and consumed once by loadMachines, like `?directory=` (and re-applied
+  // with it by the link effect below); agent is applied in the
+  // config-hydration effect below.
+  const machineIdParam = searchParams.get('machineId');
+  const pendingMachineRef = useRef<string | null>(machineIdParam);
   const agentParam = searchParams.get('agent');
   // `?fork=1` marks the chat-history payload in sessionStorage as ours to pick
   // up (kept out of the URL — a transcript is far too big for a query string).
@@ -450,6 +467,13 @@ function NewSessionContent() {
   // the worktree selected below). Persisted; the spawn cwd is derived from
   // this + the checkout at submit and never stored.
   const [directory, setDirectory] = useState('');
+  // A project the user picked (or followed a link to) that has no folder on
+  // the selected machine yet: the "Set project location" dialog asks where it
+  // lives there. Null while closed.
+  const [locationTarget, setLocationTarget] = useState<SetProjectLocationTarget | null>(null);
+  // The computer the desktop app runs on: a project link prefers it. Settled
+  // at once in a browser; links wait for it in the app.
+  const { id: localMachineId, resolved: localMachineResolved } = useLocalMachineId();
   // Worktree selection (only when the machine advertises worktree support).
   // `none` keeps today's spawn-in-directory behavior.
   const [worktreeMode, setWorktreeMode] = useState<WorktreeMode>('none');
@@ -885,6 +909,34 @@ function NewSessionContent() {
     [selectedMachineId, activeAgent, perAgentConfigs],
   );
 
+  // The machines as `pickProjectMachine` reads them, online first (the order
+  // `machines` is kept in).
+  const machineChoices = useMemo(
+    () => machines.map((m) => ({ machine_id: m.machine_id, online: isMachineOnline(m) })),
+    [machines, isMachineOnline],
+  );
+
+  // Start in `project` where `pickProjectMachine` chose: its folder on that
+  // machine, switching to it, or — set up on no online machine — the "Set
+  // project location" dialog for that one, with the folder cleared meanwhile
+  // so nothing starts in another project's.
+  const startProjectOn = useCallback(
+    (project: ProjectResponse, choice: ProjectMachineChoice) => {
+      if (choice.machineId !== selectedMachineId) {
+        setSelectedMachineId(choice.machineId);
+        persistSelection({ machineId: choice.machineId });
+      }
+      if (choice.kind === 'set-up') {
+        setDirectory('');
+        const machine = machines.find((m) => m.machine_id === choice.machineId);
+        if (machine) setLocationTarget({ project, machine });
+        return;
+      }
+      setDirectory(choice.path);
+    },
+    [selectedMachineId, machines, persistSelection],
+  );
+
   // Patch a single field on the active agent's config. When `model` changes,
   // reconcile so per-model-gated values (e.g. `auto` after switching off
   // Opus 4.7+) snap back to the new model's default.
@@ -993,8 +1045,12 @@ function NewSessionContent() {
         // Restore the directory last used on THIS machine (persisted per
         // `lastMachineId`); a `?directory=` link still wins, and a different
         // machine falls back to its own default.
+        // An empty one (a project link cleared it while asking where that
+        // project lives) restores nothing.
         const persistedDirectory =
-          persisted.lastMachineId === preferredMachine.machine_id ? persisted.lastDirectory : undefined;
+          persisted.lastMachineId === preferredMachine.machine_id
+            ? persisted.lastDirectory || undefined
+            : undefined;
         const restoredDirectory =
           pendingDirectory ?? persistedDirectory ?? initialDirectoryForMachine(preferredMachine);
         setDirectory(restoredDirectory);
@@ -1206,45 +1262,42 @@ function NewSessionContent() {
   // session at its project's folder. Precedence:
   //   1. an explicit `?directory=` wins (the user clicked a specific folder in
   //      the sidebar, so the link must not override it);
-  //   2. the link for the machine that's already selected;
-  //   3. a link on any *online* machine, switching to it — an offline-only
-  //      link is left alone so the existing "machine offline" messaging stays
-  //      authoritative rather than stranding the user there;
-  //   4. otherwise the machine's own default directory stands.
+  //   2. the link for the machine that's already selected, then for this
+  //      computer, then for any *online* machine, switching to it;
+  //   3. set up on no online machine: ask where it lives on the selected one
+  //      (else this computer, else any online machine);
+  //   4. an offline-only link is left alone so the existing "machine
+  //      offline" messaging stays authoritative rather than stranding the
+  //      user there, and the machine's own default directory stands.
   // Applied at most once per (task, machine) pair so a folder the user edits
   // afterwards is never clobbered, while switching machines still re-resolves.
   useEffect(() => {
     if (!selectedTask || directoryParam || projectIdParam || machines.length === 0) return;
+    if (!localMachineResolved) return;
     const key = `${selectedTask.id}:${selectedMachineId}`;
     if (appliedTaskDirectoriesRef.current.has(key)) return;
 
-    const links = projects.find((p) => p.id === selectedTask.project_id)?.directories ?? [];
-    if (links.length === 0) return;
-
-    const forCurrentMachine = links.find((d) => d.machine_id === selectedMachineId);
-    if (forCurrentMachine) {
-      appliedTaskDirectoriesRef.current.add(key);
-      setDirectory(forCurrentMachine.local_path);
-      return;
-    }
-
-    const onlineLink = links.find((d) =>
-      machines.some((m) => m.machine_id === d.machine_id && isMachineOnline(m)),
-    );
-    if (!onlineLink) return;
+    const project = projects.find((p) => p.id === selectedTask.project_id);
+    if (!project) return;
+    // The machine already selected first (the user may have picked it), then
+    // this computer; a machine that has the project beats asking where it
+    // lives (`pickProjectMachine`).
+    const choice = pickProjectMachine(project, machineChoices, [selectedMachineId, localMachineId]);
+    if (!choice || choice.kind === 'offline') return;
     appliedTaskDirectoriesRef.current.add(key);
-    setSelectedMachineId(onlineLink.machine_id);
-    setDirectory(onlineLink.local_path);
-    persistSelection({ machineId: onlineLink.machine_id });
+    appliedTaskDirectoriesRef.current.add(`${selectedTask.id}:${choice.machineId}`);
+    startProjectOn(project, choice);
   }, [
     selectedTask,
     projects,
     machines,
+    machineChoices,
     selectedMachineId,
+    localMachineId,
+    localMachineResolved,
     directoryParam,
     projectIdParam,
-    isMachineOnline,
-    persistSelection,
+    startProjectOn,
   ]);
 
   useEffect(() => {
@@ -1387,66 +1440,84 @@ function NewSessionContent() {
   // does NOT remount the page — `useSearchParams()` updates, yet those refs are
   // already spent, so without this the URL changes and the chips don't. We
   // re-arm the same pendingWorktreeRef the mount path uses, then set the
-  // directory; the worktree clear/restore effect above fires on that change and
-  // applies the branch (or resets to `none` for a plain project link) in step.
+  // directory (and the machine the link names, in the same render); the
+  // worktree clear/restore effect above fires on that change and applies the
+  // branch (or resets to `none` for a plain project link) in step.
   //
   // `appliedDirectoryLinkRef` is seeded with the mount-time link so this skips
   // what loadMachines already applied, and dedupes repeat clicks of the same
-  // "+". Deliberately does NOT strip the param (a refresh should re-preselect,
-  // matching cold-nav) or touch the machine (the "+" carries no machine, same
-  // as the cold-nav path).
+  // "+". The machine is part of the key: two machines' "main" rows can link
+  // the same `~/…` path. Deliberately does NOT strip the param (a refresh
+  // should re-preselect, matching cold-nav). A link without a machine leaves
+  // the selected one, as the cold-nav path does.
   const worktreePathParam = searchParams.get('worktreePath');
   const worktreeBranchParam = searchParams.get('worktreeBranch');
-  const appliedDirectoryLinkRef = useRef<string | null>(
-    directoryParam ? `${directoryParam}|${worktreePathParam ?? ''}|${worktreeBranchParam ?? ''}` : null,
-  );
+  const directoryLinkKey = directoryParam
+    ? `${machineIdParam ?? ''}|${directoryParam}|${worktreePathParam ?? ''}|${worktreeBranchParam ?? ''}`
+    : null;
+  const appliedDirectoryLinkRef = useRef<string | null>(directoryLinkKey);
   // The project link last applied (below). Each kind of link clears the
   // other's, so going back to a link already followed applies it again.
   const appliedProjectLinkRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!directoryParam) return;
-    const key = `${directoryParam}|${worktreePathParam ?? ''}|${worktreeBranchParam ?? ''}`;
-    if (appliedDirectoryLinkRef.current === key) return;
-    appliedDirectoryLinkRef.current = key;
+    if (!directoryParam || !directoryLinkKey) return;
+    if (appliedDirectoryLinkRef.current === directoryLinkKey) return;
+    // A link naming a machine waits for the list, to switch to it.
+    if (machineIdParam && machines.length === 0) return;
+    appliedDirectoryLinkRef.current = directoryLinkKey;
     appliedProjectLinkRef.current = null;
     pendingWorktreeRef.current = readWorktreePreselect(searchParams);
+    if (
+      machineIdParam &&
+      machineIdParam !== selectedMachineId &&
+      machines.some((m) => m.machine_id === machineIdParam)
+    ) {
+      setSelectedMachineId(machineIdParam);
+      persistSelection({ machineId: machineIdParam });
+    }
     setDirectory(directoryParam);
-  }, [directoryParam, worktreePathParam, worktreeBranchParam, searchParams]);
+  }, [
+    directoryParam,
+    directoryLinkKey,
+    machineIdParam,
+    machines,
+    selectedMachineId,
+    persistSelection,
+    searchParams,
+  ]);
 
-  // `?projectId=`: start at that project's folder, by the task-link rule above
-  // (the selected machine's folder for it, else one on an online machine,
-  // switching to it), and else at its folder on an offline machine, so the
-  // offline notice says why nothing can start rather than leaving another
-  // project's folder in place. Waits for loadMachines' restore (hydratedRef:
-  // a `machine-update` frame can fill `machines` before it lands), which it
-  // then overrides, and for the project list; applied once per link.
+  // `?projectId=` (the sidebar's project "+"): start at that project's folder
+  // on an online machine that has it — this computer first, then the machine
+  // of its newest session (`?recentMachineId=`), then the selected one —
+  // switching to it. Set up on no online machine: ask where it lives on one.
+  // Only on offline machines: its folder there, so the offline notice says
+  // why nothing can start rather than leaving another project's folder in
+  // place. Waits for loadMachines' restore (hydratedRef: a `machine-update`
+  // frame can fill `machines` before it lands), which it then overrides, for
+  // the project list and for this computer's id; applied once per link.
   useEffect(() => {
-    if (!projectIdParam || directoryParam || !hydratedRef.current) return;
+    if (!projectIdParam || directoryParam || !hydratedRef.current || !localMachineResolved) return;
     if (appliedProjectLinkRef.current === projectIdParam) return;
-    const links = projects.find((p) => p.id === projectIdParam)?.directories;
-    if (!links) return;
+    const project = projects.find((p) => p.id === projectIdParam);
+    if (!project) return;
     appliedProjectLinkRef.current = projectIdParam;
     appliedDirectoryLinkRef.current = null;
-    const onMachine = (d: { machine_id: string }, online: boolean) =>
-      machines.some((m) => m.machine_id === d.machine_id && (!online || isMachineOnline(m)));
-    const link =
-      links.find((d) => d.machine_id === selectedMachineId) ??
-      links.find((d) => onMachine(d, true)) ??
-      links.find((d) => onMachine(d, false));
-    if (!link) return;
-    if (link.machine_id !== selectedMachineId) {
-      setSelectedMachineId(link.machine_id);
-      persistSelection({ machineId: link.machine_id });
-    }
-    setDirectory(link.local_path);
+    const choice = pickProjectMachine(project, machineChoices, [
+      localMachineId,
+      recentMachineIdParam,
+      selectedMachineId,
+    ]);
+    if (choice) startProjectOn(project, choice);
   }, [
     projectIdParam,
     directoryParam,
+    recentMachineIdParam,
     projects,
-    machines,
+    machineChoices,
     selectedMachineId,
-    isMachineOnline,
-    persistSelection,
+    localMachineId,
+    localMachineResolved,
+    startProjectOn,
   ]);
 
   // Persist the machine/directory/worktree setup whenever it changes, so it is
@@ -2042,11 +2113,45 @@ function NewSessionContent() {
     () => (selectedMachineId ? projectsOnMachine(projects, selectedMachineId) : []),
     [projects, selectedMachineId],
   );
+  // The rest of the user's projects, under "Project not set up": picking
+  // one asks where it lives on this machine first.
+  const unlinkedProjects = useMemo(
+    () => (selectedMachineId ? projectsNotOnMachine(projects, selectedMachineId) : []),
+    [projects, selectedMachineId],
+  );
   const directoryProject = useMemo(
     () => resolveProjectForDirectory(directory, selectedMachineId, projects, machineHomeDir),
     [directory, selectedMachineId, projects, machineHomeDir],
   );
   const directoryLabel = directoryChipLabel(directory, directoryProject);
+
+  // Switching machines keeps the project the folder belongs to: its folder on
+  // the new machine (with the same subfolder), or, not set up there yet, the
+  // "Set project location" dialog, which switches once it is saved. With no
+  // project, or to an offline machine it isn't on, the machine's own default
+  // folder as before. Marks the (task, machine) pair as applied so the task
+  // effect doesn't move the user off the machine they just picked.
+  const switchMachine = (m: MachineSummary) => {
+    if (m.machine_id === selectedMachineId) return;
+    if (selectedTask) appliedTaskDirectoriesRef.current.add(`${selectedTask.id}:${m.machine_id}`);
+    if (directoryProject) {
+      const { project, subpath } = directoryProject;
+      const link = project.directories.find((d) => d.machine_id === m.machine_id);
+      if (link) {
+        setSelectedMachineId(m.machine_id);
+        setDirectory(joinSubpath(link.local_path, subpath));
+        persistSelection({ machineId: m.machine_id });
+        return;
+      }
+      if (isMachineOnline(m) && canLinkMyFolder(project)) {
+        setLocationTarget({ project, machine: m });
+        return;
+      }
+    }
+    setSelectedMachineId(m.machine_id);
+    setDirectory(initialDirectoryForMachine(m));
+    persistSelection({ machineId: m.machine_id });
+  };
   /**
    * The one reason the composer can't submit, in precedence order — recomputed
    * every render (incl. the liveness tick), so it clears the instant a daemon
@@ -2495,18 +2600,14 @@ function NewSessionContent() {
                   )}
                 </button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" side="top" className="w-64 font-mono">
+              <DropdownMenuContent align="start" side="top" className="w-72 font-mono">
                 {machines.map((m) => {
                   const online = isMachineOnline(m);
                   const isCurrentlySelected = m.machine_id === selectedMachineId;
                   return (
                     <DropdownMenuItem
                       key={m.machine_id}
-                      onClick={() => {
-                        setSelectedMachineId(m.machine_id);
-                        setDirectory(initialDirectoryForMachine(m));
-                        persistSelection({ machineId: m.machine_id });
-                      }}
+                      onClick={() => switchMachine(m)}
                       className="flex items-center gap-2 px-3 py-1.5 text-xs cursor-pointer"
                     >
                       <span className={`inline-block h-1.5 w-1.5 flex-shrink-0 rounded-full ${online ? 'bg-green-500' : 'bg-muted-foreground/30'}`} />
@@ -2532,8 +2633,14 @@ function NewSessionContent() {
             <DirectoryPickerPopover
               value={directory}
               onChange={setDirectory}
+              machineId={selectedMachineId}
               projects={pickerProjects}
               selectedProjectId={directoryProject?.project.id ?? null}
+              unlinkedProjects={unlinkedProjects}
+              machineName={currentMachine ? getDisplayName(currentMachine) : undefined}
+              onSetLocation={(project) => {
+                if (currentMachine) setLocationTarget({ project, machine: currentMachine });
+              }}
               disabled={!api || machines.length === 0 || !isOnline}
             >
               <button
@@ -3014,6 +3121,28 @@ function NewSessionContent() {
           panel={panel}
         />
       )}
+      <SetProjectLocationDialog
+        target={locationTarget}
+        machines={machines}
+        onClose={() => setLocationTarget(null)}
+        onLinked={(_project, path) => {
+          // Set up from the machine menu, the dialog was for the machine
+          // being switched to: switch now that it has the folder.
+          const machineId = locationTarget?.machine.machine_id;
+          setLocationTarget(null);
+          if (machineId && machineId !== selectedMachineId) {
+            setSelectedMachineId(machineId);
+            persistSelection({ machineId });
+          }
+          setDirectory(path);
+        }}
+        onUseMachine={(machineId, path) => {
+          setLocationTarget(null);
+          setSelectedMachineId(machineId);
+          setDirectory(path);
+          persistSelection({ machineId });
+        }}
+      />
     </div>
   );
 }

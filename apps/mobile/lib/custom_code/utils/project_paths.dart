@@ -8,6 +8,8 @@
 // selected machine), split off the part below the root, and carry that part
 // into a worktree at spawn.
 
+import 'machine_utils.dart' as machine_utils;
+
 /// Trailing slashes dropped (the root `/` kept), `~` expanded when the home
 /// dir is known — the one form every comparison below is made in.
 String canonicalPath(String path, String? homeDir) {
@@ -23,6 +25,30 @@ String canonicalPath(String path, String? homeDir) {
     p = p.substring(0, p.length - 1);
   }
   return p;
+}
+
+/// [path] with a leading [homeDir] written as `~`, trailing slashes dropped —
+/// the form wrappers report folders in and links are stored in, so a folder
+/// picked as `/Users/nick/app` reads like the rest. As is outside the home, or
+/// when the home is unknown.
+String tildePath(String path, String? homeDir) {
+  final trimmed = canonicalPath(path, null);
+  if (homeDir == null || homeDir.isEmpty) return trimmed;
+  final below = relativeSubpath(trimmed, homeDir, homeDir);
+  if (below == null) return trimmed;
+  return below.isEmpty ? '~' : '~/$below';
+}
+
+/// The part of a `~/…` path below the home (`''` for `~` itself), or null for
+/// a path outside it — where the folder browser opens, since it lists from `~`.
+String? homeRelative(String path) {
+  var p = path.trim();
+  while (p.length > 1 && p.endsWith('/')) {
+    p = p.substring(0, p.length - 1);
+  }
+  if (p == '~') return '';
+  if (p.startsWith('~/')) return p.substring(2);
+  return null;
 }
 
 /// Last path segment — the folder's own name.
@@ -84,6 +110,18 @@ List<Map<String, dynamic>> _directoriesOf(dynamic project) {
   final raw = project['directories'];
   if (raw is! List) return const [];
   return raw.whereType<Map>().map((d) => Map<String, dynamic>.from(d)).toList();
+}
+
+/// [project]'s folder on [machineId], as stored, or null when it isn't set up
+/// there.
+String? projectFolderOn(dynamic project, String? machineId) {
+  if (machineId == null || machineId.isEmpty) return null;
+  for (final link in _directoriesOf(project)) {
+    if (link['machine_id']?.toString() != machineId) continue;
+    final path = link['local_path']?.toString() ?? '';
+    if (path.isNotEmpty) return path;
+  }
+  return null;
 }
 
 /// Whether the backend files the user's own sessions into [project]: their
@@ -163,59 +201,175 @@ List<ProjectPickerEntry> projectsOnMachine(
       break;
     }
   }
-  // The user's drag order first (`position`, from the sidebar), then newest
-  // activity, then name — the same order the backend lists projects in.
-  rows.sort((a, b) {
-    final pa = a.project['position'];
-    final pb = b.project['position'];
-    if (pa is int && pb is int) return pa.compareTo(pb);
-    if (pa is int) return -1;
-    if (pb is int) return 1;
-    final at = a.project['last_activity_at']?.toString() ?? '';
-    final bt = b.project['last_activity_at']?.toString() ?? '';
-    if (at != bt) return at.compareTo(bt) > 0 ? -1 : 1;
-    return a.name.toLowerCase().compareTo(b.name.toLowerCase());
-  });
+  rows.sort((a, b) => _comparePickerProjects(a.project, b.project));
   return rows;
 }
 
-/// Where New Session starts for [project] when opened on it (Home's empty
-/// project row) — the web new-session page's `?projectId=` rule: its folder on
-/// [selectedMachineId], else on a machine [isOnline] says is up, else on any
-/// of [machines], so the offline notice explains why nothing can start. Null
-/// when none of the user's machines has a folder for it.
-({String machineId, String path})? projectStartFolder(
-  dynamic project,
-  String? selectedMachineId,
-  List<dynamic> machines,
-  bool Function(dynamic machine) isOnline,
+/// The picker's order: the user's drag order first (`position`, from the
+/// sidebar), then newest activity, then name — the same order the backend
+/// lists projects in.
+int _comparePickerProjects(Map a, Map b) {
+  final pa = a['position'];
+  final pb = b['position'];
+  if (pa is int && pb is int) return pa.compareTo(pb);
+  if (pa is int) return -1;
+  if (pb is int) return 1;
+  final at = a['last_activity_at']?.toString() ?? '';
+  final bt = b['last_activity_at']?.toString() ?? '';
+  if (at != bt) return at.compareTo(bt) > 0 ? -1 : 1;
+  final an = a['name']?.toString() ?? '';
+  final bn = b['name']?.toString() ?? '';
+  return an.toLowerCase().compareTo(bn.toLowerCase());
+}
+
+/// Whether the user may link a folder on their own machine to [project]:
+/// always for their own, `editor` or above on one shared with them — what
+/// `PUT /projects/{id}/directories` asks for. An absent role counts as a
+/// viewer, as on the web.
+bool canLinkMyFolder(Map project) {
+  if (project['owner'] == null) return true;
+  return const {'editor', 'admin', 'owner'}.contains(project['role']?.toString() ?? 'viewer');
+}
+
+/// The picker's "Project not set up" list: projects that would take the
+/// user's sessions and that they may link, but that have no folder on
+/// [machineId] yet — typically every project, on a machine that just
+/// connected. In the picker's order, so a project keeps its place when it
+/// moves up into the linked list.
+List<Map<String, dynamic>> projectsNotOnMachine(
+  List<dynamic> projects,
+  String? machineId,
 ) {
-  final links = [
-    for (final link in _directoriesOf(project))
-      if ((link['local_path']?.toString() ?? '').isNotEmpty) link,
+  if (machineId == null || machineId.isEmpty) return const [];
+  final rows = <Map<String, dynamic>>[
+    for (final project in projects)
+      if (project is Map &&
+          project['is_archived'] != true &&
+          takesMySessions(project) &&
+          canLinkMyFolder(project) &&
+          projectFolderOn(project, machineId) == null)
+        Map<String, dynamic>.from(project),
   ];
-  dynamic machineOf(Map<String, dynamic> link) {
+  rows.sort(_comparePickerProjects);
+  return rows;
+}
+
+/// Which kind of [ProjectMachineChoice] it is.
+enum ProjectMachineChoiceKind {
+  /// Set up on this online machine: start in its folder there.
+  linked,
+
+  /// Set up on no online machine: ask where it lives on this one.
+  setUp,
+
+  /// Set up only on offline machines: point at one, so the composer says why
+  /// nothing can start.
+  offline,
+}
+
+/// Where a session in a project starts when only the project is named.
+class ProjectMachineChoice {
+  const ProjectMachineChoice.linked(this.machineId, String this.path) : kind = ProjectMachineChoiceKind.linked;
+  const ProjectMachineChoice.setUp(this.machineId)
+      : kind = ProjectMachineChoiceKind.setUp,
+        path = null;
+  const ProjectMachineChoice.offline(this.machineId, String this.path) : kind = ProjectMachineChoiceKind.offline;
+
+  final ProjectMachineChoiceKind kind;
+  final String machineId;
+
+  /// The project's folder on [machineId]; null for [ProjectMachineChoiceKind.setUp].
+  final String? path;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ProjectMachineChoice && other.kind == kind && other.machineId == machineId && other.path == path;
+
+  @override
+  int get hashCode => Object.hash(kind, machineId, path);
+
+  @override
+  String toString() => 'ProjectMachineChoice(${kind.name}, $machineId, $path)';
+}
+
+/// One of the user's machines as [pickProjectMachine] reads it.
+typedef MachineAvailability = ({String machineId, bool online});
+
+/// The machine a session in [project] starts on when the user named only the
+/// project (Home's row for a project with no session). A machine where the
+/// project is set up and that is online wins, so nobody is asked where a
+/// project lives while one of their machines already has it; the first such
+/// machine in [preferred] (the caller's order, e.g. the selected one), else in
+/// [machines] order. With none, the first online machine in that same order is
+/// the one to set it up on (when the user may link a folder), and failing that
+/// an offline machine that has it. Null when there is nowhere to go.
+ProjectMachineChoice? pickProjectMachine(
+  Map project,
+  List<MachineAvailability> machines,
+  List<String?> preferred,
+) {
+  final online = {for (final m in machines) if (m.online) m.machineId};
+  final known = {for (final m in machines) m.machineId};
+  final order = [
+    for (final id in [...preferred, ...machines.map((m) => m.machineId)])
+      if (id != null && id.isNotEmpty && known.contains(id)) id,
+  ];
+
+  for (final id in order) {
+    final path = projectFolderOn(project, id);
+    if (path != null && online.contains(id)) return ProjectMachineChoice.linked(id, path);
+  }
+  if (canLinkMyFolder(project)) {
+    for (final id in order) {
+      if (online.contains(id)) return ProjectMachineChoice.setUp(id);
+    }
+  }
+  for (final id in order) {
+    final path = projectFolderOn(project, id);
+    if (path != null) return ProjectMachineChoice.offline(id, path);
+  }
+  return null;
+}
+
+/// `C:\…`, `C:/…` or a `\\server` share: a Windows path, which never carries
+/// over to another machine's filesystem as written.
+bool _isWindowsPath(String path) => RegExp(r'^[A-Za-z]:[\\/]').hasMatch(path) || path.startsWith(r'\\');
+
+/// Where [project] probably lives on [targetMachineId], judged from its folder
+/// on the user's other [machines] — the "Set location" field's starting
+/// value. A `~/…` folder carries over as written, and an absolute one under
+/// that machine's home is rewritten to `~/…`, since people tend to keep the
+/// same layout under their home on every machine. Failing that, an absolute
+/// folder outside the home (`/srv/app`) as written. Null when the project has
+/// no folder anywhere else, or only Windows ones.
+String? suggestedProjectLocation(
+  Map project,
+  String targetMachineId,
+  List<dynamic> machines,
+) {
+  String? fallback;
+  for (final link in _directoriesOf(project)) {
+    final linkMachineId = link['machine_id']?.toString();
+    if (linkMachineId == targetMachineId) continue;
+    final path = (link['local_path']?.toString() ?? '').trim();
+    if (path.isEmpty || _isWindowsPath(path)) continue;
+    if (path == '~' || path.startsWith('~/')) return canonicalPath(path, null);
+    String? home;
     for (final m in machines) {
-      if (m is Map && (m['machine_id'] ?? m['id'])?.toString() == link['machine_id']?.toString()) return m;
+      if (machine_utils.machineId(m) == linkMachineId) {
+        home = machine_utils.getMachineHomeDir(m);
+        break;
+      }
     }
-    return null;
-  }
-
-  Map<String, dynamic>? pick(bool Function(Map<String, dynamic> link) test) {
-    for (final link in links) {
-      if (test(link)) return link;
+    if (home != null && home.isNotEmpty && !_isWindowsPath(home)) {
+      final below = relativeSubpath(path, home, null);
+      if (below != null && below.isNotEmpty) return '~/$below';
+      // The home itself says nothing about where the project is here.
+      if (below == '') continue;
     }
-    return null;
+    if (fallback == null && path.startsWith('/')) fallback = canonicalPath(path, null);
   }
-
-  final link = pick((l) => selectedMachineId != null && l['machine_id']?.toString() == selectedMachineId) ??
-      pick((l) {
-        final m = machineOf(l);
-        return m != null && isOnline(m);
-      }) ??
-      pick((l) => machineOf(l) != null);
-  if (link == null) return null;
-  return (machineId: link['machine_id'].toString(), path: link['local_path'].toString());
+  return fallback;
 }
 
 /// Chip label for the picker: the project's name, with the subfolder when the

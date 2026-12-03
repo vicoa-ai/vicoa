@@ -7,6 +7,8 @@ import 'home_widget.dart' show HomeWidget;
 import 'checkout_branches.dart';
 import 'checkout_pull_requests.dart';
 import 'collapsed_groups.dart';
+import 'machine_sections.dart';
+import '/custom_code/utils/machine_utils.dart' as machine_utils;
 import 'project_groups.dart';
 import 'saved_date_filter.dart';
 import 'session_status.dart';
@@ -39,6 +41,13 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
   String selectedAgentType = 'All';
   String selectedDateRange = 'All Time';
   String selectedGroupBy = 'Time';
+
+  /// The Machines view: the list split into one section per machine (see
+  /// [getMachineSections]). Only takes effect while [machinesOffered].
+  bool displayMachines = false;
+
+  /// The user's machines, for the Machines view's names and offline marks.
+  List<dynamic> machines = [];
   DateTimeRange? customDateRange;
   Timer? _refreshTimer;
   // Instance-list events from the shared user-scoped WebSocket. The client
@@ -103,6 +112,7 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
     debugLogWidgetClass(this);
     final prefs = FFAppState().userPreferences;
     selectedGroupBy = prefs.homeFilterGroupBy;
+    displayMachines = prefs.homeDisplayMachines;
     // 'Active' was stored as 'Not closed' before the rename; carry it over.
     selectedTab =
         prefs.homeFilterStatus == 'Not closed' ? 'Active' : prefs.homeFilterStatus;
@@ -253,6 +263,7 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
   void _loadCachedData() {
     final appState = FFAppState();
     projects = appState.cachedProjects;
+    machines = appState.cachedMachines;
 
     // Load cached data if available
     if (appState.cachedAgentInstances.isNotEmpty) {
@@ -471,6 +482,8 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
       // answer never evicts the cached list (a user with no projects has no
       // linked sessions to group anyway).
       final projectsFuture = actions.apiGetProjects(includeArchived: true);
+      // The Machines view names its sections and marks the offline ones.
+      if (displayMachines) unawaited(refreshMachines());
       final response = await actions.apiGetAllAgentInstances(
         page: 1,
         pageSize: refreshFetchSize,
@@ -888,9 +901,84 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
   /// Whether the Project grouping lists a project with no session: Home shows
   /// the list then rather than an empty state, so the row can start one.
   bool get hasEmptyProjectGroups =>
-      selectedGroupBy == 'Project' && getGroupedSessions().any((g) => g.isEmptyProject);
+      selectedGroupBy == 'Project' && !machinesViewOn && getGroupedSessions().any((g) => g.isEmptyProject);
+
+  /// Whether the loaded sessions ran on two or more machines; with one there
+  /// is nothing for the Machines view to divide.
+  bool get machinesOffered => sessionsSpanMachines(agentInstances);
+
+  bool get machinesViewOn => displayMachines && machinesOffered;
+
+  void setDisplayMachines(bool on) {
+    displayMachines = on;
+    FFAppState().updateUserPreferences((p) => p..homeDisplayMachines = on);
+    if (on) unawaited(refreshMachines());
+  }
+
+  /// Fetch the machine list for the Machines view. Best effort: a failure
+  /// keeps the cached list.
+  Future<void> refreshMachines() async {
+    try {
+      final fresh = await actions.apiGetMachines();
+      if (fresh.isEmpty) return;
+      machines = fresh;
+      FFAppState().cachedMachines = fresh;
+      _notifyUI?.call();
+    } catch (e) {
+      debugPrint('HomeModel: machines refresh failed: $e');
+    }
+  }
+
+  /// The list in the Machines view: Pinned on top as in every grouping, then
+  /// each machine's sessions under its name, grouped the way the list is. A
+  /// project with no session isn't listed under any machine.
+  ({SessionGroup? pinned, List<HomeMachineSection> sections}) getMachineSections() {
+    final split = _splitPinned();
+    final byId = <String, dynamic>{
+      for (final m in machines)
+        if (machine_utils.machineId(m) case final String id) id: m,
+    };
+    bool online(String id) => machine_utils.isMachineOnlineFromMap(byId[id]);
+    return (
+      pinned: split.pinned.isEmpty
+          ? null
+          : SessionGroup(key: kPinnedGroupKey, label: 'Pinned', sessions: split.pinned),
+      sections: [
+        for (final section in sessionsByMachine(split.unpinned, online))
+          HomeMachineSection(
+            key: 'machine:${section.machineId ?? ''}',
+            label: section.machineId != null && byId[section.machineId] != null
+                ? machine_utils.machineDisplayName(byId[section.machineId])
+                : tr().homeUnknownMachine,
+            offline: section.machineId != null && byId.containsKey(section.machineId) && !online(section.machineId!),
+            groups: _groupSessions(section.sessions),
+          ),
+      ],
+    );
+  }
+
+  /// Whether a machine's sessions are folded under its header; remembered
+  /// across launches like the Project and Status folds.
+  bool isMachineCollapsed(HomeMachineSection section) =>
+      FFAppState().userPreferences.homeCollapsedGroups.contains(section.key);
+
+  void toggleMachineCollapsed(HomeMachineSection section) {
+    final collapse = !isMachineCollapsed(section);
+    FFAppState().updateUserPreferences((p) =>
+        p..homeCollapsedGroups = withCollapsedGroup(p.homeCollapsedGroups, section.key, collapse));
+  }
 
   List<SessionGroup> getGroupedSessions() {
+    final split = _splitPinned();
+    return [
+      if (split.pinned.isNotEmpty)
+        SessionGroup(key: kPinnedGroupKey, label: 'Pinned', sessions: split.pinned),
+      ..._groupSessions(split.unpinned, loaded: agentInstances),
+    ];
+  }
+
+  /// The pinned sessions, and the filtered rest without them, newest first.
+  ({List<dynamic> pinned, List<dynamic> unpinned}) _splitPinned() {
     int compareLatest(dynamic a, dynamic b) {
       final aDate = DateTime.tryParse(a['latest_message_at'] ?? a['started_at'] ?? '') ?? DateTime.now();
       final bDate = DateTime.tryParse(b['latest_message_at'] ?? b['started_at'] ?? '') ?? DateTime.now();
@@ -911,25 +999,23 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
         .where((s) => !pinnedIds.contains(s['id']))
         .toList()
       ..sort(compareLatest);
+    return (pinned: pinned, unpinned: unpinned);
+  }
 
+  /// [sessions] grouped by [selectedGroupBy]. With [loaded], the Project
+  /// grouping also lists the projects none of them is in (see
+  /// [groupSessionsByProject]).
+  List<SessionGroup> _groupSessions(List<dynamic> sessions, {List<dynamic>? loaded}) {
     List<SessionGroup> byLabel(Map<String, List<dynamic>> grouped) => [
           for (final e in grouped.entries)
             SessionGroup(key: e.key, label: e.key, sessions: e.value),
         ];
-
-    final List<SessionGroup> rest;
     if (selectedGroupBy == 'Project') {
-      rest = groupSessionsByProject(unpinned, projects, loaded: agentInstances);
+      return groupSessionsByProject(sessions, projects, loaded: loaded);
     } else if (selectedGroupBy == 'Status') {
-      rest = byLabel(_groupByStatus(unpinned));
-    } else {
-      rest = byLabel(_groupByTime(unpinned));
+      return byLabel(_groupByStatus(sessions));
     }
-    return [
-      if (pinned.isNotEmpty)
-        SessionGroup(key: kPinnedGroupKey, label: 'Pinned', sessions: pinned),
-      ...rest,
-    ];
+    return byLabel(_groupByTime(sessions));
   }
 
   Map<String, List<dynamic>> _groupByTime(List<dynamic> sessions) {
@@ -986,17 +1072,27 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
 
   /// Whether [group]'s sessions are folded under its header. Project, Status
   /// and Pinned folds are remembered across launches; every group starts open.
-  bool isGroupCollapsed(SessionGroup group) {
-    final key = collapsedGroupMemoryKey(selectedGroupBy, group);
-    if (key == null) return _collapsedThisRun.contains(group.key);
+  /// [scope] is the machine section a group sits in (its key), so a project
+  /// folded under one machine stays open under another.
+  bool isGroupCollapsed(SessionGroup group, {String? scope}) {
+    final key = _groupMemoryKey(group, scope);
+    if (key == null) return _collapsedThisRun.contains(_scoped(group.key, scope));
     return FFAppState().userPreferences.homeCollapsedGroups.contains(key);
   }
 
-  void toggleGroupCollapsed(SessionGroup group) {
-    final collapse = !isGroupCollapsed(group);
+  static String _scoped(String key, String? scope) => scope == null ? key : '$scope/$key';
+
+  String? _groupMemoryKey(SessionGroup group, String? scope) {
     final key = collapsedGroupMemoryKey(selectedGroupBy, group);
+    return key == null ? null : _scoped(key, scope);
+  }
+
+  void toggleGroupCollapsed(SessionGroup group, {String? scope}) {
+    final collapse = !isGroupCollapsed(group, scope: scope);
+    final key = _groupMemoryKey(group, scope);
     if (key == null) {
-      collapse ? _collapsedThisRun.add(group.key) : _collapsedThisRun.remove(group.key);
+      final runKey = _scoped(group.key, scope);
+      collapse ? _collapsedThisRun.add(runKey) : _collapsedThisRun.remove(runKey);
       return;
     }
     FFAppState().updateUserPreferences((p) =>
@@ -1202,6 +1298,10 @@ String localizedFilterLabel(String value) {
       return l.filterDateRangeHeader;
     case 'AGENT TYPE':
       return l.filterAgentTypeHeader;
+    case 'Display':
+      return l.filterDisplay;
+    case 'Machines':
+      return l.filterMachines;
     default:
       return value;
   }

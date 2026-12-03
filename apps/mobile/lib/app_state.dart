@@ -982,6 +982,7 @@ class UserPreferences {
     this.homeFilterGroupBy = 'Time',
     this.homeFilterStatus = 'All',
     this.homeCollapsedGroups = const [],
+    this.homeDisplayMachines = false,
     this.homeFilterAgentType = 'All',
     this.homeFilterDateRange = 'All Time',
     this.homeFilterCustomStart,
@@ -1007,8 +1008,11 @@ class UserPreferences {
   String homeFilterGroupBy;
   String homeFilterStatus;
   // Home groups the user folded, as `collapsedGroupMemoryKey` names them
-  // (`project:<id>`, `status:<label>`, `pinned`); every other group is open.
+  // (`project:<id>`, `status:<label>`, `pinned`, and in the Machines view
+  // `machine:<id>` and `machine:<id>/<group key>`); every other group is open.
   List<String> homeCollapsedGroups;
+  // Home heads each machine's sessions with its name (Display > Machines).
+  bool homeDisplayMachines;
   String homeFilterAgentType;
   String homeFilterDateRange;
   // The picked days of a 'Custom' [homeFilterDateRange], as ISO 8601 strings.
@@ -1033,6 +1037,7 @@ class UserPreferences {
         homeFilterGroupBy: json['homeFilterGroupBy'] as String? ?? 'Time',
         homeFilterStatus: json['homeFilterStatus'] as String? ?? 'All',
         homeCollapsedGroups: (json['homeCollapsedGroups'] as List?)?.whereType<String>().toList() ?? const [],
+        homeDisplayMachines: json['homeDisplayMachines'] as bool? ?? false,
         homeFilterAgentType: json['homeFilterAgentType'] as String? ?? 'All',
         homeFilterDateRange: json['homeFilterDateRange'] as String? ?? 'All Time',
         homeFilterCustomStart: json['homeFilterCustomStart'] as String?,
@@ -1054,6 +1059,7 @@ class UserPreferences {
         'homeFilterGroupBy': homeFilterGroupBy,
         'homeFilterStatus': homeFilterStatus,
         if (homeCollapsedGroups.isNotEmpty) 'homeCollapsedGroups': homeCollapsedGroups,
+        if (homeDisplayMachines) 'homeDisplayMachines': homeDisplayMachines,
         'homeFilterAgentType': homeFilterAgentType,
         'homeFilterDateRange': homeFilterDateRange,
         if (homeFilterCustomStart != null) 'homeFilterCustomStart': homeFilterCustomStart,

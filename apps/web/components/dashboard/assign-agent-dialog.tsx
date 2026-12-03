@@ -35,6 +35,10 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { PrincipalAvatar } from '@/components/ui/principal-avatar';
 import { DirectoryPickerPopover } from '@/components/dashboard/directory-picker-popover';
+import {
+  SetProjectLocationDialog,
+  type SetProjectLocationTarget,
+} from '@/components/dashboard/set-project-location-dialog';
 import { ProjectIcon } from '@/components/dashboard/task-ui';
 import {
   getBackendAPI,
@@ -46,7 +50,13 @@ import {
   type TaskRunTargetResponse,
 } from '@/lib/backend-api';
 import { setConfirmAgentStart } from '@/lib/assign-agent-pref';
-import { directoryChipLabel, projectsOnMachine, resolveProjectForDirectory } from '@/lib/project-paths';
+import { machineDisplayName } from '@/lib/machine-display';
+import {
+  directoryChipLabel,
+  projectsNotOnMachine,
+  projectsOnMachine,
+  resolveProjectForDirectory,
+} from '@/lib/project-paths';
 import { agentPrincipal } from '@/lib/use-agent-profiles';
 import { useProjects } from '@/lib/use-projects';
 import { cn } from '@/lib/utils';
@@ -121,6 +131,13 @@ export function AssignAgentDialog({
     () => (machineId && projects ? projectsOnMachine(projects, machineId) : []),
     [projects, machineId],
   );
+  // The rest, under "Project not set up": picking one asks where it
+  // lives there first, in a dialog over this one.
+  const unlinkedProjects = useMemo(
+    () => (machineId && projects ? projectsNotOnMachine(projects, machineId) : []),
+    [projects, machineId],
+  );
+  const [locationTarget, setLocationTarget] = useState<SetProjectLocationTarget | null>(null);
   const directoryProject = useMemo(
     () =>
       machineId && projects
@@ -281,8 +298,14 @@ export function AssignAgentDialog({
                 <DirectoryPickerPopover
                   value={directory}
                   onChange={setDirectory}
+                  machineId={machineId}
                   projects={pickerProjects}
                   selectedProjectId={directoryProject?.project.id ?? null}
+                  unlinkedProjects={unlinkedProjects}
+                  machineName={selectedRow ? machineDisplayName(selectedRow) : undefined}
+                  onSetLocation={(project) => {
+                    if (selectedRow) setLocationTarget({ project, machine: selectedRow });
+                  }}
                   disabled={!selected}
                 >
                   <button
@@ -357,6 +380,15 @@ export function AssignAgentDialog({
             You can turn it back on in Settings → Tasks.
           </p>
         )}
+        <SetProjectLocationDialog
+          target={locationTarget}
+          machines={machineRows ?? []}
+          onClose={() => setLocationTarget(null)}
+          onLinked={(_project, path) => {
+            setLocationTarget(null);
+            setDirectory(path);
+          }}
+        />
       </DialogContent>
     </Dialog>
   );

@@ -27,12 +27,14 @@ mint a duplicate.
 
 Match order (identity strength, high → low):
 
-  1. **git remote** — the session's canonical remote URL == ``projects``.
-     ``git_remote_url``. This is the tier that lets one project span machines
-     (laptop + cloud + worktrees of the same repo collapse into one project),
-     and it is the only tier that can attribute a *worktree* by identity rather
-     than by where its files happen to live. Dormant until the daemon reports a
-     remote (``git_remote_url is None`` at the call site).
+  1. **git remote** — the session's remote and ``projects.git_remote_url``
+     name the same repo, compared by canonical key (``git_remote_key``, see
+     ``shared.git_remotes``) so an ssh clone on one machine and an https clone
+     on another are one project. This is the tier that lets one project span
+     machines (laptop + cloud + worktrees of the same repo collapse into one
+     project), and it is the only tier that can attribute a *worktree* by
+     identity rather than by where its files happen to live. Dormant until the
+     daemon reports a remote (``git_remote_url is None`` at the call site).
   2. **working directory / source repo root** — the session's cwd, or the repo
      root of the worktree it runs in, sits at/under a ``project_directories``
      row's ``local_path`` on the *same machine*. Longest ``local_path`` wins.
@@ -99,6 +101,8 @@ from uuid import UUID
 
 from sqlalchemy import and_, or_, select, text
 from sqlalchemy.orm import Session
+
+from shared.git_remotes import canonical_git_remote
 
 from .automation_models import Automation
 from .models import AgentInstance, Machine
@@ -219,14 +223,19 @@ def _match_project(
     own, shared = _attachable_projects(user_id)
 
     # Tier 1 — canonical git remote (dormant until the daemon reports a remote).
+    # By key, so any spelling of the repo's URL matches; a remote with no
+    # canonical form (a local path) only matches itself, exactly.
     if git_remote_url:
+        remote_key = canonical_git_remote(git_remote_url)
+        same_remote = (
+            Project.git_remote_key == remote_key
+            if remote_key is not None
+            else Project.git_remote_url == git_remote_url
+        )
         for scope in (own, shared):
             matched = (
                 db.query(Project)
-                .filter(
-                    Project.id.in_(scope),
-                    Project.git_remote_url == git_remote_url,
-                )
+                .filter(Project.id.in_(scope), same_remote)
                 .order_by(Project.created_at.asc())
                 .limit(1)
                 .first()

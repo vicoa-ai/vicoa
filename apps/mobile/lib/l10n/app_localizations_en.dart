@@ -872,6 +872,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get directoryPickerProject => 'Project';
 
   @override
+  String get directoryPickerNotSetUp => 'Project not set up';
+
+  @override
+  String get directoryPickerSetLocation => 'Set up';
+
+  @override
   String get errorStateDisplaySignInAgain => 'Sign In Again';
 
   @override
@@ -1134,6 +1140,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get filterDateRangeHeader => 'DATE RANGE';
 
   @override
+  String get filterDisplay => 'Display';
+
+  @override
+  String get filterMachines => 'Machines';
+
+  @override
   String get filterFilter => 'Filter';
 
   @override
@@ -1237,6 +1249,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get homeGroupPinned => 'Pinned';
+
+  @override
+  String get homeMachineOffline => 'offline';
+
+  @override
+  String get homeUnknownMachine => 'Unknown machine';
 
   @override
   String get homePinFailed => 'Couldn\'t pin session';
@@ -1730,6 +1748,75 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get personalizingSocialProof =>
       'People who use Vicoa get more done\nwith coding agents.';
+
+  @override
+  String projectLocationTitle(Object project, Object machine) {
+    return 'Set up $project on $machine';
+  }
+
+  @override
+  String get projectLocationBrowse => 'Browse';
+
+  @override
+  String get projectLocationUseThisFolder => 'Use this folder';
+
+  @override
+  String projectLocationOpenFolder(Object name) {
+    return 'Open $name';
+  }
+
+  @override
+  String get projectLocationSetLocation => 'Set up';
+
+  @override
+  String projectLocationUseInstead(Object machine) {
+    return 'Use $machine instead';
+  }
+
+  @override
+  String projectLocationOffline(Object machine) {
+    return '$machine is offline, so this folder can\'t be checked.';
+  }
+
+  @override
+  String projectLocationChecking(Object machine) {
+    return 'Looking on $machine…';
+  }
+
+  @override
+  String projectLocationFound(Object machine) {
+    return 'Found on $machine.';
+  }
+
+  @override
+  String projectLocationNotAtSamePath(Object machine) {
+    return 'It isn\'t at the same path on $machine. Browse or type where it is.';
+  }
+
+  @override
+  String projectLocationMissing(Object machine) {
+    return 'There\'s no folder at this path on $machine.';
+  }
+
+  @override
+  String get projectLocationNotAFolder => 'This path is a file, not a folder.';
+
+  @override
+  String projectLocationElsewhere(Object machine, Object path) {
+    return 'On $machine it\'s in $path.';
+  }
+
+  @override
+  String get projectLocationAnotherMachine => 'another machine';
+
+  @override
+  String get projectLocationSaveFailed => 'Couldn\'t set the location';
+
+  @override
+  String get projectLocationListFailed => 'Couldn\'t list this folder.';
+
+  @override
+  String get projectLocationNoFolders => 'No folders here.';
 
   @override
   String get proBenefitsPrioritySupportDesc =>

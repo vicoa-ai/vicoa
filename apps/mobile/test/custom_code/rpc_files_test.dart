@@ -253,4 +253,57 @@ void main() {
       expect(isImageFileName(name), isFalse, reason: name);
     }
   });
+
+  group('rpcCheckFolder', () {
+    RpcCaller answering(Map<String, dynamic> result) =>
+        (String machineId, String method, Map<String, dynamic> params) async {
+          expect(method, 'list-files');
+          // The folder itself is the listing root.
+          expect(params, {'cwd': '~/code/app', 'path': ''});
+          return result;
+        };
+
+    test('a folder that lists is found', () async {
+      final check = await rpcCheckFolder(call: answering({'entries': []}), machineId: 'm', path: '~/code/app');
+      expect(check, FolderCheck.found);
+    });
+
+    test('the daemon says when it is missing or a file', () async {
+      expect(
+        await rpcCheckFolder(call: answering({'error': 'path_not_found'}), machineId: 'm', path: '~/code/app'),
+        FolderCheck.missing,
+      );
+      expect(
+        await rpcCheckFolder(call: answering({'error': 'not_a_directory'}), machineId: 'm', path: '~/code/app'),
+        FolderCheck.notAFolder,
+      );
+    });
+
+    test('anything else is unknown, never an error', () async {
+      expect(
+        await rpcCheckFolder(call: answering({'error': 'permission_denied'}), machineId: 'm', path: '~/code/app'),
+        FolderCheck.unknown,
+      );
+      Future<Map<String, dynamic>> down(String _, String __, Map<String, dynamic> ___) async => throw Exception('no_handler');
+      expect(await rpcCheckFolder(call: down, machineId: 'm', path: '~/code/app'), FolderCheck.unknown);
+    });
+  });
+
+  group('rpcListHomeFolders', () {
+    test('lists the visible folders below the home', () async {
+      Future<Map<String, dynamic>> fakeCall(String machineId, String method, Map<String, dynamic> params) async {
+        expect(params, {'cwd': '~', 'path': 'code'});
+        return {
+          'entries': [
+            {'name': '.cache', 'type': 'dir'},
+            {'name': 'app', 'type': 'dir'},
+            {'name': 'notes.md', 'type': 'file', 'size': 3},
+            {'name': 'web', 'type': 'dir'},
+          ],
+        };
+      }
+
+      expect(await rpcListHomeFolders(call: fakeCall, machineId: 'm', dir: 'code'), ['app', 'web']);
+    });
+  });
 }

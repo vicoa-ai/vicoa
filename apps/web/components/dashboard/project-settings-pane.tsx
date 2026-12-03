@@ -52,6 +52,10 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { DirectoryPickerPopover } from '@/components/dashboard/directory-picker-popover';
+import {
+  SetProjectLocationDialog,
+  type SetProjectLocationTarget,
+} from '@/components/dashboard/set-project-location-dialog';
 import { MoveProjectDialog } from '@/components/dashboard/move-project-dialog';
 import { ProjectDisplaySection } from '@/components/dashboard/project-display-section';
 import { ConfirmDeleteDialog } from '@/components/dashboard/session-dialogs';
@@ -281,6 +285,8 @@ function FoldersSection({
 }) {
   const api = getBackendAPI(true);
   const [error, setError] = useState<string | null>(null);
+  // The machine being set up from "Set up on a machine", in the dialog.
+  const [linking, setLinking] = useState<SetProjectLocationTarget | null>(null);
 
   const linkedMachineIds = new Set(project.directories.map((d) => d.machine_id));
   const unlinkedMachines = machines.filter((m) => !linkedMachineIds.has(m.machine_id));
@@ -327,6 +333,7 @@ function FoldersSection({
                 {name}
               </span>
               <DirectoryPickerPopover
+                machineId={directory.machine_id}
                 value={directory.local_path}
                 onChange={(path) => void setDirectory(directory.machine_id, path)}
                 recentDirectories={machine?.recent_directories ?? []}
@@ -359,7 +366,7 @@ function FoldersSection({
                 className="flex w-full cursor-pointer items-center gap-1.5 px-3 py-2 text-xs text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground"
               >
                 <Plus className="size-3.5" />
-                Link a folder on…
+                Set up on a machine
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="w-56 font-mono text-xs">
@@ -369,14 +376,10 @@ function FoldersSection({
                   <DropdownMenuItem
                     key={machine.machine_id}
                     className="cursor-pointer text-xs"
-                    onSelect={() =>
-                      // Seed with the machine's most recent directory; the row's
-                      // picker is where the real path gets chosen.
-                      void setDirectory(
-                        machine.machine_id,
-                        machine.recent_directories[0] ?? machine.home_dir ?? '~/',
-                      )
-                    }
+                    // Ask where it lives there before linking anything: a
+                    // placeholder link (the machine's last-used folder) would
+                    // already file that folder's sessions under this project.
+                    onSelect={() => setLinking({ project, machine })}
                   >
                     <Circle
                       className={cn(
@@ -400,6 +403,15 @@ function FoldersSection({
         ) : null}
       </SectionCard>
       {error && <p className="text-xs text-destructive">{error}</p>}
+      <SetProjectLocationDialog
+        target={linking}
+        machines={machines}
+        onClose={() => setLinking(null)}
+        onLinked={(updated) => {
+          setLinking(null);
+          onUpdated(updated);
+        }}
+      />
     </div>
   );
 }

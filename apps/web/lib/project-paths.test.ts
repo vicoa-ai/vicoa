@@ -6,9 +6,13 @@ import {
   joinSubpath,
   newProjectFolder,
   pathBasename,
+  pickProjectMachine,
+  projectsNotOnMachine,
   projectsOnMachine,
   relativeSubpath,
   resolveProjectForDirectory,
+  suggestedProjectLocation,
+  tildePath,
 } from '@/lib/project-paths';
 
 const HOME = '/Users/nick';
@@ -45,6 +49,20 @@ describe('canonicalPath', () => {
 
   it('leaves ~ alone when the home dir is unknown', () => {
     expect(canonicalPath('~/src/app', null)).toBe('~/src/app');
+  });
+});
+
+describe('tildePath', () => {
+  it('writes a folder under the home with ~', () => {
+    expect(tildePath('/Users/nick/src/app/', HOME)).toBe('~/src/app');
+    expect(tildePath('/Users/nick', HOME)).toBe('~');
+    expect(tildePath('~/src/app', HOME)).toBe('~/src/app');
+  });
+
+  it('leaves a folder outside the home, or with no home known, as is', () => {
+    expect(tildePath('/srv/app', HOME)).toBe('/srv/app');
+    expect(tildePath('/Users/nickel/app', HOME)).toBe('/Users/nickel/app');
+    expect(tildePath('/Users/nick/app/', null)).toBe('/Users/nick/app');
   });
 });
 
@@ -187,6 +205,168 @@ describe('projects that take my sessions', () => {
   });
 });
 
+describe('projectsNotOnMachine', () => {
+  const someone: ProjectResponse['owner'] = {
+    type: 'user',
+    id: 'u2',
+    name: 'Someone',
+    avatar_image_uri: null,
+    emoji: null,
+    updated_at: null,
+  };
+
+  it('lists the projects with no folder on this machine, in the picker order', () => {
+    const rows = projectsNotOnMachine(
+      [
+        project('here', [{ machine_id: 'm1', local_path: '/a' }]),
+        project('older', [{ machine_id: 'm2', local_path: '/b' }], {
+          last_activity_at: '2026-01-01T00:00:00Z',
+        }),
+        project('newer', [{ machine_id: 'm2', local_path: '/c' }], {
+          last_activity_at: '2026-02-01T00:00:00Z',
+        }),
+        project('nowhere', []),
+        project('ranked', [], { position: 0 }),
+        project('gone', [], { is_archived: true }),
+      ],
+      'm1',
+    );
+    expect(rows.map((p) => p.name)).toEqual(['ranked', 'newer', 'older', 'nowhere']);
+  });
+
+  it('leaves out shared projects the user can not link a folder to', () => {
+    const rows = projectsNotOnMachine(
+      [
+        project('viewer', [], { owner: someone, followed: true, role: 'viewer' }),
+        project('editor', [], { owner: someone, followed: true, role: 'editor' }),
+        project('unfollowed', [], { owner: someone, followed: false, role: 'editor' }),
+        project('team', [], { owner: someone, is_team_member: true, role: 'editor' }),
+      ],
+      'm1',
+    );
+    expect(rows.map((p) => p.name)).toEqual(['editor', 'team']);
+  });
+});
+
+describe('pickProjectMachine', () => {
+  const machines = [
+    { machine_id: 'desk', online: true },
+    { machine_id: 'laptop', online: true },
+    { machine_id: 'cloud', online: false },
+  ];
+  const onLaptopAndCloud = project('app', [
+    { machine_id: 'laptop', local_path: '~/code/app' },
+    { machine_id: 'cloud', local_path: '/srv/app' },
+  ]);
+
+  it('starts on an online machine that has the project, without asking', () => {
+    // Sitting at the desktop, which has never seen it: the laptop has it, use it.
+    expect(pickProjectMachine(onLaptopAndCloud, machines, ['desk'])).toEqual({
+      kind: 'linked',
+      machineId: 'laptop',
+      path: '~/code/app',
+    });
+  });
+
+  it('takes the first preferred machine that has it, then the machine order', () => {
+    const everywhere = project('app', [
+      { machine_id: 'desk', local_path: '~/a' },
+      { machine_id: 'laptop', local_path: '~/b' },
+    ]);
+    expect(pickProjectMachine(everywhere, machines, ['desk', 'laptop'])).toMatchObject({
+      machineId: 'desk',
+    });
+    expect(pickProjectMachine(everywhere, machines, [null, 'laptop', 'desk'])).toMatchObject({
+      machineId: 'laptop',
+    });
+    expect(pickProjectMachine(everywhere, machines, [])).toMatchObject({ machineId: 'desk' });
+    // A preference the list doesn't know (a removed machine) is skipped.
+    expect(pickProjectMachine(everywhere, machines, ['gone', 'laptop'])).toMatchObject({
+      machineId: 'laptop',
+    });
+  });
+
+  it('asks where it lives only when no online machine has it', () => {
+    const onCloud = project('app', [{ machine_id: 'cloud', local_path: '/srv/app' }]);
+    expect(pickProjectMachine(onCloud, machines, ['laptop', 'desk'])).toEqual({
+      kind: 'set-up',
+      machineId: 'laptop',
+    });
+    expect(pickProjectMachine(project('new', []), machines, [null, 'desk'])).toEqual({
+      kind: 'set-up',
+      machineId: 'desk',
+    });
+  });
+
+  it('falls back to an offline machine that has it', () => {
+    const offlineOnly = [
+      { machine_id: 'desk', online: false },
+      { machine_id: 'cloud', online: false },
+    ];
+    const onCloud = project('app', [{ machine_id: 'cloud', local_path: '/srv/app' }]);
+    expect(pickProjectMachine(onCloud, offlineOnly, ['desk'])).toEqual({
+      kind: 'offline',
+      machineId: 'cloud',
+      path: '/srv/app',
+    });
+    expect(pickProjectMachine(project('new', []), offlineOnly, ['desk'])).toBeNull();
+  });
+
+  it('never offers to set up a shared project the user can not link', () => {
+    const viewerOnly = project('shared', [{ machine_id: 'cloud', local_path: '/srv/app' }], {
+      owner: { type: 'user', id: 'u2', name: 'S', avatar_image_uri: null, emoji: null, updated_at: null },
+      role: 'viewer',
+    });
+    expect(pickProjectMachine(viewerOnly, machines, ['desk'])).toMatchObject({
+      kind: 'offline',
+      machineId: 'cloud',
+    });
+  });
+});
+
+describe('suggestedProjectLocation', () => {
+  const machines = [
+    { machine_id: 'm1', home_dir: '/Users/nick' },
+    { machine_id: 'm2', home_dir: '/home/nick' },
+    { machine_id: 'm3', home_dir: 'C:\\Users\\nick' },
+  ];
+
+  it('carries a ~/ folder over as written', () => {
+    const p = project('app', [{ machine_id: 'm2', local_path: '~/code/app/' }]);
+    expect(suggestedProjectLocation(p, 'm1', machines)).toBe('~/code/app');
+  });
+
+  it("rewrites a folder under the other machine's home to ~/", () => {
+    const p = project('app', [{ machine_id: 'm2', local_path: '/home/nick/code/app' }]);
+    expect(suggestedProjectLocation(p, 'm1', machines)).toBe('~/code/app');
+  });
+
+  it('prefers a folder that carries over to one outside the home', () => {
+    const p = project('app', [
+      { machine_id: 'm2', local_path: '/srv/app' },
+      { machine_id: 'm4', local_path: '~/src/app' },
+    ]);
+    expect(suggestedProjectLocation(p, 'm1', machines)).toBe('~/src/app');
+    const only = project('app', [{ machine_id: 'm2', local_path: '/srv/app' }]);
+    expect(suggestedProjectLocation(only, 'm1', machines)).toBe('/srv/app');
+  });
+
+  it('ignores the target machine, Windows folders and the home itself', () => {
+    expect(
+      suggestedProjectLocation(
+        project('app', [
+          { machine_id: 'm1', local_path: '~/here' },
+          { machine_id: 'm3', local_path: 'C:\\Users\\nick\\app' },
+          { machine_id: 'm2', local_path: '/home/nick' },
+        ]),
+        'm1',
+        machines,
+      ),
+    ).toBeNull();
+    expect(suggestedProjectLocation(project('app', []), 'm1', machines)).toBeNull();
+  });
+});
+
 describe('directoryChipLabel', () => {
   const vicoa = project('vicoa', [{ machine_id: 'm1', local_path: '~/src/vicoa' }]);
 
@@ -268,6 +448,25 @@ describe('newProjectFolder', () => {
     expect(
       newProjectFolder(
         session({ project: '~/projects/hq', repo_root: '~/projects/hq', git_remote_url: remote }),
+        hq,
+      ),
+    ).toBeNull();
+  });
+
+  it('hides when a project carries the session remote under another spelling', () => {
+    const hq = [
+      project('hq', [], {
+        git_remote_url: 'https://github.com/someone/hq',
+        git_remote_key: 'github.com/someone/hq',
+      }),
+    ];
+    expect(
+      newProjectFolder(
+        session({
+          project: '~/projects/hq',
+          repo_root: '~/projects/hq',
+          git_remote_url: 'git@github.com:someone/hq.git',
+        }),
         hq,
       ),
     ).toBeNull();

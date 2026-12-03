@@ -20,6 +20,10 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { DirectoryPickerPopover } from '@/components/dashboard/directory-picker-popover';
+import {
+  SetProjectLocationDialog,
+  type SetProjectLocationTarget,
+} from '@/components/dashboard/set-project-location-dialog';
 import { WorktreePickerPopover } from '@/components/dashboard/worktree-picker-popover';
 import { SessionConfigEditor } from '@/components/dashboard/session-config-editor';
 import { rpcGitStatus } from '@/components/files-git-panel/rpc';
@@ -35,8 +39,10 @@ import {
   type TeamSummary,
 } from '@/lib/backend-api';
 import { TEAMS_KEY } from '@/lib/use-team-invitations';
+import { machineDisplayName } from '@/lib/machine-display';
 import {
   directoryChipLabel,
+  projectsNotOnMachine,
   projectsOnMachine,
   resolveProjectForDirectory,
 } from '@/lib/project-paths';
@@ -155,6 +161,13 @@ export function DetailsSection({
     () => (machineId ? projectsOnMachine(projects, machineId) : []),
     [projects, machineId],
   );
+  // The rest, under "Project not set up": picking one asks where it lives
+  // on this machine first.
+  const unlinkedProjects = useMemo(
+    () => (machineId ? projectsNotOnMachine(projects, machineId) : []),
+    [projects, machineId],
+  );
+  const [locationTarget, setLocationTarget] = useState<SetProjectLocationTarget | null>(null);
   const directoryProject = useMemo(
     () => resolveProjectForDirectory(directory, machineId, projects, selected?.home_dir),
     [directory, machineId, projects, selected?.home_dir],
@@ -258,8 +271,14 @@ export function DetailsSection({
             <DirectoryPickerPopover
               value={directory}
               onChange={onDirectoryChange}
+              machineId={machineId}
               projects={pickerProjects}
               selectedProjectId={directoryProject?.project.id ?? null}
+              unlinkedProjects={unlinkedProjects}
+              machineName={selected ? machineDisplayName(selected) : undefined}
+              onSetLocation={(project) => {
+                if (selected) setLocationTarget({ project, machine: selected });
+              }}
               disabled={!selected}
             >
               <button
@@ -323,6 +342,15 @@ export function DetailsSection({
           </FieldRow>
         </>
       )}
+      <SetProjectLocationDialog
+        target={locationTarget}
+        machines={machines}
+        onClose={() => setLocationTarget(null)}
+        onLinked={(_project, path) => {
+          setLocationTarget(null);
+          onDirectoryChange(path);
+        }}
+      />
     </FieldGroup>
   );
 }

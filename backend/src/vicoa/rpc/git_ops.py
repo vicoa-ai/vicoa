@@ -295,6 +295,27 @@ def _count_untracked_additions(abs_file: Path) -> int:
     return additions
 
 
+def git_identity(cwd: str) -> dict[str, Any]:
+    """Which repository the folder at `cwd` is a checkout of.
+
+    Asked before a folder is saved as a project's location on this machine, so
+    the app can warn when it holds a different repo than the project's. Returns
+    `is_repo`; for a repo, `repo_root` (the main checkout, `~/…` like a
+    session's) and `remote` (origin's URL as configured, or None). The caller
+    compares remotes in canonical form. `{"error": "not_found"}` when there is
+    no folder there.
+    """
+    from vicoa.utils import get_git_identity
+
+    abs_dir = Path(os.path.expanduser(cwd)).resolve()
+    if not abs_dir.is_dir():
+        return {"error": "not_found"}
+    if not _is_git_repo(abs_dir):
+        return {"is_repo": False, "repo_root": None, "remote": None}
+    repo_root, remote = get_git_identity(str(abs_dir))
+    return {"is_repo": True, "repo_root": repo_root, "remote": remote}
+
+
 def git_status(cwd: str) -> dict[str, Any]:
     """Working-tree status relative to HEAD; see plan §RPC for shape."""
     abs_dir = Path(os.path.expanduser(cwd)).resolve()

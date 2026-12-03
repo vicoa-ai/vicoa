@@ -114,6 +114,7 @@ class AgentFiltersPanel extends StatefulWidget {
 
 class _AgentFiltersPanelState extends State<AgentFiltersPanel> {
   bool _groupByExpanded = false;
+  bool _displayExpanded = false;
   bool _filterExpanded = false;
 
   void _onGroupBySelected(String value) {
@@ -192,6 +193,14 @@ class _AgentFiltersPanelState extends State<AgentFiltersPanel> {
     return widget.model.selectedGroupBy != 'Time';
   }
 
+  void _onMachinesToggled() {
+    HapticFeedback.lightImpact();
+    setState(() {
+      widget.model.setDisplayMachines(!widget.model.displayMachines);
+    });
+    widget.onStateChanged();
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = FlutterFlowTheme.of(context);
@@ -249,6 +258,25 @@ class _AgentFiltersPanelState extends State<AgentFiltersPanel> {
                       ),
                     ),
                     _buildHorizontalDivider(),
+                    // Machines heads each machine's sessions with its name, on
+                    // top of the grouping; only offered once the sessions ran
+                    // on two or more machines.
+                    if (widget.model.machinesOffered) ...[
+                      _buildCollapsibleSection(
+                        title: 'Display',
+                        isExpanded: _displayExpanded,
+                        hasActive: widget.model.displayMachines,
+                        onToggle: () => setState(
+                            () => _displayExpanded = !_displayExpanded),
+                        content: _buildOptionRow(
+                          label: 'Machines',
+                          isSelected: widget.model.displayMachines,
+                          onTap: _onMachinesToggled,
+                          icon: Icons.computer_outlined,
+                        ),
+                      ),
+                      _buildHorizontalDivider(),
+                    ],
                     _buildCollapsibleSection(
                       title: 'Filter',
                       isExpanded: _filterExpanded,

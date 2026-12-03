@@ -841,6 +841,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get directoryPickerProject => '项目';
 
   @override
+  String get directoryPickerNotSetUp => '项目尚未设置';
+
+  @override
+  String get directoryPickerSetLocation => '设置';
+
+  @override
   String get errorStateDisplaySignInAgain => '重新登录';
 
   @override
@@ -1084,6 +1090,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get filterDateRangeHeader => '日期范围';
 
   @override
+  String get filterDisplay => '显示';
+
+  @override
+  String get filterMachines => '机器';
+
+  @override
   String get filterFilter => '筛选';
 
   @override
@@ -1180,6 +1192,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get homeGroupPinned => '置顶';
+
+  @override
+  String get homeMachineOffline => '离线';
+
+  @override
+  String get homeUnknownMachine => '未知机器';
 
   @override
   String get homePinFailed => '无法置顶任务';
@@ -1655,6 +1673,75 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get personalizingSocialProof => '数万名用户正在使用 Vicoa，\n让 AI 持续工作，完成更多任务。';
+
+  @override
+  String projectLocationTitle(Object project, Object machine) {
+    return '在 $machine 上设置 $project';
+  }
+
+  @override
+  String get projectLocationBrowse => '浏览';
+
+  @override
+  String get projectLocationUseThisFolder => '使用此文件夹';
+
+  @override
+  String projectLocationOpenFolder(Object name) {
+    return '打开 $name';
+  }
+
+  @override
+  String get projectLocationSetLocation => '设置';
+
+  @override
+  String projectLocationUseInstead(Object machine) {
+    return '改用 $machine';
+  }
+
+  @override
+  String projectLocationOffline(Object machine) {
+    return '$machine 已离线，无法检查此文件夹。';
+  }
+
+  @override
+  String projectLocationChecking(Object machine) {
+    return '正在 $machine 上查找…';
+  }
+
+  @override
+  String projectLocationFound(Object machine) {
+    return '已在 $machine 上找到。';
+  }
+
+  @override
+  String projectLocationNotAtSamePath(Object machine) {
+    return '$machine 上的相同路径下没有它。请浏览或输入它所在的位置。';
+  }
+
+  @override
+  String projectLocationMissing(Object machine) {
+    return '$machine 上此路径没有文件夹。';
+  }
+
+  @override
+  String get projectLocationNotAFolder => '此路径是文件，不是文件夹。';
+
+  @override
+  String projectLocationElsewhere(Object machine, Object path) {
+    return '在 $machine 上位于 $path。';
+  }
+
+  @override
+  String get projectLocationAnotherMachine => '另一台机器';
+
+  @override
+  String get projectLocationSaveFailed => '无法设置位置';
+
+  @override
+  String get projectLocationListFailed => '无法列出此文件夹。';
+
+  @override
+  String get projectLocationNoFolders => '这里没有文件夹。';
 
   @override
   String get proBenefitsPrioritySupportDesc => '需要帮助时，更快提供帮助和支持。';

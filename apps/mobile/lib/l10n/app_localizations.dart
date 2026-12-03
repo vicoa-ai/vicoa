@@ -1676,6 +1676,18 @@ abstract class AppLocalizations {
   /// **'Project'**
   String get directoryPickerProject;
 
+  /// No description provided for @directoryPickerNotSetUp.
+  ///
+  /// In en, this message translates to:
+  /// **'Project not set up'**
+  String get directoryPickerNotSetUp;
+
+  /// No description provided for @directoryPickerSetLocation.
+  ///
+  /// In en, this message translates to:
+  /// **'Set up'**
+  String get directoryPickerSetLocation;
+
   /// No description provided for @errorStateDisplaySignInAgain.
   ///
   /// In en, this message translates to:
@@ -2114,6 +2126,18 @@ abstract class AppLocalizations {
   /// **'DATE RANGE'**
   String get filterDateRangeHeader;
 
+  /// No description provided for @filterDisplay.
+  ///
+  /// In en, this message translates to:
+  /// **'Display'**
+  String get filterDisplay;
+
+  /// No description provided for @filterMachines.
+  ///
+  /// In en, this message translates to:
+  /// **'Machines'**
+  String get filterMachines;
+
   /// No description provided for @filterFilter.
   ///
   /// In en, this message translates to:
@@ -2305,6 +2329,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Pinned'**
   String get homeGroupPinned;
+
+  /// No description provided for @homeMachineOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'offline'**
+  String get homeMachineOffline;
+
+  /// No description provided for @homeUnknownMachine.
+  ///
+  /// In en, this message translates to:
+  /// **'Unknown machine'**
+  String get homeUnknownMachine;
 
   /// No description provided for @homePinFailed.
   ///
@@ -3187,6 +3223,108 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'People who use Vicoa get more done\nwith coding agents.'**
   String get personalizingSocialProof;
+
+  /// No description provided for @projectLocationTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Set up {project} on {machine}'**
+  String projectLocationTitle(Object project, Object machine);
+
+  /// No description provided for @projectLocationBrowse.
+  ///
+  /// In en, this message translates to:
+  /// **'Browse'**
+  String get projectLocationBrowse;
+
+  /// No description provided for @projectLocationUseThisFolder.
+  ///
+  /// In en, this message translates to:
+  /// **'Use this folder'**
+  String get projectLocationUseThisFolder;
+
+  /// No description provided for @projectLocationOpenFolder.
+  ///
+  /// In en, this message translates to:
+  /// **'Open {name}'**
+  String projectLocationOpenFolder(Object name);
+
+  /// No description provided for @projectLocationSetLocation.
+  ///
+  /// In en, this message translates to:
+  /// **'Set up'**
+  String get projectLocationSetLocation;
+
+  /// No description provided for @projectLocationUseInstead.
+  ///
+  /// In en, this message translates to:
+  /// **'Use {machine} instead'**
+  String projectLocationUseInstead(Object machine);
+
+  /// No description provided for @projectLocationOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'{machine} is offline, so this folder can\'t be checked.'**
+  String projectLocationOffline(Object machine);
+
+  /// No description provided for @projectLocationChecking.
+  ///
+  /// In en, this message translates to:
+  /// **'Looking on {machine}…'**
+  String projectLocationChecking(Object machine);
+
+  /// No description provided for @projectLocationFound.
+  ///
+  /// In en, this message translates to:
+  /// **'Found on {machine}.'**
+  String projectLocationFound(Object machine);
+
+  /// No description provided for @projectLocationNotAtSamePath.
+  ///
+  /// In en, this message translates to:
+  /// **'It isn\'t at the same path on {machine}. Browse or type where it is.'**
+  String projectLocationNotAtSamePath(Object machine);
+
+  /// No description provided for @projectLocationMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'There\'s no folder at this path on {machine}.'**
+  String projectLocationMissing(Object machine);
+
+  /// No description provided for @projectLocationNotAFolder.
+  ///
+  /// In en, this message translates to:
+  /// **'This path is a file, not a folder.'**
+  String get projectLocationNotAFolder;
+
+  /// No description provided for @projectLocationElsewhere.
+  ///
+  /// In en, this message translates to:
+  /// **'On {machine} it\'s in {path}.'**
+  String projectLocationElsewhere(Object machine, Object path);
+
+  /// No description provided for @projectLocationAnotherMachine.
+  ///
+  /// In en, this message translates to:
+  /// **'another machine'**
+  String get projectLocationAnotherMachine;
+
+  /// No description provided for @projectLocationSaveFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t set the location'**
+  String get projectLocationSaveFailed;
+
+  /// No description provided for @projectLocationListFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t list this folder.'**
+  String get projectLocationListFailed;
+
+  /// No description provided for @projectLocationNoFolders.
+  ///
+  /// In en, this message translates to:
+  /// **'No folders here.'**
+  String get projectLocationNoFolders;
 
   /// No description provided for @proBenefitsPrioritySupportDesc.
   ///
