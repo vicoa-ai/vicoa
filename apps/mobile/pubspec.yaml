@@ -128,7 +128,7 @@ dependencies:
   styled_divider: 1.0.4
   supabase: 2.7.0
   supabase_flutter: 2.9.0
-  superwallkit_flutter: ^2.4.12
+  superwallkit_flutter: ^2.9.0
   syncfusion_flutter_sliders: ^28.2.9
   purchases_flutter: ^10.19.3
   purchases_ui_flutter: ^10.19.3

@@ -328,12 +328,12 @@ PODS:
   - sqflite (0.0.3):
     - Flutter
     - FlutterMacOS
-  - Superscript (1.0.13)
-  - SuperwallKit (4.14.2):
-    - Superscript (= 1.0.13)
+  - Superscript (1.0.15)
+  - SuperwallKit (4.18.3):
+    - Superscript (= 1.0.15)
   - superwallkit_flutter (0.0.1):
     - Flutter
-    - SuperwallKit (= 4.14.2)
+    - SuperwallKit (= 4.18.3)
   - SwiftyGif (5.4.5)
   - url_launcher_ios (0.0.1):
     - Flutter
@@ -604,9 +604,9 @@ SPEC CHECKSUMS:
   shared_preferences_foundation: 9e1978ff2562383bd5676f64ec4e9aa8fa06a6f7
   sign_in_with_apple: c5dcc141574c8c54d5ac99dd2163c0c72ad22418
   sqflite: c35dad70033b8862124f8337cc994a809fcd9fa3
-  Superscript: bcb4099b41bed108ab7e88cfc56af0ed1170b582
-  SuperwallKit: 2db74ff2a15a1ea5771ae222dc164e6f33a8d241
-  superwallkit_flutter: fb64ed024ae3cadcd1a8b151eda2769e9a077b44
+  Superscript: 55de63e7dc445d0f095c44f25d446889c7ba851d
+  SuperwallKit: 2de05ac3a176f83ea705be0bec438832ad5e5e2a
+  superwallkit_flutter: 516bd9e25633a7433dfcc34e7b3ef25c39f47cf9
   SwiftyGif: 706c60cf65fa2bc5ee0313beece843c8eb8194d4
   url_launcher_ios: 694010445543906933d732453a59da0a173ae33d
   video_player_avfoundation: 2cef49524dd1f16c5300b9cd6efd9611ce03639b
