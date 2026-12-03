@@ -5,6 +5,19 @@ description: Release notes for the Vicoa desktop app (macOS, Windows) — new fe
 
 # Desktop App
 
+### v0.2.4
+3 December, 2026
+- Bundle Vicoa CLI daemon [v1.10.4](/docs/changelog/vicoa-cli#v1104)
+- A project that isn't set up on the computer you are starting a session on is now listed in the folder picker under "Project not set up". Picking one opens "Set up" for that computer: it starts from where the project lives on your other computers and lets you browse the computer's folders. The assign dialog and the automation editor list these projects too
+- The set up dialog warns when the folder you pick is a checkout of a different repo, or of none. When the folder isn't there yet it shows the `git clone` command for that path, with a Copy button
+- A session started from a project's "+" in the sidebar, from a task or from a project link now starts on a computer that has the project: this one first, then the one that ran the project's newest session. The composer asks where the project lives only when no online computer has it, and switching computers there keeps the project
+- The sidebar gives each computer its own checkouts of a project, each with a machine badge, so worktrees on a second computer no longer show as deleted, the two "main" rows stay apart, and a checkout's "+" and delete act on its own computer
+- View options → Display → Machines groups the sidebar by computer, this one first, then online, then offline ones. It is offered once your sessions span two or more computers
+- A repo cloned over ssh on one computer and over https on another is one project, and a new computer's first session joins it instead of creating a duplicate
+- A model that writes its reasoning into its reply between tags such as `<think>` shows it as a Thinking card above the answer, and sessions already in your history are split the same way when you open them
+- Claude Haiku 5.5, Fable 5.2 and four GPT-6 models are in the model picker, and GPT-5.4 and GPT-5.4-Mini are gone from Codex, which now refuses them. A saved agent or automation that used one moves to the default model when you edit it
+- A session that can't reach the Vicoa server when it starts now says to try again, instead of showing "registration failed after 3 attempts in 20.0s: TimeoutError"
+
 ### v0.2.3
 23 November, 2026
 - Bundle Vicoa CLI daemon [v1.10.3](/docs/changelog/vicoa-cli#v1103)
