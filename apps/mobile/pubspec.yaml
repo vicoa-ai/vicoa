@@ -137,8 +137,8 @@ dependencies:
   supabase_flutter: 2.9.0
   superwallkit_flutter: ^2.4.12
   syncfusion_flutter_sliders: ^28.2.9
-  purchases_flutter: ^9.3.0
-  purchases_ui_flutter: ^9.3.0
+  purchases_flutter: ^10.19.3
+  purchases_ui_flutter: ^10.19.3
   timeago: 3.7.1
   url_launcher: 6.3.1
   url_launcher_android: 6.3.16

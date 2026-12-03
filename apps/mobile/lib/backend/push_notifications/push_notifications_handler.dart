@@ -326,11 +326,19 @@ class PushNotificationsHandler with WidgetsBindingObserver {
     // Handle notification taps when app is in background but not terminated
     FirebaseMessaging.onMessageOpenedApp.listen(_handleNotificationTap);
 
-    // Handle notification tap when app is terminated
-    final RemoteMessage? initialMessage = await _firebaseMessaging.getInitialMessage();
-    if (initialMessage != null) {
-      _handleNotificationTap(initialMessage);
-    }
+    // Handle notification tap when app is terminated.
+    //
+    // Deliberately not awaited: this runs from main() before runApp, and on iOS
+    // the plugin only answers once it has seen UIApplicationDidFinishLaunching.
+    // With the UIScene lifecycle (required on iOS 27) plugins register after
+    // that notification has already fired, so the future never completes and an
+    // await here would leave the app on the launch screen forever. (The tap
+    // itself can't navigate before runApp anyway: there is no navigator yet.)
+    _firebaseMessaging.getInitialMessage().then((RemoteMessage? initialMessage) {
+      if (initialMessage != null) {
+        _handleNotificationTap(initialMessage);
+      }
+    });
   }
 
   Future<void> _handleForegroundMessage(RemoteMessage message) async {

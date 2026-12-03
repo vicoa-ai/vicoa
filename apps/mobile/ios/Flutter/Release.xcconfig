@@ -1,2 +1,5 @@
 #include "Pods/Target Support Files/Pods-Runner/Pods-Runner.release.xcconfig"
 #include "Generated.xcconfig"
+// Xcode 27 / macOS 27 are Apple-silicon only, and Flutter 3.38's thinning check
+// fails on a two-arch (arm64 x86_64) simulator build under Xcode 27's lipo.
+EXCLUDED_ARCHS[sdk=iphonesimulator*] = x86_64
