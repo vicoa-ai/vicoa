@@ -2423,6 +2423,7 @@ export function SidebarSessions({
               api={api}
               instances={shared.instances}
               projectsById={projectsById}
+              now={livenessNow}
               onProjectsChanged={() => {
                 refreshProjects();
                 refreshShared();
