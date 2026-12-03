@@ -123,7 +123,6 @@ import {
   type ProjectMachineChoice,
 } from '@/lib/project-paths';
 import { useLocalMachineId } from '@/lib/use-is-local-machine';
-import { StartEllipsisText } from '@/components/ui/start-ellipsis-text';
 import { ProjectIcon } from '@/components/dashboard/task-ui';
 import { loadPromptDraft, savePromptDraft, clearPromptDraft } from '@/lib/new-session-draft';
 import { clearForkContext, loadForkContext, type ForkContext } from '@/lib/fork-session';
@@ -2615,12 +2614,6 @@ function NewSessionContent() {
                 {machines.map((m) => {
                   const online = isMachineOnline(m);
                   const isCurrentlySelected = m.machine_id === selectedMachineId;
-                  // With a project in the folder chip, each machine says where
-                  // that project is on it, or that it isn't set up there.
-                  const projectPath = directoryProject
-                    ? directoryProject.project.directories.find((d) => d.machine_id === m.machine_id)
-                        ?.local_path ?? null
-                    : null;
                   return (
                     <DropdownMenuItem
                       key={m.machine_id}
@@ -2628,20 +2621,7 @@ function NewSessionContent() {
                       className="flex items-center gap-2 px-3 py-1.5 text-xs cursor-pointer"
                     >
                       <span className={`inline-block h-1.5 w-1.5 flex-shrink-0 rounded-full ${online ? 'bg-green-500' : 'bg-muted-foreground/30'}`} />
-                      <span className="flex min-w-0 flex-1 flex-col">
-                        <span className={`truncate ${!online ? 'text-muted-foreground' : ''}`}>{getDisplayName(m)}</span>
-                        {directoryProject &&
-                          (projectPath ? (
-                            <StartEllipsisText
-                              value={projectPath}
-                              className="text-[10px] text-muted-foreground"
-                            />
-                          ) : (
-                            <span className="truncate text-[10px] text-muted-foreground/70">
-                              {directoryProject.project.name} not set up
-                            </span>
-                          ))}
-                      </span>
+                      <span className={`flex-1 truncate ${!online ? 'text-muted-foreground' : ''}`}>{getDisplayName(m)}</span>
                       {isCurrentlySelected && <Check className="h-3.5 w-3.5 ml-auto flex-shrink-0" />}
                     </DropdownMenuItem>
                   );
