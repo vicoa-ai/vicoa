@@ -17,13 +17,11 @@
  * For a project with a git remote it also checks what the folder holds: a
  * checkout of another repo, or no checkout at all, gets a warning (not a
  * refusal: forks, mirrors and copies are legitimate). A folder that isn't
- * there yet gets the `git clone` command for it, and in the composer a
- * terminal on that machine with the command typed in, so git's own prompts
- * (key passphrase, host key, login) and errors reach the user as they are.
+ * there yet gets the `git clone` command for it, to run on that machine.
  */
 
 import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Check, Copy, FolderOpen, FolderSearch, Loader2, SquareTerminal } from 'lucide-react';
+import { AlertTriangle, Check, Copy, FolderOpen, FolderSearch, Loader2 } from 'lucide-react';
 
 import { homeRelative, MachineFolderBrowser } from '@/components/dashboard/machine-folder-browser';
 import { ProjectIcon } from '@/components/dashboard/task-ui';
@@ -101,11 +99,6 @@ async function checkIdentity(
   }
 }
 
-/** The folder typed for a (project, machine) before the user left to clone
- * it, so coming back to set the location picks up where they were. Lives as
- * long as the page. */
-const cloneDrafts = new Map<string, string>();
-
 export interface SetProjectLocationTarget {
   project: ProjectResponse;
   machine: MachineSummary;
@@ -117,7 +110,6 @@ export function SetProjectLocationDialog({
   onClose,
   onLinked,
   onUseMachine,
-  onOpenTerminal,
 }: {
   /** What to set up, and on which machine; null keeps the dialog closed. */
   target: SetProjectLocationTarget | null;
@@ -130,9 +122,6 @@ export function SetProjectLocationDialog({
   /** The new-session page: start on another machine where the project is
    * already set up, instead. Leave out where that makes no sense. */
   onUseMachine?: (machineId: string, path: string) => void;
-  /** Where there is a terminal to open (the new-session page): open one on
-   * `machineId` with `command` typed in, not run. The dialog closes first. */
-  onOpenTerminal?: (machineId: string, command: string) => void;
 }) {
   return (
     <Dialog open={target !== null} onOpenChange={(open) => !open && onClose()}>
@@ -146,7 +135,6 @@ export function SetProjectLocationDialog({
             onClose={onClose}
             onLinked={onLinked}
             onUseMachine={onUseMachine}
-            onOpenTerminal={onOpenTerminal}
           />
         )}
       </DialogContent>
@@ -160,14 +148,12 @@ function LocationForm({
   onClose,
   onLinked,
   onUseMachine,
-  onOpenTerminal,
 }: {
   target: SetProjectLocationTarget;
   machines: readonly MachineSummary[];
   onClose: () => void;
   onLinked: (project: ProjectResponse, path: string) => void;
   onUseMachine?: (machineId: string, path: string) => void;
-  onOpenTerminal?: (machineId: string, command: string) => void;
 }) {
   const machineName = machineDisplayName(machine);
   const online = isMachineOnline(machine);
@@ -175,8 +161,7 @@ function LocationForm({
   const [suggested] = useState(
     () => existing ?? suggestedProjectLocation(project, machine.machine_id, machines) ?? '',
   );
-  const draftKey = `${project.id}:${machine.machine_id}`;
-  const [draft, setDraft] = useState(() => cloneDrafts.get(draftKey) ?? suggested);
+  const [draft, setDraft] = useState(suggested);
   const [check, setCheck] = useState<FolderCheck>('unknown');
   const [identity, setIdentity] = useState<FolderIdentity>({ kind: 'unknown' });
   const [copied, setCopied] = useState(false);
@@ -278,12 +263,6 @@ function LocationForm({
     );
   };
 
-  const openCloneTerminal = () => {
-    if (!cloneCommand || !onOpenTerminal) return;
-    cloneDrafts.set(draftKey, path);
-    onOpenTerminal(machine.machine_id, cloneCommand);
-  };
-
   const blocked = check === 'missing' || check === 'not_a_folder';
   const canSave = !!path && !saving && !blocked && check !== 'checking';
 
@@ -297,7 +276,6 @@ function LocationForm({
         local_path: localPath,
       });
       replaceCachedProject(updated);
-      cloneDrafts.delete(draftKey);
       onLinked(updated, localPath);
     } catch (err) {
       toast.error("Couldn't set the location", { description: refusalReason(err) });
@@ -411,23 +389,6 @@ function LocationForm({
                 {copied ? 'Copied' : 'Copy'}
               </Button>
             </div>
-            {onOpenTerminal && (
-              <>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="h-7 cursor-pointer gap-1.5 text-xs"
-                  onClick={openCloneTerminal}
-                >
-                  <SquareTerminal className="size-3.5" />
-                  Open terminal on {machineName}
-                </Button>
-                <p className="text-[11px] text-muted-foreground/60">
-                  The command is typed in for you to run. Set the location again once it has finished.
-                </p>
-              </>
-            )}
           </div>
         )}
 
