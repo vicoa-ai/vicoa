@@ -435,7 +435,10 @@ function LocationForm({
           <MachineFolderBrowser
             machineId={machine.machine_id}
             start={browseStart}
-            onChange={setDraft}
+            onChoose={(chosen) => {
+              setDraft(chosen);
+              setBrowsing(false);
+            }}
           />
         )}
 

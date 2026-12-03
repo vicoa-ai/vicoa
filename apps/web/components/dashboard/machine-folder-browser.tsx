@@ -1,12 +1,16 @@
 'use client';
 
 /**
- * Browse the folders under a machine's home, one level at a time, through the
- * daemon's `list-files` RPC — the web stand-in for a native folder dialog,
- * which only the desktop app has and only for its own machine. Used by the
- * project "Set location" step. Clicking a folder opens it and makes it the
- * chosen path (`onChange`), so there is no separate "use this folder" step;
- * the breadcrumb goes back up.
+ * Pick a folder under a machine's home through the daemon's `list-files` RPC,
+ * one level at a time — the web stand-in for a native folder dialog, which only
+ * the desktop app has and only for its own machine. Used by the project "Set
+ * location" step.
+ *
+ * Choosing and opening are separate, as in a native dialog: clicking a folder
+ * selects it, its arrow (or a double click) opens it, and "Use this folder"
+ * hands the choice back (`onChoose`). With nothing selected the choice is the
+ * folder that is open, so opening a project's folder and confirming works too.
+ * The breadcrumb goes back up.
  *
  * Rooted at `~`: the RPC refuses to list outside the folder it is given, and
  * the home is where projects live. A folder elsewhere is typed instead.
@@ -14,9 +18,11 @@
  */
 
 import { useEffect, useState } from 'react';
-import { ChevronRight, Folder, Loader2 } from 'lucide-react';
+import { Check, ChevronRight, Folder, Loader2 } from 'lucide-react';
 
 import { rpcListFiles } from '@/components/files-git-panel/rpc';
+import { Button } from '@/components/ui/button';
+import { StartEllipsisText } from '@/components/ui/start-ellipsis-text';
 import { RpcError } from '@/lib/ws-client';
 import { cn } from '@/lib/utils';
 
@@ -29,19 +35,27 @@ export function homeRelative(path: string): string | null {
   return null;
 }
 
+/** A path below the home (`''` for the home itself) as `~/…`. */
+function homePath(below: string): string {
+  return below ? `~/${below}` : '~';
+}
+
 export function MachineFolderBrowser({
   machineId,
   start,
-  onChange,
+  onChoose,
 }: {
   machineId: string;
   /** Where to open, relative to the home; falls back to the home itself when
    * that folder can't be listed. */
   start: string;
-  /** The folder just opened, as `~/…`. */
-  onChange: (path: string) => void;
+  /** The folder the user confirmed, as `~/…`. */
+  onChoose: (path: string) => void;
 }) {
   const [dir, setDir] = useState(start);
+  // The folder clicked in the list, relative to the home; null means the open
+  // folder itself is the choice.
+  const [selected, setSelected] = useState<string | null>(null);
   const [folders, setFolders] = useState<string[] | null>(null);
   const [failed, setFailed] = useState(false);
 
@@ -74,12 +88,13 @@ export function MachineFolderBrowser({
 
   const open = (next: string) => {
     setDir(next);
-    onChange(next ? `~/${next}` : '~');
+    setSelected(null);
   };
 
   const segments = dir ? dir.split('/') : [];
+  const chosen = homePath(selected ?? dir);
   const rowClass =
-    'flex w-full cursor-pointer items-center gap-2 rounded-sm px-2 py-1 text-left text-xs transition-colors hover:bg-foreground/[0.06] focus-visible:bg-foreground/10 focus-visible:outline-none dark:hover:bg-foreground/10';
+    'flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-sm px-2 py-1 text-left text-xs focus-visible:bg-foreground/10 focus-visible:outline-none';
 
   return (
     <div className="rounded-md border border-border/70">
@@ -118,18 +133,56 @@ export function MachineFolderBrowser({
         ) : folders.length === 0 ? (
           <p className="px-2 py-1.5 text-xs text-muted-foreground">No folders here.</p>
         ) : (
-          folders.map((name) => (
-            <button
-              key={name}
-              type="button"
-              onClick={() => open(dir ? `${dir}/${name}` : name)}
-              className={rowClass}
-            >
-              <Folder className="size-3.5 shrink-0 text-muted-foreground" />
-              <span className="truncate font-mono">{name}</span>
-            </button>
-          ))
+          folders.map((name) => {
+            const path = dir ? `${dir}/${name}` : name;
+            const isSelected = selected === path;
+            return (
+              <div
+                key={name}
+                className={cn(
+                  'flex items-center gap-0.5 rounded-sm transition-colors',
+                  isSelected ? 'bg-accent' : 'hover:bg-foreground/[0.06] dark:hover:bg-foreground/10',
+                )}
+              >
+                <button
+                  type="button"
+                  aria-pressed={isSelected}
+                  onClick={() => setSelected(path)}
+                  onDoubleClick={() => open(path)}
+                  className={rowClass}
+                >
+                  <Folder className="size-3.5 shrink-0 text-muted-foreground" />
+                  <span className="truncate font-mono">{name}</span>
+                  {isSelected && <Check className="ml-auto size-3.5 shrink-0" />}
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Open ${name}`}
+                  title={`Open ${name}`}
+                  onClick={() => open(path)}
+                  className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground focus-visible:bg-foreground/10 focus-visible:outline-none"
+                >
+                  <ChevronRight className="size-3.5" />
+                </button>
+              </div>
+            );
+          })
         )}
+      </div>
+      <div className="flex items-center gap-2 border-t border-border/70 p-1.5">
+        <StartEllipsisText
+          value={chosen}
+          className="min-w-0 flex-1 font-mono text-[11px] text-muted-foreground"
+        />
+        <Button
+          type="button"
+          size="sm"
+          className="h-7 shrink-0 cursor-pointer text-xs"
+          disabled={failed || folders === null}
+          onClick={() => onChoose(chosen)}
+        >
+          Use this folder
+        </Button>
       </div>
     </div>
   );
