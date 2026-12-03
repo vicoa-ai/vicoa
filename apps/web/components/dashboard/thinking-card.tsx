@@ -7,6 +7,7 @@ import { isTextSelectionClick } from '@/lib/text-selection';
 import { MessageMarkdown } from '@/components/ui/message-markdown';
 import { HighlightedText, useFindHighlight } from '@/components/dashboard/chat-find-context';
 import type { MessageResponse } from '@/lib/backend-api';
+import { splitInlineReasoning } from '@/lib/inline-reasoning';
 
 /**
  * A collapsed "Thinking" card for a model-reasoning message.
@@ -28,23 +29,36 @@ export interface ThinkingPayload {
 }
 
 /** Read a message's `message_metadata.thinking` payload, or null when absent /
-    malformed. Mirrors `parseSubagentPayload` (subagent-grouping.ts). */
+    malformed. Mirrors `parseSubagentPayload` (subagent-grouping.ts).
+
+    An untagged agent row that is nothing but inline reasoning
+    (`<mm:think>…`, see `lib/inline-reasoning.ts`) counts as one too, with
+    source `'inline'` — rows an older daemon stored before it split them. */
 export function parseThinkingPayload(message: MessageResponse): ThinkingPayload | null {
   const metadata = message.message_metadata as Record<string, unknown> | null | undefined;
   const raw = metadata?.thinking as Record<string, unknown> | undefined;
   if (!raw || typeof raw !== 'object') {
-    return null;
+    return isInlineReasoningOnly(message) ? { source: 'inline' } : null;
   }
   const source = typeof raw.source === 'string' ? raw.source : '';
   return { source };
 }
 
+function isInlineReasoningOnly(message: MessageResponse): boolean {
+  const sender = message.sender_type.toLowerCase();
+  if (sender === 'user' || sender === 'human') return false;
+  const split = splitInlineReasoning(message.content);
+  return split !== null && split.reasoning !== '' && split.answer === '';
+}
+
 // Codex prefixes reasoning with a "Reasoning:" label (kept in `content` so
 // pre-card clients still show it inline). Inside the card the header already
 // says "Thinking", so strip the redundant prefix for display. The optional
-// "🧠 " covers older daemons that still emit the emoji label.
+// "🧠 " covers older daemons that still emit the emoji label. Inline
+// reasoning tags (`<mm:think>`) are dropped the same way.
 function displayBody(content: string): string {
-  return content.replace(/^\s*(?:🧠\s*)?Reasoning:\s*\n?/, '').trim() || content;
+  const text = splitInlineReasoning(content)?.reasoning || content;
+  return text.replace(/^\s*(?:🧠\s*)?Reasoning:\s*\n?/, '').trim() || text;
 }
 
 /** Controlled collapse — expansion state owned by the caller. */

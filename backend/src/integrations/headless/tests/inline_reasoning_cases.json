@@ -1,0 +1,125 @@
+{
+  "description": "Cases the daemon splitter (integrations/headless/inline_reasoning.py) and the web fallback (apps/web/lib/inline-reasoning.ts) must both pass. Each input is one reply; reasoning and answer are the expected parts, trimmed. A reply without reasoning expects reasoning \"\" and the whole input as the answer.",
+  "cases": [
+    {
+      "name": "namespaced MiniMax-M3 block",
+      "input": "<mm:think>The user wants X.</mm:think>\n\nHere is X.",
+      "reasoning": "The user wants X.",
+      "answer": "Here is X."
+    },
+    {
+      "name": "plain think block",
+      "input": "<think>plan</think>done",
+      "reasoning": "plan",
+      "answer": "done"
+    },
+    {
+      "name": "thinking block",
+      "input": "<thinking>plan</thinking>done",
+      "reasoning": "plan",
+      "answer": "done"
+    },
+    {
+      "name": "Seed-OSS namespaced block",
+      "input": "<seed:think>check the budget</seed:think>\nAnswer.",
+      "reasoning": "check the budget",
+      "answer": "Answer."
+    },
+    {
+      "name": "Magistral bracket block",
+      "input": "[THINK]weigh it[/THINK]\n\nAnswer.",
+      "reasoning": "weigh it",
+      "answer": "Answer."
+    },
+    {
+      "name": "Kimi-VL triangle block",
+      "input": "◁think▷look at the image◁/think▷It is a cat.",
+      "reasoning": "look at the image",
+      "answer": "It is a cat."
+    },
+    {
+      "name": "delimiters are case-insensitive",
+      "input": "<THINK>r</THINK>a",
+      "reasoning": "r",
+      "answer": "a"
+    },
+    {
+      "name": "whitespace before the opener",
+      "input": "\n  <think>r</think>a",
+      "reasoning": "r",
+      "answer": "a"
+    },
+    {
+      "name": "unclosed block runs to the end (a mid-thought flush)",
+      "input": "<mm:think>first half of a thought",
+      "reasoning": "first half of a thought",
+      "answer": ""
+    },
+    {
+      "name": "orphan closer: the text before it was reasoning",
+      "input": "second half.</mm:think>\n\nThe answer.",
+      "reasoning": "second half.",
+      "answer": "The answer."
+    },
+    {
+      "name": "orphan bracket closer",
+      "input": "prefilled reasoning[/THINK]Answer.",
+      "reasoning": "prefilled reasoning",
+      "answer": "Answer."
+    },
+    {
+      "name": "only the first orphan closer counts",
+      "input": "r</think>a then </think> again",
+      "reasoning": "r",
+      "answer": "a then </think> again"
+    },
+    {
+      "name": "a closer after a paired block is text",
+      "input": "<think>r</think>a </think> b",
+      "reasoning": "r",
+      "answer": "a </think> b"
+    },
+    {
+      "name": "narration before a block on its own line",
+      "input": "Intro.\n<think>r</think>\nRest.",
+      "reasoning": "r",
+      "answer": "Intro.\n\nRest."
+    },
+    {
+      "name": "an opener inside reasoning is reasoning text",
+      "input": "<think>a\n<think>b</think>c",
+      "reasoning": "a\n<think>b",
+      "answer": "c"
+    },
+    {
+      "name": "another family's closer inside reasoning is reasoning text",
+      "input": "<think>a [/THINK] b</think>c",
+      "reasoning": "a [/THINK] b",
+      "answer": "c"
+    },
+    {
+      "name": "delimiters in inline code are text",
+      "input": "Wrap it in `<think>` and close with `</think>`.",
+      "reasoning": "",
+      "answer": "Wrap it in `<think>` and close with `</think>`."
+    },
+    {
+      "name": "an opener mid-sentence is text",
+      "input": "Models emit <think> or [THINK] before reasoning.",
+      "reasoning": "",
+      "answer": "Models emit <think> or [THINK] before reasoning."
+    },
+    {
+      "name": "delimiters in a fenced block are text",
+      "input": "The format:\n```\n<mm:think>\nreasoning\n</mm:think>\n[THINK]x[/THINK]\nanswer\n```\nDone.",
+      "reasoning": "",
+      "answer": "The format:\n```\n<mm:think>\nreasoning\n</mm:think>\n[THINK]x[/THINK]\nanswer\n```\nDone."
+    },
+    {
+      "name": "a reply with no delimiters",
+      "input": "A plain answer about thinking, with a [link](x) and a < b.",
+      "reasoning": "",
+      "answer": "A plain answer about thinking, with a [link](x) and a < b."
+    }
+  ]
+}

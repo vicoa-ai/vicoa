@@ -13,6 +13,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from integrations.headless.inline_reasoning import InlineReasoningSplitter
 from integrations.headless.generic_acp import (
     GENERIC_ACP_AGENTS,
     GenericACPConfig,
@@ -202,6 +203,7 @@ def _build_wrapper(agent_id: str, **config_overrides: Any) -> GenericACPWrapper:
     wrapper._turn_produced_output = False
     wrapper._turn_stderr = deque(maxlen=20)
     wrapper._assistant_chunk_buffer = ""
+    wrapper._inline_reasoning = InlineReasoningSplitter()
     return wrapper
 
 
@@ -409,6 +411,7 @@ def _interruptible_wrapper(agent_id: str) -> GenericACPWrapper:
     wrapper._awaiting_after_next_agent_output = True
     wrapper._awaiting_input_requested_for_message_id = None
     wrapper._assistant_chunk_buffer = "half a sentence from the cancelled turn"
+    wrapper._inline_reasoning = InlineReasoningSplitter()
     wrapper._assistant_chunk_first_update_at = 0.0
     wrapper._assistant_chunk_last_update_at = 0.0
     wrapper._drop_stream_output_until_next_prompt = False

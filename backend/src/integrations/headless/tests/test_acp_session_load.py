@@ -22,6 +22,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from integrations.headless.inline_reasoning import InlineReasoningSplitter
 from integrations.headless.acp_base import ACPWrapperBase, ACPWrapperConfig
 from integrations.headless.acp_client import ACPError
 
@@ -99,6 +100,7 @@ def _build_wrapper(
     wrapper._awaiting_input_requested_for_message_id = None
     wrapper._awaiting_after_next_agent_output = False
     wrapper._assistant_chunk_buffer = ""
+    wrapper._inline_reasoning = InlineReasoningSplitter()
     wrapper._assistant_chunk_first_update_at = 0.0
     wrapper._assistant_chunk_last_update_at = 0.0
     wrapper._show_tool_updates = False

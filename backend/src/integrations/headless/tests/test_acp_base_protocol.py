@@ -26,6 +26,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from integrations.headless.inline_reasoning import InlineReasoningSplitter
 from integrations.headless.acp_base import ACPWrapperBase, ACPWrapperConfig
 from integrations.headless.acp_client import ACPError, ACPMethodNotFound
 from integrations.headless.usage import UsageState
@@ -125,6 +126,7 @@ def _build_wrapper(
     wrapper._turn_stderr = deque(maxlen=20)
     wrapper._drop_stream_output_until_next_prompt = False
     wrapper._assistant_chunk_buffer = ""
+    wrapper._inline_reasoning = InlineReasoningSplitter()
     wrapper._thought_chunk_buffer = ""
     wrapper._assistant_chunk_first_update_at = 0.0
     wrapper._assistant_chunk_last_update_at = 0.0
@@ -1046,6 +1048,116 @@ def test_agent_thought_chunk_becomes_thinking_card() -> None:
     assert contents.index("weighing the options") < contents.index(
         "Here is the answer."
     )
+
+
+def _stream_message_chunks(wrapper: ACPWrapperBase, *chunks: str) -> None:
+    for chunk in chunks:
+        wrapper._handle_session_update(
+            {
+                "sessionId": _SESSION_ID,
+                "update": {
+                    "sessionUpdate": "agent_message_chunk",
+                    "content": {"type": "text", "text": chunk},
+                },
+            }
+        )
+
+
+def _thinking_and_plain(vc: MagicMock) -> list[tuple[str, str]]:
+    return [
+        ("thinking" if isinstance(md, dict) and "thinking" in md else "plain", content)
+        for content, md in _sent_calls(vc)
+    ]
+
+
+def test_inline_think_tags_become_a_thinking_card() -> None:
+    """MiniMax-M3 writes its reasoning into the reply as <mm:think>…</mm:think>.
+    The block becomes the thinking card and no tag reaches the transcript —
+    even when the stream goes quiet mid-thought and the idle flush runs."""
+    vc = MagicMock()
+    wrapper = _build_wrapper(vicoa_client=vc)
+    wrapper.session_id = _SESSION_ID
+
+    _stream_message_chunks(wrapper, "<mm:", "think>The user wants a list")
+    # A pause mid-reasoning: the idle loop flushes only a non-empty reply
+    # buffer, and the reasoning is not in it — no half-thought is posted.
+    assert wrapper._assistant_chunk_buffer == ""
+    _stream_message_chunks(wrapper, " of files.</mm:think>\n\nHere are the")
+    # A pause mid-answer: the idle flush posts what has arrived so far.
+    wrapper._flush_assistant_chunk_buffer(end_segment=False)
+    _stream_message_chunks(wrapper, " files.")
+    wrapper._flush_assistant_chunk_buffer()
+
+    assert _thinking_and_plain(vc) == [
+        ("thinking", "The user wants a list of files."),
+        ("plain", "Here are the"),
+        ("plain", "files."),
+    ]
+    assert not any("think" in content for _, content in _thinking_and_plain(vc)[1:])
+
+
+def test_inline_think_block_after_a_tool_call_is_recognised() -> None:
+    """Interleaved thinking: every run of narration between tool calls opens
+    with its own block, and the narration before it keeps its place."""
+    vc = MagicMock()
+    wrapper = _build_wrapper(vicoa_client=vc)
+    wrapper.session_id = _SESSION_ID
+
+    _stream_message_chunks(wrapper, "<mm:think>plan</mm:think>Let me look.")
+    wrapper._flush_assistant_chunk_buffer()  # a tool card ends the segment
+    _stream_message_chunks(wrapper, "<mm:think>found it</mm:think>Done.")
+    wrapper._flush_assistant_chunk_buffer()
+
+    assert _thinking_and_plain(vc) == [
+        ("thinking", "plan"),
+        ("plain", "Let me look."),
+        ("thinking", "found it"),
+        ("plain", "Done."),
+    ]
+
+
+def test_inline_think_block_after_narration_keeps_order() -> None:
+    vc = MagicMock()
+    wrapper = _build_wrapper(vicoa_client=vc)
+    wrapper.session_id = _SESSION_ID
+
+    _stream_message_chunks(
+        wrapper, "First part.\n<think>reconsider</think>Second part."
+    )
+    wrapper._flush_assistant_chunk_buffer()
+
+    assert _thinking_and_plain(vc) == [
+        ("plain", "First part."),
+        ("thinking", "reconsider"),
+        ("plain", "Second part."),
+    ]
+
+
+def test_orphan_inline_closer_turns_the_text_before_it_into_thinking() -> None:
+    """A prefilled opener leaves only </mm:think> in the stream."""
+    vc = MagicMock()
+    wrapper = _build_wrapper(vicoa_client=vc)
+    wrapper.session_id = _SESSION_ID
+
+    _stream_message_chunks(wrapper, "Weighing it", " up.</mm:think>\n\nAnswer.")
+    wrapper._flush_assistant_chunk_buffer()
+
+    assert _thinking_and_plain(vc) == [
+        ("thinking", "Weighing it up."),
+        ("plain", "Answer."),
+    ]
+
+
+def test_reply_that_quotes_think_tags_is_untouched() -> None:
+    vc = MagicMock()
+    wrapper = _build_wrapper(vicoa_client=vc)
+    wrapper.session_id = _SESSION_ID
+    text = "The model wraps reasoning in `<mm:think>` and closes it with `</mm:think>`."
+
+    _stream_message_chunks(wrapper, text)
+    wrapper._flush_assistant_chunk_buffer()
+
+    assert _thinking_and_plain(vc) == [("plain", text)]
 
 
 # ---------------------------------------------------------------------------

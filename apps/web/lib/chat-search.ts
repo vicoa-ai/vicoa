@@ -10,7 +10,7 @@
  */
 
 import type { MessageResponse } from '@/lib/backend-api';
-import { getMessageVisibleText } from '@/components/dashboard/chat-message-item';
+import { getInlineReasoning, getMessageVisibleText } from '@/components/dashboard/chat-message-item';
 import {
   isToolUseContent,
   parseToolUse,
@@ -36,7 +36,12 @@ export type SearchableChatItem =
  */
 export function getMessageSearchText(message: MessageResponse, agentType: ToolUseAgentType): string {
   const visible = getMessageVisibleText(message);
-  if (!isToolUseContent(visible)) return visible;
+  if (!isToolUseContent(visible)) {
+    // A reply's inline reasoning sits in a Thinking card above it, which
+    // opens on a match — so it is findable like a thinking row.
+    const reasoning = getInlineReasoning(message);
+    return reasoning ? `${reasoning}\n${visible}` : visible;
+  }
   const parsed = parseToolUse(visible, agentType);
   // Unparseable tool-ish content renders as raw markdown, so search it as-is.
   if (!parsed) return visible;

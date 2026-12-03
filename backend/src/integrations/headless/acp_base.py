@@ -41,6 +41,11 @@ from integrations.headless.acp_handshake import (
 )
 from integrations.headless.acp_terminal import TerminalManager
 from integrations.headless.command_index import build_command_index
+from integrations.headless.inline_reasoning import (
+    InlineReasoningSplitter,
+    PieceKind,
+    ReplyPiece,
+)
 from integrations.headless.thinking import build_thinking_metadata
 from integrations.headless.usage import UsageState
 from integrations.headless.session_lifecycle import (
@@ -344,6 +349,10 @@ class ACPWrapperBase(ABC):
         # "thinking" card (metadata-tagged) ahead of the answer — see
         # ``_flush_thought_buffer``.
         self._thought_chunk_buffer: str = ""
+        # Reasoning some models write inline in the reply (``<mm:think>…``)
+        # is split off the message stream into the same thinking card — see
+        # ``inline_reasoning``.
+        self._inline_reasoning = InlineReasoningSplitter()
         self._assistant_chunk_first_update_at: float = 0.0
         self._assistant_chunk_last_update_at: float = 0.0
         self._assistant_chunk_flush_after_seconds: float = 1.0
@@ -1360,7 +1369,9 @@ class ACPWrapperBase(ABC):
                     )
                     and self._should_flush_assistant_chunk_buffer()
                 ):
-                    self._flush_assistant_chunk_buffer()
+                    # A pause in the stream, not the end of a segment: a tag
+                    # split across the pause must still be recognised.
+                    self._flush_assistant_chunk_buffer(end_segment=False)
 
                 time.sleep(0.1)
 
@@ -1844,6 +1855,7 @@ class ACPWrapperBase(ABC):
         self._awaiting_after_next_agent_output = False
         self._assistant_chunk_buffer = ""
         self._thought_chunk_buffer = ""
+        self._inline_reasoning.reset()
         self._drop_stream_output_until_next_prompt = True
 
         try:
@@ -2099,6 +2111,7 @@ class ACPWrapperBase(ABC):
         self._drop_stream_output_until_next_prompt = False
         self._turn_produced_output = False
         self._turn_stderr.clear()
+        self._inline_reasoning.reset()
 
     def _handle_stop_reason(self, stop_reason: str) -> None:
         """Surface non-routine prompt-turn stop reasons to the user.
@@ -2586,7 +2599,7 @@ class ACPWrapperBase(ABC):
             content = update.get("content")
             for text in self._extract_text_fragments_from_content_payload(content):
                 if text:
-                    self._append_assistant_chunk(text)
+                    self._route_reply_pieces(self._inline_reasoning.feed(text))
             return
 
         if update_type == "tool_call":
@@ -3262,8 +3275,37 @@ class ACPWrapperBase(ABC):
             text, message_metadata=build_thinking_metadata(self.config.agent_type)
         )
 
-    def _flush_assistant_chunk_buffer(self) -> None:
-        """Flush buffered assistant chunks as one user-visible message."""
+    def _route_reply_pieces(self, pieces: list[ReplyPiece]) -> None:
+        """Buffer reply text, sending inline reasoning to the thinking card."""
+        for piece in pieces:
+            if piece.kind is PieceKind.ANSWER:
+                self._append_assistant_chunk(piece.text)
+            elif piece.kind is PieceKind.REASONING:
+                if not self._should_buffer_assistant_chunk(piece.text):
+                    continue
+                if self._assistant_chunk_buffer:
+                    # Narration written before this reasoning block goes out
+                    # first, so the transcript keeps the order it was written.
+                    self._flush_assistant_chunk_buffer(end_segment=False)
+                self._thought_chunk_buffer += piece.text
+            else:
+                # A closing tag with no opener: the opener was prefilled, so
+                # the reply text buffered so far was reasoning.
+                self._thought_chunk_buffer += self._assistant_chunk_buffer
+                self._assistant_chunk_buffer = ""
+                self._assistant_chunk_first_update_at = 0.0
+                self._assistant_chunk_last_update_at = 0.0
+
+    def _flush_assistant_chunk_buffer(self, *, end_segment: bool = True) -> None:
+        """Flush buffered assistant chunks as one user-visible message.
+
+        ``end_segment`` (the default) marks the end of a run of reply text — a
+        tool call, a plan, the end of the turn — so inline-reasoning text held
+        back as a possible partial tag is released and an unclosed block ends.
+        The idle flush passes False: a pause in the stream is not a boundary.
+        """
+        if end_segment:
+            self._route_reply_pieces(self._inline_reasoning.end_segment())
         # Any pending reasoning goes out first, so the thinking card precedes
         # the answer it reasoned toward.
         self._flush_thought_buffer()
