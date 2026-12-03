@@ -114,6 +114,7 @@ class AgentFiltersPanel extends StatefulWidget {
 
 class _AgentFiltersPanelState extends State<AgentFiltersPanel> {
   bool _groupByExpanded = false;
+  bool _displayExpanded = false;
   bool _filterExpanded = false;
 
   void _onGroupBySelected(String value) {
@@ -189,7 +190,7 @@ class _AgentFiltersPanelState extends State<AgentFiltersPanel> {
   }
 
   bool _hasNonDefaultGroupBy() {
-    return widget.model.selectedGroupBy != 'Time' || widget.model.machinesViewOn;
+    return widget.model.selectedGroupBy != 'Time';
   }
 
   void _onMachinesToggled() {
@@ -253,24 +254,29 @@ class _AgentFiltersPanelState extends State<AgentFiltersPanel> {
                               onTap: () => _onGroupBySelected(opt),
                               icon: _kGroupByIcons[opt],
                             ),
-                          // Machines splits the list per machine, on top of
-                          // the grouping; only offered once the sessions ran
-                          // on two or more machines.
-                          if (widget.model.machinesOffered) ...[
-                            _buildHorizontalDivider(),
-                            _buildSectionHeader('DISPLAY'),
-                            _buildOptionRow(
-                              label: 'Machines',
-                              isSelected: widget.model.displayMachines,
-                              onTap: _onMachinesToggled,
-                              icon: Icons.computer_outlined,
-                            ),
-                            const SizedBox(height: 4.0),
-                          ],
                         ],
                       ),
                     ),
                     _buildHorizontalDivider(),
+                    // Machines heads each machine's sessions with its name, on
+                    // top of the grouping; only offered once the sessions ran
+                    // on two or more machines.
+                    if (widget.model.machinesOffered) ...[
+                      _buildCollapsibleSection(
+                        title: 'Display',
+                        isExpanded: _displayExpanded,
+                        hasActive: widget.model.displayMachines,
+                        onToggle: () => setState(
+                            () => _displayExpanded = !_displayExpanded),
+                        content: _buildOptionRow(
+                          label: 'Machines',
+                          isSelected: widget.model.displayMachines,
+                          onTap: _onMachinesToggled,
+                          icon: Icons.computer_outlined,
+                        ),
+                      ),
+                      _buildHorizontalDivider(),
+                    ],
                     _buildCollapsibleSection(
                       title: 'Filter',
                       isExpanded: _filterExpanded,

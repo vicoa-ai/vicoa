@@ -1140,7 +1140,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get filterDateRangeHeader => 'DATE RANGE';
 
   @override
-  String get filterDisplayHeader => 'DISPLAY';
+  String get filterDisplay => 'Display';
 
   @override
   String get filterMachines => 'Machines';

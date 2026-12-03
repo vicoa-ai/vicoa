@@ -1090,7 +1090,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get filterDateRangeHeader => '日期范围';
 
   @override
-  String get filterDisplayHeader => '显示';
+  String get filterDisplay => '显示';
 
   @override
   String get filterMachines => '机器';

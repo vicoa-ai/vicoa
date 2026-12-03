@@ -930,8 +930,8 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
   }
 
   /// The list in the Machines view: Pinned on top as in every grouping, then
-  /// one section per machine, each grouped the way the list is. A project
-  /// with no session isn't listed under any machine.
+  /// each machine's sessions under its name, grouped the way the list is. A
+  /// project with no session isn't listed under any machine.
   ({SessionGroup? pinned, List<HomeMachineSection> sections}) getMachineSections() {
     final split = _splitPinned();
     final byId = <String, dynamic>{
@@ -955,15 +955,6 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
           ),
       ],
     );
-  }
-
-  bool isMachineCollapsed(HomeMachineSection section) =>
-      FFAppState().userPreferences.homeCollapsedGroups.contains(section.key);
-
-  void toggleMachineCollapsed(HomeMachineSection section) {
-    final collapse = !isMachineCollapsed(section);
-    FFAppState().updateUserPreferences((p) =>
-        p..homeCollapsedGroups = withCollapsedGroup(p.homeCollapsedGroups, section.key, collapse));
   }
 
   List<SessionGroup> getGroupedSessions() {
@@ -1296,8 +1287,8 @@ String localizedFilterLabel(String value) {
       return l.filterDateRangeHeader;
     case 'AGENT TYPE':
       return l.filterAgentTypeHeader;
-    case 'DISPLAY':
-      return l.filterDisplayHeader;
+    case 'Display':
+      return l.filterDisplay;
     case 'Machines':
       return l.filterMachines;
     default:

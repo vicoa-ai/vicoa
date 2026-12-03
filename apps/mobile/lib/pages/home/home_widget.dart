@@ -348,27 +348,10 @@ class _HomeWidgetState extends State<HomeWidget>
     final view = _model.getMachineSections();
     return [
       if (view.pinned != null) ..._buildGroup(view.pinned!),
+      // Each machine's groups as they always look, under the machine's name.
       for (final section in view.sections) ...[
-        HomeMachineHeader(
-          label: section.label,
-          offline: section.offline,
-          collapsed: _model.isMachineCollapsed(section),
-          onTap: () => setState(() => _model.toggleMachineCollapsed(section)),
-        ),
-        _collapsible(
-          collapsed: _model.isMachineCollapsed(section),
-          // The machine's groups hang off a guide line, like the web sidebar.
-          child: Container(
-            margin: const EdgeInsetsDirectional.only(start: 13.0, bottom: 4.0),
-            padding: const EdgeInsetsDirectional.only(start: 6.0),
-            decoration: BoxDecoration(
-              border: BorderDirectional(start: BorderSide(color: FlutterFlowTheme.of(context).alternate, width: 1.0)),
-            ),
-            child: Column(children: [
-              for (final group in section.groups) ..._buildGroup(group, scope: section.key),
-            ]),
-          ),
-        ),
+        HomeMachineHeader(label: section.label, offline: section.offline),
+        for (final group in section.groups) ..._buildGroup(group, scope: section.key),
       ],
     ];
   }

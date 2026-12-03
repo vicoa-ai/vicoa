@@ -56,7 +56,7 @@ List<MachineSessions> sessionsByMachine(List<dynamic> sessions, bool Function(St
 }
 
 /// A machine's part of Home in the Machines view, its sessions grouped the way
-/// the list is. [key] is what its fold is remembered under (`machine:<id>`).
+/// the list is. [key] (`machine:<id>`) scopes the folds of the groups in it.
 class HomeMachineSection {
   const HomeMachineSection({
     required this.key,

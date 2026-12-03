@@ -338,7 +338,7 @@
   "filterDate": "日期",
   "filterDateRange": "日期范围",
   "filterDateRangeHeader": "日期范围",
-  "filterDisplayHeader": "显示",
+  "filterDisplay": "显示",
   "filterMachines": "机器",
   "filterFilter": "筛选",
   "filterGroupBy": "分组方式",

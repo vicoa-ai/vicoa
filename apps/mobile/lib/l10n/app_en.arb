@@ -512,7 +512,7 @@
   "filterDate": "Date",
   "filterDateRange": "Date Range",
   "filterDateRangeHeader": "DATE RANGE",
-  "filterDisplayHeader": "DISPLAY",
+  "filterDisplay": "Display",
   "filterMachines": "Machines",
   "filterFilter": "Filter",
   "filterGroupBy": "Group By",

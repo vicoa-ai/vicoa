@@ -2126,11 +2126,11 @@ abstract class AppLocalizations {
   /// **'DATE RANGE'**
   String get filterDateRangeHeader;
 
-  /// No description provided for @filterDisplayHeader.
+  /// No description provided for @filterDisplay.
   ///
   /// In en, this message translates to:
-  /// **'DISPLAY'**
-  String get filterDisplayHeader;
+  /// **'Display'**
+  String get filterDisplay;
 
   /// No description provided for @filterMachines.
   ///

@@ -1009,9 +1009,9 @@ class UserPreferences {
   String homeFilterStatus;
   // Home groups the user folded, as `collapsedGroupMemoryKey` names them
   // (`project:<id>`, `status:<label>`, `pinned`, and in the Machines view
-  // `machine:<id>` and `machine:<id>/<group key>`); every other group is open.
+  // `machine:<id>/<group key>`); every other group is open.
   List<String> homeCollapsedGroups;
-  // Home splits its list into one section per machine (the Machines view).
+  // Home heads each machine's sessions with its name (Display > Machines).
   bool homeDisplayMachines;
   String homeFilterAgentType;
   String homeFilterDateRange;
