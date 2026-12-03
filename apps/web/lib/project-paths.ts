@@ -205,7 +205,7 @@ export function canLinkMyFolder(project: ProjectResponse): boolean {
 }
 
 /**
- * The picker's "Not set up on <machine>" list: projects that would take my
+ * The picker's "Project folder not set up on <machine>" list: projects that would take my
  * sessions and that I may link, but that have no folder on `machineId` yet —
  * typically every project, on a machine that just connected. In the picker's
  * order, so a project keeps its place when it moves up into the linked list.

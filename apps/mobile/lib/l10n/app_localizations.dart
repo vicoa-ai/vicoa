@@ -1679,7 +1679,7 @@ abstract class AppLocalizations {
   /// No description provided for @directoryPickerNotSetUpOn.
   ///
   /// In en, this message translates to:
-  /// **'Not set up on {machine}'**
+  /// **'Project folder not set up on {machine}'**
   String directoryPickerNotSetUpOn(Object machine);
 
   /// No description provided for @directoryPickerSetLocation.

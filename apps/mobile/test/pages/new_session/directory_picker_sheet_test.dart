@@ -159,7 +159,7 @@ void main() {
         onPicked: (dir) => picked = '$dir',
       );
       expect(tester.takeException(), isNull);
-      expect(find.text('Not set up on desk'), findsOneWidget);
+      expect(find.text('Project folder not set up on desk'), findsOneWidget);
       expect(find.text('elsewhere'), findsOneWidget);
       expect(find.text('Set location'), findsNWidgets(2));
       // Below the linked projects.
@@ -170,22 +170,22 @@ void main() {
       // The sheet closes without a folder and hands the project over.
       expect(handed?['id'], 'u-2');
       expect(picked, 'null');
-      expect(find.text('Not set up on desk'), findsNothing);
+      expect(find.text('Project folder not set up on desk'), findsNothing);
     });
 
     testWidgets('collapse with the other lists while a path is typed', (tester) async {
       await _openSheet(tester, projectCount: 2, unlinked: unlinked, onSetLocation: (_) {});
-      expect(find.text('Not set up on desk'), findsOneWidget);
+      expect(find.text('Project folder not set up on desk'), findsOneWidget);
       await _setKeyboard(tester, up: true);
       expect(tester.takeException(), isNull);
-      expect(find.text('Not set up on desk'), findsNothing);
+      expect(find.text('Project folder not set up on desk'), findsNothing);
       await _setKeyboard(tester, up: false);
-      expect(find.text('Not set up on desk'), findsOneWidget);
+      expect(find.text('Project folder not set up on desk'), findsOneWidget);
     });
 
     testWidgets('stay out when there is nowhere to send the pick', (tester) async {
       await _openSheet(tester, unlinked: unlinked);
-      expect(find.text('Not set up on desk'), findsNothing);
+      expect(find.text('Project folder not set up on desk'), findsNothing);
       expect(find.text('elsewhere'), findsNothing);
     });
 
@@ -193,7 +193,7 @@ void main() {
       await _openSheet(tester, projectCount: 0, unlinked: unlinked, onSetLocation: (_) {});
       expect(tester.takeException(), isNull);
       expect(find.text('Projects'), findsNothing);
-      expect(find.text('Not set up on desk'), findsOneWidget);
+      expect(find.text('Project folder not set up on desk'), findsOneWidget);
     });
   });
 }

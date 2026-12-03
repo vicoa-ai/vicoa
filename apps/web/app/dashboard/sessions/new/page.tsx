@@ -2124,7 +2124,7 @@ function NewSessionContent() {
     () => (selectedMachineId ? projectsOnMachine(projects, selectedMachineId) : []),
     [projects, selectedMachineId],
   );
-  // The rest of the user's projects, under "Not set up on <machine>": picking
+  // The rest of the user's projects, under "Project folder not set up on <machine>": picking
   // one asks where it lives on this machine first.
   const unlinkedProjects = useMemo(
     () => (selectedMachineId ? projectsNotOnMachine(projects, selectedMachineId) : []),

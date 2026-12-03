@@ -161,7 +161,7 @@ export function DetailsSection({
     () => (machineId ? projectsOnMachine(projects, machineId) : []),
     [projects, machineId],
   );
-  // The rest, under "Not set up on <machine>": picking one asks where it lives
+  // The rest, under "Project folder not set up on <machine>": picking one asks where it lives
   // on this machine first.
   const unlinkedProjects = useMemo(
     () => (machineId ? projectsNotOnMachine(projects, machineId) : []),

@@ -347,7 +347,7 @@
   "directoryPickerFolder": "Folder",
   "directoryPickerRecent": "Recent",
   "directoryPickerProject": "Project",
-  "directoryPickerNotSetUpOn": "Not set up on {machine}",
+  "directoryPickerNotSetUpOn": "Project folder not set up on {machine}",
   "@directoryPickerNotSetUpOn": {
     "placeholders": {"machine": {"type": "Object"}}
   },

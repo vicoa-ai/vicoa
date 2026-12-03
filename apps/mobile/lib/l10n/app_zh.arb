@@ -263,7 +263,7 @@
   "directoryPickerFolder": "文件夹",
   "directoryPickerRecent": "最近",
   "directoryPickerProject": "项目",
-  "directoryPickerNotSetUpOn": "尚未在 {machine} 上设置",
+  "directoryPickerNotSetUpOn": "项目文件夹尚未在 {machine} 上设置",
   "directoryPickerSetLocation": "设置位置",
   "directoryPickerThisMachine": "这台机器",
   "errorStateDisplaySignInAgain": "重新登录",

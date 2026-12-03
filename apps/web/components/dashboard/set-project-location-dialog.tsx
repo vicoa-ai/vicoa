@@ -6,7 +6,7 @@
  * A project spans machines, but where its code lives is per machine
  * (`project_directories`), so a machine that just connected has none of the
  * user's projects set up. The new-session folder picker lists those under
- * "Not set up on <machine>" and opens this dialog for one; project Settings
+ * "Project folder not set up on <machine>" and opens this dialog for one; project Settings
  * opens it from "Set location on a machine". It starts from where the project
  * lives on the user's other machines (`suggestedProjectLocation`), checks that the
  * folder exists on this one while the user types, and offers the desktop's

@@ -873,7 +873,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String directoryPickerNotSetUpOn(Object machine) {
-    return 'Not set up on $machine';
+    return 'Project folder not set up on $machine';
   }
 
   @override

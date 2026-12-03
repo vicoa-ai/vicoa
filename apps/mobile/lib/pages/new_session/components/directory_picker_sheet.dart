@@ -20,7 +20,7 @@ import '/pages/tasks/task_glyphs.dart' show TaskProjectIcon;
 /// Two callers, two lists. The new-session screen passes [projects] — the
 /// projects linked to a folder on the selected machine, newest activity first
 /// — and the sheet shows them on top, then the user's other projects
-/// ([unlinkedProjects]) under "Not set up on [machineName]", then the path
+/// ([unlinkedProjects]) under "Project folder not set up on [machineName]", then the path
 /// input for any other folder (a project's subfolder, or a brand-new one the
 /// backend mints a project for on the first spawn). Picking a project that
 /// isn't set up closes the sheet and hands it to [onSetLocation], which asks
@@ -414,7 +414,7 @@ class _ProjectRow extends StatelessWidget {
   }
 }
 
-/// A project with no folder on the selected machine yet, under "Not set up on
+/// A project with no folder on the selected machine yet, under "Project folder not set up on
 /// <machine>": icon + name, muted, and a "Set location" hint on the right.
 /// Tapping asks where it lives on this machine.
 class _UnlinkedProjectRow extends StatelessWidget {

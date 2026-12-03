@@ -41,7 +41,7 @@ typedef SaveProjectLocation = Future<Map<String, dynamic>> Function(String proje
 ///
 /// A project spans machines, but where its code lives is per machine, so a
 /// machine that just connected has none of the user's projects set up. The
-/// new-session folder picker lists those under "Not set up on <machine>" and
+/// new-session folder picker lists those under "Project folder not set up on <machine>" and
 /// opens this sheet for one; so does a project the composer is asked to start
 /// in, or switch to a machine with, where it isn't set up yet. It starts from
 /// where the project lives on the user's other machines

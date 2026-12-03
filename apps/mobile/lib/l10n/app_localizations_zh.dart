@@ -842,7 +842,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String directoryPickerNotSetUpOn(Object machine) {
-    return '尚未在 $machine 上设置';
+    return '项目文件夹尚未在 $machine 上设置';
   }
 
   @override

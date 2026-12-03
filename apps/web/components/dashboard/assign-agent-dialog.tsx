@@ -131,7 +131,7 @@ export function AssignAgentDialog({
     () => (machineId && projects ? projectsOnMachine(projects, machineId) : []),
     [projects, machineId],
   );
-  // The rest, under "Not set up on <computer>": picking one asks where it
+  // The rest, under "Project folder not set up on <computer>": picking one asks where it
   // lives there first, in a dialog over this one.
   const unlinkedProjects = useMemo(
     () => (machineId && projects ? projectsNotOnMachine(projects, machineId) : []),
