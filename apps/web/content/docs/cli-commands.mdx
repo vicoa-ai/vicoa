@@ -345,6 +345,16 @@ Shorthand that sends the literal text `continue` into a session — handy after 
 vicoa session continue <SESSION_ID>
 ```
 
+### vicoa session archive
+
+Archive sessions, the same as Archive in the app: each one leaves the list of open sessions. A task linked to a session is left as it is; move it on with `vicoa task update`. Every session is reported, and the command exits 1 if any could not be archived.
+
+```bash
+vicoa session archive <SESSION_ID> [<SESSION_ID> ...]
+```
+
+To archive a worktree's sessions and remove the worktree in one go, use [`vicoa worktree remove`](#vicoa-worktree-remove).
+
 ### vicoa session share
 
 Create a public link to a session's transcript and print its URL — the same link the dashboard's Share dialog makes. Built for attaching the session that produced a change to its pull request:
@@ -681,6 +691,24 @@ The worktree goes where Vicoa puts one for a new session (`~/vicoa/workspaces/<p
 | `--path <DIR>` | A directory inside the repository (default: the current directory) |
 | `--no-setup` | Don't run the repository's setup commands |
 | `--no-session` | Don't file the current session under the new worktree |
+
+### vicoa worktree remove
+
+Remove a worktree the way **Delete worktree** does in the app: archive the open sessions filed under it on this machine, run its teardown commands when the repository is trusted here (see [worktree setup](#vicoa-worktree-setup)), and delete its folder. The branch is kept, so its commits stay.
+
+```bash
+vicoa worktree remove vic-42             # by name, from inside the repository
+vicoa worktree remove ~/vicoa/workspaces/app-worktrees/vic-42/app
+vicoa worktree remove vic-42 --force     # also delete uncommitted changes
+```
+
+Name the worktree by its branch, as the app shows it, or pass a folder inside it. The command refuses a worktree with uncommitted or untracked changes unless you pass `--force`, refuses the worktree you are in (run it from the main checkout), and never removes the main checkout. If a session can't be archived, the worktree stays and you can run the command again. A worktree you already deleted with `git worktree remove` still has its sessions archived, so this is also how to tidy up after one. The session running the command is never archived.
+
+| Flag | Meaning |
+|---|---|
+| `--path <DIR>` | A directory inside the repository to look the name up in (default: the current directory) |
+| `--force` | Remove it even with uncommitted or untracked changes, deleting them |
+| `--keep-sessions` | Leave the worktree's sessions open; needs no sign-in |
 
 ### vicoa worktree setup
 

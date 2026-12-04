@@ -2574,6 +2574,26 @@ Examples:
         help="Full session id (from `vicoa session ls`)",
     )
 
+    session_archive = session_sub.add_parser(
+        "archive",
+        parents=[session_common],
+        help="Archive sessions, as the app's Archive does",
+        description=(
+            "Archives each session given, the same as Archive in the app, so it "
+            "leaves the list of open sessions. A task linked to a session is "
+            "left as it is. Reports every session and "
+            "exits 1 if any could not be archived. To archive a worktree's "
+            "sessions and remove the worktree in one go, use `vicoa worktree "
+            "remove`."
+        ),
+    )
+    session_archive.add_argument(
+        "session_ids",
+        nargs="+",
+        metavar="session_id",
+        help="Full session id(s) (from `vicoa session ls`)",
+    )
+
     session_share = session_sub.add_parser(
         "share",
         parents=[session_common],

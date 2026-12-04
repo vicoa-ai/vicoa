@@ -860,6 +860,50 @@ def _cmd_continue(args, api_key: str) -> int:
     return 0
 
 
+def archive_session(args, api_key: str, instance_id: str) -> Optional[str]:
+    """Archive one session: the ``COMPLETED`` status the app's Archive sets.
+
+    ``None`` when done, else the server's reason, so a caller archiving
+    several can report one failure and carry on. A transport error or a 401
+    still exits, as every ``request`` does. A task linked to the session is
+    left as it is.
+    """
+    from vicoa.commands._api import RequestError
+
+    try:
+        request(
+            args,
+            api_key,
+            "PUT",
+            f"/api/v1/agent-instances/{instance_id}/status",
+            json={"status": "COMPLETED"},
+            raise_on_error=True,
+        )
+    except RequestError as exc:
+        return exc.detail
+    return None
+
+
+def _cmd_archive(args, api_key: str) -> int:
+    """Archive each session given; report every one, exit 1 if any failed."""
+    ids = [_require_session_id(ref) for ref in args.session_ids]
+    results: list[dict[str, Any]] = []
+    for instance_id in ids:
+        problem = archive_session(args, api_key, instance_id)
+        results.append(
+            {"id": instance_id, "archived": problem is None, "error": problem}
+        )
+        if getattr(args, "json", False):
+            continue
+        if problem:
+            print(f"Couldn't archive {instance_id}: {problem}", file=sys.stderr)
+        else:
+            print(f"Archived session {instance_id}.")
+    if getattr(args, "json", False):
+        print(_json.dumps(results, indent=2))
+    return 0 if all(r["archived"] for r in results) else 1
+
+
 # ---------------------------------------------------------------------------
 # session share / unshare — public links (collaboration P4, from the CLI)
 # ---------------------------------------------------------------------------
@@ -1601,6 +1645,7 @@ _HANDLERS = {
     "update": _cmd_update,
     "message": _cmd_message,
     "continue": _cmd_continue,
+    "archive": _cmd_archive,
     "share": _cmd_share,
     "unshare": _cmd_unshare,
 }
@@ -1612,7 +1657,7 @@ def run_session_command(args) -> int:
     handler = _HANDLERS.get(sub) if sub else None
     if handler is None:
         print(
-            "usage: vicoa session {start,ls,import,get,update,message,continue,share,unshare} ...\n"
+            "usage: vicoa session {start,ls,import,get,update,message,continue,archive,share,unshare} ...\n"
             "Run `vicoa session --help` for details.",
             file=sys.stderr,
         )

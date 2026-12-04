@@ -58,6 +58,10 @@ confirm intent before running them:
   "nobody saw it" sense; confirm first, and pass `--audience authenticated` when
   the user means "a teammate" rather than "the internet". `session unshare
   --all` revokes every live link.
+- `worktree remove` — **deletes the worktree's folder** (the branch stays) and
+  archives the open sessions filed under it. It refuses uncommitted changes
+  unless `--force`, which deletes them, so confirm before forcing. `session
+  archive` archives sessions the way the app's Archive does.
 - `automation create/update/delete` — an **enabled** automation *will fire on its
   schedule* and dispatch a real agent session. Create with `--disabled` if you
   only want to stage it.
@@ -129,6 +133,9 @@ vicoa session update <SESSION_ID> --project VIC  # file under a project (`none` 
 # Send input into a running session (delivered to the agent; flips it ACTIVE)
 vicoa session message <SESSION_ID> "run the tests and fix failures"
 vicoa session continue <SESSION_ID>  # sugar: sends the literal "continue"
+
+# Archive sessions (the app's Archive; a linked task is left as it is)
+vicoa session archive <SESSION_ID> [<SESSION_ID> ...]
 ```
 
 `--since` / `--until` take a date (`2026-09-20`, local midnight), a datetime, an
@@ -510,6 +517,11 @@ Rarely what a question is about, but worth knowing they exist:
   composer).
 - `vicoa worktree new [name]` — make a worktree of this repo and move the
   current session into it; prints the folder to work in.
+- `vicoa worktree remove <name|dir>` — what the app's Delete worktree does:
+  archives the sessions filed under it, runs its teardown, removes the folder
+  and keeps the branch. Use it instead of `git worktree remove`, which leaves
+  those sessions open; on a worktree already removed with git it still archives
+  them.
 - `vicoa worktree setup [path]` — run a worktree's committed setup commands from
   `.vicoa/config.json` (`--dry-run` to see them first). Useful when a worktree's
   automatic setup failed or never ran.
