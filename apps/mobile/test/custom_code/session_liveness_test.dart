@@ -190,4 +190,71 @@ void main() {
       );
     });
   });
+
+  group('SessionLiveness', () {
+    final liveness = SessionLiveness.instance;
+    setUp(liveness.reset);
+    tearDown(liveness.reset);
+
+    // A row the server last saw beating 20 minutes ago, cached then.
+    final cachedAt = DateTime.now().toUtc().subtract(const Duration(minutes: 20));
+    final row = {
+      'status': 'ACTIVE',
+      'machine_id': machineId,
+      'started_at': cachedAt.subtract(const Duration(hours: 1)).toIso8601String(),
+      'last_heartbeat_at': cachedAt.subtract(const Duration(seconds: 10)).toIso8601String(),
+    };
+    void rememberMachineBeatAt(DateTime at) => liveness.rememberMachines([
+          {'machine_id': machineId, 'last_heartbeat_at': at.toIso8601String()},
+        ]);
+
+    test('rows from a cache are judged as of when it was written', () {
+      // Cold start: without this every running session flashes as stopped
+      // until the refetch lands.
+      rememberMachineBeatAt(cachedAt);
+      liveness.seedFromCache(cachedAt);
+      expect(liveness.liveStateOf(row), kLiveStateLive);
+    });
+
+    test('a socket that came back is not current until the list is refetched', () {
+      rememberMachineBeatAt(cachedAt);
+      liveness.seedFromCache(cachedAt);
+      liveness.socketUp();
+      expect(liveness.isCurrent, isFalse);
+      expect(liveness.liveStateOf(row), kLiveStateLive);
+      liveness.listSynced();
+      expect(liveness.isCurrent, isTrue);
+      // Current now, and the row says the agent went quiet 20 minutes ago.
+      expect(liveness.liveStateOf(row), kLiveStateMachineOffline);
+      rememberMachineBeatAt(DateTime.now().toUtc());
+      expect(liveness.liveStateOf(row), kLiveStateAgentStopped);
+    });
+
+    test('a dropped socket freezes the clock where the rows stopped being current', () {
+      liveness.socketUp();
+      liveness.listSynced();
+      liveness.socketDown();
+      expect(liveness.isCurrent, isFalse);
+      final frozen = liveness.asOf;
+      expect(DateTime.now().difference(frozen).inSeconds, lessThan(2));
+    });
+
+    test('a fetch without the socket is current as of that fetch only', () {
+      liveness.seedFromCache(cachedAt);
+      liveness.listSynced();
+      expect(liveness.isCurrent, isFalse);
+      expect(DateTime.now().difference(liveness.asOf).inSeconds, lessThan(2));
+    });
+
+    test('finds a machine by either id key', () {
+      liveness.rememberMachines([
+        {'id': 'ws-shape', 'last_heartbeat_at': null},
+        {'machine_id': 'rest-shape', 'last_heartbeat_at': null},
+      ]);
+      expect(liveness.machineFor('ws-shape'), isNotNull);
+      expect(liveness.machineFor('rest-shape'), isNotNull);
+      expect(liveness.machineFor(null), isNull);
+      expect(liveness.machineFor(''), isNull);
+    });
+  });
 }

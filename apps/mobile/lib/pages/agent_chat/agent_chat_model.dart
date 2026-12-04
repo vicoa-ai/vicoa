@@ -9,6 +9,7 @@ import '/backend/posthog/posthog_analytics.dart';
 import '/custom_code/utils/text_sanitizer.dart';
 import '/custom_code/utils/chat_annotations.dart';
 import '/custom_code/utils/composer_references.dart';
+import '/custom_code/utils/session_liveness.dart' show SessionLiveness;
 import '/custom_code/utils/file_mention_utils.dart';
 import '/custom_code/utils/slash_command_utils.dart';
 import '/index.dart';
@@ -233,6 +234,7 @@ String? latestWebPreviewUrl;
     itemScrollController = ItemScrollController();
     itemPositionsListener = ItemPositionsListener.create();
     voiceTranscriptionProvider = DeepgramVoiceTranscriptionProvider();
+    _startLivenessClock();
   }
 
   // Save the current draft message to FFAppState
@@ -1158,7 +1160,14 @@ String? latestWebPreviewUrl;
         if (_uiVisibleInstanceFields.contains(key)) uiChanged = true;
       }
     }
-    if (uiChanged) onStateChanged?.call();
+    if (uiChanged) {
+      _renderedLiveState = liveState;
+      onStateChanged?.call();
+    } else {
+      // A heartbeat frame can bring a stopped session back (or carry the
+      // first beat of a resumed one): rebuild for that, not for every beat.
+      _recheckLiveness();
+    }
   }
 
   // Schedule the "Reconnecting…" banner — only flips visible after the
@@ -2526,9 +2535,41 @@ String? latestWebPreviewUrl;
     );
   }
 
-  /// Server-derived liveness for this session, or null when absent (older
-  /// backend). See shared/database/liveness.py.
-  String? get liveState => instanceData?['live_state']?.toString();
+  /// This session's liveness, or null before its row has loaded. Derived
+  /// from its heartbeat and its machine's (see `session_liveness.dart`), not
+  /// read from the `live_state` the server stamped on the row when it was
+  /// fetched: that one never changes on its own, so the composer stayed
+  /// locked after the agent came back, or open after it died, until the page
+  /// was reopened. A just-resumed session counts as live until its relaunched
+  /// agent beats, as on Home.
+  String? get liveState {
+    final data = instanceData;
+    if (data is! Map) return null;
+    if (_withinResumeGrace) return actions.kLiveStateLive;
+    return SessionLiveness.instance.liveStateOf(data);
+  }
+
+  // The liveness the page last rendered, and the clock that re-derives it:
+  // liveness moves with time, and a session that goes quiet sends nothing.
+  String? _renderedLiveState;
+  Timer? _livenessTimer;
+  static const Duration _livenessInterval = Duration(seconds: 15);
+
+  void _startLivenessClock() {
+    _renderedLiveState = liveState;
+    _livenessTimer ??= Timer.periodic(_livenessInterval, (_) {
+      if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
+      _recheckLiveness();
+    });
+  }
+
+  /// Rebuild when the composer's verdict changed, and only then.
+  void _recheckLiveness() {
+    final now = liveState;
+    if (now == _renderedLiveState) return;
+    _renderedLiveState = now;
+    onStateChanged?.call();
+  }
 
   /// The composer placeholder while a send would resume the session, or null.
   String? resumeOnSendHint(AppLocalizations l10n) {
@@ -2613,6 +2654,8 @@ String? latestWebPreviewUrl;
     _streamSubscription = null;
     _realtimeDegradedDebounceTimer?.cancel();
     _realtimeDegradedDebounceTimer = null;
+    _livenessTimer?.cancel();
+    _livenessTimer = null;
     disposeFileMentionMixin();
     disposeComposerReferenceMixin();
     _voiceElapsedTimer?.cancel();

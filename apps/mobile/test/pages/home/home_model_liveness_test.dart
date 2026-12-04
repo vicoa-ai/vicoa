@@ -26,7 +26,13 @@ void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     FFAppState().prefs = await SharedPreferences.getInstance();
+    SessionLiveness.instance.reset();
+    // As after the first refetch over a live socket: rows are current.
+    SessionLiveness.instance
+      ..socketUp()
+      ..listSynced();
   });
+  tearDown(SessionLiveness.instance.reset);
 
   test('a session whose agent went quiet no longer reads as live', () {
     final model = HomeModel()
@@ -64,5 +70,16 @@ void main() {
     final model = HomeModel();
     expect(model.liveStateFor(session(heartbeat: ago(const Duration(seconds: 5)), liveState: 'agent_stopped')), kLiveStateLive);
     expect(model.liveStateFor(session(heartbeat: ago(const Duration(minutes: 10)), liveState: 'machine_offline')), kLiveStateMachineOffline);
+  });
+
+  test('before the first refetch, a cached row is judged as of the cache', () {
+    SessionLiveness.instance.reset();
+    final cachedAt = DateTime.now().toUtc().subtract(const Duration(minutes: 30));
+    SessionLiveness.instance.seedFromCache(cachedAt);
+    final model = HomeModel()
+      ..machines = [
+        {'machine_id': 'm1', 'last_heartbeat_at': cachedAt.toIso8601String()},
+      ];
+    expect(model.liveStateFor(session(heartbeat: cachedAt.subtract(const Duration(seconds: 15)).toIso8601String())), kLiveStateLive);
   });
 }

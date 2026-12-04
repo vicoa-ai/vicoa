@@ -123,3 +123,83 @@ String resolveLiveState(Map<dynamic, dynamic>? instance, Map<dynamic, dynamic>? 
   // Host unknown to this view: defer to the server's snapshot.
   return verdict ?? kLiveStateUnknown;
 }
+
+/// What the app knows about liveness, shared by every screen that shows it:
+/// the machines' heartbeats (Home keeps them fresh; the chat page, opened on
+/// top of Home, reads them) and the moment the session rows were current.
+class SessionLiveness {
+  SessionLiveness._();
+
+  static final SessionLiveness instance = SessionLiveness._();
+
+  bool _socketUp = false;
+  bool _syncedSinceUp = false;
+  DateTime? _frozenAt;
+  Map<String, Map<dynamic, dynamic>> _machinesById = const {};
+
+  /// Whether the rows are current: the socket is up and the session list has
+  /// been refetched since it came up, so nothing it missed is still missing.
+  bool get isCurrent => _socketUp && _syncedSinceUp;
+
+  /// The moment liveness is judged at. While the rows are current that is
+  /// now; otherwise it is the last moment they were. Judged against the wall
+  /// clock, rows that are merely old would read as dead: on a cold start from
+  /// cache, or on a resume before its refetch lands, every running session
+  /// would flash as stopped.
+  DateTime get asOf => isCurrent ? DateTime.now() : (_frozenAt ?? DateTime.now());
+
+  /// The rows on screen came from a cache written at [cachedAt].
+  void seedFromCache(DateTime? cachedAt) {
+    if (!isCurrent && _frozenAt == null) _frozenAt = cachedAt;
+  }
+
+  /// The socket finished its handshake; the rows stay as old as they were
+  /// until the list is refetched.
+  void socketUp() {
+    _socketUp = true;
+    _syncedSinceUp = false;
+  }
+
+  /// The socket dropped (or was closed for the background): from here on
+  /// nothing arrives, so the rows stop being current at this moment.
+  void socketDown() {
+    if (isCurrent) _frozenAt = DateTime.now();
+    _socketUp = false;
+    _syncedSinceUp = false;
+  }
+
+  /// The session list was just fetched. With the socket up the rows are now
+  /// current; without it they are current as of this moment only.
+  void listSynced() {
+    if (_socketUp) {
+      _syncedSinceUp = true;
+    } else {
+      _frozenAt = DateTime.now();
+    }
+  }
+
+  /// The user's machines, as Home last fetched or merged them.
+  void rememberMachines(List<dynamic> machines) {
+    _machinesById = {
+      for (final m in machines)
+        if (m is Map && (m['machine_id'] ?? m['id']) != null) (m['machine_id'] ?? m['id']).toString(): m,
+    };
+  }
+
+  Map<dynamic, dynamic>? machineFor(dynamic machineId) {
+    final id = machineId?.toString();
+    return id == null || id.isEmpty ? null : _machinesById[id];
+  }
+
+  /// [instance]'s liveness, judged at [asOf] with its machine when known.
+  String liveStateOf(Map<dynamic, dynamic> instance) =>
+      resolveLiveState(instance, machineFor(instance['machine_id']), now: asOf);
+
+  /// Forget everything (tests).
+  void reset() {
+    _socketUp = false;
+    _syncedSinceUp = false;
+    _frozenAt = null;
+    _machinesById = const {};
+  }
+}

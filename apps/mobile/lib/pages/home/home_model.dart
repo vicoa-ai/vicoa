@@ -10,7 +10,7 @@ import 'collapsed_groups.dart';
 import 'instance_merge.dart';
 import 'machine_sections.dart';
 import '/custom_code/utils/machine_utils.dart' as machine_utils;
-import '/custom_code/utils/session_liveness.dart' show resolveLiveState;
+import '/custom_code/utils/session_liveness.dart' show SessionLiveness, isHeartbeatFresh;
 import 'project_groups.dart';
 import 'saved_date_filter.dart';
 import 'session_status.dart';
@@ -48,8 +48,15 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
   /// [getMachineSections]). Off by default.
   bool displayMachines = false;
 
-  /// The user's machines, for the Machines view's names and offline marks.
-  List<dynamic> machines = [];
+  /// The user's machines, for the Machines view's names and offline marks and
+  /// for each session's liveness. Shared through [SessionLiveness] so the
+  /// chat page, opened on top of Home, judges its session by the same rows.
+  List<dynamic> _machines = [];
+  List<dynamic> get machines => _machines;
+  set machines(List<dynamic> value) {
+    _machines = value;
+    SessionLiveness.instance.rememberMachines(value);
+  }
   DateTimeRange? customDateRange;
   Timer? _refreshTimer;
   // Instance-list events from the shared user-scoped WebSocket. The client
@@ -171,30 +178,13 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
     _connectWs();
   }
 
-  /// [instance]'s liveness now, derived from its heartbeat and its machine's
+  /// [instance]'s liveness, derived from its heartbeat and its machine's
   /// (see `session_liveness.dart`) rather than read from the `live_state`
   /// the server stamped on the row when it was fetched, which never decays.
-  String liveStateFor(Map<dynamic, dynamic> instance) {
-    final id = instance['machine_id']?.toString();
-    final machine = id == null || id.isEmpty ? null : _machinesById[id];
-    return resolveLiveState(instance, machine is Map ? machine : null);
-  }
+  String liveStateFor(Map<dynamic, dynamic> instance) => SessionLiveness.instance.liveStateOf(instance);
 
   bool _onOfflineMachine(Map<dynamic, dynamic> instance) =>
       liveStateFor(instance) == actions.kLiveStateMachineOffline;
-
-  List<dynamic>? _machinesIndexed;
-  Map<String, dynamic> _machinesByIdCache = const {};
-  Map<String, dynamic> get _machinesById {
-    if (!identical(_machinesIndexed, machines)) {
-      _machinesIndexed = machines;
-      _machinesByIdCache = {
-        for (final m in machines)
-          if (machine_utils.machineId(m) case final String id) id: m,
-      };
-    }
-    return _machinesByIdCache;
-  }
 
   /// Pull request of the checkout [instance] runs in, or null when it has
   /// none, it isn't known yet, or the card shows no branch to color.
@@ -316,6 +306,9 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
     final appState = FFAppState();
     projects = appState.cachedProjects;
     machines = appState.cachedMachines;
+    // The cached rows are only as current as when they were written; judge
+    // their liveness at that moment until the refetch lands.
+    SessionLiveness.instance.seedFromCache(appState.cachedAgentInstancesTimestamp);
 
     // Load cached data if available
     if (appState.cachedAgentInstances.isNotEmpty) {
@@ -637,6 +630,7 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
       // Update cache
       appState.cachedAgentInstances = mergedInstances;
       appState.cachedAgentInstancesTimestamp = now;
+      SessionLiveness.instance.listSynced();
 
       // Track session count changes
       final hasNewSessions = mergedInstances.length > _previousSessionCount;
@@ -1059,7 +1053,10 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
       for (final m in machines)
         if (machine_utils.machineId(m) case final String id) id: m,
     };
-    bool online(String id) => machine_utils.isMachineOnlineFromMap(byId[id]);
+    // Judged at the same moment as the sessions, so a machine read from cache
+    // isn't marked offline before the refetch lands.
+    final asOf = SessionLiveness.instance.asOf;
+    bool online(String id) => byId[id] is Map && isHeartbeatFresh((byId[id] as Map)['last_heartbeat_at'], now: asOf);
     return (
       pinned: split.pinned.isEmpty
           ? null
