@@ -5,6 +5,16 @@ description: Release notes for the Vicoa desktop app (macOS, Windows) — new fe
 
 # Desktop App
 
+### v0.2.5
+4 December, 2026
+- Bundle Vicoa CLI daemon [v1.10.5](/docs/changelog/vicoa-cli#v1105)
+- Drag a computer's header in the Machines view to move its whole section. The order is saved to your account, so it is the same in every browser and in the mobile app, and Settings and the computer pickers list computers in it too. Until you drag one, this computer comes first and the rest follow, newest registered first
+- Fix computers in the sidebar all showing as offline about 90 seconds after the page loaded, until you refocused the window
+- View options → Display → Machines is now offered whatever your sessions are, and stays off until you turn it on. Each computer's header is a tinted band, and its sessions keep their usual place with no indent
+- A session someone shared with you shows the working spinner while it runs
+- The Status and Agent filters now apply to Shared with me and to a project's Team row, not just your own sessions
+- Fix worktree setup failing with "pnpm: command not found" after the first login following a macOS update. The app now waits longer for your shell's PATH and keeps the last complete one if the shell is slow to answer
+
 ### v0.2.4
 3 December, 2026
 - Bundle Vicoa CLI daemon [v1.10.4](/docs/changelog/vicoa-cli#v1104)
