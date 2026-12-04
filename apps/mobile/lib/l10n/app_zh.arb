@@ -114,7 +114,6 @@
   "agentChatUnreadFailed": "无法标为未读",
   "agentChatWaitingForMessages": "等待消息中",
   "agentConfigAgent": "Agent",
-  "agentConfigBetaLabel": "{label}（Beta）",
   "agentConfigMode": "模式",
   "agentConfigModel": "模型",
   "agentConfigMyAgents": "我的 Agent",

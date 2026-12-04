@@ -70,8 +70,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Both agents render in the menu — the uninstalled one is NOT hidden.
-      // Non-GA agents carry a "(Beta)" suffix in the picker.
-      expect(find.text('Cursor (Beta)'), findsWidgets);
+      expect(find.text('Cursor'), findsWidgets);
       expect(find.text('Claude Code'), findsWidgets);
     });
 
@@ -87,11 +86,11 @@ void main() {
       await tester.pumpAndSettle();
 
       // Tap the uninstalled agent in the menu.
-      await tester.tap(find.text('Cursor (Beta)'));
+      await tester.tap(find.text('Cursor'));
       await tester.pumpAndSettle();
 
       // The menu closed, an explanation appears, and the daemon hint is shown.
-      expect(find.widgetWithText(PopupMenuItem<String>, 'Cursor (Beta)'), findsNothing);
+      expect(find.widgetWithText(PopupMenuItem<String>, 'Cursor'), findsNothing);
       expect(find.textContaining('is not installed'), findsOneWidget);
       expect(find.textContaining('vicoa daemon'), findsOneWidget);
       // Selection didn't change — the trigger still shows Claude Code.
@@ -130,7 +129,7 @@ void main() {
       );
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Cursor (Beta)').last);
+      await tester.tap(find.text('Cursor').last);
       await tester.pumpAndSettle();
 
       final values = tester
@@ -150,7 +149,7 @@ void main() {
       );
 
       // The trigger should reflect cursor (the supported agent), not claude.
-      expect(find.text('Cursor (Beta)'), findsWidgets);
+      expect(find.text('Cursor'), findsWidgets);
     });
   });
 
@@ -202,8 +201,8 @@ void main() {
     });
   });
 
-  group('beta labelling', () {
-    testWidgets('non-GA agents get a "(Beta)" suffix; claude/codex do not',
+  group('agent labels', () {
+    testWidgets('every agent renders with its plain label (no "(Beta)" suffix)',
         (tester) async {
       final catalog = AgentCatalog.fromJson({
         'version': 'test',
@@ -237,14 +236,11 @@ void main() {
       await tester.tap(find.text('Claude Code').last);
       await tester.pumpAndSettle();
 
-      // Beta agent carries the suffix; GA agents render plain (and the bare
-      // "Gemini" without the suffix must NOT appear).
-      expect(find.text('Gemini (Beta)'), findsWidgets);
-      expect(find.text('Gemini'), findsNothing);
+      // Same rule as the web picker (apps/web/lib/agent-catalog.test.ts).
       expect(find.text('Claude Code'), findsWidgets);
       expect(find.text('Codex'), findsWidgets);
-      expect(find.text('Claude Code (Beta)'), findsNothing);
-      expect(find.text('Codex (Beta)'), findsNothing);
+      expect(find.text('Gemini'), findsWidgets);
+      expect(find.textContaining('(Beta)'), findsNothing);
     });
   });
 

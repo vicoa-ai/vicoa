@@ -387,11 +387,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get agentConfigAgent => 'Agent';
 
   @override
-  String agentConfigBetaLabel(Object label) {
-    return '$label (Beta)';
-  }
-
-  @override
   String get agentConfigMode => 'Mode';
 
   @override

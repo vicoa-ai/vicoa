@@ -782,12 +782,6 @@ abstract class AppLocalizations {
   /// **'Agent'**
   String get agentConfigAgent;
 
-  /// No description provided for @agentConfigBetaLabel.
-  ///
-  /// In en, this message translates to:
-  /// **'{label} (Beta)'**
-  String agentConfigBetaLabel(Object label);
-
   /// No description provided for @agentConfigMode.
   ///
   /// In en, this message translates to:
