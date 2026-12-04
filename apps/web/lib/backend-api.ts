@@ -229,6 +229,20 @@ export interface ActivityResponse {
   as_of: string;
 }
 
+/** Facts the onboarding checklists read for the signed-in user (`GET /onboarding`). */
+export interface OnboardingStatusResponse {
+  /** The user has registered a machine (the mobile checklist's first step). */
+  machine_connected: boolean;
+  /** The user has any session. */
+  agent_connected: boolean;
+  /** A user-sent message exists in one of the user's sessions. */
+  message_sent: boolean;
+  /** A task exists on one of the user's own projects, or unfiled. */
+  task_created: boolean;
+  /** The user owns an automation. */
+  automation_created: boolean;
+}
+
 export interface AgentTypeOverview {
   id: string;
   name: string;
@@ -1917,6 +1931,15 @@ class BackendAPI {
     if (since) params.append('since', since);
     const qs = params.toString();
     return this.request<ActivityResponse>(`/api/v1/activity${qs ? `?${qs}` : ''}`);
+  }
+
+  /**
+   * The onboarding checklist's steps, from cheap existence checks. Use this
+   * rather than `getActivity()` for "has the user done X": the activity totals
+   * count the whole message history and can time out on large accounts.
+   */
+  async getOnboardingStatus(): Promise<OnboardingStatusResponse> {
+    return this.request<OnboardingStatusResponse>('/api/v1/onboarding');
   }
 
   async getTypeInstances(typeId: string): Promise<AgentInstanceResponse[]> {
