@@ -72,7 +72,7 @@ Future postAuth(
 Future checkVersion(BuildContext context) async {
   String? latestVersion;
 
-  FFAppState().appVersion = '1.8.0';
+  FFAppState().appVersion = '1.8.1';
   if (FFAppState().appVersion == FFAppState().setting.versionNotified) {
     return;
   }
