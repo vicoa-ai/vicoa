@@ -23,6 +23,7 @@ class SessionCard extends StatelessWidget {
     this.groupBy = 'Time',
     this.checkoutBranch,
     this.pullRequest,
+    this.liveState,
     required this.onAction,
     required this.onRemoveInstance,
     required this.onReload,
@@ -39,6 +40,9 @@ class SessionCard extends StatelessWidget {
   /// The pull request of the branch the card shows, when known: colors the
   /// branch icon by its state.
   final PrInfo? pullRequest;
+  /// The session's liveness as of now (see `HomeModel.liveStateFor`); when
+  /// null, the card falls back to the `live_state` stamped on the row.
+  final String? liveState;
   final Future<void> Function(Map<String, dynamic>, String) onAction;
   final void Function(String id) onRemoveInstance;
   final Future<void> Function() onReload;
@@ -126,7 +130,8 @@ class SessionCard extends StatelessWidget {
                 status: status,
                 groupBy: groupBy,
                 checkoutBranch: checkoutBranch,
-                pullRequest: pullRequest),
+                pullRequest: pullRequest,
+                liveState: liveState),
           ),
         ),
       ),
@@ -142,6 +147,7 @@ class SessionCardContent extends StatelessWidget {
     this.groupBy = 'Time',
     this.checkoutBranch,
     this.pullRequest,
+    this.liveState,
   });
 
   final Map<String, dynamic> instance;
@@ -149,6 +155,7 @@ class SessionCardContent extends StatelessWidget {
   final String groupBy;
   final String? checkoutBranch;
   final PrInfo? pullRequest;
+  final String? liveState;
 
   /// Second line: plain text, or `text  ⎇ branch` for a git session — a gap,
   /// not a separator glyph, before the icon. One Text.rich so the whole line
@@ -208,8 +215,9 @@ class SessionCardContent extends StatelessWidget {
 
     // `status` is self-reported and freezes at ACTIVE when an agent dies, so
     // the spinner kept animating for a session that was gone. Gate it on the
-    // server-derived liveness instead.
-    final liveState = (instance is Map) ? instance['live_state']?.toString() : null;
+    // liveness instead: derived from the heartbeats when Home passes it, so it
+    // decays on time, else the server's verdict from when the row was read.
+    final liveState = this.liveState ?? instance['live_state']?.toString();
     // A just-resumed session's relaunched agent hasn't heartbeated yet, so the
     // server still reports `agent_stopped`. Suppress the stopped dot during the
     // resume grace so it doesn't linger until a manual refresh — same registry

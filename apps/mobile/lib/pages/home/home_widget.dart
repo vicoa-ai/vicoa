@@ -841,6 +841,7 @@ class _HomeWidgetState extends State<HomeWidget>
       groupBy: groupBy,
       checkoutBranch: _model.checkoutBranchFor(instance),
       pullRequest: _model.pullRequestFor(instance),
+      liveState: _model.liveStateFor(instance),
       onAction: _handleSessionAction,
       onRemoveInstance: (id) {
         _model.removeInstance(id);

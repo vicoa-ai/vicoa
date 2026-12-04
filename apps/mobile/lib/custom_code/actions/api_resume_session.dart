@@ -11,6 +11,11 @@ import 'ws_client.dart' show RpcException;
 // config so a resume keeps its model / effort / permission mode.
 import '/backend/agent_catalog.dart';
 import '/l10n/app_localizations.dart';
+// The liveness states live with their derivation; re-exported so callers that
+// reach them through the actions barrel keep working.
+import '/custom_code/utils/session_liveness.dart';
+export '/custom_code/utils/session_liveness.dart'
+    show kLiveStateLive, kLiveStateReconnecting, kLiveStateAgentStopped, kLiveStateMachineOffline, kLiveStateUnknown;
 
 /// Relaunch a stopped session on the machine it came from.
 ///
@@ -232,14 +237,6 @@ bool shouldResumeOnSend({
           ) ==
           null;
 }
-
-/// Liveness states the backend derives (shared/database/liveness.py).
-/// Derived at read time from the instance + machine heartbeats, never stored.
-const String kLiveStateLive = 'live';
-const String kLiveStateReconnecting = 'reconnecting';
-const String kLiveStateAgentStopped = 'agent_stopped';
-const String kLiveStateMachineOffline = 'machine_offline';
-const String kLiveStateUnknown = 'unknown';
 
 /// Whether a message sent right now has a live agent to receive it.
 bool liveStateIsReachable(String? liveState) =>
