@@ -410,3 +410,281 @@ def test_file_session_patches_the_folder_fields(
     # A server that predates the folder fields echoes the row unchanged.
     monkeypatch.setattr(_api, "request", lambda *a, **k: {"project": "~/app"})
     assert "predates" in (worktree_cmd._file_session(args, "sess-1", "vic-1") or "")
+
+
+# --- `vicoa worktree remove` ----------------------------------------------------
+
+
+class _FakeServer:
+    """The two calls `remove` makes: list open sessions (two per page, so the
+    paging is exercised) and archive one."""
+
+    def __init__(self, sessions: list[dict], fail: tuple[str, ...] = ()) -> None:
+        self.sessions = sessions
+        self.fail = set(fail)
+        self.archived: list[str] = []
+
+    def request(self, args, api_key, method, endpoint, *, params=None, json=None, **_):
+        from vicoa.commands._api import RequestError
+
+        if method == "GET" and endpoint == "/api/v1/agent-instances":
+            assert params["active_only"] == "true"
+            offset = params.get("offset", 0)
+            page = self.sessions[offset : offset + 2]
+            return {"items": page, "has_more": offset + len(page) < len(self.sessions)}
+        if method == "PUT" and endpoint.endswith("/status"):
+            assert json == {"status": "COMPLETED"}
+            session_id = endpoint.split("/")[-2]
+            if session_id in self.fail:
+                raise RequestError(403, "not yours")
+            self.archived.append(session_id)
+            return {"success": True}
+        raise AssertionError(f"unexpected {method} {endpoint}")
+
+
+@pytest.fixture
+def signed_in(no_session: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    from vicoa.commands import instance
+
+    monkeypatch.setenv("VICOA_API_KEY", "key")
+    monkeypatch.setattr(instance, "_local_machine_id", lambda args: "m1")
+
+
+def _serve(monkeypatch: pytest.MonkeyPatch, server: _FakeServer) -> _FakeServer:
+    from vicoa.commands import _api, instance
+
+    monkeypatch.setattr(_api, "request", server.request)
+    monkeypatch.setattr(instance, "request", server.request)
+    return server
+
+
+def _listed(repo: Path) -> dict:
+    from vicoa.rpc.worktree_ops import list_worktrees
+
+    return list_worktrees(str(repo))
+
+
+def _session(sid: str, project: str, **extra) -> dict:
+    return {"id": sid, "name": sid, "project": project, "machine_id": "m1", **extra}
+
+
+def test_remove_archives_the_worktrees_sessions_then_removes_it(
+    repo: Path,
+    worktree: Path,
+    signed_in: None,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    listing = _listed(repo)
+    rec = listing["worktrees"][0]
+    branch, where, main = (
+        rec["branch"],
+        rec["display_path"],
+        listing["main_display_path"],
+    )
+    server = _serve(
+        monkeypatch,
+        _FakeServer(
+            [
+                _session("in-it", where, worktree_name=branch),
+                _session("subfolder", f"{where}/apps/web"),
+                _session("main", main),
+                _session("prefix-twin", f"{where}-2"),
+                _session("other-machine", where, machine_id="m2"),
+                _session("me", where, worktree_name=branch),
+            ]
+        ),
+    )
+    monkeypatch.setenv("VICOA_AGENT_INSTANCE_ID", "me")
+
+    assert _run("remove", branch, "--path", str(repo)) == 0
+    assert server.archived == ["in-it", "subfolder"]
+    assert not worktree.exists()
+    # The branch stays: its commits are recoverable.
+    assert (
+        subprocess.run(
+            ["git", "-C", str(repo), "rev-parse", "--verify", branch],
+            capture_output=True,
+        ).returncode
+        == 0
+    )
+    out = capsys.readouterr().out
+    assert "This session is filed under it too, and stays open." in out
+    assert f"Removed worktree {branch} ({where}). The branch {branch} is kept." in out
+
+
+def test_remove_takes_a_folder_inside_the_worktree(
+    repo: Path, worktree: Path, signed_in: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _serve(monkeypatch, _FakeServer([]))
+    (worktree / "sub").mkdir()
+    assert _run("remove", str(worktree / "sub"), "--force") == 0
+    assert not worktree.exists()
+
+
+def test_remove_refuses_uncommitted_changes_unless_forced(
+    repo: Path,
+    worktree: Path,
+    signed_in: None,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    branch = _listed(repo)["worktrees"][0]["branch"]
+    where = _listed(repo)["worktrees"][0]["display_path"]
+    server = _serve(monkeypatch, _FakeServer([_session("s", where)]))
+    (worktree / "notes.txt").write_text("wip\n")
+
+    assert _run("remove", branch, "--path", str(repo)) == 1
+    assert "has uncommitted or untracked changes" in capsys.readouterr().err
+    # Refused before anything happened: the sessions are untouched too.
+    assert server.archived == []
+    assert worktree.exists()
+
+    assert _run("remove", branch, "--path", str(repo), "--force") == 0
+    assert server.archived == ["s"]
+    assert not worktree.exists()
+
+
+def test_remove_leaves_the_worktree_when_a_session_cannot_be_archived(
+    repo: Path,
+    worktree: Path,
+    signed_in: None,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    rec = _listed(repo)["worktrees"][0]
+    _serve(
+        monkeypatch,
+        _FakeServer(
+            [_session("ok", rec["display_path"]), _session("bad", rec["display_path"])],
+            fail=("bad",),
+        ),
+    )
+    assert _run("remove", rec["branch"], "--path", str(repo)) == 1
+    err = capsys.readouterr().err
+    assert "Couldn't archive session bad: not yours" in err
+    assert "left in place" in err
+    assert worktree.exists()
+
+
+def test_remove_of_a_worktree_already_gone_still_archives_its_sessions(
+    repo: Path,
+    worktree: Path,
+    signed_in: None,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    listing = _listed(repo)
+    rec, main = listing["worktrees"][0], listing["main_display_path"]
+    subprocess.run(
+        ["git", "-C", str(repo), "worktree", "remove", str(worktree)], check=True
+    )
+    server = _serve(
+        monkeypatch,
+        _FakeServer(
+            [
+                _session(
+                    "left-open",
+                    rec["display_path"],
+                    worktree_name=rec["branch"],
+                    instance_metadata={"repo_root": main},
+                ),
+                # Same name, another repo: not this worktree.
+                _session(
+                    "elsewhere",
+                    "~/x",
+                    worktree_name=rec["branch"],
+                    instance_metadata={"repo_root": "~/other"},
+                ),
+            ]
+        ),
+    )
+    assert _run("remove", rec["branch"], "--path", str(repo)) == 0
+    assert server.archived == ["left-open"]
+    assert f"Worktree {rec['branch']} was already gone." in capsys.readouterr().out
+
+    # Again, with nothing left open: done already, not an unknown name.
+    server.sessions = server.sessions[1:]
+    assert _run("remove", rec["branch"], "--path", str(repo)) == 0
+    assert "Nothing to do" in capsys.readouterr().out
+
+
+def test_remove_of_an_unknown_name_says_what_there_is(
+    repo: Path,
+    worktree: Path,
+    signed_in: None,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _serve(monkeypatch, _FakeServer([]))
+    branch = _listed(repo)["worktrees"][0]["branch"]
+    assert _run("remove", "nope", "--path", str(repo)) == 1
+    err = capsys.readouterr().err
+    assert "has no worktree named 'nope'" in err
+    assert f"Its worktrees: {branch}." in err
+
+
+def test_remove_refuses_the_main_checkout_and_the_worktree_you_are_in(
+    repo: Path,
+    worktree: Path,
+    signed_in: None,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    server = _serve(monkeypatch, _FakeServer([]))
+    assert _run("remove", "main", "--path", str(repo)) == 1
+    assert "never removed" in capsys.readouterr().err
+
+    branch = _listed(repo)["worktrees"][0]["branch"]
+    monkeypatch.chdir(worktree)
+    assert _run("remove", branch) == 1
+    assert "you are inside" in capsys.readouterr().err
+    assert worktree.exists()
+    assert server.archived == []
+
+
+def test_remove_keep_sessions_needs_no_sign_in(
+    repo: Path, worktree: Path, no_session: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from vicoa.commands import _api
+
+    def offline(*args, **kwargs):
+        raise AssertionError("no request expected")
+
+    monkeypatch.setattr(_api, "request", offline)
+    monkeypatch.setattr(_api, "_load_stored_api_key", lambda base_url=None: None)
+    branch = _listed(repo)["worktrees"][0]["branch"]
+    assert _run("remove", branch, "--path", str(repo)) == 1
+    assert worktree.exists()
+    assert _run("remove", branch, "--path", str(repo), "--keep-sessions") == 0
+    assert not worktree.exists()
+
+
+def test_remove_runs_teardown_only_for_a_trusted_repo(
+    repo: Path,
+    home: Path,
+    signed_in: None,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from vicoa.rpc.worktree_ops import create_worktree
+    from vicoa.rpc.worktree_trust import grant_repo_trust
+
+    (repo / ".vicoa").mkdir()
+    (repo / ".vicoa" / "config.json").write_text(
+        json.dumps({"worktree": {"teardown": ['touch "$VICOA_ROOT_PATH/torn-down"']}})
+    )
+    subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
+    subprocess.run(["git", "-C", str(repo), "commit", "-q", "-m", "cfg"], check=True)
+    _serve(monkeypatch, _FakeServer([]))
+
+    first = create_worktree(str(repo))
+    assert _run("remove", first["branch"], "--path", str(repo)) == 0
+    assert "Teardown not run" in capsys.readouterr().out
+    assert not (repo / "torn-down").exists()
+
+    grant_repo_trust(str(repo))
+    second = create_worktree(str(repo))
+    assert _run("remove", second["branch"], "--path", str(repo)) == 0
+    assert (repo / "torn-down").exists()
+    assert not Path(second["path"]).exists()

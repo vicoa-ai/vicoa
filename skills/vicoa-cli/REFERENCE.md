@@ -211,6 +211,13 @@ Sugar for the 90% case — sends the literal `continue`. Intended for the
 auto-continue automation: run it against a session once its rate-limit window
 (`rate_limit_resets_at` from `session ls --rate-limited`) has passed.
 
+### `vicoa session archive <session_id> [<session_id> ...]`
+
+Archives each session: the `COMPLETED` status the app's Archive sets, so it
+leaves the open list. A linked task is left as it is. Reports every session and
+carries on past a refusal, exiting 1 if any failed; `--json` prints
+`[{id, archived, error}]`. Full UUIDs only.
+
 ### `vicoa session share [session_id]`
 
 Mints a link that serves the session's transcript to whoever opens it. The
@@ -532,6 +539,29 @@ on its own is refused, since the saved agent's config is what runs.
 `--session <SESSION_UUID>` points it at a session from now on and `--session none`
 goes back to a new session each run (in the session's last folder and agent
 unless you pass others).
+
+## `vicoa worktree remove <name|dir>`
+
+The app's Delete worktree from a terminal, in this order: archive the open
+sessions filed under the worktree on this machine (its folder or a subfolder,
+or, when the folder is already gone, its name with this repo as the session's
+`repo_root`), run its `worktree.teardown` when the repo is trusted here, then
+remove the folder. The branch is kept.
+
+`name` is the worktree's branch, as the app shows it, looked up in the repo at
+`--path` (default: the current directory); a folder inside the worktree works
+too. Refuses, before changing anything: uncommitted or untracked changes
+(unless `--force`), the worktree the shell is in, and the main checkout. If a
+session can't be archived the worktree stays; run it again. Naming a worktree
+already removed with `git worktree remove` archives its sessions; with none
+left open (and the branch still there) it prints `Nothing to do` and exits 0.
+The calling session (`$VICOA_AGENT_INSTANCE_ID`) is never archived.
+
+| Flag | Meaning |
+|---|---|
+| `--path <DIR>` | A directory inside the repository to look the name up in |
+| `--force` | Remove even with uncommitted or untracked changes, deleting them |
+| `--keep-sessions` | Leave the sessions open; needs no sign-in |
 
 ## `vicoa worktree setup [path]`
 

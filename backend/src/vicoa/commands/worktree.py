@@ -1,7 +1,8 @@
-"""``vicoa worktree`` — make a worktree for a session, or run a worktree's
-committed lifecycle commands by hand.
+"""``vicoa worktree`` — make a worktree for a session, remove one with its
+sessions, or run a worktree's committed lifecycle commands by hand.
 
     vicoa worktree new [NAME] [--path DIR] [--no-setup] [--no-session]
+    vicoa worktree remove NAME|DIR [--path DIR] [--force] [--keep-sessions]
     vicoa worktree setup [PATH] [--trust] [--dry-run] [--force]
 
 ``new`` is how an agent on a task moves its work into a worktree: a task
@@ -11,6 +12,13 @@ makes the worktree where the daemon makes one for a new session, runs the
 setup behind the daemon's trust gate, and files the running session under it
 (``vicoa session update --worktree``), so one command does all three for any
 agent.
+
+``remove`` is the app's Delete worktree from a terminal: it archives the
+sessions filed under the worktree, runs its teardown behind the same trust
+gate, and removes the checkout, keeping the branch. A plain ``git worktree
+remove`` does only the last step and leaves those sessions open, filed under
+a folder that no longer exists; naming a worktree that is already gone still
+archives them.
 
 ``setup``: the daemon runs a repo's ``worktree.setup`` (``.vicoa/config.json``
 / root ``vicoa.json``) when it creates a worktree for a new session. This is the
@@ -33,12 +41,13 @@ import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from vicoa.constants import DEFAULT_API_URL
 
 if TYPE_CHECKING:
-    from vicoa.rpc.worktree_setup import HookResult
+    from vicoa.rpc.worktree_setup import HookResult, SetupEvent
 
 
 def _resolve_checkout(path: str) -> tuple[str, str] | None:
@@ -99,13 +108,34 @@ def _run_in_flight(status: dict[str, Any]) -> bool:
     return (time.time() - started) < DEFAULT_TOTAL_TIMEOUT_S
 
 
+def _echo_event(event: SetupEvent) -> None:
+    """Show a hook run in the terminal: each command, its output, a failure."""
+    if event.type == "command_started":
+        print(f"$ {event.command}", flush=True)
+    elif event.type == "output" and event.chunk:
+        stream = sys.stderr if event.stream == "stderr" else sys.stdout
+        stream.write(event.chunk)
+        stream.flush()
+    elif event.type == "command_completed":
+        ok = event.exit_code == 0 and not event.timed_out and not event.aborted
+        if not ok:
+            why = (
+                "timed out"
+                if event.timed_out
+                else "aborted"
+                if event.aborted
+                else f"exit {event.exit_code}"
+            )
+            print(f"→ {why}", flush=True)
+
+
 def _execute_setup(
     worktree_root: str, source_repo: str, commands: list[str], branch: str
 ) -> HookResult | None:
     """Run ``commands`` in ``worktree_root``, echoing each and streaming its
     output, and write the run record the dashboard's setup badge reads.
     ``None`` when interrupted (Ctrl-C), else the run's result."""
-    from vicoa.rpc.worktree_setup import SetupEvent, SetupRunRecorder, run_commands
+    from vicoa.rpc.worktree_setup import SetupRunRecorder, run_commands
 
     recorder = SetupRunRecorder(
         worktree_path=worktree_root, source_repo=source_repo, commands=commands
@@ -113,23 +143,7 @@ def _execute_setup(
 
     def on_event(event: SetupEvent) -> None:
         recorder(event)
-        if event.type == "command_started":
-            print(f"$ {event.command}", flush=True)
-        elif event.type == "output" and event.chunk:
-            stream = sys.stderr if event.stream == "stderr" else sys.stdout
-            stream.write(event.chunk)
-            stream.flush()
-        elif event.type == "command_completed":
-            ok = event.exit_code == 0 and not event.timed_out and not event.aborted
-            if not ok:
-                why = (
-                    "timed out"
-                    if event.timed_out
-                    else "aborted"
-                    if event.aborted
-                    else f"exit {event.exit_code}"
-                )
-                print(f"→ {why}", flush=True)
+        _echo_event(event)
 
     # The engine runs on a worker so Ctrl-C reaches us here and turns into a
     # cooperative abort — the children sit in their own process group and
@@ -255,19 +269,27 @@ def _cmd_setup(args) -> int:
     return failed.exit_code if failed.exit_code else 1
 
 
-def _file_session(args, session_id: str, branch: str) -> str | None:
-    """File the session under the new worktree, as ``vicoa session update
-    --worktree`` does: its sidebar group and its next resume (and the task's
-    later sessions) follow the folder. ``None`` when done, else why not."""
-    from vicoa.commands._api import RequestError, _load_stored_api_key, request
-    from vicoa.commands.instance import _resolve_worktree_move
+def _api_key(args) -> str | None:
+    """The Vicoa API key to use: ``--api-key``, ``VICOA_API_KEY``, or the
+    stored credential. ``None`` when there is none (not signed in)."""
+    from vicoa.commands._api import _load_stored_api_key
 
     base_url = getattr(args, "base_url", None) or DEFAULT_API_URL
-    api_key = (
+    return (
         getattr(args, "api_key", None)
         or os.environ.get("VICOA_API_KEY")
         or _load_stored_api_key(base_url)
     )
+
+
+def _file_session(args, session_id: str, branch: str) -> str | None:
+    """File the session under the new worktree, as ``vicoa session update
+    --worktree`` does: its sidebar group and its next resume (and the task's
+    later sessions) follow the folder. ``None`` when done, else why not."""
+    from vicoa.commands._api import RequestError, request
+    from vicoa.commands.instance import _resolve_worktree_move
+
+    api_key = _api_key(args)
     if not api_key:
         return "no Vicoa API key found"
     try:
@@ -378,7 +400,316 @@ def _cmd_new(args) -> int:
     return 0
 
 
-_HANDLERS = {"setup": _cmd_setup, "new": _cmd_new}
+# ── remove ────────────────────────────────────────────────────────────────────
+
+
+def _within(path: str, folder: str) -> bool:
+    """Whether ``path`` is ``folder`` or inside it; both in the same form."""
+    folder = folder.rstrip("/\\")
+    return path == folder or path.startswith((folder + "/", folder + "\\"))
+
+
+def _session_is_under(
+    item: dict[str, Any],
+    *,
+    display_path: str | None,
+    label: str,
+    main_display: str,
+    machine_id: str | None,
+) -> bool:
+    """Whether a session is filed under the worktree.
+
+    Its folder (``project``, home-collapsed like ``display_path``) is the
+    worktree's checkout or a subfolder of it; or, for a worktree whose folder
+    is already gone (``display_path`` None), it carries the worktree's name
+    and this repo's main checkout as its root. A session the backend files
+    under another machine never matches: the same path there is another
+    checkout.
+    """
+    on = item.get("machine_id")
+    if machine_id and on and str(on) != machine_id:
+        return False
+    if display_path and _within(str(item.get("project") or ""), display_path):
+        return True
+    metadata = item.get("instance_metadata") or {}
+    return (
+        item.get("worktree_name") == label
+        and str(metadata.get("repo_root") or "") == main_display
+    )
+
+
+def _open_sessions_under(
+    args,
+    api_key: str,
+    *,
+    display_path: str | None,
+    label: str,
+    main_display: str,
+    machine_id: str | None,
+) -> list[dict[str, Any]]:
+    """The caller's open sessions filed under the worktree, every page of them.
+    A non-2xx reply raises ``RequestError``."""
+    from vicoa.commands._api import request
+
+    found: list[dict[str, Any]] = []
+    offset = 0
+    while True:
+        page = request(
+            args,
+            api_key,
+            "GET",
+            "/api/v1/agent-instances",
+            params={"limit": 100, "offset": offset, "active_only": "true"},
+            raise_on_error=True,
+        )
+        items = page.get("items", []) if isinstance(page, dict) else []
+        found.extend(
+            item
+            for item in items
+            if _session_is_under(
+                item,
+                display_path=display_path,
+                label=label,
+                main_display=main_display,
+                machine_id=machine_id,
+            )
+        )
+        if not items or not (isinstance(page, dict) and page.get("has_more")):
+            return found
+        offset += len(items)
+
+
+def _find_worktree(
+    ref: str, start: str
+) -> tuple[dict[str, Any], dict[str, Any] | None] | str:
+    """``(listing, record)`` for the worktree ``ref`` names, else an error.
+
+    ``ref`` is a worktree's name (its branch, as the app shows it) in the repo
+    at ``start``, or else a folder inside the worktree. A name the repo has no
+    worktree for gives ``record`` None: it may have been removed already.
+    """
+    from vicoa.commands.instance import _checkout_label
+    from vicoa.rpc.worktree_ops import list_worktrees
+
+    listing = list_worktrees(start)
+    if "error" not in listing:
+        named = [w for w in listing["worktrees"] if _checkout_label(w) == ref]
+        if len(named) > 1:
+            paths = ", ".join(w["display_path"] for w in named)
+            return f"'{ref}' names {len(named)} worktrees ({paths}); pass the folder."
+        if named:
+            return listing, named[0]
+        if ref == listing.get("main_branch"):
+            return (
+                f"'{ref}' is the main checkout of {listing['main_display_path']}, "
+                "which is never removed."
+            )
+
+    folder = os.path.realpath(os.path.expanduser(ref))
+    if os.path.isdir(folder):
+        resolved = _resolve_checkout(folder)
+        if resolved is None:
+            return f"{ref} is not inside a git checkout."
+        root, source = resolved
+        if root == source:
+            return f"{ref} is in the main checkout of {source}, which is never removed."
+        listing = list_worktrees(root)
+        if "error" in listing:
+            return f"{ref} is not inside a git checkout."
+        for w in listing["worktrees"]:
+            if os.path.realpath(w["path"]) == os.path.realpath(root):
+                return listing, w
+        return f"{ref} is not a worktree git knows about."
+
+    if "error" in listing:
+        return (
+            f"{start} is not inside a git repository, so '{ref}' can't be looked "
+            "up. Run this from the repository, or pass --path."
+        )
+    return listing, None
+
+
+def _run_teardown(worktree_root: str, source_repo: str) -> None:
+    """The worktree's teardown, as the daemon runs it before the app removes
+    one: only for a repo trusted on this machine, best-effort, and never in
+    the way of the removal."""
+    from vicoa.rpc.worktree_setup import (
+        read_committed_config_commands,
+        run_worktree_teardown,
+    )
+    from vicoa.rpc.worktree_trust import is_repo_trusted
+
+    if not read_committed_config_commands(worktree_root, "teardown"):
+        return
+    if not is_repo_trusted(source_repo):
+        print(
+            "Teardown not run: this repository's worktree commands aren't trusted "
+            "on this machine."
+        )
+        return
+    print("Running teardown:")
+    try:
+        result = run_worktree_teardown(worktree_root, source_repo, on_event=_echo_event)
+    except Exception as exc:  # noqa: BLE001 - teardown is best-effort, as in the daemon
+        print(f"Teardown failed ({exc}); removing anyway.", file=sys.stderr)
+        return
+    if not result.ok:
+        print("Teardown reported failures; removing anyway.", file=sys.stderr)
+
+
+def _archive_sessions(
+    args,
+    api_key: str,
+    sessions: list[dict[str, Any]],
+) -> bool:
+    """Archive each session, saying so; ``True`` when all of them were."""
+    from vicoa.commands.instance import archive_session
+
+    ok = True
+    for item in sessions:
+        session_id = str(item.get("id"))
+        name = item.get("name") or "untitled"
+        problem = archive_session(args, api_key, session_id)
+        if problem:
+            print(f"Couldn't archive session {session_id}: {problem}", file=sys.stderr)
+            ok = False
+        else:
+            print(f"Archived session {session_id} ({name}).")
+    return ok
+
+
+def _cmd_remove(args) -> int:
+    from vicoa.commands._api import RequestError
+    from vicoa.commands.instance import _checkout_label, _local_machine_id
+    from vicoa.rpc.worktree_ops import (
+        _branch_exists,
+        _refuse_unless_forced,
+        remove_worktree,
+        wait_for_reclaims,
+    )
+    from vicoa.rpc.worktree_setup import clear_setup_record
+
+    ref = str(args.worktree)
+    start = os.path.realpath(os.path.expanduser(args.path or "."))
+    found = _find_worktree(ref, start)
+    if isinstance(found, str):
+        print(f"error: {found}", file=sys.stderr)
+        return 1
+    listing, record = found
+    main_path = str(listing["main_path"])
+    main_display = str(listing["main_display_path"])
+    label = _checkout_label(record) if record else ref
+    path = str(record["path"]) if record else None
+    display = str(record["display_path"]) if record else None
+    on_disk = path is not None and os.path.isdir(path)
+
+    if path is not None:
+        try:
+            here = os.path.realpath(os.getcwd())
+        except OSError:
+            here = ""
+        if here and _within(here, os.path.realpath(path)):
+            print(
+                f"error: you are inside {label}. Run this from another folder, "
+                f"such as the main checkout ({main_display}).",
+                file=sys.stderr,
+            )
+            return 1
+
+    if on_disk and path is not None and not args.force:
+        blocker = _refuse_unless_forced(Path(path))
+        if blocker:
+            if "modified or untracked" in blocker:
+                blocker = (
+                    f"{label} has uncommitted or untracked changes (`git -C "
+                    f"{display} status`). Commit or stash them, or pass --force "
+                    "to delete them with it."
+                )
+            else:
+                blocker = f"{blocker}. Pass --force to remove it anyway."
+            print(f"error: {blocker}", file=sys.stderr)
+            return 1
+
+    sessions: list[dict[str, Any]] = []
+    if not args.keep_sessions:
+        api_key = _api_key(args)
+        if not api_key:
+            print(
+                "error: no Vicoa API key found, so the worktree's sessions can't be "
+                "archived. Sign in first, or pass --keep-sessions to leave them "
+                "open.",
+                file=sys.stderr,
+            )
+            return 1
+        try:
+            sessions = _open_sessions_under(
+                args,
+                api_key,
+                display_path=display,
+                label=label,
+                main_display=main_display,
+                machine_id=_local_machine_id(args),
+            )
+        except RequestError as exc:
+            print(
+                f"error: couldn't list the worktree's sessions ({exc}). Nothing "
+                "was removed.",
+                file=sys.stderr,
+            )
+            return 1
+        own = os.environ.get("VICOA_AGENT_INSTANCE_ID")
+        if own and any(str(s.get("id")) == own for s in sessions):
+            sessions = [s for s in sessions if str(s.get("id")) != own]
+            print("This session is filed under it too, and stays open.")
+        if not _archive_sessions(args, api_key, sessions):
+            print(
+                "error: not every session could be archived, so the worktree was "
+                "left in place. Run this again to retry.",
+                file=sys.stderr,
+            )
+            return 1
+
+    if record is None or path is None:
+        if sessions:
+            print(f"Worktree {ref} was already gone.")
+            return 0
+        if _branch_exists(Path(main_path), ref):
+            # Removed already and nothing left open: done, not a typo.
+            done = "" if args.keep_sessions else ", and none of its sessions is open"
+            print(f"Nothing to do: worktree {ref} is already gone{done}.")
+            return 0
+        names = sorted(_checkout_label(w) for w in listing["worktrees"])
+        listed = ", ".join(names) if names else "none"
+        tail = "" if args.keep_sessions else ", and no open session is filed under it"
+        print(
+            f"error: {main_display} has no worktree named '{ref}'{tail}. "
+            f"Its worktrees: {listed}.",
+            file=sys.stderr,
+        )
+        return 1
+
+    if on_disk:
+        _run_teardown(path, main_path)
+
+    removed = remove_worktree(main_path, path, force=bool(args.force))
+    if "error" in removed:
+        print(f"error: couldn't remove {label}: {removed['error']}", file=sys.stderr)
+        if sessions:
+            print(
+                "Its sessions are archived already. Fix that, then run this again.",
+                file=sys.stderr,
+            )
+        return 1
+    clear_setup_record(path)
+    # A managed worktree is renamed into `.trash/` and deleted on a background
+    # thread; finish that here, or exiting would leave it for the daemon's sweep.
+    wait_for_reclaims()
+    kept = f" The branch {record['branch']} is kept." if record.get("branch") else ""
+    print(f"Removed worktree {label} ({display}).{kept}")
+    return 0
+
+
+_HANDLERS = {"setup": _cmd_setup, "new": _cmd_new, "remove": _cmd_remove}
 
 
 def run_worktree_command(args) -> int:
@@ -388,6 +719,7 @@ def run_worktree_command(args) -> int:
     if handler is None:
         print(
             "usage: vicoa worktree new [NAME] [--path DIR] [--no-setup]\n"
+            "       vicoa worktree remove NAME|DIR [--force] [--keep-sessions]\n"
             "       vicoa worktree setup [PATH] [--trust] [--dry-run] [--force]\n"
             "Run `vicoa worktree --help` for details.",
             file=sys.stderr,
@@ -400,7 +732,10 @@ def add_worktree_subparser(subparsers) -> None:
     """Register the ``worktree`` subcommand tree on ``cli.py``'s subparsers."""
     parser = subparsers.add_parser(
         "worktree",
-        help="Make a worktree for this session, or run a worktree's setup commands",
+        help=(
+            "Make a worktree for this session, remove one with its sessions, or "
+            "run a worktree's setup commands"
+        ),
     )
     sub = parser.add_subparsers(dest="worktree_command")
 
@@ -446,6 +781,54 @@ def add_worktree_subparser(subparsers) -> None:
         help="API key (defaults to VICOA_API_KEY or the stored credential)",
     )
     new.add_argument(
+        "--base-url",
+        default=DEFAULT_API_URL,
+        help="Base URL of the Vicoa API server",
+    )
+
+    remove = sub.add_parser(
+        "remove",
+        help="Archive a worktree's sessions and remove its folder (keeps the branch)",
+        description=(
+            "Does what Delete worktree does in the app: archives the open "
+            "sessions filed under the worktree on this machine, runs its "
+            "worktree.teardown when the repository is trusted here, and removes "
+            "the worktree's folder. The branch is kept, so its commits stay. "
+            "Refuses a worktree with uncommitted or untracked changes unless "
+            "--force, and the one you are inside. A worktree that is already "
+            "gone (removed with git) still has its sessions archived. The "
+            "session running this command is never archived."
+        ),
+    )
+    remove.add_argument(
+        "worktree",
+        help=(
+            "The worktree's name, as the app shows it (its branch), or a folder "
+            "inside it"
+        ),
+    )
+    remove.add_argument(
+        "--path",
+        help=(
+            "A directory inside the repository to look the name up in "
+            "(default: current directory)"
+        ),
+    )
+    remove.add_argument(
+        "--force",
+        action="store_true",
+        help="Remove it even with uncommitted or untracked changes, deleting them",
+    )
+    remove.add_argument(
+        "--keep-sessions",
+        action="store_true",
+        help="Leave the worktree's sessions open (needs no sign-in)",
+    )
+    remove.add_argument(
+        "--api-key",
+        help="API key (defaults to VICOA_API_KEY or the stored credential)",
+    )
+    remove.add_argument(
         "--base-url",
         default=DEFAULT_API_URL,
         help="Base URL of the Vicoa API server",
