@@ -147,14 +147,6 @@
   "agentChatUnreadFailed": "Couldn't mark session as unread",
   "agentChatWaitingForMessages": "Waiting for messages",
   "agentConfigAgent": "Agent",
-  "agentConfigBetaLabel": "{label} (Beta)",
-  "@agentConfigBetaLabel": {
-    "placeholders": {
-      "label": {
-        "type": "Object"
-      }
-    }
-  },
   "agentConfigMode": "Mode",
   "agentConfigModel": "Model",
   "agentConfigMyAgents": "My agents",
