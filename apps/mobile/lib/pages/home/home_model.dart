@@ -7,8 +7,10 @@ import 'home_widget.dart' show HomeWidget;
 import 'checkout_branches.dart';
 import 'checkout_pull_requests.dart';
 import 'collapsed_groups.dart';
+import 'instance_merge.dart';
 import 'machine_sections.dart';
 import '/custom_code/utils/machine_utils.dart' as machine_utils;
+import '/custom_code/utils/session_liveness.dart' show SessionLiveness, isHeartbeatFresh;
 import 'project_groups.dart';
 import 'saved_date_filter.dart';
 import 'session_status.dart';
@@ -46,8 +48,15 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
   /// [getMachineSections]). Off by default.
   bool displayMachines = false;
 
-  /// The user's machines, for the Machines view's names and offline marks.
-  List<dynamic> machines = [];
+  /// The user's machines, for the Machines view's names and offline marks and
+  /// for each session's liveness. Shared through [SessionLiveness] so the
+  /// chat page, opened on top of Home, judges its session by the same rows.
+  List<dynamic> _machines = [];
+  List<dynamic> get machines => _machines;
+  set machines(List<dynamic> value) {
+    _machines = value;
+    SessionLiveness.instance.rememberMachines(value);
+  }
   DateTimeRange? customDateRange;
   Timer? _refreshTimer;
   // Instance-list events from the shared user-scoped WebSocket. The client
@@ -56,11 +65,31 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
   // Lightweight new-message arrivals (not gated on chat-page watch). Advances
   // each row's `latest_message_at` so the session list's "Xm ago" stays fresh.
   StreamSubscription<Map<String, dynamic>>? _messageArrivedSubscription;
-  // Machine rows from the socket, for the Machines view (see
-  // `_handleWsMachineEvent`), and the tick that re-reads their heartbeats'
-  // age so a machine that stops beating is shown offline on time.
+  // Machine rows from the socket, for the Machines view and for each
+  // session's liveness (see `_handleWsMachineEvent`).
   StreamSubscription<Map<String, dynamic>>? _machineSubscription;
-  Timer? _machineLivenessTimer;
+  // Re-renders Home on a clock while it is on screen. The "Xm ago" labels,
+  // each session's liveness and each machine's online mark are functions of
+  // elapsed time, and a session or machine that goes quiet sends nothing, so
+  // without a tick none of them would move.
+  Timer? _clockTimer;
+  static const Duration _clockInterval = Duration(seconds: 15);
+  // A refresh asked for while one is in flight runs once more after it,
+  // instead of being dropped: the resync a socket reconnect asks for, or the
+  // refetch a filter change needs, must not be lost to one already running.
+  bool _refreshQueued = false;
+  bool _queuedResetWindow = false;
+  bool _disposed = false;
+  // Socket rows applied while a list fetch is in flight, laid back over its
+  // snapshot when it lands (see `reconcileRows`), and sessions created in
+  // that window, which the snapshot may not have yet.
+  final Map<String, Map<String, dynamic>> _patchedDuringFetch = {};
+  final Map<String, Map<String, dynamic>> _createdDuringFetch = {};
+  // `id|status` of updates for sessions the list doesn't hold that already
+  // cost a refetch. A session the list never shows (closed, under an
+  // active-only filter) still gets a frame every 30 s while its agent runs;
+  // one refetch per id and status is enough to pick it up when it matters.
+  final Set<String> _unknownRefetched = {};
   // Coalesces UI notifies during agent streaming bursts (10-50 msg/s). Without
   // this, every message triggers a full ListView rebuild — but the visible
   // "Xm ago" is minute-granular so sub-second rebuilds are pure waste. The
@@ -149,6 +178,14 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
     _connectWs();
   }
 
+  /// [instance]'s liveness, derived from its heartbeat and its machine's
+  /// (see `session_liveness.dart`) rather than read from the `live_state`
+  /// the server stamped on the row when it was fetched, which never decays.
+  String liveStateFor(Map<dynamic, dynamic> instance) => SessionLiveness.instance.liveStateOf(instance);
+
+  bool _onOfflineMachine(Map<dynamic, dynamic> instance) =>
+      liveStateFor(instance) == actions.kLiveStateMachineOffline;
+
   /// Pull request of the checkout [instance] runs in, or null when it has
   /// none, it isn't known yet, or the card shows no branch to color.
   PrInfo? pullRequestFor(Map<String, dynamic> instance) {
@@ -174,7 +211,7 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
     for (final group in getGroupedSessions()) {
       for (final s in group.sessions) {
         if (s is! Map<String, dynamic>) continue;
-        if (s['live_state']?.toString() == actions.kLiveStateMachineOffline) continue;
+        if (_onOfflineMachine(s)) continue;
         if (_displayedBranch(s) == null) continue;
         final machineId = s['machine_id']?.toString() ?? '';
         final project = s['project']?.toString() ?? '';
@@ -203,7 +240,7 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
   /// PR, or switched a branch, while the user watched, so no other trigger
   /// comes. Re-read that session's checkout only; no other repo changed.
   void _onTurnEnded(Map<String, dynamic> instance) {
-    if (instance['live_state']?.toString() == actions.kLiveStateMachineOffline) return;
+    if (_onOfflineMachine(instance)) return;
     final machineId = instance['machine_id']?.toString() ?? '';
     final project = instance['project']?.toString() ?? '';
     if (machineId.isEmpty || project.isEmpty) return;
@@ -234,7 +271,7 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
       for (final s in group.sessions) {
         if (s is! Map<String, dynamic>) continue;
         if (sessionWorktreeBranch(s) != null) continue;
-        if (s['live_state']?.toString() == actions.kLiveStateMachineOffline) continue;
+        if (_onOfflineMachine(s)) continue;
         final machineId = s['machine_id']?.toString() ?? '';
         final project = s['project']?.toString() ?? '';
         if (machineId.isEmpty || project.isEmpty) continue;
@@ -269,6 +306,9 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
     final appState = FFAppState();
     projects = appState.cachedProjects;
     machines = appState.cachedMachines;
+    // The cached rows are only as current as when they were written; judge
+    // their liveness at that moment until the refetch lands.
+    SessionLiveness.instance.seedFromCache(appState.cachedAgentInstancesTimestamp);
 
     // Load cached data if available
     if (appState.cachedAgentInstances.isNotEmpty) {
@@ -305,33 +345,30 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
     _messageArrivedSubscription =
         client.messageArrivedEvents.listen(_handleMessageArrived);
     _machineSubscription = client.machineEvents.listen(_handleWsMachineEvent);
-    // Online is worked out from how old `last_heartbeat_at` is, and a machine
-    // that goes offline sends nothing, so its section is re-read on a clock.
-    _machineLivenessTimer = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (displayMachines && machines.isNotEmpty) _notifyUI?.call();
+    _clockTimer = Timer.periodic(_clockInterval, (_) {
+      if (!isRouteVisible) return;
+      if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
+      _notifyUI?.call();
     });
   }
 
-  // Keep the Machines view's heartbeats current from the socket. A list
+  // Keep the machines' heartbeats current from the socket, for the Machines
+  // view and for telling a session on a machine that went offline. A list
   // fetched once read every machine as offline 90 s later, until the next
   // full refresh. The server sends each connected daemon's row every 30 s; a
-  // reconnect refetches what was missed, and so does a machine the list
-  // lacks (registered since the fetch), so it lands in the server's order.
+  // reconnect refetches what was missed (the list resync fetches machines
+  // too), and so does a machine the list lacks (registered since the fetch),
+  // so it lands in the server's order. Only the Machines view shows a
+  // machine's own beat; the sessions' liveness follows on the clock.
   void _handleWsMachineEvent(Map<String, dynamic> event) {
-    if (!displayMachines) return;
-    final kind = event['event'];
-    if (kind == 'connected') {
-      unawaited(refreshMachines());
-      return;
-    }
-    if (kind != 'machine_updated') return;
+    if (event['event'] != 'machine_updated') return;
     final merged = machine_utils.mergeMachineInPlace(machines, event['data']);
     if (merged == null) {
       unawaited(refreshMachines());
       return;
     }
     machines = merged;
-    _notifyUI?.call();
+    if (displayMachines) _notifyUI?.call();
   }
 
   // Advance the matching instance's `latest_message_at` (and preview) when a
@@ -354,8 +391,7 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
 
     final existing = Map<String, dynamic>.from(agentInstances[idx] as Map);
     // Don't go backwards if a stale arrival lands after a newer one.
-    final prevAt = existing['latest_message_at']?.toString();
-    if (prevAt != null && prevAt.compareTo(createdAt) >= 0) return;
+    if (!isLaterTimestamp(createdAt, existing['latest_message_at'])) return;
 
     existing['latest_message_at'] = createdAt;
     existing['latest_message'] = data['content'];
@@ -428,6 +464,7 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
       if (_deletedInstanceIds.contains(id)) return;
       final existing = agentInstances.any((i) => i is Map && i['id'] == id);
       if (!existing) {
+        if (_isRefreshing) _createdDuringFetch[id] = Map<String, dynamic>.from(data);
         agentInstances = [data, ...agentInstances];
         _previousSessionCount = agentInstances.length;
         FFAppState().cachedAgentInstances = agentInstances;
@@ -439,11 +476,17 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
       }
     } else if (eventType == 'instance_updated') {
       if (_deletedInstanceIds.contains(id)) return;
+      final patch = <String, dynamic>{
+        for (final e in data.entries) e.key.toString(): e.value,
+      };
+      if (_isRefreshing) {
+        (_patchedDuringFetch[id] ??= <String, dynamic>{}).addAll(patch);
+      }
       final idx = agentInstances.indexWhere((i) => i is Map && i['id'] == id);
       if (idx != -1) {
         final updated = Map<String, dynamic>.from(agentInstances[idx] as Map);
         final before = updated['status']?.toString();
-        (data as Map).forEach((k, v) { updated[k.toString()] = v; });
+        updated.addAll(patch);
         agentInstances = List.from(agentInstances)..[idx] = updated;
         FFAppState().cachedAgentInstances = agentInstances;
         FFAppState().cachedAgentInstancesTimestamp = DateTime.now();
@@ -452,8 +495,11 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
         if (_workingStatuses.contains(before) && !_workingStatuses.contains(after)) {
           _onTurnEnded(updated);
         }
-      } else {
-        // Unknown instance — do a background refresh to pick it up
+      } else if (_unknownRefetched.add('$id|${patch['status']}')) {
+        // Unknown instance: refetch to pick it up, once per id and status. A
+        // session this list never holds (a closed one under an active-only
+        // filter, one past the loaded pages) keeps sending a frame every 30 s
+        // while its agent runs, and each used to cost a full list fetch.
         _fetchAllData(showLoading: false, notifyUI: true);
       }
     }
@@ -482,9 +528,15 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
     bool notifyUI = false,
     bool resetWindow = false,
   }) async {
-    if (_isRefreshing) return;
+    if (_isRefreshing) {
+      _refreshQueued = true;
+      _queuedResetWindow = _queuedResetWindow || resetWindow;
+      return;
+    }
 
     _isRefreshing = true;
+    _patchedDuringFetch.clear();
+    _createdDuringFetch.clear();
     final appState = FFAppState();
 
     if (showLoading) {
@@ -515,8 +567,9 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
       // answer never evicts the cached list (a user with no projects has no
       // linked sessions to group anyway).
       final projectsFuture = actions.apiGetProjects(includeArchived: true);
-      // The Machines view names its sections and marks the offline ones.
-      if (displayMachines) unawaited(refreshMachines());
+      // The Machines view names its sections and marks the offline ones, and
+      // every view tells a session on an offline machine by its heartbeat.
+      unawaited(refreshMachines());
       final response = await actions.apiGetAllAgentInstances(
         page: 1,
         pageSize: refreshFetchSize,
@@ -527,7 +580,13 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
         projects = refreshedProjects;
         appState.cachedProjects = refreshedProjects;
       }
-      final newInstances = (response['items'] as List?) ?? <dynamic>[];
+      // The rows were read before this response landed; what the socket
+      // delivered meanwhile is newer and won't be sent again.
+      final newInstances = reconcileRows(
+        (response['items'] as List?) ?? <dynamic>[],
+        agentInstances,
+        patches: _patchedDuringFetch,
+      );
       final pagesFetched = (newInstances.length / pageSize).ceil();
       // For a true full-range refresh, treat the fetched window as authoritative
       // (drops any locally-cached items that were deleted on the server within
@@ -538,6 +597,12 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
           !showLoading && !resetWindow && agentInstances.length > newInstances.length;
       final mergedInstances =
           mergeRefreshedInstances(newInstances, preserveExistingTail: preserveTail);
+      // A session announced while the fetch ran may be missing from its rows.
+      for (final created in _createdDuringFetch.entries) {
+        if (_deletedInstanceIds.contains(created.key)) continue;
+        if (mergedInstances.any((i) => i is Map && i['id']?.toString() == created.key)) continue;
+        mergedInstances.insert(0, created.value);
+      }
       final responseHasMore = response['hasMore'] == true;
       final responseNextPage = response['nextPage'] as int?;
 
@@ -565,6 +630,7 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
       // Update cache
       appState.cachedAgentInstances = mergedInstances;
       appState.cachedAgentInstancesTimestamp = now;
+      SessionLiveness.instance.listSynced();
 
       // Track session count changes
       final hasNewSessions = mergedInstances.length > _previousSessionCount;
@@ -608,6 +674,14 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
       }
     } finally {
       _isRefreshing = false;
+      _patchedDuringFetch.clear();
+      _createdDuringFetch.clear();
+      if (_refreshQueued && !_disposed) {
+        final resetWindow = _queuedResetWindow;
+        _refreshQueued = false;
+        _queuedResetWindow = false;
+        unawaited(_fetchAllData(showLoading: false, notifyUI: true, resetWindow: resetWindow));
+      }
     }
   }
 
@@ -828,10 +902,18 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
     }
   }
 
-  // Load data from cache
+  // Load data from cache. The chat page writes its optimistic changes
+  // (status, resume) there, so a cache that differs from the list is taken —
+  // but message arrivals are only patched into the list (not written to the
+  // cache), so each row keeps its newer latest message and heartbeat rather
+  // than jumping back in time until the refetch lands.
   void _loadFromCache(FFAppState appState) {
-    if (agentInstances.isEmpty || agentInstances != appState.cachedAgentInstances) {
-      agentInstances = appState.cachedAgentInstances;
+    final cached = appState.cachedAgentInstances;
+    if (agentInstances.isEmpty) {
+      agentInstances = cached;
+      _setLoadingState(LoadingState.loaded);
+    } else if (!identical(agentInstances, cached)) {
+      agentInstances = reconcileRows(cached, agentInstances);
       _setLoadingState(LoadingState.loaded);
     }
   }
@@ -971,7 +1053,10 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
       for (final m in machines)
         if (machine_utils.machineId(m) case final String id) id: m,
     };
-    bool online(String id) => machine_utils.isMachineOnlineFromMap(byId[id]);
+    // Judged at the same moment as the sessions, so a machine read from cache
+    // isn't marked offline before the refetch lands.
+    final asOf = SessionLiveness.instance.asOf;
+    bool online(String id) => byId[id] is Map && isHeartbeatFresh((byId[id] as Map)['last_heartbeat_at'], now: asOf);
     return (
       pinned: split.pinned.isEmpty
           ? null
@@ -1273,7 +1358,8 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
     _messageArrivedSubscription?.cancel();
     _messageArrivedFlushTimer?.cancel();
     _machineSubscription?.cancel();
-    _machineLivenessTimer?.cancel();
+    _clockTimer?.cancel();
+    _disposed = true;
     actions.VicoaWsClient.instance.release();
   }
 }

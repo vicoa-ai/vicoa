@@ -6,6 +6,7 @@ import '/l10n/app_localizations.dart';
 import '/flutter_flow/custom_functions.dart' as functions;
 import '/custom_code/widgets/index.dart' as custom_widgets;
 import '/custom_code/utils/vibing_messages.dart';
+import '/custom_code/utils/session_liveness.dart' show SessionLiveness;
 import '/custom_code/utils/chat_annotations.dart';
 import '/custom_code/utils/fork_transcript.dart';
 import '/custom_code/utils/message_time.dart';
@@ -2509,10 +2510,14 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
     return null;
   }
 
-  /// Server-derived liveness ("live" / "agent_stopped" / "machine_offline" /
-  /// "unknown"). Derived rather than stored, so it reflects the heartbeats at
-  /// fetch time; see shared/database/liveness.py.
-  String? _liveState() => _instanceField('live_state');
+  /// The session's liveness ("live" / "agent_stopped" / "machine_offline" /
+  /// "unknown"), derived from the heartbeats as of now (see
+  /// `AgentChatModel.liveState`), before the model's row has loaded from the
+  /// row Home routed us with.
+  String? _liveState() {
+    final routed = widget.instanceData;
+    return _model.liveState ?? (routed is Map ? SessionLiveness.instance.liveStateOf(routed) : null);
+  }
 
   bool _canResumeSession() => actions.canResumeSession(
         status: _instanceField('status'),

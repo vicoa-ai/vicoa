@@ -14,6 +14,7 @@ import 'package:flutter/widgets.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '/backend/supabase/supabase.dart';
+import '/custom_code/utils/session_liveness.dart' show SessionLiveness;
 import 'user_agents_cache.dart';
 import 'vicoa_api_config.dart';
 import 'vicoa_api_request.dart' show getUserToken;
@@ -339,6 +340,7 @@ class VicoaWsClient with WidgetsBindingObserver {
     if (channel != _channel) return;
     _channel = null;
     _connected = false;
+    SessionLiveness.instance.socketDown();
     _channelSub?.cancel();
     _channelSub = null;
     _clearLiveness();
@@ -395,6 +397,7 @@ class VicoaWsClient with WidgetsBindingObserver {
     final channel = _channel;
     _channel = null;
     _connected = false;
+    SessionLiveness.instance.socketDown();
     _channelSub?.cancel();
     _channelSub = null;
     _clearLiveness();
@@ -423,6 +426,7 @@ class VicoaWsClient with WidgetsBindingObserver {
     final channel = _channel;
     _channel = null;
     _connected = false;
+    SessionLiveness.instance.socketDown();
     _channelSub?.cancel();
     _channelSub = null;
     channel?.sink.close();
@@ -495,6 +499,7 @@ class VicoaWsClient with WidgetsBindingObserver {
       final channel = _channel;
       _channel = null;
       _connected = false;
+      SessionLiveness.instance.socketDown();
       _channelSub?.cancel();
       _channelSub = null;
       _clearLiveness();
@@ -531,6 +536,7 @@ class VicoaWsClient with WidgetsBindingObserver {
         final channel = _channel;
         _channel = null;
         _connected = false;
+        SessionLiveness.instance.socketDown();
         _channelSub?.cancel();
         _channelSub = null;
         _clearLiveness();
@@ -562,6 +568,7 @@ class VicoaWsClient with WidgetsBindingObserver {
       case 'server_info':
         _reconnectAttempt = 0;
         _connected = true;
+        SessionLiveness.instance.socketUp();
         _resolveConnectedWaiters();
         _emit({'event': 'connected'});
         // Keep the local user_agents cache fresh: every successful handshake
