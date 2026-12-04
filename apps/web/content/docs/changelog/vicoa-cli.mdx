@@ -5,6 +5,10 @@ description: Release notes for the Vicoa CLI and daemon — new agent support, b
 
 # Vicoa CLI
 
+### v1.10.5
+4 December, 2026
+- Fix an API key being able to move one of its agents into a team's list without being a team owner or admin. The request is now refused with a message that points to the Vicoa app
+
 ### v1.10.4
 3 December, 2026
 - Pick Claude Haiku 5.5 and Fable 5.2 in Claude Code sessions, and GPT-6.2-Sol, GPT-6.2-Astra, GPT-6.1 Terra and GPT-6-Luna in Codex sessions. The Codex models need a recent Codex CLI, and the 6.2 ones a paid ChatGPT plan
