@@ -12,6 +12,7 @@ from shared.access import instance_role as _instance_role
 from shared.database import (
     AgentInstance,
     AgentStatus,
+    Machine,
     UserInstanceAccess,
     TeamInstanceAccess,
     APIKey,
@@ -779,18 +780,19 @@ def get_user_activity(
 
 
 def get_onboarding_status(db: Session, user_id: UUID) -> dict[str, bool]:
-    """Which onboarding steps the user has done, for the dashboard checklist.
+    """Which onboarding steps the user has done, for the getting-started
+    checklists on the dashboard and the mobile home.
 
-    One round trip of four ``EXISTS`` probes, each stopping at the first
-    matching row, so the cost doesn't grow with the account's history. The
-    checklist used to read ``total_user_messages`` from ``get_user_activity``,
-    an all-time count that outran the statement timeout on large accounts and
-    left "Send your first message" unchecked for the people who had sent the
-    most.
+    One round trip of ``EXISTS`` probes, each stopping at the first matching
+    row, so the cost doesn't grow with the account's history. The checklists
+    used to read ``total_user_messages`` from ``get_user_activity``, an
+    all-time count that outran the statement timeout on large accounts and
+    left "send a message" unchecked for the people who had sent the most.
 
-    Every step is scoped to what the user owns: their own sessions, tasks on
-    their own projects (``Task.user_id`` is the project owner), and their own
-    automations.
+    Each key is a fact, not a checklist step, so a client maps the ones its
+    checklist needs. Every one is scoped to what the user owns: their own
+    machines, sessions, tasks on their own projects (``Task.user_id`` is the
+    project owner), and automations.
     """
     user_message = (
         select(Message.id)
@@ -802,6 +804,10 @@ def get_onboarding_status(db: Session, user_id: UUID) -> dict[str, bool]:
     )
     row = db.execute(
         select(
+            select(Machine.id)
+            .where(Machine.user_id == user_id)
+            .exists()
+            .label("machine_connected"),
             select(AgentInstance.id)
             .where(AgentInstance.user_id == user_id)
             .exists()
@@ -821,6 +827,7 @@ def get_onboarding_status(db: Session, user_id: UUID) -> dict[str, bool]:
         )
     ).one()
     return {
+        "machine_connected": bool(row.machine_connected),
         "agent_connected": bool(row.agent_connected),
         "message_sent": bool(row.message_sent),
         "task_created": bool(row.task_created),

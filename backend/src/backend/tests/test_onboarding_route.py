@@ -18,6 +18,7 @@ from shared.database import (
 from shared.database.enums import AgentStatus, SenderType
 
 NOTHING_DONE = {
+    "machine_connected": False,
     "agent_connected": False,
     "message_sent": False,
     "task_created": False,
@@ -49,12 +50,17 @@ def _message(db: Session, instance: AgentInstance, sender: SenderType) -> None:
     db.flush()
 
 
-def _automation(db: Session, owner: User) -> None:
+def _machine(db: Session, owner: User) -> Machine:
     machine = Machine(
         user_id=owner.id, display_name="box", hostname="box.local", home_dir="/home/u"
     )
     db.add(machine)
     db.flush()
+    return machine
+
+
+def _automation(db: Session, owner: User) -> None:
+    machine = _machine(db, owner)
     db.add(
         Automation(
             user_id=owner.id,
@@ -83,6 +89,17 @@ def test_a_new_account_has_done_nothing(authenticated_client: TestClient) -> Non
 
     assert response.status_code == 200
     assert response.json() == NOTHING_DONE
+
+
+def test_a_registered_machine_counts_before_any_session(
+    authenticated_client: TestClient, test_db: Session, test_user: User
+) -> None:
+    _machine(test_db, test_user)
+
+    body = authenticated_client.get("/api/v1/onboarding").json()
+
+    assert body["machine_connected"] is True
+    assert body["agent_connected"] is False
 
 
 def test_agent_messages_alone_are_not_a_sent_message(
