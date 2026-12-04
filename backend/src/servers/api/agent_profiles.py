@@ -9,7 +9,9 @@ drift.
 
 Deliberately narrower than the dashboard's: no avatar endpoints. Uploading an
 image is not a terminal gesture, and leaving it out keeps this module free of the
-storage/Pillow dependency chain.
+storage/Pillow dependency chain. Only personal agents either: a ``team_id`` is
+ignored on create and refused on update, since a team's list is managed (with
+its owner/admin check) from the dashboard.
 """
 
 # NB: no ``from __future__ import annotations`` — it would stringify the
@@ -109,6 +111,15 @@ def update_agent(
             status_code=status.HTTP_404_NOT_FOUND, detail="Agent not found"
         )
     supplied = payload.model_dump(exclude_unset=True)
+    # This route edits the caller's own agents only. Moving one into a team's
+    # list needs that team's owner/admin, which the dashboard route checks, so
+    # it is refused here before anything is written. An explicit null is a
+    # no-op: the profile loaded above is already personal.
+    if supplied.pop("team_id", None) is not None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Moving an agent into a team's list isn't supported here. Use the Vicoa app.",
+        )
     next_agent = supplied.get("agent", profile.agent)
     if "config" in supplied or "agent" in supplied:
         supplied["config"] = normalize_session_config(
