@@ -30,7 +30,7 @@ from shared.database import (
     TaskComment,
 )
 from shared.database.liveness import LiveState, compute_live_state, is_fresh
-from shared.database.automation_models import AutomationRun
+from shared.database.automation_models import Automation, AutomationRun
 from shared.hooks import CAPABILITY_GRANT_WRITE, run_user_delete_hooks
 from sqlalchemy import (
     and_,
@@ -775,6 +775,56 @@ def get_user_activity(
         "total_user_messages": total_user_messages,
         "total_messages": total_messages,
         "total_sessions": int(total_sessions or 0),
+    }
+
+
+def get_onboarding_status(db: Session, user_id: UUID) -> dict[str, bool]:
+    """Which onboarding steps the user has done, for the dashboard checklist.
+
+    One round trip of four ``EXISTS`` probes, each stopping at the first
+    matching row, so the cost doesn't grow with the account's history. The
+    checklist used to read ``total_user_messages`` from ``get_user_activity``,
+    an all-time count that outran the statement timeout on large accounts and
+    left "Send your first message" unchecked for the people who had sent the
+    most.
+
+    Every step is scoped to what the user owns: their own sessions, tasks on
+    their own projects (``Task.user_id`` is the project owner), and their own
+    automations.
+    """
+    user_message = (
+        select(Message.id)
+        .where(
+            Message.agent_instance_id == AgentInstance.id,
+            Message.sender_type == SenderType.USER,
+        )
+        .exists()
+    )
+    row = db.execute(
+        select(
+            select(AgentInstance.id)
+            .where(AgentInstance.user_id == user_id)
+            .exists()
+            .label("agent_connected"),
+            select(AgentInstance.id)
+            .where(AgentInstance.user_id == user_id, user_message)
+            .exists()
+            .label("message_sent"),
+            select(Task.id)
+            .where(Task.user_id == user_id)
+            .exists()
+            .label("task_created"),
+            select(Automation.id)
+            .where(Automation.user_id == user_id)
+            .exists()
+            .label("automation_created"),
+        )
+    ).one()
+    return {
+        "agent_connected": bool(row.agent_connected),
+        "message_sent": bool(row.message_sent),
+        "task_created": bool(row.task_created),
+        "automation_created": bool(row.automation_created),
     }
 
 

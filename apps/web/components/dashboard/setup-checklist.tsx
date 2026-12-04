@@ -4,14 +4,19 @@
  * Floating "Continue setup" checklist — a persistent onboarding guide that
  * floats at the bottom-left of the dashboard content pane. It renders for any
  * signed-in user (web *and* the desktop app); it hides itself when there's no
- * signed-in Supabase user, i.e. desktop local-only mode, where the cloud
- * fetches below wouldn't be authenticated. Each row is derived from live
- * account data (not stored flags), so it can't drift out of the real state:
+ * signed-in user, i.e. desktop local-only mode, where the cloud fetches below
+ * wouldn't be authenticated. Each row is derived from live account data (not
+ * stored flags), so it can't drift out of the real state. One call,
+ * `GET /onboarding`, answers all four with cheap existence checks:
  *
- *   • Connect a coding agent   → any registered agent instance (free, from ctx)
- *   • Send your first message  → activity.total_user_messages > 0
- *   • Create a task            → a task on one of your own projects (or unfiled)
- *   • Create an automation     → listAutomations().length > 0
+ *   • Connect a coding agent   → the user has any session
+ *   • Send your first message  → a user-sent message in one of their sessions
+ *   • Create a task            → a task on one of their own projects (or unfiled)
+ *   • Create an automation     → they own an automation
+ *
+ * (The message step used to read `total_user_messages` from `/activity`, an
+ * all-time count that timed out on large accounts, so the people who had sent
+ * the most messages were the ones told to send their first.)
  *
  * A mobile-app step was intentionally left out: the only backend signal is an
  * active push token, which Vicoa registers ONLY when notifications are enabled
@@ -19,15 +24,22 @@
  * who provably use the app have no token — the card would never auto-hide for
  * them. Re-add once a real "logged in on mobile" signal exists.
  *
+ * Nothing is shown until that first call has answered. The cache below is
+ * per-origin localStorage, so a new device, the web app next to the desktop
+ * app, or cleared storage all start from an empty cache; showing it at once
+ * would draw every step unchecked and then tick them off one by one, even for
+ * an account that finished onboarding long ago. Waiting means an account with
+ * everything done never sees the card, and one part-way through sees its real
+ * progress in a single frame.
+ *
  * Persisted UI state (dismissed / collapsed / cached completion) is keyed by
  * the signed-in user id, so two accounts on the same browser don't leak state
  * into each other.
  *
  * API-call discipline: completion is monotonic (you can't un-connect, un-send,
- * etc.), so each satisfied step is cached and never re-checked. A step's backend
- * call is skipped once it's known-done; once every step is done (or the user
- * dismisses the card) the component makes zero backend calls on later loads and
- * renders nothing.
+ * etc.), so each satisfied step is cached and never re-checked. Once every step
+ * is done (or the user dismisses the card) the component makes zero backend
+ * calls on later loads and renders nothing.
  *
  * Rows are actionable: clicking one routes to the relevant flow. The card
  * collapses to a compact pill and auto-hides at 100% or on dismiss.
@@ -85,6 +97,10 @@ function readChecks(uid: string): Checks {
   }
 }
 
+function allStepsDone(checks: Checks): boolean {
+  return STEP_IDS.every((id) => checks[id]);
+}
+
 export function SetupChecklist() {
   const router = useRouter();
   const { api, recentInstances } = useAgentDashboard();
@@ -98,6 +114,9 @@ export function SetupChecklist() {
   const [dismissed, setDismissed] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [checks, setChecks] = useState<Checks>(EMPTY_CHECKS);
+  // True once `GET /onboarding` has answered in this mount. The card stays
+  // hidden until then (see the header comment).
+  const [synced, setSynced] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -113,14 +132,7 @@ export function SetupChecklist() {
       if (uid) {
         setDismissed(localStorage.getItem(`${DISMISSED_KEY}:${uid}`) === 'true');
         setCollapsed(localStorage.getItem(`${COLLAPSED_KEY}:${uid}`) === 'true');
-        // Merge cache over any completion already derived in-memory (e.g. the
-        // connect effect) so seeding never clobbers a fresh true.
-        const cached = readChecks(uid);
-        setChecks((prev) => {
-          const merged: Checks = { ...cached };
-          for (const k of STEP_IDS) if (prev[k]) merged[k] = true;
-          return merged;
-        });
+        setChecks(readChecks(uid));
       }
       setHydrated(true);
     })();
@@ -129,27 +141,19 @@ export function SetupChecklist() {
     };
   }, []);
 
-  // Connecting an agent shows up in the shared instance list (free — the
-  // context loads it regardless). Fold it into `checks` so it caches too.
-  useEffect(() => {
-    if (recentInstances.length > 0 && !checks.connect) {
-      setChecks((c) => ({ ...c, connect: true }));
-    }
-  }, [recentInstances.length, checks.connect]);
-
   // A snapshot of `checks` for the fetch to read without being a dependency
   // (so a step flipping done doesn't retrigger the whole fetch).
   const checksRef = useRef(checks);
   checksRef.current = checks;
+  const syncedRef = useRef(synced);
+  syncedRef.current = synced;
 
-  // Re-run the checks when the session set changes (a new session may have
-  // added the first message, etc.). We key on `latest_message_at` as well as
-  // `chat_length` because sending a message advances the former live — the
-  // context's WS `onNewMessage` handler patches `latest_message_at`, but
-  // nothing updates `chat_length` on a sent message (the `instance-update`
-  // frame omits it). Without it, `instanceSig` never changes on a sent
-  // message, so `getActivity()` is never re-checked and the "Send your first
-  // message" step stays stale until a full page reload.
+  // Re-check when the session set changes: a new session connects an agent,
+  // and a sent message is what completes the message step. We key on
+  // `latest_message_at` as well as `chat_length` because sending a message
+  // advances the former live — the context's WS `onNewMessage` handler patches
+  // `latest_message_at`, but nothing updates `chat_length` on a sent message
+  // (the `instance-update` frame omits it).
   const instanceSig = useMemo(
     () =>
       recentInstances
@@ -158,65 +162,60 @@ export function SetupChecklist() {
     [recentInstances],
   );
 
+  // One request at a time. A trigger that lands while one is out is folded
+  // into a single follow-up, so a burst of streamed messages costs at most
+  // two calls rather than one per message.
+  const inFlightRef = useRef(false);
+  const rerunRef = useRef(false);
+
   const refresh = useCallback(async () => {
     if (!api) return;
-    const c = checksRef.current;
-    const jobs: Promise<void>[] = [];
-    if (!c.message) {
-      jobs.push(
-        api
-          .getActivity()
-          .then((a) => {
-            if ((a?.total_user_messages ?? 0) > 0) setChecks((p) => ({ ...p, message: true }));
-          })
-          .catch(() => {}),
-      );
+    if (inFlightRef.current) {
+      rerunRef.current = true;
+      return;
     }
-    if (!c.task) {
-      // Only a task on your own board counts: the list also carries tasks on
-      // boards shared with you, and someone else's task is not a step you took.
-      jobs.push(
-        Promise.all([api.listTasks(), api.listProjects(true)])
-          .then(([t, projects]) => {
-            const own = new Set(projects.filter((p) => p.role === 'owner').map((p) => p.id));
-            if (t.some((task) => task.project_id === null || own.has(task.project_id))) {
-              setChecks((p) => ({ ...p, task: true }));
-            }
-          })
-          .catch(() => {}),
-      );
+    inFlightRef.current = true;
+    try {
+      do {
+        rerunRef.current = false;
+        try {
+          const s = await api.getOnboardingStatus();
+          // OR into what we know: completion only ever moves forward.
+          setChecks((p) => ({
+            connect: p.connect || s.agent_connected,
+            message: p.message || s.message_sent,
+            task: p.task || s.task_created,
+            automation: p.automation || s.automation_created,
+          }));
+          setSynced(true);
+        } catch {
+          // Stay hidden (or as last shown); the next trigger retries.
+        }
+      } while (rerunRef.current);
+    } finally {
+      inFlightRef.current = false;
     }
-    if (!c.automation) {
-      jobs.push(
-        api
-          .listAutomations()
-          .then((a) => {
-            if ((a?.length ?? 0) > 0) setChecks((p) => ({ ...p, automation: true }));
-          })
-          .catch(() => {}),
-      );
-    }
-    if (jobs.length) await Promise.all(jobs);
   }, [api]);
 
   useEffect(() => {
     if (!hydrated || !userId || dismissed) return;
     const c = checksRef.current;
     // Everything already known-done → no backend calls at all.
-    if (STEP_IDS.every((id) => c[id])) return;
+    if (allStepsDone(c)) return;
+    // After the first answer, a session change can only complete the session
+    // steps; task and automation creates nudge through onboarding-progress.
+    if (syncedRef.current && c.connect && c.message) return;
     void refresh();
   }, [refresh, instanceSig, dismissed, hydrated, userId]);
 
   // Creating a task or automation touches neither the instance list nor the WS
   // stream, so `instanceSig` never changes and the effect above wouldn't
   // re-check those steps. The create flows emit an onboarding-progress nudge —
-  // re-run the checks on it (still gated by the monotonic per-step cache in
-  // `refresh`, so satisfied steps are never re-fetched and an all-done card
-  // makes no calls).
+  // re-run the checks on it (an all-done card makes no calls).
   useEffect(() => {
     if (!hydrated || !userId || dismissed) return;
     return subscribeOnboardingProgress(() => {
-      if (STEP_IDS.every((id) => checksRef.current[id])) return;
+      if (allStepsDone(checksRef.current)) return;
       void refresh();
     });
   }, [refresh, dismissed, hydrated, userId]);
@@ -294,21 +293,28 @@ export function SetupChecklist() {
   const pct = Math.round((completed / total) * 100);
   const doneSig = STEP_IDS.map((id) => (checks[id] ? '1' : '0')).join('');
 
+  // The arrival state is known once the cache is read and, unless the cache
+  // already says everything is done, the server has answered. The card shows
+  // only from then on.
+  const known = hydrated && userId !== null && (synced || allDone);
+  const visible = known && !dismissed && !allDone;
+
   // --- Analytics ---------------------------------------------------------
   // "Shown" once per mount when the card is actually visible.
   const shownRef = useRef(false);
   useEffect(() => {
-    if (hydrated && userId && !dismissed && !allDone && !shownRef.current) {
+    if (visible && !shownRef.current) {
       shownRef.current = true;
       posthog.capture('setup_checklist_shown', { completed, total });
     }
-  }, [hydrated, userId, dismissed, allDone, completed, total]);
+  }, [visible, completed, total]);
 
-  // Per-step completion, only for transitions during this session (steps
-  // already done on arrival are seeded silently so returning users don't
-  // re-fire events).
+  // Per-step completion, only for transitions during this visit. Steps already
+  // done when the state became known are seeded silently, so a returning user
+  // (or an empty cache filling in from the server) doesn't re-fire events.
   const reportedRef = useRef<Set<StepId> | null>(null);
   useEffect(() => {
+    if (!known) return;
     const doneIds = STEP_IDS.filter((id) => checks[id]);
     if (reportedRef.current === null) {
       reportedRef.current = new Set(doneIds);
@@ -321,24 +327,24 @@ export function SetupChecklist() {
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [doneSig]);
+  }, [known, doneSig]);
 
-  // "All done" — once per session, and never for users who arrive complete.
-  const completedFiredRef = useRef(false);
-  const firstAllDoneRunRef = useRef(true);
+  // "All done" — once per visit, and never for users who arrive complete.
+  // null until the arrival state is known.
+  const completedFiredRef = useRef<boolean | null>(null);
   useEffect(() => {
-    if (firstAllDoneRunRef.current) {
-      firstAllDoneRunRef.current = false;
-      if (allDone) completedFiredRef.current = true; // arrived complete → stay quiet
+    if (!known) return;
+    if (completedFiredRef.current === null) {
+      completedFiredRef.current = allDone; // arrived complete → stay quiet
       return;
     }
     if (allDone && !completedFiredRef.current) {
       completedFiredRef.current = true;
       posthog.capture('setup_checklist_completed');
     }
-  }, [allDone]);
+  }, [known, allDone]);
 
-  if (!hydrated || !userId || dismissed || allDone) return null;
+  if (!visible) return null;
 
   return (
     <div className="w-full">
