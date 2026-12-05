@@ -718,7 +718,7 @@ A repository can declare **worktree setup commands** in a committed `.vicoa/conf
 vicoa worktree setup                 # set up the worktree you're in
 vicoa worktree setup ~/path/to/worktree
 vicoa worktree setup --dry-run       # just list the commands
-vicoa worktree setup --trust         # …and let the daemon auto-run this repo's setup from now on
+vicoa worktree setup --trust         # …and let the daemon auto-run these commands until they change
 ```
 
 ```json
@@ -739,10 +739,10 @@ Each command is echoed, then run in the worktree with `bash` (PowerShell on Wind
 | Flag | Meaning |
 |---|---|
 | `--dry-run` | Print the numbered command list; run nothing |
-| `--trust` | Mark the source repository as trusted on this machine so new worktrees set up automatically |
+| `--trust` | Trust the source repository's setup and teardown commands, as they are now, on this machine, so new worktrees set up automatically until they change |
 | `--force` | Run even while another setup run for the same worktree is in progress |
 
-> **Trust.** A cloned repository's `vicoa.json` can contain arbitrary shell, so the daemon only **auto-runs** setup for repositories you have approved on that machine (the dashboard asks the first time). Typing `vicoa worktree setup` yourself is that approval for one run — nothing is gated — and `--trust` records it for the future. The run's progress and log are what the session header's setup badge shows in the dashboard.
+> **Trust.** A cloned repository's `vicoa.json` can contain arbitrary shell, so the daemon only **auto-runs** a repository's setup, and its teardown when a worktree is removed, once you have approved those commands on that machine (the dashboard asks the first time and shows both). Approval covers the commands as they were: when a pull or an edit changes the setup or the teardown, nothing runs on its own until you approve again, and a teardown changed in the worktree being removed doesn't run. Typing `vicoa worktree setup` yourself is that approval for one run, so nothing is gated, and `--trust` records it for the future (it also lists the teardown it covers). The run's progress and log are what the session header's setup badge shows in the dashboard.
 
 ## Machine-readable output
 

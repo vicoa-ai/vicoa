@@ -198,6 +198,10 @@ function markSessionSetupCommands(
   instanceId: string,
   payload: {
     commands: string[];
+    /** The repo's teardown, sent with an untrusted setup so the confirm can show
+     * it (approving lets it run unattended on removal). `null` = an older
+     * daemon that doesn't send it. */
+    teardownCommands: string[] | null;
     trusted: boolean;
     sourceRepo: string;
     env: Record<string, string>;
@@ -1900,6 +1904,9 @@ function NewSessionContent() {
         commands: Array.isArray(result.setup_commands)
           ? result.setup_commands.filter((c): c is string => typeof c === 'string')
           : [],
+        teardownCommands: Array.isArray(result.teardown_commands)
+          ? result.teardown_commands.filter((c): c is string => typeof c === 'string')
+          : null,
         trusted: result.setup_trusted === true,
         sourceRepo: spawn.directory,
         // VICOA_* hook env resolved by the daemon; the session view exports it

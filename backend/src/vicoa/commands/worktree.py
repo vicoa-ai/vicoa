@@ -30,8 +30,9 @@ the daemon does, so the dashboard's setup badge reflects a CLI run too.
 
 Trust: typing ``setup`` is consent for this run, exactly like typing the
 commands yourself, so there is no gate here; every command is echoed before it
-runs. ``--trust`` additionally records the repo as trusted so the daemon
-auto-runs its setup for new worktrees from now on.
+runs. ``--trust`` additionally records the repo's setup and teardown commands,
+as they are now, as trusted, so the daemon auto-runs them for new worktrees
+until either changes.
 """
 
 from __future__ import annotations
@@ -184,7 +185,7 @@ def _execute_setup(
 def _cmd_setup(args) -> int:
     from vicoa.rpc.worktree_setup import (
         current_branch,
-        read_committed_config_commands,
+        read_committed_config,
         read_setup_status,
     )
     from vicoa.rpc.worktree_trust import grant_repo_trust, is_repo_trusted
@@ -197,7 +198,8 @@ def _cmd_setup(args) -> int:
         return 2
     worktree_root, source_repo = resolved
 
-    commands = read_committed_config_commands(source_repo, "setup")
+    config = read_committed_config(source_repo)
+    commands = config.setup
     if not commands:
         print(
             f"Nothing to run: {source_repo} has no worktree.setup in "
@@ -226,10 +228,20 @@ def _cmd_setup(args) -> int:
         return 1
 
     if args.trust:
-        grant_repo_trust(source_repo)
-        print(
-            f"Trusted {source_repo}: new worktrees from it will set up automatically."
+        # The grant covers the setup that runs below and the teardown read with
+        # it; teardown isn't echoed by the run, so list it here.
+        teardown = config.teardown
+        grant_repo_trust(
+            source_repo, setup_commands=commands, teardown_commands=teardown
         )
+        print(
+            f"Trusted {source_repo}: new worktrees from it will set up automatically "
+            "until its worktree commands change."
+        )
+        if teardown:
+            print("Its teardown, which runs when a worktree is removed:")
+            for i, cmd in enumerate(teardown, start=1):
+                print(f"  {i}. {cmd}")
 
     branch = current_branch(worktree_root)
     print(f"Worktree: {worktree_root}")
@@ -250,9 +262,9 @@ def _cmd_setup(args) -> int:
         print(f"\nSetup done: {n} command{'s' if n != 1 else ''} in {elapsed:.1f}s.")
         if not is_repo_trusted(source_repo):
             print(
-                "Note: this repository's setup isn't trusted on this machine yet, so "
-                "new worktrees won't run it automatically. Re-run with --trust to "
-                "allow that."
+                "Note: this repository's worktree commands aren't trusted on this "
+                "machine, or changed since they were, so new worktrees won't run "
+                "setup automatically. Re-run with --trust to allow that."
             )
         return 0
 
@@ -319,7 +331,7 @@ def _file_session(args, session_id: str, branch: str) -> str | None:
 def _cmd_new(args) -> int:
     from vicoa.rpc.worktree_ops import create_worktree
     from vicoa.rpc.worktree_setup import current_branch, read_committed_config_commands
-    from vicoa.rpc.worktree_trust import is_repo_trusted
+    from vicoa.rpc.worktree_trust import trusted_commands
 
     start = os.path.realpath(os.path.expanduser(args.path or "."))
     resolved = _resolve_checkout(start)
@@ -369,14 +381,16 @@ def _cmd_new(args) -> int:
             print("Filed this session under it.")
 
     commands = read_committed_config_commands(source_repo, "setup")
+    trusted = trusted_commands(source_repo) if commands and not args.no_setup else None
     if commands and args.no_setup:
         print(f"Setup skipped. Run `vicoa worktree setup {path}` to run it.")
-    elif commands and not is_repo_trusted(source_repo):
-        # The daemon's gate, unchanged: a repo's setup is arbitrary shell, and
-        # only a repo trusted on this machine runs it without being asked.
+    elif commands and (trusted is None or trusted.setup != commands):
+        # The daemon's gate: a repo's setup is arbitrary shell, and only the
+        # commands the user approved on this machine run without being asked.
         print(
-            "Setup not run: this repository's worktree setup isn't trusted on this "
-            f"machine. Run `vicoa worktree setup {path}` to run it."
+            "Setup not run: this repository's worktree commands aren't trusted on "
+            "this machine, or changed since they were. Run "
+            f"`vicoa worktree setup {path}` to run it."
         )
     elif commands:
         print()
@@ -537,19 +551,22 @@ def _run_teardown(worktree_root: str, source_repo: str) -> None:
         read_committed_config_commands,
         run_worktree_teardown,
     )
-    from vicoa.rpc.worktree_trust import is_repo_trusted
+    from vicoa.rpc.worktree_trust import is_teardown_trusted
 
-    if not read_committed_config_commands(worktree_root, "teardown"):
+    teardown = read_committed_config_commands(worktree_root, "teardown")
+    if not teardown:
         return
-    if not is_repo_trusted(source_repo):
+    if not is_teardown_trusted(source_repo, teardown):
         print(
             "Teardown not run: this repository's worktree commands aren't trusted "
-            "on this machine."
+            "on this machine, or changed since they were."
         )
         return
     print("Running teardown:")
     try:
-        result = run_worktree_teardown(worktree_root, source_repo, on_event=_echo_event)
+        result = run_worktree_teardown(
+            worktree_root, source_repo, commands=teardown, on_event=_echo_event
+        )
     except Exception as exc:  # noqa: BLE001 - teardown is best-effort, as in the daemon
         print(f"Teardown failed ({exc}); removing anyway.", file=sys.stderr)
         return
@@ -854,8 +871,9 @@ def add_worktree_subparser(subparsers) -> None:
         "--trust",
         action="store_true",
         help=(
-            "Also mark the source repository as trusted on this machine, so the "
-            "daemon runs its setup automatically for new worktrees"
+            "Also trust the source repository's setup and teardown commands, as "
+            "they are now, on this machine, so the daemon runs them automatically "
+            "for new worktrees until they change"
         ),
     )
     setup.add_argument(

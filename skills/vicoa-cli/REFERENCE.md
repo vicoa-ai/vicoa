@@ -575,7 +575,7 @@ dashboard's setup badge shows it.
 | Flag | Meaning |
 |---|---|
 | `--dry-run` | List the commands that would run, without running them |
-| `--trust` | Also mark the source repository as trusted on this machine, so the daemon sets up new worktrees automatically |
+| `--trust` | Also trust the source repository's setup and teardown commands, as they are now, on this machine, so the daemon runs them for new worktrees until they change |
 | `--force` | Run even if a setup run for this worktree is already in progress |
 
 Each command runs in the worktree under a login shell with
@@ -586,10 +586,15 @@ repository's working tree, so a linked worktree runs the same setup as the
 checkout it was forked from.
 
 **Trust.** A cloned repository's config can contain arbitrary shell, so the
-daemon only *auto-runs* setup for repositories approved on that machine. Typing
-the command yourself is approval for that one run — nothing is gated — and
-`--trust` records it for the future. Reach for this to re-run after a failed
-automatic setup, or to bring up a worktree whose setup never ran.
+daemon only *auto-runs* setup (and teardown, on removal) once those commands
+are approved on that machine. Approval covers the commands as they were: a
+change to the setup or the teardown asks again, and a teardown edited in the
+worktree being removed doesn't run. Typing the command yourself is approval for
+that one run, so nothing is gated, and `--trust` records it for the future
+(printing the teardown it covers). Reach for this to re-run after a failed
+automatic setup, or to bring up a worktree whose setup never ran (`vicoa
+worktree new` prints "Setup not run" when the commands aren't trusted or
+changed since).
 
 ## Machine-readable output
 

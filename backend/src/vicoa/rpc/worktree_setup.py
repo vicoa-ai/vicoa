@@ -30,7 +30,10 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Literal
+from typing import TYPE_CHECKING, Any, Callable, Literal
+
+if TYPE_CHECKING:
+    from protocol.worktree_config import WorktreeConfig
 
 # Per-command wall-clock ceiling and a whole-hook budget. Generous defaults —
 # `npm ci` on a cold cache is slow — but bounded so a hang can't run forever.
@@ -477,15 +480,15 @@ def run_commands(
     return hook_result
 
 
-def read_committed_config_commands(source_repo: str, hook: HookName) -> list[str]:
-    """Read the committed worktree config from the repo, return one hook's commands.
+def read_committed_config(source_repo: str) -> WorktreeConfig:
+    """Read the committed worktree config from the repo: both hooks, from one file.
 
     Looks for ``.vicoa/config.json`` first, then a root ``vicoa.json`` (see
     ``COMMITTED_CONFIG_FILES``) — the first that exists AND parses to a non-empty
     config wins, so a stray empty file never shadows the other. Read from the
     working tree (not committed HEAD) so users can iterate without committing. Any
-    read/parse error yields ``[]`` — a broken file must never break a spawn.
-    Import kept local so the daemon's hot import path stays lean.
+    read/parse error yields an empty config — a broken file must never break a
+    spawn. Import kept local so the daemon's hot import path stays lean.
     """
     from protocol.worktree_config import (
         COMMITTED_CONFIG_FILES,
@@ -494,7 +497,6 @@ def read_committed_config_commands(source_repo: str, hook: HookName) -> list[str
     )
 
     root = Path(os.path.expanduser(source_repo)).resolve()
-    config = WorktreeConfig()
     for rel in COMMITTED_CONFIG_FILES:
         try:
             with open(root / rel, encoding="utf-8") as fh:
@@ -503,8 +505,14 @@ def read_committed_config_commands(source_repo: str, hook: HookName) -> list[str
             continue
         parsed = parse_committed_config(data)
         if not parsed.is_empty():
-            config = parsed
-            break
+            return parsed
+    return WorktreeConfig()
+
+
+def read_committed_config_commands(source_repo: str, hook: HookName) -> list[str]:
+    """One hook's commands from the repo's committed worktree config
+    (:func:`read_committed_config`)."""
+    config = read_committed_config(source_repo)
     return config.setup if hook == "setup" else config.teardown
 
 
@@ -529,6 +537,7 @@ def run_worktree_setup(
     worktree_path: str,
     source_repo: str,
     *,
+    commands: list[str] | None = None,
     project_id: str | None = None,
     on_event: Callable[[SetupEvent], None] | None = None,
     abort: threading.Event | None = None,
@@ -539,8 +548,12 @@ def run_worktree_setup(
     tree and runs it in ``worktree_path``. Callers stream ``on_event`` into a
     :class:`SetupRunRecorder` so any client (web, mobile, an automation with no
     client at all) can read progress back over ``worktree-setup-status``.
+    ``commands`` is the list the caller checked trust against, so the run is
+    exactly what was approved even if the file changes meanwhile; ``None``
+    reads it here.
     """
-    commands = read_committed_config_commands(source_repo, "setup")
+    if commands is None:
+        commands = read_committed_config_commands(source_repo, "setup")
     if not commands:
         return HookResult(hook="setup")
     return run_commands(
@@ -559,6 +572,7 @@ def run_worktree_teardown(
     worktree_path: str,
     repo_dir: str,
     *,
+    commands: list[str] | None = None,
     project_id: str | None = None,
     on_event: Callable[[SetupEvent], None] | None = None,
     abort: threading.Event | None = None,
@@ -569,8 +583,10 @@ def run_worktree_teardown(
     deleted, so its working tree is the authoritative copy. Non-fatal by
     contract: the caller runs this best-effort and proceeds with the removal
     regardless of the outcome. Branch is best-effort, only for the injected env.
+    ``commands``, as for setup, is the list the caller checked trust against.
     """
-    commands = read_committed_config_commands(worktree_path, "teardown")
+    if commands is None:
+        commands = read_committed_config_commands(worktree_path, "teardown")
     if not commands:
         return HookResult(hook="teardown")
     return run_commands(

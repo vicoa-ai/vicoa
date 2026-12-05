@@ -2890,13 +2890,7 @@ class MachineDaemon:
                 return {"error": "worktree-setup-status requires a worktree_path"}
             return read_setup_status(worktree_path)
         if method == "worktree-trust-grant":
-            from vicoa.rpc.worktree_trust import grant_repo_trust
-
-            repo_dir = (frame.get("params") or {}).get("directory")
-            if not isinstance(repo_dir, str) or not repo_dir.strip():
-                return {"error": "worktree-trust-grant requires a directory"}
-            grant_repo_trust(repo_dir)
-            return {"ok": True}
+            return self._grant_worktree_trust(frame.get("params") or {})
         if method == "worktree-run-setup":
             return self._run_worktree_setup_background(frame.get("params") or {})
         if method == "list-open-apps":
@@ -3840,19 +3834,24 @@ class MachineDaemon:
             # to exactly one run. Best-effort: never fail a launched spawn.
             try:
                 from vicoa.rpc.worktree_setup import (
-                    read_committed_config_commands,
+                    read_committed_config,
                     worktree_env_vars,
                 )
 
                 source_repo = str(worktree_info["repo_root"])
                 worktree_path = str(worktree_info["path"])
-                setup_commands = read_committed_config_commands(source_repo, "setup")
+                config = read_committed_config(source_repo)
+                setup_commands = config.setup
                 if setup_commands:
                     started = self._start_worktree_setup(
                         worktree_path, source_repo, commands=setup_commands
                     )
                     if started.get("error") == "untrusted":
                         result["setup_commands"] = setup_commands
+                        # The confirm shows teardown too: approving the repo
+                        # lets it run unattended when the worktree is removed.
+                        # The client hands both lists back with the grant.
+                        result["teardown_commands"] = config.teardown
                         result["setup_trusted"] = False
                         result["setup_env"] = worktree_env_vars(
                             worktree_path=worktree_path,
@@ -3873,6 +3872,39 @@ class MachineDaemon:
                 print(f"[daemon] worktree setup resolve failed: {exc}")
         return result
 
+    def _grant_worktree_trust(self, params: dict[str, Any]) -> dict[str, Any]:
+        """`worktree-trust-grant`: the user approved a repo's worktree commands.
+
+        `setup_commands` / `teardown_commands` are the lists the confirm showed;
+        the grant covers those, so a repo edited after the confirm asks again.
+        A client that sends neither (an older one) trusts what the repo holds
+        now. `directory` is the SOURCE repo the commands came from.
+        """
+        from protocol.worktree_config import normalize_lifecycle_commands
+        from vicoa.rpc.worktree_trust import grant_repo_trust
+
+        repo_dir = params.get("directory")
+        if not isinstance(repo_dir, str) or not repo_dir.strip():
+            return {"error": "worktree-trust-grant requires a directory"}
+        shown: dict[str, list[str] | None] = {}
+        for hook in ("setup", "teardown"):
+            value = params.get(f"{hook}_commands")
+            if value is None:
+                shown[hook] = None
+            elif isinstance(value, list) and all(isinstance(c, str) for c in value):
+                shown[hook] = normalize_lifecycle_commands(value)
+            else:
+                return {
+                    "error": f"worktree-trust-grant: {hook}_commands must be a "
+                    "list of strings"
+                }
+        grant_repo_trust(
+            repo_dir,
+            setup_commands=shown["setup"],
+            teardown_commands=shown["teardown"],
+        )
+        return {"ok": True}
+
     def _start_worktree_setup(
         self,
         worktree_path: str,
@@ -3884,7 +3916,9 @@ class MachineDaemon:
 
         The single entry point for both spawn and the `worktree-run-setup` RPC.
         Trust-gated on the source repo (`{"error": "untrusted"}` when the user
-        hasn't approved its vicoa.json on this machine). One run per worktree at
+        hasn't approved its vicoa.json's commands, as they are now, on this
+        machine; `commands` the caller read that aren't those count the same).
+        It runs the commands the trust check saw. One run per worktree at
         a time — a second request while one is in flight answers
         `already_running` instead of racing two installs. Progress goes to a
         `SetupRunRecorder` (read back over `worktree-setup-status`) and, as
@@ -3894,15 +3928,16 @@ class MachineDaemon:
             HookResult,
             SetupEvent,
             SetupRunRecorder,
-            read_committed_config_commands,
             run_worktree_setup,
         )
-        from vicoa.rpc.worktree_trust import is_repo_trusted
+        from vicoa.rpc.worktree_trust import trusted_commands
 
-        if not is_repo_trusted(source_repo):
+        trusted = trusted_commands(source_repo)
+        if trusted is None:
             return {"error": "untrusted"}
-        if commands is None:
-            commands = read_committed_config_commands(source_repo, "setup")
+        if commands is not None and commands != trusted.setup:
+            return {"error": "untrusted"}
+        commands = trusted.setup
         if not commands:
             return {"ok": True, "started": False, "total": 0}
 
@@ -3933,7 +3968,7 @@ class MachineDaemon:
         def _run() -> None:
             try:
                 result: HookResult = run_worktree_setup(
-                    worktree_path, source_repo, on_event=_log
+                    worktree_path, source_repo, commands=commands, on_event=_log
                 )
                 if recorder is not None:
                     recorder.finish(result)
@@ -3991,14 +4026,27 @@ class MachineDaemon:
         if not isinstance(worktree_path, str) or not isinstance(repo_dir, str):
             return
         # Teardown runs unattended, so there is no confirm to show here — it only
-        # fires when the repo is already trusted (the user approved setup at least
-        # once). An untrusted repo's teardown is skipped, same as its setup.
-        from vicoa.rpc.worktree_trust import is_repo_trusted
-
-        if not is_repo_trusted(repo_dir):
-            return
+        # fires when the repo is already trusted (the user approved its commands,
+        # teardown included, and they haven't changed since) and the teardown in
+        # the worktree being removed is the approved one. Anything else is
+        # skipped, same as an untrusted repo's setup.
         try:
-            from vicoa.rpc.worktree_setup import SetupEvent, run_worktree_teardown
+            from vicoa.rpc.worktree_setup import (
+                SetupEvent,
+                read_committed_config_commands,
+                run_worktree_teardown,
+            )
+            from vicoa.rpc.worktree_trust import is_teardown_trusted
+
+            teardown = read_committed_config_commands(worktree_path, "teardown")
+            if not teardown:
+                return
+            if not is_teardown_trusted(repo_dir, teardown):
+                print(
+                    "[daemon] worktree teardown skipped: its commands aren't "
+                    f"trusted on this machine: {worktree_path}"
+                )
+                return
 
             def _log(event: SetupEvent) -> None:
                 if event.type == "output" and event.chunk:
@@ -4009,7 +4057,9 @@ class MachineDaemon:
                         f"-> exit {event.exit_code}"
                     )
 
-            result = run_worktree_teardown(worktree_path, repo_dir, on_event=_log)
+            result = run_worktree_teardown(
+                worktree_path, repo_dir, commands=teardown, on_event=_log
+            )
             if result.results and not result.ok:
                 print(f"[daemon] worktree teardown reported failures: {worktree_path}")
         except Exception as exc:  # noqa: BLE001 - teardown is best-effort
