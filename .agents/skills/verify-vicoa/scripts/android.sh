@@ -16,6 +16,7 @@
 #   android.sh key KEYCODE            # e.g. KEYCODE_BACK, KEYCODE_ENTER
 #   android.sh shot NAME [--out DIR]  # screenshot to DIR/NAME.png (default: the state dir)
 #   android.sh down                   # stop the emulator this script started
+#   android.sh clean                  # delete the APK build
 #
 #   --repo DIR   the checkout (default: the git checkout of the current directory)
 #
@@ -231,6 +232,12 @@ cmd_shot() {
   echo "$dir/$name.png"
 }
 
+cmd_clean() {
+  rm -rf "$REPO/apps/mobile/build/app"
+  rm -f "$STATE/apk" "$STATE/built_sha" "$STATE/url"
+  log "deleted the APK build in $REPO/apps/mobile/build/app"
+}
+
 cmd_down() {
   if [ -z "$(serial)" ]; then log "no emulator of ours for $REPO"; return 0; fi
   online && adbs emu kill >/dev/null 2>&1 || true
@@ -252,5 +259,6 @@ case $CMD in
   key) cmd_key ;;
   shot) cmd_shot ;;
   down) cmd_down ;;
+  clean) cmd_clean ;;
   *) sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

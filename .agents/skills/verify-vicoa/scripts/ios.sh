@@ -18,18 +18,25 @@
 #   ios.sh shot NAME [--out DIR]      # screenshot to DIR/NAME.png (default: the state dir)
 #   ios.sh show                       # open Device Hub to watch
 #   ios.sh down                       # shut down and delete the simulator this script created
+#   ios.sh clean                      # delete the build's private DerivedData and module cache
 #
 #   --repo DIR   the checkout (default: the git checkout of the current directory)
 #
 # The build needs SUPABASE_URL / SUPABASE_ANON_KEY (the app signs in with
 # Supabase): --env-json FILE, or both in the environment. VICOA_API_URL and
 # VICOA_WS_URL come from --url. Debug builds only; a release build ignores them.
+#
+# The build writes only inside the checkout (apps/mobile/build/dd and
+# build/modcache), never Xcode's shared DerivedData or module cache: a build that
+# runs out of disk there leaves truncated modules that break every project's
+# builds. A watchdog stops it below VICOA_VERIFY_BUILD_STOP_MIB free (2560).
 set -euo pipefail
 
 STATE_ROOT=${VICOA_VERIFY_STATE_ROOT:-/tmp/vicoa-verify}
 AXE=${AXE:-axe}
 DEVICE_HUB="$(xcode-select -p)/../Applications/DeviceHub.app"
 DISK_FLOOR_GIB=${VICOA_VERIFY_DISK_FLOOR_GIB:-5}
+BUILD_STOP_MIB=${VICOA_VERIFY_BUILD_STOP_MIB:-2560}
 
 die() { echo "ios.sh: $*" >&2; exit 1; }
 log() { echo "ios.sh: $*" >&2; }
@@ -79,6 +86,8 @@ mobile_rev() {
   echo "$rev"
 }
 free_gib() { df -g / | awk 'NR == 2 { print $4 }'; }
+# The data volume, where builds and swap land; / is the sealed system volume.
+free_mib() { df -m /System/Volumes/Data 2>/dev/null | awk 'NR == 2 { print $4 }' || df -m / | awk 'NR == 2 { print $4 }'; }
 flutter_cmd() { if command -v fvm >/dev/null 2>&1 && [ -f "$REPO/apps/mobile/.fvmrc" ]; then echo "fvm flutter"; else echo flutter; fi; }
 device_hub_running() { pgrep -f 'DeviceHub.app/Contents/MacOS/DeviceHub' >/dev/null 2>&1; }
 ensure_device_hub() {
@@ -134,11 +143,29 @@ cmd_build() {
     defines+=("--dart-define=SUPABASE_URL=$SUPABASE_URL" "--dart-define=SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY")
   fi
   defines+=("--dart-define=VICOA_API_URL=$URL" "--dart-define=VICOA_WS_URL=$ws")
+  local mob="$REPO/apps/mobile" pid status=0 stopped=0
   log "building apps/mobile for the simulator against $URL (log: $STATE/build.log)"
-  (cd "$REPO/apps/mobile" && $(flutter_cmd) pub get >"$STATE/build.log" 2>&1 &&
-    $(flutter_cmd) build ios --simulator --debug "${defines[@]}" >>"$STATE/build.log" 2>&1) ||
+  # Flutter writes the defines into the Xcode config and installs the pods; xcodebuild builds.
+  (cd "$mob" && $(flutter_cmd) pub get >"$STATE/build.log" 2>&1 &&
+    $(flutter_cmd) build ios --simulator --debug --config-only "${defines[@]}" >>"$STATE/build.log" 2>&1) ||
     { tail -n 30 "$STATE/build.log" >&2; die "build failed (log: $STATE/build.log)"; }
-  local app="$REPO/apps/mobile/build/ios/iphonesimulator/Runner.app"
+  (cd "$mob/ios" && exec xcodebuild -workspace Runner.xcworkspace -scheme Runner -configuration Debug \
+    -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' ARCHS="$(uname -m)" \
+    -derivedDataPath "$mob/build/dd" MODULE_CACHE_DIR="$mob/build/modcache" \
+    build >>"$STATE/build.log" 2>&1) &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    if [ "$(free_mib)" -lt "$BUILD_STOP_MIB" ]; then
+      stopped=1
+      kill "$pid" 2>/dev/null || true
+      break
+    fi
+    sleep 5
+  done
+  wait "$pid" || status=$?
+  [ "$stopped" = 0 ] || die "stopped the build: under ${BUILD_STOP_MIB} MiB free. Run: ios.sh clean, free space, build again."
+  [ "$status" = 0 ] || { grep -E 'error:|\*\* BUILD FAILED' "$STATE/build.log" | tail -n 20 >&2; die "build failed (log: $STATE/build.log)"; }
+  local app="$mob/build/dd/Build/Products/Debug-iphonesimulator/Runner.app"
   [ -d "$app" ] || die "no $app after the build"
   printf '%s\n' "$app" >"$STATE/app"
   printf '%s\n' "$URL" >"$STATE/url"
@@ -234,6 +261,12 @@ cmd_shot() {
 
 cmd_show() { open "$DEVICE_HUB"; }
 
+cmd_clean() {
+  rm -rf "$REPO/apps/mobile/build/dd" "$REPO/apps/mobile/build/modcache"
+  rm -f "$STATE/app" "$STATE/built_sha" "$STATE/url"
+  log "deleted the build's DerivedData and module cache in $REPO/apps/mobile/build"
+}
+
 cmd_down() {
   local u
   u=$(udid)
@@ -256,5 +289,6 @@ case $CMD in
   shot) cmd_shot ;;
   show) cmd_show ;;
   down) cmd_down ;;
+  clean) cmd_clean ;;
   *) sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

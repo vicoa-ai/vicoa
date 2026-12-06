@@ -148,7 +148,10 @@ $I shot <name> --repo "$T/head" --out <evidence dir>
   reports success and nothing happens; `doctor` then says `input=read-only`,
   and only what reading the screen, screenshots and deep links reach can be
   verified. Point `AXE` at a newer `axe` if the one on PATH is older.
-- `build` refuses under 5 GiB free; a build takes minutes and a few GB.
+- `build` refuses under 5 GiB free, and writes only inside the checkout
+  (`apps/mobile/build/dd`, `build/modcache`, about 4 GB), never Xcode's shared
+  DerivedData or module cache; it stops itself below 2.5 GiB free. `clean`
+  deletes those folders.
 - A build can fail with `Cannot find type 'RustBuffer'` in the Superscript pod.
   It is the pod's build order, not the change: on 2026-12-06 it failed twice
   and passed on the third try with nothing changed. Build again.
@@ -250,7 +253,9 @@ author's evidence. You did not write the code.
 Stop what you started and keep the evidence:
 
 ```bash
-$I down --repo "$T/head"; $A down --repo "$T/head"; $SP down --repo "$T/head"   # and base, if you ran it
+$I down --repo "$T/head"; $I clean --repo "$T/head"    # the simulator, then the build's private caches
+$A down --repo "$T/head"; $A clean --repo "$T/head"
+$SP down --repo "$T/head"                                # and base, if you ran it
 git worktree remove "$T/head"; git worktree remove "$T/base"
 ```
 
