@@ -5,6 +5,14 @@ description: Release notes for the Vicoa CLI and daemon — new agent support, b
 
 # Vicoa CLI
 
+### v1.10.6
+6 December, 2026
+- Add `vicoa worktree remove <name|dir>`, which does what Delete worktree does in the app: it archives the open sessions filed under the worktree on this computer, runs the repository's teardown if the repository is trusted, and removes the folder but keeps the branch. It refuses a worktree with uncommitted or untracked changes unless you pass `--force`, the worktree your shell is in, and the main checkout. Plain `git worktree remove` left those sessions open in the app, pointing at a folder that no longer existed
+- Add `vicoa session archive <id>...` to archive sessions from the terminal the way Archive does in the app, reporting each one
+- Approving a repository's worktree setup now covers its commands, not the folder. The repository stays trusted only while its `worktree.setup` and `worktree.teardown` commands are unchanged, so a pull that edits them asks again instead of running the new ones. Teardown is listed in the approval and runs on its own only when it is the approved one. Reformatting the config doesn't ask again, and a repository you approved before this release asks once more
+- Fix a message being lost when an agent's output held a NUL or a lone surrogate character, for example a tool printing a binary file. The message failed to save and the request returned an error; those characters are now stored as U+FFFD. Task comments with them no longer end in a server error
+- Fix the Profile page's message counts timing out on accounts with many sessions. The all-time "Total messages" count is gone because it includes agent output, and your own message counts stay
+
 ### v1.10.5
 4 December, 2026
 - Fix an API key being able to move one of its agents into a team's list without being a team owner or admin. The request is now refused with a message that points to the Vicoa app
