@@ -5,6 +5,13 @@ description: Release notes for the Vicoa iOS and Android apps — new features, 
 
 # Mobile App
 
+### v1.8.2
+6 December, 2026
+- Tapping a notification for a session now opens that chat, including when the app was closed. Before, the tap could leave you on Home
+- The chat opens straight away and loads in the background. A session that can't load shows an error with Retry instead of "Waiting for messages", messages already on screen stay when a refresh fails, and a session that was deleted or is no longer shared with you says "Session unavailable"
+- A notification that an agent has a new step opens the chat too, like one that asks you a question
+- The getting started card on Home makes one quick check and appears once it knows your progress, so it no longer shows up after each sign-in and ticks steps off one by one
+
 ### v1.8.1
 4 December, 2026
 - Home keeps each session's status up to date without a refresh. A session whose agent stopped or whose computer went to sleep no longer keeps its working spinner, and the "5m ago" times keep moving
