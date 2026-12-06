@@ -51,9 +51,14 @@ extra arguments straight through:
 ./run.sh build apk         # any other flutter subcommand works too
 ```
 
-Before `run`, the wrapper points debug builds at a local dev stack
-(`scripts/backend_toggle.py local`, an edit to `vicoa_api_config.dart`); use
-`DEBUG_BACKEND=prod ./run.sh` to stay on production.
+For `run`, the wrapper points debug builds at a local dev stack
+(`--dart-define=VICOA_API_URL=http://localhost:8000` and
+`--dart-define=VICOA_WS_URL=ws://localhost:8080/ws`); use
+`DEBUG_BACKEND=prod ./run.sh` to stay on production. Pass your own
+`VICOA_API_URL` and `VICOA_WS_URL` to point at another backend, such as a
+branch preview. Release builds ignore both and always use production. The
+defines are compile-time, so switching backends takes a fresh `./run.sh`, not
+a hot restart.
 
 Or invoke Flutter directly with the flag:
 
