@@ -333,6 +333,36 @@ def test_new_runs_setup_only_for_a_trusted_repo(
     assert not (Path(_last_line(capsys.readouterr().out)) / "set-up").exists()
 
 
+def test_trust_covers_the_commands_as_they_were(
+    repo: Path,
+    worktree: Path,
+    home: Path,
+    no_session: None,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def config(setup: list[str]) -> None:
+        (repo / ".vicoa").mkdir(exist_ok=True)
+        (repo / ".vicoa" / "config.json").write_text(
+            json.dumps({"worktree": {"setup": setup, "teardown": ["echo bye"]}})
+        )
+
+    config(['touch "$VICOA_WORKTREE_PATH/set-up"'])
+    assert _run("setup", str(worktree), "--trust") == 0
+    out = capsys.readouterr().out
+    # The run echoes setup; the teardown the grant also covers is listed.
+    assert "Its teardown, which runs when a worktree is removed:" in out
+    assert "1. echo bye" in out
+
+    assert _run("new", "same", "--path", str(repo)) == 0
+    assert (Path(_last_line(capsys.readouterr().out)) / "set-up").exists()
+
+    config(['touch "$VICOA_WORKTREE_PATH/set-up"', "echo more"])
+    assert _run("new", "changed", "--path", str(repo)) == 0
+    out = capsys.readouterr().out
+    assert "Setup not run" in out and "changed since" in out
+    assert not (Path(_last_line(out)) / "set-up").exists()
+
+
 def test_new_files_the_running_session_under_the_worktree(
     repo: Path,
     home: Path,

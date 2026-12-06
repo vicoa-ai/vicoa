@@ -138,6 +138,15 @@ def home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     return h
 
 
+def _commit_config(repo: Path, worktree: dict) -> None:
+    """Commit a `vicoa.json` to the repo, so worktrees made after carry it too."""
+    import json
+
+    (repo / "vicoa.json").write_text(json.dumps({"worktree": worktree}))
+    subprocess.run(["git", "-C", str(repo), "add", "vicoa.json"], check=True)
+    subprocess.run(["git", "-C", str(repo), "commit", "-q", "-m", "cfg"], check=True)
+
+
 def test_git_worktree_list_dispatched_to_handler(
     daemon: MachineDaemon, committed_repo: Path, home: Path
 ):
@@ -167,20 +176,17 @@ def test_git_worktree_remove_dispatched_to_handler(
 def test_git_worktree_remove_runs_teardown_first(
     daemon: MachineDaemon, committed_repo: Path, home: Path
 ):
-    import json
-
     from vicoa.rpc.worktree_ops import create_worktree
     from vicoa.rpc.worktree_trust import grant_repo_trust
 
-    # Teardown only fires for a trusted repo (the source repo, keyed by path).
-    grant_repo_trust(str(committed_repo))
-    created = create_worktree(str(committed_repo))
     # Marker lands in the source repo (survives the removal) so we can prove the
     # teardown ran against the worktree before `git worktree remove` deleted it.
     marker = committed_repo / "teardown_ran"
-    (Path(created["path"]) / "vicoa.json").write_text(
-        json.dumps({"worktree": {"teardown": [f"touch {marker}"]}})
-    )
+    _commit_config(committed_repo, {"teardown": [f"touch {marker}"]})
+    # Teardown only fires for a trusted repo (the source repo, keyed by path),
+    # and only the teardown the grant covered.
+    grant_repo_trust(str(committed_repo))
+    created = create_worktree(str(committed_repo))
     frame = {
         "method": "git-worktree-remove",
         "params": {
@@ -198,16 +204,14 @@ def test_git_worktree_remove_runs_teardown_first(
 def test_git_worktree_remove_teardown_failure_does_not_block(
     daemon: MachineDaemon, committed_repo: Path, home: Path
 ):
-    import json
-
     from vicoa.rpc.worktree_ops import create_worktree
     from vicoa.rpc.worktree_trust import grant_repo_trust
 
+    # The marker proves the teardown ran (and then failed), not that it was skipped.
+    marker = committed_repo / "teardown_started"
+    _commit_config(committed_repo, {"teardown": [f"touch {marker}", "exit 7"]})
     grant_repo_trust(str(committed_repo))
     created = create_worktree(str(committed_repo))
-    (Path(created["path"]) / "vicoa.json").write_text(
-        json.dumps({"worktree": {"teardown": "exit 7"}})
-    )
     frame = {
         "method": "git-worktree-remove",
         "params": {
@@ -219,6 +223,7 @@ def test_git_worktree_remove_teardown_failure_does_not_block(
     # A failing teardown is non-fatal — the removal still succeeds.
     result = daemon._handle_rpc_request(frame)
     assert result == {"ok": True}
+    assert marker.exists()
     assert not Path(created["path"]).exists()
 
 
@@ -263,6 +268,122 @@ def test_worktree_trust_grant_dispatched(
     assert is_repo_trusted(str(committed_repo)) is True
 
 
+def test_worktree_trust_grant_covers_the_lists_the_confirm_showed(
+    daemon: MachineDaemon, committed_repo: Path, home: Path
+):
+    import json
+
+    from vicoa.rpc.worktree_trust import is_repo_trusted
+
+    (committed_repo / "vicoa.json").write_text(
+        json.dumps({"worktree": {"setup": ["make"], "teardown": ["make clean"]}})
+    )
+    # The confirm showed an older setup: the grant covers that, not the repo.
+    stale = daemon._handle_rpc_request(
+        {
+            "method": "worktree-trust-grant",
+            "params": {
+                "directory": str(committed_repo),
+                "setup_commands": ["make", "make install"],
+                "teardown_commands": ["make clean"],
+            },
+        }
+    )
+    assert stale == {"ok": True}
+    assert is_repo_trusted(str(committed_repo)) is False
+
+    shown = daemon._handle_rpc_request(
+        {
+            "method": "worktree-trust-grant",
+            "params": {
+                "directory": str(committed_repo),
+                "setup_commands": ["make"],
+                "teardown_commands": ["make clean"],
+            },
+        }
+    )
+    assert shown == {"ok": True}
+    assert is_repo_trusted(str(committed_repo)) is True
+
+
+def test_worktree_trust_grant_rejects_malformed_lists(
+    daemon: MachineDaemon, committed_repo: Path, home: Path
+):
+    from vicoa.rpc.worktree_trust import is_repo_trusted
+
+    result = daemon._handle_rpc_request(
+        {
+            "method": "worktree-trust-grant",
+            "params": {"directory": str(committed_repo), "teardown_commands": "x"},
+        }
+    )
+    assert "error" in result
+    assert is_repo_trusted(str(committed_repo)) is False
+
+
+def test_git_worktree_remove_skips_teardown_after_the_repo_changed(
+    daemon: MachineDaemon, committed_repo: Path, home: Path
+):
+    from vicoa.rpc.worktree_ops import create_worktree
+    from vicoa.rpc.worktree_trust import grant_repo_trust
+
+    marker = committed_repo / "teardown_ran"
+    _commit_config(committed_repo, {"teardown": [f"touch {marker}"]})
+    grant_repo_trust(str(committed_repo))
+    created = create_worktree(str(committed_repo))
+    # A pull changes the source repo's teardown after the grant. The worktree
+    # still holds the approved one, but the repo now asks again, so nothing
+    # runs unattended until the user approves the new commands.
+    _commit_config(committed_repo, {"teardown": [f"touch {marker}", "echo new"]})
+
+    result = daemon._handle_rpc_request(
+        {
+            "method": "git-worktree-remove",
+            "params": {
+                "cwd": str(committed_repo),
+                "worktree_path": created["path"],
+                "force": True,
+            },
+        }
+    )
+    assert result == {"ok": True}
+    assert not marker.exists()
+    assert not Path(created["path"]).exists()
+
+
+def test_git_worktree_remove_skips_a_teardown_edited_in_the_worktree(
+    daemon: MachineDaemon, committed_repo: Path, home: Path
+):
+    import json
+
+    from vicoa.rpc.worktree_ops import create_worktree
+    from vicoa.rpc.worktree_trust import grant_repo_trust
+
+    _commit_config(committed_repo, {"teardown": ["true"]})
+    grant_repo_trust(str(committed_repo))
+    created = create_worktree(str(committed_repo))
+    # The worktree's own config (what teardown reads) no longer matches the
+    # approved teardown: an edit on its branch must not run unattended.
+    marker = committed_repo / "edited_teardown_ran"
+    (Path(created["path"]) / "vicoa.json").write_text(
+        json.dumps({"worktree": {"teardown": [f"touch {marker}"]}})
+    )
+
+    result = daemon._handle_rpc_request(
+        {
+            "method": "git-worktree-remove",
+            "params": {
+                "cwd": str(committed_repo),
+                "worktree_path": created["path"],
+                "force": True,
+            },
+        }
+    )
+    assert result == {"ok": True}
+    assert not marker.exists()
+    assert not Path(created["path"]).exists()
+
+
 def test_worktree_trust_grant_requires_directory(daemon: MachineDaemon):
     result = daemon._handle_rpc_request(
         {"method": "worktree-trust-grant", "params": {}}
@@ -302,13 +423,13 @@ def test_worktree_run_setup_trusted_runs_in_background(
     from vicoa.rpc.worktree_ops import create_worktree
     from vicoa.rpc.worktree_trust import grant_repo_trust
 
-    grant_repo_trust(str(committed_repo))
     created = create_worktree(str(committed_repo))
     # Marker outside the worktree so it survives; config on the source repo.
     marker = committed_repo / "bg_setup_ran"
     (committed_repo / "vicoa.json").write_text(
         json.dumps({"worktree": {"setup": [f"touch {marker}"]}})
     )
+    grant_repo_trust(str(committed_repo))
     result = daemon._handle_rpc_request(
         {
             "method": "worktree-run-setup",
@@ -358,7 +479,6 @@ def test_worktree_run_setup_records_progress_and_dedupes(
     from vicoa.rpc.worktree_ops import create_worktree
     from vicoa.rpc.worktree_trust import grant_repo_trust
 
-    grant_repo_trust(str(committed_repo))
     created = create_worktree(str(committed_repo))
     # A gate the test releases, so the run is observably in flight.
     gate = committed_repo / "gate"
@@ -376,6 +496,7 @@ def test_worktree_run_setup_records_progress_and_dedupes(
             }
         )
     )
+    grant_repo_trust(str(committed_repo))
     params = {"worktree_path": created["path"], "directory": str(committed_repo)}
     first = daemon._handle_rpc_request(
         {"method": "worktree-run-setup", "params": params}

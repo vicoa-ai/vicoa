@@ -592,14 +592,25 @@ export async function rpcGitWorktreeRemove(
 
 /** Trust a repo's committed `vicoa.json` so its worktree setup/teardown commands
  *  may run on this machine (persisted daemon-side, per repo path). `directory` is
- *  the SOURCE repo the setup came from, not the worktree. */
+ *  the SOURCE repo the setup came from, not the worktree. `shown` is what the
+ *  confirm listed: the grant covers exactly those commands, so a repo that
+ *  changes afterwards asks again. `teardown: null` = the daemon didn't send its
+ *  teardown (an older one), so it isn't claimed as shown. */
 export async function rpcWorktreeTrustGrant(
   machineId: string,
   directory: string,
+  shown?: { setup: string[]; teardown: string[] | null },
 ): Promise<void> {
-  const result = await getRpcClient(machineId).callRpc(machineId, 'worktree-trust-grant', {
-    directory,
-  });
+  const params: Record<string, unknown> = { directory };
+  if (shown) {
+    params.setup_commands = shown.setup;
+    if (shown.teardown !== null) params.teardown_commands = shown.teardown;
+  }
+  const result = await getRpcClient(machineId).callRpc(
+    machineId,
+    'worktree-trust-grant',
+    params,
+  );
   if (typeof result.error === 'string') {
     throw new RpcError(result.error);
   }

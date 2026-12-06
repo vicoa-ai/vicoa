@@ -123,7 +123,14 @@ def test_spawn_new_worktree_untrusted_hands_setup_to_the_client(
     # is untrusted, so the daemon must NOT run it — the client confirms first.
     marker = committed_repo / "must_not_run"
     (committed_repo / "vicoa.json").write_text(
-        json.dumps({"worktree": {"setup": [f"touch {marker}", "npm run build"]}})
+        json.dumps(
+            {
+                "worktree": {
+                    "setup": [f"touch {marker}", "npm run build"],
+                    "teardown": ["docker compose down"],
+                }
+            }
+        )
     )
     daemon = _prep_daemon(monkeypatch)
     _patch_popen(monkeypatch, {})
@@ -141,6 +148,8 @@ def test_spawn_new_worktree_untrusted_hands_setup_to_the_client(
     # Contract: `setup_commands` present ⇔ the daemon did not run them. An old
     # web shows its confirm and types these into the terminal itself.
     assert result.get("setup_commands") == [f"touch {marker}", "npm run build"]
+    # Approving runs teardown unattended later, so the confirm lists it too.
+    assert result.get("teardown_commands") == ["docker compose down"]
     assert result.get("setup_trusted") is False
     assert result.get("worktree_setup") == {
         "status": "untrusted",
@@ -624,3 +633,41 @@ def test_a_resume_keeps_the_title_it_has(
 
     assert "error" not in result, result
     assert SESSION_TITLE_ENV not in calls["env"]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="setup engine assumes bash")
+def test_spawn_asks_again_once_the_repo_commands_change(
+    monkeypatch: pytest.MonkeyPatch, home: Path, committed_repo: Path
+):
+    import json
+
+    from vicoa.rpc.worktree_trust import grant_repo_trust
+
+    marker = committed_repo / "setup_ran"
+    setup = [f"touch {marker}"]
+    (committed_repo / "vicoa.json").write_text(
+        json.dumps({"worktree": {"setup": setup, "teardown": ["echo bye"]}})
+    )
+    grant_repo_trust(str(committed_repo))
+    # A pull changes only the teardown.
+    (committed_repo / "vicoa.json").write_text(
+        json.dumps({"worktree": {"setup": setup, "teardown": ["echo changed"]}})
+    )
+    daemon = _prep_daemon(monkeypatch)
+    _patch_popen(monkeypatch, {})
+
+    result = daemon.spawn_session_rpc(
+        {
+            "params": {
+                "directory": str(committed_repo),
+                "agent": "claude",
+                "worktree": {"new": True},
+            }
+        }
+    )
+
+    assert result.get("setup_trusted") is False
+    assert result.get("setup_commands") == setup
+    assert result.get("teardown_commands") == ["echo changed"]
+    assert result["worktree_setup"]["status"] == "untrusted"
+    assert not marker.exists()
