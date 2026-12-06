@@ -409,7 +409,10 @@ class Message(Base):
         # USER rows through it reads every message row, agent output included.
         # This partial index holds only the USER rows, a small share of the
         # table, so those counts are answered from the index. Built
-        # CONCURRENTLY, see migration 7d2e4b9c1a35.
+        # CONCURRENTLY, see migration 7d2e4b9c1a35. It stays index-only as
+        # long as autovacuum keeps up with new rows; migration dff56b49db31
+        # tunes the table for that (storage parameters, which autogenerate
+        # doesn't track).
         Index(
             "ix_messages_user_instance_created",
             "agent_instance_id",
