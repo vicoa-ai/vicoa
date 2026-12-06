@@ -64,9 +64,10 @@ Flags:
   `SUPABASE_URL` and `SUPABASE_ANON_KEY` first (`apps/mobile/env.json` has
   them). Identity only: the data stays in the preview's database. There are no
   Ada/Bea accounts, so seeds write rows for the person who signs in (find them
-  in `users` by email after their first sign-in). Point the app at the preview
-  in the debug branch of `apps/mobile/lib/custom_code/actions/vicoa_api_config.dart`
-  (`https://<public_url>` and `wss://<public_url>/ws`), and never commit that file.
+  in `users` by email after their first sign-in). Point a debug build of the app
+  at the preview with `./run.sh --dart-define=VICOA_API_URL=https://<public_url>
+  --dart-define=VICOA_WS_URL=wss://<public_url>/ws` from `apps/mobile`; no file
+  changes.
 
 ## 2. Seed what the change needs
 

@@ -29,10 +29,20 @@ case "${1:-}" in
   * ) SUB="$1"; shift ;;
 esac
 
-# `run` points debug builds at a local dev stack (localhost:8000 / :8080) by
-# editing vicoa_api_config.dart; DEBUG_BACKEND=prod ./run.sh keeps production.
+# `run` points debug builds at a local dev stack (localhost:8000 / :8080) with
+# two dart-defines (see vicoa_api_config.dart); DEBUG_BACKEND=prod ./run.sh
+# keeps production. A VICOA_API_URL you pass yourself (a preview, say) wins.
 if [ "$SUB" = run ]; then
-  python3 "$DIR/scripts/backend_toggle.py" "${DEBUG_BACKEND:-local}"
+  case "${DEBUG_BACKEND:-local}" in
+    local)
+      case " $* " in
+        *VICOA_API_URL=*) : ;;
+        *) set -- --dart-define=VICOA_API_URL=http://localhost:8000 \
+             --dart-define=VICOA_WS_URL=ws://localhost:8080/ws "$@" ;;
+      esac ;;
+    prod) : ;;
+    *) echo "DEBUG_BACKEND must be local or prod, not '$DEBUG_BACKEND'" >&2; exit 1 ;;
+  esac
 fi
 
 exec flutter "$SUB" --dart-define-from-file="$ENV_FILE" "$@"

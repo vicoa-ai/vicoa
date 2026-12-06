@@ -184,9 +184,13 @@ state via `FFAppState`, Supabase auth with social login, and custom actions in
 preserving the custom code — see [`apps/mobile/AGENTS.md`](./apps/mobile/AGENTS.md).
 
 **Pointing the app at your own backend.** The published app talks to Vicoa's
-production backend over Supabase. To run a dev build against your own stack, edit
-`getVicoaApiBaseUrl` / `getVicoaWsUrl` in
-`lib/custom_code/actions/vicoa_api_config.dart` and build the app yourself. Your
+production backend over Supabase. To run a dev build against your own stack, pass
+it as two compile-time defines,
+`--dart-define=VICOA_API_URL=https://<your-backend>` and
+`--dart-define=VICOA_WS_URL=wss://<your-server>/ws` (`./run.sh` passes a local
+`dev-start.sh` stack by default). Release builds ignore the defines; for a release
+build of your own, change the two production URLs in
+`lib/custom_code/actions/vicoa_api_config.dart`. Your
 backend must run the **same auth provider** the app authenticates with (see
 [Auth providers in local development](#auth-providers-in-local-development)) — the
 app uses Supabase, so run the backend in `supabase` mode against **your own
