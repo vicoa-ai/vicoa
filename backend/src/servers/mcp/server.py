@@ -10,6 +10,7 @@ from fastmcp import FastMCP, Context
 from fastmcp.server.dependencies import get_access_token
 from .jwt_auth import JWTTokenVerifier
 from shared.config import settings
+from shared.stored_text import StoredText
 
 from .models import AskQuestionResponse, EndSessionResponse, LogStepResponse
 from .descriptions import (
@@ -73,7 +74,7 @@ mcp = FastMCP("Agent Dashboard MCP Server", auth=auth)
 @require_auth
 async def log_step_tool(
     agent_instance_id: str | None = None,
-    step_description: str = "",
+    step_description: StoredText = "",
     _user_id: str = "",  # Injected by decorator
 ) -> LogStepResponse:
     agent_type = detect_agent_type_from_headers()
@@ -93,7 +94,7 @@ async def log_step_tool(
 async def ask_question_tool(
     ctx: Context,
     agent_instance_id: str | None = None,
-    question_text: str | None = None,
+    question_text: StoredText | None = None,
     _user_id: str = "",  # Injected by decorator
 ) -> AskQuestionResponse:
     return await ask_question_impl(

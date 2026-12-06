@@ -5,6 +5,7 @@ from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator
+from shared.stored_text import StoredText
 
 from servers.shared.models import (
     BaseEndSessionRequest,
@@ -332,7 +333,7 @@ class CreateMessageRequest(BaseModel):
     agent_type: str | None = Field(
         None, description="Type of agent (e.g., 'claude_code', 'cursor')"
     )
-    content: str = Field(
+    content: StoredText = Field(
         ..., description="Message content (step description or question text)"
     )
     requires_user_input: bool = Field(
@@ -368,7 +369,7 @@ class CreateUserMessageRequest(BaseModel):
     agent_instance_id: str = Field(
         ..., description="Agent instance ID to send the message to"
     )
-    content: str = Field(..., description="Message content")
+    content: StoredText = Field(..., description="Message content")
     mark_as_read: bool = Field(
         True,
         description="Whether to mark this message as read (update last_read_message_id)",

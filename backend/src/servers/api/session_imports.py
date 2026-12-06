@@ -41,6 +41,7 @@ from shared.database.models import AgentInstance, Message
 from shared.database.project_matching import resolve_or_create_project_id_for_session
 from shared.database.session import get_db
 from shared.session_resume import native_handle_key, native_handle_keys
+from shared.stored_text import StoredText
 
 from .auth import get_current_user_id
 from .routers import _broadcast_instance_update, _resolve_owned_machine_id
@@ -64,7 +65,7 @@ MAX_NAME_CHARS = 255
 
 class ImportedMessage(BaseModel):
     sender: Literal["user", "agent"]
-    content: str
+    content: StoredText
     created_at: datetime
     message_metadata: dict[str, Any] | None = None
 
