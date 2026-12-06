@@ -20,6 +20,7 @@ from shared.telemetry import (
 from shared.pg_listener import start_hub, stop_hub
 from shared.hooks import run_app_setup, start_lifespan_hooks, stop_lifespan_hooks
 from shared.access_handlers import install_access_exception_handlers
+from shared.validation_errors import install_validation_error_handler
 from .api import (
     activity,
     agent_profiles,
@@ -141,6 +142,8 @@ app.add_middleware(
 
 # AccessDenied → 403, CapabilityDenied → 402 (collaboration §4 / §6).
 install_access_exception_handlers(app)
+# A refused request is a 422 even when its input can't be encoded as UTF-8.
+install_validation_error_handler(app)
 
 
 @app.exception_handler(SAOperationalError)

@@ -29,6 +29,7 @@ from shared.telemetry import (
     drop_known_uvicorn_noise,
     version_telemetry,
 )
+from shared.validation_errors import install_validation_error_handler
 
 # Import the pre-configured MCP server
 from servers.mcp.server import mcp
@@ -248,6 +249,8 @@ app.exception_handler(IntegrityError)(
 # the owner-only lens and should never raise these, but the query layer they
 # share with `backend` can, and a 403 beats a 500 if one ever slips through.
 install_access_exception_handlers(app)
+# A refused request is a 422 even when its input can't be encoded as UTF-8.
+install_validation_error_handler(app)
 
 
 # A transient flycast disconnect: 503 + Retry-After on HTTP, a 1013 close on
