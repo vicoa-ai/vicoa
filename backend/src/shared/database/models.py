@@ -404,6 +404,18 @@ class Message(Base):
     __tablename__ = "messages"
     __table_args__ = (
         Index("idx_messages_instance_created", "agent_instance_id", "created_at"),
+        # The user's own messages, per session and day: what the profile
+        # activity counts. sender_type is not in the index above, so counting
+        # USER rows through it reads every message row, agent output included.
+        # This partial index holds only the USER rows, a small share of the
+        # table, so those counts are answered from the index. Built
+        # CONCURRENTLY, see migration 7d2e4b9c1a35.
+        Index(
+            "ix_messages_user_instance_created",
+            "agent_instance_id",
+            "created_at",
+            postgresql_where=text("sender_type = 'USER'"),
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(

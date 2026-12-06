@@ -727,21 +727,29 @@ def get_user_activity(
 ) -> dict:
     """Aggregate the user's activity for the profile page.
 
-    Returns ``{daily, total_user_messages, total_messages, total_sessions}``
-    scoped to the user's own sessions:
+    Returns ``{daily, total_user_messages, total_sessions}`` scoped to the
+    user's own sessions:
     - ``daily``: UTC ``YYYY-MM-DD`` -> count of user-sent messages that day
       (drives the heatmap/streak). ``since`` (a naive UTC datetime) limits it to
       that day onward for incremental sync.
-    - ``total_user_messages`` / ``total_messages``: all-time user-sent vs. all
-      (user + agent) message counts, from one grouped pass.
+    - ``total_user_messages``: all-time count of user-sent messages.
     - ``total_sessions``: all-time session count.
+
+    Both message counts read only USER rows, through the partial index
+    ``ix_messages_user_instance_created``, so they cost what the user typed,
+    not what their agents wrote. Keep them to ``count(*)`` and ``created_at``:
+    any other message column, ``count(Message.id)`` included, is not in that
+    index, and needing one reads the table row behind every entry again.
+    There is no all-messages total any more: counting the agents' messages too
+    grows with everything the agents ever wrote, and took seconds on a large
+    account even from an index.
 
     ``Message.created_at`` is a naive-UTC column, so days are bucketed with
     ``to_char`` directly.
     """
     day_expr = func.to_char(Message.created_at, "YYYY-MM-DD")
     daily_query = (
-        db.query(day_expr.label("day"), func.count(Message.id).label("n"))
+        db.query(day_expr.label("day"), func.count().label("n"))
         .select_from(Message)
         .join(AgentInstance, Message.agent_instance_id == AgentInstance.id)
         .filter(
@@ -753,17 +761,16 @@ def get_user_activity(
         daily_query = daily_query.filter(Message.created_at >= since)
     daily = {row.day: int(row.n) for row in daily_query.group_by(day_expr).all()}
 
-    counts_by_sender = (
-        db.query(Message.sender_type, func.count(Message.id))
+    total_user_messages = (
+        db.query(func.count())
         .select_from(Message)
         .join(AgentInstance, Message.agent_instance_id == AgentInstance.id)
-        .filter(AgentInstance.user_id == user_id)
-        .group_by(Message.sender_type)
-        .all()
+        .filter(
+            AgentInstance.user_id == user_id,
+            Message.sender_type == SenderType.USER,
+        )
+        .scalar()
     )
-    by_sender = {sender: int(n) for sender, n in counts_by_sender}
-    total_user_messages = by_sender.get(SenderType.USER, 0)
-    total_messages = sum(by_sender.values())
 
     total_sessions = (
         db.query(func.count(AgentInstance.id))
@@ -773,8 +780,7 @@ def get_user_activity(
 
     return {
         "daily": daily,
-        "total_user_messages": total_user_messages,
-        "total_messages": total_messages,
+        "total_user_messages": int(total_user_messages or 0),
         "total_sessions": int(total_sessions or 0),
     }
 

@@ -310,9 +310,13 @@ class ActivityResponse(BaseModel):
     total_user_messages: int = Field(
         ..., description="All-time count of the user's own (user-sent) messages"
     )
-    total_messages: int = Field(
-        ...,
-        description="All-time count of all messages (user + agent) in the user's sessions",
+    total_messages: int | None = Field(
+        None,
+        description=(
+            "Deprecated, always null. Was the all-time count of all messages "
+            "(user + agent), too slow to count on large accounts. Kept so "
+            "clients that still read it show a placeholder instead of breaking."
+        ),
     )
     as_of: str = Field(..., description="ISO timestamp of the aggregation")
 

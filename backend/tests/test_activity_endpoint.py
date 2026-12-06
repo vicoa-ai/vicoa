@@ -101,10 +101,10 @@ def test_activity_buckets_user_messages_by_day_and_totals(
         resp = get_activity(current_user=_user(db, user_id), since=None, db=db)
 
     # daily + total_user_messages count only user-sent messages; the agent
-    # message on 07-13 is excluded there but included in total_messages.
+    # message on 07-13 is excluded. total_messages is no longer counted.
     assert resp.daily == {"2026-07-13": 2, "2026-07-10": 1}
     assert resp.total_user_messages == 3
-    assert resp.total_messages == 4  # 3 user + 1 agent
+    assert resp.total_messages is None
     assert resp.total_sessions == 1
 
 
@@ -116,7 +116,7 @@ def test_activity_since_limits_daily_but_not_totals(user_with_activity: UUID) ->
     # 07-10 is before `since` -> dropped from daily; totals stay all-time.
     assert resp.daily == {"2026-07-13": 2}
     assert resp.total_user_messages == 3
-    assert resp.total_messages == 4
+    assert resp.total_messages is None
     assert resp.total_sessions == 1
 
 
