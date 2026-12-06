@@ -16,6 +16,9 @@ WHY=0
 if [ "${1:-}" = --why ]; then WHY=1; shift; fi
 HEAD_REF=${2:-HEAD}
 BASE_REF=${1:-$(git merge-base origin/main "$HEAD_REF")}
+# Read the diff here, not in the loop's process substitution, whose failure set -e
+# never sees: a bad ref would print no lanes, which reads as "nothing to verify".
+changed_paths=$(git diff --name-only "$BASE_REF" "$HEAD_REF")
 
 lanes_of() { # PATH -> its lanes, one per line, or nothing
   case $1 in
@@ -68,7 +71,7 @@ while IFS= read -r path; do
         ;;
     esac
   done
-done < <(git diff --name-only "$BASE_REF" "$HEAD_REF")
+done <<<"$changed_paths"
 
 for lane in api cli web ios android desktop compat; do
   paths=$(printf '%s' "$pairs" | awk -v l="$lane" '$1 == l { print $2 }')
