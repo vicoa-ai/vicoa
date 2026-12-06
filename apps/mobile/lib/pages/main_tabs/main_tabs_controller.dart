@@ -33,6 +33,11 @@ class MainTabsController {
   final ValueNotifier<String?> openTaskId = ValueNotifier<String?>(null);
   final ValueNotifier<String?> openAutomationId = ValueNotifier<String?>(null);
 
+  /// Bumped each time the signed-in shell mounts. A push-notification tap read
+  /// before then (cold start: no navigator yet, launch splash up, sign-in not
+  /// restored) waits for this before it opens its target.
+  final ValueNotifier<int> shellMounts = ValueNotifier<int>(0);
+
   /// Switch to the Tasks tab and open [taskId]'s detail sheet.
   void showTask(String taskId) {
     openTaskId.value = taskId;

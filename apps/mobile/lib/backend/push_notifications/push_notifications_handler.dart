@@ -10,6 +10,7 @@ import '/custom_code/actions/index.dart' as actions;
 import '/flutter_flow/flutter_flow_util.dart';
 import '/index.dart';
 import '/pages/main_tabs/main_tabs_controller.dart';
+import 'notification_tap_gate.dart';
 
 @pragma('vm:entry-point')
 Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
@@ -43,6 +44,9 @@ class PushNotificationsHandler with WidgetsBindingObserver {
   // Guards against two tap entry points (getInitialMessage + onMessageOpenedApp)
   // racing to open the same session twice.
   bool _openingSessionFromNotification = false;
+  // A tap read before the app can navigate (cold start: no navigator, splash
+  // up, sign-in not restored yet) waits here until the signed-in shell mounts.
+  late final NotificationTapGate _tapGate = NotificationTapGate(isReady: _readyToNavigate, deliver: _navigateFromNotification);
 
   String? get fcmToken => _fcmToken;
   bool get initialized => _initialized;
@@ -317,6 +321,10 @@ class PushNotificationsHandler with WidgetsBindingObserver {
   }
 
   Future<void> _setupMessageHandlers() async {
+    // The shell announces each mount after its first frame, so a tap that has
+    // been waiting can navigate from here.
+    MainTabsController.instance.shellMounts.addListener(_tapGate.retry);
+
     // Handle background messages
     FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler);
 
@@ -332,8 +340,9 @@ class PushNotificationsHandler with WidgetsBindingObserver {
     // the plugin only answers once it has seen UIApplicationDidFinishLaunching.
     // With the UIScene lifecycle (required on iOS 27) plugins register after
     // that notification has already fired, so the future never completes and an
-    // await here would leave the app on the launch screen forever. (The tap
-    // itself can't navigate before runApp anyway: there is no navigator yet.)
+    // await here would leave the app on the launch screen forever. The message
+    // usually arrives before runApp, with no navigator yet, so the tap gate
+    // holds it until the signed-in shell mounts.
     _firebaseMessaging.getInitialMessage().then((RemoteMessage? initialMessage) {
       if (initialMessage != null) {
         _handleNotificationTap(initialMessage);
@@ -411,7 +420,7 @@ class PushNotificationsHandler with WidgetsBindingObserver {
       print('Message data: ${message.data}');
     }
 
-    _navigateFromNotification(message.data);
+    _tapGate.handle(message.data);
   }
 
   void _onNotificationTap(NotificationResponse notificationResponse) {
@@ -423,13 +432,23 @@ class PushNotificationsHandler with WidgetsBindingObserver {
     if (notificationResponse.payload != null) {
       try {
         final Map<String, dynamic> data = jsonDecode(notificationResponse.payload!);
-        _navigateFromNotification(data);
+        _tapGate.handle(data);
       } catch (e) {
         if (kDebugMode) {
           print('Error parsing notification payload: $e');
         }
       }
     }
+  }
+
+  /// Whether a tap can navigate now. The signed-in shell having mounted is the
+  /// signal: it only builds once the launch splash is gone and a signed-in user
+  /// with an account is restored (and, in builds with onboarding, once that is
+  /// done). Still signed in is checked too, because the shell having mounted
+  /// before a sign-out says nothing about now.
+  bool _readyToNavigate() {
+    final app = AppStateNotifier.instance;
+    return MainTabsController.instance.shellMounts.value > 0 && appNavigatorKey.currentContext != null && app.loggedIn && !app.needsEmail;
   }
 
   void _navigateFromNotification(Map<String, dynamic> data) {
@@ -447,6 +466,7 @@ class PushNotificationsHandler with WidgetsBindingObserver {
 
     switch (type) {
       case 'new_question':
+      case 'new_step':
         if (instanceId != null) {
           _openSessionFromNotification(instanceId);
         }
@@ -478,63 +498,31 @@ class PushNotificationsHandler with WidgetsBindingObserver {
     }
   }
 
-  /// Open an agent session from a `new_question` notification.
-  ///
-  /// A cold-start / background tap fires before the auth token is ready, and
-  /// the shared fetchers swallow errors into `[]`/`null` — so naively pushing
-  /// the chat page (which then re-fetches) used to render a permanently-empty
-  /// "Waiting for messages" screen when that first load silently failed. So we
-  /// resolve the session FIRST (token-ready wait + retries) and only push the
-  /// chat once we actually have it. A confirmed-gone (404) or still-failing
-  /// session leaves the user on Home instead of opening a dead page we'd only
-  /// have to bounce back — which is the jarring part we're avoiding.
+  /// Open an agent session from a notification: reset the stack to Home (the
+  /// chat's back destination) and push the chat straight away. The chat page
+  /// owns what can go wrong from there (loading, a failed load with Retry, a
+  /// session that no longer exists), so nothing here waits on the network.
   Future<void> _openSessionFromNotification(String instanceId) async {
     if (_openingSessionFromNotification) return;
     _openingSessionFromNotification = true;
     try {
-      // Land on Home first: it's the fallback screen when the open fails, and
-      // it hosts the chat page's back destination on success.
       appNavigatorKey.currentContext?.goNamed(HomeWidget.routeName);
+      // Let the reset land first: a push in the same frame is computed from
+      // the old stack and would undo it.
+      await WidgetsBinding.instance.endOfFrame;
 
-      // Cap the whole resolve so a hung socket (the app's http calls have no
-      // per-request timeout) can't pin the reentrancy guard until restart.
-      final result = await actions
-          .apiPrefetchNotificationInstance(instanceId)
-          .timeout(const Duration(seconds: 8),
-              onTimeout: () => const actions.NotificationPrefetchResult());
-
-      // Re-read the context after the await (don't hold one across the gap).
       final context = appNavigatorKey.currentContext;
       if (context == null || !context.mounted) return;
-
-      if (!result.ok) {
-        // Confirmed gone (404) or transient failure after retries: stay on
-        // Home. (No auto-bounce off an opened page — see doc comment.)
-        if (kDebugMode) {
-          print(result.gone
-              ? 'Session $instanceId is gone (404); staying on Home'
-              : 'Session $instanceId failed to prefetch; staying on Home');
-        }
-        return;
-      }
-
-      // Seed the per-instance cache so the chat opens instantly with content
-      // (no empty flash). The page still background-refreshes and starts
-      // streaming on open. An empty list is left unseeded — a valid session
-      // with no messages yet correctly shows "Waiting for messages".
-      if (result.messages.isNotEmpty) {
-        FFAppState().setCachedMessages(instanceId, result.messages);
-      }
-
+      final cached = _cachedInstance(instanceId);
       context.pushNamed(
         AgentChatWidget.routeName,
         pathParameters: {
           'instanceId': instanceId,
         },
         extra: <String, dynamic>{
-          // Prefetched from the authoritative REST API (not the wake-only FCM
-          // payload), so the header + streaming gate render immediately.
-          if (result.instanceData != null) 'instanceData': result.instanceData,
+          // The row Home last saw, so the header renders at once; the chat
+          // page refreshes it from the API on open.
+          if (cached != null) 'instanceData': cached,
           kTransitionInfoKey: const TransitionInfo(
             hasTransition: true,
             transitionType: PageTransitionType.rightToLeft,
@@ -544,6 +532,15 @@ class PushNotificationsHandler with WidgetsBindingObserver {
     } finally {
       _openingSessionFromNotification = false;
     }
+  }
+
+  Map<String, dynamic>? _cachedInstance(String instanceId) {
+    for (final instance in FFAppState().cachedAgentInstances) {
+      if (instance is Map && instance['id']?.toString() == instanceId) {
+        return Map<String, dynamic>.from(instance);
+      }
+    }
+    return null;
   }
 
   Future<void> _onTokenRefresh(String newToken) async {

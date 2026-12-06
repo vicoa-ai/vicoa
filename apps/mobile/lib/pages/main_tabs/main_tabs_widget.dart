@@ -36,7 +36,12 @@ class _MainTabsWidgetState extends State<MainTabsWidget> {
     MainTabsController.instance.requestedTab.addListener(_onTabRequested);
     // A request made before the shell existed: a push notification tapped
     // from a cold start routes here and asks for a tab in the same breath.
-    WidgetsBinding.instance.addPostFrameCallback((_) => _onTabRequested());
+    // Announcing the mount after the first frame lets a waiting notification
+    // tap navigate (the navigator is locked during build).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _onTabRequested();
+      MainTabsController.instance.shellMounts.value++;
+    });
   }
 
   @override

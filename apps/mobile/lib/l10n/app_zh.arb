@@ -113,6 +113,8 @@
   "agentChatUnpinFailed": "无法取消置顶任务",
   "agentChatUnreadFailed": "无法标为未读",
   "agentChatWaitingForMessages": "等待消息中",
+  "agentChatSessionUnavailableTitle": "会话不可用",
+  "agentChatSessionUnavailableBody": "这个会话已被删除，或已不再与你共享。",
   "agentConfigAgent": "Agent",
   "agentConfigMode": "模式",
   "agentConfigModel": "模型",

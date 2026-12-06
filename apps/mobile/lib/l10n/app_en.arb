@@ -146,6 +146,8 @@
   "agentChatUnpinFailed": "Couldn't unpin session",
   "agentChatUnreadFailed": "Couldn't mark session as unread",
   "agentChatWaitingForMessages": "Waiting for messages",
+  "agentChatSessionUnavailableTitle": "Session unavailable",
+  "agentChatSessionUnavailableBody": "This session was deleted, or it is no longer shared with you.",
   "agentConfigAgent": "Agent",
   "agentConfigMode": "Mode",
   "agentConfigModel": "Model",
