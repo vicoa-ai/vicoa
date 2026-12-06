@@ -776,6 +776,18 @@ abstract class AppLocalizations {
   /// **'Waiting for messages'**
   String get agentChatWaitingForMessages;
 
+  /// No description provided for @agentChatSessionUnavailableTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Session unavailable'**
+  String get agentChatSessionUnavailableTitle;
+
+  /// No description provided for @agentChatSessionUnavailableBody.
+  ///
+  /// In en, this message translates to:
+  /// **'This session was deleted, or it is no longer shared with you.'**
+  String get agentChatSessionUnavailableBody;
+
   /// No description provided for @agentConfigAgent.
   ///
   /// In en, this message translates to:

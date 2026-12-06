@@ -22,6 +22,7 @@ import '/constants/slash_commands.dart';
 import '/pages/agent_chat/components/chat_input_area.dart';
 import '/pages/agent_chat/components/annotations_chip.dart';
 import '/pages/agent_chat/components/ask_user_question_panel.dart';
+import '/pages/agent_chat/components/session_unavailable_state.dart';
 import '/pages/agent_chat/components/message_attachments.dart';
 import '/pages/agent_chat/components/message_queue_status.dart';
 import '/pages/agent_chat/components/send_status_indicator.dart';
@@ -3262,6 +3263,8 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
                         ),
                       ),
                     )
+                  : _model.sessionUnavailable
+                    ? const SessionUnavailableState()
                   : _model.hasError
                     ? Center(
                         child: Column(

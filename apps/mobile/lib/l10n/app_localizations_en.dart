@@ -384,6 +384,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get agentChatWaitingForMessages => 'Waiting for messages';
 
   @override
+  String get agentChatSessionUnavailableTitle => 'Session unavailable';
+
+  @override
+  String get agentChatSessionUnavailableBody =>
+      'This session was deleted, or it is no longer shared with you.';
+
+  @override
   String get agentConfigAgent => 'Agent';
 
   @override

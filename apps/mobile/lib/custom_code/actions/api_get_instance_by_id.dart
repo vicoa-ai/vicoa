@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 // Begin custom action code
 // DO NOT REMOVE OR MODIFY THE CODE ABOVE!
 
-Future<dynamic> apiGetInstanceById(String instanceId) async {
+/// A failure reads as null unless [throwOnError] is set; the chat page sets it
+/// to learn that a session no longer exists (404).
+Future<dynamic> apiGetInstanceById(String instanceId, {bool throwOnError = false}) async {
   try {
     final result = await vicoaApiRequest('get', '/api/v1/agent-instances/$instanceId', null);
     
@@ -15,6 +17,7 @@ Future<dynamic> apiGetInstanceById(String instanceId) async {
     return null;
   } catch (e) {
     debugPrint('Error getting instance by ID: $e');
+    if (throwOnError) rethrow;
     return null;
   }
 }

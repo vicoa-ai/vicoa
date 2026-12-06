@@ -7,6 +7,7 @@ import '/custom_code/actions/ws_protocol.dart' as ws_protocol;
 import '/backend/agent_catalog.dart' show AgentCatalog, agentCatalogFallback, normalizeModelLabel;
 import '/backend/posthog/posthog_analytics.dart';
 import '/custom_code/utils/text_sanitizer.dart';
+import '/custom_code/utils/fetch_with_retry.dart';
 import '/custom_code/utils/chat_annotations.dart';
 import '/custom_code/utils/composer_references.dart';
 import '/custom_code/utils/session_liveness.dart' show SessionLiveness;
@@ -79,6 +80,9 @@ class AgentChatModel extends FlutterFlowModel<AgentChatWidget>
   dynamic instanceData;
   String? errorMessage;
   bool hasError = false;
+  // The API answered 404: the session was deleted or is no longer shared with
+  // this person. Shown in place of the error state, with no Retry.
+  bool sessionUnavailable = false;
   String? projectRoot; // Project root resolved from the instance record (project + home_dir)
   String? sessionChangeType; // Track session changes: 'renamed', 'deleted', null for no changes
   AgentPermissionMode permissionMode = AgentPermissionMode.defaultMode;
@@ -491,14 +495,15 @@ String? latestWebPreviewUrl;
   static const Duration _cacheStaleThreshold = Duration(days: 1);
 
   // Load instance details and resolve the project root from the record.
+  // Only a 404 is rethrown (the session is gone); any other failure keeps the
+  // details the page was opened with and leaves the verdict to the messages.
   Future<void> _loadInstanceDetails() async {
     if (instanceId == null) return;
 
     try {
-      final details = await actions.apiGetInstanceById(instanceId!);
-      debugPrint(
-          'Instance details: ${details['agent_type_name']}, ${details['status']}');
+      final details = await actions.apiGetInstanceById(instanceId!, throwOnError: true);
       if (details != null) {
+        debugPrint('Instance details: ${details['agent_type_name']}, ${details['status']}');
         instanceData = details;
 
         // The instance record already carries the working directory
@@ -508,9 +513,12 @@ String? latestWebPreviewUrl;
         projectRoot = _resolveProjectAbsolutePath();
       }
     } catch (e) {
+      if (_isNotFound(e)) rethrow;
       debugPrint('Error loading instance details: $e');
     }
   }
+
+  static bool _isNotFound(Object error) => error is actions.ApiException && error.statusCode == 404;
 
   bool isOpencodeAgent() {
     final typeName = (instanceData?['agent_type_name']?.toString() ??
@@ -925,6 +933,7 @@ String? latestWebPreviewUrl;
     if (instanceId == null) return;
 
     hasError = false;
+    sessionUnavailable = false;
     errorMessage = null;
 
     // Local welcome demo: never touches the API or WebSocket. Prefer any cached
@@ -959,7 +968,9 @@ String? latestWebPreviewUrl;
       // Load instance details first to resolve the project root
       await _loadInstanceDetails();
 
-      final result = await actions.apiGetInstanceMessages(instanceId!);
+      // Retried: a chat opened from a push notification can load while the
+      // sign-in token is still refreshing or the network is coming up.
+      final result = await fetchWithRetry(() => actions.apiGetInstanceMessages(instanceId!, throwOnError: true), isFinal: _isNotFound);
       final hadCachedMessages = messages.isNotEmpty;
       _mergeMessages(result);
       _backfillRequiresUserInput();
@@ -995,8 +1006,18 @@ String? latestWebPreviewUrl;
         _startMessageStreaming();
       }
     } catch (e) {
-      hasError = true;
-      errorMessage = tr().chatErrorLoadMessagesFailed;
+      if (_isNotFound(e)) {
+        sessionUnavailable = true;
+        hasError = true;
+      } else if (messages.isEmpty) {
+        // Nothing to show: the error state with Retry, rather than an empty
+        // chat that reads as "Waiting for messages".
+        hasError = true;
+        errorMessage = tr().chatErrorLoadMessagesFailed;
+      } else if (!isStreamingActive) {
+        // Cached messages are on screen: keep them and let the stream catch up.
+        _startMessageStreaming();
+      }
     } finally {
       isLoadingMessages = false;
     }

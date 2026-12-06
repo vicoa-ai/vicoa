@@ -34,7 +34,9 @@ List<dynamic> _decodeInstanceMessages(String body) {
   return result;
 }
 
-Future<List<dynamic>> apiGetInstanceMessages(String instanceId) async {
+/// A failure reads as an empty transcript unless [throwOnError] is set; the
+/// chat page sets it so it can tell a failed load from an empty session.
+Future<List<dynamic>> apiGetInstanceMessages(String instanceId, {bool throwOnError = false}) async {
   try {
     return await vicoaApiRequestComputed<List<dynamic>>(
       'get',
@@ -44,6 +46,7 @@ Future<List<dynamic>> apiGetInstanceMessages(String instanceId) async {
     );
   } catch (e) {
     debugPrint('Error getting instance messages: $e');
+    if (throwOnError) rethrow;
     return const [];
   }
 }

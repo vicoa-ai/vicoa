@@ -373,6 +373,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get agentChatWaitingForMessages => '等待消息中';
 
   @override
+  String get agentChatSessionUnavailableTitle => '会话不可用';
+
+  @override
+  String get agentChatSessionUnavailableBody => '这个会话已被删除，或已不再与你共享。';
+
+  @override
   String get agentConfigAgent => 'Agent';
 
   @override
