@@ -224,8 +224,8 @@ export interface ActivityResponse {
   total_sessions: number;
   /** All-time count of the user's own (user-sent) messages. */
   total_user_messages: number;
-  /** All-time count of all messages (user + agent) in the user's sessions. */
-  total_messages: number;
+  // The server also sends `total_messages`, always null now: counting agent
+  // output was too slow on large accounts. Older builds render it as "—".
   as_of: string;
 }
 

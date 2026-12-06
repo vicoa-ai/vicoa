@@ -317,7 +317,6 @@ function ProfileSection() {
       <div className="mt-8 flex w-full divide-x divide-border/60 rounded-xl border border-border/60">
         <StatCell label="Sessions" value={loading ? '—' : formatCompact(activity?.totalSessions ?? 0)} />
         <StatCell label="Messages" value={messageValue(activity?.totalUserMessages)} />
-        <StatCell label="Total messages" value={messageValue(activity?.totalMessages)} />
         <StatCell label="Current streak" value={loading ? '—' : formatDays(streaks.currentStreak)} />
         <StatCell label="Longest streak" value={loading ? '—' : formatDays(streaks.longestStreak)} />
       </div>

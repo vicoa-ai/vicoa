@@ -18,15 +18,15 @@ export const ACTIVITY_CACHE_VERSION = 2;
 const CACHE_PREFIX = 'vicoa.profile-activity.v2.';
 
 /**
- * What the profile UI consumes, independent of source. Message counts are
- * `null` on the session-level fallback, which can't split user vs agent — the
- * UI renders those tiles as "—" until the server aggregate is available.
+ * What the profile UI consumes, independent of source. The message count is
+ * `null` on the session-level fallback, which can't tell the user's messages
+ * from the agents' — the UI renders that tile as "—" until the server
+ * aggregate is available.
  */
 export interface ProfileActivity {
   daily: Map<string, number>;
   totalSessions: number;
   totalUserMessages: number | null;
-  totalMessages: number | null;
 }
 
 /** Persisted per-user cache (server data only). `daily` is a plain object for JSON. */
@@ -36,7 +36,6 @@ export interface CachedActivity {
   daily: Record<string, number>;
   totalSessions: number;
   totalUserMessages: number;
-  totalMessages: number;
   /** `YYYY-MM-DD` inclusive — everything up to here is already merged in. */
   syncedThrough: string | null;
   updatedAt: string;
@@ -82,7 +81,6 @@ export function toProfileActivity(cache: CachedActivity): ProfileActivity {
     daily: new Map(Object.entries(cache.daily)),
     totalSessions: cache.totalSessions,
     totalUserMessages: cache.totalUserMessages,
-    totalMessages: cache.totalMessages,
   };
 }
 
@@ -109,7 +107,6 @@ export function mergeActivity(
     daily,
     totalSessions: response.total_sessions,
     totalUserMessages: response.total_user_messages,
-    totalMessages: response.total_messages,
     syncedThrough: today,
     updatedAt: nowIso,
   };
@@ -171,9 +168,8 @@ export async function fetchSessionStats(
     daily: stats.dayCounts,
     totalSessions: stats.sessions,
     // The session list has no user/agent split (only chat_length = all
-    // messages), so message tiles stay "—" until the server aggregate lands.
+    // messages), so the message tile stays "—" until the server aggregate lands.
     totalUserMessages: null,
-    totalMessages: null,
   };
 }
 

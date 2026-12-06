@@ -33,7 +33,6 @@ function response(partial: Partial<ActivityResponse> = {}): ActivityResponse {
     daily: {},
     total_sessions: 0,
     total_user_messages: 0,
-    total_messages: 0,
     as_of: '2026-07-13T00:00:00.000Z',
     ...partial,
   };
@@ -46,7 +45,6 @@ function cache(partial: Partial<CachedActivity> = {}): CachedActivity {
     daily: {},
     totalSessions: 0,
     totalUserMessages: 0,
-    totalMessages: 0,
     syncedThrough: null,
     updatedAt: today.toISOString(),
     ...partial,
@@ -58,34 +56,32 @@ describe('mergeActivity', () => {
     const merged = mergeActivity(
       null,
       'u1',
-      response({ daily: { '2026-07-13': 5 }, total_sessions: 3, total_user_messages: 20, total_messages: 47 }),
+      response({ daily: { '2026-07-13': 5 }, total_sessions: 3, total_user_messages: 20 }),
       '2026-07-13',
       today.toISOString(),
     );
     expect(merged.daily).toEqual({ '2026-07-13': 5 });
     expect(merged.totalSessions).toBe(3);
     expect(merged.totalUserMessages).toBe(20);
-    expect(merged.totalMessages).toBe(47);
     expect(merged.syncedThrough).toBe('2026-07-13');
   });
 
   it('overwrites returned days but preserves older cached days', () => {
     const merged = mergeActivity(
-      cache({ daily: { '2026-07-10': 2, '2026-07-12': 4 }, totalUserMessages: 6, totalMessages: 14, syncedThrough: '2026-07-12' }),
+      cache({ daily: { '2026-07-10': 2, '2026-07-12': 4 }, totalUserMessages: 6, syncedThrough: '2026-07-12' }),
       'u1',
-      response({ daily: { '2026-07-12': 6, '2026-07-13': 1 }, total_sessions: 6, total_user_messages: 9, total_messages: 22 }),
+      response({ daily: { '2026-07-12': 6, '2026-07-13': 1 }, total_sessions: 6, total_user_messages: 9 }),
       '2026-07-13',
       today.toISOString(),
     );
     expect(merged.daily).toEqual({ '2026-07-10': 2, '2026-07-12': 6, '2026-07-13': 1 });
     expect(merged.totalUserMessages).toBe(9);
-    expect(merged.totalMessages).toBe(22);
   });
 });
 
 describe('cache round-trip', () => {
   it('saves and loads by user, rejecting version/user mismatches', () => {
-    const c = cache({ daily: { '2026-07-13': 3 }, totalSessions: 1, totalUserMessages: 3, totalMessages: 5, syncedThrough: '2026-07-13' });
+    const c = cache({ daily: { '2026-07-13': 3 }, totalSessions: 1, totalUserMessages: 3, syncedThrough: '2026-07-13' });
     saveCache(c);
     expect(loadCache('u1')).toEqual(c);
     expect(loadCache('u2')).toBeNull(); // different user
@@ -95,26 +91,25 @@ describe('cache round-trip', () => {
 
   it('converts a cache into the UI shape', () => {
     const activity = toProfileActivity(
-      cache({ daily: { '2026-07-13': 3 }, totalSessions: 2, totalUserMessages: 3, totalMessages: 4 }),
+      cache({ daily: { '2026-07-13': 3 }, totalSessions: 2, totalUserMessages: 3 }),
     );
     expect(activity.daily.get('2026-07-13')).toBe(3);
     expect(activity.totalSessions).toBe(2);
     expect(activity.totalUserMessages).toBe(3);
-    expect(activity.totalMessages).toBe(4);
   });
 });
 
 describe('syncProfileActivity', () => {
   it('sends the last synced day as `since` and caches the merge', async () => {
-    saveCache(cache({ daily: { '2026-07-11': 2 }, totalUserMessages: 2, totalMessages: 3, syncedThrough: '2026-07-11' }));
+    saveCache(cache({ daily: { '2026-07-11': 2 }, totalUserMessages: 2, syncedThrough: '2026-07-11' }));
     const getActivity = vi.fn(async () =>
-      response({ daily: { '2026-07-13': 4 }, total_user_messages: 5, total_messages: 9 }),
+      response({ daily: { '2026-07-13': 4 }, total_user_messages: 5 }),
     );
     const activity = await syncProfileActivity({ getActivity }, 'u1', today);
     expect(getActivity).toHaveBeenCalledWith('2026-07-11'); // incremental
     expect(activity.daily.get('2026-07-11')).toBe(2); // preserved
     expect(activity.daily.get('2026-07-13')).toBe(4); // merged
-    expect(activity.totalMessages).toBe(9);
+    expect(activity.totalUserMessages).toBe(5);
     expect(loadCache('u1')?.syncedThrough).toBe('2026-07-13'); // persisted
   });
 });
@@ -134,7 +129,6 @@ describe('fetchSessionStats (fallback)', () => {
     const activity = await fetchSessionStats(api, today);
     expect(activity.totalSessions).toBe(2);
     expect(activity.totalUserMessages).toBeNull(); // can't split user/agent
-    expect(activity.totalMessages).toBeNull();
     expect(activity.daily.get('2026-07-13')).toBe(1);
   });
 });
@@ -152,23 +146,22 @@ describe('loadProfileActivity', () => {
     const api: ActivityApi = {
       ...sessionApi(),
       getActivity: vi.fn(async () =>
-        response({ daily: { '2026-07-13': 9 }, total_sessions: 4, total_user_messages: 40, total_messages: 88 }),
+        response({ daily: { '2026-07-13': 9 }, total_sessions: 4, total_user_messages: 40 }),
       ),
     };
     const activity = await loadProfileActivity(api, 'u1', today);
     expect(activity.totalUserMessages).toBe(40);
-    expect(activity.totalMessages).toBe(88);
     expect(activity.daily.get('2026-07-13')).toBe(9);
   });
 
   it('keeps a stale cache when the endpoint fails', async () => {
-    saveCache(cache({ daily: { '2026-07-12': 7 }, totalSessions: 3, totalUserMessages: 7, totalMessages: 15, syncedThrough: '2026-07-12' }));
+    saveCache(cache({ daily: { '2026-07-12': 7 }, totalSessions: 3, totalUserMessages: 7, syncedThrough: '2026-07-12' }));
     const api: ActivityApi = {
       ...sessionApi(),
       getActivity: vi.fn(async () => { throw new Error('404'); }),
     };
     const activity = await loadProfileActivity(api, 'u1', today);
-    expect(activity.totalMessages).toBe(15); // from stale cache, not the session fallback
+    expect(activity.totalUserMessages).toBe(7); // from stale cache, not the session fallback
     expect(api.listAllAgentInstancesPage).not.toHaveBeenCalled();
   });
 
@@ -179,7 +172,7 @@ describe('loadProfileActivity', () => {
     };
     const activity = await loadProfileActivity(api, 'u1', today);
     expect(activity.totalSessions).toBe(1);
-    expect(activity.totalMessages).toBeNull();
+    expect(activity.totalUserMessages).toBeNull();
     expect(api.listAllAgentInstancesPage).toHaveBeenCalled();
   });
 
@@ -190,7 +183,7 @@ describe('loadProfileActivity', () => {
     };
     const activity = await loadProfileActivity(api, null, today);
     expect(activity.totalSessions).toBe(1);
-    expect(activity.totalMessages).toBeNull();
+    expect(activity.totalUserMessages).toBeNull();
     expect(api.getActivity).not.toHaveBeenCalled();
   });
 });

@@ -36,3 +36,5 @@ def test_activity_counts_the_rows_messages_for_a_recreated_login(
     assert response.status_code == 200
     assert response.json()["total_user_messages"] == 1
     assert response.json()["total_sessions"] == 1
+    # No longer counted; still sent so older clients render a placeholder.
+    assert response.json()["total_messages"] is None

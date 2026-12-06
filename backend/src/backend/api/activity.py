@@ -3,12 +3,12 @@
 `GET /activity` — daily counts of the user's own (user-sent) messages plus
 all-time session and message totals, for the desktop Settings -> Profile page.
 `daily` (user messages per UTC day) drives the heatmap/streak;
-`total_user_messages` is the "Messages" tile, `total_messages` (user + agent)
-is the "Total messages" tile.
+`total_user_messages` is the "Messages" tile. `total_messages` is always null
+now (see ActivityResponse).
 
 `GET /onboarding` — which steps of the dashboard's onboarding checklist are
-done. Cheap existence checks, deliberately not derived from `/activity`: those
-all-time totals scan the account's whole message history.
+done. Cheap existence checks, deliberately not derived from `/activity`, which
+counts every message the user has ever sent.
 
 Everything is scoped to the user's own sessions, tasks and automations.
 
