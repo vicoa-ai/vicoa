@@ -317,6 +317,22 @@ class ActivityResponse(BaseModel):
     as_of: str = Field(..., description="ISO timestamp of the aggregation")
 
 
+class OnboardingStatusResponse(BaseModel):
+    """Facts the getting-started checklists (dashboard, mobile home) read."""
+
+    machine_connected: bool = Field(
+        ..., description="The user has registered a machine"
+    )
+    agent_connected: bool = Field(..., description="The user has any session")
+    message_sent: bool = Field(
+        ..., description="A user-sent message exists in one of the user's sessions"
+    )
+    task_created: bool = Field(
+        ..., description="A task exists on one of the user's own projects, or unfiled"
+    )
+    automation_created: bool = Field(..., description="The user owns an automation")
+
+
 # Overview of an agent type with recent instances
 # and summary statistics for dashboard cards
 class AgentTypeOverview(BaseModel):

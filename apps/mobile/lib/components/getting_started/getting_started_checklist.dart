@@ -16,28 +16,33 @@ import 'getting_started_connect_sheet.dart';
 /// so the card can't drift out of the real state and self-heals across
 /// reinstalls / devices:
 ///
-///   1. Connect a computer → user has ≥1 registered machine (apiGetMachines)
+///   1. Connect a computer → a session exists, or the server's machine_connected
 ///   2. Start a session     → home already has ≥1 agent instance (sessionCount)
-///   3. Send a message       → activity.total_user_messages > 0 (apiGetActivity)
+///   3. Send a message       → the server's message_sent
 ///
-/// Step 3 deliberately uses the SERVER-side, per-account message count, NOT the
-/// device-level `hasSentFirstMobileMessage` flag: that flag isn't reset when a
-/// new account signs in on the same device (so it wrongly reads "done" for a
-/// genuinely new user), and it's mobile-only. The server count is scoped to the
-/// account and is never inflated by the local welcome-demo sample chat (those
-/// messages never reach the server). A monotonic per-account cache
-/// (`gettingStartedActivated`, reset on logout) seeds it so returning activated
-/// users don't see the card flash before the fetch resolves.
+/// The server facts come from one call, `GET /api/v1/onboarding`
+/// (apiGetOnboardingStatus): cheap per-account existence checks. Step 3 used
+/// to read `total_user_messages` from `/activity`, an all-time count that
+/// timed out on large accounts. It deliberately doesn't use the device-level
+/// `hasSentFirstMobileMessage` flag: that flag isn't reset when a new account
+/// signs in on the same device (so it wrongly reads "done" for a genuinely new
+/// user), and it's mobile-only. A monotonic per-account cache
+/// (`gettingStartedActivated`, reset on logout) seeds step 3.
 ///
 /// As a fast proxy, having ≥3 sessions is treated as "already onboarded": the
-/// card marks itself done and skips the (slightly slower) message-count fetch
-/// entirely, so a returning power user's card hides instantly on login.
+/// card marks itself done and skips the fetch entirely, so a returning power
+/// user's card hides instantly on login.
 ///
-/// The steps are nested (a session implies a connected machine; a message
-/// implies a session), so network lookups only fire for users who haven't
-/// finished — everyone else reads in-memory / persisted state. The card
-/// auto-hides once all three are done or the user dismisses it; only the
-/// collapsed / dismissed / activated bits are persisted (FFAppState).
+/// Unless every step is already decided locally, the card isn't drawn until
+/// the server has answered. Drawing the local guess first showed steps ticking
+/// off one by one after each sign-in (the cache resets on logout), even for
+/// accounts that had finished onboarding long ago; waiting means a finished
+/// account never sees the card and one part-way through sees its real
+/// progress at once.
+///
+/// The card makes no network calls once every step is done or it has been
+/// dismissed; only the collapsed / dismissed / activated bits are persisted
+/// (FFAppState).
 class GettingStartedChecklist extends StatefulWidget {
   const GettingStartedChecklist({
     super.key,
@@ -49,8 +54,7 @@ class GettingStartedChecklist extends StatefulWidget {
 
   /// How many real agent instances the home model currently has. >0 implies
   /// both "connected a computer" and "started a session"; ≥3 is used as a fast
-  /// proxy for "already onboarded" so the card can hide without the message
-  /// check.
+  /// proxy for "already onboarded" so the card can hide without the fetch.
   final int sessionCount;
 
   /// Runs the home's New Session flow (same as the app-bar +).
@@ -73,6 +77,9 @@ class _GettingStartedChecklistState extends State<GettingStartedChecklist> {
   bool _machineConnected = false;
   bool _messageSent = false;
   bool _checkedStatus = false;
+  // True once the server has answered in this instance; until then the card
+  // stays hidden (see the class comment).
+  bool _synced = false;
 
   bool get _hasSession => widget.sessionCount > 0;
   bool get _manySessions => widget.sessionCount >= 3;
@@ -80,16 +87,17 @@ class _GettingStartedChecklistState extends State<GettingStartedChecklist> {
   bool get _step1Done => _hasSession || _machineConnected;
   bool get _step2Done => _hasSession;
   // ≥3 sessions is a proxy for "already messaged" — lets the card hide without
-  // the activity fetch.
+  // the fetch.
   bool get _step3Done => _messageSent || _manySessions;
+  bool get _allDone => _step1Done && _step2Done && _step3Done;
 
   @override
   void initState() {
     super.initState();
     _collapsed = FFAppState().gettingStartedCollapsed;
     _dismissed = FFAppState().gettingStartedDismissed;
-    // Optimistic seed from the per-account cache so an already-activated user
-    // doesn't see the card flash before the activity fetch confirms.
+    // Seed from the per-account cache, so a user known to have messaged who
+    // has a session is decided without a fetch.
     _messageSent = FFAppState().gettingStartedActivated;
     _refreshStatus();
   }
@@ -100,41 +108,31 @@ class _GettingStartedChecklistState extends State<GettingStartedChecklist> {
     if ((oldWidget.sessionCount > 0) != _hasSession) _refreshStatus();
   }
 
-  /// Resolve the derived step state from the server, but only the parts we
-  /// can't already infer for free: machines (step 1) only when there's no
-  /// session, and the per-account message count (step 3) only when it isn't
-  /// already known. Skips entirely for done/dismissed users, so the card makes
-  /// no network calls once onboarding is finished.
+  /// Ask the server for the facts the steps can't infer for free. Skipped for
+  /// dismissed users and whenever every step is already decided locally, so
+  /// the card makes no network calls once onboarding is finished.
   Future<void> _refreshStatus({bool force = false}) async {
     if (force) _checkedStatus = false;
-    if (_dismissed || _checkedStatus) return;
-
-    final machinesFut = (!_hasSession && !_machineConnected)
-        ? actions.apiGetMachines()
-        : null;
-    // Skip the message check when it's already known OR the ≥3-session proxy
-    // has marked step 3 done.
-    final activityFut = _step3Done ? null : actions.apiGetActivity();
-    if (machinesFut == null && activityFut == null) return;
+    if (_dismissed || _checkedStatus || _allDone) return;
     _checkedStatus = true;
 
     try {
-      if (machinesFut != null) {
-        final machines = await machinesFut;
-        if (mounted && machines.isNotEmpty) _machineConnected = true;
+      final status = await actions.apiGetOnboardingStatus();
+      if (status == null) {
+        _checkedStatus = false;
+        return;
       }
-      if (activityFut != null) {
-        final activity = await activityFut;
-        final count = (activity['total_user_messages'] as num?)?.toInt() ?? 0;
-        if (count > 0) {
-          _messageSent = true;
-          FFAppState().gettingStartedActivated = true;
-        }
+      // OR into what we know: completion only ever moves forward.
+      if (status.machineConnected) _machineConnected = true;
+      if (status.messageSent) {
+        _messageSent = true;
+        FFAppState().gettingStartedActivated = true;
       }
+      _synced = true;
       if (mounted) setState(() {});
     } catch (_) {
-      // Transient network/auth hiccup → allow a retry on the next rebuild
-      // (e.g. after pull-to-refresh).
+      // Transient network/auth hiccup → allow a retry on the next trigger
+      // (a session appearing, or the connect sheet closing).
       _checkedStatus = false;
     }
   }
@@ -192,6 +190,8 @@ class _GettingStartedChecklistState extends State<GettingStartedChecklist> {
     final allDone = completed == total;
 
     if (_dismissed || allDone) return const SizedBox.shrink();
+    // Not drawn until the server has answered (see the class comment).
+    if (!_synced) return const SizedBox.shrink();
 
     if (_collapsed) return _buildCollapsed(theme, l10n, completed, total);
 

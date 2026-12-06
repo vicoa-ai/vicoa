@@ -727,8 +727,9 @@ class FFAppState extends ChangeNotifier {
   }
 
   // Monotonic per-account cache of "the user has sent a real message" (the
-  // truth comes from the server's total_user_messages). Seeds the checklist's
-  // step 3 to avoid a flash for returning activated users. Reset on logout via
+  // truth comes from the server's message_sent, GET /onboarding). Seeds the
+  // checklist's step 3 so a returning activated user with a session needs no
+  // fetch. Reset on logout via
   // clearAllUserData so a new account on the same device starts unactivated.
   bool _gettingStartedActivated = false;
   bool get gettingStartedActivated => _gettingStartedActivated;

@@ -1608,8 +1608,8 @@ String? latestWebPreviewUrl;
         debugPrint('Message sent successfully');
         // Mark the getting-started checklist's "Send a message" step done
         // instantly (per-account cache, reset on logout). The server's
-        // total_user_messages stays the source of truth; this just avoids a
-        // one-frame flash of the card on the next home load.
+        // message_sent stays the source of truth; this just spares the card a
+        // fetch on the next home load.
         FFAppState().gettingStartedActivated = true;
         if (!FFAppState().analyticsFlags.hasSentFirstMobileMessage) {
           await posthogCapture('first_mobile_message_sent');
