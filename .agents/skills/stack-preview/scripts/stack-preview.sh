@@ -2,7 +2,7 @@
 # Run the whole Vicoa stack from a checkout and publish it at ONE public URL,
 # so a branch can be reviewed from another machine or from the Vicoa app.
 #
-#   stack-preview.sh up [--env-file FILE] [--allow-signup] [--provider cloudflare|ngrok]
+#   stack-preview.sh up [--env-file FILE] [--allow-signup] [--provider cloudflare|ngrok|local]
 #                       [--auth builtin|supabase] [--viewer]
 #   stack-preview.sh status
 #   stack-preview.sh env                  # shell exports for seed scripts and curl
@@ -28,6 +28,9 @@
 #                supabase: only for reviewing the mobile app, which can only sign in
 #                with Supabase. Signs in with a hosted Supabase project (SUPABASE_URL
 #                and SUPABASE_ANON_KEY from the environment); data stays in the preview DB.
+#   --provider   cloudflare (tried first by default), ngrok, or local: no tunnel; the
+#                preview lives at http://127.0.0.1:<port> on this machine only, for
+#                an agent checking its own work or an iOS simulator on this Mac.
 #   --viewer     also seed a second person, Bea (bea@example.com), for reviewing
 #                sharing and permissions. Builtin auth only. Without it the preview
 #                has just the owner, Ada. Once seeded, Bea stays in that database.
@@ -83,7 +86,7 @@ while [ $# -gt 0 ]; do
     --repo) REPO=${2:?--repo needs a directory}; shift 2 ;;
     --env-file) ENV_FILE=${2:?--env-file needs a file}; shift 2 ;;
     --allow-signup) ALLOW_SIGNUP=1; shift ;;
-    --provider) PROVIDER=${2:?--provider needs cloudflare or ngrok}; shift 2 ;;
+    --provider) PROVIDER=${2:?--provider needs cloudflare, ngrok or local}; shift 2 ;;
     --auth) AUTH=${2:?--auth needs builtin or supabase}; shift 2 ;;
     --viewer) VIEWER=1; shift ;;
     --as) AS=${2:?--as needs owner or viewer}; shift 2 ;;
@@ -101,7 +104,7 @@ done
 case $CMD in up | status | env | token | seed | check | run | restart | down | prune) ;; -h | --help | help) usage ;; *) usage 2 ;; esac
 [ "$KEEP_DB" = 1 ] && [ "$((PURGE + DELETE_DB))" -gt 0 ] &&
   die "--keep-db keeps the database and --delete-db/--purge delete it; pick one"
-case $PROVIDER in "" | cloudflare | ngrok) ;; *) die "unknown --provider $PROVIDER (cloudflare or ngrok)" ;; esac
+case $PROVIDER in "" | cloudflare | ngrok | local) ;; *) die "unknown --provider $PROVIDER (cloudflare, ngrok or local)" ;; esac
 case $AUTH in "" | builtin | supabase) ;; *) die "unknown --auth $AUTH (builtin or supabase)" ;; esac
 
 if [ -z "$REPO" ]; then
@@ -115,7 +118,9 @@ SLUG=$(printf '%s-%s' "$(basename "$(dirname "$REPO")")" "$(basename "$REPO")" |
   tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9-' '-')
 STATE="$STATE_ROOT/$SLUG"
 PG_CONTAINER="vicoa-preview-$SLUG"
-PY=${VICOA_PREVIEW_PYTHON:-$REPO/backend/.venv/bin/python}
+# The Python `up` started the preview with is kept, so later commands (seed,
+# token, restart) use it without VICOA_PREVIEW_PYTHON being set again.
+PY=${VICOA_PREVIEW_PYTHON:-$(cat "$STATE/python" 2>/dev/null || echo "$REPO/backend/.venv/bin/python")}
 
 # --- process helpers ---------------------------------------------------------
 
@@ -172,6 +177,19 @@ stop_all() {
   if command -v docker >/dev/null 2>&1 && docker container inspect "$PG_CONTAINER" >/dev/null 2>&1; then
     docker stop "$PG_CONTAINER" >/dev/null 2>&1 || true
   fi
+}
+
+# A local preview (`--provider local`) runs no tunnel.
+expected_services() {
+  if [ "${TUNNEL_PROVIDER:-}" = local ]; then echo "proxy server backend web"; else echo "$SERVICES"; fi
+}
+
+# The realtime URL that goes with PUBLIC_URL: wss behind a tunnel, ws locally.
+ws_url() {
+  case $PUBLIC_URL in
+    https://*) echo "wss://${PUBLIC_URL#https://}/ws" ;;
+    *) echo "ws://${PUBLIC_URL#http://}/ws" ;;
+  esac
 }
 
 any_alive() {
@@ -362,6 +380,10 @@ migrate() {
 
 start_tunnel() {
   local provider url
+  if [ "$PROVIDER" = local ]; then
+    PUBLIC_URL="http://127.0.0.1:$PROXY_PORT" TUNNEL_PROVIDER=local CLIENT_IP_HEADER=""
+    return 0
+  fi
   for provider in ${PROVIDER:-cloudflare ngrok}; do
     url=""
     case $provider in
@@ -568,6 +590,7 @@ cmd_up() {
 
   mkdir -p "$STATE/run" "$STATE/extra"
   chmod 700 "$STATE"
+  printf '%s\n' "$PY" >"$STATE/python"
   UP_IN_PROGRESS=1
 
   PG_EXISTS=0
@@ -590,7 +613,7 @@ cmd_up() {
   for _ in $(seq 1 20); do port_open "$PROXY_PORT" && break; sleep 0.5; done
   port_open "$PROXY_PORT" || die "proxy did not start (log: $STATE/proxy.log)"
   start_tunnel
-  WS_URL="wss://${PUBLIC_URL#https://}/ws"
+  WS_URL=$(ws_url)
   printf "PUBLIC_URL='%s'\nTUNNEL_PROVIDER='%s'\n" "$PUBLIC_URL" "$TUNNEL_PROVIDER" >"$STATE/public"
   printf '%s' "$ENV_FILE" >"$STATE/env_file"
   printf "AUTH='%s'\n" "$AUTH" >"$STATE/auth"
@@ -600,7 +623,7 @@ cmd_up() {
       printf "SUPABASE_URL='%s'\nSUPABASE_ANON_KEY='%s'\n" "$SUPABASE_URL" "$SUPABASE_ANON_KEY" >"$STATE/supabase.env"
     )
   fi
-  log "tunnel: $PUBLIC_URL ($TUNNEL_PROVIDER)"
+  log "url: $PUBLIC_URL ($TUNNEL_PROVIDER)"
 
   # Sign-up opens only while an account still has to be created: the first
   # `up` on a database, or an `up --viewer` on one that has no Bea yet.
@@ -697,7 +720,7 @@ print_result() { # STATUS MESSAGE
 cmd_status() {
   load_state
   local svc line="" code status=ok
-  for svc in $SERVICES; do
+  for svc in $(expected_services); do
     if alive "$svc"; then line="$line $svc=up"; else line="$line $svc=down"; status=error; fi
   done
   if docker container inspect -f '{{.State.Running}}' "$PG_CONTAINER" 2>/dev/null | grep -q true; then
@@ -807,9 +830,11 @@ cmd_run() {
 # keeps working. The web hot-reloads by itself; the Python processes don't.
 cmd_restart() {
   load_state
-  if [ ! -f "$STATE/public" ] || ! alive tunnel; then die "no running preview to restart (run: stack-preview.sh up)"; fi
+  if [ ! -f "$STATE/public" ] || { [ "${TUNNEL_PROVIDER:-}" != local ] && ! alive tunnel; }; then
+    die "no running preview to restart (run: stack-preview.sh up)"
+  fi
   ENV_FILE=$(cat "$STATE/env_file" 2>/dev/null || true)
-  WS_URL="wss://${PUBLIC_URL#https://}/ws"
+  WS_URL=$(ws_url)
   # shellcheck disable=SC1091
   [ "$AUTH" = supabase ] && [ -f "$STATE/supabase.env" ] && . "$STATE/supabase.env"
   local svc

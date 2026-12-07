@@ -8,7 +8,7 @@ Started in this order by `up`:
 |---|---|---|
 | postgres | `docker run postgres:16-alpine`, container `vicoa-preview-<slug>`, labelled `vicoa-stack-preview=<checkout>` (how `prune` tells whose it is); `down` deletes it for a worktree, keeps it for the main checkout | `127.0.0.1:base` |
 | proxy | `node scripts/proxy.mjs` | `127.0.0.1:base+4` |
-| tunnel | `cloudflared tunnel --url http://127.0.0.1:<proxy>` (or `ngrok http`) | public |
+| tunnel | `cloudflared tunnel --url http://127.0.0.1:<proxy>` (or `ngrok http`); none with `--provider local`, whose URL is the proxy's own | public |
 | server | `uvicorn servers.app:app` with `ENABLE_WEBSOCKET=true` | `127.0.0.1:base+2` |
 | backend | `uvicorn backend.main:app` | `127.0.0.1:base+1` |
 | web | `next dev --turbopack` in `apps/web` | `127.0.0.1:base+3` |
@@ -16,7 +16,8 @@ Started in this order by `up`:
 The tunnel is opened **before** the services because both need its URL:
 `NEXT_PUBLIC_*` values are inlined into the browser bundle when `next dev`
 starts, and the server checks a browser WebSocket's `Origin` against
-`FRONTEND_URLS`.
+`FRONTEND_URLS`. With `--provider local` that URL is `http://127.0.0.1:<proxy>`,
+the WebSocket URL is `ws://` instead of `wss://`, and `status` expects no tunnel.
 
 `base` comes from a hash of the checkout path (20000–29990, step 10), so a
 worktree gets the same ports every time. Five busy ports move it to the next
@@ -44,6 +45,7 @@ see the public hostname, exactly as with a direct tunnel. Responses carry
 | `accounts` | Ada's and Bea's passwords (mode 600, created once; plain `down` keeps it, so a new database gets the same passwords). Bea's is used only with `--viewer` |
 | `backend.env` | the variables backend and server run with (mode 600) |
 | `env_file` | path of the `--env-file` in use, reused by `restart` |
+| `python` | the backend Python `up` ran with (`VICOA_PREVIEW_PYTHON` or the checkout's venv), used by later commands unless the variable is set again |
 | `keys/` | RS256 keypair from `backend/scripts/generate-jwt-keys.sh` |
 | `<name>.pid` / `.start` / `.log` | per process; `.start` is `ps -o lstart`, so `down` never kills a recycled PID |
 | `extra/` | the same files for `run NAME -- CMD` side processes |

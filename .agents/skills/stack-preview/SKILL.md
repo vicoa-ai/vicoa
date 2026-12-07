@@ -54,6 +54,10 @@ Flags:
 - `--allow-signup`: leave sign-up open (for reviewing the sign-up flow). By
   default it closes after seeding, because anyone with the link can reach the server.
 - `--provider ngrok`: by default cloudflared is tried first, then ngrok.
+- `--provider local`: no tunnel. The preview is served at
+  `http://127.0.0.1:<port>` and reachable only from this machine: for an agent
+  checking its own work (`/verify-vicoa`), a simulator or an emulator. The
+  checks run against that URL instead.
 - `--viewer`: also seed Bea, a second person. Pass it only when the user asks
   for a second account or the change needs one (sharing, permissions, team
   features); one account is the default.
@@ -95,6 +99,14 @@ those:
   `PREVIEW_BACKEND`, `DATABASE_URL`, `OWNER_EMAIL/PASSWORD/TOKEN` and, with
   `--viewer`, the `VIEWER_*` equivalents. `stack-preview.sh env` prints the same exports for ad-hoc curl.
 - Use invented data only. The link is public.
+- With `--auth supabase` there are no seeded accounts, and a person's first
+  sign-in gets 503s until their `users` row exists: the backend creates it only
+  after asking the hosted project whether the account still exists, which needs
+  its service key, and a preview never holds that. Write the row first: a seed
+  calling `shared.database.users.ensure_local_user` with their email (a new
+  UUID works; the backend falls back to the email). For the verification
+  account, `/verify-vicoa`'s `scripts/account.sh` does it with the account's
+  real id.
 
 ## 3. Check it the way the reviewer will
 

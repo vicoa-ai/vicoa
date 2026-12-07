@@ -141,6 +141,13 @@ one public tunnel URL. Invoke it as `/stack-preview` in Claude Code or
 `$stack-preview` in Codex; any other agent can follow its `SKILL.md`. It never
 starts on its own.
 
+To prove a change works before asking anyone to look, `.agents/skills/verify-vicoa/`
+runs the stack from one exact commit on this machine only (`--provider local`)
+and drives the surfaces the diff touches: the REST API, the CLI, the web
+dashboard in a headless browser, and the mobile app on an iOS simulator or an
+Android emulator. It reports a verdict with evidence, and works as well for an
+independent verifier given someone else's commit.
+
 Skills for working on this repo live in `.agents/skills/`, where Codex reads
 them; each gets a relative symlink in `.claude/skills/` for Claude Code.
 `skills/` is the separate catalog published for Vicoa users.
