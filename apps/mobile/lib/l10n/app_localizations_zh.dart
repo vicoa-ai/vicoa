@@ -379,6 +379,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get agentChatSessionUnavailableBody => '这个会话已被删除，或已不再与你共享。';
 
   @override
+  String get agentChatReadOnly => '你可以查看这个会话。只有它的所有者和编辑者可以发送消息。';
+
+  @override
   String get agentConfigAgent => 'Agent';
 
   @override
@@ -1199,6 +1202,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get homeUnknownMachine => '未知机器';
+
+  @override
+  String get homeSharedWithMe => '与我共享';
+
+  @override
+  String get homeSharedSessions => '共享的任务';
 
   @override
   String get homePinFailed => '无法置顶任务';

@@ -8,7 +8,8 @@ import '/l10n/app_localizations.dart';
 /// server mark, the machine's name, an "offline" tag only when it is offline
 /// (online is the normal case and needs none), and a chevron that turns as the
 /// machine's sessions fold, on a tinted, outlined band. The groups under it
-/// look as they do without it.
+/// look as they do without it. "Shared with me" uses the same band with its
+/// own [icon].
 class HomeMachineHeader extends StatelessWidget {
   const HomeMachineHeader({
     super.key,
@@ -16,12 +17,14 @@ class HomeMachineHeader extends StatelessWidget {
     required this.offline,
     required this.collapsed,
     required this.onTap,
+    this.icon = Icons.dns_outlined,
   });
 
   final String label;
   final bool offline;
   final bool collapsed;
   final VoidCallback onTap;
+  final IconData icon;
 
   @override
   Widget build(BuildContext context) {
@@ -40,7 +43,7 @@ class HomeMachineHeader extends StatelessWidget {
           border: Border.all(color: theme.alternate, width: 1.0),
         ),
         child: Row(children: [
-          Icon(Icons.dns_outlined, color: theme.primaryText, size: 18.0),
+          Icon(icon, color: theme.primaryText, size: 18.0),
           const SizedBox(width: 8.0),
           Flexible(
             child: Text(

@@ -788,6 +788,12 @@ abstract class AppLocalizations {
   /// **'This session was deleted, or it is no longer shared with you.'**
   String get agentChatSessionUnavailableBody;
 
+  /// No description provided for @agentChatReadOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'You can view this session. Only its owner and editors can send messages.'**
+  String get agentChatReadOnly;
+
   /// No description provided for @agentConfigAgent.
   ///
   /// In en, this message translates to:
@@ -2347,6 +2353,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Unknown machine'**
   String get homeUnknownMachine;
+
+  /// No description provided for @homeSharedWithMe.
+  ///
+  /// In en, this message translates to:
+  /// **'Shared with me'**
+  String get homeSharedWithMe;
+
+  /// No description provided for @homeSharedSessions.
+  ///
+  /// In en, this message translates to:
+  /// **'Shared sessions'**
+  String get homeSharedSessions;
 
   /// No description provided for @homePinFailed.
   ///

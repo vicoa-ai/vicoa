@@ -122,3 +122,21 @@ Future<Map<String, dynamic>> apiGetAllAgentInstances({
     };
   }
 }
+
+/// The sessions other people shared with the user (`scope=shared`), newest
+/// first, up to 100 (the backend's page cap): Home's "Shared with me" group.
+/// Null when the request failed, so a failed refresh keeps the list on screen
+/// instead of emptying it. Only rows that carry their `owner` are kept: every
+/// row of someone else's has one, and a backend that predates `scope` ignores
+/// it and answers with the user's own sessions, which have none.
+Future<List<dynamic>?> apiGetSharedAgentInstances() async {
+  try {
+    final result = await vicoaApiRequest(
+        'get', '/api/v1/agent-instances?scope=shared&limit=100&offset=0', null);
+    if (result is! List && result is! Map) return null;
+    return _extractItems(result).where((i) => i is Map && i['owner'] is Map).toList();
+  } catch (e) {
+    debugPrint('Error getting shared agent instances: $e');
+    return null;
+  }
+}
