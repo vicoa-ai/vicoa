@@ -39,9 +39,8 @@ function shareTitle(share: PublicShareResponse): string {
 function shareDescription(share: PublicShareResponse): string {
   const by = share.owner?.name ? ` by ${share.owner.name}` : '';
   if (share.kind === 'session') {
-    const agent = share.session?.agent_profile?.name ?? share.session?.agent_type_name ?? 'an agent';
-    const count = share.session?.message_count ?? 0;
-    return `A ${agent} session${by} with ${count} message${count === 1 ? '' : 's'}. Shared live via Vicoa.`;
+    // A link that hides its owner says only that it is shared.
+    return share.owner?.name ? `Shared by ${share.owner.name}` : 'Shared via Vicoa';
   }
   return `${scopeWords(share)} in a Vicoa project${by}. Shared live via Vicoa.`;
 }

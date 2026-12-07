@@ -99,6 +99,7 @@ export interface PluginSession {
   /** The newest message's text: for a finished run, usually its report. */
   lastMessage: string | null;
   lastMessageAt: string | null;
+  /** Always -1 (unknown): sessions are listed without counting messages. */
   messageCount: number;
 }
 
@@ -208,7 +209,8 @@ export function mapSession(s: AgentInstanceResponse): PluginSession {
     endedAt: s.ended_at,
     lastMessage: s.latest_message,
     lastMessageAt: s.latest_message_at,
-    messageCount: s.chat_length,
+    // The list counts messages only up to two, so a real count is unknown.
+    messageCount: -1,
   };
 }
 

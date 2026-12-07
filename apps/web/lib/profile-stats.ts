@@ -10,15 +10,11 @@ export interface ProfileSessionLike {
   started_at: string;
   /** ISO timestamp of the session's latest message (null when none). */
   latest_message_at?: string | null;
-  /** Number of messages in the session (AgentInstanceResponse.chat_length). */
-  chat_length: number;
 }
 
 export interface ProfileStats {
   /** All-time session count (from the paginated `total`, not just what we fetched). */
   sessions: number;
-  /** Total messages across the sessions provided. */
-  messages: number;
   /** Consecutive active days ending today (or yesterday if today has no session yet). */
   currentStreak: number;
   /** Longest run of consecutive active days over the provided history. */
@@ -93,10 +89,11 @@ export function computeStreaks(
 }
 
 /**
- * Derive the four profile tiles + the heatmap day buckets from a user's
- * sessions. `totalSessions` is the caller's session count; `messages` sums
- * `chat_length`; `dayCounts`/streaks treat a day as active when a session
- * started or had its latest message that day (see the loop).
+ * Derive the session tile, streaks and heatmap day buckets from a user's
+ * sessions. `totalSessions` is the caller's session count; `dayCounts`/streaks
+ * treat a day as active when a session started or had its latest message that
+ * day (see the loop). Message totals come from the server aggregate instead:
+ * a listed session's `chat_length` is capped, so it cannot be summed.
  */
 export function computeProfileStats(
   sessions: ProfileSessionLike[],
@@ -104,9 +101,7 @@ export function computeProfileStats(
   today: Date,
 ): ProfileStats {
   const dayCounts = new Map<string, number>();
-  let messages = 0;
   for (const session of sessions) {
-    messages += Math.max(0, session.chat_length ?? 0);
     // A day counts as active if the session started or had its latest message
     // that day. The list payload carries no per-message timestamps, so these
     // two are the closest proxy for "a day with any message" (deduped within a
@@ -122,7 +117,7 @@ export function computeProfileStats(
     }
   }
   const { currentStreak, longestStreak } = computeStreaks(dayCounts, today);
-  return { sessions: totalSessions, messages, currentStreak, longestStreak, dayCounts };
+  return { sessions: totalSessions, currentStreak, longestStreak, dayCounts };
 }
 
 /** Compact display for large counts: 1234 → "1.2K", 2_300_000 → "2.3M". */

@@ -760,7 +760,8 @@ class TestPublicSession:
         assert session["name"] == "Fix the build"
         assert session["agent_type_name"] == "claude code"
         assert session["worktree_name"] is None
-        assert session["message_count"] == 3
+        # The link preview no longer quotes a message count.
+        assert "message_count" not in session
         # The display subset only — never the raw config or metadata.
         assert session["session_config"] == {
             "agent": "claude",

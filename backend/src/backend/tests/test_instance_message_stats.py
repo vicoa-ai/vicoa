@@ -1,11 +1,11 @@
 """`_get_instance_message_stats`: the per-session stats every session list reads.
 
-The query used to window every message row of every listed session (row
-number plus two partition counts, each row carrying its content) and keep the
-first row, which timed out on long sessions. It is now a grouped count plus a
-one-row LATERAL lookup of the latest message. These tests pin the dict it
-returns, including the edges the rewrite could have moved: a session with no
-messages, `created_at` ties, and messages from someone other than the owner.
+Every part of it is a bounded index probe per session: the latest message,
+a message count that stops at `MESSAGE_COUNT_CAP`, and whether anyone besides
+the owner wrote. Counting every message of every listed session ran past the
+statement timeout for users with long sessions. These tests pin the dict it
+returns, including the edges: a session with no messages, `created_at` ties,
+the cap, and messages from someone other than the owner.
 """
 
 from collections.abc import Iterator
@@ -17,7 +17,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import event
 from sqlalchemy.orm import Session
 
-from backend.db.queries import _get_instance_message_stats
+from backend.db.queries import MESSAGE_COUNT_CAP, _get_instance_message_stats
 from shared.database.enums import AgentStatus, SenderType
 from shared.database.models import AgentInstance, AgentType, Message, User
 
@@ -116,14 +116,14 @@ def test_counts_and_latest_per_session(
         long_session.id: {
             "latest_message": "third",
             "latest_message_at": (T0 + timedelta(minutes=3)),
-            "message_count": 3,
-            "foreign_message_count": 0,
+            "message_count": MESSAGE_COUNT_CAP,
+            "has_foreign_messages": False,
         },
         short_session.id: {
             "latest_message": "only",
             "latest_message_at": (T0 + timedelta(minutes=5)),
             "message_count": 1,
-            "foreign_message_count": 0,
+            "has_foreign_messages": False,
         },
     }
 
@@ -180,10 +180,10 @@ def test_created_at_tie_picks_the_same_row_every_time(
     for _ in range(3):
         stats = _get_instance_message_stats(test_db, [instance.id])
         assert stats[instance.id]["latest_message"] == "tie, high id"
-        assert stats[instance.id]["message_count"] == 3
+        assert stats[instance.id]["message_count"] == MESSAGE_COUNT_CAP
 
 
-def test_foreign_count_is_messages_from_users_other_than_the_owner(
+def test_foreign_flag_is_set_by_users_other_than_the_owner(
     test_db: Session, test_user: User, test_agent_type: AgentType
 ) -> None:
     """Agent rows (no sender) and the owner's own rows are not foreign."""
@@ -205,11 +205,25 @@ def test_foreign_count_is_messages_from_users_other_than_the_owner(
 
     stats = _get_instance_message_stats(test_db, [instance.id, solo.id])
 
-    assert stats[instance.id]["message_count"] == 4
-    assert stats[instance.id]["foreign_message_count"] == 2
+    assert stats[instance.id]["has_foreign_messages"] is True
     assert stats[instance.id]["latest_message"] == "guest 2"
     assert stats[solo.id]["message_count"] == 1
-    assert stats[solo.id]["foreign_message_count"] == 0
+    assert stats[solo.id]["has_foreign_messages"] is False
+
+
+def test_count_stops_at_the_cap(
+    test_db: Session, test_user: User, test_agent_type: AgentType
+) -> None:
+    """A row only tells "New session" (0 or 1) from a longer one, so the
+    count never reads past the cap however long the session is."""
+    instance = _instance(test_db, test_user, test_agent_type)
+    for i in range(MESSAGE_COUNT_CAP + 3):
+        _message(test_db, instance, f"m{i}", T0 + timedelta(seconds=i))
+
+    stats = _get_instance_message_stats(test_db, [instance.id])
+
+    assert stats[instance.id]["message_count"] == MESSAGE_COUNT_CAP
+    assert stats[instance.id]["latest_message"] == f"m{MESSAGE_COUNT_CAP + 2}"
 
 
 def test_one_statement_without_a_window_over_every_row(

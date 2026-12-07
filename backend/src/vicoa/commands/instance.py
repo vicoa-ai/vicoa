@@ -172,7 +172,7 @@ def _print_instance_table(items: list[dict], total: Optional[int]) -> None:
     # sits last, so the columns a person reads stay put when a row wraps.
     header = (
         f"{'AGENT':<{_AGENT_W}} {'MODEL':<{_MODEL_W}} {'STATUS':<12} "
-        f"{'NAME':<{_NAME_W}} {'PROJECT':<{_PROJECT_W}} {'MSGS':>5}  {'STARTED':<19}"
+        f"{'NAME':<{_NAME_W}} {'PROJECT':<{_PROJECT_W}} {'STARTED':<19}"
     )
     if show_reset:
         header += f"  {'RESET':<{_RESET_W}}"
@@ -186,7 +186,6 @@ def _print_instance_table(items: list[dict], total: Optional[int]) -> None:
             f"{str(it.get('status') or ''):<12} "
             f"{_fit(it.get('name') or '—', _NAME_W):<{_NAME_W}} "
             f"{_basename(it.get('project')):<{_PROJECT_W}} "
-            f"{it.get('chat_length', 0):>5}  "
             f"{_local_time(it.get('started_at')):<19}"
         )
         if show_reset:

@@ -19,6 +19,7 @@ from sqlalchemy import event
 from sqlalchemy.orm import Session
 
 from backend.db.queries import (
+    MESSAGE_COUNT_CAP,
     _get_instance_message_stats,
     get_all_agent_types_with_instances,
 )
@@ -126,7 +127,8 @@ def test_each_session_reports_its_count_and_latest_message(
         for session_id, session in sessions.items()
     }
     assert reported == {
-        str(long_session.id): (3, "third", T0 + timedelta(minutes=3)),
+        # Three messages, counted only up to the cap.
+        str(long_session.id): (MESSAGE_COUNT_CAP, "third", T0 + timedelta(minutes=3)),
         str(short_session.id): (1, "only", T0 + timedelta(minutes=5)),
         # A session with no messages has no stats row; it is listed with
         # defaults, as before.
@@ -230,7 +232,8 @@ def test_created_at_tie_picks_the_same_message_every_time(
         )
         session = _by_id(entry)[str(instance.id)]
         assert session.latest_message == "tie, high id"
-        assert session.chat_length == 3
+        # Three messages, counted only up to the cap.
+        assert session.chat_length == MESSAGE_COUNT_CAP
 
 
 def test_no_window_over_every_message(

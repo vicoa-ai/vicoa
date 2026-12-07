@@ -128,6 +128,7 @@ export interface AgentInstanceResponse {
   ended_at: string | null;
   latest_message: string | null;
   latest_message_at: string | null;
+  /** Messages in the session, counted only up to 2 ("two or more"). */
   chat_length: number;
   project?: string | null;
   /**
@@ -1385,7 +1386,6 @@ export interface PublicSessionSummary {
   worktree_name: string | null;
   /** Display keys only: agent, model, effort, permission/mode. */
   session_config: Record<string, unknown> | null;
-  message_count: number;
   latest_message_at: string | null;
 }
 
