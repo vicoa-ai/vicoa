@@ -391,6 +391,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'This session was deleted, or it is no longer shared with you.';
 
   @override
+  String get agentChatReadOnly =>
+      'You can view this session. Only its owner and editors can send messages.';
+
+  @override
   String get agentConfigAgent => 'Agent';
 
   @override
@@ -1257,6 +1261,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get homeUnknownMachine => 'Unknown machine';
+
+  @override
+  String get homeSharedWithMe => 'Shared with me';
+
+  @override
+  String get homeSharedSessions => 'Shared sessions';
 
   @override
   String get homePinFailed => 'Couldn\'t pin session';

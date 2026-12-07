@@ -46,7 +46,7 @@ export 'api_delete_agent_instance.dart' show apiDeleteAgentInstance;
 export 'api_update_agent_instance.dart' show apiUpdateAgentInstance;
 export 'api_update_instance_name.dart' show apiUpdateInstanceName;
 export 'api_delete_agent.dart' show apiDeleteAgent;
-export 'api_get_all_agent_instances.dart' show apiGetAllAgentInstances;
+export 'api_get_all_agent_instances.dart' show apiGetAllAgentInstances, apiGetSharedAgentInstances;
 export 'api_get_tasks.dart' show apiGetTasks;
 export 'api_get_current_user_id.dart' show apiGetCurrentUserId;
 export 'api_search_workspace.dart' show apiSearchWorkspace;

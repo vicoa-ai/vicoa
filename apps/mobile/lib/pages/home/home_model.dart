@@ -14,6 +14,7 @@ import '/custom_code/utils/session_liveness.dart' show SessionLiveness, isHeartb
 import 'project_groups.dart';
 import 'saved_date_filter.dart';
 import 'session_status.dart';
+import 'shared_with_me.dart';
 import 'session_card_text.dart' show sessionWorktreeBranch;
 import '/custom_code/actions/rpc_github.dart' show PrInfo, kPrCacheTtl;
 import 'dart:async';
@@ -37,6 +38,13 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
   // grouping, and which sessions to hide. Seeded from cache so the groups
   // paint in the right order before the refresh lands.
   List<dynamic> projects = [];
+
+  /// Sessions other people shared with the user (`scope=shared`), for the
+  /// "Shared with me" group at the end of Home (see [getSharedGroups]). Kept
+  /// apart from [agentInstances] so the user's own list, its pins, paging and
+  /// cache never hold someone else's work. In memory only: the group paints
+  /// once the first refresh lands.
+  List<dynamic> sharedInstances = [];
   LoadingState loadingState = LoadingState.initial;
   bool showFilters = false;
   String selectedTab = 'All';
@@ -138,6 +146,16 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
   /// PR answer this recent; repeated pulls still collapse into one request.
   static const Duration _prPullMaxAge = Duration(seconds: 10);
 
+  // The shared list's own refresh while Home is on screen. The user-scoped
+  // socket carries only the user's own sessions, so an owner archiving or
+  // renaming a shared one reaches this list only through a fetch: the full
+  // refresh (pull, reconnect, resume, back from a chat) and this poll, at the
+  // web sidebar's idle cadence. It runs only while the user has something
+  // shared, so the many with no share at all pay no extra request.
+  Timer? _sharedPollTimer;
+  static const Duration _sharedPollInterval = Duration(seconds: 30);
+  bool _sharedRefreshing = false;
+
   /// A session in one of these is mid-turn; leaving them ends the turn.
   static const Set<String> _workingStatuses = {'ACTIVE', 'STALE'};
 
@@ -175,6 +193,7 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
     _loadCachedData();
     _startPeriodicRefresh();
     _startPrPoll();
+    _startSharedPoll();
     _connectWs();
   }
 
@@ -567,6 +586,8 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
       // answer never evicts the cached list (a user with no projects has no
       // linked sessions to group anyway).
       final projectsFuture = actions.apiGetProjects(includeArchived: true);
+      // Null on failure, which keeps the shared list on screen.
+      final sharedFuture = actions.apiGetSharedAgentInstances();
       // The Machines view names its sections and marks the offline ones, and
       // every view tells a session on an offline machine by its heartbeat.
       unawaited(refreshMachines());
@@ -580,6 +601,8 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
         projects = refreshedProjects;
         appState.cachedProjects = refreshedProjects;
       }
+      final refreshedShared = await sharedFuture;
+      if (refreshedShared != null) sharedInstances = refreshedShared;
       // The rows were read before this response landed; what the socket
       // delivered meanwhile is newer and won't be sent again.
       final newInstances = reconcileRows(
@@ -929,47 +952,42 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
     return cacheAge.inMinutes < 1;
   }
 
-  List<dynamic> getFilteredSessions() {
-    List<dynamic> filtered = agentInstances;
+  List<dynamic> getFilteredSessions() => agentInstances.where(sessionFilter()).toList();
 
-    // Filter by status — same sets as the web sidebar (session_status.dart).
-    // The extra names on each branch are values older builds persisted.
-    if (selectedTab != 'All') {
-      if (selectedTab == 'In progress' || selectedTab == 'Running') {
-        filtered = filtered
-            .where((instance) => isInProgressStatus(instance['status'] as String?))
-            .toList();
-      } else if (selectedTab == 'In review' || selectedTab == 'Need Input' || selectedTab == 'Waiting') {
-        filtered = filtered
-            .where((instance) => instance['status'] == 'AWAITING_INPUT')
-            .toList();
-      } else if (selectedTab == 'Done' || selectedTab == 'Tasks Done' || selectedTab == 'Completed') {
-        filtered = filtered
-            .where((instance) => instance['status'] == 'REVIEWED')
-            .toList();
-      } else if (selectedTab == 'Active' || selectedTab == 'Not closed') {
-        filtered = filtered
-            .where((instance) => !isClosedStatus(instance['status'] as String?))
-            .toList();
-      } else if (selectedTab == 'Closed') {
-        filtered = filtered
-            .where((instance) => isClosedStatus(instance['status'] as String?))
-            .toList();
+  /// Home's Status, Agent and Date filters as one test of a session, for the
+  /// user's own list and the "Shared with me" group alike. The date window is
+  /// fixed when the test is made.
+  bool Function(dynamic instance) sessionFilter() {
+    bool statusMatches(dynamic instance) {
+      // Same sets as the web sidebar (session_status.dart). The extra names on
+      // each branch are values older builds persisted.
+      final status = instance['status'] as String?;
+      switch (selectedTab) {
+        case 'In progress':
+        case 'Running':
+          return isInProgressStatus(status);
+        case 'In review':
+        case 'Need Input':
+        case 'Waiting':
+          return status == 'AWAITING_INPUT';
+        case 'Done':
+        case 'Tasks Done':
+        case 'Completed':
+          return status == 'REVIEWED';
+        case 'Active':
+        case 'Not closed':
+          return !isClosedStatus(status);
+        case 'Closed':
+          return isClosedStatus(status);
+        default:
+          return true;
       }
     }
 
-    // Filter by agent type
-    if (selectedAgentType != 'All') {
-      filtered = filtered.where((instance) {
-        final agentTypeName =
-            instance['agent_type_name']?.toString().toLowerCase() ?? '';
-        return agentTypeName == selectedAgentType.toLowerCase();
-      }).toList();
-    }
-
-    // Filter by date range
-    if (selectedDateRange == 'All Time') {
-      return filtered;
+    bool agentMatches(dynamic instance) {
+      if (selectedAgentType == 'All') return true;
+      final agentTypeName = instance['agent_type_name']?.toString().toLowerCase() ?? '';
+      return agentTypeName == selectedAgentType.toLowerCase();
     }
 
     final now = DateTime.now();
@@ -977,7 +995,8 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
     final tomorrowStart = todayStart.add(Duration(days: 1));
     final sevenDaysAgo = now.subtract(Duration(days: 7));
 
-    filtered = filtered.where((instance) {
+    bool dateMatches(dynamic instance) {
+      if (selectedDateRange == 'All Time') return true;
       final sessionDateRaw = instance['latest_message_at'] ?? instance['started_at'];
       if (sessionDateRaw == null) {
         return false;
@@ -1008,9 +1027,9 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
         default:
           return true;
       }
-    }).toList();
+    }
 
-    return filtered;
+    return (instance) => statusMatches(instance) && agentMatches(instance) && dateMatches(instance);
   }
 
   /// Whether the Project grouping lists a project with no session: Home shows
@@ -1097,18 +1116,12 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
 
   /// The pinned sessions, and the filtered rest without them, newest first.
   ({List<dynamic> pinned, List<dynamic> unpinned}) _splitPinned() {
-    int compareLatest(dynamic a, dynamic b) {
-      final aDate = DateTime.tryParse(a['latest_message_at'] ?? a['started_at'] ?? '') ?? DateTime.now();
-      final bDate = DateTime.tryParse(b['latest_message_at'] ?? b['started_at'] ?? '') ?? DateTime.now();
-      return bDate.compareTo(aDate);
-    }
-
     // Pinned bypasses the status tab + agent filters: pulled from the raw
     // instance list, deduped out of the regular grouped stream.
     final pinned = agentInstances
         .where((s) => s['pinned_at'] != null)
         .toList()
-      ..sort(compareLatest);
+      ..sort(_compareLatest);
     final pinnedIds = pinned.map((s) => s['id']).toSet();
 
     // Sessions of an archived project leave the list in every grouping, as
@@ -1116,8 +1129,70 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
     final unpinned = withoutArchivedProjects(getFilteredSessions(), projects)
         .where((s) => !pinnedIds.contains(s['id']))
         .toList()
-      ..sort(compareLatest);
+      ..sort(_compareLatest);
     return (pinned: pinned, unpinned: unpinned);
+  }
+
+  /// Newest activity first.
+  static int _compareLatest(dynamic a, dynamic b) {
+    final aDate = DateTime.tryParse(a['latest_message_at'] ?? a['started_at'] ?? '') ?? DateTime.now();
+    final bDate = DateTime.tryParse(b['latest_message_at'] ?? b['started_at'] ?? '') ?? DateTime.now();
+    return bDate.compareTo(aDate);
+  }
+
+  /// The "Shared with me" group at the end of Home, in every grouping and in
+  /// the Machines view (a shared row carries no machine: the server strips
+  /// it). Its sessions go through Home's filters; a shared project keeps its
+  /// header when none of its sessions pass, as on web.
+  List<SharedGroup> getSharedGroups() {
+    final newestFirst = [...sharedInstances]..sort(_compareLatest);
+    return filterSharedGroups(groupSharedWithMe(newestFirst, projects), sessionFilter());
+  }
+
+  /// Whether "Shared with me" has anything to show: Home then lists it rather
+  /// than an empty or first-run state.
+  bool get hasSharedGroups => getSharedGroups().isNotEmpty;
+
+  /// Whether the user has anything shared with them at all, filters aside.
+  bool get _hasShares =>
+      sharedInstances.isNotEmpty || projects.any((p) => p is Map && isSharedProject(p));
+
+  void _startSharedPoll() {
+    _sharedPollTimer = Timer.periodic(_sharedPollInterval, (_) {
+      if (_disposed || _isRefreshing || !_hasShares || !isRouteVisible) return;
+      if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
+      unawaited(refreshShared());
+    });
+  }
+
+  /// Refetch the shared list alone. Best effort: a failure keeps it.
+  @visibleForTesting
+  Future<void> refreshShared() async {
+    if (_sharedRefreshing) return;
+    _sharedRefreshing = true;
+    try {
+      final fresh = await actions.apiGetSharedAgentInstances();
+      if (fresh == null || _disposed) return;
+      sharedInstances = fresh;
+      _notifyUI?.call();
+    } finally {
+      _sharedRefreshing = false;
+    }
+  }
+
+  /// The fold of the "Shared with me" section ([groupKey] null) or of one
+  /// group in it, remembered across launches like the machine folds.
+  static String _sharedFoldKey(String? groupKey) =>
+      groupKey == null ? 'shared' : 'shared:$groupKey';
+
+  bool isSharedCollapsed([String? groupKey]) =>
+      FFAppState().userPreferences.homeCollapsedGroups.contains(_sharedFoldKey(groupKey));
+
+  void toggleSharedCollapsed([String? groupKey]) {
+    final key = _sharedFoldKey(groupKey);
+    final collapse = !isSharedCollapsed(groupKey);
+    FFAppState().updateUserPreferences((p) =>
+        p..homeCollapsedGroups = withCollapsedGroup(p.homeCollapsedGroups, key, collapse));
   }
 
   /// [sessions] grouped by [selectedGroupBy]. With [loaded], the Project
@@ -1359,6 +1434,7 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
     _messageArrivedFlushTimer?.cancel();
     _machineSubscription?.cancel();
     _clockTimer?.cancel();
+    _sharedPollTimer?.cancel();
     _disposed = true;
     actions.VicoaWsClient.instance.release();
   }

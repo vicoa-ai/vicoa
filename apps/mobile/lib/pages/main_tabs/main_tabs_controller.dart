@@ -33,6 +33,10 @@ class MainTabsController {
   final ValueNotifier<String?> openTaskId = ValueNotifier<String?>(null);
   final ValueNotifier<String?> openAutomationId = ValueNotifier<String?>(null);
 
+  /// Project whose board the Tasks tab should show; null when none is pending.
+  /// The Tasks tab resets it to null after narrowing its list to it.
+  final ValueNotifier<String?> openTasksProjectId = ValueNotifier<String?>(null);
+
   /// Bumped each time the signed-in shell mounts. A push-notification tap read
   /// before then (cold start: no navigator yet, launch splash up, sign-in not
   /// restored) waits for this before it opens its target.
@@ -41,6 +45,13 @@ class MainTabsController {
   /// Switch to the Tasks tab and open [taskId]'s detail sheet.
   void showTask(String taskId) {
     openTaskId.value = taskId;
+    requestedTab.value = tasksTab;
+  }
+
+  /// Switch to the Tasks tab, narrowed to [projectId]'s board (Home's "Shared
+  /// with me" opens a project shared for its tasks this way).
+  void showProjectTasks(String projectId) {
+    openTasksProjectId.value = projectId;
     requestedTab.value = tasksTab;
   }
 

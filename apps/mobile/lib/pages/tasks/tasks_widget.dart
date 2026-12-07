@@ -57,6 +57,10 @@ class _TasksWidgetState extends State<TasksWidget> {
     });
     logFirebaseEvent('screen_view', parameters: {'screen_name': 'Tasks'});
     MainTabsController.instance.openTaskId.addListener(_onOpenTaskRequested);
+    MainTabsController.instance.openTasksProjectId.addListener(_consumePendingProject);
+    // A board asked for before this tab first built: narrow before the first
+    // load, so the list paints already filtered.
+    _consumePendingProject();
     SchedulerBinding.instance.addPostFrameCallback((_) async {
       await _model.load();
       // Handle a search "open task" that arrived before this tab first built.
@@ -64,9 +68,18 @@ class _TasksWidgetState extends State<TasksWidget> {
     });
   }
 
+  /// Narrows the list to the project Home asked for ("Shared with me").
+  void _consumePendingProject() {
+    final id = MainTabsController.instance.openTasksProjectId.value;
+    if (id == null || id.isEmpty || !mounted) return;
+    MainTabsController.instance.openTasksProjectId.value = null;
+    _model.setProjectFilter(id);
+  }
+
   @override
   void dispose() {
     MainTabsController.instance.openTaskId.removeListener(_onOpenTaskRequested);
+    MainTabsController.instance.openTasksProjectId.removeListener(_consumePendingProject);
     _model.dispose();
     super.dispose();
   }

@@ -9,7 +9,9 @@ import 'project_groups.dart';
 /// icon (see [ProjectGroupIcon]), then the title and a chevron that turns as
 /// the group collapses. An empty project's row has nothing to collapse, so it
 /// has no chevron (its tap starts a session). [large] is the Project/Status
-/// size.
+/// size. [leading] and [title], when given, replace the project icon and the
+/// group's own label (a "Shared with me" group of one owner's sessions leads
+/// with that person's picture and name).
 class HomeGroupHeader extends StatelessWidget {
   const HomeGroupHeader({
     super.key,
@@ -17,21 +19,26 @@ class HomeGroupHeader extends StatelessWidget {
     required this.collapsed,
     required this.large,
     required this.onTap,
+    this.leading,
+    this.title,
   });
 
   final SessionGroup group;
   final bool collapsed;
   final bool large;
   final VoidCallback onTap;
+  final Widget? leading;
+  final String? title;
 
   @override
   Widget build(BuildContext context) {
     final theme = FlutterFlowTheme.of(context);
     // A project's name is shown as is; the fixed group names (time, status,
     // Pinned, No project) are translated.
-    final title = group.isProject && !group.isNoProject
-        ? group.label
-        : localizedFilterLabel(group.label);
+    final title = this.title ??
+        (group.isProject && !group.isNoProject ? group.label : localizedFilterLabel(group.label));
+    final leading = this.leading ??
+        (group.isProject ? ProjectGroupIcon(group: group, open: !collapsed && !group.isEmptyProject) : null);
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -40,8 +47,8 @@ class HomeGroupHeader extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(6.0, 6.0, 0.0, 8.0),
         child: Row(
           children: [
-            if (group.isProject) ...[
-              ProjectGroupIcon(group: group, open: !collapsed && !group.isEmptyProject),
+            if (leading != null) ...[
+              leading,
               const SizedBox(width: 8.0),
             ],
             Flexible(

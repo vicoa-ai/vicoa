@@ -172,10 +172,30 @@ String? latestWebPreviewUrl;
     if (instanceId != null) FFAppState().setChatAnnotations(instanceId!, [for (final a in annotations) a.toJson()]);
   }
   // `#` lists the viewer's own things and a task link files this session, so
-  // it is the owner's alone, as on the web. `is_owner` arrives with the
-  // details, so only an explicit false turns it off.
+  // it is the owner's alone, as on the web.
   @override
-  bool get referencesEnabled => !isWelcomeDemoInstance(instanceId) && (instanceData is! Map || instanceData['is_owner'] != false);
+  bool get referencesEnabled => !isWelcomeDemoInstance(instanceId) && isSessionOwner;
+
+  /// Whether the signed-in user owns this session. The details carry
+  /// `is_owner`; a row opened from Home's "Shared with me" doesn't until they
+  /// load, but carries its `owner`, which only someone else's session has.
+  /// Neither (an older backend) reads as the owner, as it always did.
+  bool get isSessionOwner {
+    final data = instanceData;
+    if (data is! Map) return true;
+    final flag = data['is_owner'];
+    if (flag is bool) return flag;
+    return data['owner'] is! Map;
+  }
+
+  /// Whether the user may write in this session: its owner, or someone it was
+  /// shared with for writing (`access_level` WRITE, from the details). Anyone
+  /// else reads along with no composer, as on web.
+  bool get canPrompt {
+    if (isSessionOwner) return true;
+    final data = instanceData;
+    return data is Map && data['access_level'] == 'WRITE';
+  }
   @override
   String? get referenceExcludeSessionId => instanceId;
 
@@ -2494,6 +2514,9 @@ String? latestWebPreviewUrl;
       return false;
     }
 
+    // Someone else's session shared for reading: the server refuses a send.
+    if (!canPrompt) return false;
+
     if (isLoadingMessages) {
       return true;
     }
@@ -2551,7 +2574,7 @@ String? latestWebPreviewUrl;
       machineId: data['machine_id']?.toString(),
       project: data['project']?.toString(),
       liveState: liveState,
-      isOwner: data['is_owner'] != false,
+      isOwner: isSessionOwner,
       withinResumeGrace: _withinResumeGrace,
     );
   }

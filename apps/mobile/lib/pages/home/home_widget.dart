@@ -32,6 +32,9 @@ import 'home_model.dart';
 import 'home_group_header.dart';
 import 'home_machine_header.dart';
 import 'project_groups.dart' show SessionGroup;
+import 'shared_with_me.dart' show SharedGroup;
+import '/components/principal_avatar/principal_avatar.dart';
+import '/pages/main_tabs/main_tabs_controller.dart';
 export 'home_model.dart';
 import '/auth/supabase_auth/auth_util.dart';
 
@@ -341,7 +344,9 @@ class _HomeWidgetState extends State<HomeWidget>
     return null;
   }
 
-  List<Widget> _buildGroupedSessions() {
+  List<Widget> _buildGroupedSessions() => [..._buildOwnSessions(), ..._buildSharedWithMe()];
+
+  List<Widget> _buildOwnSessions() {
     if (!_model.machinesViewOn) {
       return [for (final group in _model.getGroupedSessions()) ..._buildGroup(group)];
     }
@@ -390,6 +395,70 @@ class _HomeWidgetState extends State<HomeWidget>
           children: [
             for (final session in group.sessions)
               _buildSessionCard(session, session['status'] ?? 'UNKNOWN', groupBy: groupBy),
+          ],
+        ),
+      ),
+    ];
+  }
+
+  /// "Shared with me", after everything of the user's own in every view: other
+  /// people's projects and sessions, read-only. Its headers start nothing and
+  /// its cards have no swipe or long-press actions; a project with nothing to
+  /// list but its board opens the board. The owner's picture marks each
+  /// header, so none reads as the user's own.
+  List<Widget> _buildSharedWithMe() {
+    final groups = _model.getSharedGroups();
+    if (groups.isEmpty) return const [];
+    final collapsed = _model.isSharedCollapsed();
+    return [
+      HomeMachineHeader(
+        icon: Icons.people_alt_outlined,
+        label: AppLocalizations.of(context).homeSharedWithMe,
+        offline: false,
+        collapsed: collapsed,
+        onTap: () => setState(() => _model.toggleSharedCollapsed()),
+      ),
+      _collapsible(
+        collapsed: collapsed,
+        child: Column(children: [for (final group in groups) ..._buildSharedGroup(group)]),
+      ),
+    ];
+  }
+
+  List<Widget> _buildSharedGroup(SharedGroup shared) {
+    final collapsed = _model.isSharedCollapsed(shared.key);
+    final empty = shared.instances.isEmpty;
+    return [
+      HomeGroupHeader(
+        group: SessionGroup(
+          key: shared.key,
+          label: shared.label,
+          sessions: shared.instances,
+          isProject: shared.isProject,
+          project: shared.project,
+        ),
+        collapsed: collapsed,
+        large: true,
+        title: shared.label.isNotEmpty ? shared.label : AppLocalizations.of(context).homeSharedSessions,
+        leading: shared.isProject
+            ? null
+            : SizedBox(
+                width: 18.0,
+                height: 18.0,
+                child: Center(child: PrincipalAvatar.fromResponse(shared.owner, size: PrincipalAvatarSize.xs)),
+              ),
+        onTap: empty
+            ? () {
+                if (shared.hasBoard) MainTabsController.instance.showProjectTasks(shared.key);
+              }
+            : () => setState(() => _model.toggleSharedCollapsed(shared.key)),
+      ),
+      _collapsible(
+        collapsed: collapsed,
+        child: Column(
+          children: [
+            for (final session in shared.instances)
+              _buildSessionCard(session, session['status'] ?? 'UNKNOWN', groupBy: 'Project', readOnly: true),
           ],
         ),
       ),
@@ -739,6 +808,7 @@ class _HomeWidgetState extends State<HomeWidget>
                     else if (_model.getFilteredSessions().isEmpty &&
                         _model.agentInstances.isNotEmpty &&
                         !_model.hasEmptyProjectGroups &&
+                        !_model.hasSharedGroups &&
                         _model.loadingState == LoadingState.loaded &&
                         !_model.hasError)
                       EmptyFilterStateWidget(
@@ -746,6 +816,7 @@ class _HomeWidgetState extends State<HomeWidget>
                       )
                     else if (_model.getFilteredSessions().isEmpty &&
                         !_model.hasEmptyProjectGroups &&
+                        !_model.hasSharedGroups &&
                         _model.loadingState == LoadingState.loaded &&
                         !_model.hasError)
                       Column(
@@ -832,13 +903,14 @@ class _HomeWidgetState extends State<HomeWidget>
     );
   }
 
-  Widget _buildSessionCard(
-      Map<String, dynamic> instance, String status, {String groupBy = 'Time'}) {
+  Widget _buildSessionCard(Map<String, dynamic> instance, String status,
+      {String groupBy = 'Time', bool readOnly = false}) {
     return SessionCard(
       key: Key(instance['id']),
       instance: instance,
       status: status,
       groupBy: groupBy,
+      readOnly: readOnly,
       checkoutBranch: _model.checkoutBranchFor(instance),
       pullRequest: _model.pullRequestFor(instance),
       liveState: _model.liveStateFor(instance),

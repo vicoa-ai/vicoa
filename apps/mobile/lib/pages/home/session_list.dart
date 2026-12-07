@@ -29,6 +29,7 @@ class SessionCard extends StatelessWidget {
     required this.onReload,
     required this.onSnackBar,
     this.onLongPressMenu,
+    this.readOnly = false,
   });
 
   final Map<String, dynamic> instance;
@@ -50,15 +51,27 @@ class SessionCard extends StatelessWidget {
   final void Function(Map<String, dynamic> instance, Offset globalPosition)?
       onLongPressMenu;
 
+  /// Someone else's session ("Shared with me"): it opens like any other, but
+  /// has no swipe to archive or delete and no long-press menu, since those
+  /// are its owner's to do.
+  final bool readOnly;
+
   @override
   Widget build(BuildContext context) {
     final canComplete =
         status == 'ACTIVE' || status == 'AWAITING_INPUT' || status == 'REVIEWED';
-
+    final card = _card(context);
+    if (readOnly) return card;
     return _SessionSlideAction(
       canComplete: canComplete,
       onAction: (action) async => onAction(instance, action),
-      child: Container(
+      child: card,
+    );
+  }
+
+  Widget _card(BuildContext context) {
+    final onLongPressMenu = readOnly ? null : this.onLongPressMenu;
+    return Container(
         width: double.infinity,
         margin: const EdgeInsets.only(bottom: 12.0),
         decoration: BoxDecoration(
@@ -90,7 +103,7 @@ class SessionCard extends StatelessWidget {
                   final pos = box.localToGlobal(
                     Offset(box.size.width, box.size.height),
                   );
-                  onLongPressMenu!(instance, pos);
+                  onLongPressMenu(instance, pos);
                 },
           onTap: () async {
             logFirebaseEvent('HOME_PAGE_session_card_ON_TAP');
@@ -134,7 +147,6 @@ class SessionCard extends StatelessWidget {
                 liveState: liveState),
           ),
         ),
-      ),
     );
   }
 }

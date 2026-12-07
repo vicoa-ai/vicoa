@@ -28,6 +28,7 @@ import '/pages/agent_chat/components/message_queue_status.dart';
 import '/pages/agent_chat/components/send_status_indicator.dart';
 import '/pages/confirm_dialog/confirm_dialog_widget.dart';
 import '/pages/agent_chat/components/queued_messages_bar.dart';
+import '/pages/agent_chat/components/read_only_composer.dart';
 import '/pages/agent_chat/components/session_loading_indicator.dart';
 import '/pages/agent_chat/components/chat_block_spacing.dart';
 import '/pages/files_screen/file_viewer/file_viewer_widget.dart' show FileViewerWidget, kFileViewerAddToContextKey;
@@ -338,9 +339,10 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
   /// alone left the dot stuck until you re-entered the session; marking it on
   /// leave means switching away is enough. Skipped when the last message is a
   /// real question (ask-user-question / options block) — those still need input.
-  /// Also skipped after the user explicitly marked the session unread.
+  /// Also skipped after the user explicitly marked the session unread, and on
+  /// someone else's session: its status is its owner's, the server refuses.
   Future<void> _maybeAutoReviewSession() async {
-    if (_markedUnread) return;
+    if (_markedUnread || !_model.isSessionOwner) return;
     final currentStatus =
         (_model.instanceData?['status'] ?? widget.instanceData?['status'])
             ?.toString()
@@ -3545,26 +3547,33 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
                 ),
                 // Staged messages queued behind a busy agent — collapsed bar
                 // fused above the input; tap expands the full stack in a sheet.
-                if (!_isAskUserQuestionInputFocused)
+                // Pulling one back or cancelling it is writing, so a reader
+                // has neither.
+                if (!_isAskUserQuestionInputFocused && _model.canPrompt)
                   QueuedMessagesBar(
                     items: _collectQueuedMessages(),
                     onTap: _openQueueSheet,
                   ),
                 // Floating Input Area - Extracted to separate component for better performance
+                // Someone it was shared with for reading gets a line saying
+                // so instead.
                 if (!_isAskUserQuestionInputFocused)
-                  ChatInputArea(
-                    model: _model,
-                    supportsControlSettings: supportsControlSettings,
-                    showYoloMode: showYoloMode,
-                    onSendMessage: (message) async {
-                      logFirebaseEvent('AGENT_CHAT_send_message');
-                      safeSetState(() {});
-                      await _model.sendMessage(context, message);
-                      if (mounted) safeSetState(() {});
-                    },
-                    onRequestAutoScroll: _requestAutoScrollForNextMessages,
-                    onOpenWebPreview: _openLatestWebPreview,
-                    onOpenFiles: _openFilesCallback(),
+                  ChatComposerSlot(
+                    canPrompt: _model.canPrompt,
+                    composer: (_) => ChatInputArea(
+                      model: _model,
+                      supportsControlSettings: supportsControlSettings,
+                      showYoloMode: showYoloMode,
+                      onSendMessage: (message) async {
+                        logFirebaseEvent('AGENT_CHAT_send_message');
+                        safeSetState(() {});
+                        await _model.sendMessage(context, message);
+                        if (mounted) safeSetState(() {});
+                      },
+                      onRequestAutoScroll: _requestAutoScrollForNextMessages,
+                      onOpenWebPreview: _openLatestWebPreview,
+                      onOpenFiles: _openFilesCallback(),
+                    ),
                   ),
                 // Additional bottom space
                 SizedBox(height: _isAskUserQuestionInputFocused ? 0.0 : bottomSpacerHeight),
