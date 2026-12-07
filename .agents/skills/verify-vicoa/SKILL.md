@@ -226,7 +226,7 @@ lanes: <run>; skipped: <lane>: <why>
 compat: <client>@<release>: PASS | FAIL | INCONCLUSIVE | NOT VERIFIED: <what it did against head> | none: no compat lane
 base: <the flow on base: failed as the report says | skipped: why>
 author's claims: <each claim in the author's evidence>: confirmed | not reproduced | not checked (why)
-notes: <what does not block>
+notes: <what does not block, a feature note that was wrong or missing included>
 ```
 
 - **FAIL only on what you can show at head:** a run that fails, a bug a user

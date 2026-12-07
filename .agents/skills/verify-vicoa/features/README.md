@@ -1,13 +1,19 @@
 # Feature notes
 
-One file per feature, `<slug>.md`, in a user's words. A note is written the first
-time a change needs it, by whoever verifies that change, and corrected whenever
-a run learns something (a gotcha, a selector, a precondition). There is no
-up-front catalog: a feature nobody has changed has no note.
+One file per feature, `<slug>.md`, in a user's words. Notes are optional, and
+there is no up-front catalog. Read one only for a feature the change touches; the
+notes are never a suite to run.
 
-Read the note before you drive the feature. If the product disagrees with the
-note, find out which is wrong: a stale note is fixed in the same change; a broken
-product is a bug to report, never a note rewritten to match it.
+The author of a change writes one while driving a feature for the change's own
+check, when finding the way took real work (a precondition, a selector, a wrong
+surface), and commits it with the change. A verifier never edits a note: it says
+in its verdict's `notes:` line when a note was wrong or missing, and the next
+change that touches the feature fixes it.
+
+A note says how to reach a feature and where to look. What counts as right is the
+change's contract, never the note. If the product disagrees with the note, find
+out which is wrong: a stale note gets fixed; a broken product is a bug to report,
+never a note rewritten to match it.
 
 ## Format
 
@@ -19,9 +25,6 @@ Lanes: web, ios
 ## Path
 1. <what the user does> -> <what they see>
 
-## Right state
-<what counts as working, and the wrong states seen before>
-
 ## Preconditions
 <accounts, seeded rows, flags, the platform>
 
@@ -29,5 +32,5 @@ Lanes: web, ios
 <the assertion for each step, and the second, read-only view (a row, an API read)>
 
 ## Gotchas
-- <a trap and its way around, with the date it was seen>
+- <a trap and its way around, or a wrong state seen before, with the date it was seen>
 ```
