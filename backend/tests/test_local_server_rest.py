@@ -330,7 +330,7 @@ def test_instance_list_and_detail_shapes(client: TestClient) -> None:
     item = page["items"][0]
     assert item["id"] == instance_id
     assert item["latest_message"] == "hello there"
-    assert item["chat_length"] == 1
+    assert "chat_length" not in item
     assert item["machine_id"] == "local"
 
     detail = client.get(

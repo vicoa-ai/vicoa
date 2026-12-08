@@ -119,8 +119,8 @@ describe('fetchSessionStats (fallback)', () => {
     const api: Pick<ActivityApi, 'listAllAgentInstancesPage'> = {
       listAllAgentInstancesPage: vi.fn(async () => ({
         items: [
-          { started_at: new Date(2026, 6, 13).toISOString(), latest_message_at: null, chat_length: 5 },
-          { started_at: new Date(2026, 6, 12).toISOString(), latest_message_at: null, chat_length: 3 },
+          { started_at: new Date(2026, 6, 13).toISOString(), latest_message_at: null },
+          { started_at: new Date(2026, 6, 12).toISOString(), latest_message_at: null },
         ],
         total: 2,
         hasMore: false,
@@ -136,7 +136,7 @@ describe('fetchSessionStats (fallback)', () => {
 describe('loadProfileActivity', () => {
   const sessionApi = () => ({
     listAllAgentInstancesPage: vi.fn(async () => ({
-      items: [{ started_at: today.toISOString(), latest_message_at: null, chat_length: 2 }],
+      items: [{ started_at: today.toISOString(), latest_message_at: null }],
       total: 1,
       hasMore: false,
     })),

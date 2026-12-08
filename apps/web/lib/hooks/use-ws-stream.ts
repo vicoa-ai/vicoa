@@ -83,8 +83,8 @@ export function bodyToInstancePatch(
 /**
  * A new instance's `update` body is the canonical row only — it lacks the
  * joined presentation fields the sidebar needs (§2.4). Compose a full
- * `AgentInstanceResponse` from the REST detail; `latest_message`/`chat_length`
- * are legitimately empty for a freshly created session.
+ * `AgentInstanceResponse` from the REST detail; `latest_message` is
+ * legitimately empty for a freshly created session.
  */
 function detailToInstanceResponse(detail: AgentInstanceDetail): AgentInstanceResponse {
   return {
@@ -97,7 +97,6 @@ function detailToInstanceResponse(detail: AgentInstanceDetail): AgentInstanceRes
     ended_at: detail.ended_at,
     latest_message: null,
     latest_message_at: null,
-    chat_length: detail.messages.length,
     project: detail.project,
     // The sidebar's top-level group is keyed on `project_id` (falling back to
     // the path basename only when unlinked). Dropping it here made every new

@@ -33,7 +33,6 @@ const base: AgentInstanceResponse = {
   ended_at: null,
   latest_message: null,
   latest_message_at: null,
-  chat_length: 0,
   project: null,
   pinned_at: null,
 };

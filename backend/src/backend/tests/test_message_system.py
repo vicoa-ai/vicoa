@@ -230,10 +230,9 @@ class TestMessageSystem:
         agent_type = data[0]
         assert len(agent_type["recent_instances"]) >= 3
 
-        # Verify chat_length is included
+        # Rows carry no message count: listing must not count messages.
         for instance in agent_type["recent_instances"]:
-            assert "chat_length" in instance
-            assert instance["chat_length"] >= 0
+            assert "chat_length" not in instance
 
     def test_message_with_empty_content_allowed(
         self, authenticated_client, test_agent_instance

@@ -179,9 +179,6 @@ class AgentInstanceResponse(BaseModel):
     ended_at: datetime | None
     latest_message: str | None = None
     latest_message_at: datetime | None = None  # Timestamp of the latest message
-    # Messages in the session, counted only up to `MESSAGE_COUNT_CAP` (2):
-    # 0 or 1 reads as a new session, 2 means "two or more".
-    chat_length: int = 0
     last_heartbeat_at: datetime | None = None
     instance_metadata: dict | None = None
     session_config: dict | None = None

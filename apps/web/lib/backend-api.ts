@@ -128,8 +128,6 @@ export interface AgentInstanceResponse {
   ended_at: string | null;
   latest_message: string | null;
   latest_message_at: string | null;
-  /** Messages in the session, counted only up to 2 ("two or more"). */
-  chat_length: number;
   project?: string | null;
   /**
    * Formal projects-entity id, auto-matched server-side from the session's

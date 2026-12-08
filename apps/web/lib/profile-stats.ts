@@ -92,8 +92,8 @@ export function computeStreaks(
  * Derive the session tile, streaks and heatmap day buckets from a user's
  * sessions. `totalSessions` is the caller's session count; `dayCounts`/streaks
  * treat a day as active when a session started or had its latest message that
- * day (see the loop). Message totals come from the server aggregate instead:
- * a listed session's `chat_length` is capped, so it cannot be summed.
+ * day (see the loop). Message totals come from the server aggregate: a listed
+ * session carries no message count.
  */
 export function computeProfileStats(
   sessions: ProfileSessionLike[],

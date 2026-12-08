@@ -169,7 +169,6 @@ describe('bridge host data', () => {
       ended_at: null,
       latest_message: `done ${id}`,
       latest_message_at: started,
-      chat_length: 3,
     });
     const listAllAgentInstancesPage = vi.fn(async ({ offset = 0 }: { offset?: number }) => ({
       items:
