@@ -104,7 +104,7 @@ async def test_task_launch_is_remembered_and_children_are_tagged(make_runner):
     async def _capture(content, message_metadata=None):
         sends.append((content, message_metadata))
 
-    runner.send_to_vicoa = _capture  # type: ignore
+    runner.send_to_vicoa = _capture
 
     # 1) main-stream AssistantMessage carrying a Task tool_use → remembered.
     runner._remember_tasks_in_message(_assistant_with_task("tu-1", "Explore", "map"))
@@ -127,7 +127,7 @@ async def test_parallel_subagents_keep_distinct_ids(make_runner):
     async def _capture(content, message_metadata=None):
         sends.append(message_metadata)
 
-    runner.send_to_vicoa = _capture  # type: ignore
+    runner.send_to_vicoa = _capture
 
     runner._remember_tasks_in_message(_assistant_with_task("tu-a", "Explore", "A"))
     runner._remember_tasks_in_message(_assistant_with_task("tu-b", "Plan", "B"))
@@ -150,7 +150,7 @@ async def test_main_stream_message_is_not_diverted(make_runner):
     async def _capture(content, message_metadata=None):
         sends.append((content, message_metadata))
 
-    runner.send_to_vicoa = _capture  # type: ignore
+    runner.send_to_vicoa = _capture
 
     handled = await runner._maybe_handle_subagent_message(
         _assistant_with_task("tu-1", "Explore", "map")
@@ -172,7 +172,7 @@ async def test_child_user_message_tool_result_is_dropped_like_main_stream(make_r
     async def _capture(content, message_metadata=None):
         sends.append((content, message_metadata))
 
-    runner.send_to_vicoa = _capture  # type: ignore
+    runner.send_to_vicoa = _capture
 
     runner._remember_tasks_in_message(_assistant_with_task("tu-1", "Explore", "map"))
     handled = await runner._maybe_handle_subagent_message(
@@ -193,7 +193,7 @@ async def test_unknown_task_id_falls_back_to_agent_label(make_runner):
     async def _capture(content, message_metadata=None):
         sends.append((content, message_metadata))
 
-    runner.send_to_vicoa = _capture  # type: ignore
+    runner.send_to_vicoa = _capture
 
     handled = await runner._maybe_handle_subagent_message(
         _child_assistant("tu-unknown", "hello")
@@ -474,7 +474,7 @@ async def test_subagent_result_is_forwarded_tagged(make_runner):
     async def _capture(content, message_metadata=None):
         sends.append((content, message_metadata))
 
-    runner.send_to_vicoa = _capture  # type: ignore
+    runner.send_to_vicoa = _capture
     runner._remember_tasks_in_message(_assistant_with_task("tu-1", "Explore", "map"))
 
     await runner._send_subagent_result(
@@ -500,7 +500,7 @@ async def test_failed_subagent_result_is_marked(make_runner):
     async def _capture(content, message_metadata=None):
         sends.append((content, message_metadata))
 
-    runner.send_to_vicoa = _capture  # type: ignore
+    runner.send_to_vicoa = _capture
     runner._remember_tasks_in_message(_assistant_with_task("tu-1", "Explore", "map"))
 
     await runner._send_subagent_result(
@@ -522,7 +522,7 @@ async def test_empty_subagent_summary_is_not_forwarded(make_runner):
     async def _capture(content, message_metadata=None):
         sends.append(content)
 
-    runner.send_to_vicoa = _capture  # type: ignore
+    runner.send_to_vicoa = _capture
     runner._remember_tasks_in_message(_assistant_with_task("tu-1", "Explore", "map"))
 
     await runner._send_subagent_result(_task_notification("task-1", "tu-1", "   "))
@@ -542,7 +542,7 @@ async def test_background_shell_notification_is_not_a_subagent(make_runner):
     async def _capture(content, message_metadata=None):
         sends.append((content, message_metadata))
 
-    runner.send_to_vicoa = _capture  # type: ignore
+    runner.send_to_vicoa = _capture
     runner._track_task_lifecycle(_task_started("task-1", "tu-bash", "local_bash"))
 
     await runner._send_subagent_result(
@@ -562,7 +562,7 @@ async def test_failed_background_shell_notification_reports_its_status(make_runn
     async def _capture(content, message_metadata=None):
         sends.append((content, message_metadata))
 
-    runner.send_to_vicoa = _capture  # type: ignore
+    runner.send_to_vicoa = _capture
     runner._track_task_lifecycle(_task_started("task-1", "tu-bash", "local_bash"))
 
     await runner._send_subagent_result(
@@ -582,7 +582,7 @@ async def test_announced_agent_task_is_tagged_without_a_seen_task_block(make_run
     async def _capture(content, message_metadata=None):
         sends.append((content, message_metadata))
 
-    runner.send_to_vicoa = _capture  # type: ignore
+    runner.send_to_vicoa = _capture
     runner._track_task_lifecycle(_task_started("task-1", "tu-1", "local_agent"))
 
     await runner._send_subagent_result(
@@ -607,7 +607,7 @@ async def test_task_type_less_cli_still_tags_a_known_task_block(make_runner):
     async def _capture(content, message_metadata=None):
         sends.append((content, message_metadata))
 
-    runner.send_to_vicoa = _capture  # type: ignore
+    runner.send_to_vicoa = _capture
     runner._remember_tasks_in_message(_assistant_with_task("tu-1", "Explore", "map"))
     runner._track_task_lifecycle(_task_started("task-1", "tu-1"))
 

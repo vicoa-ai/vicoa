@@ -38,7 +38,7 @@ from shared.database import auth_models as _auth_models  # noqa: F401
 # overlay is absent and these tables come from the retained historical
 # migrations (their models are simply not tracked for autogenerate there).
 try:
-    from cloud.billing import models as _billing_models  # type: ignore[import-not-found]  # noqa: F401  # pyright: ignore[reportMissingImports]
+    from cloud.billing import models as _billing_models  # noqa: F401  # pyright: ignore[reportMissingImports]
 except ImportError:
     pass
 

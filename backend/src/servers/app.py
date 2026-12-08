@@ -69,7 +69,7 @@ logger = logging.getLogger(__name__)
 # `find_spec` rather than try/except so a real ImportError inside the overlay
 # still fails loudly instead of silently disabling metering.
 if importlib.util.find_spec("cloud") is not None:
-    import cloud  # type: ignore[import-not-found]  # noqa: F401  # pyright: ignore[reportMissingImports]  (registers the plan-limit + capability hooks)
+    import cloud  # noqa: F401  # pyright: ignore[reportMissingImports]  (registers the plan-limit + capability hooks)
 
     logger.info("Loaded cloud overlay")
 else:

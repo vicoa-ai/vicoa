@@ -5,9 +5,9 @@ from uuid import UUID, uuid4
 from sqlalchemy import DateTime, ForeignKey, Index, String, Text, text
 from sqlalchemy.dialects.postgresql import UUID as PostgresUUID, JSONB
 from sqlalchemy.orm import (
-    DeclarativeBase,  # type: ignore[attr-defined]
-    Mapped,  # type: ignore[attr-defined]
-    mapped_column,  # type: ignore[attr-defined]
+    DeclarativeBase,
+    Mapped,
+    mapped_column,
     relationship,
     validates,
 )

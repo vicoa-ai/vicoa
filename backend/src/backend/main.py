@@ -212,7 +212,7 @@ if resolve_auth_provider_name() == "builtin":
 # *within* the overlay still fails loudly in the cloud build rather than being
 # silently swallowed.
 if importlib.util.find_spec("cloud") is not None:
-    import cloud  # type: ignore[import-not-found]  # noqa: F401  # pyright: ignore[reportMissingImports]  (registers billing/activation/convertkit hooks)
+    import cloud  # noqa: F401  # pyright: ignore[reportMissingImports]  (registers billing/activation/convertkit hooks)
 
     logger.info("Loaded cloud overlay")
 else:

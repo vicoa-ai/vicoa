@@ -269,7 +269,7 @@ class TestResourceCleanup(unittest.TestCase):
 
         temp_file = tempfile.NamedTemporaryFile(mode="w", delete=False)
         temp_path = temp_file.name
-        self.wrapper.debug_log_file = temp_file  # type: ignore
+        self.wrapper.debug_log_file = temp_file  # pyright: ignore[reportAttributeAccessIssue]
 
         # Close the file
         if self.wrapper.debug_log_file and not self.wrapper.debug_log_file.closed:
@@ -325,7 +325,7 @@ class TestDuplicateMessagePrevention(unittest.TestCase):
 
         # Should not have called send_user_message
         # Type ignore because we know this is a Mock in setUp
-        self.wrapper.vicoa_client_sync.send_user_message.assert_not_called()  # type: ignore
+        self.wrapper.vicoa_client_sync.send_user_message.assert_not_called()  # pyright: ignore[reportAttributeAccessIssue, reportOptionalMemberAccess]
 
     def test_no_duplicate_assistant_messages(self):
         """Test that identical assistant messages are not sent multiple times"""
@@ -337,7 +337,7 @@ class TestDuplicateMessagePrevention(unittest.TestCase):
 
         # Should have been called twice (no deduplication for assistant messages)
         # Type ignore because we know this is a Mock in setUp
-        self.assertEqual(self.wrapper.vicoa_client_sync.send_message.call_count, 2)  # type: ignore
+        self.assertEqual(self.wrapper.vicoa_client_sync.send_message.call_count, 2)  # pyright: ignore[reportAttributeAccessIssue, reportOptionalMemberAccess]
 
     def test_web_ui_message_deduplication(self):
         """Test web UI message deduplication works correctly"""

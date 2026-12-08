@@ -50,7 +50,7 @@ def _make_monitor(client: _FakeClient) -> JSONLMonitor:
     src/integrations/headless/tests/conftest.py."""
     monitor = JSONLMonitor.__new__(JSONLMonitor)
     monitor.agent_instance_id = INSTANCE_ID
-    monitor.log = lambda _msg: None  # noqa: E731
+    monitor.log = lambda _msg: None
     monitor.message_processor = MagicMock()
     monitor.message_queue = None
     monitor.vicoa_client = client

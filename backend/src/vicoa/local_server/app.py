@@ -656,7 +656,7 @@ def create_local_app(
         """
         try:
             scanned = scan_agent_commands(agent_type)
-        except Exception:  # noqa: BLE001 - scan is best-effort; never 500
+        except Exception:  # scan is best-effort; never 500
             logger.exception("local server: slash-command scan failed")
             scanned = {}
         commands = [

@@ -59,6 +59,14 @@ vicoa = "vicoa.cli:main"
 where = ["src"]
 include = ["vicoa*", "protocol*", "servers.mcp*", "servers.shared*", "integrations*"]
 
+[tool.ruff.lint]
+# On top of the defaults: a suppression must name the rule it silences and
+# silence something (RUF100 unused noqa, PGH003/PGH004 blanket ignores).
+extend-select = ["RUF100", "PGH003", "PGH004"]
+# Not selected yet, but their markers are deliberate: each records that a
+# catch-all was judged on purpose and says why. Listed so RUF100 keeps them.
+external = ["BLE001", "S110"]
+
 [tool.pytest.ini_options]
 # Test discovery
 testpaths = [

@@ -65,7 +65,7 @@ def clear_standby_ready(session_id: str) -> None:
     """Remove the standby marker (the daemon, once adopted or discarded)."""
     try:
         standby_ready_marker_path(session_id).unlink(missing_ok=True)
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001 — clearing a marker is best-effort
         logger.debug(
             "could not remove standby marker for %s", session_id, exc_info=True
         )
@@ -75,7 +75,7 @@ def clear_session_registered(session_id: str) -> None:
     """Remove the marker (daemon after consuming it, runner on exit). Best-effort."""
     try:
         registered_marker_path(session_id).unlink(missing_ok=True)
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001 — clearing a marker is best-effort
         logger.debug(
             "could not remove registered marker for %s", session_id, exc_info=True
         )

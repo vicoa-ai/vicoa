@@ -5,7 +5,7 @@ copy of the RS256 decode, which is exactly the duplication that let a revoked
 API key keep working on one code path and not the other.
 """
 
-from servers.api.auth import (  # noqa: F401
+from servers.api.auth import (
     get_current_principal,
     get_current_user_id,
     security,

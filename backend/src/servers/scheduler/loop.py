@@ -173,7 +173,7 @@ class AutomationScheduler:
             await self._task
         except asyncio.CancelledError:
             pass
-        except Exception:  # noqa: BLE001 — never let shutdown raise
+        except Exception:  # never let shutdown raise
             logger.exception("automation scheduler shutdown error")
         self._task = None
 
@@ -189,7 +189,7 @@ class AutomationScheduler:
                     )
             except asyncio.CancelledError:
                 raise
-            except Exception:  # noqa: BLE001 — one bad sweep must not kill the loop
+            except Exception:  # one bad sweep must not kill the loop
                 logger.exception("automation scheduler sweep failed")
             try:
                 await asyncio.sleep(SWEEP_INTERVAL)
@@ -207,7 +207,7 @@ class AutomationScheduler:
                 result, linked = await self._dispatch_session_row(row)
             else:
                 result, linked = await self._dispatch_row(row)
-        except Exception as exc:  # noqa: BLE001 — record it in the history, don't lose it
+        except Exception as exc:  # record it in the history, don't lose it
             logger.exception("automation %s: run failed", row["id"])
             result, linked = (
                 DispatchResult(status="failed", detail=_error_detail(exc)),
@@ -215,7 +215,7 @@ class AutomationScheduler:
             )
         try:
             await asyncio.to_thread(_record_run_blocking, row, result, linked)
-        except Exception:  # noqa: BLE001 — the run is gone from history; keep it in the log
+        except Exception:  # the run is gone from history; keep it in the log
             logger.exception(
                 "automation %s: could not record its %s run", row["id"], result.status
             )
@@ -273,7 +273,7 @@ class AutomationScheduler:
         while waited < INSTANCE_LINK_WAIT:
             try:
                 exists = await asyncio.to_thread(_instance_exists_blocking, inst)
-            except Exception:  # noqa: BLE001 — the run fired; only its link is lost
+            except Exception:  # the run fired; only its link is lost
                 logger.exception("automation run: could not look up session %s", inst)
                 return None
             if exists:

@@ -106,7 +106,7 @@ def _redact_for_collaborator(
     title, prompt, schedule, agent and model — but nothing that locates the
     author's machine, and nothing to aim a spawn or RPC at."""
     response.owner = _user_principal(author)
-    response.viewer_role = visible.role  # type: ignore[assignment]
+    response.viewer_role = visible.role
     response.machine_id = None
     response.directory = grantee_view.project_label(response.directory) or ""
     mode = response.worktree.get("mode") if response.worktree else None

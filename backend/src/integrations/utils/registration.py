@@ -121,7 +121,7 @@ async def register_with_retry(
             return await asyncio.wait_for(
                 attempt(), timeout=min(attempt_timeout, remaining)
             )
-        except Exception as exc:  # noqa: BLE001 — classified below; cancellation propagates
+        except Exception as exc:  # classified below; cancellation propagates
             if not _is_retryable(exc):
                 raise
             last_error = exc
