@@ -7,10 +7,10 @@
     "build": "next build",
     "start": "next start",
     "blog:cover": "tsx scripts/generate-blog-cover.ts",
-    "check:theme": "node scripts/check-theme-colors.mjs",
+    "check:style": "node scripts/check-house-style.mjs",
     "gen:file-icons": "node scripts/gen-file-icons.mjs",
     "typecheck": "tsc --noEmit",
-    "lint": "tsc --noEmit && node scripts/check-theme-colors.mjs",
+    "lint": "tsc --noEmit && node scripts/check-house-style.mjs",
     "test": "vitest run",
     "test:watch": "vitest"
   },

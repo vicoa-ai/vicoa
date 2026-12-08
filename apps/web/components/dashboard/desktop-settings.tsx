@@ -71,7 +71,7 @@ import {
   isMacPlatform,
   isModifierCode,
   isShortcutOverridden,
-  primaryModifierLabel,
+  modifierKeycaps,
   setShortcutOverride,
   subscribeShortcuts,
   type ShortcutId,
@@ -882,7 +882,8 @@ function ShortcutsSection() {
         alt: event.altKey,
       };
       if (!combo.meta && !combo.alt) {
-        setNotice(isMacPlatform() ? 'Include ⌘ or ⌥' : 'Include Ctrl or Alt');
+        const { meta, alt } = modifierKeycaps();
+        setNotice(`Include ${meta} or ${alt}`);
         return;
       }
       const conflict = findShortcutConflict(recordingId, combo);
@@ -925,7 +926,7 @@ function ShortcutsSection() {
                   className="flex items-center gap-1 px-1.5 py-1"
                   title="Not customizable"
                 >
-                  <Keycap>{primaryModifierLabel()}</Keycap>
+                  <Keycap>{modifierKeycaps().meta}</Keycap>
                   <Keycap>1–9</Keycap>
                 </span>
               </ShortcutRow>

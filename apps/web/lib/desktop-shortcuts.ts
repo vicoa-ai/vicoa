@@ -373,13 +373,20 @@ export function keycapForCode(code: string): string {
  * ['Ctrl', 'Shift', 'D'] on Windows/Linux (matching what actually fires).
  */
 export function comboKeycaps(combo: ShortcutCombo): string[] {
-  const mac = isMacPlatform();
+  const modifiers = modifierKeycaps();
   const keys: string[] = [];
-  if (combo.meta) keys.push(mac ? '⌘' : 'Ctrl');
-  if (combo.alt) keys.push(mac ? '⌥' : 'Alt');
-  if (combo.shift) keys.push(mac ? '⇧' : 'Shift');
+  if (combo.meta) keys.push(modifiers.meta);
+  if (combo.alt) keys.push(modifiers.alt);
+  if (combo.shift) keys.push(modifiers.shift);
   keys.push(keycapForCode(combo.code));
   return keys;
+}
+
+/** The modifier keycaps for this OS: ⌘ ⌥ ⇧ on macOS, Ctrl Alt Shift elsewhere. */
+export function modifierKeycaps(): { meta: string; alt: string; shift: string } {
+  return isMacPlatform()
+    ? { meta: '⌘', alt: '⌥', shift: '⇧' }
+    : { meta: 'Ctrl', alt: 'Alt', shift: 'Shift' };
 }
 
 /**
@@ -389,9 +396,4 @@ export function comboKeycaps(combo: ShortcutCombo): string[] {
 export function comboInline(combo: ShortcutCombo): string {
   const keys = comboKeycaps(combo);
   return isMacPlatform() ? keys.join('') : keys.join('+');
-}
-
-/** The primary-modifier label for this OS: '⌘' on macOS, 'Ctrl' elsewhere. */
-export function primaryModifierLabel(): string {
-  return isMacPlatform() ? '⌘' : 'Ctrl';
 }
