@@ -8,7 +8,6 @@
  * merge/dedupe semantics are the pure functions in `ws-protocol.ts`.
  */
 
-import type { Subscription } from '@supabase/supabase-js';
 import { createClient } from '@/lib/auth/supabase-client';
 import { isBuiltinAuth } from '@/lib/auth/auth-provider';
 import { getBuiltinToken } from '@/lib/auth/builtin-client';
@@ -242,7 +241,6 @@ class WsClient {
   private lastFrameAt = 0;
   private resumeHooksInstalled = false;
   private heartbeatInterval: ReturnType<typeof setInterval> | null = null;
-  private authSubscription: Subscription | null = null;
   private authHooksInstalled = false;
   private readonly pendingFetches = new Map<string, PendingFetch>();
   private readonly connectedWaiters = new Set<ConnectedWaiter>();
@@ -960,7 +958,7 @@ class WsClient {
     this.authHooksInstalled = true;
     try {
       const supabase = createClient();
-      const { data } = supabase.auth.onAuthStateChange((event) => {
+      supabase.auth.onAuthStateChange((event) => {
         if (event === 'TOKEN_REFRESHED' || event === 'SIGNED_IN') {
           if (this.destroyed || this.retainCount === 0) return;
           // Only act on a connected socket — a pending connect() will read
@@ -983,7 +981,6 @@ class WsClient {
           }
         }
       });
-      this.authSubscription = data.subscription;
     } catch (err) {
       console.error('[ws] failed to subscribe to Supabase auth state:', err);
     }

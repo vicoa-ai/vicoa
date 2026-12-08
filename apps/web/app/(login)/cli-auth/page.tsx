@@ -7,7 +7,7 @@ import { isBuiltinAuth } from '@/lib/auth/auth-provider';
 import { getBuiltinClaims } from '@/lib/auth/builtin-client';
 import { Button } from '@/components/ui/button';
 import posthog from 'posthog-js';
-import { CheckCircle, AlertTriangle, ExternalLink, Copy, Eye, EyeOff } from 'lucide-react';
+import { CheckCircle, ExternalLink, Copy, Eye, EyeOff } from 'lucide-react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { MobileDownloadCta } from '@/components/landing/cta/mobile-download-cta';

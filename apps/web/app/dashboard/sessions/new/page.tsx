@@ -14,7 +14,6 @@ import {
   RefreshCw,
   Loader2,
   Circle,
-  ChevronDown,
   ArrowUp,
   Check,
   Folder,
@@ -79,7 +78,6 @@ import {
   type AgentCatalog,
   type CatalogEnumEntry,
   type CatalogModel,
-  type PersistedWorktree,
   type SessionConfig,
 } from '@/lib/agent-catalog';
 import type { MachineAgentModelsCache } from '@/lib/backend-api';
@@ -240,16 +238,6 @@ async function uploadImageAttachment(instanceId: string, file: File): Promise<st
     return null;
   }
 }
-
-// Shared className for every dropdown popup on this page. The defaults from
-// shadcn's DropdownMenuContent (border + shadow-md) sit too close visually
-// to the muted-toned trigger buttons; we lift the popup with a thicker,
-// higher-contrast border and a bigger drop shadow so it clearly reads as a
-// surface ABOVE the trigger rather than an extension of it.
-const LIFTED_DROPDOWN_CLASSES =
-  'w-[var(--radix-dropdown-menu-trigger-width)] py-1 font-mono ' +
-  'border border-foreground/15 shadow-xl';
-const LIFTED_DROPDOWN_SIDE_OFFSET = 8;
 
 /**
  * What to say when the composer can't submit, per surface.

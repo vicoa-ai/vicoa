@@ -1581,6 +1581,7 @@ export function useAutoFocus<T extends HTMLElement>(enabled: boolean) {
       const frame = requestAnimationFrame(() => node.focus());
       return () => cancelAnimationFrame(frame);
     }
+    return undefined;
   }, [enabled, node]);
   return setNode;
 }

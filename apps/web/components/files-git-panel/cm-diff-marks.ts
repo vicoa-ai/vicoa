@@ -225,7 +225,7 @@ class DeletedChunkWidget extends WidgetType {
     super();
   }
 
-  eq(other: DeletedChunkWidget): boolean {
+  override eq(other: DeletedChunkWidget): boolean {
     return other.text === this.text && other.dark === this.dark && sameRanges(other.marks, this.marks);
   }
 

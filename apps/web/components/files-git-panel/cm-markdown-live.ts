@@ -82,10 +82,10 @@ class HrWidget extends WidgetType {
     el.className = 'cm-md-hr';
     return el;
   }
-  eq(): boolean {
+  override eq(): boolean {
     return true;
   }
-  ignoreEvent(): boolean {
+  override ignoreEvent(): boolean {
     return false;
   }
 }
@@ -233,6 +233,7 @@ export function computeMarkdownDecorations(
           if (hideTo > node.from) deco.push(HIDE.range(node.from, hideTo));
           return;
         }
+        return undefined;
       },
     });
   }
@@ -436,7 +437,7 @@ class TableWidget extends WidgetType {
   constructor(readonly src: string) {
     super();
   }
-  eq(other: TableWidget): boolean {
+  override eq(other: TableWidget): boolean {
     return other.src === this.src;
   }
 
@@ -501,7 +502,7 @@ class TableWidget extends WidgetType {
   /** Update the grid in place for a new source — called by CodeMirror instead
    *  of redrawing, which is what keeps the caret inside the cell being typed
    *  in. A shape change (a column added in the source) redraws. */
-  updateDOM(dom: HTMLElement, _view: EditorView, _old: WidgetType): boolean {
+  override updateDOM(dom: HTMLElement, _view: EditorView, _old: WidgetType): boolean {
     const parsed = parseTableCached(this.src);
     const inputs = dom.querySelectorAll('input');
     if (!parsed || !dom.dataset.src) return false;
@@ -601,7 +602,7 @@ class TableWidget extends WidgetType {
     }
   }
 
-  ignoreEvent(): boolean {
+  override ignoreEvent(): boolean {
     // Every event inside the grid is the grid's own: CodeMirror must not read a
     // keystroke in a cell as a keystroke in the document.
     return true;

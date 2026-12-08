@@ -2,13 +2,9 @@
 
 import Image from 'next/image';
 import { DynamicPhrase } from '@/components/landing/sections/dynamic-phrase';
-import { EmailCapture } from '@/components/landing/sections/email-capture';
-import { AIProviderLogos } from '@/components/landing/sections/ai-provider-logos';
 import { SupportedAgents } from '@/components/landing/sections/supported-agents';
 import { HeroStats } from '@/components/landing/sections/hero-stats';
 import type { AuthUser } from '@/lib/auth/user';
-import { DownloadSection } from './download-section';
-import { Terminal } from '@/components/terminal';
 import { ArrowRight, Terminal as TerminalIcon } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';

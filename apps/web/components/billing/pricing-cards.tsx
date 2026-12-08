@@ -102,7 +102,6 @@ export function PricingCards({
   const monthlyPrice = 12;
   const annualPrice = 108;
   const annualMonthlyEquivalent = '9';
-  const annualSaving = monthlyPrice * 12 - annualPrice;
   const discountPercentage = Math.round((1 - annualPrice / (monthlyPrice * 12)) * 100);
   const upgradeRedirect = '/dashboard/upgrade';
 

@@ -3,7 +3,6 @@ import { RootProvider } from 'fumadocs-ui/provider';
 import type { ReactNode } from 'react';
 import { docsOptions } from './layout.config';
 import Image from 'next/image';
-import Link from 'next/link';
 
 export default function Layout({ children }: { children: ReactNode }) {
   const customOptions = {

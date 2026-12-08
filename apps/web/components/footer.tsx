@@ -1,5 +1,5 @@
 import Image from 'next/image';
-import { Shield, Linkedin, Bell, Mail, Star } from 'lucide-react';
+import { Linkedin, Bell, Mail, Star } from 'lucide-react';
 
 import { DiscordIcon } from '@/components/discord-icon';
 import { GithubIcon } from '@/components/github-icon';
