@@ -50,10 +50,10 @@ USER_TOKEN_TYPE = "user"
 # valid forever. Older no-exp JWTs are still accepted (grandfathered).
 VIC_TOKEN_PREFIX = "vic_"
 CLI_KEY_TTL_DAYS = 90
-# Renewal policy (multica's PATRenewThreshold / PATRenewExtension): the server
-# only extends a key that has fewer than RENEW_THRESHOLD_DAYS left, and extends
-# it to RENEW_EXTENSION_DAYS from now. The daemon may call renew freely; the
-# threshold makes the call a no-op until it's actually due.
+# Renewal policy: the server only extends a key that has fewer than
+# RENEW_THRESHOLD_DAYS left, and extends it to RENEW_EXTENSION_DAYS from now.
+# The daemon may call renew freely; the threshold makes the call a no-op until
+# it's actually due.
 RENEW_THRESHOLD_DAYS = 7
 RENEW_EXTENSION_DAYS = 90
 

@@ -77,8 +77,8 @@ const List<Color> _generatedAvatarPalette = <Color>[
   Color(0xFF5179B0), // blue
 ];
 
-// paseo's hashIdentityKey (hash*31 + charCode), masked to 32 bits unsigned to
-// match JavaScript's `>>> 0`.
+// String hash (hash*31 + charCode), masked to 32 bits unsigned to match
+// JavaScript's `>>> 0`.
 int _hashIdentity(String seed) {
   var hash = 0;
   for (final unit in seed.runes) {

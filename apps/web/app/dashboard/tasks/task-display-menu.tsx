@@ -1,8 +1,8 @@
 'use client';
 
-// Display options popover for the tasks page (multica's "Display" control):
-// a "Show sub-tasks" switch plus per-property toggles that decide which chips
-// render on list rows / board cards. All state lives on the active view.
+// Display options popover for the tasks page: a "Show sub-tasks" switch plus
+// per-property toggles that decide which chips render on list rows / board
+// cards. All state lives on the active view.
 
 import { ArrowDown, ArrowUp, Check, ChevronDown, SlidersHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';

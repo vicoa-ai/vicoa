@@ -140,7 +140,7 @@ function writeWindowState(state: PersistedWindowState): void {
 /**
  * A persisted rect is only reused when it meaningfully overlaps some current
  * display's workArea (>= half of the min dimensions) — a rect saved on a
- * disconnected external monitor must not restore off-screen. (Orca pattern.)
+ * disconnected external monitor must not restore off-screen.
  */
 function rectVisibleOnSomeDisplay(rect: { x: number; y: number; width: number; height: number }): boolean {
   try {
@@ -208,8 +208,8 @@ export function createMainWindow(options: CreateMainWindowOptions): BrowserWindo
     show: false,
     // Title bar per platform — see windowChrome(). macOS keeps the native frame
     // with floating traffic lights; Windows and (by default) Linux are frameless
-    // with the renderer drawing its own controls plus a ··· menu button (Orca
-    // pattern); Linux can opt back into its DE's decorations.
+    // with the renderer drawing its own controls plus a ··· menu button; Linux
+    // can opt back into its DE's decorations.
     ...chromeWindowOptions(),
     ...linuxWindowIcon(),
     webPreferences: {

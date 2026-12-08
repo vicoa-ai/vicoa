@@ -39,7 +39,7 @@ const Map<PrincipalAvatarSize, ({double box, double text, double emoji})>
   PrincipalAvatarSize.xl: (box: 80.0, text: 20.0, emoji: 64.0),
 };
 
-/// paseo's IDENTITY_COLORS — muted tones tuned for a white letter on top.
+/// Muted tones tuned for a white letter on top.
 /// Keep in sync with PROJECT_AVATAR_PALETTE in apps/web/lib/project-icons.ts.
 const List<Color> kIdentityPalette = [
   Color(0xFF7A6AA8), // violet
@@ -54,8 +54,8 @@ const List<Color> kIdentityPalette = [
   Color(0xFF5179B0), // blue
 ];
 
-/// paseo's hashIdentityKey (hash*31 + charCode, unsigned 32-bit) — the web
-/// version relies on JS `>>> 0`, so mask to 32 bits here to match exactly.
+/// String hash (hash*31 + charCode, unsigned 32-bit). The web version relies
+/// on JS `>>> 0`, so mask to 32 bits here to match exactly.
 int _hashString(String seed) {
   int hash = 0;
   for (final unit in seed.runes) {

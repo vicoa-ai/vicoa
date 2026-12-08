@@ -1,7 +1,6 @@
 /**
- * Draft model for editing a repo's worktree setup/teardown config in a form,
- * ported from Paseo's `project-config-form.ts` (trimmed to the worktree hooks —
- * we have no scripts/metadata). The config file (`.vicoa/config.json` or root
+ * Draft model for editing a repo's worktree setup/teardown config in a form
+ * (worktree hooks only). The config file (`.vicoa/config.json` or root
  * `vicoa.json`) wraps the hooks under a `"worktree"` key; each hook is a single
  * command string OR an array of them.
  *

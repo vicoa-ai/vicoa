@@ -1,6 +1,5 @@
 """``build_claude_available_models`` merges the static catalog with the
-machine's custom Claude models, the same way paseo's Claude provider does
-(``providers/claude/models.ts``). Claude Code has no ``model/list`` RPC, so this
+machine's custom Claude models. Claude Code has no ``model/list`` RPC, so this
 merge — catalog + ``~/.claude/settings.json`` ``model`` + ``ANTHROPIC_*_MODEL``
 env — is the whole of "live" discovery for Claude.
 

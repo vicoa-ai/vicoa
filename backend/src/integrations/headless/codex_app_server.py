@@ -388,8 +388,7 @@ class CodexAppServerSession:
 
         Best-effort: an older codex without ``model/list``, an unresponsive
         server, or an auth error leaves ``available_models`` empty and the
-        static agent-catalog list remains the picker fallback — the same
-        graceful degradation paseo uses (``safeParse`` -> ``[]``).
+        static agent-catalog list remains the picker fallback.
         """
         models: List[Dict[str, str]] = []
         default_id: Optional[str] = None

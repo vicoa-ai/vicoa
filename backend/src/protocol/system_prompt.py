@@ -2,9 +2,7 @@
 
 One enum, one per-agent table, and **this is the only place the decision exists**.
 Everything else — the daemon, the wrappers, the capability gate — asks this module
-rather than branching on the agent id itself. Modelled on ``block/buzz``'s
-``SystemPromptTransport`` (`crates/buzz-acp/src/acp.rs`); the shape generalises
-multica's boolean ``providerNeedsInlineSystemPrompt``.
+rather than branching on the agent id itself.
 
 **No transport writes to disk.** That is a product rule, not an implementation
 detail: the alternative routes all mean dropping a file into the user's real repo
@@ -104,8 +102,7 @@ def cli_flag_for(agent: str) -> str | None:
 def format_prompt_prefix(system_prompt: str) -> str:
     """The ``PROMPT_PREFIX`` block, separated so the agent reads it as preamble.
 
-    Same separator multica uses for its inline path (``traecli.go`` / ``qoder.go``),
-    which keeps the instructions visibly distinct from the user's own words rather
-    than running the two together.
+    The ``---`` separator keeps the instructions visibly distinct from the
+    user's own words rather than running the two together.
     """
     return f"{system_prompt.strip()}\n\n---\n\n"

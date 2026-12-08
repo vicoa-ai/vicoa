@@ -37,13 +37,12 @@ ran in `/tmp`).
 
 ## What these traces proved
 
-Seven places where the real 18.1.10 wire disagrees with paseo's schemas
-(`packages/server/src/server/agent/providers/omp/rpc-types.ts`, pinned to a
-16.3.9 floor). Paseo uses `z.discriminatedUnion`, so unmodelled event types fail
-`safeParse` and are silently dropped:
+Seven places where the real 18.1.10 wire carries more than a schema written
+for an older `omp` release. Under a closed union (`z.discriminatedUnion`),
+unmodelled event types fail `safeParse` and are silently dropped:
 
 1. **`turn_end`** is a real event carrying the terminal assistant message plus
-   `usage`. Not in paseo's union at all.
+   `usage`.
 2. **`tool_execution_start.intent`** — a human-readable label
    (`"Reading sample.txt"`, `"Listing Vicoa sessions with limit 5"`). Unmodelled,
    and better than anything we would synthesize from `args` for a tool-card
@@ -51,10 +50,10 @@ Seven places where the real 18.1.10 wire disagrees with paseo's schemas
 3. **`todo_reminder.attempt` / `.maxAttempts`** — unmodelled.
 4. **`available_commands_update` commands carry `subcommands`** — unmodelled.
 5. **`subagent_event.payload.event` includes `advisor_cost_changed` and
-   `thinking_level_changed`** — event types absent from paseo's union entirely.
+   `thinking_level_changed`**, both unmodelled.
 6. **`get_session_stats`** returns `sessionId`, `userMessages`,
    `assistantMessages`, `toolCalls`, `toolResults`, `totalMessages`,
-   `premiumRequests` and `tokens.reasoning` beyond paseo's shape.
+   `premiumRequests` and `tokens.reasoning` beyond the older shape.
 7. **`get_state.model`** carries `int`, `tps`, `thinking:{mode,efforts,supportsDisplay}`,
    `identity:{class,family,revision}`, `requiresGlyphTokenization`, `tokenizer`,
    `supportsComputerUse`, `compat:{…}`.

@@ -42,12 +42,12 @@ function openChangelog() {
 }
 
 /**
- * Sidebar callout for the desktop auto-updater, styled after Paseo's sidebar
- * card and mounted just above the account row. The main process downloads a
- * newer version on its own, so this only appears once the update is ready and
- * asks for a single click: Install & Restart. A user-triggered failure (the
- * install itself, or a retry check) shows an error/retry card. Renders nothing
- * on web/SSR (null bridge → idle status) or in non-actionable states.
+ * Sidebar callout for the desktop auto-updater, a card mounted just above the
+ * account row. The main process downloads a newer version on its own, so this
+ * only appears once the update is ready and asks for a single click: Install &
+ * Restart. A user-triggered failure (the install itself, or a retry check)
+ * shows an error/retry card. Renders nothing on web/SSR (null bridge → idle
+ * status) or in non-actionable states.
  */
 export function SidebarUpdateCallout() {
   const status = useDesktopUpdateStatus();

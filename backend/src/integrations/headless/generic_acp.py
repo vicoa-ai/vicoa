@@ -170,11 +170,10 @@ def spec_from_override(
 ) -> Optional[GenericAgentSpec]:
     """Build one :class:`GenericAgentSpec` from a validated config entry.
 
-    ``command`` replaces the launch argv wholesale (paseo's semantics): its
-    first element is the binary and the rest are the args that put it in ACP
-    mode. Everything not named is inherited from ``extends``, so a profile that
-    only swaps ``env`` keeps the base agent's binary names, timeouts and
-    model-flag ordering.
+    ``command`` replaces the launch argv wholesale: its first element is the
+    binary and the rest are the args that put it in ACP mode. Everything not
+    named is inherited from ``extends``, so a profile that only swaps ``env``
+    keeps the base agent's binary names, timeouts and model-flag ordering.
     """
     extends = str(override.get("extends") or "")
     if extends and extends != "acp":

@@ -21,8 +21,8 @@ import type {
 export type TaskViewMode = 'list' | 'board';
 
 /**
- * How tasks are ordered within each status group (multica's "Display →
- * ordering"). 'position' is the manual drag order (except in Done/Cancelled,
+ * How tasks are ordered within each status group (the "Display → Ordering"
+ * menu). 'position' is the manual drag order (except in Done/Cancelled,
  * which list newest first, see compareTasks); the rest map to a
  * `TaskResponse` field. 'status' is intentionally absent — the list/board are
  * always grouped by status (sections / columns), so sorting by it is a no-op.
@@ -94,7 +94,7 @@ export function capColumnIds(
 }
 
 /**
- * Comparator for the chosen ordering (mirrors multica's compareIssuesForSort).
+ * Comparator for the chosen ordering.
  * Manual ('position') ignores direction; every other field honours asc/desc.
  * Missing start/due dates always sort last — an empty due date isn't "early".
  * Ties break on created_at then id so the order is stable across renders.
@@ -146,8 +146,8 @@ export function compareTasks(
 }
 
 /**
- * Which properties render on a task's list row / board card (multica's
- * "Display → card properties"). Priority/title always show; these are the
+ * Which properties render on a task's list row / board card (the "Display →
+ * Properties" menu). Priority/title always show; these are the
  * optional ones the user can hide per view.
  */
 export interface TaskViewProperties {

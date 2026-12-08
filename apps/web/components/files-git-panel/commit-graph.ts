@@ -1,6 +1,6 @@
-// Pure commit lane-graph engine — a port of orca's GitHistoryPanel graph,
-// which itself ports VS Code's SCM swimlane layout. No React/DOM deps: it turns
-// a topo-ordered commit list into per-row swimlane view-models and SVG geometry.
+// Pure commit lane-graph engine using a swimlane layout. No React/DOM deps: it
+// turns a topo-ordered commit list into per-row swimlane view-models and SVG
+// geometry.
 
 import type { CommitEntry, CommitRef, RefRevision } from './rpc';
 

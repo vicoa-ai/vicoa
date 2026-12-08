@@ -23,11 +23,10 @@ export function projectIconSrc(project: IconProject | null | undefined): string 
 
 // Generated initial-square — one of a fixed palette, picked by a stable hash of
 // an identity. Projects no longer use it (their default is a Folder glyph);
-// custom agents and people avatars do. The palette is paseo's
-// `IDENTITY_COLORS` (packages/app/src/styles/identity-colors.ts): muted,
-// low-chroma tones tuned to one 4.2–4.8:1 contrast band against a white letter,
-// so the color *identifies* its owner without shouting. Deterministic → the
-// same color across sessions and devices.
+// custom agents and people avatars do. The palette is muted, low-chroma tones
+// tuned to one 4.2–4.8:1 contrast band against a white letter, so the color
+// *identifies* its owner without shouting. Deterministic → the same color
+// across sessions and devices.
 export const PROJECT_AVATAR_PALETTE = [
   '#7a6aa8', // violet
   '#3d7ea6', // sky
@@ -41,7 +40,8 @@ export const PROJECT_AVATAR_PALETTE = [
   '#5179b0', // blue
 ] as const;
 
-// paseo's hashIdentityKey (hash*31 + charCode, unsigned) so the mapping matches.
+// String hash (hash*31 + charCode, unsigned), shared with the mobile app so
+// the mapping matches.
 function hashString(seed: string): number {
   let hash = 0;
   for (const character of seed) {

@@ -11,8 +11,8 @@ import {
 import { useDesktopChrome } from '@/components/dashboard/desktop-chrome-context';
 
 /**
- * Custom title bar (Orca pattern), drawn by the renderer on every platform that
- * doesn't hand us one. The shell tells us which of three shapes this window has
+ * Custom title bar, drawn by the renderer on every platform that doesn't hand
+ * us one. The shell tells us which of three shapes this window has
  * (`window.__VICOA_WINDOW_CHROME__`, from electron/src/window.ts):
  *
  *  - 'mac'    — `titleBarStyle: 'hiddenInset'`: the OS paints traffic lights over
@@ -103,10 +103,9 @@ const CONTROL_BTN =
  * and marked no-drag, so Electron's DOM-order-based drag hit-test leaves the
  * buttons clickable over the surrounding drag strips.
  *
- * Always the RIGHT edge, as on Windows (and as Orca does on both). Every
- * mainstream Linux desktop puts them there too — GNOME, KDE Plasma, Xfce,
- * Cinnamon, MATE. The left-hand layouts are elementary OS's Pantheon, the
- * retired Ubuntu Unity, and anyone who moved their buttons by hand; mirroring
+ * Always the RIGHT edge, as on Windows. Every mainstream Linux desktop puts
+ * them there too — GNOME, KDE Plasma, Xfce, Cinnamon, MATE. The left-hand
+ * layouts are elementary OS's Pantheon, the retired Ubuntu Unity, and anyone who moved their buttons by hand; mirroring
  * the whole title bar for them would mean mirroring the lead (logo + menu) and
  * every strip's reserved space as well, so they are served by the 'system'
  * title bar instead — that one is drawn by their desktop, in their layout.

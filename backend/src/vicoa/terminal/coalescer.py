@@ -3,9 +3,8 @@
 The relay's per-connection outbox sheds a client at 256 *frames*
 (`shared/websocket/connection_manager.py`), so a chatty terminal emitting
 thousands of tiny reads would overflow it instantly. This batches a pty's output
-over a short window into a few large frames — the same idea as Paseo's 5 ms
-coalescer. Only the cloud (remote) path needs it; the local 127.0.0.1 socket
-streams raw for lowest echo latency.
+over a short window into a few large frames. Only the cloud (remote) path
+needs it; the local 127.0.0.1 socket streams raw for lowest echo latency.
 
 Ordering: every emit runs on the single background drain thread, so a pty's
 output chunks — and its final exit — are delivered strictly in order even though

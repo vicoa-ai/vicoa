@@ -2,7 +2,7 @@
  * System tray: "Open Vicoa", "Restart daemon", "Quit". Daemon status shows in
  * the tray tooltip rather than as a menu item.
  * The Tray instance is held at module scope — Electron GC-collects it (and
- * the icon vanishes) if no live reference is kept. (Orca pattern.)
+ * the icon vanishes) if no live reference is kept.
  */
 import { Menu, nativeImage, Tray, type NativeImage } from 'electron';
 import * as path from 'node:path';

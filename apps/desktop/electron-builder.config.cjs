@@ -141,7 +141,7 @@ module.exports = {
     // runs natively in both the arm64 and x64 apps. Must live in Contents/MacOS:
     // NSBundle resolves the bundle by walking up from the executable path, and
     // macOS 26 aborts UNUserNotificationCenter for executables run from
-    // Contents/Resources. (Orca pattern.)
+    // Contents/Resources.
     extraFiles: [
       {
         from: 'native/notification-status/dist/vicoa-notification-status',

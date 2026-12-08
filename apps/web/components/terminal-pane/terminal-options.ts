@@ -1,6 +1,3 @@
-// Terminal pane patterns adapted from Orca (https://github.com/stablyai/orca),
-// MIT License, Copyright (c) 2026 Lovecast Inc.
-//
 // Default xterm options + a fixed dark theme matching the Vicoa dashboard
 // (.dark tokens in app/globals.css: background #161C24, card #212B36).
 // ANSI colors are the Tailwind 400-series the dashboard already leans on.
@@ -38,22 +35,22 @@ export const VICOA_TERMINAL_THEME: ITheme = {
   scrollbarSliderActiveBackground: 'rgba(148, 163, 184, 0.40)',
 };
 
-// Orca-derived defaults, trimmed to what stable @xterm/xterm 6.0.0 supports
-// (their `scrollbar.width` / `vtExtensions.kittyKeyboard` options are 6.1-beta
-// only). WebGL, ligatures, and IME layers are intentionally out of scope (v1).
+// Defaults trimmed to what stable @xterm/xterm 6.0.0 supports (the
+// `scrollbar.width` / `vtExtensions.kittyKeyboard` options are 6.1-beta only).
+// WebGL, ligatures, and IME layers are intentionally out of scope (v1).
 export function buildTerminalOptions(): ITerminalOptions {
   return {
     // Unicode11Addon requires the proposed API surface.
     allowProposedApi: true,
     cursorBlink: true,
     cursorStyle: 'block',
-    // Why (Orca): only block cursors benefit from the inactive outline.
+    // Only block cursors benefit from the inactive outline.
     cursorInactiveStyle: 'outline',
     fontSize: 14,
     // Symbols-only Nerd Font first (bundled, see terminal-fonts.css) supplies
     // powerline + Nerd Font icon glyphs; it has no Latin glyphs, so the browser
-    // falls through to the cross-platform monospace text chain (Orca's) for all
-    // normal characters and cell-width measurement.
+    // falls through to the cross-platform monospace text chain for all normal
+    // characters and cell-width measurement.
     fontFamily:
       '"Symbols Nerd Font Mono", "SF Mono", Menlo, Monaco, "Cascadia Mono", ' +
       'Consolas, "DejaVu Sans Mono", "Liberation Mono", "JetBrains Mono", monospace',
@@ -61,10 +58,10 @@ export function buildTerminalOptions(): ITerminalOptions {
     fontWeightBold: '600',
     scrollback: 5000,
     allowTransparency: false,
-    // Why (Orca): agent CLIs render body text ANSI white/bright-white; keep
-    // those cells readable regardless of theme.
+    // Agent CLIs render body text ANSI white/bright-white; keep those cells
+    // readable regardless of theme.
     minimumContrastRatio: 4.5,
-    // Why (Orca): on macOS, non-US layouts rely on Option to compose @ and €.
+    // On macOS, non-US layouts rely on Option to compose @ and €.
     macOptionIsMeta: false,
     macOptionClickForcesSelection: true,
     drawBoldTextInBrightColors: true,

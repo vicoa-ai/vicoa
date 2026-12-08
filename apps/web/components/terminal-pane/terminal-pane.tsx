@@ -1,10 +1,7 @@
-// Terminal pane patterns adapted from Orca (https://github.com/stablyai/orca),
-// MIT License, Copyright (c) 2026 Lovecast Inc.
-//
 // <TerminalPane> mounts one xterm.js terminal bound to a PtyTransport.
-// Construction order (Orca's pane-lifecycle): new Terminal -> open(container)
-// -> load fit/search/unicode11/webLinks addons -> activate unicode11 ->
-// initial fit deferred to rAF -> spawn. Disposal runs the reverse order.
+// Construction order: new Terminal -> open(container) -> load
+// fit/search/unicode11/webLinks addons -> activate unicode11 -> initial fit
+// deferred to rAF -> spawn. Disposal runs the reverse order.
 //
 // xterm touches `self` at module-eval time, so it must never load during SSR:
 // the JS modules are dynamically imported inside the mount effect ('use
@@ -226,7 +223,7 @@ export function TerminalPane({
       // the shell/TUI underneath (see terminal-links.ts).
       term.loadAddon(new WebLinksAddon(openTerminalLink));
       // Activate wide-char tables before any write, or CJK/emoji cells bake in
-      // at single width (Orca's pane-lifecycle ordering).
+      // at single width.
       term.unicode.activeVersion = '11';
       termRef.current = term;
 
@@ -355,7 +352,7 @@ export function TerminalPane({
       if (disposed) return;
       disposed = true;
       respawnRef.current = null;
-      // Disposal order (Orca): pending timers/rAF -> observer -> listeners ->
+      // Disposal order: pending timers/rAF -> observer -> listeners ->
       // transport -> terminal.
       if (fitTimer !== null) window.clearTimeout(fitTimer);
       clearInitialInputTimers();

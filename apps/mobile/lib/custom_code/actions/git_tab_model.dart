@@ -113,7 +113,7 @@ class GitTabModel extends ChangeNotifier {
   final Map<String, DiffEntry> _diffs = {};
 
   // Files the user has explicitly opened. Default empty → every file is
-  // collapsed (paseo's model: headers are a TOC, tap to open). Hydrated from
+  // collapsed (headers are a TOC, tap to open). Hydrated from
   // `cache.getExpandedPaths` on `activate()` and persisted on every change.
   final Set<String> _expanded = <String>{};
 
@@ -215,8 +215,7 @@ class GitTabModel extends ChangeNotifier {
   }
 
   /// If anything is currently expanded, collapse everything; otherwise expand
-  /// every file in the current status. Mirrors paseo's all-or-nothing
-  /// behaviour (diff-pane.tsx `handleToggleExpandAll`).
+  /// every file in the current status.
   void toggleExpandAll() {
     final status = _status;
     if (_expanded.isNotEmpty) {

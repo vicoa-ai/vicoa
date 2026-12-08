@@ -137,10 +137,9 @@ def format_background_task_notification(summary: str, status: Any = None) -> str
     once it outruns the foreground timeout) through the same
     ``task_started``/``task_notification`` frames a Task-tool sub-agent uses,
     so its report has to land somewhere. It is not sub-agent activity, so it
-    renders as an ordinary collapsible tool row rather than a sub-agent card —
-    matching how paseo maps the same frame onto a synthetic ``task_notification``
-    tool call. The first line labels the row; anything after it becomes the
-    expandable body.
+    renders as an ordinary collapsible tool row rather than a sub-agent card.
+    The first line labels the row; anything after it becomes the expandable
+    body.
     """
     text = (summary or "").strip()
     lines = text.split("\n")

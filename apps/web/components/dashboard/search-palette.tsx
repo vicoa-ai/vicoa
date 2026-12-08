@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * SearchPalette — the ⌘K workspace search overlay (multica's cmd+K, adapted).
+ * SearchPalette — the ⌘K workspace search overlay.
  *
  * Searches sessions, tasks, and automations through `GET /api/v1/search`
  * (debounced, aborting stale requests). With an empty query it shows recent

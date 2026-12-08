@@ -652,7 +652,6 @@ class HeadlessClaudeRunner:
         # buffer from ever filling (which backpressured the CLI's stdout
         # pipe and stalled sub-agents mid-work) and stops a stale Result
         # from terminating the next user turn early (the lag-by-one bug).
-        # Modeled on Paseo's ``runQueryPump`` / autonomous-turn design.
         # ------------------------------------------------------------------
         self._open_turns: deque[str] = deque()
         # How many of the open turns an interrupt is still unwinding: set from
@@ -675,7 +674,7 @@ class HeadlessClaudeRunner:
         self._stream_reader_task: Optional[asyncio.Task[None]] = None
         # The client instance the running reader serves. A reconnect swaps
         # ``claude_client``; the identity check keeps a retiring reader from
-        # being mistaken for the live one (mirrors Paseo's activeQuery guard).
+        # being mistaken for the live one.
         self._reader_client: Optional[Any] = None
         # Keeps the stream-recovery task (reconnect after a died stream)
         # referenced so it isn't GC'd mid-flight.
@@ -1608,7 +1607,7 @@ class HeadlessClaudeRunner:
                 self._pending_background_tasks.discard(message.task_id)
 
     # ------------------------------------------------------------------
-    # Session-lifetime stream reader (Paseo's "query pump") + turn state
+    # Session-lifetime stream reader + turn state
     # ------------------------------------------------------------------
 
     def _ensure_stream_reader(self) -> None:
@@ -1762,9 +1761,9 @@ class HeadlessClaudeRunner:
     def _is_activity_message(message: Any) -> bool:
         """True for messages that mean the CLI is actively working.
 
-        Mirrors Paseo's ``isAssistantishMessage``: agent output, sub-agent
-        child frames (``parent_tool_use_id`` set), and task lifecycle events
-        re-open "working"; bare init / result / rate-limit frames don't.
+        Agent output, sub-agent child frames (``parent_tool_use_id`` set),
+        and task lifecycle events re-open "working"; bare init / result /
+        rate-limit frames don't.
         """
         if isinstance(
             message, (AssistantMessage, TaskStartedMessage, TaskNotificationMessage)
@@ -2649,10 +2648,8 @@ class HeadlessClaudeRunner:
         works regardless of socket state and resolves the future with the real
         structured answers, not the free-text fallback's best-effort guess.
 
-        Neither sibling wrapper needs this: Paseo resolves in the same process
-        that owns the client socket, and Happy's reply is an acked RPC. Vicoa's
-        backend/server split forces the bridge hop *and* persists every message,
-        so a periodic catch-up is both necessary and cheap.
+        Vicoa's backend/server split forces the bridge hop *and* persists
+        every message, so a periodic catch-up is both necessary and cheap.
         """
         while self.running:
             try:

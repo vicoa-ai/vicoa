@@ -2499,9 +2499,7 @@ class MachineDaemon:
         A plain file (not the daemon's inherited pipes) preserves the desktop
         survival property: the child holds its own dup'd fd and outlives a
         daemon/app exit. Falls back to DEVNULL if the path can't be opened, so
-        diagnostics can never block a spawn. Mirrors Paseo's codex app-server
-        transport, which buffers child stderr and folds it into the failure it
-        surfaces.
+        diagnostics can never block a spawn.
         """
         try:
             path = self._session_stderr_path(session_id)

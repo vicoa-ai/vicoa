@@ -1,8 +1,8 @@
 'use client';
 
-// Create/edit task dialog in multica's manual-create style: breadcrumb
-// header, borderless title + description, property pill row, footer with
-// the primary action. Also hosts the small create-project dialog.
+// Create/edit task dialog: breadcrumb header, borderless title +
+// description, property pill row, footer with the primary action. Also hosts
+// the small create-project dialog.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
