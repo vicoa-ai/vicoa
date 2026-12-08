@@ -1,0 +1,24 @@
+{
+  "swallowed-errors": {
+    "src/cli-bootstrap.ts": 5,
+    "src/cli-link.ts": 7,
+    "src/daemon-manager.ts": 2,
+    "src/gpu-fallback.ts": 1,
+    "src/main.ts": 3,
+    "src/provisioning-window.ts": 2,
+    "src/resolve-path.ts": 4,
+    "src/shell-state.ts": 2,
+    "src/window.ts": 3
+  },
+  "explicit-any": {},
+  "type-assertions": {
+    "src/cli-bootstrap.ts": 2,
+    "src/config.ts": 2,
+    "src/daemon-manager.ts": 2,
+    "src/main.ts": 6,
+    "src/preload.ts": 6,
+    "src/resolve-path.ts": 1,
+    "src/settings.ts": 2,
+    "src/shell-state.ts": 8
+  }
+}

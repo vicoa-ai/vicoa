@@ -6,10 +6,12 @@ on:
       - main
     paths:
       - 'apps/desktop/**'
+      - 'apps/web/scripts/check-ratchet.mjs'
       - '.github/workflows/desktop-ci.yml'
   pull_request:
     paths:
       - 'apps/desktop/**'
+      - 'apps/web/scripts/check-ratchet.mjs'
       - '.github/workflows/desktop-ci.yml'
 
 # Least privilege: CI only needs to read the repo. Pinned here so these jobs stay

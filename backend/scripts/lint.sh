@@ -15,4 +15,7 @@ pyright
 echo -e "\nRunning WebSocket migration freeze check..."
 python "$(dirname "$0")/check_websocket_freeze.py"
 
+echo -e "\nRunning ratchet check..."
+python "$(dirname "$0")/check_ratchet.py"
+
 echo -e "\nAll checks passed!"

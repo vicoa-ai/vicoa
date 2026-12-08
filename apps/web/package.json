@@ -10,7 +10,7 @@
     "check:theme": "node scripts/check-theme-colors.mjs",
     "gen:file-icons": "node scripts/gen-file-icons.mjs",
     "typecheck": "tsc --noEmit",
-    "lint": "tsc --noEmit && node scripts/check-theme-colors.mjs",
+    "lint": "tsc --noEmit && node scripts/check-theme-colors.mjs && node scripts/check-ratchet.mjs",
     "test": "vitest run",
     "test:watch": "vitest"
   },
