@@ -54,7 +54,7 @@ def main() -> int:
     step = 0
     in_turn = False
 
-    def on_sigint(signum, frame):  # noqa: ARG001
+    def on_sigint(signum, frame):
         if in_turn:
             emit(
                 {

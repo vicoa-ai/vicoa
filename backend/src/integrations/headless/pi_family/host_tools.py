@@ -183,7 +183,7 @@ class HostToolRouter:
                 ),
                 is_error=True,
             )
-        except BaseException as exc:  # noqa: BLE001 - the reply is mandatory
+        except BaseException as exc:  # the reply is mandatory
             # Backstop for anything `dispatch` cannot itself convert. The
             # invariant of this channel is that every `host_tool_call` gets
             # exactly one reply; a call that returns nothing blocks the agent

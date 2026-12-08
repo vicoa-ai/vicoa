@@ -71,7 +71,7 @@ class LocalRpcDispatcher:
             return result
         except (ValueError, RuntimeError) as exc:
             return {"error": str(exc)}
-        except Exception as exc:  # noqa: BLE001 - any failure -> rpc result
+        except Exception as exc:  # any failure -> rpc result
             logger.exception("local rpc %s failed", method)
             return {"error": f"RPC {method} failed: {exc}"}
 

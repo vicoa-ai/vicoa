@@ -123,7 +123,7 @@ async def dispatch(
         # The only failure that must NOT become a result: the caller cancelled,
         # and a late result for a cancelled call corrupts the agent's state.
         raise
-    except BaseException as exc:  # noqa: BLE001 - deliberate catch-all
+    except BaseException as exc:  # deliberate catch-all
         # BaseException, not Exception, on purpose. `SystemExit` and
         # `KeyboardInterrupt` do not inherit from Exception, so a handler that
         # raises one would slip past a plain `except Exception`, return no

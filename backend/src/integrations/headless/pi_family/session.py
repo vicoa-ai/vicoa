@@ -268,7 +268,7 @@ class PiRuntimeSession:
         except asyncio.CancelledError:
             if not gate.cancelled():
                 raise  # we were cancelled, not the POST
-        except Exception:  # noqa: BLE001 - a failed display POST must not block replies
+        except Exception:  # noqa: BLE001, S110 - a failed display POST must not block replies
             pass
 
     def _release_held_events(self) -> None:

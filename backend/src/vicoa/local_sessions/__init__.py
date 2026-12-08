@@ -151,7 +151,7 @@ def list_local_sessions(
             )
         except LocalSessionError as exc:
             errors[name] = str(exc)
-        except Exception as exc:  # noqa: BLE001 - one broken source must not hide the rest
+        except Exception as exc:  # one broken source must not hide the rest
             logger.exception("listing %s sessions failed", name)
             errors[name] = f"Couldn't read {name} sessions: {exc}"
     found.sort(key=lambda session: session.updated_at or 0.0, reverse=True)

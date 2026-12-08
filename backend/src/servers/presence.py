@@ -578,7 +578,7 @@ def broadcast_session_connected(conn: Connection) -> None:
             build_instance_update(inst, live_state=state.value),
             [*_user_room(user_id), watcher_room(conn.instance_id)],
         )
-    except Exception:  # noqa: BLE001 — a missed frame is the next sweep's problem
+    except Exception:  # a missed frame is the next sweep's problem
         logger.exception("broadcast_session_connected failed for %s", conn.instance_id)
 
 
@@ -614,7 +614,7 @@ class LeaseFlusher:
             await self._task
         except asyncio.CancelledError:
             pass
-        except Exception:  # noqa: BLE001 — never let shutdown raise
+        except Exception:  # never let shutdown raise
             logger.exception("presence lease flusher shutdown error")
         self._task = None
         # Final flush so a deploy doesn't lose up to one interval of leases —
@@ -622,7 +622,7 @@ class LeaseFlusher:
         # older than it is.
         try:
             await asyncio.to_thread(_flush_blocking, self._registry)
-        except Exception:  # noqa: BLE001 — best effort at shutdown
+        except Exception:  # best effort at shutdown
             logger.exception("presence lease final flush failed")
 
     async def _run(self) -> None:
@@ -636,7 +636,7 @@ class LeaseFlusher:
                 await asyncio.to_thread(_flush_blocking, self._registry)
             except asyncio.CancelledError:
                 raise
-            except Exception:  # noqa: BLE001 — retried next interval
+            except Exception:  # retried next interval
                 logger.exception("presence lease flush failed")
             flushes += 1
             if flushes % REFRESH_EVERY_N_FLUSHES:
@@ -645,13 +645,13 @@ class LeaseFlusher:
                 await asyncio.to_thread(_refresh_blocking, self._registry)
             except asyncio.CancelledError:
                 raise
-            except Exception:  # noqa: BLE001 — retried next round
+            except Exception:  # retried next round
                 logger.exception("presence dashboard refresh failed")
             try:
                 await asyncio.to_thread(_refresh_watchers_blocking, self._registry)
             except asyncio.CancelledError:
                 raise
-            except Exception:  # noqa: BLE001 — retried next round
+            except Exception:  # retried next round
                 logger.exception("presence watcher refresh failed")
 
 

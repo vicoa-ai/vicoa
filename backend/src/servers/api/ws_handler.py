@@ -559,7 +559,7 @@ async def handle_rpc_call(conn: Connection, frame: dict) -> None:
                         machine_id,
                         directory.strip(),
                     )
-                except Exception:  # noqa: BLE001 — best-effort post-spawn update
+                except Exception:  # best-effort post-spawn update
                     logger.exception(
                         "failed to update recent_directories after spawn-session"
                     )

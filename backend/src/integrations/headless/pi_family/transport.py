@@ -100,7 +100,7 @@ class ChunkReassembler:
         return self._chunk_id is not None
 
     def reset(self) -> None:
-        self.__init__()  # type: ignore[misc]
+        self.__init__()
 
     def push(self, frame: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         """Feed one parsed JSONL frame.

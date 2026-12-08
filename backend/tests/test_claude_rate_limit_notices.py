@@ -17,10 +17,10 @@ import pytest
 
 pytest.importorskip("claude_agent_sdk", reason="claude-agent-sdk not installed")
 
-from claude_agent_sdk import RateLimitEvent  # noqa: E402
-from claude_agent_sdk.types import RateLimitInfo  # noqa: E402
+from claude_agent_sdk import RateLimitEvent
+from claude_agent_sdk.types import RateLimitInfo
 
-from integrations.headless import claude_code  # noqa: E402
+from integrations.headless import claude_code
 
 RESETS_AT = 1_770_000_000
 

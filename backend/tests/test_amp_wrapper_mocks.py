@@ -168,7 +168,7 @@ class TestVicoaAPIIntegration(unittest.TestCase):
     def setUp(self):
         self.wrapper = AmpWrapper(api_key="test")
         self.mock_client = MockVicoaClient()
-        self.wrapper.vicoa_client_sync = self.mock_client  # type: ignore
+        self.wrapper.vicoa_client_sync = self.mock_client  # pyright: ignore[reportAttributeAccessIssue]
 
         # Load API response fixtures
         self.api_fixtures_dir = Path(__file__).parent / "fixtures" / "api_responses"

@@ -545,7 +545,7 @@ async def _mark_brief_when_registered(user_id: UUID, instance_id: UUID) -> None:
         try:
             if await asyncio.to_thread(_mark_brief_blocking, user_id, instance_id):
                 return
-        except Exception:  # noqa: BLE001 — never break a spawn over a flag
+        except Exception:  # never break a spawn over a flag
             logger.exception("failed to flag the task brief on %s", instance_id)
             return
         await asyncio.sleep(delay)
@@ -704,7 +704,7 @@ class TaskDispatcher:
             await self._task
         except asyncio.CancelledError:
             pass
-        except Exception:  # noqa: BLE001 — never let shutdown raise
+        except Exception:  # never let shutdown raise
             logger.exception("task dispatcher shutdown error")
         self._task = None
 
@@ -714,7 +714,7 @@ class TaskDispatcher:
                 await self.sweep_once()
             except asyncio.CancelledError:
                 raise
-            except Exception:  # noqa: BLE001 — one bad sweep must not kill the loop
+            except Exception:  # one bad sweep must not kill the loop
                 logger.exception("task dispatch sweep failed")
             await asyncio.sleep(SWEEP_INTERVAL)
 
@@ -729,7 +729,7 @@ class TaskDispatcher:
     async def _process(self, claim: _Claim) -> None:
         try:
             await self._deliver(claim)
-        except Exception as exc:  # noqa: BLE001 — record it on the task, don't lose it
+        except Exception as exc:  # record it on the task, don't lose it
             logger.exception("task dispatch %s failed", claim.id)
             await asyncio.to_thread(
                 _finish_blocking, claim.id, state="failed", detail=f"error: {exc}"
@@ -844,7 +844,7 @@ class TaskDispatcher:
                     claim.id,
                 ):
                     return
-            except Exception:  # noqa: BLE001 — never break the sweep over a stamp
+            except Exception:  # never break the sweep over a stamp
                 logger.exception("failed to link session %s to its task", instance_id)
                 return
             await asyncio.sleep(delay)

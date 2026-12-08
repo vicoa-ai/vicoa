@@ -322,7 +322,7 @@ class AuthCallbackHandler(BaseHTTPRequestHandler):
             params = urllib.parse.parse_qs(query_string)
 
             # Verify state parameter
-            server: AuthHTTPServer = self.server  # type: ignore
+            server: AuthHTTPServer = self.server  # pyright: ignore[reportAssignmentType]
             if "state" in params and params["state"][0] == server.state:
                 if "api_key" in params:
                     api_key = params["api_key"][0]

@@ -70,7 +70,7 @@ async def _name_and_deliver(
 ) -> None:
     try:
         names = await asyncio.to_thread(generate_session_names, prompt)
-    except Exception:  # noqa: BLE001 — naming must never break a spawn
+    except Exception:  # naming must never break a spawn
         logger.exception("worktree naming failed")
         names = None
     # Sent even when naming failed, so the daemon stops waiting at once.

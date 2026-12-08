@@ -63,7 +63,7 @@ def _tool_input_block() -> Dict[str, Any]:
 def _make_monitor() -> tuple[JSONLMonitor, MagicMock]:
     processor = MagicMock()
     monitor = JSONLMonitor.__new__(JSONLMonitor)
-    monitor.log = lambda _msg: None  # noqa: E731
+    monitor.log = lambda _msg: None
     monitor.message_processor = processor
     monitor.vicoa_client = None
     monitor._last_session_config = {}

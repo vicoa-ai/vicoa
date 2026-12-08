@@ -111,7 +111,7 @@ def test_message_counts_are_answered_from_the_user_message_index(
             row[0]
             for row in connection.exec_driver_sql(
                 f"EXPLAIN {statement}",
-                parameters,  # type: ignore[arg-type]
+                parameters,
             )
         )
         assert "Index Only Scan using ix_messages_user_instance_created" in plan, plan

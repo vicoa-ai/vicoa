@@ -129,7 +129,7 @@ def _people(
             ProjectPersonResponse(
                 principal=_team_principal(owner_team),
                 role="owner",
-                scopes=_ALL_SCOPES,  # type: ignore[arg-type]
+                scopes=_ALL_SCOPES,
                 member_count=counts.get(owner_team.id, 0),
                 is_owner=True,
             )
@@ -140,7 +140,7 @@ def _people(
                 principal=_user_principal(owner_user),
                 email=owner_user.email or None,
                 role="owner",
-                scopes=_ALL_SCOPES,  # type: ignore[arg-type]
+                scopes=_ALL_SCOPES,
                 is_owner=True,
                 is_self=owner_user.id == caller_id,
             )
