@@ -12,6 +12,7 @@
     "dev": "tsc && electron .",
     "start": "electron .",
     "check": "tsc && node dist/check.js",
+    "lint": "tsc --noEmit",
     "build:renderer": "node scripts/build-renderer.mjs",
     "stage:daemon": "node scripts/stage-daemon.mjs",
     "build:notification-status": "node scripts/build-notification-status.mjs",
