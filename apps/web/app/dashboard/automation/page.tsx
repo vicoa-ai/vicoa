@@ -2,7 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { CalendarClock, Check, ListFilter, Plus, Repeat } from 'lucide-react';
+import { CalendarClock, Check, Folders, ListFilter, Plus, Repeat } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -14,13 +14,14 @@ import {
 } from '@/components/ui/dialog';
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { ProjectIcon } from '@/components/dashboard/task-ui';
+import { NO_PROJECT_LABEL, ProjectIcon, projectLabel } from '@/components/dashboard/task-ui';
 import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
 import { isMachineOnline, sortMachinesOnlineFirst } from '@/lib/session-liveness';
 import { resumeSession } from '@/lib/session-resume';
@@ -50,6 +51,11 @@ import { SortMenu } from './components/sort-menu';
 import { SharedDetailPanel } from './components/shared-detail-panel';
 import type { AutomationTemplate } from './lib/templates';
 import { NO_PROJECT } from './lib/group-by-project';
+import {
+  activeProjectFilter,
+  matchesProjectFilter,
+  newAutomationFolder,
+} from './lib/project-filter';
 import { reorderRows } from './lib/order';
 import {
   recurringOptions,
@@ -91,6 +97,10 @@ function canListAutomations(p: ProjectResponse): boolean {
 // the heartbeat fresh. Matches the new-session page.
 const MACHINE_REFRESH_INTERVAL_MS = 30_000;
 
+// The project picker's rows, as on the Tasks page: a tick keeps the menu open.
+const keepMenuOpen = (event: Event) => event.preventDefault();
+const PROJECT_ITEM_CLASS = 'cursor-pointer text-xs';
+
 const FILTER_LABELS: Record<AutomationFilter, string> = {
   all: 'All',
   active: 'Active',
@@ -125,15 +135,22 @@ function AutomationPageInner() {
   );
   // `automations` is everything you can see: all of yours, plus your
   // collaborators' (read-only) in projects shared with you. The project
-  // picker narrows it: null = "All automations", grouped by project; a
-  // project id = that project's alone; NO_PROJECT = yours filed nowhere.
+  // picker narrows it to any set of projects, NO_PROJECT standing for yours
+  // filed nowhere; an empty set is every project, grouped by project.
   // Archived projects are left out.
   const { projects: allProjects } = useProjects();
   const projects = useMemo(
     () => (allProjects ?? []).filter((p) => !p.is_archived),
     [allProjects],
   );
-  const [projectFilter, setProjectFilter] = useState<string | null>(null);
+  const pickableProjects = useMemo(() => projects.filter(canListAutomations), [projects]);
+  // What was ticked, and the same narrowed to what the picker still lists
+  // (left as ticked until the project list has loaded).
+  const [projectPicks, setProjectPicks] = useState<ReadonlySet<string>>(() => new Set());
+  const projectFilter = useMemo(
+    () => activeProjectFilter(projectPicks, allProjects ? pickableProjects : null),
+    [projectPicks, allProjects, pickableProjects],
+  );
   const [catalog, setCatalog] = useState<AgentCatalog>(
     () => getAutomationCache()?.catalog ?? AGENT_CATALOG_FALLBACK,
   );
@@ -285,7 +302,7 @@ function AutomationPageInner() {
   useEffect(() => {
     const projectId = searchParams?.get('project');
     if (!projectId) return;
-    setProjectFilter(projectId);
+    setProjectPicks(new Set([projectId]));
     router.replace('/dashboard/automation', { scroll: false });
   }, [searchParams, router]);
 
@@ -531,15 +548,27 @@ function AutomationPageInner() {
   const selectedId = selection && selection !== 'new' ? selection.id : null;
   const panelOpen = selection !== null;
 
-  const pickableProjects = projects.filter(canListAutomations);
-  const pickedProject =
-    projectFilter && projectFilter !== NO_PROJECT
-      ? (projects.find((p) => p.id === projectFilter) ?? null)
-      : null;
+  // The picked projects in the picker's order, and whether "No project" is one.
+  const filterProjects = useMemo(
+    () => projects.filter((p) => projectFilter.has(p.id)),
+    [projects, projectFilter],
+  );
+  const filterUnfiled = projectFilter.has(NO_PROJECT);
+  // Tick a project (or "No project") in or out. Writes back from the narrowed
+  // set, so a project that went away drops out on the next tick.
+  const toggleProject = useCallback(
+    (value: string) => {
+      const next = new Set(projectFilter);
+      if (next.has(value)) next.delete(value);
+      else next.add(value);
+      setProjectPicks(next);
+    },
+    [projectFilter],
+  );
   const rows =
-    projectFilter === null
+    projectFilter.size === 0
       ? automations
-      : automations.filter((a) => (a.project_id ?? NO_PROJECT) === projectFilter);
+      : automations.filter((a) => matchesProjectFilter(a, projectFilter));
   const recurringItems = recurringOptions(rows, scheduleFilter);
   // The filter button names what is narrowed: "Paused · Weekly", or "All".
   const filterLabel =
@@ -549,37 +578,43 @@ function AutomationPageInner() {
     ]
       .filter(Boolean)
       .join(' · ') || 'All';
+  // The picker button names every project, the one picked, or how many are
+  // picked, with their names in its tooltip (as on Tasks).
   const pickerLabel =
-    projectFilter === null
-      ? 'All automations'
-      : projectFilter === NO_PROJECT
-        ? 'No project'
-        : (pickedProject?.name ?? 'Project');
+    projectFilter.size === 0
+      ? 'All projects'
+      : projectFilter.size === 1
+        ? filterUnfiled
+          ? NO_PROJECT_LABEL
+          : (filterProjects[0]?.name ?? 'Project')
+        : `${projectFilter.size} projects`;
+  const pickerTitle =
+    projectFilter.size > 1
+      ? [
+          ...filterProjects.map((p) => projectLabel(p)),
+          ...(filterUnfiled ? [NO_PROJECT_LABEL] : []),
+        ].join(', ')
+      : pickerLabel;
 
-  // "New automation" with a project picked starts in that project's folder on
-  // one of your machines (an online one first), when you have it checked out.
+  // "New automation" with projects picked starts in the first of them that
+  // has a folder on one of your machines (an online one first), when you have
+  // one checked out.
   const createHere = useCallback(() => {
-    const links = (pickedProject?.directories ?? []).filter((d) =>
-      machines.some((m) => m.machine_id === d.machine_id),
-    );
-    const link =
-      links.find((d) =>
-        machines.some((m) => m.machine_id === d.machine_id && isMachineOnline(m)),
-      ) ?? links[0];
-    if (!pickedProject || !link) {
+    const target = newAutomationFolder(filterProjects, machines);
+    if (!target) {
       openCreate();
       return;
     }
     openCreate({
-      id: `project-${pickedProject.id}`,
+      id: `project-${target.project.id}`,
       icon: CalendarClock,
       title: '',
       description: '',
       prompt: '',
-      machineId: link.machine_id,
-      directory: link.local_path,
+      machineId: target.machineId,
+      directory: target.directory,
     });
-  }, [machines, openCreate, pickedProject]);
+  }, [machines, openCreate, filterProjects]);
 
   // Draggable divider between the list and the detail panel. Only meaningful
   // while the panel is open; persisted so the split survives navigation.
@@ -637,7 +672,12 @@ function AutomationPageInner() {
           <DesktopCollapsedLead />
           <CalendarClock className="h-4 w-4 shrink-0 text-muted-foreground" />
           <h1 className="min-w-0 truncate text-sm font-medium">Automations</h1>
-          <div style={NO_DRAG} className="ml-auto flex min-w-0 items-center gap-2">
+          {/* Projects: which automations the list shows, beside the title like
+              the Tasks picker. Projects are ticked in place (the menu stays
+              open) and the list shows any of them. With its label shown it
+              truncates; icon-only (the narrowest list) it keeps its size and
+              the title gives way. */}
+          <div style={NO_DRAG} className="flex min-w-0 items-center @max-xs:shrink-0">
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button
@@ -646,52 +686,63 @@ function AutomationPageInner() {
                   // `shrink` undoes Button's shrink-0, so a long project name
                   // truncates instead of pushing "New" out of the header.
                   className="h-7 min-w-0 max-w-[220px] shrink cursor-pointer gap-1.5 text-xs"
-                  title={pickerLabel}
-                  aria-label={pickerLabel}
+                  title={pickerTitle}
+                  aria-label={`Projects: ${pickerTitle}`}
                 >
-                  {projectFilter === null ? (
-                    <CalendarClock className="size-3.5 shrink-0 text-muted-foreground" />
+                  {/* One project draws its own icon (a folder by default); every
+                      project and several draw the stacked folders. */}
+                  {projectFilter.size === 1 ? (
+                    <ProjectIcon project={filterUnfiled ? null : filterProjects[0]} />
                   ) : (
-                    <ProjectIcon project={pickedProject} />
+                    <Folders className="size-3.5 shrink-0 text-muted-foreground" />
                   )}
                   <span className="truncate @max-xs:hidden">{pickerLabel}</span>
+                  {projectFilter.size > 1 && (
+                    <span className="tabular-nums @xs:hidden">{projectFilter.size}</span>
+                  )}
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent
-                align="end"
+                align="start"
                 className="custom-scrollbar max-h-80 w-60 overflow-y-auto text-xs"
               >
-                <DropdownMenuItem
-                  className="cursor-pointer gap-2"
-                  onSelect={() => setProjectFilter(null)}
+                <DropdownMenuCheckboxItem
+                  checked={projectFilter.size === 0}
+                  onCheckedChange={() => setProjectPicks(new Set())}
+                  className={PROJECT_ITEM_CLASS}
                 >
-                  <CalendarClock className="mr-2 size-3.5 shrink-0 text-muted-foreground" />
-                  All automations
-                  {projectFilter === null && <Check className="ml-auto h-3 w-3" />}
-                </DropdownMenuItem>
+                  <Folders className="size-3.5 text-muted-foreground" />
+                  All projects
+                </DropdownMenuCheckboxItem>
                 <DropdownMenuSeparator />
                 {pickableProjects.map((p) => (
-                  <DropdownMenuItem
+                  <DropdownMenuCheckboxItem
                     key={p.id}
-                    className="cursor-pointer gap-2"
-                    onSelect={() => setProjectFilter(p.id)}
+                    checked={projectFilter.has(p.id)}
+                    onCheckedChange={() => toggleProject(p.id)}
+                    onSelect={keepMenuOpen}
+                    className={PROJECT_ITEM_CLASS}
                   >
-                    <ProjectIcon project={p} className="mr-2" />
-                    <span className="truncate">{p.name}</span>
-                    {projectFilter === p.id && <Check className="ml-auto h-3 w-3 shrink-0" />}
-                  </DropdownMenuItem>
+                    <ProjectIcon project={p} />
+                    <span className="truncate">{projectLabel(p)}</span>
+                  </DropdownMenuCheckboxItem>
                 ))}
                 {/* Yours that sit in no project, pinned last like the Tasks picker. */}
-                <DropdownMenuItem
-                  className="cursor-pointer gap-2"
-                  onSelect={() => setProjectFilter(NO_PROJECT)}
+                <DropdownMenuCheckboxItem
+                  checked={filterUnfiled}
+                  onCheckedChange={() => toggleProject(NO_PROJECT)}
+                  onSelect={keepMenuOpen}
+                  className={PROJECT_ITEM_CLASS}
                 >
-                  <ProjectIcon project={null} className="mr-2" />
-                  No project
-                  {projectFilter === NO_PROJECT && <Check className="ml-auto h-3 w-3 shrink-0" />}
-                </DropdownMenuItem>
+                  <ProjectIcon project={null} />
+                  {NO_PROJECT_LABEL}
+                </DropdownMenuCheckboxItem>
               </DropdownMenuContent>
             </DropdownMenu>
+          </div>
+          {/* Never shrinks: its buttons are icons at narrow widths already, and
+              squeezing it would clip "New" at the column's edge. */}
+          <div style={NO_DRAG} className="ml-auto flex shrink-0 items-center gap-2">
             {/* Status and schedule share one menu: the list column can be as
                 narrow as 280px, which has no room for another button. */}
             <DropdownMenu>
@@ -759,7 +810,7 @@ function AutomationPageInner() {
 
         {isLoading ? (
           <AutomationListSkeleton />
-        ) : !projectFilter && automations.length === 0 ? (
+        ) : projectFilter.size === 0 && automations.length === 0 ? (
           <AutomationEmptyState
             onPick={(t) => openCreate(t)}
             onScratch={() => openCreate()}
@@ -769,11 +820,14 @@ function AutomationPageInner() {
         ) : (
           <AutomationList
             automations={rows}
-            groupProjects={projectFilter ? null : projects}
+            // Grouped under each project unless the list is one project's.
+            groupProjects={projectFilter.size === 1 ? null : projects}
             emptyLabel={
-              projectFilter && projectFilter !== NO_PROJECT
-                ? 'No automations in this project yet.'
-                : undefined
+              projectFilter.size > 1
+                ? 'No automations in these projects yet.'
+                : projectFilter.size === 1 && !filterUnfiled
+                  ? 'No automations in this project yet.'
+                  : undefined
             }
             filter={filter}
             scheduleFilter={scheduleFilter}
