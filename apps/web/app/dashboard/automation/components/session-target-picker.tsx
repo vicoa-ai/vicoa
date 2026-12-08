@@ -48,7 +48,9 @@ function toRow(s: SessionLike): Row | null {
   const agent = s.session_config?.agent;
   return {
     id: s.id,
-    title: getSessionTitle(s),
+    // Never "New session" here: next to "New session each run" it would read
+    // as that option, so an empty session keeps its agent's name.
+    title: getSessionTitle({ ...s, latest_message_at: undefined }),
     machine_id: s.machine_id,
     project: s.project,
     agent: typeof agent === 'string' ? agent : null,

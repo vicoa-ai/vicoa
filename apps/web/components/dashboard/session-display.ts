@@ -28,6 +28,8 @@ export function formatSidebarTime(instance: {
 export function getSessionTitle(instance: {
   name?: string | null;
   latest_message?: string | null;
+  /** `null` means the session has no messages yet; leave it out if unknown. */
+  latest_message_at?: string | null;
   agent_type_name?: string | null;
 }): string {
   if (instance.name) return instance.name;
@@ -35,6 +37,9 @@ export function getSessionTitle(instance: {
     instance.latest_message?.includes('error') ||
     instance.latest_message?.includes('Error');
   if (!isErrorMessage && instance.latest_message) return instance.latest_message;
+  // Only an explicit null: a caller whose rows do not carry the field keeps
+  // the agent name rather than calling every unnamed session new.
+  if (instance.latest_message_at === null) return 'New session';
   const name = instance.agent_type_name || 'Session';
   return name.charAt(0).toUpperCase() + name.slice(1);
 }
