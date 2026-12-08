@@ -640,7 +640,6 @@ def _public_session(
             else None
         ),
         session_config=_public_session_config(instance),
-        message_count=int(s.get("message_count", 0) or 0),
         latest_message_at=s.get("latest_message_at"),
     )
 

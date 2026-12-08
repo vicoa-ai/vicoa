@@ -149,15 +149,13 @@ export function SetupChecklist() {
   syncedRef.current = synced;
 
   // Re-check when the session set changes: a new session connects an agent,
-  // and a sent message is what completes the message step. We key on
-  // `latest_message_at` as well as `chat_length` because sending a message
-  // advances the former live — the context's WS `onNewMessage` handler patches
-  // `latest_message_at`, but nothing updates `chat_length` on a sent message
-  // (the `instance-update` frame omits it).
+  // and a sent message is what completes the message step. A sent message
+  // advances `latest_message_at` live (the context's WS `onNewMessage` handler
+  // patches it), so that is the key.
   const instanceSig = useMemo(
     () =>
       recentInstances
-        .map((i) => `${i.id}:${i.chat_length}:${i.latest_message_at ?? ''}`)
+        .map((i) => `${i.id}:${i.latest_message_at ?? ''}`)
         .join(','),
     [recentInstances],
   );

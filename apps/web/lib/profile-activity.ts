@@ -167,8 +167,8 @@ export async function fetchSessionStats(
   return {
     daily: stats.dayCounts,
     totalSessions: stats.sessions,
-    // The session list has no user/agent split (only chat_length = all
-    // messages), so the message tile stays "—" until the server aggregate lands.
+    // The session list carries no message counts, so the message tile stays
+    // "—" until the server aggregate lands.
     totalUserMessages: null,
   };
 }

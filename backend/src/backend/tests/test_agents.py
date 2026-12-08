@@ -704,7 +704,7 @@ class TestAgentEndpoints:
         assert len(data["items"]) == 1
         instance = data["items"][0]
         assert instance["latest_message"] == "Latest message"
-        assert instance["chat_length"] == 2
+        assert "chat_length" not in instance
 
 
 # ---------------------------------------------------------------------------

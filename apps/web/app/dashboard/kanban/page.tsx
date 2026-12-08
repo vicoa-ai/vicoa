@@ -313,7 +313,6 @@ function InstanceCard({
 
           <div className="flex items-center mt-4 justify-between gap-3 text-xs text-message-text/80">
             <div className="truncate">{formatTimestamp(instance.latest_message_at || instance.started_at)}</div>
-            {/* <div className="shrink-0 text-right">{instance.chat_length} messages</div> */}
           </div>
 
           {columnKey === 'needInput' && askUserQuestion && lastMessage ? (

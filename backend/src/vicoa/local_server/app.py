@@ -463,9 +463,7 @@ def create_local_app(
                 return str(value)
         return None
 
-    def _instance_list_item(
-        inst: StoredInstance, latest: StoredMessage | None, chat_length: int
-    ) -> dict:
+    def _instance_list_item(inst: StoredInstance, latest: StoredMessage | None) -> dict:
         return {
             "id": inst.id,
             "agent_type_id": inst.user_agent_id,
@@ -476,7 +474,6 @@ def create_local_app(
             "ended_at": inst.ended_at,
             "latest_message": latest.content if latest else None,
             "latest_message_at": latest.created_at if latest else None,
-            "chat_length": chat_length,
             "last_heartbeat_at": inst.last_heartbeat_at,
             "instance_metadata": inst.instance_metadata,
             "session_config": inst.session_config,
@@ -530,9 +527,7 @@ def create_local_app(
         limit = max(1, min(limit, 100))
         offset = max(0, offset)
         rows, total = store.list_instances(limit=limit, offset=offset)
-        items = [
-            _instance_list_item(inst, latest, count) for inst, latest, count in rows
-        ]
+        items = [_instance_list_item(inst, latest) for inst, latest in rows]
         return {
             "items": items,
             "total": total,

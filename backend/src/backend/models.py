@@ -179,7 +179,6 @@ class AgentInstanceResponse(BaseModel):
     ended_at: datetime | None
     latest_message: str | None = None
     latest_message_at: datetime | None = None  # Timestamp of the latest message
-    chat_length: int = 0  # Total message count
     last_heartbeat_at: datetime | None = None
     instance_metadata: dict | None = None
     session_config: dict | None = None
@@ -1982,7 +1981,6 @@ class PublicSessionSummary(BaseModel):
     worktree_name: str | None = None
     # Only the display keys: agent, model, effort, permission/mode.
     session_config: dict | None = None
-    message_count: int = 0
     latest_message_at: datetime | None = None
 
     @field_serializer("started_at", "ended_at", "updated_at", "latest_message_at")

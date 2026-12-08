@@ -34,7 +34,6 @@ from shared.database.liveness import LiveState, compute_live_state, is_fresh
 from shared.database.automation_models import Automation, AutomationRun
 from shared.hooks import CAPABILITY_GRANT_WRITE, run_user_delete_hooks
 from sqlalchemy import (
-    and_,
     case,
     cast,
     desc,
@@ -181,72 +180,66 @@ def _require_instance_access(
 
 def _get_instance_message_stats(db: Session, instance_ids: list[UUID]) -> dict:
     """
-    Efficiently get message statistics for multiple instances.
-    Returns a dict mapping instance_id to (latest_message, latest_message_at,
-    message_count, foreign_message_count)
+    Get what a session row shows for several instances at once.
+    Returns a dict mapping instance_id to latest_message, latest_message_at
+    and has_foreign_messages.
+
+    Both parts are bounded index probes per session, so the cost does not grow
+    with how many messages a session holds. Nothing here counts messages: a
+    list row has no use for the number, and counting every message made a
+    long-running user's session list run past the statement timeout.
     """
     if not instance_ids:
         return {}
 
-    # The two counts come from one grouped pass that does not carry `content`.
-    # (A window query over every row, sorting and buffering each row's
-    # content, made a long session's list time out.)
-    counts = (
-        select(
-            Message.agent_instance_id.label("instance_id"),
-            func.count(Message.id).label("msg_count"),
-            # Messages someone other than the owner sent (a shared session's
-            # other writers), counted in the same pass so a list learns which
-            # rows have more than one participant without scanning again.
-            func.count(Message.id)
-            .filter(
-                and_(
-                    Message.sender_user_id.isnot(None),
-                    Message.sender_user_id != AgentInstance.user_id,
-                )
-            )
-            .label("foreign_count"),
-        )
-        .join(AgentInstance, AgentInstance.id == Message.agent_instance_id)
-        .where(Message.agent_instance_id.in_(instance_ids))
-        .group_by(Message.agent_instance_id)
-        .subquery("message_counts")
+    owner = (
+        select(AgentInstance.id, AgentInstance.user_id)
+        .where(AgentInstance.id.in_(instance_ids))
+        .subquery("owner")
     )
 
-    # The latest message is one backward probe of
-    # `idx_messages_instance_created` per session, so its cost does not grow
-    # with the session's length. `id` breaks a `created_at` tie so the same
-    # row wins every time.
+    # The newest message: one backward probe of `idx_messages_instance_created`.
+    # `id` breaks a `created_at` tie so the same row wins every time. The inner
+    # join keeps a session with no messages out of the result, as before;
+    # callers default its stats.
     latest = (
         select(Message.content, Message.created_at)
-        .where(Message.agent_instance_id == counts.c.instance_id)
+        .where(Message.agent_instance_id == owner.c.id)
         .order_by(desc(Message.created_at), desc(Message.id))
         .limit(1)
         .lateral("latest_message")
     )
 
-    # A session with no messages has no `counts` row, so it stays out of the
-    # result, as before; callers default its stats.
+    # Whether someone besides the owner wrote here (a shared session's other
+    # writers), so a list knows which rows need participants. Only user
+    # messages carry `sender_user_id`, so the check reads the
+    # `ix_messages_user_instance_created` partial index, not agent output.
+    has_foreign = exists(
+        select(Message.id).where(
+            Message.agent_instance_id == owner.c.id,
+            Message.sender_type == SenderType.USER,
+            Message.sender_user_id.isnot(None),
+            Message.sender_user_id != owner.c.user_id,
+        )
+    )
+
     results = db.execute(
         select(
-            counts.c.instance_id.label("agent_instance_id"),
+            owner.c.id.label("agent_instance_id"),
             latest.c.content,
             latest.c.created_at,
-            counts.c.msg_count,
-            counts.c.foreign_count,
+            has_foreign.label("has_foreign"),
         )
-        .select_from(counts)
+        .select_from(owner)
         .join(latest, true())
     ).all()
 
-    # Convert to dict for easy lookup
     stats = {}
     for row in results:
         stats[row.agent_instance_id] = {
             "latest_message": row.content,
             "latest_message_at": row.created_at,
-            "message_count": row.msg_count,
-            "foreign_message_count": row.foreign_count,
+            "has_foreign_messages": row.has_foreign,
         }
 
     return stats
@@ -337,14 +330,13 @@ def format_agent_instance(
     Args:
         instance: The AgentInstance to format
         message_stats: Optional pre-computed message statistics mapping instance_id to
-            metadata with 'latest_message', 'latest_message_at', and 'message_count'.
+            metadata with 'latest_message' and 'latest_message_at'.
     """
     # Get stats for this instance, defaulting to empty values if not found
     stats_map = message_stats or {}
     stats = stats_map.get(instance.id, {})
     latest_message = stats.get("latest_message")
     latest_message_at = stats.get("latest_message_at")
-    chat_length = stats.get("message_count", 0)
 
     metadata = (
         dict(instance.instance_metadata)
@@ -375,7 +367,6 @@ def format_agent_instance(
         "ended_at": instance.ended_at,
         "latest_message": latest_message,
         "latest_message_at": latest_message_at,
-        "chat_length": chat_length,
         "last_heartbeat_at": instance.last_heartbeat_at,
         "project": instance.project,
         "project_id": str(instance.project_id) if instance.project_id else None,
@@ -448,7 +439,6 @@ def get_all_agent_types_with_instances(
             instances_with_stats.append(
                 {
                     "instance": instance,
-                    "message_count": stats.get("message_count", 0),
                     "latest_message_at": stats.get("latest_message_at"),
                     "latest_message": stats.get("latest_message"),
                 }
@@ -506,7 +496,6 @@ def get_all_agent_types_with_instances(
                 "ended_at": instance.ended_at,
                 "latest_message": item["latest_message"],
                 "latest_message_at": item["latest_message_at"],
-                "chat_length": item["message_count"],
                 "last_heartbeat_at": instance.last_heartbeat_at,
                 "project": instance.project,
                 "project_id": str(instance.project_id) if instance.project_id else None,
@@ -1171,7 +1160,7 @@ def _attach_list_participants(
     multi = [
         instance
         for instance in instances
-        if message_stats.get(instance.id, {}).get("foreign_message_count")
+        if message_stats.get(instance.id, {}).get("has_foreign_messages")
     ]
     if not multi:
         return

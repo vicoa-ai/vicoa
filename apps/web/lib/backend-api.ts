@@ -128,7 +128,6 @@ export interface AgentInstanceResponse {
   ended_at: string | null;
   latest_message: string | null;
   latest_message_at: string | null;
-  chat_length: number;
   project?: string | null;
   /**
    * Formal projects-entity id, auto-matched server-side from the session's
@@ -1385,7 +1384,6 @@ export interface PublicSessionSummary {
   worktree_name: string | null;
   /** Display keys only: agent, model, effort, permission/mode. */
   session_config: Record<string, unknown> | null;
-  message_count: number;
   latest_message_at: string | null;
 }
 

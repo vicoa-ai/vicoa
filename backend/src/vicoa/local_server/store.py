@@ -364,11 +364,11 @@ class LocalStore:
 
     def list_instances(
         self, *, limit: int = 50, offset: int = 0
-    ) -> tuple[list[tuple[StoredInstance, StoredMessage | None, int]], int]:
-        """Instances (newest activity first) with latest message + count.
+    ) -> tuple[list[tuple[StoredInstance, StoredMessage | None]], int]:
+        """Instances (newest activity first) with their latest message.
 
-        Returns ``([(instance, latest_message, chat_length), ...], total)``
-        for the paginated REST list endpoint.
+        Returns ``([(instance, latest_message), ...], total)`` for the
+        paginated REST list endpoint.
         """
         with self._lock:
             total = self._conn.execute(
@@ -381,7 +381,7 @@ class LocalStore:
                 """,
                 (limit, offset),
             ).fetchall()
-            result: list[tuple[StoredInstance, StoredMessage | None, int]] = []
+            result: list[tuple[StoredInstance, StoredMessage | None]] = []
             for row in rows:
                 instance = self._instance_from_row(row)
                 latest_row = self._conn.execute(
@@ -391,16 +391,12 @@ class LocalStore:
                     """,
                     (instance.id,),
                 ).fetchone()
-                count = self._conn.execute(
-                    "SELECT COUNT(*) FROM messages WHERE agent_instance_id = ?",
-                    (instance.id,),
-                ).fetchone()[0]
                 latest = (
                     self._message_from_row(latest_row)
                     if latest_row is not None
                     else None
                 )
-                result.append((instance, latest, count))
+                result.append((instance, latest))
         return result, total
 
     def get_instance_messages(

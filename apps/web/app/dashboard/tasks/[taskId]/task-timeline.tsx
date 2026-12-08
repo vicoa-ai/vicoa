@@ -163,8 +163,8 @@ export function activityText(entry: TaskActivityResponse): string {
 
 /**
  * A session's name as a "Created in" / "via" line reads it. Not
- * `getSessionTitle`: a ref carries no transcript, and that helper would call
- * every unnamed one "New session".
+ * `getSessionTitle`: a ref carries no transcript, so that helper would fall
+ * back to the bare agent name for every unnamed one.
  */
 export function sessionRefTitle(ref: TaskSessionRef): string {
   if (ref.name) return ref.name;

@@ -28,7 +28,6 @@ export function formatSidebarTime(instance: {
 export function getSessionTitle(instance: {
   name?: string | null;
   latest_message?: string | null;
-  chat_length?: number;
   agent_type_name?: string | null;
 }): string {
   if (instance.name) return instance.name;
@@ -36,7 +35,6 @@ export function getSessionTitle(instance: {
     instance.latest_message?.includes('error') ||
     instance.latest_message?.includes('Error');
   if (!isErrorMessage && instance.latest_message) return instance.latest_message;
-  if ((instance.chat_length ?? 0) <= 1) return 'New session';
   const name = instance.agent_type_name || 'Session';
   return name.charAt(0).toUpperCase() + name.slice(1);
 }

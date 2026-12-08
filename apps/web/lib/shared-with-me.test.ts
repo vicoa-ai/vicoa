@@ -50,7 +50,6 @@ function session(id: string, projectId: string | null, owner = ada): AgentInstan
     ended_at: null,
     latest_message: null,
     latest_message_at: null,
-    chat_length: 0,
     project_id: projectId,
     owner,
     viewer_role: 'viewer',

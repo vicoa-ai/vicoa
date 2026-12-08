@@ -48,7 +48,7 @@ function toRow(s: SessionLike): Row | null {
   const agent = s.session_config?.agent;
   return {
     id: s.id,
-    title: getSessionTitle({ ...s, chat_length: 2 }),
+    title: getSessionTitle(s),
     machine_id: s.machine_id,
     project: s.project,
     agent: typeof agent === 'string' ? agent : null,

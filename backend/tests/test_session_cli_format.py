@@ -197,7 +197,6 @@ def _instance(**over):
         "status": "AWAITING_INPUT",
         "name": "n",
         "project": "/x/proj",
-        "chat_length": 1,
         "started_at": "2026-08-20T10:00:00Z",
         "session_config": {"model": "claude-opus-4-8"},
         "rate_limited": False,

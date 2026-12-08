@@ -9,9 +9,9 @@ import {
   type ProfileSessionLike,
 } from './profile-stats';
 
-// Build a session started at local midnight on the given key (+ optional messages).
-function session(key: string, chatLength = 0): ProfileSessionLike {
-  return { started_at: dateFromKey(key).toISOString(), chat_length: chatLength };
+// Build a session started at local midnight on the given key.
+function session(key: string): ProfileSessionLike {
+  return { started_at: dateFromKey(key).toISOString() };
 }
 
 describe('dayKey / dateFromKey / addDays', () => {
@@ -30,14 +30,13 @@ describe('dayKey / dateFromKey / addDays', () => {
 describe('computeProfileStats', () => {
   const today = new Date(2026, 6, 13); // 2026-07-13
 
-  it('uses the passed-in total for sessions and sums chat_length for messages', () => {
+  it('uses the passed-in total for sessions', () => {
     const stats = computeProfileStats(
-      [session('2026-07-13', 5), session('2026-07-12', 3)],
+      [session('2026-07-13'), session('2026-07-12')],
       42, // all-time total from the paginated API
       today,
     );
     expect(stats.sessions).toBe(42);
-    expect(stats.messages).toBe(8);
   });
 
   it('buckets multiple sessions on the same day', () => {
@@ -100,7 +99,6 @@ describe('computeProfileStats', () => {
         {
           started_at: dateFromKey('2026-07-11').toISOString(),
           latest_message_at: dateFromKey('2026-07-12').toISOString(),
-          chat_length: 3,
         },
       ],
       1,
@@ -120,7 +118,6 @@ describe('computeProfileStats', () => {
         {
           started_at: dateFromKey('2026-07-13').toISOString(),
           latest_message_at: dateFromKey('2026-07-13').toISOString(),
-          chat_length: 2,
         },
       ],
       1,
@@ -134,17 +131,14 @@ describe('computeProfileStats', () => {
     expect(stats.currentStreak).toBe(0);
     expect(stats.longestStreak).toBe(0);
     expect(stats.dayCounts.size).toBe(0);
-    expect(stats.messages).toBe(0);
   });
 
   it('ignores sessions with an unparseable started_at for bucketing', () => {
     const stats = computeProfileStats(
-      [{ started_at: 'not-a-date', chat_length: 4 }, session('2026-07-13', 1)],
+      [{ started_at: 'not-a-date' }, session('2026-07-13')],
       2,
       today,
     );
-    // Message count still includes the bad row; day buckets skip it.
-    expect(stats.messages).toBe(5);
     expect(stats.dayCounts.size).toBe(1);
   });
 });
