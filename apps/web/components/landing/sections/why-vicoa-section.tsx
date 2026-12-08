@@ -1,10 +1,6 @@
 import { X, CheckCircle, ArrowRight } from 'lucide-react';
 
-interface BenefitsSectionProps {
-  variant?: 'default' | 'vicoa';
-}
-
-export function BenefitsSection({ variant = 'default' }: BenefitsSectionProps) {
+export function BenefitsSection() {
   const problems = [
     {
       title: "Leave your desk?",

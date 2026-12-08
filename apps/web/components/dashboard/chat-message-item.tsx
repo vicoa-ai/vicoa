@@ -143,7 +143,6 @@ export const MessageItem = memo(function MessageItem({ message, onOptionClick, o
   const isFindActive = findHit && activeKey === message.id;
 
   const hasAnsi = isUser && hasAnsiCodes(userVisibleContent);
-  const shouldUseMonospace = hasAnsi;
 
   // Model reasoning (Claude ThinkingBlock / Codex reasoning) renders as a
   // collapsed "Thinking" card instead of a plain agent bubble — same wrapper

@@ -26,7 +26,6 @@ import {
   KeyTakeaways,
   HighlightCards,
   RivalStrengths,
-  KeepComparing,
 } from '@/components/vs/vs-sections';
 import { pageMetadata } from '@/lib/seo';
 
@@ -135,20 +134,6 @@ export default async function VsArticlePage(props: VsPageProps) {
     'en-US',
     { month: 'long', year: 'numeric' }
   );
-
-  // Other comparisons for the "keep comparing" grid.
-  const otherPages = getAllVsPages()
-    .filter((p) => getVsSlug(p) !== slug)
-    .slice(0, 3)
-    .map((p) => {
-      const d = getVsPageData(p);
-      return {
-        title: d.title as string,
-        competitor: d.competitor as string,
-        href: getVsUrl(p),
-        description: d.description as string,
-      };
-    });
 
   // JSON-LD: the comparison article and its breadcrumb trail. The FAQPage
   // schema is emitted by the reused <FAQSection> component from the same

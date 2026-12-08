@@ -50,10 +50,6 @@ export function getBlogPostBySlug(slug: string): BlogPost | undefined {
   return blogPostsBySlug.get(slug);
 }
 
-export function getBlogPostsByCategory(category: string): BlogPost[] {
-  return [];
-}
-
 export function getBlogPostsByTag(tag: string): BlogPost[] {
   return getAllBlogPosts().filter((post) =>
     getBlogPostData(post)

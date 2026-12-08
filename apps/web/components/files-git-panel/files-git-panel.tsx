@@ -71,7 +71,7 @@ import { useInFileFind, type FindOptions } from './use-in-file-find';
 import { useCmFind } from './use-cm-find';
 import { ancestorPaths } from './tree';
 import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from '@/components/ui/tooltip';
-import { DROPDOWN_BG, PANEL_BG, SCROLL_STYLE, TAB_SCROLL_STYLE } from './styles';
+import { DROPDOWN_BG, PANEL_BG, TAB_SCROLL_STYLE } from './styles';
 import { useFileMentions } from '@/lib/hooks/use-file-mentions';
 import { toAbsolutePath } from '@/lib/utils';
 

@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { LogOut, Home, Key, ChevronDown, User as UserIcon } from 'lucide-react';
+import { LogOut, Home, Key } from 'lucide-react';
 import {
   DropdownMenu,
   DropdownMenuContent,

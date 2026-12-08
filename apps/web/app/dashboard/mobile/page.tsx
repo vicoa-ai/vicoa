@@ -6,7 +6,6 @@ import { MobileAppDownload } from '@/components/dashboard/mobile-app-download';
 import { X, Eye, EyeOff, Zap, History, Bell, Send } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DRAG_REGION, NO_DRAG } from '@/lib/app-region';
-import { createClient } from '@/lib/auth/supabase-client';
 import { useMobileSidebarHidden, setMobileSidebarHidden } from '@/lib/mobile-sidebar-pref';
 
 const DEMOS = [
@@ -44,21 +43,7 @@ const BENEFITS = [
 export default function MobilePage() {
   const router = useRouter();
   const hidden = useMobileSidebarHidden();
-  const [email, setEmail] = useState<string | null>(null);
   const [slide, setSlide] = useState(0);
-
-  // Show the signed-in account so the "same account = paired" message is
-  // concrete. Best-effort; stays null if unavailable.
-  useEffect(() => {
-    let cancelled = false;
-    const supabase = createClient();
-    void supabase.auth.getSession().then(({ data }) => {
-      if (!cancelled) setEmail(data.session?.user?.email ?? null);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   // Auto-advance the screenshot slideshow.
   useEffect(() => {

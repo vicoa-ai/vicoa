@@ -7,7 +7,6 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Eye, EyeOff, Copy, Check, Trash2, Plus, Loader2 } from 'lucide-react';
 import { getBackendAPI, APIKeyResponse } from '@/lib/backend-api';
-import { Terminal } from '@/components/terminal';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 
 export default function ApiKeysPage() {

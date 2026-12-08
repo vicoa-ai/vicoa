@@ -151,7 +151,7 @@ export function useCmFind(
     });
   }, []);
 
-  const scan = useCallback((rt: CmRuntime, view: EditorView, sq: SearchQuery): Match[] => {
+  const scan = useCallback((_rt: CmRuntime, view: EditorView, sq: SearchQuery): Match[] => {
     const out: Match[] = [];
     const cursor = sq.getCursor(view.state);
     for (;;) {

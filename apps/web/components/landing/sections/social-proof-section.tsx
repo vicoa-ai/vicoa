@@ -1,4 +1,4 @@
-import { Star, Users, Code } from 'lucide-react';
+import { Star, Users } from 'lucide-react';
 
 export function SocialProofSection() {
 

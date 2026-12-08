@@ -1,4 +1,4 @@
-import { Monitor, Smartphone, Globe, Tablet, ShieldCheck, ArrowRight, ArrowDown } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { PlatformAvailability } from '../cta/platform-availability';

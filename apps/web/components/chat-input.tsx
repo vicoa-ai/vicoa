@@ -93,7 +93,6 @@ export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 
 interface ChatInputProps {
   canSendMessage: boolean;
-  requiresUserAction: boolean;
   onSendMessage: (message: string, attachments?: ChatUploadedAttachment[]) => void;
   isSending: boolean;
   permissionMode?: PermissionModeValue | null;
@@ -105,8 +104,6 @@ interface ChatInputProps {
    * someone else's session (collaboration §8.2). Pair with no change handlers.
    */
   controlSettingsReadOnly?: boolean;
-  thinkingEnabled?: boolean | null;
-  onThinkingToggle?: (enabled: boolean) => void;
   onInterrupt?: () => void;
   // True while a turn is running. Turns the send button into a Stop square
   // (as long as the composer is empty) so stopping is one tap on the control
@@ -168,15 +165,6 @@ interface ChatInputProps {
 export type PermissionModeValue = 'default' | 'plan' | 'acceptEdits' | 'bypassPermissions' | 'auto';
 export type OpencodeAgentModeValue = 'build' | 'plan';
 
-// Permission modes
-const permissionModes: { value: PermissionModeValue; label: string }[] = [
-  { value: 'default', label: 'Default' },
-  { value: 'plan', label: 'Plan mode' },
-  { value: 'auto', label: 'Auto mode' },
-  { value: 'acceptEdits', label: 'Accept edits' },
-  { value: 'bypassPermissions', label: 'YOLO' },
-];
-
 const opencodeAgentModes: { value: OpencodeAgentModeValue; label: string }[] = [
   { value: 'build', label: 'Build' },
   { value: 'plan', label: 'Plan' },
@@ -184,7 +172,6 @@ const opencodeAgentModes: { value: OpencodeAgentModeValue; label: string }[] = [
 
 export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput({
   canSendMessage,
-  requiresUserAction,
   onSendMessage,
   isSending,
   permissionMode,
@@ -192,8 +179,6 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
   onPermissionModeChange,
   showControlSettings = true,
   controlSettingsReadOnly = false,
-  thinkingEnabled = null,
-  onThinkingToggle,
   onInterrupt,
   agentActive = false,
   instanceId = null,
@@ -235,7 +220,6 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
   // live from the daemon when available, else the CLI-synced DB copy).
   const { commands: slashCommands } = useSlashCommands({ agentType, machineId, projectPath });
 
-  const [isMultiline, setIsMultiline] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const isOpencodeAgent = agentType === 'opencode';
   // Claude and Codex both surface skills (Claude via ~/.claude/skills, Codex
@@ -449,7 +433,6 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
   // Slash command state
   const [showSlashCommands, setShowSlashCommands] = useState(false);
   const [filteredCommands, setFilteredCommands] = useState<SlashCommand[]>([]);
-  const [totalMatchCount, setTotalMatchCount] = useState(0);
   const [selectedCommandIndex, setSelectedCommandIndex] = useState(0);
   const commandListRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -478,7 +461,6 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
       textarea.style.height = 'auto';
       const newHeight = Math.max(44, Math.min(textarea.scrollHeight, 128));
       textarea.style.height = newHeight + 'px';
-      setIsMultiline(newHeight > 44);
     });
   }, []);
 
@@ -518,13 +500,11 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
     if (active) {
       slashCaretRef.current = caret;
       const allMatches = slashCommands.filter(cmd => slashCommandMatches(cmd, query));
-      setTotalMatchCount(allMatches.length);
       setFilteredCommands(allMatches);
       setShowSlashCommands(allMatches.length > 0);
       setSelectedCommandIndex(0);
     } else {
       setShowSlashCommands(false);
-      setTotalMatchCount(0);
     }
   }, [autoResizeTextarea, setMessage, slashCommands]);
 
@@ -589,7 +569,6 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
     const next = existing.trim().length === 0 ? '/' : `/ ${existing}`;
     setMessage(next);
     setFilteredCommands(slashCommands);
-    setTotalMatchCount(slashCommands.length);
     setShowSlashCommands(slashCommands.length > 0);
     setSelectedCommandIndex(0);
     // Caret parks right after the "/" (before any preserved draft), so the next
@@ -644,7 +623,6 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
     // Reset textarea height and refocus
     if (textareaRef.current) {
       textareaRef.current.style.height = '44px';
-      setIsMultiline(false);
     }
     // Use requestAnimationFrame to ensure focus happens after all DOM updates
     requestAnimationFrame(() => {
@@ -773,7 +751,6 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
           // Reset textarea height
           if (textareaRef.current) {
             textareaRef.current.style.height = '44px';
-            setIsMultiline(false);
           }
         }
         return;

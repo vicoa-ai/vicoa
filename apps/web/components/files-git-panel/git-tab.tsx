@@ -132,7 +132,6 @@ interface GitTabProps {
 export function GitTab(props: GitTabProps) {
   const {
     status,
-    statusLoading,
     statusError,
     diffs,
     expanded,

@@ -2,10 +2,7 @@ import { PostHogPageEvent } from '@/components/posthog-page-event';
 
 // Import individual sections
 import { HeroSection } from '@/components/landing/sections/hero-section';
-import { SocialProofSection } from '@/components/landing/sections/social-proof-section';
-import { ProblemSection } from '@/components/landing/sections/problem-section';
 import { FeatureShowcaseSection } from '@/components/landing/sections/feature-showcase-section';
-import { StatsBandSection } from '@/components/landing/sections/stats-band-section';
 import { FeaturedSection } from '@/components/landing/sections/featured-section';
 import { ScreenshotGallerySection } from '@/components/landing/sections/screenshot-gallery-section';
 import { HowItWorksSection } from '@/components/landing/sections/how-it-works-section';

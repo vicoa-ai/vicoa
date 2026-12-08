@@ -11,7 +11,7 @@ interface HeroSectionProps {
   user?: AuthUser | null;
 }
 
-export function HeroSection({ variant = 'default', user }: HeroSectionProps) {
+export function HeroSection({ variant = 'default' }: HeroSectionProps) {
   const content = {
     default: {
       heroTitle: "Code with AI, ",

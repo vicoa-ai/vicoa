@@ -477,7 +477,7 @@ const MARKDOWN_COMPONENTS: Components = {
   },
   hr: () => <hr className="my-3 border-0 border-t border-border" />,
   blockquote: ({ children }) => <blockquote className="border-l-4 border-border pl-3 italic text-muted-foreground text-sm leading-relaxed mb-2">{children}</blockquote>,
-  input: ({ type, checked, disabled }) => {
+  input: ({ type, checked }) => {
     if (type === 'checkbox') {
       return (
         <input

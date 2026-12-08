@@ -13,7 +13,7 @@
 
 import Link from 'next/link';
 import Image from 'next/image';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { Loader2 } from 'lucide-react';
 
@@ -38,7 +38,6 @@ const BUTTON_CLASS =
   'w-full max-w-xs flex justify-center items-center py-5 px-4 border border-input rounded-lg shadow-sm text-sm font-medium text-foreground bg-background hover:bg-accent focus:outline-none focus:ring-[1px] focus:ring-offset-0 focus:ring-foreground';
 
 export function BuiltinLogin({ mode = 'signin' }: { mode?: 'signin' | 'signup' }) {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const redirect = searchParams.get('redirect');
 

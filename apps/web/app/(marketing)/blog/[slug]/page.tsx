@@ -9,7 +9,6 @@ import {
   getBlogPostData,
   getBlogPostUrl,
   formatDate,
-  calculateReadingTime,
 } from '@/lib/blog-source';
 // import { TagList } from '@/components/blog/tag-list';
 import { RelatedPosts } from '@/components/blog/related-posts';

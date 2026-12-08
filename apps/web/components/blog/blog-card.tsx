@@ -4,10 +4,9 @@ import { Card } from '@/components/ui/card';
 import { BlogPost, getBlogPostUrl } from '@/lib/blog-source';
 import {
   formatDate,
-  calculateReadingTime,
   getBlogPostData,
 } from '@/lib/blog-source';
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 
 interface BlogCardProps {
   post: BlogPost;
@@ -21,11 +20,9 @@ export function BlogCard({ post, priority = false }: BlogCardProps) {
   const publishedAt = postData.publishedAt as string;
   const author = postData.author as any;
   const category = postData.category as string | undefined;
-  const tags = postData.tags as string[] | undefined;
   const image = postData.image as string | undefined;
   const imageAlt = postData.imageAlt as string | undefined;
 
-  const readingTime = calculateReadingTime(''); // TODO: get content length
   const url = getBlogPostUrl(post);
 
   return (

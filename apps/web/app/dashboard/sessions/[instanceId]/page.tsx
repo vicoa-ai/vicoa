@@ -28,7 +28,7 @@ import { useMessageStream, type MessageDelivery } from '@/lib/hooks/use-ws-strea
 import { getWsClient, type InstanceBody, type UpdatePayload } from '@/lib/ws-client';
 import { extractMessageOptions, formatTaskNotifications } from '@/components/ui/message-markdown-utils';
 import { WorktreeSetupBadge } from '@/components/dashboard/worktree-setup-badge';
-import { resolveAgentType, vibingMessages, getMessageVisibleText, VibingText } from '@/components/dashboard/chat-message-item';
+import { resolveAgentType, vibingMessages, VibingText } from '@/components/dashboard/chat-message-item';
 import { ChatFindBar } from '@/components/dashboard/chat-find-bar';
 import { FindHighlightProvider } from '@/components/dashboard/chat-find-context';
 import { FileLinkProvider } from '@/components/dashboard/file-link-context';
@@ -100,12 +100,10 @@ import {
   isControlEnvelope,
 } from '@/lib/control-messages';
 import {
-  shouldHideControlMessage,
   extractControlSettingValue,
   getPermissionModeLabel,
   buildPermissionModeRequestMessage,
   buildAgentTypeControlMessage,
-  buildThinkingControlMessage,
   buildInterruptControlMessage,
   stripPermissionModeCommandTokens,
   extractPermissionModeFromMessage,
@@ -123,30 +121,6 @@ import { AGENT_CATALOG_FALLBACK, agentById } from '@/lib/agent-catalog';
 import { buildModelControlMessage, buildEffortControlMessage, extractSessionConfigFromInstance, extractAcpControlsFromInstance } from '@/lib/session-config-utils';
 
 // Git diff functionality moved to separate component
-
-// Function to parse git diff and get total changes count
-function getGitDiffStats(diffText: string): { additions: number; deletions: number; files: number } {
-  const lines = diffText.split('\n');
-  let additions = 0;
-  let deletions = 0;
-  let files = 0;
-  let currentFile = false;
-  
-  for (const line of lines) {
-    if (line.startsWith('diff --git ')) {
-      if (currentFile) files++;
-      currentFile = true;
-    } else if (line.startsWith('+') && !line.startsWith('+++') && currentFile) {
-      additions++;
-    } else if (line.startsWith('-') && !line.startsWith('---') && currentFile) {
-      deletions++;
-    }
-  }
-  
-  if (currentFile) files++;
-  
-  return { additions, deletions, files };
-}
 
 /**
  * True for sessions the machine daemon spawned (the headless runners register
@@ -233,7 +207,7 @@ function AgentInstanceContent() {
   const router = useRouter();
   const instanceId = params.instanceId as string;
   const dashboardContext = useAgentDashboard();
-  const { refreshData, updateInstanceStatus } = dashboardContext;
+  const { updateInstanceStatus } = dashboardContext;
   const { openSidebar } = useDashboardNavigation();
   const { byId: agentProfilesById } = useAgentProfiles();
 
@@ -285,7 +259,7 @@ function AgentInstanceContent() {
   const [isSending, setIsSending] = useState(false);
   // A resume is in flight, from the menu or from a send to a stopped session.
   const [isResuming, setIsResuming] = useState(false);
-  const [streamEnabled, setStreamEnabled] = useState(true);
+  const [streamEnabled] = useState(true);
   const [isAgentThinking, setIsAgentThinking] = useState(false);
   // The vibing row's *visibility*, debounced. `isAgentThinking` gets toggled
   // off→on by separate stream events (every agent message clears it; mode/status
@@ -1254,19 +1228,6 @@ function AgentInstanceContent() {
       });
   }, [pendingOpencodeAgentMode, opencodeAgentMode, postMessageToInstance]);
 
-  const handleThinkingToggle = useCallback((enabled: boolean) => {
-    if (thinkingSettingEnabled === enabled) {
-      return;
-    }
-
-    const previousState = thinkingSettingEnabled;
-    setThinkingSettingEnabled(enabled);
-    postMessageToInstance(buildThinkingControlMessage(enabled)).catch(err => {
-      console.error('Failed to update thinking setting:', err);
-      setThinkingSettingEnabled(previousState);
-    });
-  }, [thinkingSettingEnabled, postMessageToInstance]);
-
   const handleModelChange = useCallback((modelId: string) => {
     const prev = pendingModel;
     setPendingModel(modelId);
@@ -1438,28 +1399,18 @@ function AgentInstanceContent() {
   const composerClosed =
     instance?.status === 'COMPLETED' && !resumeOnSend && !openAfterResume;
 
-  const { requiresUserAction, canSendMessage } = useMemo(() => {
-    if (!instance) {
-      return {
-        requiresUserAction: false,
-        canSendMessage: false
-      };
-    }
+  const canSendMessage = useMemo(() => {
+    if (!instance) return false;
 
     const lastMsg = instance.messages[instance.messages.length - 1];
     const requiresAction = lastMsg?.requires_user_input || false;
-    const canSend = resumeOnSend || openAfterResume || (
+    return resumeOnSend || openAfterResume || (
       (requiresAction || instance.status === 'ACTIVE' || instance.status === 'AWAITING_INPUT' || instance.status === 'REVIEWED')
       && !['COMPLETED', 'FAILED', 'KILLED', 'DELETED'].includes(instance.status)
       // Nothing is listening: refuse input the same way an archived session
       // does, rather than accepting a message that will never be read.
       && !livenessBlocksSending
     );
-
-    return {
-      requiresUserAction: requiresAction,
-      canSendMessage: canSend
-    };
   }, [instance, livenessBlocksSending, resumeOnSend, openAfterResume]);
 
   // Drives the composer's Send→Stop swap. `isAgentThinking` is the optimistic
@@ -3102,7 +3053,6 @@ function AgentInstanceContent() {
               <ChatInput
                 ref={chatInputRef}
                 canSendMessage={canSendMessage}
-                requiresUserAction={requiresUserAction}
                 onSendMessage={sendMessage}
                 isSending={isSending}
                 permissionMode={gearCurrentPermissionMode}
@@ -3115,8 +3065,6 @@ function AgentInstanceContent() {
                 // until a send resumes it, and the resume relaunches with the
                 // stored config.
                 controlSettingsReadOnly={!isOwner || resumeOnSend}
-                thinkingEnabled={isOwner && isClaudeCodeAgent ? thinkingSettingEnabled : null}
-                onThinkingToggle={isOwner && isClaudeCodeAgent ? handleThinkingToggle : undefined}
                 onInterrupt={handleInterrupt}
                 agentActive={agentIsWorking}
                 instanceId={instanceId}
