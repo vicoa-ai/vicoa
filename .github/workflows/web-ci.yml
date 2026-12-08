@@ -41,5 +41,12 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # .source/ is generated from content/ and gitignored; tsc resolves imports into it.
+      - name: Generate docs sources
+        run: pnpm exec fumadocs-mdx
+
+      - name: Lint
+        run: pnpm lint
+
       - name: Run Vitest
         run: pnpm test
