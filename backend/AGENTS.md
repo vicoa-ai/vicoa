@@ -30,7 +30,7 @@ backend/
 
 ### Authentication Architecture
 - **Two separate JWT systems**:
-  1. **Backend**: Supabase JWTs for web users
+  1. **Backend**: tokens from the configured `AuthProvider` for web users (Supabase on the hosted service, the built-in provider for self-hosting; `shared/auth/`)
   2. **Servers**: Custom JWT with weaker RSA (shorter API keys for agents)
 - API keys are hashed (SHA256) before storage - never store raw tokens
 
@@ -63,13 +63,13 @@ backend/
 
 ### Before Making Changes
 1. **Check current branch**: Ensure you're on the right branch
-2. **Update dependencies**: Run `pip install -r requirements.txt` if needed
+2. **Update dependencies**: Run `make dev-install` if needed
 3. **Check migrations**: Run `alembic current` in `shared/` directory
 
 ### Making Changes
 
 #### Database Changes
-1. Modify models in `shared/models/`
+1. Modify models in `shared/database/`
 2. Generate migration:
    ```bash
    cd shared/
@@ -82,7 +82,7 @@ backend/
 #### Code Changes
 1. **Follow existing patterns** - check similar files first
 2. **Use type hints** - We use Python 3.12 with full type annotations
-3. **Import style**: Prefer absolute imports from project root
+3. **Import style**: Prefer absolute imports from the package root (`from shared.database import ...`)
 
 #### Testing
 ```bash
@@ -120,13 +120,13 @@ The unified messaging system uses a single `messages` table:
 4. Write tests for the endpoint
 
 ### Adding a New MCP Tool
-1. Add tool definition in `servers/mcp_server/tools.py`
-2. Register tool in `servers/mcp_server/server.py`
+1. Add tool definition in `servers/mcp/tools.py`
+2. Register tool in `servers/mcp/server.py`
 3. Share logic with REST endpoint if applicable
 4. Update agent documentation
 
 ### Modifying Database Schema
-1. Change models in `shared/models/`
+1. Change models in `shared/database/`
 2. Generate and review migration
 3. Update any affected queries
 4. Update Pydantic models if needed
@@ -134,8 +134,8 @@ The unified messaging system uses a single `messages` table:
 
 ## Important Files to Know
 
-- `shared/config.py` - Central configuration using Pydantic settings
-- `shared/models/base.py` - SQLAlchemy base configuration
+- `shared/config/settings.py` - Central configuration using Pydantic settings
+- `shared/database/models.py` - SQLAlchemy base and core models
 - `servers/app.py` - Unified server entry point
 - `backend/auth/` - Authentication logic for web users
 - `servers/api/auth.py` - Agent authentication
@@ -150,14 +150,12 @@ Key variables you might need:
 
 ## Common Pitfalls to Avoid
 
-1. **Don't commit without migrations** - Pre-commit hooks will catch this
+1. **Don't commit without migrations** - the pre-commit hook catches this locally (install it from the repo root); CI doesn't
 2. **Don't store raw JWT tokens** - Always hash API keys
-3. **Don't mix authentication systems** - Backend uses Supabase, Servers use custom JWT
+3. **Don't mix authentication systems** - Backend uses the user `AuthProvider`, Servers use the agent JWT
 4. **Don't forget user scoping** - All queries must filter by user_id
-5. **Don't skip type hints** - Pyright will complain
-6. **If you add a `db.commit()` in `src/backend/api/` or `src/servers/api/`**, bump or add the file's entry in `scripts/websocket_freeze_baseline.json` in the same PR — CI's WebSocket freeze check fails otherwise.
-7. **Don't introduce `CREATE TRIGGER` or `pg_notify` in new Alembic migrations** — same freeze check rejects them. Realtime fan-out is moving to the in-process `ConnectionManager`; only the migrations listed under `grandfathered_trigger_migrations` are allowed to retain them.
-8. **Don't wrap `await websocket.close(...)` outside `_safe_close`** in `src/servers/api/ws_handler.py` — uvicorn's default `websockets-legacy` backend has a close-time `AttributeError` race (`'WebSocketProtocol' object has no attribute 'transfer_data_task'`) when the underlying TCP died early. Letting it propagate cascades through Starlette's exception handlers; under load this starves `accept()` and wedges the server. All close call sites must route through `_safe_close` so the exception is caught, logged, and reported to Sentry. The structural fix is to switch uvicorn to `wsproto`.
+5. **Don't skip type hints** - Pyright runs in basic mode and doesn't flag a missing one
+6. **Don't wrap `await websocket.close(...)` outside `_safe_close`** in `src/servers/api/ws_handler.py` — uvicorn's default `websockets-legacy` backend has a close-time `AttributeError` race (`'WebSocketProtocol' object has no attribute 'transfer_data_task'`) when the underlying TCP died early. Letting it propagate cascades through Starlette's exception handlers; under load this starves `accept()` and wedges the server. All close call sites must route through `_safe_close` so the exception is caught, logged, and reported to Sentry. The structural fix is to switch uvicorn to `wsproto`.
 
 ## Debugging Tips
 
@@ -196,14 +194,14 @@ Remember: This is an open-source project that helps AI agents communicate with h
 ## Build, Test, and Development Commands
 - `./dev-start.sh` provisions Docker services, runs migrations, and starts APIs; `./dev-stop.sh` tears everything down.
 - `make dev-install` plus `make pre-commit-install` bootstraps dependencies and Git hooks inside an activated virtualenv.
-- `make lint` runs Ruff lint/format checks and Pyright; `make format` applies Ruff auto-fixes.
+- `make lint` runs Ruff lint/format checks, Pyright and the WebSocket freeze check, as CI's lint job does; `make format` applies Ruff auto-fixes. What each enforces: root `AGENTS.md` → Checks.
 - `make test`, `make test-unit`, and `make test-integration` drive Pytest; `make test-k ARGS="pattern"` targets specific nodes.
 - `make test-coverage` reports coverage across `src/backend`, `src/servers`, `src/vicoa`, and `src/shared`.
 
 ## Coding Style & Naming Conventions
-- Target Python 3.11, 4-space indentation, explicit type hints, and snake_case for modules, functions, and package names.
-- Let Ruff manage import order; prefer package-relative imports and share constants through `src/shared`.
-- Run `make format` before commits; pre-commit enforces Ruff and Pyright, so keep the hook enabled.
+- Target Python 3.12 (CI, the Docker image and Pyright use it), 4-space indentation, explicit type hints, and snake_case for modules, functions, and package names.
+- Let Ruff manage import order; prefer absolute imports and share constants through `src/shared`.
+- Run `make format` before commits. The repo-root pre-commit hook runs Ruff and the migration check locally, not Pyright; CI runs `make lint`.
 
 ## Testing Guidelines
 - Pytest discovers `test_*.py` within the configured testpaths; mirror package layout when adding suites.
