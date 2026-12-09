@@ -5,6 +5,16 @@ description: Release notes for the Vicoa desktop app (macOS, Windows) — new fe
 
 # Desktop App
 
+### v0.2.7
+9 December, 2026
+- Bundle Vicoa CLI daemon [v1.10.7](/docs/changelog/vicoa-cli#v1107)
+- The project picker on Automations sits beside the title and takes several projects at once, like the one on Tasks. Tick them in place, "All projects" clears them, and the list shows the automations of any ticked project, grouped by project when more than one is ticked. "New automation" starts in the first ticked project that has a folder on one of your online computers
+- Task statuses, priorities and sub-task progress are redrawn on one grid. An open status is a ring that fills as the task moves along: empty for Todo, half for In Progress, three quarters for In Review. Done is a solid disc with a check, and Urgent no longer animates
+- The working indicator beside a busy session is six dots in a two-by-three grid with a lit dot running around them, and the dots behind it stay faintly visible
+- Fix session lists timing out on accounts with long sessions. They no longer count every message of every session, so the sidebar and every page that loads the list open quickly
+- A shared session's link preview now says who shared it, as "Shared by" and their name, instead of how many messages it has
+- Fix the three-dot button on a sidebar session row sitting slightly above the middle of the row
+
 ### v0.2.6
 6 December, 2026
 - Bundle Vicoa CLI daemon [v1.10.6](/docs/changelog/vicoa-cli#v1106)
