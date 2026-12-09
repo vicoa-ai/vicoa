@@ -18,29 +18,24 @@ export interface WorktreeConfigDraft {
   teardownKind: LifecycleKind;
 }
 
-interface LifecycleProjection {
-  text: string;
-  kind: LifecycleKind;
+/** One hook as the form shows it: one command per line, and how the file wrote it. */
+function readHook(value: unknown): { text: string; kind: LifecycleKind } {
+  if (typeof value === 'string') return { text: value, kind: 'string' };
+  if (!Array.isArray(value)) return { text: '', kind: 'missing' };
+  const commands = value.filter((command): command is string => typeof command === 'string');
+  return { text: commands.join('\n'), kind: 'array' };
 }
 
-function projectLifecycle(value: unknown): LifecycleProjection {
-  if (typeof value === 'string') {
-    return { text: value, kind: 'string' };
-  }
-  if (Array.isArray(value)) {
-    const lines = value.filter((entry): entry is string => typeof entry === 'string');
-    return { text: lines.join('\n'), kind: 'array' };
-  }
-  return { text: '', kind: 'missing' };
-}
-
-function lifecycleFromText(text: string, kind: LifecycleKind): string | string[] | undefined {
-  const lines = text.split('\n').filter((line) => line.trim().length > 0);
-  if (lines.length === 0) return undefined;
-  if (kind === 'string') return lines.join('\n');
-  if (kind === 'array') return lines;
-  // 'missing' — pick the tidiest shape for a freshly-authored hook.
-  return lines.length === 1 ? lines[0] : lines;
+/**
+ * The form's text back in the file's shape, or undefined when it holds no
+ * command. A hook the file already had keeps its shape. A new one is a plain
+ * string while it is a single command, an array once it has more.
+ */
+function writeHook(text: string, kind: LifecycleKind): string | string[] | undefined {
+  const commands = text.split('\n').filter((line) => line.trim() !== '');
+  if (commands.length === 0) return undefined;
+  const asArray = kind === 'array' || (kind === 'missing' && commands.length > 1);
+  return asArray ? commands : commands.join('\n');
 }
 
 /** Read the `{worktree:{setup,teardown}}` shape out of a parsed config object. */
@@ -50,8 +45,8 @@ export function configToDraft(config: unknown): WorktreeConfigDraft {
       ? (config as { worktree?: unknown }).worktree
       : undefined;
   const wt = worktree && typeof worktree === 'object' ? (worktree as Record<string, unknown>) : {};
-  const setup = projectLifecycle(wt.setup);
-  const teardown = projectLifecycle(wt.teardown);
+  const setup = readHook(wt.setup);
+  const teardown = readHook(wt.teardown);
   return {
     setupText: setup.text,
     setupKind: setup.kind,
@@ -74,10 +69,10 @@ export function applyDraftToConfig(draft: WorktreeConfigDraft, base: unknown): R
       : {};
 
   const nextWorktree: Record<string, unknown> = { ...baseWorktree };
-  const nextSetup = lifecycleFromText(draft.setupText, draft.setupKind);
+  const nextSetup = writeHook(draft.setupText, draft.setupKind);
   if (nextSetup === undefined) delete nextWorktree.setup;
   else nextWorktree.setup = nextSetup;
-  const nextTeardown = lifecycleFromText(draft.teardownText, draft.teardownKind);
+  const nextTeardown = writeHook(draft.teardownText, draft.teardownKind);
   if (nextTeardown === undefined) delete nextWorktree.teardown;
   else nextWorktree.teardown = nextTeardown;
 

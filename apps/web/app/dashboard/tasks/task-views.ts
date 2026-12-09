@@ -94,18 +94,22 @@ export function capColumnIds(
 }
 
 /**
- * Comparator for the chosen ordering.
- * Manual ('position') ignores direction; every other field honours asc/desc.
- * Missing start/due dates always sort last — an empty due date isn't "early".
- * Ties break on created_at then id so the order is stable across renders.
- * `created_at`/`updated_at`/dates are ISO-8601, so a string compare is
- * chronological (no Date parsing needed).
+ * Comparator for the chosen ordering. Tasks are grouped by status first, so
+ * every rule below only ever compares two tasks from the same column (that
+ * grouping is invisible, since the list and board bucket by status anyway,
+ * but it keeps the mixed rules below a total order).
  *
- * Under Manual, a closed column lists the most recently updated first: a
- * finished task keeps the position it had in its open column, so position
- * order would bury today's work among older done tasks, and the cap would hide
- * it. The list is grouped by status first so this mixed rule stays a total
- * order (the columns bucket by status anyway, so the grouping is invisible).
+ * Manual ('position') is the drag order and has no direction. A closed column
+ * is the exception: a finished task keeps the position it had in its open
+ * column, so that order would bury today's work among older done tasks, and
+ * the column cap would hide it. Closed columns list the most recently updated
+ * first instead.
+ *
+ * The other orderings honour asc/desc, except that a task without the start or
+ * due date being sorted on goes last either way: a missing due date is not
+ * "early". Equal keys fall back to creation time, then id, so the order holds
+ * still across renders. Timestamps and dates are ISO-8601 strings, which
+ * compare chronologically as plain strings.
  */
 export function compareTasks(
   a: TaskResponse,
@@ -113,35 +117,50 @@ export function compareTasks(
   sortBy: TaskSortField,
   direction: TaskSortDirection,
 ): number {
-  const dir = sortBy !== 'position' && direction === 'desc' ? -1 : 1;
-  const tieBreak = () =>
-    a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id);
   if (a.status !== b.status) return a.status.localeCompare(b.status);
-  if (sortBy === 'position' && isClosedStatus(a.status)) {
-    return b.updated_at.localeCompare(a.updated_at) || tieBreak();
+  const fallback = () => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id);
+
+  if (sortBy === 'position') {
+    const primary = isClosedStatus(a.status)
+      ? b.updated_at.localeCompare(a.updated_at)
+      : a.position - b.position;
+    return primary || fallback();
   }
-  const byDate = (av: string | null, bv: string | null) => {
-    if (!av && !bv) return tieBreak();
-    if (!av) return 1;
-    if (!bv) return -1;
-    return dir * av.localeCompare(bv) || tieBreak();
-  };
+
+  if (sortBy === 'start_date' || sortBy === 'due_date') {
+    const aDate = a[sortBy];
+    const bDate = b[sortBy];
+    if (!aDate || !bDate) {
+      // Undated after dated, whichever way the list runs.
+      if (aDate) return -1;
+      if (bDate) return 1;
+      return fallback();
+    }
+    return orient(aDate.localeCompare(bDate), direction) || fallback();
+  }
+
+  return orient(ascendingBy(a, b, sortBy), direction) || fallback();
+}
+
+/** Flip an ascending comparison for a descending list. */
+function orient(ascending: number, direction: TaskSortDirection): number {
+  return direction === 'desc' ? -ascending : ascending;
+}
+
+/** Ascending comparison on one of the always-present sort keys. */
+function ascendingBy(
+  a: TaskResponse,
+  b: TaskResponse,
+  sortBy: 'priority' | 'title' | 'created_at' | 'updated_at',
+): number {
   switch (sortBy) {
     case 'priority':
-      return dir * (PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority]) || tieBreak();
+      return PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority];
     case 'title':
-      return dir * a.title.localeCompare(b.title) || tieBreak();
+      return a.title.localeCompare(b.title);
     case 'created_at':
-      return dir * a.created_at.localeCompare(b.created_at) || tieBreak();
     case 'updated_at':
-      return dir * a.updated_at.localeCompare(b.updated_at) || tieBreak();
-    case 'start_date':
-      return byDate(a.start_date, b.start_date);
-    case 'due_date':
-      return byDate(a.due_date, b.due_date);
-    case 'position':
-    default:
-      return a.position - b.position || tieBreak();
+      return a[sortBy].localeCompare(b[sortBy]);
   }
 }
 

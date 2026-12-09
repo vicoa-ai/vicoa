@@ -3,7 +3,7 @@
 import type { ReactNode } from 'react';
 import Image from 'next/image';
 import posthog from 'posthog-js';
-import { Globe, Monitor, Smartphone, Terminal } from 'lucide-react';
+import { ArrowUpRight, Globe, Monitor, Smartphone, Terminal } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { CopyButton } from './copy-button';
 
@@ -105,11 +105,13 @@ export function DownloadRow({
   children: ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-3 py-5 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between">
-      <div className="flex items-center gap-3">
-        <Icon name={icon} className="h-5 w-5 text-foreground" />
-        <span className="text-sm font-medium text-foreground">{label}</span>
-      </div>
+    // Stacked on a phone; on wider screens the platform on the left and its
+    // actions pushed to the right, sharing a line.
+    <div className="grid gap-3 py-5 first:pt-0 last:pb-0 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+      <span className="inline-flex items-center gap-3 text-sm font-medium text-foreground">
+        <Icon name={icon} className="h-5 w-5" />
+        {label}
+      </span>
       <div className="flex flex-wrap items-center gap-2 sm:justify-end">{children}</div>
     </div>
   );
@@ -149,24 +151,14 @@ export function DownloadPill({
         if (isPlaceholder) e.preventDefault();
         posthog.capture('download_clicked', { target: track, placeholder: isPlaceholder });
       }}
-      className="inline-flex items-center justify-center rounded-full bg-foreground px-4 py-1.5 text-sm font-medium text-background transition-colors hover:bg-foreground/85"
+      className={cn(
+        'inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-sm font-medium',
+        'bg-foreground text-background transition-colors hover:bg-foreground/85',
+      )}
     >
       {label}
-      {external && (
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          className="ml-1.5 h-3 w-3"
-          aria-hidden="true"
-        >
-          <path d="M7 17 17 7" />
-          <path d="M7 7h10v10" />
-        </svg>
-      )}
+      {/* An external link (a store page) is marked as leaving the site. */}
+      {external && <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />}
     </a>
   );
 
