@@ -1,0 +1,12 @@
+# Both server processes import shared; it must not import either of them.
+extend = "../../pyproject.toml"
+
+[lint]
+extend-select = ["TID251"]
+
+[lint.per-file-ignores]
+"**/tests/**" = ["TID251"]
+
+[lint.flake8-tidy-imports.banned-api]
+"backend".msg = "shared is imported by both servers and must not depend on either. Move the code you need into shared, or pass it in."
+"servers".msg = "shared is imported by both servers and must not depend on either. Move the code you need into shared, or pass it in."

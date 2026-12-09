@@ -1,0 +1,13 @@
+# This package ships in the vicoa CLI wheel, which leaves out the server code.
+extend = "../../pyproject.toml"
+
+[lint]
+extend-select = ["TID251"]
+
+[lint.per-file-ignores]
+"**/tests/**" = ["TID251"]
+
+[lint.flake8-tidy-imports.banned-api]
+"backend".msg = "The vicoa CLI wheel ships without the server code, so this import fails on a user's machine. Move what both sides need into `protocol`."
+"servers".msg = "The vicoa CLI wheel ships without the server code, so this import fails on a user's machine. Move what both sides need into `protocol`."
+"shared".msg = "The vicoa CLI wheel ships without the server code, so this import fails on a user's machine. Move what both sides need into `protocol`."
