@@ -90,8 +90,11 @@ runs, hidden by default), `--limit`, `--offset`, `--json`. Columns: `AGENT`,
 ### `vicoa session import <native_id> [<native_id> ...]`
 
 Turns native sessions (ids from `session ls --local`) into Vicoa sessions on
-this computer, history included. Idempotent: a second import prints
-`Already in Vicoa:` with the existing session id. `--agent claude|codex`
+this computer, history included. Importing again brings in what is new in the
+transcript since (turns run in the terminal) and prints `Updated "<title>" as
+<id>: N new messages`; with nothing new it prints `Already in Vicoa:` with the
+existing session id. A session running in Vicoa right now is refused (409):
+stop it there, then import again. `--agent claude|codex`
 overrides detection. Needs this computer registered (`vicoa daemon` ran once).
 The imported session is continued with Resume (app/dashboard); for Claude,
 `vicoa --resume <id>` also works and, for an id not yet imported, offers to

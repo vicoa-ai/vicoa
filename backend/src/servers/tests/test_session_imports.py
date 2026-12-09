@@ -3,7 +3,9 @@
 Covers the two contracts the daemon and the CLI rely on: an import creates a
 resumable session with its history in order and nothing queued as a prompt,
 and both endpoints recognise a native session that is already in Vicoa, so the
-list can mark it and a second import returns the same row.
+list can mark it and a second import returns the same row. Importing that
+session again appends what the transcript holds since, never a turn Vicoa
+already has, and never as a prompt for the agent.
 """
 
 from datetime import datetime, timedelta, timezone
@@ -12,10 +14,13 @@ from uuid import uuid4
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy import func, text
 
+from servers.api import routers as api_routers
 from servers.api.auth import get_current_user_id
+from servers.api.routers import agent_router
 from servers.api.session_imports import import_router
-from servers.shared.db.queries import get_queued_user_messages
+from servers.shared.db.queries import fetch_session_messages, get_queued_user_messages
 from shared.database.enums import AgentStatus, SenderType
 from shared.database.models import AgentInstance, AgentType, Machine, Message, User
 from shared.database.session import get_db
@@ -334,3 +339,329 @@ class TestNativeLookup:
             },
         )
         assert response.status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# Importing a session that is already in Vicoa
+# ---------------------------------------------------------------------------
+
+
+class _Sockets:
+    """Stands in for `connection_manager`: records what got broadcast."""
+
+    def __init__(self) -> None:
+        self.broadcasts: list[tuple[dict, list[str]]] = []
+
+    def broadcast_update(self, user_id: str, payload: dict, rooms: list[str]) -> None:
+        self.broadcasts.append((payload, rooms))
+
+    def is_session_connected(self, instance_id: str) -> bool:
+        return False
+
+
+def _turn(user: str, agent: str, at: datetime) -> list[dict]:
+    return [
+        {"sender": "user", "content": user, "created_at": at.isoformat()},
+        {
+            "sender": "agent",
+            "content": agent,
+            "created_at": (at + timedelta(seconds=30)).isoformat(),
+        },
+    ]
+
+
+def _entry(sender: str, content: str, at: datetime) -> dict:
+    return {"sender": sender, "content": content, "created_at": at.isoformat()}
+
+
+class TestImportAgain:
+    @pytest.fixture(autouse=True, params=["UTC", "Asia/Singapore"])
+    def database_zone(self, request, test_db) -> str:
+        """Every case on a database session in UTC and in another zone: the
+        message and heartbeat times are columns with no time zone, which read
+        back as the session zone's wall time. Undone with the test's
+        transaction."""
+        test_db.execute(text(f"SET TIME ZONE '{request.param}'"))
+        return request.param
+
+    @pytest.fixture
+    def client(self, test_db, user, monkeypatch) -> TestClient:
+        """Both routers: a turn run from Vicoa goes through the message routes."""
+        monkeypatch.setattr(
+            api_routers, "update_session_title_if_needed", lambda **_: None
+        )
+        app = FastAPI()
+        app.include_router(agent_router, prefix="/api/v1")
+        app.include_router(import_router, prefix="/api/v1")
+
+        def override_get_db():
+            yield test_db
+
+        app.dependency_overrides[get_db] = override_get_db
+        app.dependency_overrides[get_current_user_id] = lambda: str(user.id)
+        return TestClient(app)
+
+    @pytest.fixture
+    def sockets(self, monkeypatch) -> _Sockets:
+        fake = _Sockets()
+        monkeypatch.setattr(api_routers, "connection_manager", fake)
+        return fake
+
+    def _import(self, client, payload, expect=200):
+        response = client.post("/api/v1/agent-instances/import", json=payload)
+        assert response.status_code == expect, response.text
+        return response.json()
+
+    def _two_new_turns(self, payload):
+        later = BASE + timedelta(hours=1)
+        return {
+            **payload,
+            "messages": payload["messages"]
+            + _turn("Now the docs", "Docs updated.", later)
+            + _turn(
+                "And the changelog", "Changelog done.", later + timedelta(minutes=5)
+            ),
+        }
+
+    def _vicoa_turn(self, client, test_db, instance_id, user_text, agent_text=None):
+        """A turn run from Vicoa: stored through the routes the app and the
+        runner use, then the runner gone (idle, its last beat long past)."""
+        response = client.post(
+            "/api/v1/messages/user",
+            json={"agent_instance_id": instance_id, "content": user_text},
+        )
+        assert response.status_code == 200, response.text
+        if agent_text is not None:
+            response = client.post(
+                "/api/v1/messages/agent",
+                json={
+                    "agent_instance_id": instance_id,
+                    "content": agent_text,
+                    "send_email": False,
+                    "send_sms": False,
+                    "send_push": False,
+                },
+            )
+            assert response.status_code == 200, response.text
+        instance = test_db.get(AgentInstance, instance_id)
+        instance.status = AgentStatus.AWAITING_INPUT
+        instance.last_heartbeat_at = datetime.now(timezone.utc) - timedelta(minutes=10)
+        test_db.commit()
+        test_db.expire_all()
+        stored_at = func.timezone(func.current_setting("TimeZone"), Message.created_at)
+        rows = (
+            test_db.query(Message.content, stored_at)
+            .filter(Message.agent_instance_id == instance_id)
+            .all()
+        )
+        return {content: at.astimezone(timezone.utc) for content, at in rows}
+
+    def test_appends_the_turns_run_since(self, client, test_db, user, machine, sockets):
+        payload = _payload(machine)
+        first = self._import(client, payload)
+        instance_id = first["agent_instance_id"]
+
+        body = self._import(client, self._two_new_turns(payload))
+        assert body == {
+            "agent_instance_id": instance_id,
+            "created": False,
+            "message_count": 4,
+        }
+        test_db.expire_all()
+        rows = _messages(test_db, instance_id)
+        assert [(m.sender_type, m.content) for m in rows] == [
+            (SenderType.USER, "Cap the retries"),
+            (SenderType.AGENT, "Capped at 5."),
+            (SenderType.USER, "Now the docs"),
+            (SenderType.AGENT, "Docs updated."),
+            (SenderType.USER, "And the changelog"),
+            (SenderType.AGENT, "Changelog done."),
+        ]
+        instance = test_db.get(AgentInstance, instance_id)
+        assert instance.last_read_message_id == rows[-1].id
+
+        # Shown to the app, never sent to the agent: no prompt in the session
+        # room, none pending, none in the catch-up a resumed agent reads.
+        appended = [
+            (sent["body"]["sender_type"], rooms)
+            for sent, rooms in sockets.broadcasts
+            if sent["entity"] == "messages"
+        ]
+        assert [sender for sender, _ in appended] == ["USER", "AGENT"] * 2
+        agent_room = f"user:{user.id}:session:{instance_id}"
+        for _, rooms in appended:
+            assert f"user:{user.id}:user-scoped" in rooms
+            assert agent_room not in rooms
+        assert get_queued_user_messages(test_db, instance.id) == []
+        catch_up = fetch_session_messages(test_db, instance.id, None)
+        assert catch_up.rows == []
+
+    def test_nothing_new_appends_nothing(self, client, test_db, machine):
+        payload = self._two_new_turns(_payload(machine))
+        first = self._import(
+            client, _payload(machine, native_id=payload["native_session_id"])
+        )
+        self._import(client, payload)
+        again = self._import(client, payload)
+        assert again == {
+            "agent_instance_id": first["agent_instance_id"],
+            "created": False,
+            "message_count": 0,
+        }
+        assert len(_messages(test_db, first["agent_instance_id"])) == 6
+
+    def test_pending_has_no_prompt_after_an_update(self, client, test_db, machine):
+        payload = _payload(machine)
+        instance_id = self._import(client, payload)["agent_instance_id"]
+        self._import(client, self._two_new_turns(payload))
+        test_db.expire_all()
+        last_read = test_db.get(AgentInstance, instance_id).last_read_message_id
+        response = client.get(
+            "/api/v1/messages/pending",
+            params={
+                "agent_instance_id": instance_id,
+                "last_read_message_id": str(last_read),
+            },
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["status"] == "ok"
+        assert response.json()["messages"] == []
+
+    def test_a_turn_run_from_vicoa_is_not_appended_twice(
+        self, client, test_db, machine
+    ):
+        payload = _payload(machine)
+        instance_id = self._import(client, payload)["agent_instance_id"]
+        stored = self._vicoa_turn(
+            client, test_db, instance_id, "Add a test", "Added test_retry."
+        )
+
+        # The agent's own transcript has that turn too: the prompt a little
+        # after Vicoa stored it, the reply a little before. Then a turn run in
+        # the terminal.
+        terminal = stored["Added test_retry."] + timedelta(minutes=10)
+        messages = payload["messages"] + [
+            _entry("user", "Add a test", stored["Add a test"] + timedelta(seconds=2)),
+            _entry(
+                "agent",
+                "Added test_retry.",
+                stored["Added test_retry."] - timedelta(seconds=1),
+            ),
+            *_turn("Run it", "It passes.", terminal),
+        ]
+        body = self._import(client, {**payload, "messages": messages})
+        assert body["message_count"] == 2
+        test_db.expire_all()
+        assert [m.content for m in _messages(test_db, instance_id)] == [
+            "Cap the retries",
+            "Capped at 5.",
+            "Add a test",
+            "Added test_retry.",
+            "Run it",
+            "It passes.",
+        ]
+
+    def test_an_interrupted_turn_from_vicoa_is_not_appended(
+        self, client, test_db, machine
+    ):
+        payload = _payload(machine)
+        instance_id = self._import(client, payload)["agent_instance_id"]
+        stored = self._vicoa_turn(client, test_db, instance_id, "Try the other fix")
+        messages = payload["messages"] + [
+            _entry(
+                "user",
+                "Try the other fix",
+                stored["Try the other fix"] + timedelta(seconds=2),
+            )
+        ]
+        body = self._import(client, {**payload, "messages": messages})
+        assert body["message_count"] == 0
+        assert len(_messages(test_db, instance_id)) == 3
+
+    def test_a_prompt_typed_again_later_is_new(self, client, test_db, machine):
+        payload = _payload(machine)
+        instance_id = self._import(client, payload)["agent_instance_id"]
+        stored = self._vicoa_turn(client, test_db, instance_id, "yes", "Done.")
+        later = stored["Done."] + timedelta(minutes=2)
+        messages = payload["messages"] + [
+            _entry("user", "yes", stored["yes"] + timedelta(seconds=2)),
+            _entry("agent", "Done.", stored["Done."] - timedelta(seconds=1)),
+            *_turn("yes", "Done.", later),
+        ]
+        body = self._import(client, {**payload, "messages": messages})
+        assert body["message_count"] == 2
+
+    @pytest.mark.parametrize("running", [AgentStatus.ACTIVE, AgentStatus.STARTING])
+    def test_a_session_running_in_vicoa_is_left_alone(
+        self, client, test_db, machine, running
+    ):
+        payload = _payload(machine)
+        instance_id = self._import(client, payload)["agent_instance_id"]
+        instance = test_db.get(AgentInstance, instance_id)
+        instance.status = running
+        test_db.commit()
+        response = client.post(
+            "/api/v1/agent-instances/import", json=self._two_new_turns(payload)
+        )
+        assert response.status_code == 409
+        assert "running in Vicoa" in response.json()["detail"]
+        assert len(_messages(test_db, instance_id)) == 2
+
+    def test_an_attached_idle_agent_is_left_alone(self, client, test_db, machine):
+        payload = _payload(machine)
+        instance_id = self._import(client, payload)["agent_instance_id"]
+        instance = test_db.get(AgentInstance, instance_id)
+        instance.last_heartbeat_at = datetime.now(timezone.utc)
+        test_db.commit()
+        self._import(client, self._two_new_turns(payload), expect=409)
+        assert len(_messages(test_db, instance_id)) == 2
+
+    def test_an_ended_session_takes_the_update(self, client, test_db, machine):
+        """Ending a session stamps a last heartbeat; it is still not running."""
+        payload = _payload(machine)
+        instance_id = self._import(client, payload)["agent_instance_id"]
+        instance = test_db.get(AgentInstance, instance_id)
+        instance.status = AgentStatus.COMPLETED
+        instance.last_heartbeat_at = datetime.now(timezone.utc)
+        test_db.commit()
+        assert self._import(client, self._two_new_turns(payload))["message_count"] == 4
+        test_db.expire_all()
+        assert test_db.get(AgentInstance, instance_id).status == AgentStatus.COMPLETED
+
+    def test_keeps_what_vicoa_has_for_the_session(self, client, test_db, machine):
+        payload = _payload(machine)
+        instance_id = self._import(client, payload)["agent_instance_id"]
+        instance = test_db.get(AgentInstance, instance_id)
+        instance.name = "Renamed in Vicoa"
+        metadata_before = dict(instance.instance_metadata)
+        project_before = (instance.project, instance.project_id)
+        test_db.commit()
+
+        renamed = {**self._two_new_turns(payload), "name": "Another title"}
+        assert self._import(client, renamed)["message_count"] == 4
+        test_db.expire_all()
+        instance = test_db.get(AgentInstance, instance_id)
+        assert instance.name == "Renamed in Vicoa"
+        assert instance.instance_metadata == metadata_before
+        assert (instance.project, instance.project_id) == project_before
+        assert instance.status == AgentStatus.AWAITING_INPUT
+
+    def test_codex_by_its_thread_id(self, client, test_db, machine):
+        payload = _payload(machine, agent="codex", native_id=str(uuid4()))
+        instance_id = self._import(client, payload)["agent_instance_id"]
+        assert instance_id != payload["native_session_id"]
+
+        body = self._import(client, self._two_new_turns(payload))
+        assert body == {
+            "agent_instance_id": instance_id,
+            "created": False,
+            "message_count": 4,
+        }
+        test_db.expire_all()
+        rows = _messages(test_db, instance_id)
+        assert [m.content for m in rows][-2:] == [
+            "And the changelog",
+            "Changelog done.",
+        ]
+        instance = test_db.get(AgentInstance, instance_id)
+        assert instance.last_read_message_id == rows[-1].id

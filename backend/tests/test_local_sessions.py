@@ -718,3 +718,66 @@ def test_resume_of_an_unknown_id(monkeypatch, claude_home, capsys):
     err = capsys.readouterr().err
     # `vicoa --resume` runs Claude, so only Claude's sessions are looked in.
     assert "No session" in err and "(looked in Claude Code)" in err
+
+
+# ---------------------------------------------------------------------------
+# CLI: `vicoa session import`
+# ---------------------------------------------------------------------------
+
+
+class _ImportArgs:
+    base_url = "http://localhost:0"
+    import_agent = "codex"
+    json = False
+
+    def __init__(self, native_ids: list[str]):
+        self.native_ids = native_ids
+
+
+class _AlreadyImported(_FakeClient):
+    """What the server answers for a session already in Vicoa."""
+
+    def __init__(self, appended: int):
+        super().__init__()
+        self.appended = appended
+
+    def import_session(self, payload, timeout=None):
+        self.imported.append(payload)
+        return {
+            "agent_instance_id": "vicoa-7",
+            "created": False,
+            "message_count": self.appended,
+        }
+
+
+def _cli_import(monkeypatch, client: _FakeClient) -> int:
+    from vicoa.commands import local_import
+
+    session = _session("codex", "thread-1", 1.0)
+    transcript = Transcript(
+        session=session, messages=[HistoryMessage("user", "hi", 1.0)]
+    )
+    monkeypatch.setitem(
+        local_sessions.SOURCES, "codex", _FakeSource([session], transcript=transcript)
+    )
+    monkeypatch.setattr(local_import, "_machine_id", lambda args: "machine-1")
+    monkeypatch.setattr(local_import, "_client", lambda args, key: client)
+    return local_import.cmd_import(_ImportArgs(["thread-1"]), "key")
+
+
+@pytest.mark.parametrize(
+    ("appended", "line"),
+    [
+        (4, 'Updated "thread-1" as vicoa-7: 4 new messages'),
+        (1, 'Updated "thread-1" as vicoa-7: 1 new message'),
+        (0, 'Already in Vicoa: "thread-1" as vicoa-7'),
+    ],
+)
+def test_import_again_says_what_came_in(monkeypatch, capsys, appended, line):
+    assert _cli_import(monkeypatch, _AlreadyImported(appended)) == 0
+    assert capsys.readouterr().out.strip() == line
+
+
+def test_first_import_says_imported(monkeypatch, capsys):
+    assert _cli_import(monkeypatch, _FakeClient()) == 0
+    assert capsys.readouterr().out.strip() == 'Imported "thread-1" as vicoa-1'

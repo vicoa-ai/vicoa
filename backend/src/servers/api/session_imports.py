@@ -14,6 +14,9 @@ Two endpoints, both agent-facing and owner-only like the rest of this server:
 * ``POST /agent-instances/import`` creates the session and its history in one
   transaction. It is idempotent per (user, machine, agent, native id): a retry,
   or two devices importing the same session at once, end on the same row.
+  Importing a session that is already in Vicoa appends what happened in it
+  since (turns run in the terminal after the first import), so the same
+  command brings a session up to date.
 
 No column of its own: a native id is found where Resume already reads it. For
 Claude that is the instance id itself (Vicoa pins Claude's session id to it);
@@ -25,18 +28,21 @@ from __future__ import annotations
 
 import hashlib
 import logging
+from collections import deque
 from datetime import datetime, timedelta, timezone
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
-from sqlalchemy import or_, text
+from sqlalchemy import func, or_, text
 from sqlalchemy.orm import Session
 
 from protocol.agent_catalog import AGENT_CATALOG
+from servers.presence import presence
 from shared.database.agent_instances import create_agent_instance
 from shared.database.enums import AgentStatus, SenderType
+from shared.database.liveness import is_fresh
 from shared.database.models import AgentInstance, Message
 from shared.database.project_matching import resolve_or_create_project_id_for_session
 from shared.database.session import get_db
@@ -44,7 +50,11 @@ from shared.session_resume import native_handle_key, native_handle_keys
 from shared.stored_text import StoredText
 
 from .auth import get_current_user_id
-from .routers import _broadcast_instance_update, _resolve_owned_machine_id
+from .routers import (
+    _broadcast_instance_update,
+    _broadcast_new_message,
+    _resolve_owned_machine_id,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -61,6 +71,33 @@ MAX_IMPORTED_MESSAGES = 5000
 MAX_MESSAGE_CHARS = 32_000
 MAX_LOOKUP_IDS = 500
 MAX_NAME_CHARS = 255
+
+#: Statuses of a session whose agent is working in Vicoa right now. Its history
+#: is left alone until it stops (``_agent_is_running``).
+RUNNING_STATUSES = frozenset({AgentStatus.ACTIVE, AgentStatus.STARTING})
+#: Statuses with no agent by design (ended, archived). Ending a session stamps
+#: one last heartbeat, which must not read as an agent still attached.
+CLOSED_STATUSES = frozenset(
+    {
+        AgentStatus.COMPLETED,
+        AgentStatus.FAILED,
+        AgentStatus.KILLED,
+        AgentStatus.DISCONNECTED,
+        AgentStatus.DELETED,
+    }
+)
+
+#: Importing a session again compares the transcript with the session's last
+#: messages, those this close to its newest one. Vicoa resumes the agent's own
+#: session, so a turn run from Vicoa is in the transcript too, with times a
+#: little off from Vicoa's: the prompt later (the agent gets it after Vicoa
+#: stores it, much later if it waited in the queue), the replies a bit earlier.
+RECENT_WINDOW = timedelta(minutes=30)
+#: At most this many of those messages are read.
+MAX_RECENT_MESSAGES = 500
+#: A transcript entry stands for a message Vicoa stored at most this long after
+#: the entry's own time (an agent reply is stored once it reaches the server).
+COPY_SLACK = timedelta(minutes=1)
 
 
 class ImportedMessage(BaseModel):
@@ -255,6 +292,154 @@ def _ordered_messages(
     return ordered
 
 
+def _message_row(instance_id: UUID, message: ImportedMessage, at: datetime) -> Message:
+    return Message(
+        agent_instance_id=instance_id,
+        sender_type=SenderType.USER if message.sender == "user" else SenderType.AGENT,
+        content=message.content[:MAX_MESSAGE_CHARS],
+        created_at=at,
+        requires_user_input=False,
+        message_metadata=message.message_metadata or None,
+    )
+
+
+def _match_key(sender: str, content: str) -> tuple[str, str]:
+    return sender, content[:MAX_MESSAGE_CHARS].strip()
+
+
+def _instant(column: Any) -> Any:
+    """A time column with no time zone, read back as the instant it holds.
+
+    A value goes into such a column converted to the database session's zone
+    and comes back as that wall time, so on a server whose session zone isn't
+    UTC the plain value is off by the offset. Read through this, it compares
+    with the transcript's times and with the clock on any server.
+    """
+    return func.timezone(func.current_setting("TimeZone"), column)
+
+
+def _agent_is_running(db: Session, instance: AgentInstance) -> bool:
+    """Whether Vicoa has the session's agent running: working on a turn, or
+    attached and waiting for the next prompt (its heartbeat is fresh).
+
+    A running agent would never see messages appended under it, and a prompt
+    appended while it is attached would reach it when its socket catches up.
+    """
+    if instance.status in RUNNING_STATUSES:
+        return True
+    if instance.status in CLOSED_STATUSES:
+        return False
+    last_beat = (
+        db.query(_instant(AgentInstance.last_heartbeat_at))
+        .filter(AgentInstance.id == instance.id)
+        .scalar()
+    )
+    return is_fresh(presence.effective_instance_heartbeat(instance.id, last_beat))
+
+
+def _not_yet_in_vicoa(
+    db: Session,
+    instance_id: UUID,
+    ordered: list[tuple[ImportedMessage, datetime]],
+) -> list[tuple[ImportedMessage, datetime]]:
+    """The transcript's messages that came after everything Vicoa has.
+
+    New means later than the session's newest message. A turn Vicoa ran is in
+    the transcript as well, its prompt sometimes after Vicoa's newest message
+    (an interrupted turn, a quick reply), so an entry with the sender and text
+    of one of Vicoa's last messages (``RECENT_WINDOW``) is that message, not a
+    new one. Entries are matched in order and each message is used once, so a
+    prompt typed again later ("yes", "continue") still counts as new: its
+    earlier copy has already been matched to Vicoa's row.
+    """
+    stored_at = _instant(Message.created_at)
+    newest = (
+        db.query(func.max(stored_at))
+        .filter(Message.agent_instance_id == instance_id)
+        .scalar()
+    )
+    if newest is None:
+        return list(ordered)
+    newest = _as_utc(newest)
+    since = newest - RECENT_WINDOW
+    recent = (
+        db.query(Message.sender_type, Message.content, stored_at.label("at"))
+        .filter(
+            Message.agent_instance_id == instance_id,
+            Message.created_at >= since,
+        )
+        .order_by(Message.created_at.desc())
+        .limit(MAX_RECENT_MESSAGES)
+        .all()
+    )
+    unmatched: dict[tuple[str, str], deque[datetime]] = {}
+    for row in reversed(recent):
+        sender = "user" if row.sender_type == SenderType.USER else "agent"
+        unmatched.setdefault(_match_key(sender, row.content), deque()).append(
+            _as_utc(row.at)
+        )
+
+    fresh: list[tuple[ImportedMessage, datetime]] = []
+    for message, at in ordered:
+        if at < since - COPY_SLACK:
+            continue
+        stored = unmatched.get(_match_key(message.sender, message.content))
+        if stored and stored[0] <= at + COPY_SLACK:
+            stored.popleft()
+            continue
+        if at > newest:
+            fresh.append((message, at))
+    return fresh
+
+
+def _bring_up_to_date(
+    db: Session,
+    instance_id: str,
+    ordered: list[tuple[ImportedMessage, datetime]],
+    user_id: str,
+) -> ImportSessionResponse:
+    """Append what the session did outside Vicoa since Vicoa last had it.
+
+    The name, project and metadata stay as Vicoa has them. The appended
+    prompts already ran, so they are marked read and only shown: they never go
+    to the agent, neither live nor when the session is resumed.
+    """
+    instance = db.get(AgentInstance, UUID(instance_id))
+    if instance is None:  # matched a moment ago under the lock
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
+        )
+    if _agent_is_running(db, instance):
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This session is running in Vicoa, so stop it there first "
+            "and import it again.",
+        )
+    rows = [
+        _message_row(instance.id, message, at)
+        for message, at in _not_yet_in_vicoa(db, instance.id, ordered)
+    ]
+    if not rows:
+        db.rollback()  # releases the advisory lock
+        return ImportSessionResponse(
+            agent_instance_id=instance_id, created=False, message_count=0
+        )
+    db.add_all(rows)
+    db.flush()
+    instance.last_read_message_id = rows[-1].id
+    for row in rows:
+        _broadcast_new_message(db, row, user_id, to_agent=False)
+    db.commit()
+    logger.info(
+        "brought imported session %s up to date (%d messages)", instance_id, len(rows)
+    )
+    return ImportSessionResponse(
+        agent_instance_id=instance_id, created=False, message_count=len(rows)
+    )
+
+
 @import_router.post(
     "/agent-instances/import",
     response_model=ImportSessionResponse,
@@ -265,7 +450,8 @@ def import_session_endpoint(
     user_id: Annotated[str, Depends(get_current_user_id)],
     db: Session = Depends(get_db),
 ) -> ImportSessionResponse:
-    """Create a Vicoa session for a native session, with its history."""
+    """Create a Vicoa session for a native session, with its history, or bring
+    the one it already became up to date."""
     agent = request.agent.strip().lower()
     if agent not in IMPORTABLE_AGENTS:
         raise HTTPException(
@@ -291,9 +477,8 @@ def import_session_endpoint(
     _lock_native_session(db, user_uuid, f"{machine_uuid}:{agent}:{native_id}")
     existing = find_linked_sessions(db, user_uuid, machine_uuid, agent, [native_id])
     if native_id in existing:
-        db.rollback()  # releases the advisory lock
-        return ImportSessionResponse(
-            agent_instance_id=existing[native_id], created=False, message_count=0
+        return _bring_up_to_date(
+            db, existing[native_id], _ordered_messages(request.messages), user_id
         )
     deleted_row: AgentInstance | None = None
     if instance_uuid is not None:
@@ -385,19 +570,7 @@ def import_session_endpoint(
         )
     instance.started_at = started_at
 
-    rows = [
-        Message(
-            agent_instance_id=instance.id,
-            sender_type=SenderType.USER
-            if message.sender == "user"
-            else SenderType.AGENT,
-            content=message.content[:MAX_MESSAGE_CHARS],
-            created_at=at,
-            requires_user_input=False,
-            message_metadata=message.message_metadata or None,
-        )
-        for message, at in ordered
-    ]
+    rows = [_message_row(instance.id, message, at) for message, at in ordered]
     if rows:
         db.add_all(rows)
         db.flush()

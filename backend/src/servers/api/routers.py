@@ -244,7 +244,9 @@ def _broadcast_instance_update(
     )
 
 
-def _broadcast_new_message(db: Session, message: Message, user_id: str) -> None:
+def _broadcast_new_message(
+    db: Session, message: Message, user_id: str, *, to_agent: bool = True
+) -> None:
     """Emit a `new-message` update after commit (§2.5).
 
     User messages fan out to both the user-scoped room (web/mobile chat
@@ -256,6 +258,9 @@ def _broadcast_new_message(db: Session, message: Message, user_id: str) -> None:
     `include_agent_messages=False` default that `fetch_session_messages`
     already applies to session-scoped catch-up.
 
+    `to_agent=False` keeps a user message out of the session room too: one
+    that is history to show, not a prompt to run (an imported turn).
+
     Call before `db.commit()` — the envelope is snapshotted now.
     """
     payload = build_new_message_update(message)
@@ -263,7 +268,7 @@ def _broadcast_new_message(db: Session, message: Message, user_id: str) -> None:
         f"user:{user_id}:user-scoped",
         watcher_room(str(message.agent_instance_id)),
     ]
-    if message.sender_type == SenderType.USER:
+    if to_agent and message.sender_type == SenderType.USER:
         rooms.append(f"user:{user_id}:session:{message.agent_instance_id}")
     after_commit(
         db, lambda: connection_manager.broadcast_update(user_id, payload, rooms)
