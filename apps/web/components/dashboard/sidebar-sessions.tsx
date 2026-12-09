@@ -62,7 +62,6 @@ import { projectSettingsHref as settingsHrefForProject } from '@/lib/project-set
 import { newProjectFolder } from '@/lib/project-paths';
 import { useProjects } from '@/lib/use-projects';
 import { requestOpenSession } from '@/lib/workspace/session-signals';
-import { useWorkspaceLayoutEnabled } from '@/lib/workspace/flag';
 import { focusedChatId } from '@/lib/workspace/layout';
 import { loadLayout } from '@/lib/workspace/persist';
 import { rollupOf } from '@/lib/workspace/rollup';
@@ -568,12 +567,9 @@ export function SidebarSessions({
     updateInstanceStatus,
   } = useAgentDashboard();
 
-  // Row hover actions reuse the shared session-operations hook. Passing the
-  // selected id lets a delete of the currently-open session navigate to a
-  // neighbor. `togglePin` doesn't refetch on its own, so we drive `refreshData`.
-  const { togglePin, markAsComplete, archiveSessions, renameSession, deleteSession } = useSessionOperations(
-    selectedInstanceId ?? undefined,
-  );
+  // Row hover actions reuse the shared session-operations hook. `togglePin`
+  // doesn't refetch on its own, so we drive `refreshData`.
+  const { togglePin, markAsComplete, archiveSessions, renameSession, deleteSession } = useSessionOperations();
   const { copied: copiedSessionId, copy: copySessionId } = useCopyToClipboard();
 
   // Rename/delete confirmations reuse the shared dialogs, held locally.
@@ -622,7 +618,7 @@ export function SidebarSessions({
   );
 
   const handleDelete = useCallback(async (instanceId: string) => {
-    await deleteSession(instanceId, true);
+    await deleteSession(instanceId);
     onAfterCloseSession?.(instanceId);
   }, [deleteSession, onAfterCloseSession]);
 
@@ -1231,11 +1227,11 @@ export function SidebarSessions({
 
   // Collapsible groups: clicking a group label hides/shows its sessions.
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
-  // With the workspace layout, grouped by project, the rows that are
-  // workspaces (a project without worktrees, and each checkout of one with
-  // them) start collapsed, and every group stays as the user left it across
-  // restarts. Otherwise groups start open and forget, as before.
-  const workspaceRows = useWorkspaceLayoutEnabled() === true && groupBy === 'project';
+  // Grouped by project, the rows that are workspaces (a project without
+  // worktrees, and each checkout of one with them) start collapsed, and every
+  // group stays as the user left it across restarts. Time and status groups
+  // start open and forget.
+  const workspaceRows = groupBy === 'project';
   const [collapseOverrides, setCollapseOverrides] = useState<CollapseOverrides>(() =>
     parseCollapseOverrides(getPref<unknown>(SIDEBAR_COLLAPSE_PREF)),
   );

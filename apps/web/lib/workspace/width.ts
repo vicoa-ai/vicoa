@@ -1,7 +1,7 @@
 /**
  * How much room the workspace has, from the window's width. Below the narrow
  * line its groups fold into one strip and the side panel opens over the chat
- * (the width the session page's panel has always turned into a sheet at);
+ * (the width the old session panel turned into a sheet at);
  * below the phone line a strip shows just the tab in view and a count of the
  * others.
  */

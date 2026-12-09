@@ -36,7 +36,6 @@ import { TasksSettingsSection } from '@/components/dashboard/tasks-settings-sect
 import { TeamsSettingsSection } from '@/components/dashboard/teams-settings-section';
 import { ThemeSelect } from '@/components/plugins/theme-select';
 import { Switch } from '@/components/ui/switch';
-import { setWorkspaceLayoutEnabled, useWorkspaceLayoutEnabled } from '@/lib/workspace/flag';
 import {
   SIDEBAR_NAV_ITEMS,
   setSidebarNavItemHidden,
@@ -308,7 +307,6 @@ function SettingsContent() {
                   </CardContent>
                 </Card>
                 <SidebarItemsCard />
-                <WorkspaceLayoutCard />
               </>
             )}
 
@@ -488,34 +486,6 @@ function SidebarItemsCard() {
             />
           </div>
         ))}
-      </CardContent>
-    </Card>
-  );
-}
-
-/** The session workspace (tabs, groups beside the chat) while it is a preview. */
-function WorkspaceLayoutCard() {
-  const enabled = useWorkspaceLayoutEnabled();
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Sessions</CardTitle>
-      </CardHeader>
-      <CardContent>
-        <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-          <div className="space-y-1">
-            <p className="text-sm text-foreground">Tabs and split view (preview)</p>
-            <p className="text-xs text-muted-foreground">
-              Open changes, files, terminals and tasks as tabs beside a session&apos;s chat
-            </p>
-          </div>
-          <Switch
-            checked={enabled === true}
-            onCheckedChange={setWorkspaceLayoutEnabled}
-            aria-label="Tabs and split view"
-            disabled={enabled === null}
-          />
-        </div>
       </CardContent>
     </Card>
   );

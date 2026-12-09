@@ -20,8 +20,6 @@ import {
   Code,
   Save,
   Loader2,
-  Maximize2,
-  Minimize2,
   GitCompareArrows,
   FileText,
   FileDiff,
@@ -78,21 +76,6 @@ import { toAbsolutePath } from '@/lib/utils';
 export { usePanelState } from './use-panel-state';
 export type { PanelTab } from './panel-storage';
 
-/**
- * A one-shot intent the parent hands the panel to run once, on mount. Used so a
- * closed-panel ⌘T can open the panel and land on a fresh terminal tab: the page
- * can't touch this panel's file-tab state, so it flags the intent and lets the
- * panel spawn the tab itself (clearing any reopened file so the terminal shows).
- */
-export type PanelPendingAction = 'new-terminal';
-
-/** See `FilesGitPanelProps.openFileRequest`. */
-export interface OpenFileRequest {
-  path: string;
-  nonce: number;
-  line?: number;
-  instanceId: string;
-}
 
 interface FilesGitPanelProps {
   machineId: string | null;
@@ -100,35 +83,9 @@ interface FilesGitPanelProps {
   homeDir: string | null;
   instanceId: string;
   panel: ReturnType<typeof usePanelState>;
-  /** Render as a full-width layer that fills its (relative) parent — the chat
-   * messages area, between the session header and the composer — instead of the
-   * fixed-width right rail. The caller (the instance page) picks this when the
-   * panel is maximized on a wide layout. Distinct from `panel.isOverlay`, which
-   * is the narrow-viewport full-screen sheet handled below. */
-  overlay?: boolean;
-  /** Show the maximize (focus) control. Only the instance page implements the
-   * center-overlay presentation, so the new-session preview leaves this off. */
-  canMaximize?: boolean;
-  /** One-shot intent from the parent, consumed once on mount. Lets a ⌘T pressed
-   * while the panel was closed (this component unmounted, so its own shortcut
-   * handler wasn't listening) still open a fresh terminal tab: the page sets the
-   * ref and opens the panel, and the freshly-mounted panel runs the action. */
-  pendingAction?: { current: PanelPendingAction | null };
-  /** Open a specific project file, e.g. from the ⌘P file finder or a file link
-   * in an agent message. The `nonce` bumps per request so repeat-opening the
-   * same path still fires; reactive (unlike `pendingAction`) so it works whether
-   * the panel was already open or is being opened by this same request. `line`
-   * scrolls a freshly-opened tab to that 1-based line. `instanceId` is the
-   * session the request was made in: the request outlives a session switch on
-   * the page, and must not reopen that session's file in the next one. */
-  openFileRequest?: OpenFileRequest | null;
-  /** True while the session's agent is mid-turn. The working→idle edge is when
-   * the tree and history most likely changed (the agent edited, committed…),
-   * so the visible Files/Changes surface refreshes itself on that edge. */
-  agentWorking?: boolean;
 }
 
-export function FilesGitPanel({ machineId, cwd, homeDir, instanceId, panel, overlay, canMaximize, pendingAction, openFileRequest, agentWorking }: FilesGitPanelProps) {
+export function FilesGitPanel({ machineId, cwd, homeDir, instanceId, panel }: FilesGitPanelProps) {
   // `desktop` is present exactly when the Electron preload injected a desktop
   // config. Safe to read directly — this component never server-renders
   // (panel.open starts false until the hydration effect runs).
@@ -407,22 +364,6 @@ export function FilesGitPanel({ machineId, cwd, homeDir, instanceId, panel, over
     [desktop, terminals, showTerminal, activeTerminalId, panel, files, selectFixedTab, setActiveTerminal, focusTerminal, instanceId, splitActive],
   );
 
-  // A ⌘T pressed while the panel was closed can't be handled here (we were
-  // unmounted). The page opens the panel and flags `pendingAction` instead; run
-  // it now, once, on mount. This lands *after* useFilesTab's restore effect (it
-  // runs its hook first), so activateFile(null) wins over any reopened file and
-  // the new terminal is what shows.
-  useEffect(() => {
-    if (pendingAction?.current !== 'new-terminal') return;
-    pendingAction.current = null;
-    if (!canUseTerminal) return;
-    // Split layout: the dock shows the new terminal alongside whatever file is
-    // open, so don't clear the viewer.
-    if (!splitActive) files.activateFile(null);
-    addTerminal();
-    // Mount-only: a fresh ref value means a fresh mount (the panel just opened).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   // Panel keyboard shortcuts (desktop only), rebindable in Settings →
   // Keyboard shortcuts (matchesShortcut reads the live bindings). Capture
@@ -746,17 +687,6 @@ export function FilesGitPanel({ machineId, cwd, homeDir, instanceId, panel, over
     return () => document.removeEventListener('visibilitychange', onVisibility);
   }, [panel.open]);
 
-  // Refresh when the agent's turn ends (working → idle). Nothing pushes
-  // "the repo changed" from the daemon, and the turn edge is the moment the
-  // agent's edits/commits have landed. A hidden page waits for the visibility
-  // handler instead; a closed panel is unmounted and re-fetches on open.
-  const wasAgentWorkingRef = useRef(false);
-  useEffect(() => {
-    const was = wasAgentWorkingRef.current;
-    wasAgentWorkingRef.current = agentWorking === true;
-    if (!was || agentWorking) return;
-    if (document.visibilityState === 'visible') refreshVisibleSurfaceRef.current();
-  }, [agentWorking]);
 
   // The drawers only exist over a file view — drop them whenever no file is active.
   useEffect(() => {
@@ -843,10 +773,9 @@ export function FilesGitPanel({ machineId, cwd, homeDir, instanceId, panel, over
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.repeat) return;
       if (!matchesShortcut(event, 'find-in-page')) return;
-      // Only when this panel is the ⌘F target: the maximized overlay always is;
-      // the rail only while focus is inside it. Otherwise leave ⌘F to the chat.
+      // Only while focus is inside the panel; otherwise ⌘F is the page's.
       const focusInside = rootRef.current?.contains(document.activeElement as Node) ?? false;
-      if (!overlay && !focusInside) return;
+      if (!focusInside) return;
       const activeEl = document.activeElement as HTMLElement | null;
       // A live terminal owns its own key handling.
       if (activeEl?.closest('[data-terminal-pane]') || showTerminal) return;
@@ -878,7 +807,7 @@ export function FilesGitPanel({ machineId, cwd, homeDir, instanceId, panel, over
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [overlay, showTerminal, files, panel, openFind, findOpen]);
+  }, [showTerminal, files, panel, openFind, findOpen]);
 
   // Close the find bar when navigating to another file/tab — the highlighted
   // ranges/selection point into the surface it opened over.
@@ -937,36 +866,6 @@ export function FilesGitPanel({ machineId, cwd, homeDir, instanceId, panel, over
     for (const e of git.status?.staged ?? []) set.add(e.path);
     return set;
   }, [git.status]);
-  // Open the file requested by the ⌘P finder (or any parent) — including on a
-  // fresh mount, when the same request that opened the panel is still the
-  // current prop. Mirrors `openFromTree` (clear the visible terminal, then open
-  // in edit mode). Keyed on the request identity and the session only: the
-  // effect must re-run whenever React re-runs the mount effects (StrictMode's
-  // simulated remount), because `useFilesTab`'s reset effect wipes the tabs
-  // each time — a once-per-nonce ref guard here left the first click with an
-  // open panel and no file (the second click, with the panel already mounted,
-  // then worked). A request from another session is ignored, not replayed.
-  const splitActiveRef = useRef(splitActive);
-  splitActiveRef.current = splitActive;
-  // The line to jump to once that file's surface is up, for a request that
-  // carried one (a file link in the chat). Held here rather than on the tab
-  // because it is a one-shot navigation, not remembered scroll position — the
-  // surface clears it via `onRevealed`, so re-showing the tab later restores
-  // where the user actually left off, not the line they arrived at.
-  const [revealLine, setRevealLine] = useState<
-    { path: string; line: number; nonce: number } | null
-  >(null);
-  useEffect(() => {
-    if (!openFileRequest || openFileRequest.instanceId !== instanceId) return;
-    if (!splitActiveRef.current) setActiveTerminal(instanceId, null);
-    const { path, line, nonce } = openFileRequest;
-    setRevealLine(line ? { path, line, nonce } : null);
-    files.openFile(path, { preview: false, scrollLine: line });
-    // `files`/`setActiveTerminal` are stable enough; key the effect on the
-    // request identity (and the session it must match) alone.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [openFileRequest, instanceId]);
-  const clearRevealLine = useCallback(() => setRevealLine(null), []);
 
   if (!panel.hydrated) {
     return null;
@@ -1131,19 +1030,6 @@ export function FilesGitPanel({ machineId, cwd, homeDir, instanceId, panel, over
       {!inViewer && !showTerminal && panel.activeTab === 'files' && (
         <TipButton label="Refresh" onClick={files.refreshAll}>
           <RefreshCw className="h-4 w-4" />
-        </TipButton>
-      )}
-      {/* Focus mode: fill the window for comfortable reading. Pointless when the
-          panel is already a full-screen overlay (narrow viewports), so hide it
-          there. */}
-      {canMaximize && !panel.isOverlay && (
-        <TipButton
-          label={panel.maximized ? 'Exit full width' : 'Maximize'}
-          active={panel.maximized}
-          onClick={panel.toggleMaximized}
-          extraClass="ml-1"
-        >
-          {panel.maximized ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
         </TipButton>
       )}
       {canUseTerminal && !!cwd && (
@@ -1481,12 +1367,6 @@ export function FilesGitPanel({ machineId, cwd, homeDir, instanceId, panel, over
                 onDownload={() => void download.start(activeFile.path)}
                 markdownSource={markdownSource}
                 diffSideBySide={diffSideBySide}
-                revealLine={
-                  revealLine && revealLine.path === activeFile.path
-                    ? { line: revealLine.line, nonce: revealLine.nonce }
-                    : undefined
-                }
-                onRevealed={clearRevealLine}
                 onDraftChange={(content) => files.updateDraft(activeFile.path, content)}
                 onSave={() => files.saveFile(activeFile.path)}
                 onScrollAnchor={files.setScrollAnchor}
@@ -1701,26 +1581,16 @@ export function FilesGitPanel({ machineId, cwd, homeDir, instanceId, panel, over
     </div>
   ) : null;
 
-  // Center-overlay presentation: fill the (relative) parent instead of being a
-  // fixed-width rail. Only in the side-by-side layout — a narrow viewport uses
-  // the full-screen sheet below, so `panel.isOverlay` wins over `overlay`.
-  const centerOverlay = !!overlay && !panel.isOverlay;
-
   const inner = (
     <TooltipProvider delayDuration={300}>
     <div
       ref={rootRef}
       data-files-panel
-      className={`flex flex-col ${
-        centerOverlay ? 'absolute inset-0 z-20' : 'relative h-full'
-      }`}
-      style={{ width: centerOverlay ? undefined : panel.effectiveWidth, backgroundColor: PANEL_BG }}
+      className="relative flex h-full flex-col"
+      style={{ width: panel.effectiveWidth, backgroundColor: PANEL_BG }}
     >
       {/* Resize handle: a wide, invisible hit area with a thin visible separator
           line that widens + highlights on hover (and while dragging).
-          Double-click maximizes into the center overlay. Not shown in the
-          overlay itself — it fills the width, and the header's restore button
-          exits.
 
           z-46: above the keep-alive terminal overlay (z-45) so it stays
           grabbable over a terminal, but BELOW the z-50 modal layer. The panel
@@ -1729,30 +1599,24 @@ export function FilesGitPanel({ machineId, cwd, homeDir, instanceId, panel, over
           z-50 it tied with them and won on DOM order over any dialog rendered
           earlier in the tree (e.g. the sidebar's delete-session dialog), so the
           separator drew on top of the scrim. */}
-      {!centerOverlay && (
+      <div
+        onPointerDown={onPointerDown}
+        className="group absolute left-0 top-0 bottom-0 z-[46] w-2 cursor-col-resize"
+      >
         <div
-          onPointerDown={onPointerDown}
-          onDoubleClick={panel.toggleMaximized}
-          title="Double-click to maximize"
-          className="group absolute left-0 top-0 bottom-0 z-[46] w-2 cursor-col-resize"
-        >
-          <div
-            className={`absolute inset-y-0 left-0 w-px transition-colors duration-150 group-hover:bg-muted-foreground/60 ${
-              dragging ? 'bg-muted-foreground/60' : 'bg-border'
-            }`}
-          />
-        </div>
-      )}
+          className={`absolute inset-y-0 left-0 w-px transition-colors duration-150 group-hover:bg-muted-foreground/60 ${
+            dragging ? 'bg-muted-foreground/60' : 'bg-border'
+          }`}
+        />
+      </div>
       {/* A frameless window's min/max/close cluster is fixed at the window's
           top-right, which lands over this panel while it's the right rail. Give
           the controls their own drag strip ABOVE the tabs (instead of reserving
           width beside them) so the tab row gets the panel's full width below
           the buttons and has room to grow as tabs are added. macOS/web (and a
           system-decorated Linux window) have no such controls, so they skip the
-          strip and keep the tabs flush at the top edge. Skipped in the center
-          overlay — there the session header owns the top edge and reserves the
-          controls itself. */}
-      {hasWindowControls && !centerOverlay && (
+          strip and keep the tabs flush at the top edge. */}
+      {hasWindowControls && (
         <div style={DRAG_REGION} className="h-11 shrink-0" aria-hidden />
       )}
       {/* The panel spans the full window height, so its header sits at the top

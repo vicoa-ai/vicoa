@@ -6,7 +6,7 @@ import type { ReferenceKind } from '@/lib/backend-api';
 /**
  * How a link inside a workspace tab opens beside it instead of navigating
  * away. Provided per tab by the workspace shell; absent everywhere else (the
- * classic session page, the Tasks page), where links keep navigating.
+ * Tasks page, a plugin page), where links keep navigating.
  */
 export interface WorkspaceLinks {
   /** Open a `#` reference (task, automation, session) beside the tab the

@@ -154,7 +154,6 @@ export function ChatTabBody({ tab, actionsContainer }: TabBodyProps) {
       <ChatView
         key={instanceId}
         instanceId={instanceId}
-        headerMode="strip"
         actionsContainer={actionsContainer}
         onOpenFile={hasFolder ? onOpenFile : undefined}
         onShowChanges={hasFolder ? onShowChanges : undefined}

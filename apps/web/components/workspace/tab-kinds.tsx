@@ -4,6 +4,7 @@ import type { ComponentType } from 'react';
 import { CalendarClock, FileDiff, GitCompareArrows, ListTodo, ListTree, Pin, Terminal as TerminalIcon } from 'lucide-react';
 import { AgentTypeIcon } from '@/components/dashboard/agent-type-icon';
 import { SnakeLoader } from '@/components/dashboard/snake-loader';
+import { PrincipalAvatar } from '@/components/ui/principal-avatar';
 import { FileTypeIcon } from '@/components/files-git-panel/file-type-icon';
 import { gitStatusColor } from '@/components/files-git-panel/files-tab';
 import { basename } from '@/components/files-git-panel/panel-parts';
@@ -13,6 +14,7 @@ import { useNow } from '@/lib/hooks/use-session-liveness';
 import { isReachable, resolveLiveState } from '@/lib/session-liveness';
 import { isWithinResumeGrace } from '@/lib/session-resume';
 import { useReferenceInfo } from '@/lib/use-reference-info';
+import { agentPrincipal, useAgentProfiles } from '@/lib/use-agent-profiles';
 import type { Tab, TabKind, TabRef } from '@/lib/workspace/layout';
 import { cn } from '@/lib/utils';
 import { AutomationTabBody, ChangesTabBody, ChatTabBody, FilesTabBody, FileTabBody, TaskTabBody, TerminalTabBody } from './tab-bodies';
@@ -56,9 +58,13 @@ export function useSessionLabel(instanceId: string) {
   const live = isWithinResumeGrace(instanceId, now) ? 'live' : resolveLiveState(statusRow, undefined, now);
   // Someone else's session: waiting on its owner, not on us.
   const foreign = !!listed?.owner || entry?.instance?.is_owner === false;
+  // A session started from a saved agent wears that agent's face.
+  const { byId: profiles } = useAgentProfiles();
+  const profileId = row?.agent_profile_id ?? null;
   return {
     title,
     agentTypeName,
+    profile: profileId ? (profiles.get(profileId) ?? null) : null,
     pinned: !!row?.pinned_at,
     working: statusRow?.status === 'ACTIVE' && isReachable(live),
     unread: statusRow?.status === 'AWAITING_INPUT' && !foreign,
@@ -67,7 +73,7 @@ export function useSessionLabel(instanceId: string) {
 
 function ChatLabel({ tab, titleMode }: TabLabelProps) {
   const instanceId = tab.ref.kind === 'chat' ? tab.ref.instanceId : '';
-  const { title, agentTypeName, pinned, working, unread } = useSessionLabel(instanceId);
+  const { title, agentTypeName, profile, pinned, working, unread } = useSessionLabel(instanceId);
   // As a title the chat reads as its header always has; as a tab it shows
   // what the sidebar row would: working, or waiting with a blue dot.
   const status = !titleMode;
@@ -75,6 +81,13 @@ function ChatLabel({ tab, titleMode }: TabLabelProps) {
     <>
       {status && working ? (
         <SnakeLoader size={13} />
+      ) : profile ? (
+        // Provenance, not a live link: the config chips stay the authority on
+        // what it runs, and the two diverge once the model is switched.
+        <span title={profile.system_prompt || undefined} className="flex shrink-0 items-center gap-1.5">
+          <PrincipalAvatar principal={agentPrincipal(profile)} size="xs" />
+          {titleMode && <span className="max-w-[10rem] truncate text-xs text-muted-foreground">{profile.name}</span>}
+        </span>
       ) : (
         <AgentTypeIcon agentTypeName={agentTypeName} size={14} whiteForOpenAI />
       )}

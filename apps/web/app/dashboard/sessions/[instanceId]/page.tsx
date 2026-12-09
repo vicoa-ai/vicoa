@@ -1,9 +1,7 @@
-'use client';
-
-import { useParams } from 'next/navigation';
-import { ClassicSessionView } from './classic-session-view';
-
+/**
+ * A session's URL. The workspace in `sessions/layout.tsx` draws it, with the
+ * session's chat focused, so the page itself has nothing to render.
+ */
 export default function AgentInstancePage() {
-  const params = useParams<{ instanceId: string }>();
-  return <ClassicSessionView instanceId={params.instanceId} />;
+  return null;
 }

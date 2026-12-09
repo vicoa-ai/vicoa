@@ -1,27 +1,21 @@
 'use client';
 
-import { useState, useEffect, useRef, useCallback, useMemo, type CSSProperties, type ReactNode } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo, type CSSProperties } from 'react';
 import { useRouter } from 'next/navigation';
 import { createPortal } from 'react-dom';
 import { Virtuoso, type ItemProps, type VirtuosoHandle } from 'react-virtuoso';
-import { AgentTypeIcon } from '@/components/dashboard/agent-type-icon';
-import { PrincipalAvatar } from '@/components/ui/principal-avatar';
 import { SessionParticipants } from '@/components/dashboard/session-participants';
 import { messageAuthorResolver, transcriptBylines } from '@/lib/session-people';
 import { useCurrentUserId } from '@/lib/hooks/use-current-user-id';
-import { agentPrincipal, useAgentProfiles } from '@/lib/use-agent-profiles';
 import { Button } from '@/components/ui/button';
-import { X, ArrowDown, Pin, Loader2, Menu, PanelLeft, FolderPlus, Share } from 'lucide-react';
-import { useDesktopChrome } from '@/components/dashboard/desktop-chrome-context';
-import { DRAG_REGION, NO_DRAG } from '@/lib/app-region';
+import { X, ArrowDown, Loader2, FolderPlus, Share } from 'lucide-react';
+import { NO_DRAG } from '@/lib/app-region';
 import { attachSelectionDragFix } from '@/lib/selection-drag-fix';
 import { attachSelectionDragTrace, selectionTraceEnabled } from '@/lib/selection-drag-trace';
-import { DesktopTitlebarLead } from '@/components/desktop/window-chrome';
 import { isDesktopLocal } from '@/lib/runtime-config';
 import { trackFirstMessageSent } from '@/lib/desktop-telemetry';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+import { TooltipProvider } from '@/components/ui/tooltip';
 import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
-import { useDashboardNavigation } from '@/lib/contexts/dashboard-navigation-context';
 import { AgentInstanceDetail, MessageResponse, SessionInstanceMetadata } from '@/lib/backend-api';
 import { getInstanceDetail, postInstanceMessage } from '@/lib/agent-instance-api';
 import { getMessageStore } from '@/lib/message-store';
@@ -197,13 +191,6 @@ const REATTACH_PX = 8;
 // still followed.
 const STICK_TOLERANCE_PX = 72;
 
-/** What a chat's surroundings get to know when they render alongside it. */
-export interface ChatViewRenderContext {
-  instance: AgentInstanceDetail;
-  /** The agent is mid-turn (the optimistic local flag, or the stored status). */
-  agentWorking: boolean;
-}
-
 export interface ChatViewProps {
   instanceId: string;
   /** Opens a file the chat links to (a path in a message, a tool chip). Only
@@ -212,18 +199,9 @@ export interface ChatViewProps {
   onOpenFile?: (path: string, line?: number) => void;
   /** The summary card's changed-lines count: show the session's changes. */
   onShowChanges?: () => void;
-  /** Controls after the summary toggle at the right of the header row. */
-  headerTrailing?: ReactNode;
-  /** A layer over the transcript, between the header and the composer. While
-   *  set, it is the ⌘F target and the summary card stays a menu. */
-  cover?: (ctx: ChatViewRenderContext) => ReactNode;
-  /** Beside the chat column, at its right. */
-  aside?: (ctx: ChatViewRenderContext) => ReactNode;
-  /** `'strip'`: the chat sits in a workspace tab, whose strip is its title row.
-   *  It draws no header of its own and puts its actions (setup progress, ⋯,
-   *  people, Share, the summary card) into `actionsContainer` instead. */
-  headerMode?: 'own' | 'strip';
-  /** Strip mode: where the actions go. Nothing is drawn until it is set. */
+  /** The chat sits in a workspace tab, whose strip is its title row: its
+   *  actions (setup progress, ⋯, people, Share, the summary card) go in here.
+   *  Nothing is drawn until it is set. */
   actionsContainer?: HTMLElement | null;
   /** Told whenever the agent starts or ends a turn. */
   onAgentWorkingChange?: (working: boolean) => void;
@@ -236,10 +214,6 @@ export function ChatView({
   instanceId,
   onOpenFile,
   onShowChanges,
-  headerTrailing,
-  cover,
-  aside,
-  headerMode = 'own',
   actionsContainer = null,
   onAgentWorkingChange,
   focused = true,
@@ -247,8 +221,6 @@ export function ChatView({
   const router = useRouter();
   const dashboardContext = useAgentDashboard();
   const { updateInstanceStatus } = dashboardContext;
-  const { openSidebar } = useDashboardNavigation();
-  const { byId: agentProfilesById } = useAgentProfiles();
 
   // The message store (lib/message-store.ts) owns this session's messages +
   // instance metadata; the page paints whatever the store already has. A
@@ -280,9 +252,6 @@ export function ChatView({
   // open: say so instead of painting a conversation we can no longer reach.
   const [accessLost, setAccessLost] = useState(false);
   useEffect(() => setAccessLost(false), [instanceId]);
-  const sessionAgentProfile = instance?.agent_profile_id
-    ? (agentProfilesById.get(instance.agent_profile_id) ?? null)
-    : null;
   const hasOlderMessages = storeEntry?.hasOlder ?? false;
   const [error, setError] = useState<string | null>(null);
   // Loading = nothing to paint yet and no failure to report. Derived, not
@@ -316,7 +285,6 @@ export function ChatView({
   // Share dialog (collaboration P4). Only the owner / a project admin can mint
   // a link, and only against the cloud backend (not the logged-out desktop).
   const [shareOpen, setShareOpen] = useState(false);
-  const desktopChrome = useDesktopChrome();
   const [permissionMode, setPermissionMode] = useState<PermissionModeValue | null>(null);
   const [pendingPermissionMode, setPendingPermissionMode] = useState<PermissionModeValue | null>(null);
   const [permissionModeError, setPermissionModeError] = useState<string | null>(null);
@@ -360,7 +328,7 @@ export function ChatView({
   const currentInstanceIdRef = useRef(instanceId);
   currentInstanceIdRef.current = instanceId;
   const { copied: copiedSessionId, copy: copySessionId } = useCopyToClipboard();
-  const { renameSession, deleteSession, markAsComplete: markComplete, markAsUnread, togglePin } = useSessionOperations(instanceId);
+  const { renameSession, deleteSession, markAsComplete: markComplete, markAsUnread, togglePin } = useSessionOperations();
   const virtuosoRef = useRef<VirtuosoHandle>(null);
   // `isNearBottom === true` hides the floating ↓ button; it mirrors our intent
   // to follow the bottom, NOT Virtuoso's raw "is the scroller at the geometric
@@ -1309,7 +1277,7 @@ export function ChatView({
   }, [renameSession, fetchInstanceDetail]);
 
   const performDelete = useCallback(async (sessionId: string) => {
-    await deleteSession(sessionId, true);
+    await deleteSession(sessionId);
   }, [deleteSession]);
 
   const performComplete = useCallback(async (sessionId: string) => {
@@ -1687,10 +1655,6 @@ export function ChatView({
     [instance, instanceId, isOwner, router],
   );
 
-  // A layer over the transcript (the classic page's maximized files panel):
-  // while it is up, it owns ⌘F and the summary card stays a menu.
-  const coverActive = cover !== undefined;
-
   // Flatten groups into a single list of items for Virtuoso. `key` is stable
   // per item (separator uses date, messages use id) so Virtuoso can correctly
   // preserve scroll position when older history is prepended. The "working…"
@@ -1857,9 +1821,7 @@ export function ChatView({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.repeat) return;
       if (matchesShortcut(e, 'find-in-page')) {
-        const inFilesPanel =
-          coverActive ||
-          !!(document.activeElement as HTMLElement | null)?.closest('[data-files-panel]');
+        const inFilesPanel = !!(document.activeElement as HTMLElement | null)?.closest('[data-files-panel]');
         if (inFilesPanel) return;
         e.preventDefault();
         openFind();
@@ -1867,7 +1829,7 @@ export function ChatView({
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [openFind, coverActive, focused]);
+  }, [openFind, focused]);
 
   // A file path an agent cited as a link in its message. Only offered once the
   // session has a machine to read the file from — otherwise the links render as
@@ -2083,10 +2045,9 @@ export function ChatView({
 
   // The summary card (project, folder, branch, computer, task, automation):
   // docked in its own column beside the chat when the session column has room
-  // for both, a menu off its header toggle when not. Never docked under the
-  // maximized files panel, which fills the column.
+  // for both, a menu off its header toggle when not.
   const [sessionColumn, setSessionColumn] = useState<HTMLDivElement | null>(null);
-  const summary = useSessionSummary(sessionColumn, !coverActive);
+  const summary = useSessionSummary(sessionColumn, true);
   // The docked card is laid over the transcript's top right (so the chat's
   // scrollbar stays at the window's edge); what the transcript shows keeps to
   // the lane left of it.
@@ -2341,8 +2302,8 @@ export function ChatView({
     });
   };
 
-  // The actions at the right of the chat's title row: its own header, or a
-  // workspace strip (see `headerMode`).
+  // The actions at the right of the chat's title row, the workspace strip
+  // (see `actionsContainer`).
   const headerActions = (
     <div style={NO_DRAG} className="flex flex-shrink-0 items-center gap-0.5">
       {/* Worktree setup progress lives on the right with the other
@@ -2456,7 +2417,6 @@ export function ChatView({
       {/* Project, folder, branch, computer, task: docked beside the chat
           when there is room, a menu off this button when not. */}
       <SessionSummaryToggle state={summary}>{summaryCard}</SessionSummaryToggle>
-      {headerTrailing}
     </div>
   );
 
@@ -2483,107 +2443,8 @@ export function ChatView({
           drag region (harmless in the browser). Interactive children below opt
           back out with NO_DRAG so they stay clickable. In a workspace tab the
           strip is the title row: only the actions are drawn, into the strip. */}
-      {headerMode === 'strip' ? (
-        actionsContainer &&
-        createPortal(<TooltipProvider>{headerActions}</TooltipProvider>, actionsContainer)
-      ) : (
-      <div style={DRAG_REGION} className="flex items-center justify-between pl-2 xl:pl-6 pr-2 py-2 flex-shrink-0">
-        <TooltipProvider>
-          <div className="flex items-center gap-2 min-w-0 flex-1">
-            {/* Collapsed desktop sidebar: keep the brand + expand control here so
-                the chat title flows after it (instead of sliding to the far left
-                under a floating overlay). */}
-            {desktopChrome.isDesktop && desktopChrome.sidebarCollapsed && (
-              <div style={DRAG_REGION} className="flex h-full shrink-0 items-center gap-1.5">
-                <DesktopTitlebarLead />
-                <span className="text-sm font-normal text-foreground">Vicoa</span>
-                <button
-                  type="button"
-                  onClick={desktopChrome.expandSidebar}
-                  style={NO_DRAG}
-                  title="Expand sidebar"
-                  aria-label="Expand sidebar"
-                  className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                >
-                  <PanelLeft className="h-4 w-4" />
-                </button>
-              </div>
-            )}
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              style={NO_DRAG}
-              className="xl:hidden h-8 w-8 flex-shrink-0"
-              onClick={openSidebar}
-              title="Open sidebar"
-            >
-              <Menu className="h-5 w-5" />
-              <span className="sr-only">Open sidebar</span>
-            </Button>
-            {/* The session's identity, when it was started from a saved agent.
-                Provenance, not a live link: the config chips below stay the
-                authority on what it's actually running, and the two legitimately
-                diverge as soon as the user switches model mid-session. */}
-            {sessionAgentProfile ? (
-              <span
-                title={sessionAgentProfile.system_prompt || undefined}
-                style={NO_DRAG}
-                className="flex items-center gap-1.5 min-w-0"
-              >
-                <PrincipalAvatar principal={agentPrincipal(sessionAgentProfile)} size="xs" />
-                <span className="truncate text-xs text-muted-foreground">
-                  {sessionAgentProfile.name}
-                </span>
-              </span>
-            ) : (
-              <AgentTypeIcon agentTypeName={instance.agent_type_name} size={14} whiteForOpenAI />
-            )}
-            {instance.pinned_at ? <Pin className="h-3.5 w-3.5 text-muted-foreground flex-shrink-0" /> : null}
-            <h1 className="text-sm font-normal font-mono flex items-center gap-2 min-w-0">
-              {(() => {
-                // Helper function to extract last part of path
-                const getLastPathPart = (path: string) => {
-                  const cleanPath = path.replace(/\/+$/, ''); // Remove trailing slashes
-                  const parts = cleanPath.split('/');
-                  return parts[parts.length - 1] || path;
-                };
-
-                const agentTypeName = instance.agent_type_name || 'Code agent';
-                let displayName = '';
-
-                // If name exists, use it
-                if (instance.name) {
-                  displayName = instance.name;
-                }
-                // If project exists, use last part of the path
-                else if (instance.project) {
-                  displayName = getLastPathPart(instance.project);
-                }
-                // Otherwise just show agent type name
-                else {
-                  displayName = agentTypeName;
-                }
-
-                // NO_DRAG: the full title shows on hover, which the desktop
-                // title bar would otherwise swallow.
-                return (
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <span style={NO_DRAG} className="truncate cursor-default">{displayName}</span>
-                    </TooltipTrigger>
-                    <TooltipContent align="start">
-                      <p>{displayName}</p>
-                    </TooltipContent>
-                  </Tooltip>
-                );
-              })()}
-            </h1>
-          </div>
-          {headerActions}
-        </TooltipProvider>
-      </div>
-      )}
+      {actionsContainer &&
+        createPortal(<TooltipProvider>{headerActions}</TooltipProvider>, actionsContainer)}
 
       {/* Message Stats Row */}
       {/* <div className="px-6 py-3 bg-muted/30 border-b border-border flex-shrink-0">
@@ -2775,9 +2636,8 @@ export function ChatView({
           </Button>
         )}
 
-        {/* Find-in-conversation bar. Hidden while the file overlay is up, since
-            that's a different search target. */}
-        {findOpen && !coverActive && (
+        {/* Find-in-conversation bar. */}
+        {findOpen && (
           <ChatFindBar
             query={findQuery}
             focusToken={findFocusToken}
@@ -2790,12 +2650,6 @@ export function ChatView({
             clearRight={chatLane?.right}
           />
         )}
-
-        {/* A full-width layer over the transcript (the classic page's maximized
-            files panel), between the header and composer. The chat list above
-            stays mounted (this only covers it), so removing the layer restores
-            the exact scroll position. */}
-        {cover?.({ instance, agentWorking: agentIsWorking })}
       </div>
       </FindHighlightProvider>
       </FileLinkProvider>
@@ -2953,8 +2807,6 @@ export function ChatView({
       </div>
 
       </div>
-
-      {aside?.({ instance, agentWorking: agentIsWorking })}
 
       {/* Session Dialogs */}
       <ShareLinkDialog

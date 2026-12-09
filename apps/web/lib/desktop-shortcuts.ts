@@ -36,7 +36,6 @@ export type ShortcutId =
   | 'find-in-page'
   | 'open-diff'
   | 'open-files'
-  | 'peek-chat'
   | 'focus-mode'
   | 'split-right'
   | 'terminal-new-focused'
@@ -129,27 +128,12 @@ export const SHORTCUT_DEFS: ShortcutDef[] = [
   // this combo model has no Control modifier (only the per-platform "primary"
   // ⌘/Ctrl), so it can't represent literal Ctrl+Tab on macOS.
   {
-    id: 'peek-chat',
-    section: 'Panel',
-    // Hold to reveal the chat beneath the maximized file view; release to snap
-    // back. Defaults to a bare `. NOTE: re-recording forces a modifier (the
-    // capture UI rejects modifier-less chords), so the bare default can be
-    // replaced by a ⌘/⌥ combo but not by another bare key — a fine trade for
-    // making the actual gesture the listed, rebindable shortcut.
-    label: 'Peek chat (hold, focus mode)',
-    defaultCombo: { code: 'Backquote', meta: false, shift: false, alt: false },
-  },
-  {
     id: 'focus-mode',
     section: 'Panel',
-    // The keyboard path into and out of focus mode (the file view maximized over
-    // the chat). One binding covers both directions, so there is no separate
-    // "leave" key: from a closed or side-by-side panel it focuses, from focus
-    // mode it drops back. Before this the only ways in or out were the toolbar
-    // button and a double-click on the panel divider.
+    // The focused group fills the workspace, and the same keys put it back.
+    // The id keeps its old name so a binding the user recorded still applies.
     //
-    // ⌘E, and deliberately nothing on the peek gesture's ` key: that key has no
-    // two-key chord left. ⌘` and ⇧⌘` are macOS's "move focus to next/previous
+    // ⌘E, and deliberately nothing on the ` key: it has no two-key chord left. ⌘` and ⇧⌘` are macOS's "move focus to next/previous
     // window", swallowed before the app sees the keydown, and a bare ⌥` is the
     // US layout's dead-key grave accent, which typed a literal ` into the open
     // file instead of firing. ⌘E is two keys under one hand, emits no character
@@ -157,7 +141,7 @@ export const SHORTCUT_DEFS: ShortcutDef[] = [
     // the desktop shell's menu roles, and not any CodeMirror keymap the editor
     // loads (Mod-e is unbound, and CM's Ctrl-e line-end binding is macOS-only,
     // where our chord is ⌘E rather than Ctrl+E).
-    label: 'Toggle focus mode',
+    label: 'Maximize the focused group',
     defaultCombo: { code: 'KeyE', meta: true, shift: false, alt: false },
   },
   {
@@ -298,20 +282,6 @@ export function matchesShortcut(event: KeyboardEvent, id: ShortcutId): boolean {
     event.shiftKey === combo.shift &&
     event.altKey === combo.alt
   );
-}
-
-/**
- * Does this binding carry ⌘/Ctrl or ⌥/Alt?
- *
- * A modifier-less binding (the hold-peek default is a bare `) is also a real
- * keystroke, so handlers must let it through to whatever has the caret — an
- * editor, a terminal, an input. A modified chord is unambiguous, so the handler
- * claims it wherever focus happens to be. Mirrors the recorder's "Include ⌘ or
- * ⌥" rule; Shift alone doesn't count, since ⇧` is just another character.
- */
-export function shortcutHasModifier(id: ShortcutId): boolean {
-  const combo = getShortcutCombo(id);
-  return combo.meta || combo.alt;
 }
 
 /**

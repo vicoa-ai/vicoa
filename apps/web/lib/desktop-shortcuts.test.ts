@@ -8,7 +8,6 @@ import {
   isModifierCode,
   keycapForCode,
   matchesShortcut,
-  shortcutHasModifier,
   SHORTCUT_DEFS,
 } from './desktop-shortcuts';
 
@@ -119,7 +118,7 @@ describe('helpers', () => {
 });
 
 describe('focus-mode bindings', () => {
-  it('toggles focus mode on ⌘E, with nothing left on the ` key', () => {
+  it('maximizes the focused group on ⌘E, with nothing left on the ` key', () => {
     usePlatform('Macintosh');
     // Every two-key chord on ` is spoken for: ⌘`/⇧⌘` never reach the app (macOS
     // window cycling) and a bare ⌥` is the dead-key grave accent, which typed a
@@ -138,12 +137,6 @@ describe('focus-mode bindings', () => {
     expect(matchesShortcut(keyEvent({ code: 'KeyE', ctrlKey: true }), 'focus-mode')).toBe(false);
     usePlatform('Windows NT 10.0');
     expect(matchesShortcut(keyEvent({ code: 'KeyE', ctrlKey: true }), 'focus-mode')).toBe(true);
-  });
-
-  it('marks the peek hold as modifier-less, so it yields to text input', () => {
-    expect(shortcutHasModifier('peek-chat')).toBe(false);
-    expect(shortcutHasModifier('focus-mode')).toBe(true);
-    expect(shortcutHasModifier('open-search')).toBe(true);
   });
 });
 
