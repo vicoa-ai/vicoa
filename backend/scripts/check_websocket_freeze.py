@@ -23,7 +23,7 @@ import re
 import sys
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+BACKEND_ROOT = Path(__file__).resolve().parents[1]
 BASELINE_PATH = Path(__file__).with_name("websocket_freeze_baseline.json")
 
 COMMIT_DIRS = ("src/backend/api", "src/servers/api")
@@ -51,11 +51,11 @@ def _count_commits(path: Path) -> int:
 def check_commit_baseline(baseline: dict[str, int]) -> list[str]:
     errors: list[str] = []
     for rel_dir in COMMIT_DIRS:
-        for path in sorted((REPO_ROOT / rel_dir).rglob("*.py")):
+        for path in sorted((BACKEND_ROOT / rel_dir).rglob("*.py")):
             count = _count_commits(path)
             if count == 0:
                 continue
-            rel = path.relative_to(REPO_ROOT).as_posix()
+            rel = path.relative_to(BACKEND_ROOT).as_posix()
             allowed = baseline.get(rel)
             if allowed is None:
                 errors.append(
@@ -73,12 +73,12 @@ def check_commit_baseline(baseline: dict[str, int]) -> list[str]:
 
 def check_trigger_freeze(grandfathered: set[str]) -> list[str]:
     errors: list[str] = []
-    for path in sorted((REPO_ROOT / MIGRATIONS_DIR).glob("*.py")):
+    for path in sorted((BACKEND_ROOT / MIGRATIONS_DIR).glob("*.py")):
         if path.name in grandfathered:
             continue
         if _TRIGGER_RE.search(path.read_text(encoding="utf-8")):
             errors.append(
-                f"{path.relative_to(REPO_ROOT).as_posix()}: introduces a "
+                f"{path.relative_to(BACKEND_ROOT).as_posix()}: introduces a "
                 f"CREATE TRIGGER or pg_notify. New realtime events must use "
                 f"the ConnectionManager, not PG triggers (plan §2.7 freeze)."
             )
@@ -87,6 +87,14 @@ def check_trigger_freeze(grandfathered: set[str]) -> list[str]:
 
 def main() -> int:
     baseline = json.loads(BASELINE_PATH.read_text(encoding="utf-8"))
+    missing = [
+        d for d in (*COMMIT_DIRS, MIGRATIONS_DIR) if not (BACKEND_ROOT / d).is_dir()
+    ]
+    if missing:
+        print(
+            f"WebSocket freeze check FAILED: no {', '.join(missing)} under {BACKEND_ROOT}; fix the paths at the top of this script."
+        )
+        return 1
     errors = check_commit_baseline(baseline["commit_baseline"])
     errors += check_trigger_freeze(set(baseline["grandfathered_trigger_migrations"]))
 

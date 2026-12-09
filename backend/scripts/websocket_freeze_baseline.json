@@ -4,7 +4,7 @@
     "src/backend/api/agents.py": 6,
     "src/backend/api/attachments.py": 1,
     "src/backend/api/billing.py": 4,
-    "src/backend/api/machines.py": 3,
+    "src/backend/api/machines.py": 4,
     "src/backend/api/mobile_billing.py": 3,
     "src/backend/api/push_notifications.py": 3,
     "src/backend/api/user_settings.py": 1,
@@ -18,6 +18,8 @@
     "9fe045ea7ad9_fix_large_payload_notifications.py",
     "b2e3f4a5c6d7_add_smart_payload_to_message_notify.py",
     "e1a42f472efc_add_user_instance_list_sse_channel.py",
-    "a3f1d95c7b02_rename_user_agents_to_agent_types.py"
+    "a3f1d95c7b02_rename_user_agents_to_agent_types.py",
+    "7d4e2a9c5b31_task_dispatches.py",
+    "c4f7a2d9e8b1_task_wakeups.py"
   ]
 }
