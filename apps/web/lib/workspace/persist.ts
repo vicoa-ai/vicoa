@@ -25,6 +25,11 @@ export function layoutStorageKey(workspaceKey: string): string {
   return `${STORAGE_PREFIX}${workspaceKey}`;
 }
 
+/** Where the workspace's Files tree keeps the folders it has open. */
+export function treeStorageKey(workspaceKey: string): string {
+  return `vicoa.workspace-tree.${workspaceKey}`;
+}
+
 const id = z.string().min(1).max(200);
 
 const tabRefSchema: z.ZodType<TabRef> = z.discriminatedUnion('kind', [

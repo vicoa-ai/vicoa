@@ -1,8 +1,16 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  clearWorkspaceLayout,
+  loadExpansion,
+  loadFileTabs,
+  loadPanelSessionView,
+  loadPanelState,
+} from '@/components/files-git-panel/panel-storage';
 import { defaultLayout, ensureChat, pruneTabs, type TabRef, type WorkspaceLayout } from '@/lib/workspace/layout';
-import { loadLayout, saveLayout } from '@/lib/workspace/persist';
+import { layoutFromLegacyPanel } from '@/lib/workspace/legacy-panel';
+import { loadLayout, saveLayout, treeStorageKey } from '@/lib/workspace/persist';
 import { onOpenSessionRequest } from '@/lib/workspace/session-signals';
 import type { WorkspaceIdentity } from '@/lib/workspace/workspace-key';
 
@@ -27,10 +35,23 @@ function storage(): Storage | null {
   }
 }
 
+/** What the session page's panel had open for this session, as a layout. */
+function fromLegacyPanel(store: Storage, instanceId: string): WorkspaceLayout | null {
+  const files = loadFileTabs(store, instanceId);
+  return layoutFromLegacyPanel(instanceId, {
+    open: loadPanelSessionView(store, instanceId).open,
+    lastTab: loadPanelState(store).lastTab,
+    openFiles: files.openFiles,
+    activeFile: files.activeFile,
+  });
+}
+
 function load(identity: WorkspaceIdentity | null, instanceId: string): WorkspaceLayout {
   const store = storage();
   const saved = identity && store ? loadLayout(store, identity.key) : null;
-  let layout = saved ?? defaultLayout(instanceId);
+  // A workspace this device never laid out starts from the old panel's.
+  const legacy = !saved && identity?.hasFolder && store ? fromLegacyPanel(store, instanceId) : null;
+  let layout = saved ?? legacy ?? defaultLayout(instanceId);
   if (identity && !identity.hasFolder) layout = pruneTabs(layout, allowedWithoutFolder);
   return ensureChat(layout, instanceId);
 }
@@ -67,6 +88,25 @@ export function useWorkspaceLayout(identity: WorkspaceIdentity | null, instanceI
     const store = storage();
     if (store) saveLayout(store, current.key, current.layout);
   }, [current.key, current.layout]);
+
+  // Once the workspace has a layout of its own, the old panel's keys for the
+  // session are never read again: carry its open folders over to the Files
+  // tree (when the tree has none yet) and drop them. Runs before the shell
+  // reads the tree.
+  useEffect(() => {
+    if (current.key === null) return;
+    const store = storage();
+    if (!store) return;
+    try {
+      const folders = loadExpansion(store, current.instanceId);
+      if (folders.size > 0 && store.getItem(treeStorageKey(current.key)) === null) {
+        store.setItem(treeStorageKey(current.key), JSON.stringify([...folders]));
+      }
+      clearWorkspaceLayout(store, current.instanceId);
+    } catch {
+      // Storage full or blocked: the old keys stay, and are never read again.
+    }
+  }, [current.key, current.instanceId]);
 
   const update = useCallback((change: (layout: WorkspaceLayout) => WorkspaceLayout) => {
     setState((prev) => {

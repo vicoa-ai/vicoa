@@ -29,6 +29,7 @@ import {
   tabKey,
   type TabRef,
 } from '@/lib/workspace/layout';
+import { treeStorageKey } from '@/lib/workspace/persist';
 import { onSessionGone } from '@/lib/workspace/session-signals';
 import { workspaceFor, type WorkspaceIdentity } from '@/lib/workspace/workspace-key';
 import { ChatGoneWatcher } from './chat-gone-watcher';
@@ -42,11 +43,9 @@ import {
   type WorkspaceApi,
 } from './workspace-context';
 
-const TREE_KEY_PREFIX = 'vicoa.workspace-tree.';
-
 function readExpanded(key: string): Set<string> {
   try {
-    const raw = window.localStorage.getItem(`${TREE_KEY_PREFIX}${key}`);
+    const raw = window.localStorage.getItem(treeStorageKey(key));
     const parsed: unknown = raw ? JSON.parse(raw) : [];
     return new Set(Array.isArray(parsed) ? parsed.filter((p): p is string => typeof p === 'string') : []);
   } catch {
@@ -56,7 +55,7 @@ function readExpanded(key: string): Set<string> {
 
 function writeExpanded(key: string, expanded: ReadonlySet<string>): void {
   try {
-    window.localStorage.setItem(`${TREE_KEY_PREFIX}${key}`, JSON.stringify([...expanded]));
+    window.localStorage.setItem(treeStorageKey(key), JSON.stringify([...expanded]));
   } catch {
     // Storage full or blocked: the tree just opens collapsed next time.
   }
