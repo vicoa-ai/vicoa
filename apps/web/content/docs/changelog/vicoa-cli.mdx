@@ -5,6 +5,12 @@ description: Release notes for the Vicoa CLI and daemon — new agent support, b
 
 # Vicoa CLI
 
+### v1.10.7
+9 December, 2026
+- `vicoa session import <id>` on a session already in Vicoa now brings in what happened since, instead of answering "Already in Vicoa" and leaving out the turns you ran in the terminal. It prints `Updated "<title>" as <id>: N new messages`. A turn you ran from Vicoa isn't added twice, and a prompt you type again later still counts as new. A session whose agent is running in Vicoa is refused until you stop it there
+- Fix session lists timing out on accounts with long sessions. The list no longer counts every message of every session, so it loads quickly and stops keeping the database busy
+- `vicoa instance ls` no longer has a message column, because session lists don't count messages any more
+
 ### v1.10.6
 6 December, 2026
 - Add `vicoa worktree remove <name|dir>`, which does what Delete worktree does in the app: it archives the open sessions filed under the worktree on this computer, runs the repository's teardown if the repository is trusted, and removes the folder but keeps the branch. It refuses a worktree with uncommitted or untracked changes unless you pass `--force`, the worktree your shell is in, and the main checkout. Plain `git worktree remove` left those sessions open in the app, pointing at a folder that no longer existed
