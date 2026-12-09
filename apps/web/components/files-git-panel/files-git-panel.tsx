@@ -18,12 +18,8 @@ import {
   PanelRight,
   Eye,
   Code,
-  ChevronDown,
-  ChevronRight,
   Save,
   Loader2,
-  AlertTriangle,
-  RotateCcw,
   Maximize2,
   Minimize2,
   GitCompareArrows,
@@ -62,7 +58,6 @@ import { FileViewer } from './file-viewer';
 import type { DiffNav } from './diff-editor';
 import { FileTypeIcon } from './file-type-icon';
 import { GitTab, BranchInfo } from './git-tab';
-import { CommitsSection } from './commits-section';
 import { isMarkdownPath } from './file-icon';
 import { isEditable } from './file-tabs';
 import { FileFindBar } from './file-find-bar';
@@ -70,7 +65,15 @@ import { OpenInMenu } from './open-in-menu';
 import { useInFileFind, type FindOptions } from './use-in-file-find';
 import { useCmFind } from './use-cm-find';
 import { ancestorPaths } from './tree';
-import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from '@/components/ui/tooltip';
+import {
+  ChangesHistoryPane,
+  FileBanners,
+  FileBreadcrumb,
+  GitMenuItem,
+  TipButton,
+  basename,
+} from './panel-parts';
+import { TooltipProvider } from '@/components/ui/tooltip';
 import { DROPDOWN_BG, PANEL_BG, TAB_SCROLL_STYLE } from './styles';
 import { useFileMentions } from '@/lib/hooks/use-file-mentions';
 import { toAbsolutePath } from '@/lib/utils';
@@ -126,25 +129,6 @@ interface FilesGitPanelProps {
    * the tree and history most likely changed (the agent edited, committed…),
    * so the visible Files/Changes surface refreshes itself on that edge. */
   agentWorking?: boolean;
-}
-
-function basename(path: string): string {
-  const i = path.lastIndexOf('/');
-  return i < 0 ? path : path.slice(i + 1);
-}
-
-function saveErrorMessage(code: string): string {
-  const byCode: Record<string, string> = {
-    permission_denied: 'permission denied',
-    write_failed: 'write failed on the machine',
-    not_a_file: 'not a regular file',
-    outside_project: 'path is outside the project',
-    target_disconnected: 'machine is offline',
-    not_connected: 'not connected',
-    no_handler: 'update the daemon on this machine to edit files',
-    timeout: 'request timed out',
-  };
-  return byCode[code] ?? code;
 }
 
 /** A `Record<string, string>` (e.g. the worktree hook env from the daemon), or
@@ -831,37 +815,7 @@ export function FilesGitPanel({ machineId, cwd, homeDir, instanceId, panel, over
   // it stays valid for the bar's lifetime.
   const [findCmSurface, setFindCmSurface] = useState(false);
 
-  // Collapsible + resizable "Commits" pane at the bottom of the Changes tab.
-  const [commitsOpen, setCommitsOpen] = useState(false);
-  const [commitsHeight, setCommitsHeight] = useState(260);
-  const commitsDragRef = useRef(false);
   const changesSplitRef = useRef<HTMLDivElement>(null);
-  const onCommitsResize = useCallback(
-    (event: React.PointerEvent) => {
-      event.preventDefault();
-      commitsDragRef.current = true;
-      const startY = event.clientY;
-      const startH = commitsHeight;
-      const move = (e: PointerEvent) => {
-        if (!commitsDragRef.current) return;
-        const delta = startY - e.clientY; // drag up grows the pane
-        // Cap to the split container so the pane can grow to nearly the full
-        // panel height (leaving a sliver of the working-tree view) without
-        // overflowing it.
-        const container = changesSplitRef.current?.clientHeight ?? 0;
-        const maxH = container > 0 ? container - 56 : 2000;
-        setCommitsHeight(Math.max(120, Math.min(startH + delta, maxH)));
-      };
-      const up = () => {
-        commitsDragRef.current = false;
-        window.removeEventListener('pointermove', move);
-        window.removeEventListener('pointerup', up);
-      };
-      window.addEventListener('pointermove', move);
-      window.addEventListener('pointerup', up);
-    },
-    [commitsHeight],
-  );
 
   // Resize handle
   const onPointerDown = useCallback(
@@ -1093,21 +1047,10 @@ export function FilesGitPanel({ machineId, cwd, homeDir, instanceId, panel, over
   );
   const find = findCmSurface ? cmFind : domFind;
 
-  if (!panel.hydrated) {
-    return null;
-  }
+  // Every hook sits above the early returns below: the panel is only ever
+  // mounted open today, but a hook after a conditional return breaks the
+  // moment a caller mounts it closed.
 
-  if (!panel.open) {
-    return null;
-  }
-
-  const activeFile = files.activeFile;
-  const inViewer = activeFile !== null;
-  const activeIsMarkdown = activeFile ? isMarkdownPath(basename(activeFile.path)) : false;
-  // Editing is offered for any text file whose daemon supports writing (the read
-  // returned a content hash). Markdown edits in both surfaces now: the formatted
-  // live-preview editor and the raw source view.
-  const canEditHere = !!activeFile && isEditable(activeFile);
   // Open files with unsaved edits — dotted in the tab strip and the tree.
   const dirtyPaths = useMemo(
     () => new Set(files.openFiles.filter((f) => f.dirty).map((f) => f.path)),
@@ -1133,11 +1076,6 @@ export function FilesGitPanel({ machineId, cwd, homeDir, instanceId, panel, over
     }
     return { changedStatus: statusMap, changedDirs: dirs };
   }, [git.status]);
-  // The active file's viewer offers a Diff toggle only when it actually has
-  // uncommitted changes; `inDiffMode` drives the toggle's icon and the
-  // side-by-side control's visibility.
-  const activeChanged = !!activeFile && changedStatus.has(activeFile.path);
-  const inDiffMode = !!activeFile && activeFile.viewMode === 'diff';
   // Paths with staged content. The diff baseline toggle (HEAD ⇄ staged) is only
   // meaningful for these — with nothing staged the index equals HEAD, so both
   // baselines produce the same diff and the control would be a no-op.
@@ -1146,20 +1084,6 @@ export function FilesGitPanel({ machineId, cwd, homeDir, instanceId, panel, over
     for (const e of git.status?.staged ?? []) set.add(e.path);
     return set;
   }, [git.status]);
-  const activeFileStaged = !!activeFile && stagedPaths.has(activeFile.path);
-
-  // File-open handlers: a single click opens a preview tab (reuses one slot),
-  // a double click (`{ newTab: true }`) opens a permanent tab. The tree/search
-  // open in edit mode; the Changes list/switcher open the editable diff.
-  const openFromTree = (path: string, opts?: { newTab?: boolean }) => {
-    if (!splitActive) setActiveTerminal(instanceId, null);
-    files.openFile(path, { preview: !opts?.newTab });
-  };
-  const openFromChanges = (path: string, opts?: { newTab?: boolean }) => {
-    if (!splitActive) setActiveTerminal(instanceId, null);
-    files.openFile(path, { mode: 'diff', preview: !opts?.newTab });
-  };
-
   // Open the file requested by the ⌘P finder (or any parent) — including on a
   // fresh mount, when the same request that opened the panel is still the
   // current prop. Mirrors `openFromTree` (clear the visible terminal, then open
@@ -1190,6 +1114,41 @@ export function FilesGitPanel({ machineId, cwd, homeDir, instanceId, panel, over
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openFileRequest, instanceId]);
   const clearRevealLine = useCallback(() => setRevealLine(null), []);
+
+  if (!panel.hydrated) {
+    return null;
+  }
+
+  if (!panel.open) {
+    return null;
+  }
+
+  const activeFile = files.activeFile;
+  const inViewer = activeFile !== null;
+  const activeIsMarkdown = activeFile ? isMarkdownPath(basename(activeFile.path)) : false;
+  // Editing is offered for any text file whose daemon supports writing (the read
+  // returned a content hash). Markdown edits in both surfaces now: the formatted
+  // live-preview editor and the raw source view.
+  const canEditHere = !!activeFile && isEditable(activeFile);
+  // The active file's viewer offers a Diff toggle only when it actually has
+  // uncommitted changes; `inDiffMode` drives the toggle's icon and the
+  // side-by-side control's visibility.
+  const activeChanged = !!activeFile && changedStatus.has(activeFile.path);
+  const inDiffMode = !!activeFile && activeFile.viewMode === 'diff';
+  const activeFileStaged = !!activeFile && stagedPaths.has(activeFile.path);
+
+  // File-open handlers: a single click opens a preview tab (reuses one slot),
+  // a double click (`{ newTab: true }`) opens a permanent tab. The tree/search
+  // open in edit mode; the Changes list/switcher open the editable diff.
+  const openFromTree = (path: string, opts?: { newTab?: boolean }) => {
+    if (!splitActive) setActiveTerminal(instanceId, null);
+    files.openFile(path, { preview: !opts?.newTab });
+  };
+  const openFromChanges = (path: string, opts?: { newTab?: boolean }) => {
+    if (!splitActive) setActiveTerminal(instanceId, null);
+    files.openFile(path, { mode: 'diff', preview: !opts?.newTab });
+  };
+
   // Commit the staged set; the history pane below shows the new commit, so
   // refresh it on success (the hook already refreshes the working-tree status).
   const handleCommit = () => {
@@ -1651,61 +1610,14 @@ export function FilesGitPanel({ machineId, cwd, homeDir, instanceId, panel, over
         </div>
       ) : inViewer && activeFile ? (
         <div className="relative h-full flex flex-col">
-          {activeFile.editing && activeFile.externalChange && (
-            <div className="flex items-center gap-2 border-b border-amber-300 bg-amber-100 px-3 py-1.5 text-xs text-amber-900 flex-shrink-0 dark:border-amber-500/40 dark:bg-amber-950/40 dark:text-amber-200">
-              <AlertTriangle className="h-3.5 w-3.5 flex-shrink-0" />
-              <span className="min-w-0 flex-1">This file changed on disk since you opened it.</span>
-              <button
-                onClick={() => files.reloadFromDisk(activeFile.path)}
-                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-amber-500/20"
-              >
-                <RotateCcw className="h-3 w-3" /> Reload
-              </button>
-              <button
-                onClick={() => files.saveFile(activeFile.path, { force: true })}
-                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-amber-500/20"
-              >
-                Overwrite
-              </button>
-            </div>
-          )}
-          {activeFile.saveError && (
-            <div className="flex items-center gap-2 border-b border-red-300 bg-red-100 px-3 py-1.5 text-xs text-red-900 flex-shrink-0 dark:border-red-500/40 dark:bg-red-950/40 dark:text-red-200">
-              <AlertTriangle className="h-3.5 w-3.5 flex-shrink-0" />
-              <span className="min-w-0 flex-1">Couldn’t save: {saveErrorMessage(activeFile.saveError)}</span>
-            </div>
-          )}
-          {download.status.kind === 'downloading' && (
-            <div className="flex items-center gap-2 border-b border-border bg-muted/40 px-3 py-1.5 text-xs text-foreground flex-shrink-0">
-              <Loader2 className="h-3.5 w-3.5 flex-shrink-0 animate-spin" />
-              <span className="min-w-0 flex-1 truncate">
-                Downloading {basename(download.status.path)}
-                {download.status.total
-                  ? ` · ${Math.floor((download.status.received / download.status.total) * 100)}%`
-                  : '…'}
-              </span>
-              <button
-                onClick={download.cancel}
-                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-muted"
-              >
-                Cancel
-              </button>
-            </div>
-          )}
-          {download.status.kind === 'error' && (
-            <div className="flex items-center gap-2 border-b border-red-300 bg-red-100 px-3 py-1.5 text-xs text-red-900 flex-shrink-0 dark:border-red-500/40 dark:bg-red-950/40 dark:text-red-200">
-              <AlertTriangle className="h-3.5 w-3.5 flex-shrink-0" />
-              <span className="min-w-0 flex-1">
-                Couldn’t download {basename(download.status.path)}: {download.status.message}
-              </span>
-              <button
-                onClick={download.dismiss}
-                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-red-500/20"
-              >
-                Dismiss
-              </button>
-            </div>
-          )}
+          <FileBanners
+            file={activeFile}
+            onReload={() => files.reloadFromDisk(activeFile.path)}
+            onOverwrite={() => files.saveFile(activeFile.path, { force: true })}
+            download={download.status}
+            onCancelDownload={download.cancel}
+            onDismissDownload={download.dismiss}
+          />
           <div className="flex flex-1 min-h-0">
             <div className="relative min-w-0 flex-1">
               <FileViewer
@@ -1854,40 +1766,12 @@ export function FilesGitPanel({ machineId, cwd, homeDir, instanceId, panel, over
             />
           </div>
           {/* Collapsible + resizable "Commits" history pane pinned at the bottom */}
-          <div className="flex flex-shrink-0 flex-col border-t border-border">
-            {commitsOpen && (
-              <div
-                onPointerDown={onCommitsResize}
-                className="group h-1.5 cursor-row-resize"
-                aria-label="Resize commits"
-                style={NO_DRAG}
-              >
-                <div className="h-px w-full bg-border transition-colors group-hover:bg-muted-foreground/60" />
-              </div>
-            )}
-            <button
-              type="button"
-              onClick={() => setCommitsOpen((v) => !v)}
-              style={NO_DRAG}
-              className="flex items-center gap-1 px-3 py-1.5 text-[11px] font-mono text-muted-foreground hover:text-foreground"
-            >
-              {commitsOpen ? (
-                <ChevronDown className="h-3 w-3" />
-              ) : (
-                <ChevronRight className="h-3 w-3" />
-              )}
-              Changes History
-            </button>
-            {commitsOpen && (
-              <div style={{ height: commitsHeight }} className="min-h-0">
-                <CommitsSection
-                  commits={commits}
-                  wrapLines={git.wrapLines}
-                  splitView={git.splitView && panel.splitDiffEnabled}
-                />
-              </div>
-            )}
-          </div>
+          <ChangesHistoryPane
+            commits={commits}
+            wrapLines={git.wrapLines}
+            splitView={git.splitView && panel.splitDiffEnabled}
+            containerRef={changesSplitRef}
+          />
         </div>
       )}
     </div>
@@ -2175,114 +2059,6 @@ function FileTab({
         )}
       </button>
     </div>
-  );
-}
-
-/** The open file's project-relative path as clickable folder crumbs + filename.
- *  Left-truncates (filename stays visible): the crumb row is right-anchored and
- *  clips its overflow on the left. Folder crumbs open the tree drawer at that dir. */
-function FileBreadcrumb({
-  path,
-  onOpenDir,
-}: {
-  path: string;
-  onOpenDir: (dirPath: string) => void;
-}) {
-  const segments = path.split('/').filter(Boolean);
-  return (
-    <div className={`flex min-w-0 flex-1 items-center overflow-x-auto ${TAB_SCROLL_STYLE}`} style={NO_DRAG}>
-      <div className="flex items-center gap-1 whitespace-nowrap text-xs font-mono">
-        {segments.map((seg, i) => {
-          const isLast = i === segments.length - 1;
-          const dirPath = segments.slice(0, i + 1).join('/');
-          return (
-            <span key={dirPath} className="flex items-center gap-1">
-              {i > 0 && <span className="flex-shrink-0 text-muted-foreground/50">›</span>}
-              {isLast ? (
-                <span className="text-foreground" title={path}>{seg}</span>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => onOpenDir(dirPath)}
-                  className="flex-shrink-0 text-muted-foreground hover:text-foreground"
-                  title={`Reveal ${dirPath}`}
-                >
-                  {seg}
-                </button>
-              )}
-            </span>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-/** One row of the Changes overflow menu: icon + label, plus a check when the
- *  toggle is on. Omit `active` for plain action rows (Refresh). */
-function GitMenuItem({
-  icon,
-  label,
-  active,
-  onClick,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  active?: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-foreground hover:bg-muted/40"
-    >
-      <span className="text-muted-foreground">{icon}</span>
-      <span className="flex-1">{label}</span>
-      {active && <Check className="h-3.5 w-3.5 text-foreground" />}
-    </button>
-  );
-}
-
-/** Icon button with a radix tooltip label. `active` gives the on-state tint.
- *  Must render inside a TooltipProvider (the panel wraps everything in one). */
-function TipButton({
-  label,
-  active = false,
-  disabled = false,
-  side = 'bottom',
-  extraClass = '',
-  onClick,
-  children,
-}: {
-  label: string;
-  active?: boolean;
-  disabled?: boolean;
-  side?: 'top' | 'bottom' | 'left' | 'right';
-  extraClass?: string;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <button
-          type="button"
-          aria-label={label}
-          onClick={onClick}
-          disabled={disabled}
-          className={`p-1 rounded hover:bg-muted hover:text-foreground disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent ${active ? 'text-foreground' : 'text-muted-foreground'} ${extraClass}`}
-        >
-          {children}
-        </button>
-      </TooltipTrigger>
-      <TooltipContent
-        side={side}
-        className="bg-menu text-menu-foreground border border-menu-border shadow-md"
-      >
-        {label}
-      </TooltipContent>
-    </Tooltip>
   );
 }
 

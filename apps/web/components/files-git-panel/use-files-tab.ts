@@ -1,45 +1,22 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
-import type { FileEntry, ReadFileResult } from './rpc';
-import {
-  rpcListFiles,
-  rpcReadFile,
-  rpcStatFile,
-  rpcWriteFile,
-  rpcGitShowFile,
-  isWriteConflict,
-} from './rpc';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { FileEntry } from './rpc';
 import { loadExpansion, saveExpansion, loadFileTabs, saveFileTabs } from './panel-storage';
 import { ancestorPaths } from './tree';
-import { PollBackoff, isDaemonUnreachable } from './stat-poll';
-import { RpcError } from '@/lib/ws-client';
+import { nextActiveAfterClose, type OpenFile, type DiffBaseRef } from './file-tabs';
 import {
-  indexOfTab,
-  withLoadingTab,
-  replacePreviewSlot,
-  patchTab,
-  removeTab,
-  nextActiveAfterClose,
-  type OpenFile,
-  type DiffBase,
-  type DiffBaseRef,
-} from './file-tabs';
+  fileViewState,
+  readAutosavePref,
+  readDiffBaseRefPref,
+  writeAutosavePref,
+  writeDiffBaseRefPref,
+  type FileView,
+} from './workspace-files';
+import { useWorkspaceFiles } from './use-workspace-files';
 
 // The viewer imports this name; keep it as an alias of the tab shape.
 export type FileViewState = OpenFile;
-
-/** How often open editable tabs are stat-polled for an on-disk change. */
-const POLL_MS = 2500;
-/** Debounce before an autosave fires after the last keystroke. */
-const AUTOSAVE_MS = 1000;
-/** localStorage key for the (global) autosave preference. */
-const AUTOSAVE_KEY = 'vicoa:files:autosave';
-/** localStorage key for the (global) diff-baseline preference: which revision a
- *  freshly opened diff compares against — `'HEAD'` (default) or the staged
- *  `'index'`. Remembered across sessions so the last HEAD-vs-staged choice
- *  sticks. */
-const DIFF_BASE_REF_KEY = 'vicoa:files:diff-base-ref';
 
 interface UseFilesTabArgs {
   machineId: string | null;
@@ -48,9 +25,9 @@ interface UseFilesTabArgs {
 }
 
 interface UseFilesTabApi {
-  listings: Map<string, FileEntry[] | null>;
+  listings: ReadonlyMap<string, FileEntry[] | null>;
   expanded: Set<string>;
-  listingErrors: Map<string, string>;
+  listingErrors: ReadonlyMap<string, string>;
   rootError: string | null;
   openFiles: OpenFile[];
   activeFilePath: string | null;
@@ -96,13 +73,28 @@ interface UseFilesTabApi {
   reloadFromDisk: (path: string) => void;
 }
 
+function patchView(tabs: FileView[], path: string, patch: Partial<Omit<FileView, 'path'>>): FileView[] {
+  const i = tabs.findIndex((t) => t.path === path);
+  if (i < 0) return tabs;
+  const next = tabs.slice();
+  next[i] = { ...next[i], ...patch, path };
+  return next;
+}
+
+let holderCount = 0;
+
+/**
+ * One session's files panel: its file tree expansion and its open file tabs
+ * (which, in what order, preview, edit or diff, scroll position). The files'
+ * content and unsaved edits live in the workspace's shared store
+ * (workspace-files.ts); this panel holds the ones its tabs show.
+ */
 export function useFilesTab(args: UseFilesTabArgs): UseFilesTabApi {
   const { machineId, cwd, instanceId } = args;
-  const [listings, setListings] = useState<Map<string, FileEntry[] | null>>(new Map());
+  const { store, snapshot } = useWorkspaceFiles(machineId, cwd);
+  const [holder] = useState(() => `files-panel-${++holderCount}`);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const [listingErrors, setListingErrors] = useState<Map<string, string>>(new Map());
-  const [rootError, setRootError] = useState<string | null>(null);
-  const [openFiles, setOpenFiles] = useState<OpenFile[]>([]);
+  const [tabs, setTabs] = useState<FileView[]>([]);
   const [activeFilePath, setActiveFilePath] = useState<string | null>(null);
   const [autosaveEnabled, setAutosaveEnabledState] = useState(false);
   // Restore runs once per session; `hydratedInstance` (state, not a ref) gates
@@ -111,34 +103,59 @@ export function useFilesTab(args: UseFilesTabArgs): UseFilesTabApi {
   // wipe the saved layout in the same commit that schedules the restore.
   const restoredRef = useRef<string | null>(null);
   const [hydratedInstance, setHydratedInstance] = useState<string | null>(null);
-  const machineIdRef = useRef(machineId);
-  const cwdRef = useRef(cwd);
-  const openFilesRef = useRef(openFiles);
-  const listingsRef = useRef(listings);
-  const activeFilePathRef = useRef(activeFilePath);
-  const autosaveEnabledRef = useRef(autosaveEnabled);
-  // Stat-poll pacing (see `pollOpenFiles`): the hold after an unreachable
-  // daemon, and whether a round is still running.
-  const pollBackoff = useRef(new PollBackoff());
-  const pollInFlight = useRef(false);
-  // Remembered HEAD-vs-staged diff baseline (a global preference, like autosave).
-  // A ref, not state: it only seeds new diff tabs, so it needs no re-render, and
-  // reading localStorage post-mount keeps SSR output stable.
-  const preferredBaseRefRef = useRef<DiffBaseRef>('HEAD');
-  machineIdRef.current = machineId;
-  cwdRef.current = cwd;
-  openFilesRef.current = openFiles;
-  listingsRef.current = listings;
-  activeFilePathRef.current = activeFilePath;
-  autosaveEnabledRef.current = autosaveEnabled;
-  // Pending autosave timers and in-flight/queued save bookkeeping, keyed by
-  // path. Refs (not state) — they must survive re-renders without triggering one.
-  const autosaveTimers = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
-  const savingPaths = useRef<Set<string>>(new Set());
-  const resavePaths = useRef<Set<string>>(new Set());
-  // `saveFile` schedules itself (autosave, resave-after-inflight) via this ref
-  // to sidestep the useCallback self-reference bootstrap problem.
-  const saveFileRef = useRef<(path: string, opts?: { force?: boolean }) => void>(() => {});
+  const storeRef = useRef(store);
+  const snapshotRef = useRef(snapshot);
+  const tabsRef = useRef(tabs);
+  storeRef.current = store;
+  snapshotRef.current = snapshot;
+  tabsRef.current = tabs;
+  // The paths this panel holds open in the store. Opening is immediate (the
+  // baseline fetch needs the buffer there); releasing follows the tab list.
+  const heldRef = useRef<Set<string>>(new Set());
+
+  const hold = useCallback(
+    (path: string) => {
+      const s = storeRef.current;
+      if (!s) return;
+      heldRef.current.add(path);
+      s.open(path, holder);
+    },
+    [holder],
+  );
+
+  useEffect(() => {
+    if (!store) return;
+    const want = new Set(tabs.map((t) => t.path));
+    for (const path of want) {
+      if (!heldRef.current.has(path)) {
+        heldRef.current.add(path);
+        store.open(path, holder);
+      }
+    }
+    for (const path of [...heldRef.current]) {
+      if (!want.has(path)) {
+        heldRef.current.delete(path);
+        store.release(path, holder);
+      }
+    }
+  }, [store, tabs, holder]);
+
+  // Another workspace, or gone: let go of everything this panel held.
+  useEffect(() => {
+    if (!store) return;
+    const held = heldRef.current;
+    return () => {
+      for (const path of held) store.release(path, holder);
+      held.clear();
+    };
+  }, [store, holder]);
+
+  // The file on screen is polled for on-disk changes even when read-only.
+  useEffect(() => {
+    if (!store || !activeFilePath) return;
+    store.setShown(activeFilePath, holder, true);
+    return () => store.setShown(activeFilePath, holder, false);
+  }, [store, activeFilePath, holder]);
 
   // Hydrate expansion state when instance changes.
   useEffect(() => {
@@ -155,89 +172,19 @@ export function useFilesTab(args: UseFilesTabArgs): UseFilesTabApi {
     [instanceId],
   );
 
-  const fetchListing = useCallback(
-    async (path: string): Promise<void> => {
-      const mId = machineIdRef.current;
-      const c = cwdRef.current;
-      if (!mId || !c) return;
-      // Only flag "in-flight = null" when there's no cached array. A refresh
-      // over an existing listing keeps the array visible until the new one
-      // arrives, so a failed refresh doesn't wipe out last-good data.
-      setListings((prev) => {
-        const existing = prev.get(path);
-        if (Array.isArray(existing)) return prev;
-        const next = new Map(prev);
-        next.set(path, null);
-        return next;
-      });
-      try {
-        const result = await rpcListFiles(mId, c, path);
-        setListings((prev) => {
-          const next = new Map(prev);
-          next.set(path, result.entries);
-          return next;
-        });
-        setListingErrors((prev) => {
-          if (!prev.has(path)) return prev;
-          const next = new Map(prev);
-          next.delete(path);
-          return next;
-        });
-        if (path === '') setRootError(null);
-      } catch (err) {
-        const code = err instanceof RpcError ? err.code : 'unknown';
-        setListings((prev) => {
-          const next = new Map(prev);
-          // Drop the null placeholder; preserve any cached array.
-          if (next.get(path) === null) next.delete(path);
-          return next;
-        });
-        if (path === '') {
-          setRootError(code);
-        } else {
-          setListingErrors((prev) => {
-            const next = new Map(prev);
-            next.set(path, code);
-            return next;
-          });
-        }
-      }
-    },
-    [],
-  );
-
-  // Reset cached state and kick off a root listing whenever the target
-  // machine/cwd changes. Merged into one effect so the reset's `setListings`
-  // is guaranteed to apply before the fetch decision (splitting them caused
-  // the fetch closure to read a stale `listings.has('')` from the previous
-  // session and skip fetching, leaving the tree stuck on a skeleton).
+  // Reset the tab list and refresh the root listing whenever the target
+  // workspace or session changes. The listings themselves are the
+  // workspace's, so a session switch within one folder keeps them on screen
+  // while the root reloads. Re-arms the once-per-session restore below: under
+  // React StrictMode (dev) the mount effects fire twice — reset → restore →
+  // reset → restore — and without re-arming, the second reset would wipe the
+  // just-restored tabs while the second restore skipped.
   useEffect(() => {
-    // Tabs are being wiped — drop any pending autosave timers / save bookkeeping
-    // so they can't fire against the previous session's paths.
-    for (const timer of autosaveTimers.current.values()) clearTimeout(timer);
-    autosaveTimers.current.clear();
-    savingPaths.current.clear();
-    resavePaths.current.clear();
-    pollBackoff.current.reset();
-    setListings(new Map());
-    setListingErrors(new Map());
-    setRootError(null);
-    setOpenFiles([]);
+    setTabs([]);
     setActiveFilePath(null);
-    // Re-arm the once-per-session restore so it re-runs after this clear. Under
-    // React StrictMode (dev) the mount effects fire twice — reset → restore →
-    // reset → restore — and without re-arming, the second reset would wipe the
-    // just-restored tabs while the second restore skipped (its ref still set),
-    // leaving an empty list that then gets persisted over the saved layout. This
-    // surfaced once the panel started unmounting on a session switch.
     restoredRef.current = null;
-    if (machineId && cwd) {
-      void fetchListing('');
-    }
-    // `instanceId` is included so switching to another session that happens to
-    // share the same machine/cwd still clears the previous session's tabs
-    // before its own restore runs (otherwise the two would merge).
-  }, [machineId, cwd, instanceId, fetchListing]);
+    if (store) void store.fetchListing('');
+  }, [store, instanceId]);
 
   const toggleDir = useCallback(
     (path: string) => {
@@ -251,12 +198,12 @@ export function useFilesTab(args: UseFilesTabArgs): UseFilesTabApi {
         }
         persistExpansion(next);
         if (!wasExpanded) {
-          void fetchListing(path);
+          void storeRef.current?.fetchListing(path);
         }
         return next;
       });
     },
-    [fetchListing, persistExpansion],
+    [persistExpansion],
   );
 
   // Expand the tree from the root down to `dirPath`, fetching any ancestor
@@ -273,135 +220,25 @@ export function useFilesTab(args: UseFilesTabArgs): UseFilesTabApi {
         return next;
       });
       for (const p of prefixes) {
-        if (!Array.isArray(listingsRef.current.get(p))) void fetchListing(p);
+        if (!Array.isArray(snapshotRef.current.listings.get(p))) void storeRef.current?.fetchListing(p);
       }
     },
-    [persistExpansion, fetchListing],
+    [persistExpansion],
   );
 
-  // Read `path`'s contents into its (already-created loading) tab. Split out of
-  // fetchFile so the preview-slot replacement can reuse the fetch without
-  // re-appending a tab. A late result for a closed tab is dropped by patchTab.
-  const loadFileContent = useCallback(async (path: string) => {
-    const mId = machineIdRef.current;
-    const c = cwdRef.current;
-    if (!mId || !c) return;
-    try {
-      const result = await rpcReadFile(mId, c, path);
-      // Editable text files (the daemon returned a hash) open ready to edit —
-      // no mode switch. Binary/truncated/old-daemon files stay read-only.
-      const editable = typeof result.content_hash === 'string';
-      setOpenFiles((prev) =>
-        patchTab(prev, path, {
-          loading: false,
-          result,
-          error: null,
-          baseHash: result.content_hash ?? null,
-          editing: editable,
-          draft: editable ? result.content : null,
-          dirty: false,
-          externalChange: false,
-          saveError: null,
-        }),
-      );
-    } catch (err) {
-      const code = err instanceof RpcError ? err.code : 'unknown';
-      setOpenFiles((prev) => patchTab(prev, path, { loading: false, result: null, error: code }));
-    }
-  }, []);
-
-  // Append (or reset) `path`'s tab to a loading placeholder, then load it.
-  // `mode` sets the tab's view mode when given (a first open picks the surface;
-  // a plain refetch omits it so the current mode is preserved). `preview` marks
-  // a freshly-appended tab as a preview.
-  const fetchFile = useCallback(
-    async (
-      path: string,
-      mode?: 'edit' | 'diff',
-      preview?: boolean,
-      scrollLine?: number,
-      scrollOffset?: number,
-    ) => {
-      const mId = machineIdRef.current;
-      const c = cwdRef.current;
-      if (!mId || !c) return;
-      setOpenFiles((prev) => {
-        let next = withLoadingTab(prev, path);
-        if (mode) next = patchTab(next, path, { viewMode: mode });
-        if (preview) next = patchTab(next, path, { preview: true });
-        // Seed the restored scroll position so the surface opens where it was
-        // left (survives the async content load via patchTab's merge).
-        if (scrollLine != null) next = patchTab(next, path, { scrollLine, scrollOffset });
-        return next;
-      });
-      await loadFileContent(path);
-    },
-    [loadFileContent],
-  );
-
-  // Load the diff baseline for `path` into `tab.base` (the diff's read-only
-  // "original"). The revision is the tab's `baseRef` — `HEAD` (default) or the
-  // staged index blob (`''` → `git show :<path>`); `baseRefArg` overrides it so
-  // a just-requested flip fetches the new ref without waiting for the state
-  // commit. A path absent at the ref (a new/untracked file, or nothing staged)
-  // resolves to an empty baseline; binary/truncated/old-daemon responses set
-  // `base.error` so the viewer falls back to the read-only inline diff.
-  const fetchBase = useCallback(async (path: string, baseRefArg?: DiffBaseRef) => {
-    const mId = machineIdRef.current;
-    const c = cwdRef.current;
-    if (!mId || !c) return;
-    const baseRef =
-      baseRefArg ?? openFilesRef.current.find((t) => t.path === path)?.baseRef ?? 'HEAD';
-    const ref = baseRef === 'index' ? '' : 'HEAD';
-    setOpenFiles((prev) => patchTab(prev, path, { base: { loading: true, content: '', error: null } }));
-    try {
-      const res = await rpcGitShowFile(mId, c, path, ref);
-      let base: DiffBase;
-      if (res.not_in_ref) {
-        base = { loading: false, content: '', error: null };
-      } else if (res.is_binary || res.truncated || typeof res.content !== 'string') {
-        base = { loading: false, content: '', error: 'unsupported' };
-      } else {
-        base = { loading: false, content: res.content, error: null };
-      }
-      setOpenFiles((prev) => patchTab(prev, path, { base }));
-    } catch (err) {
-      const code = err instanceof RpcError ? err.code : 'unknown';
-      setOpenFiles((prev) => patchTab(prev, path, { base: { loading: false, content: '', error: code } }));
-    }
-  }, []);
-
-  // Fetch the baseline unless it's already loading or successfully loaded.
-  // A previously-errored baseline is retried.
-  const ensureBase = useCallback(
-    (path: string) => {
-      const base = openFilesRef.current.find((t) => t.path === path)?.base;
-      if (base && (base.loading || base.error === null)) return;
-      // A tab's first diff load adopts the user's remembered HEAD-vs-staged
-      // preference (index == HEAD for an unstaged file, so this is a no-op
-      // there). A retry after an error keeps whatever ref the tab is on.
-      if (base == null && preferredBaseRefRef.current !== 'HEAD') {
-        const baseRef = preferredBaseRefRef.current;
-        setOpenFiles((prev) => patchTab(prev, path, { baseRef }));
-        void fetchBase(path, baseRef);
-        return;
-      }
-      void fetchBase(path);
-    },
-    [fetchBase],
-  );
-
-  // Clear a tab's pending-save bookkeeping (autosave timer + in-flight/queued
-  // save flags) without touching the tab list — used when a tab is closed or
-  // when its preview slot is reused for another file.
-  const clearTabBookkeeping = useCallback((path: string) => {
-    const timer = autosaveTimers.current.get(path);
-    if (timer) {
-      clearTimeout(timer);
-      autosaveTimers.current.delete(path);
-    }
-    savingPaths.current.delete(path);
-    resavePaths.current.delete(path);
+  // Load the tab's diff baseline unless it's loading or loaded. A tab's first
+  // diff adopts the user's remembered HEAD-vs-staged preference (index == HEAD
+  // for an unstaged file, so this is a no-op there); a retry after an error
+  // keeps whatever ref the tab is on.
+  const ensureBase = useCallback((path: string) => {
+    const s = storeRef.current;
+    if (!s) return;
+    const ref = tabsRef.current.find((t) => t.path === path)?.baseRef ?? readDiffBaseRefPref();
+    setTabs((prev) => {
+      const tab = prev.find((t) => t.path === path);
+      return tab && tab.baseRef === null ? patchView(prev, path, { baseRef: ref }) : prev;
+    });
+    s.ensureBase(path, ref);
   }, []);
 
   // Open a file as a tab (or focus it if already open).
@@ -410,7 +247,6 @@ export function useFilesTab(args: UseFilesTabArgs): UseFilesTabApi {
   //  - `opts.preview` (single click) reuses the one preview slot: a clean
   //    preview tab is replaced in place, so browsing files doesn't pile up tabs.
   //    A non-preview open (double click) opens/commits a permanent tab.
-  // Skips the refetch when the tab already holds a successful result.
   const openFile = useCallback(
     (
       path: string,
@@ -423,74 +259,75 @@ export function useFilesTab(args: UseFilesTabArgs): UseFilesTabApi {
     ) => {
       const mode = opts?.mode;
       const preview = opts?.preview ?? false;
-      // Only used when opening a *fresh* tab (session restore) — an already-open
-      // tab keeps whatever scroll position it currently has.
-      const scrollLine = opts?.scrollLine;
-      const scrollOffset = opts?.scrollOffset;
       setActiveFilePath(path);
-      const tabs = openFilesRef.current;
-      const existing = tabs.find((t) => t.path === path);
+      const current = tabsRef.current;
+      const existing = current.find((t) => t.path === path);
       if (existing) {
-        const patch: Partial<Omit<OpenFile, 'path'>> = {};
+        const patch: Partial<Omit<FileView, 'path'>> = {};
         if (mode && existing.viewMode !== mode) patch.viewMode = mode;
         if (!preview && existing.preview) patch.preview = false; // double-click promotes
-        if (Object.keys(patch).length > 0) setOpenFiles((prev) => patchTab(prev, path, patch));
+        if (Object.keys(patch).length > 0) setTabs((prev) => patchView(prev, path, patch));
+        // Re-reads a tab that failed to load; a loaded one stays as it is.
+        hold(path);
         if ((mode ?? existing.viewMode) === 'diff') ensureBase(path);
-        if (existing.result && !existing.error) return;
-        void fetchFile(path);
         return;
       }
+      // Only used when opening a *fresh* tab (session restore, a file link) —
+      // an already-open tab keeps whatever scroll position it currently has.
+      const entry: FileView = {
+        path,
+        viewMode: mode ?? 'edit',
+        baseRef: null,
+        preview,
+        scrollLine: opts?.scrollLine,
+        scrollOffset: opts?.scrollOffset,
+      };
       if (preview) {
-        const prevPreview = tabs.find((t) => t.preview);
-        if (prevPreview && !prevPreview.dirty) {
+        const prevPreview = current.find((t) => t.preview);
+        const prevDirty = prevPreview
+          ? (snapshotRef.current.buffers.get(prevPreview.path)?.dirty ?? false)
+          : false;
+        if (prevPreview && !prevDirty) {
           // Reuse the clean preview slot in place (keeps tab order stable).
-          clearTabBookkeeping(prevPreview.path);
-          setOpenFiles((prev) => {
-            let next = replacePreviewSlot(prev, prevPreview.path, path);
-            if (mode) next = patchTab(next, path, { viewMode: mode });
+          setTabs((prev) => {
+            const i = prev.findIndex((t) => t.path === prevPreview.path);
+            if (i < 0) return prev;
+            const next = prev.slice();
+            next[i] = { path, viewMode: mode ?? 'edit', baseRef: null, preview: true };
             return next;
           });
-          void loadFileContent(path);
+          hold(path);
           if (mode === 'diff') ensureBase(path);
           return;
         }
-        if (prevPreview && prevPreview.dirty) {
+        if (prevPreview) {
           // Protect unsaved edits: promote the dirty preview, open a new one.
-          setOpenFiles((prev) => patchTab(prev, prevPreview.path, { preview: false }));
+          setTabs((prev) => patchView(prev, prevPreview.path, { preview: false }));
         }
-        void fetchFile(path, mode ?? 'edit', true, scrollLine, scrollOffset);
-        if (mode === 'diff') ensureBase(path);
-        return;
       }
-      void fetchFile(path, mode ?? 'edit', false, scrollLine, scrollOffset);
+      setTabs((prev) => (prev.some((t) => t.path === path) ? prev : [...prev, entry]));
+      hold(path);
       if (mode === 'diff') ensureBase(path);
     },
-    [fetchFile, loadFileContent, ensureBase, clearTabBookkeeping],
+    [hold, ensureBase],
   );
 
   const setViewMode = useCallback(
     (path: string, mode: 'edit' | 'diff') => {
-      setOpenFiles((prev) => patchTab(prev, path, { viewMode: mode }));
+      setTabs((prev) => patchView(prev, path, { viewMode: mode }));
       if (mode === 'diff') ensureBase(path);
     },
     [ensureBase],
   );
 
   // Flip which revision the diff is compared against (HEAD ⇄ staged index) and
-  // reload the baseline for the new ref. Passing `baseRef` through to fetchBase
-  // avoids reading the not-yet-committed tab state. The choice is also remembered
+  // reload the baseline for the new ref. The choice is also remembered
   // globally, so the next diff a user opens starts on the same baseline.
-  const setDiffBaseRef = useCallback(
-    (path: string, baseRef: DiffBaseRef) => {
-      preferredBaseRefRef.current = baseRef;
-      if (typeof window !== 'undefined') {
-        window.localStorage.setItem(DIFF_BASE_REF_KEY, baseRef);
-      }
-      setOpenFiles((prev) => patchTab(prev, path, { baseRef }));
-      void fetchBase(path, baseRef);
-    },
-    [fetchBase],
-  );
+  const setDiffBaseRef = useCallback((path: string, baseRef: DiffBaseRef) => {
+    writeDiffBaseRefPref(baseRef);
+    setTabs((prev) => patchView(prev, path, { baseRef }));
+    void storeRef.current?.fetchBase(path, baseRef);
+  }, []);
 
   const activateFile = useCallback((path: string | null) => setActiveFilePath(path), []);
 
@@ -500,8 +337,8 @@ export function useFilesTab(args: UseFilesTabArgs): UseFilesTabApi {
   // reports doesn't churn state or re-persist needlessly. At the top of the file
   // (line 1) the anchor is cleared so a fresh open starts at the top.
   const setScrollAnchor = useCallback((path: string, line: number, offset: number) => {
-    setOpenFiles((prev) => {
-      const i = indexOfTab(prev, path);
+    setTabs((prev) => {
+      const i = prev.findIndex((t) => t.path === path);
       if (i < 0) return prev;
       const nextLine = line > 1 ? line : undefined;
       const nextOffset = nextLine !== undefined && offset > 0 ? offset : undefined;
@@ -512,256 +349,75 @@ export function useFilesTab(args: UseFilesTabArgs): UseFilesTabApi {
     });
   }, []);
 
-  const closeFileTab = useCallback(
-    (path: string) => {
-      clearTabBookkeeping(path);
-      setActiveFilePath((prev) => nextActiveAfterClose(openFilesRef.current, prev, path));
-      setOpenFiles((prev) => removeTab(prev, path));
-    },
-    [clearTabBookkeeping],
-  );
+  const closeFileTab = useCallback((path: string) => {
+    setActiveFilePath((prev) => nextActiveAfterClose(tabsRef.current, prev, path));
+    setTabs((prev) => prev.filter((t) => t.path !== path));
+  }, []);
 
   const refreshAll = useCallback(() => {
-    if (!machineId || !cwd) return;
-    void fetchListing('');
+    const s = storeRef.current;
+    if (!s) return;
+    void s.fetchListing('');
     for (const path of expanded) {
-      void fetchListing(path);
+      void s.fetchListing(path);
     }
-    // Never refetch a tab that's mid-edit — it would blow away the unsaved
-    // buffer. The poll keeps editing tabs fresh via a non-destructive path.
+    // Never refetch a file that's mid-edit — it would blow away the unsaved
+    // buffer. The poll keeps editing buffers fresh via a non-destructive path.
     if (activeFilePath) {
-      const at = openFilesRef.current.find((t) => t.path === activeFilePath);
-      if (!at?.editing) void fetchFile(activeFilePath);
+      const buffer = snapshotRef.current.buffers.get(activeFilePath);
+      if (!buffer?.editing) void s.reload(activeFilePath);
       // Diff tabs leave the working side alone (unsaved edits), but the baseline
       // may have moved (a commit, or a stage/unstage when comparing against the
       // index), so refresh the diff's "original" for the tab's current ref.
-      if (at?.viewMode === 'diff') void fetchBase(activeFilePath);
+      const tab = tabsRef.current.find((t) => t.path === activeFilePath);
+      if (tab?.viewMode === 'diff') void s.fetchBase(activeFilePath, tab.baseRef ?? 'HEAD');
     }
-  }, [machineId, cwd, fetchListing, expanded, activeFilePath, fetchFile, fetchBase]);
+  }, [expanded, activeFilePath]);
 
-  // ── Editing engine ────────────────────────────────────────────────────────
+  // ── Editing ───────────────────────────────────────────────────────────────
 
-  const clearAutosaveTimer = useCallback((path: string) => {
-    const timer = autosaveTimers.current.get(path);
-    if (timer) {
-      clearTimeout(timer);
-      autosaveTimers.current.delete(path);
-    }
-  }, []);
-
-  // Persisted (global) autosave + diff-baseline preferences.
+  // Persisted (global) autosave preference; the store reads it on each edit.
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    setAutosaveEnabledState(window.localStorage.getItem(AUTOSAVE_KEY) === '1');
-    const storedBaseRef = window.localStorage.getItem(DIFF_BASE_REF_KEY);
-    if (storedBaseRef === 'index' || storedBaseRef === 'HEAD') {
-      preferredBaseRefRef.current = storedBaseRef;
-    }
+    setAutosaveEnabledState(readAutosavePref());
   }, []);
   const setAutosaveEnabled = useCallback((on: boolean) => {
     setAutosaveEnabledState(on);
-    autosaveEnabledRef.current = on;
-    if (typeof window !== 'undefined') {
-      window.localStorage.setItem(AUTOSAVE_KEY, on ? '1' : '0');
-    }
+    writeAutosavePref(on);
   }, []);
 
   const updateDraft = useCallback((path: string, content: string) => {
-    setOpenFiles((prev) => {
-      const i = indexOfTab(prev, path);
-      if (i < 0 || !prev[i].editing) return prev;
-      const t = prev[i];
-      const dirty = content !== (t.result?.content ?? '');
-      // Editing a preview tab commits it — otherwise the next single-click would
-      // discard the unsaved change by reusing its slot.
-      const preview = t.preview && !dirty;
-      if (t.draft === content && t.dirty === dirty && t.preview === preview) return prev;
-      const next = prev.slice();
-      next[i] = { ...t, draft: content, dirty, preview };
-      return next;
-    });
-    if (autosaveEnabledRef.current) {
-      clearAutosaveTimer(path);
-      autosaveTimers.current.set(
-        path,
-        setTimeout(() => {
-          autosaveTimers.current.delete(path);
-          saveFileRef.current(path);
-        }, AUTOSAVE_MS),
-      );
-    }
-  }, [clearAutosaveTimer]);
-
-  const saveFile = useCallback(
-    async (path: string, opts?: { force?: boolean }) => {
-      const force = opts?.force ?? false;
-      const mId = machineIdRef.current;
-      const c = cwdRef.current;
-      if (!mId || !c) return;
-      const tab = openFilesRef.current.find((t) => t.path === path);
-      if (!tab || !tab.editing || tab.draft == null) return;
-      // Nothing to write unless there are unsaved edits — but a forced save
-      // (banner "Overwrite") always goes through.
-      if (!force && !tab.dirty) return;
-      // Coalesce concurrent saves: one in flight, at most one queued.
-      if (savingPaths.current.has(path)) {
-        resavePaths.current.add(path);
-        return;
-      }
-      savingPaths.current.add(path);
-      clearAutosaveTimer(path); // an explicit save preempts the pending autosave
-      const sent = tab.draft;
-      const base = tab.baseHash;
-      setOpenFiles((prev) => patchTab(prev, path, { saving: true, saveError: null }));
-      try {
-        const res = await rpcWriteFile(mId, c, path, sent, base, force);
-        if (isWriteConflict(res)) {
-          setOpenFiles((prev) => patchTab(prev, path, { saving: false, externalChange: true }));
-          return;
-        }
-        setOpenFiles((prev) => {
-          const i = indexOfTab(prev, path);
-          if (i < 0) return prev;
-          const t = prev[i];
-          const next = prev.slice();
-          const newResult: ReadFileResult | null = t.result
-            ? { ...t.result, content: sent, size: res.size, content_hash: res.content_hash }
-            : t.result;
-          next[i] = {
-            ...t,
-            result: newResult,
-            baseHash: res.content_hash,
-            saving: false,
-            saveError: null,
-            externalChange: false,
-            // Keystrokes may have landed while the write was in flight.
-            dirty: t.draft !== sent,
-          };
-          return next;
-        });
-      } catch (err) {
-        const code = err instanceof RpcError ? err.code : 'unknown';
-        setOpenFiles((prev) => patchTab(prev, path, { saving: false, saveError: code }));
-      } finally {
-        savingPaths.current.delete(path);
-        if (resavePaths.current.has(path)) {
-          resavePaths.current.delete(path);
-          saveFileRef.current(path, { force });
-        }
-      }
-    },
-    [clearAutosaveTimer],
-  );
-  // Keep the ref pointing at the latest closure for self-scheduling.
-  saveFileRef.current = (path, opts) => {
-    void saveFile(path, opts);
-  };
-
-  // Non-destructive reload: take the current on-disk content into the tab
-  // (used by the poll for clean tabs and the banner's "Reload"). No loading
-  // skeleton — the content simply refreshes in place.
-  const quietReload = useCallback(async (path: string) => {
-    const mId = machineIdRef.current;
-    const c = cwdRef.current;
-    if (!mId || !c) return;
-    try {
-      const result = await rpcReadFile(mId, c, path);
-      setOpenFiles((prev) => {
-        const i = indexOfTab(prev, path);
-        if (i < 0) return prev;
-        const t = prev[i];
-        const next = prev.slice();
-        const base = result.content_hash ?? null;
-        next[i] = t.editing
-          ? { ...t, result, error: null, loading: false, baseHash: base, draft: result.content, dirty: false, externalChange: false }
-          : { ...t, result, error: null, loading: false, baseHash: base, externalChange: false };
-        return next;
+    const dirty = storeRef.current?.updateDraft(path, content) ?? false;
+    // Editing a preview tab commits it — otherwise the next single-click would
+    // discard the unsaved change by reusing its slot.
+    if (dirty) {
+      setTabs((prev) => {
+        const tab = prev.find((t) => t.path === path);
+        return tab?.preview ? patchView(prev, path, { preview: false }) : prev;
       });
-    } catch {
-      // Transient (offline / momentarily gone) — leave state; the poll retries.
     }
   }, []);
 
-  // Poll open editable tabs for an on-disk change the user should know about.
-  // Skipped while the page is hidden (nobody is looking), while a previous
-  // round is still in flight (an offline daemon makes each call wait out the
-  // relay's grace window, longer than the tick), and while the backoff is
-  // holding it off after the daemon proved unreachable — see `stat-poll.ts`.
-  const pollOpenFiles = useCallback(async () => {
-    const mId = machineIdRef.current;
-    const c = cwdRef.current;
-    if (!mId || !c) return;
-    if (typeof document !== 'undefined' && document.hidden) return;
-    if (pollInFlight.current || pollBackoff.current.paused()) return;
-    pollInFlight.current = true;
-    try {
-      const active = activeFilePathRef.current;
-      for (const t of openFilesRef.current) {
-        if (t.baseHash == null || t.loading || t.saving) continue;
-        // Only the tabs that care: any editing tab, plus the active viewer.
-        if (!t.editing && t.path !== active) continue;
-        let stat;
-        try {
-          stat = await rpcStatFile(mId, c, t.path);
-        } catch (err) {
-          if (err instanceof RpcError && isDaemonUnreachable(err.code)) {
-            pollBackoff.current.fail();
-            return; // the other tabs live on the same daemon — no point asking
-          }
-          continue; // deleted / unreadable — retry next round
-        }
-        pollBackoff.current.reset();
-        if (stat.content_hash === t.baseHash) continue; // unchanged (incl. our own save)
-        if (t.editing && t.dirty) {
-          setOpenFiles((prev) => patchTab(prev, t.path, { externalChange: true }));
-        } else {
-          void quietReload(t.path); // clean viewer / untouched edit → take disk
-        }
-      }
-    } finally {
-      pollInFlight.current = false;
-    }
-  }, [quietReload]);
+  const saveFile = useCallback((path: string, opts?: { force?: boolean }) => {
+    void storeRef.current?.save(path, opts);
+  }, []);
 
-  useEffect(() => {
-    const id = setInterval(() => void pollOpenFiles(), POLL_MS);
-    // Coming back to the page: drop any hold and look right away, so a file
-    // the agent rewrote while the tab was in the background refreshes at once
-    // rather than after whatever remained of a 60s backoff.
-    const onVisible = () => {
-      if (document.hidden) return;
-      pollBackoff.current.reset();
-      void pollOpenFiles();
-    };
-    document.addEventListener('visibilitychange', onVisible);
-    return () => {
-      clearInterval(id);
-      document.removeEventListener('visibilitychange', onVisible);
-    };
-  }, [pollOpenFiles]);
-
-  // Clear all pending autosave timers on unmount.
-  useEffect(() => {
-    const timers = autosaveTimers.current;
-    return () => {
-      for (const timer of timers.values()) clearTimeout(timer);
-      timers.clear();
-    };
+  const reloadFromDisk = useCallback((path: string) => {
+    void storeRef.current?.quietReload(path);
   }, []);
 
   // Restore persisted file tabs once per session (desktop). Declared after the
   // reset effect above, so it runs later in the same effect flush and the
-  // reset's `setOpenFiles([])` doesn't undo the reopened tabs. A file that no
-  // longer exists on disk reopens as an error tab (existing fetchFile path).
+  // reset's `setTabs([])` doesn't undo the reopened tabs. A file that no
+  // longer exists on disk reopens as an error tab.
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    if (!machineId || !cwd) return;
+    if (!store) return;
     if (restoredRef.current === instanceId) return;
     restoredRef.current = instanceId;
     const saved = loadFileTabs(window.localStorage, instanceId);
     if (saved.openFiles.length > 0) {
       // Reopen each tab in its saved surface so a diff reopens as a diff (which
-      // also refetches its HEAD baseline via openFile's diff path).
+      // also refetches its baseline via openFile's diff path).
       for (const tab of saved.openFiles)
         openFile(tab.path, {
           mode: tab.viewMode,
@@ -773,7 +429,7 @@ export function useFilesTab(args: UseFilesTabArgs): UseFilesTabApi {
     // Flip the persistence gate in a *later* commit (a state change forces a
     // re-render), by which point the reopened tabs have committed.
     setHydratedInstance(instanceId);
-  }, [instanceId, machineId, cwd, openFile, activateFile]);
+  }, [instanceId, store, openFile, activateFile]);
 
   // Persist open file tabs — gated on hydration so the empty pre-restore list
   // is never written over the saved layout.
@@ -781,7 +437,7 @@ export function useFilesTab(args: UseFilesTabArgs): UseFilesTabApi {
     if (typeof window === 'undefined') return;
     if (hydratedInstance !== instanceId) return;
     saveFileTabs(window.localStorage, instanceId, {
-      openFiles: openFiles.map((f) => ({
+      openFiles: tabs.map((f) => ({
         path: f.path,
         viewMode: f.viewMode,
         ...(f.scrollLine != null ? { scrollLine: f.scrollLine } : {}),
@@ -789,17 +445,21 @@ export function useFilesTab(args: UseFilesTabArgs): UseFilesTabApi {
       })),
       activeFile: activeFilePath,
     });
-  }, [openFiles, activeFilePath, hydratedInstance, instanceId]);
+  }, [tabs, activeFilePath, hydratedInstance, instanceId]);
 
+  const openFiles = useMemo(
+    () => tabs.map((t) => fileViewState(t, snapshot.buffers, snapshot.bases)),
+    [tabs, snapshot.buffers, snapshot.bases],
+  );
   const activeFile = activeFilePath
-    ? openFiles.find((f) => f.path === activeFilePath) ?? null
+    ? (openFiles.find((f) => f.path === activeFilePath) ?? null)
     : null;
 
   return {
-    listings,
+    listings: snapshot.listings,
     expanded,
-    listingErrors,
-    rootError,
+    listingErrors: snapshot.listingErrors,
+    rootError: snapshot.rootError,
     openFiles,
     activeFilePath,
     activeFile,
@@ -815,7 +475,7 @@ export function useFilesTab(args: UseFilesTabArgs): UseFilesTabApi {
     autosaveEnabled,
     setAutosaveEnabled,
     updateDraft,
-    saveFile: (path: string, opts?: { force?: boolean }) => saveFileRef.current(path, opts),
-    reloadFromDisk: quietReload,
+    saveFile,
+    reloadFromDisk,
   };
 }

@@ -9,7 +9,7 @@ import type { FileEntry } from './rpc';
 import { SCROLL_STYLE } from './styles';
 
 interface FilesTabProps {
-  listings: Map<string, FileEntry[] | null>;
+  listings: ReadonlyMap<string, FileEntry[] | null>;
   expanded: Set<string>;
   rootError: string | null;
   onToggleDir: (path: string) => void;
