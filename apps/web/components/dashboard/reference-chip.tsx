@@ -5,17 +5,16 @@
 // drawn (the description editor and MessageMarkdown), so a reference looks
 // the same in a description and in the comments under it.
 
-import Link from 'next/link';
 import { CalendarClock, ListTodo, MessageCircle } from 'lucide-react';
 
 import { AgentTypeIcon } from '@/components/dashboard/agent-type-icon';
 import { PrincipalAvatar } from '@/components/ui/principal-avatar';
 import type { ReferenceKind } from '@/lib/backend-api';
-import { referenceHref } from '@/lib/reference-links';
 import { isTextSelectionClick } from '@/lib/text-selection';
 import { agentPrincipal, useAgentProfiles } from '@/lib/use-agent-profiles';
 import { useReferenceInfo, type ReferenceInfo } from '@/lib/use-reference-info';
 import { cn } from '@/lib/utils';
+import { ReferenceLink } from '@/components/workspace/reference-link';
 
 // `self-center`: the chip lines its text up on the baseline (see ReferenceChip)
 // and the icon, which has none, sits in the middle.
@@ -72,7 +71,8 @@ export function ReferenceChip({
   );
 }
 
-/** The chip as a link to the item's page, navigated in the app. */
+/** The chip as a link to the item's page, navigated in the app (opened
+ *  beside the tab inside a workspace). */
 export function ReferenceChipLink({
   kind,
   id,
@@ -83,8 +83,9 @@ export function ReferenceChipLink({
   label: string;
 }) {
   return (
-    <Link
-      href={referenceHref(kind, id)}
+    <ReferenceLink
+      kind={kind}
+      id={id}
       draggable={false}
       // Marked so the markdown link styles (blue, underlined) leave it alone.
       data-reference-chip=""
@@ -95,6 +96,6 @@ export function ReferenceChipLink({
       }}
     >
       <ReferenceChip kind={kind} id={id} label={label} className="group-hover/ref:bg-accent" />
-    </Link>
+    </ReferenceLink>
   );
 }

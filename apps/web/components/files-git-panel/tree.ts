@@ -46,7 +46,7 @@ export type TreeRow =
 
 type Listings = ReadonlyMap<string, FileEntry[] | null | undefined>;
 
-export function flattenTree(listings: Listings, expanded: Set<string>): TreeRow[] {
+export function flattenTree(listings: Listings, expanded: ReadonlySet<string>): TreeRow[] {
   const out: TreeRow[] = [];
 
   const walk = (dirPath: string, depth: number): void => {

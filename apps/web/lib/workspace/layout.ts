@@ -1,0 +1,678 @@
+/**
+ * The session workspace's layout: tabs in groups, groups in splits that nest
+ * without limit. Pure data and pure functions, so the shell, persistence and
+ * tests all share one model and nothing here touches React or the DOM.
+ *
+ * A workspace is one worktree (or a project folder without worktrees) on one
+ * machine. Everything opened for it lives in one tree: chats, the Changes and
+ * Files views, open files and diffs, terminals, tasks, automations.
+ *
+ * The "side panel" is not a separate structure: it is every group that holds
+ * no chat tab. Hiding it keeps those groups (and their tabs) in the tree and
+ * only leaves them out of what is drawn (see {@link visibleRoot}).
+ */
+
+export const LAYOUT_VERSION = 1;
+
+/** What a tab shows. One per kind of thing a workspace can open. */
+export type TabRef =
+  | { kind: 'chat'; instanceId: string }
+  | { kind: 'changes' }
+  | { kind: 'files' }
+  | { kind: 'file'; path: string; mode: FileTabMode; baseRef?: FileBaseRef }
+  | { kind: 'terminal'; terminalId: string }
+  | { kind: 'task'; taskId: string }
+  | { kind: 'automation'; automationId: string };
+
+export type TabKind = TabRef['kind'];
+export type FileTabMode = 'edit' | 'diff';
+export type FileBaseRef = 'HEAD' | 'index';
+
+export interface Tab {
+  id: string;
+  ref: TabRef;
+  /** A preview tab (shown in italics) is replaced by the next single click in
+   *  the Changes list or the Files tree. Editing it or opening it again for
+   *  good keeps it. */
+  preview?: boolean;
+}
+
+export interface Group {
+  type: 'group';
+  id: string;
+  tabs: Tab[];
+  activeTabId: string | null;
+  /** Only meaningful while the group is empty: an empty group opened by the
+   *  side panel toggle is part of the side panel and lists what can be opened.
+   *  Any other empty group is dropped by {@link normalizeRoot}. Cleared once
+   *  the group gets a tab. */
+  side?: boolean;
+}
+
+export type SplitDirection = 'row' | 'column';
+
+export interface Split {
+  type: 'split';
+  id: string;
+  direction: SplitDirection;
+  children: LayoutNode[];
+  /** One fraction per child, summing to 1. */
+  sizes: number[];
+}
+
+export type LayoutNode = Group | Split;
+
+export interface WorkspaceLayout {
+  version: typeof LAYOUT_VERSION;
+  root: LayoutNode;
+  focusedGroupId: string;
+  /** The side panel is hidden: groups without a chat are kept but not drawn. */
+  sideHidden: boolean;
+  /** View state: this group fills the workspace. Not persisted. */
+  maximizedGroupId?: string;
+  /** The fraction of its row the side panel last took, reused the next time a
+   *  link opens one. */
+  sideSize?: number;
+}
+
+export type Edge = 'left' | 'right' | 'top' | 'bottom';
+
+/** How wide a side group opens the first time, as a fraction of its row. */
+export const DEFAULT_SIDE_SIZE = 0.42;
+
+let idSeq = 0;
+
+/** A fresh id for a tab, group or split. Unique within a run and across runs
+ *  (time + counter + random), which is all a persisted layout needs. */
+export function newId(prefix: 't' | 'g' | 's'): string {
+  idSeq += 1;
+  return `${prefix}-${Date.now().toString(36)}${idSeq.toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+}
+
+/** Tabs that may exist only once per workspace share a key; opening a ref
+ *  whose key is already open focuses that tab instead of adding another. */
+export function tabKey(ref: TabRef): string {
+  switch (ref.kind) {
+    case 'chat':
+      return `chat:${ref.instanceId}`;
+    case 'changes':
+      return 'changes';
+    case 'files':
+      return 'files';
+    case 'file':
+      return `file:${ref.mode}:${ref.path}`;
+    case 'terminal':
+      return `terminal:${ref.terminalId}`;
+    case 'task':
+      return `task:${ref.taskId}`;
+    case 'automation':
+      return `automation:${ref.automationId}`;
+  }
+}
+
+// ── Reading the tree ─────────────────────────────────────────────────────────
+
+export function emptyGroup(opts: { side?: boolean } = {}): Group {
+  return { type: 'group', id: newId('g'), tabs: [], activeTabId: null, ...(opts.side ? { side: true } : {}) };
+}
+
+export function makeTab(ref: TabRef, opts: { preview?: boolean } = {}): Tab {
+  return { id: newId('t'), ref, ...(opts.preview ? { preview: true } : {}) };
+}
+
+/** One group holding one chat: what a workspace looks like the first time. */
+export function defaultLayout(chatInstanceId?: string): WorkspaceLayout {
+  const group = emptyGroup();
+  if (chatInstanceId) {
+    const tab = makeTab({ kind: 'chat', instanceId: chatInstanceId });
+    group.tabs = [tab];
+    group.activeTabId = tab.id;
+  }
+  return { version: LAYOUT_VERSION, root: group, focusedGroupId: group.id, sideHidden: false };
+}
+
+/** Every group, in reading order (left to right, top to bottom). */
+export function allGroups(node: LayoutNode): Group[] {
+  if (node.type === 'group') return [node];
+  return node.children.flatMap(allGroups);
+}
+
+export function findGroup(node: LayoutNode, groupId: string): Group | null {
+  return allGroups(node).find((g) => g.id === groupId) ?? null;
+}
+
+export function findTab(
+  node: LayoutNode,
+  match: (tab: Tab) => boolean,
+): { group: Group; tab: Tab } | null {
+  for (const group of allGroups(node)) {
+    const tab = group.tabs.find(match);
+    if (tab) return { group, tab };
+  }
+  return null;
+}
+
+export function findTabByKey(node: LayoutNode, key: string): { group: Group; tab: Tab } | null {
+  return findTab(node, (tab) => tabKey(tab.ref) === key);
+}
+
+export function findTabById(node: LayoutNode, tabId: string): { group: Group; tab: Tab } | null {
+  return findTab(node, (tab) => tab.id === tabId);
+}
+
+export function activeTab(group: Group): Tab | null {
+  return group.tabs.find((t) => t.id === group.activeTabId) ?? null;
+}
+
+export function hasChat(group: Group): boolean {
+  return group.tabs.some((t) => t.ref.kind === 'chat');
+}
+
+/** Part of the side panel: holds tabs but no chat, or is the empty group the
+ *  side panel toggle opened. */
+export function isSideGroup(group: Group): boolean {
+  return group.tabs.length > 0 ? !hasChat(group) : group.side === true;
+}
+
+export function sideGroups(node: LayoutNode): Group[] {
+  return allGroups(node).filter(isSideGroup);
+}
+
+/** The side panel is on screen: not hidden, and there is something in it. */
+export function sideVisible(layout: WorkspaceLayout): boolean {
+  return !layout.sideHidden && sideGroups(layout.root).length > 0;
+}
+
+export function chatInstanceIds(node: LayoutNode): string[] {
+  const ids: string[] = [];
+  for (const group of allGroups(node)) {
+    for (const tab of group.tabs) if (tab.ref.kind === 'chat') ids.push(tab.ref.instanceId);
+  }
+  return ids;
+}
+
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** Where each group sits in a unit square, from the split sizes. Drives the
+ *  "beside" placement: which side group is right of (or below) a chat. */
+export function groupRects(node: LayoutNode, rect: Rect = { x: 0, y: 0, w: 1, h: 1 }): Map<string, Rect> {
+  const out = new Map<string, Rect>();
+  if (node.type === 'group') {
+    out.set(node.id, rect);
+    return out;
+  }
+  let offset = 0;
+  node.children.forEach((child, i) => {
+    const size = node.sizes[i] ?? 0;
+    const childRect =
+      node.direction === 'row'
+        ? { x: rect.x + rect.w * offset, y: rect.y, w: rect.w * size, h: rect.h }
+        : { x: rect.x, y: rect.y + rect.h * offset, w: rect.w, h: rect.h * size };
+    offset += size;
+    for (const [id, r] of groupRects(child, childRect)) out.set(id, r);
+  });
+  return out;
+}
+
+// ── Keeping the tree tidy ────────────────────────────────────────────────────
+
+/** Fractions that sum to 1; anything unusable (a zero, a NaN, a negative)
+ *  resets the row to equal shares. */
+export function normalizeSizes(sizes: number[]): number[] {
+  if (sizes.length === 0) return [];
+  const usable = sizes.every((s) => Number.isFinite(s) && s > 0);
+  if (!usable) return sizes.map(() => 1 / sizes.length);
+  const total = sizes.reduce((a, b) => a + b, 0);
+  return sizes.map((s) => s / total);
+}
+
+function normalizeNode(node: LayoutNode, keep: (group: Group) => boolean): LayoutNode | null {
+  if (node.type === 'group') return keep(node) ? node : null;
+  const kids: Array<{ node: LayoutNode; size: number }> = [];
+  const parentSizes = normalizeSizes(
+    node.children.map((_, i) => node.sizes[i] ?? 1 / Math.max(node.children.length, 1)),
+  );
+  node.children.forEach((child, i) => {
+    const next = normalizeNode(child, keep);
+    if (!next) return;
+    const size = parentSizes[i] ?? 0;
+    if (next.type === 'split' && next.direction === node.direction) {
+      // A row inside a row is just a longer row.
+      const inner = normalizeSizes(next.sizes);
+      next.children.forEach((grandchild, j) => kids.push({ node: grandchild, size: size * (inner[j] ?? 0) }));
+    } else {
+      kids.push({ node: next, size });
+    }
+  });
+  if (kids.length === 0) return null;
+  if (kids.length === 1) return kids[0].node;
+  return { ...node, children: kids.map((k) => k.node), sizes: normalizeSizes(kids.map((k) => k.size)) };
+}
+
+/** Drop empty groups (except a side placeholder), lift a split's only child,
+ *  flatten a split inside a split of the same direction, fix the sizes. An
+ *  emptied-out tree becomes one empty group, never nothing. */
+export function normalizeRoot(root: LayoutNode): LayoutNode {
+  return normalizeNode(root, (g) => g.tabs.length > 0 || g.side === true) ?? emptyGroup();
+}
+
+function fixGroup(group: Group): Group {
+  let next = group;
+  if (next.tabs.length > 0 && next.side) {
+    const { side: _side, ...rest } = next;
+    next = rest;
+  }
+  const activeOk = next.tabs.some((t) => t.id === next.activeTabId);
+  if (!activeOk) next = { ...next, activeTabId: next.tabs[0]?.id ?? null };
+  return next;
+}
+
+function mapGroups(node: LayoutNode, fn: (group: Group) => Group): LayoutNode {
+  if (node.type === 'group') return fn(node);
+  return { ...node, children: node.children.map((c) => mapGroups(c, fn)) };
+}
+
+/** Bring a layout back to its invariants after any change. */
+export function fixLayout(layout: WorkspaceLayout): WorkspaceLayout {
+  const root = normalizeRoot(mapGroups(layout.root, fixGroup));
+  const groups = allGroups(root);
+  const focused =
+    groups.find((g) => g.id === layout.focusedGroupId) ?? groups.find(hasChat) ?? groups[0];
+  const next: WorkspaceLayout = { ...layout, root, focusedGroupId: focused.id };
+  if (next.maximizedGroupId && !groups.some((g) => g.id === next.maximizedGroupId)) {
+    delete next.maximizedGroupId;
+  }
+  return next;
+}
+
+function updateGroup(layout: WorkspaceLayout, groupId: string, fn: (group: Group) => Group): WorkspaceLayout {
+  return { ...layout, root: mapGroups(layout.root, (g) => (g.id === groupId ? fn(g) : g)) };
+}
+
+/** Replace the node with `id` by `replacement` (or remove it, with null). */
+function replaceNode(node: LayoutNode, id: string, replacement: LayoutNode | null): LayoutNode | null {
+  if (node.id === id) return replacement;
+  if (node.type === 'group') return node;
+  const children: LayoutNode[] = [];
+  const sizes: number[] = [];
+  node.children.forEach((child, i) => {
+    const next = replaceNode(child, id, replacement);
+    if (next) {
+      children.push(next);
+      sizes.push(node.sizes[i] ?? 0);
+    }
+  });
+  return { ...node, children, sizes };
+}
+
+function parentOf(node: LayoutNode, id: string): Split | null {
+  if (node.type === 'group') return null;
+  for (const child of node.children) {
+    if (child.id === id) return node;
+    const found = parentOf(child, id);
+    if (found) return found;
+  }
+  return null;
+}
+
+// ── Changing the tree ────────────────────────────────────────────────────────
+
+export function focusGroup(layout: WorkspaceLayout, groupId: string): WorkspaceLayout {
+  if (layout.focusedGroupId === groupId || !findGroup(layout.root, groupId)) return layout;
+  return { ...layout, focusedGroupId: groupId };
+}
+
+/** Show `tabId` in its group and focus that group. */
+export function activateTab(layout: WorkspaceLayout, tabId: string): WorkspaceLayout {
+  const hit = findTabById(layout.root, tabId);
+  if (!hit) return layout;
+  const next = updateGroup(layout, hit.group.id, (g) => ({ ...g, activeTabId: tabId }));
+  return { ...next, focusedGroupId: hit.group.id, ...(isSideGroup(hit.group) ? { sideHidden: false } : {}) };
+}
+
+/** Keep a preview tab for good (it was edited, or opened again on purpose). */
+export function pinTab(layout: WorkspaceLayout, tabId: string): WorkspaceLayout {
+  const hit = findTabById(layout.root, tabId);
+  if (!hit?.tab.preview) return layout;
+  return updateGroup(layout, hit.group.id, (g) => ({
+    ...g,
+    tabs: g.tabs.map((t) => (t.id === tabId ? { id: t.id, ref: t.ref } : t)),
+  }));
+}
+
+export interface OpenTabOptions {
+  /** The group to open it in; the focused group by default. */
+  groupId?: string;
+  /** Open as the group's preview tab, replacing the one there. */
+  preview?: boolean;
+}
+
+/** Open `ref` as a tab, or show the tab already open for it. */
+export function openTab(layout: WorkspaceLayout, ref: TabRef, opts: OpenTabOptions = {}): WorkspaceLayout {
+  const existing = findTabByKey(layout.root, tabKey(ref));
+  if (existing) {
+    let next = activateTab(layout, existing.tab.id);
+    if (!opts.preview) next = pinTab(next, existing.tab.id);
+    return next;
+  }
+  const groups = allGroups(layout.root);
+  const target =
+    (opts.groupId ? groups.find((g) => g.id === opts.groupId) : undefined) ??
+    groups.find((g) => g.id === layout.focusedGroupId) ??
+    groups[0];
+  const tab = makeTab(ref, { preview: opts.preview });
+  const next = updateGroup(layout, target.id, (g) => {
+    const tabs = [...g.tabs];
+    const previewIndex = opts.preview ? tabs.findIndex((t) => t.preview) : -1;
+    if (previewIndex >= 0) {
+      tabs[previewIndex] = tab;
+    } else {
+      const activeIndex = tabs.findIndex((t) => t.id === g.activeTabId);
+      tabs.splice(activeIndex >= 0 ? activeIndex + 1 : tabs.length, 0, tab);
+    }
+    const { side: _side, ...rest } = g;
+    return { ...rest, tabs, activeTabId: tab.id };
+  });
+  return fixLayout({ ...next, focusedGroupId: target.id, ...(isSideGroup(target) ? { sideHidden: false } : {}) });
+}
+
+/** The tab that becomes active when the active one closes: its right
+ *  neighbour, else its left one. */
+function neighbourOf(tabs: Tab[], index: number): string | null {
+  return tabs[index + 1]?.id ?? tabs[index - 1]?.id ?? null;
+}
+
+export function closeTab(layout: WorkspaceLayout, tabId: string): WorkspaceLayout {
+  const hit = findTabById(layout.root, tabId);
+  if (!hit) return layout;
+  const { group } = hit;
+  const index = group.tabs.findIndex((t) => t.id === tabId);
+  const next = updateGroup(layout, group.id, (g) => ({
+    ...g,
+    tabs: g.tabs.filter((t) => t.id !== tabId),
+    activeTabId: g.activeTabId === tabId ? neighbourOf(g.tabs, index) : g.activeTabId,
+  }));
+  const fixed = fixLayout(next);
+  // The group went away with its last tab: focus what it sat beside.
+  if (!findGroup(fixed.root, group.id) && layout.focusedGroupId === group.id) {
+    const chatGroup = allGroups(fixed.root).find(hasChat);
+    if (chatGroup) return { ...fixed, focusedGroupId: chatGroup.id };
+  }
+  return fixed;
+}
+
+/** Close every tab `keep` rejects (sessions archived elsewhere, say). */
+export function pruneTabs(layout: WorkspaceLayout, keep: (ref: TabRef) => boolean): WorkspaceLayout {
+  let next = layout;
+  for (const group of allGroups(layout.root)) {
+    for (const tab of group.tabs) if (!keep(tab.ref)) next = closeTab(next, tab.id);
+  }
+  return next;
+}
+
+/** Change what a tab shows in place (a file flipped between edit and diff).
+ *  If another tab already shows the new ref, that one closes, so a key stays
+ *  unique. */
+export function updateTabRef(layout: WorkspaceLayout, tabId: string, ref: TabRef): WorkspaceLayout {
+  const hit = findTabById(layout.root, tabId);
+  if (!hit) return layout;
+  const duplicate = findTabByKey(layout.root, tabKey(ref));
+  let next = updateGroup(layout, hit.group.id, (g) => ({
+    ...g,
+    tabs: g.tabs.map((t) => (t.id === tabId ? { ...t, ref } : t)),
+  }));
+  if (duplicate && duplicate.tab.id !== tabId) next = closeTab(next, duplicate.tab.id);
+  return fixLayout(next);
+}
+
+function axisOf(edge: Edge): SplitDirection {
+  return edge === 'left' || edge === 'right' ? 'row' : 'column';
+}
+
+/** Put `group` on `edge` of the node `targetId`, taking `size` of its room. */
+function insertBeside(
+  layout: WorkspaceLayout,
+  targetId: string,
+  edge: Edge,
+  group: Group,
+  size: number,
+): WorkspaceLayout {
+  const direction = axisOf(edge);
+  const before = edge === 'left' || edge === 'top';
+  const parent = parentOf(layout.root, targetId);
+  let root: LayoutNode;
+  if (parent && parent.direction === direction) {
+    const index = parent.children.findIndex((c) => c.id === targetId);
+    const targetSize = parent.sizes[index] ?? 1 / parent.children.length;
+    const children = [...parent.children];
+    const sizes = [...parent.sizes];
+    sizes[index] = targetSize * (1 - size);
+    children.splice(before ? index : index + 1, 0, group);
+    sizes.splice(before ? index : index + 1, 0, targetSize * size);
+    root = replaceNode(layout.root, parent.id, { ...parent, children, sizes }) ?? group;
+  } else {
+    const node = findNode(layout.root, targetId);
+    if (!node) return layout;
+    const split: Split = {
+      type: 'split',
+      id: newId('s'),
+      direction,
+      children: before ? [group, node] : [node, group],
+      sizes: before ? [size, 1 - size] : [1 - size, size],
+    };
+    root = replaceNode(layout.root, targetId, split) ?? split;
+  }
+  return fixLayout({ ...layout, root, focusedGroupId: group.id });
+}
+
+function findNode(node: LayoutNode, id: string): LayoutNode | null {
+  if (node.id === id) return node;
+  if (node.type === 'group') return null;
+  for (const child of node.children) {
+    const found = findNode(child, id);
+    if (found) return found;
+  }
+  return null;
+}
+
+/** Open `ref` in a new group on `edge` of `groupId`. Returns the new group's
+ *  id with the layout. An already-open ref is shown where it is instead. */
+export function splitWith(
+  layout: WorkspaceLayout,
+  groupId: string,
+  edge: Edge,
+  ref: TabRef,
+  size = 0.5,
+): { layout: WorkspaceLayout; groupId: string } {
+  const existing = findTabByKey(layout.root, tabKey(ref));
+  if (existing) return { layout: activateTab(layout, existing.tab.id), groupId: existing.group.id };
+  const tab = makeTab(ref);
+  const group: Group = { ...emptyGroup(), tabs: [tab], activeTabId: tab.id };
+  return { layout: insertBeside(layout, groupId, edge, group, size), groupId: group.id };
+}
+
+/** Move a tab into another group at `index` (the end by default). */
+export function moveTab(layout: WorkspaceLayout, tabId: string, toGroupId: string, index?: number): WorkspaceLayout {
+  const hit = findTabById(layout.root, tabId);
+  const target = findGroup(layout.root, toGroupId);
+  if (!hit || !target) return layout;
+  const tab = hit.tab;
+  const fromIndex = hit.group.tabs.findIndex((t) => t.id === tabId);
+  let next = updateGroup(layout, hit.group.id, (g) => ({
+    ...g,
+    tabs: g.tabs.filter((t) => t.id !== tabId),
+    activeTabId: g.activeTabId === tabId ? neighbourOf(g.tabs, fromIndex) : g.activeTabId,
+  }));
+  next = updateGroup(next, toGroupId, (g) => {
+    const tabs = [...g.tabs];
+    const at = index === undefined ? tabs.length : Math.max(0, Math.min(index, tabs.length));
+    tabs.splice(at, 0, tab);
+    return { ...g, tabs, activeTabId: tab.id };
+  });
+  return fixLayout({ ...next, focusedGroupId: toGroupId });
+}
+
+/** Take a tab out of its group and give it a new group on `edge` of
+ *  `targetGroupId` (dropping a tab on a group's edge). */
+export function splitWithTab(layout: WorkspaceLayout, tabId: string, targetGroupId: string, edge: Edge): WorkspaceLayout {
+  const hit = findTabById(layout.root, tabId);
+  if (!hit || !findGroup(layout.root, targetGroupId)) return layout;
+  // Splitting a group with its own only tab would leave nothing behind.
+  if (hit.group.id === targetGroupId && hit.group.tabs.length === 1) return layout;
+  const fromIndex = hit.group.tabs.findIndex((t) => t.id === tabId);
+  const removed = updateGroup(layout, hit.group.id, (g) => ({
+    ...g,
+    tabs: g.tabs.filter((t) => t.id !== tabId),
+    activeTabId: g.activeTabId === tabId ? neighbourOf(g.tabs, fromIndex) : g.activeTabId,
+  }));
+  const group: Group = { ...emptyGroup(), tabs: [hit.tab], activeTabId: hit.tab.id };
+  // Insert first, then tidy: tidying first could drop the target's parent.
+  return insertBeside(removed, targetGroupId, edge, group, 0.5);
+}
+
+export function resizeSplit(layout: WorkspaceLayout, splitId: string, sizes: number[]): WorkspaceLayout {
+  const node = findNode(layout.root, splitId);
+  if (!node || node.type !== 'split' || sizes.length !== node.children.length) return layout;
+  const fixedSizes = normalizeSizes(sizes);
+  const root = replaceNode(layout.root, splitId, { ...node, sizes: fixedSizes }) ?? layout.root;
+  const next: WorkspaceLayout = { ...layout, root };
+  // A row ending in the side panel: remember its share for next time.
+  const last = node.children[node.children.length - 1];
+  if (node.direction === 'row' && last.type === 'group' && isSideGroup(last)) {
+    next.sideSize = fixedSizes[fixedSizes.length - 1];
+  }
+  return next;
+}
+
+export function setMaximized(layout: WorkspaceLayout, groupId: string | null): WorkspaceLayout {
+  if (groupId === null) {
+    if (!layout.maximizedGroupId) return layout;
+    const { maximizedGroupId: _gone, ...rest } = layout;
+    return rest;
+  }
+  if (!findGroup(layout.root, groupId)) return layout;
+  return { ...layout, maximizedGroupId: groupId, focusedGroupId: groupId };
+}
+
+/** Put a side group at the far right of the workspace. */
+function appendSideGroup(layout: WorkspaceLayout, group: Group): WorkspaceLayout {
+  const size = layout.sideSize ?? DEFAULT_SIDE_SIZE;
+  return insertBeside(layout, layout.root.id, 'right', group, size);
+}
+
+/** The window's one action: show or hide the side panel. With nothing in it,
+ *  showing it opens an empty group that lists what can be opened. */
+export function toggleSide(layout: WorkspaceLayout): WorkspaceLayout {
+  const sides = sideGroups(layout.root);
+  if (sides.length === 0) {
+    return { ...appendSideGroup(layout, emptyGroup({ side: true })), sideHidden: false };
+  }
+  if (layout.sideHidden) return { ...layout, sideHidden: false };
+  const next: WorkspaceLayout = { ...layout, sideHidden: true };
+  const focused = findGroup(layout.root, layout.focusedGroupId);
+  if (focused && isSideGroup(focused)) {
+    const chatGroup = allGroups(layout.root).find((g) => !isSideGroup(g));
+    if (chatGroup) next.focusedGroupId = chatGroup.id;
+  }
+  if (next.maximizedGroupId && sides.some((g) => g.id === next.maximizedGroupId)) {
+    delete next.maximizedGroupId;
+  }
+  return next;
+}
+
+/**
+ * Open `ref` beside the group a link was clicked in. The one path every link
+ * in a chat takes (a task, a file, a diff, the Changes view):
+ *  - already open somewhere: show it there;
+ *  - a side group right of the source (else below it, else anywhere): open
+ *    it there;
+ *  - none: split the source group, the new group on its right.
+ * A hidden side panel comes back. A chat opens as a second chat group beside
+ * the source.
+ */
+export function openBeside(
+  layout: WorkspaceLayout,
+  ref: TabRef,
+  fromGroupId: string,
+  opts: { preview?: boolean } = {},
+): WorkspaceLayout {
+  const existing = findTabByKey(layout.root, tabKey(ref));
+  if (existing) {
+    let next = activateTab(layout, existing.tab.id);
+    if (!opts.preview) next = pinTab(next, existing.tab.id);
+    return next;
+  }
+  const source = findGroup(layout.root, fromGroupId) ?? findGroup(layout.root, layout.focusedGroupId);
+  if (!source) return openTab(layout, ref, opts);
+  if (ref.kind === 'chat') return splitWith(layout, source.id, 'right', ref).layout;
+  if (isSideGroup(source)) return openTab(layout, ref, { ...opts, groupId: source.id });
+
+  const sides = sideGroups(layout.root);
+  if (sides.length > 0) {
+    const rects = groupRects(layout.root);
+    const from = rects.get(source.id);
+    const eps = 1e-6;
+    const right = from ? sides.filter((g) => (rects.get(g.id)?.x ?? 0) >= from.x + from.w - eps) : [];
+    const below = from ? sides.filter((g) => (rects.get(g.id)?.y ?? 0) >= from.y + from.h - eps) : [];
+    const target = right[0] ?? below[0] ?? sides[0];
+    return { ...openTab(layout, ref, { ...opts, groupId: target.id }), sideHidden: false };
+  }
+  const tab = makeTab(ref, { preview: opts.preview });
+  const group: Group = { ...emptyGroup(), tabs: [tab], activeTabId: tab.id };
+  return { ...insertBeside(layout, source.id, 'right', group, layout.sideSize ?? DEFAULT_SIDE_SIZE), sideHidden: false };
+}
+
+/**
+ * Make `instanceId`'s chat the focused tab. Already open: focus it. Otherwise
+ * `'add'` opens it as another tab in the focused chat group; `'replace'` has
+ * it take the place of the chat showing there (one chat per workspace). With
+ * no chat group at all, it gets a group of its own on the left.
+ */
+export function ensureChat(
+  layout: WorkspaceLayout,
+  instanceId: string,
+  mode: 'add' | 'replace',
+): WorkspaceLayout {
+  const ref: TabRef = { kind: 'chat', instanceId };
+  const existing = findTabByKey(layout.root, tabKey(ref));
+  if (existing) return activateTab(layout, existing.tab.id);
+  const groups = allGroups(layout.root);
+  const focused = groups.find((g) => g.id === layout.focusedGroupId);
+  const chatGroup = (focused && hasChat(focused) ? focused : undefined) ?? groups.find(hasChat);
+  if (chatGroup && mode === 'replace') {
+    const current = activeTab(chatGroup);
+    const replaced = current?.ref.kind === 'chat' ? current : chatGroup.tabs.find((t) => t.ref.kind === 'chat');
+    if (replaced) {
+      const next = updateGroup(layout, chatGroup.id, (g) => ({
+        ...g,
+        tabs: g.tabs.map((t) => (t.id === replaced.id ? { id: t.id, ref } : t)),
+        activeTabId: replaced.id,
+      }));
+      return { ...next, focusedGroupId: chatGroup.id };
+    }
+  }
+  if (chatGroup) return openTab(layout, ref, { groupId: chatGroup.id });
+  // No chat anywhere: an empty non-side group takes it, else a new group on
+  // the left of everything.
+  const emptyMain = groups.find((g) => g.tabs.length === 0 && !g.side);
+  if (emptyMain) return openTab(layout, ref, { groupId: emptyMain.id });
+  const tab = makeTab(ref);
+  const group: Group = { ...emptyGroup(), tabs: [tab], activeTabId: tab.id };
+  return insertBeside(layout, layout.root.id, 'left', group, 1 - (layout.sideSize ?? DEFAULT_SIDE_SIZE));
+}
+
+/** What is drawn: the maximized group alone, or the tree without the side
+ *  panel's groups while it is hidden. Never empty. */
+export function visibleRoot(layout: WorkspaceLayout): LayoutNode {
+  if (layout.maximizedGroupId) {
+    const group = findGroup(layout.root, layout.maximizedGroupId);
+    if (group) return group;
+  }
+  if (!layout.sideHidden) return layout.root;
+  return normalizeNode(layout.root, (g) => !isSideGroup(g)) ?? layout.root;
+}

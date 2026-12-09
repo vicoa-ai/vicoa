@@ -1,0 +1,96 @@
+'use client';
+
+import { createContext, useContext } from 'react';
+import type { UseGitTabApi } from '@/components/files-git-panel/use-git-tab';
+import type { useCommits } from '@/components/files-git-panel/use-commits';
+import type { WorkspaceFiles, WorkspaceFilesSnapshot } from '@/components/files-git-panel/workspace-files';
+import type { TabRef, WorkspaceLayout } from '@/lib/workspace/layout';
+import type { WorkspaceIdentity } from '@/lib/workspace/workspace-key';
+
+/** The Files tree's state, one per workspace (two chats in a worktree see the
+ *  same folders open). */
+export interface WorkspaceTree {
+  expanded: ReadonlySet<string>;
+  toggleDir: (path: string) => void;
+  revealDir: (dirPath: string) => void;
+}
+
+/** Where a file opened from a link should scroll to, once. */
+export interface RevealRequest {
+  tabKey: string;
+  line: number;
+  nonce: number;
+}
+
+export interface OpenOptions {
+  /** A single click in the Changes list or the Files tree. */
+  preview?: boolean;
+}
+
+/** Everything a tab in a workspace can reach. Provided by `WorkspaceShell`. */
+export interface WorkspaceApi {
+  identity: WorkspaceIdentity;
+  /** The session the URL names. */
+  instanceId: string;
+  isOwner: boolean;
+  layout: WorkspaceLayout;
+  update: (change: (layout: WorkspaceLayout) => WorkspaceLayout) => void;
+  /** Open beside `fromGroupId` (the one path every link takes). */
+  openBeside: (ref: TabRef, fromGroupId: string, opts?: OpenOptions) => void;
+  /** Open in `groupId` itself (the Changes list, the Files tree, a + in a
+   *  side group). */
+  openHere: (ref: TabRef, groupId: string, opts?: OpenOptions) => void;
+  /** A file link with a line: open the file beside and scroll there. */
+  openFileAt: (path: string, line: number | undefined, fromGroupId: string) => void;
+  closeTab: (tabId: string) => void;
+  reveal: RevealRequest | null;
+  clearReveal: () => void;
+  files: WorkspaceFiles | null;
+  filesSnapshot: WorkspaceFilesSnapshot;
+  tree: WorkspaceTree;
+  git: UseGitTabApi;
+  commits: ReturnType<typeof useCommits>;
+  /** Working-tree status letter per changed path. */
+  changedStatus: ReadonlyMap<string, string>;
+  /** Folders holding a change (tinted in the tree). */
+  changedDirs: ReadonlySet<string>;
+  /** Paths with staged content (the diff baseline toggle applies to these). */
+  stagedPaths: ReadonlySet<string>;
+  /** Open files with unsaved edits. */
+  dirtyPaths: ReadonlySet<string>;
+  /** Re-read the tree, the Changes view and the history. */
+  refreshAll: () => void;
+  /** Terminals are offered here (desktop, or a machine to reach; never on
+   *  Windows desktop). */
+  canUseTerminal: boolean;
+  /** The key this workspace's terminals live under in the terminal provider. */
+  terminalKey: string;
+  /** Open a new terminal tab beside `fromGroupId` (or in it, for a side group). */
+  newTerminal: (fromGroupId: string) => void;
+  /** Put the caret in a terminal tab's shell. */
+  focusTerminal: (terminalId: string) => void;
+  /** A chat reports its agent starting or ending a turn; the end of a turn
+   *  refreshes Files and Changes. */
+  reportAgentWorking: (instanceId: string, working: boolean) => void;
+  /** Open the file finder (⌘P). */
+  openFileSearch: () => void;
+}
+
+const WorkspaceContext = createContext<WorkspaceApi | null>(null);
+
+export const WorkspaceProvider = WorkspaceContext.Provider;
+
+export function useWorkspace(): WorkspaceApi {
+  const api = useContext(WorkspaceContext);
+  if (!api) throw new Error('useWorkspace must be used inside WorkspaceShell');
+  return api;
+}
+
+/** The group a tab body is rendered in, so its links open beside it. */
+const GroupIdContext = createContext<string>('');
+
+export const GroupIdProvider = GroupIdContext.Provider;
+
+export function useGroupId(): string {
+  return useContext(GroupIdContext);
+}

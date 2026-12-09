@@ -85,6 +85,7 @@ import { TeamsSettingsSection } from './teams-settings-section';
 import { ProjectSettingsPane } from './project-settings-pane';
 import { projectSettingsHref, projectSettingsSection } from '@/lib/project-settings-route';
 import { useMobileSidebarHidden, setMobileSidebarHidden } from '@/lib/mobile-sidebar-pref';
+import { setWorkspaceLayoutEnabled, useWorkspaceLayoutEnabled } from '@/lib/workspace/flag';
 import {
   SIDEBAR_NAV_ITEMS,
   setSidebarNavItemHidden,
@@ -429,6 +430,7 @@ function AppearanceSection() {
         </SettingsCard>
       </div>
       <SidebarItemsSettings />
+      <WorkspaceLayoutSettings />
       <TitleBarSettings />
     </section>
   );
@@ -479,6 +481,29 @@ function SidebarItemsSettings() {
             )}
           </Fragment>
         ))}
+      </SettingsCard>
+    </div>
+  );
+}
+
+/** The session workspace (tabs, groups beside the chat) while it is a preview. */
+function WorkspaceLayoutSettings() {
+  const enabled = useWorkspaceLayoutEnabled();
+  return (
+    <div className="mt-8">
+      <h2 className="mb-3 text-sm text-foreground/90">Sessions</h2>
+      <SettingsCard>
+        <SettingsRow
+          title="Tabs and split view (preview)"
+          description="Open changes, files, terminals and tasks as tabs beside a session's chat"
+        >
+          <Switch
+            checked={enabled === true}
+            onCheckedChange={setWorkspaceLayoutEnabled}
+            aria-label="Tabs and split view"
+            disabled={enabled === null}
+          />
+        </SettingsRow>
       </SettingsCard>
     </div>
   );

@@ -1,0 +1,599 @@
+'use client';
+
+import { Fragment, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useRouter } from 'next/navigation';
+import useSWR from 'swr';
+import {
+  GitCompareArrows,
+  ListTodo,
+  ListTree,
+  Maximize2,
+  Menu,
+  MessageCircle,
+  Minimize2,
+  PanelRight,
+  Plus,
+  Terminal as TerminalIcon,
+  X,
+} from 'lucide-react';
+import { newSessionHref, type NewSessionTarget } from '@/components/dashboard/new-session-button';
+import { StatusIcon } from '@/components/dashboard/task-ui';
+import { DesktopCollapsedLead, DesktopWindowControlsSpacer } from '@/components/desktop/window-chrome';
+import { PANEL_BG, TAB_SCROLL_STYLE } from '@/components/files-git-panel/styles';
+import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { isClosedStatus } from '@/app/dashboard/tasks/task-views';
+import { DRAG_REGION, NO_DRAG } from '@/lib/app-region';
+import type { TaskResponse } from '@/lib/backend-api';
+import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
+import { useDashboardNavigation } from '@/lib/contexts/dashboard-navigation-context';
+import { comboKeycaps, getShortcutCombo, type ShortcutId } from '@/lib/desktop-shortcuts';
+import { useMessageStoreEntry } from '@/lib/hooks/use-message-store-entry';
+import { getDesktopConfig } from '@/lib/runtime-config';
+import { cn } from '@/lib/utils';
+import {
+  activateTab,
+  activeTab,
+  focusGroup,
+  hasChat,
+  isSideGroup,
+  pinTab,
+  resizeSplit,
+  setMaximized,
+  sideGroups,
+  sideVisible,
+  toggleSide,
+  visibleRoot,
+  type Group,
+  type LayoutNode,
+  type Split,
+  type Tab,
+  type TabRef,
+} from '@/lib/workspace/layout';
+import { tabKind } from './tab-kinds';
+import { GroupIdProvider, useWorkspace } from './workspace-context';
+
+/** Which outer edges of the workspace a node touches: the top-left strip
+ *  holds the sidebar controls, the top-right one the side panel toggle and
+ *  the room a frameless window's own buttons need. */
+interface Corner {
+  top: boolean;
+  left: boolean;
+  right: boolean;
+}
+
+/** A chat never gets narrower than this; other groups than these. */
+const CHAT_MIN_PX = 400;
+const GROUP_MIN_PX = 220;
+const GROUP_MIN_HEIGHT_PX = 120;
+
+function containsChat(node: LayoutNode): boolean {
+  return node.type === 'group' ? hasChat(node) : node.children.some(containsChat);
+}
+
+function minSize(node: LayoutNode, row: boolean): number {
+  if (!row) return GROUP_MIN_HEIGHT_PX;
+  return containsChat(node) ? CHAT_MIN_PX : GROUP_MIN_PX;
+}
+
+/** The workspace's groups and splits, as the layout says to draw them. */
+export function LayoutView() {
+  const { layout } = useWorkspace();
+  const root = visibleRoot(layout);
+  return <NodeView node={root} corner={{ top: true, left: true, right: true }} multi={root.type === 'split'} />;
+}
+
+function NodeView({ node, corner, multi }: { node: LayoutNode; corner: Corner; multi: boolean }) {
+  if (node.type === 'group') return <GroupView group={node} corner={corner} multi={multi} />;
+  return <SplitView split={node} corner={corner} multi={multi} />;
+}
+
+function childCorner(corner: Corner, row: boolean, index: number, count: number): Corner {
+  if (row) {
+    return { top: corner.top, left: corner.left && index === 0, right: corner.right && index === count - 1 };
+  }
+  return { top: corner.top && index === 0, left: corner.left, right: corner.right };
+}
+
+function SplitView({ split, corner, multi }: { split: Split; corner: Corner; multi: boolean }) {
+  const { update } = useWorkspace();
+  const containerRef = useRef<HTMLDivElement>(null);
+  // Sizes while a divider is dragged; written to the layout on release.
+  const [dragSizes, setDragSizes] = useState<number[] | null>(null);
+  const sizes = dragSizes ?? split.sizes;
+  const row = split.direction === 'row';
+
+  const startDrag = (index: number, event: ReactPointerEvent) => {
+    const el = containerRef.current;
+    if (!el) return;
+    event.preventDefault();
+    const rect = el.getBoundingClientRect();
+    const total = row ? rect.width : rect.height;
+    if (total <= 0) return;
+    const start = row ? event.clientX : event.clientY;
+    const base = [...sizes];
+    const pair = (base[index] ?? 0) + (base[index + 1] ?? 0);
+    const minA = minSize(split.children[index], row) / total;
+    const minB = minSize(split.children[index + 1], row) / total;
+    let latest = base;
+    const move = (e: PointerEvent) => {
+      const delta = ((row ? e.clientX : e.clientY) - start) / total;
+      const a = Math.max(minA, Math.min(pair - minB, (base[index] ?? 0) + delta));
+      latest = [...base];
+      latest[index] = a;
+      latest[index + 1] = pair - a;
+      setDragSizes(latest);
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      setDragSizes(null);
+      if (latest !== base) update((l) => resizeSplit(l, split.id, latest));
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+
+  return (
+    <div ref={containerRef} className={cn('flex h-full min-h-0 w-full min-w-0', row ? 'flex-row' : 'flex-col')}>
+      {split.children.map((child, i) => (
+        <Fragment key={child.id}>
+          {i > 0 && (
+            <div
+              role="separator"
+              aria-orientation={row ? 'vertical' : 'horizontal'}
+              aria-label="Resize"
+              onPointerDown={(e) => startDrag(i - 1, e)}
+              // Above the keep-alive terminal layer (z-45), below dialogs.
+              className={cn(
+                "relative z-[46] shrink-0 bg-border transition-colors hover:bg-muted-foreground/60 before:absolute before:content-['']",
+                row
+                  ? 'w-px cursor-col-resize before:inset-y-0 before:-left-1 before:-right-1'
+                  : 'h-px cursor-row-resize before:inset-x-0 before:-top-1 before:-bottom-1',
+              )}
+              style={NO_DRAG}
+            />
+          )}
+          <div
+            className="relative flex min-h-0 min-w-0"
+            style={{
+              flex: `${sizes[i] ?? 1} 1 0px`,
+              ...(row ? { minWidth: minSize(child, true) } : { minHeight: minSize(child, false) }),
+            }}
+          >
+            <NodeView node={child} corner={childCorner(corner, row, i, split.children.length)} multi={multi} />
+          </div>
+        </Fragment>
+      ))}
+    </div>
+  );
+}
+
+function GroupView({ group, corner, multi }: { group: Group; corner: Corner; multi: boolean }) {
+  const ws = useWorkspace();
+  const tab = activeTab(group);
+  const [actionsEl, setActionsEl] = useState<HTMLDivElement | null>(null);
+  const chatActive = tab?.ref.kind === 'chat';
+  const Body = tab ? tabKind(tab.ref).Body : null;
+  const focus = () => {
+    if (ws.layout.focusedGroupId !== group.id) ws.update((l) => focusGroup(l, group.id));
+  };
+  return (
+    <div
+      className="flex h-full min-h-0 w-full min-w-0 flex-col"
+      onPointerDownCapture={focus}
+      onFocusCapture={focus}
+      // Not a chat: ⌘F belongs to what is shown here, not the chat's find.
+      data-files-panel={chatActive ? undefined : ''}
+      style={chatActive ? undefined : { backgroundColor: PANEL_BG }}
+    >
+      <GroupIdProvider value={group.id}>
+        <TabStrip group={group} corner={corner} multi={multi} chatActive={chatActive} onActionsEl={setActionsEl} />
+        <div className="relative min-h-0 flex-1">
+          {tab && Body ? <Body key={tab.id} tab={tab} actionsContainer={actionsEl} /> : <EmptyGroup group={group} />}
+        </div>
+      </GroupIdProvider>
+    </div>
+  );
+}
+
+function TabStrip({
+  group,
+  corner,
+  multi,
+  chatActive,
+  onActionsEl,
+}: {
+  group: Group;
+  corner: Corner;
+  multi: boolean;
+  chatActive: boolean;
+  onActionsEl: (el: HTMLDivElement | null) => void;
+}) {
+  const ws = useWorkspace();
+  const { openSidebar } = useDashboardNavigation();
+  // One chat alone reads like the chat header always has: its title, no tab.
+  const titleMode = group.tabs.length === 1 && group.tabs[0].ref.kind === 'chat';
+  const maximized = ws.layout.maximizedGroupId === group.id;
+  const topLeft = corner.top && corner.left;
+  const topRight = corner.top && corner.right;
+  return (
+    // The strips run along the window's top edge: a drag region on desktop,
+    // with every control opting out.
+    <div
+      style={DRAG_REGION}
+      className={cn(
+        'flex h-12 flex-shrink-0 items-center gap-1 pr-2',
+        chatActive ? 'pl-2 xl:pl-6' : 'border-b border-border pl-1.5',
+        topLeft && !chatActive && 'pl-2',
+      )}
+    >
+      {topLeft && (
+        <>
+          <DesktopCollapsedLead />
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            style={NO_DRAG}
+            className="h-8 w-8 flex-shrink-0 xl:hidden"
+            onClick={openSidebar}
+            title="Open sidebar"
+          >
+            <Menu className="h-5 w-5" />
+            <span className="sr-only">Open sidebar</span>
+          </Button>
+        </>
+      )}
+      {/* Tabs narrow to share the strip, and scroll once they are as narrow
+          as they go; "+" stays right after them, and what is left of the
+          strip still drags the window. */}
+      <div className={cn('flex min-w-0 items-center gap-0.5 overflow-x-auto', TAB_SCROLL_STYLE)}>
+        {group.tabs.map((tab) => (
+          <TabButton key={tab.id} tab={tab} group={group} titleMode={titleMode} />
+        ))}
+      </div>
+      <PlusMenu group={group} />
+      <div className="min-w-2 flex-1 self-stretch" />
+      {/* A chat's own actions (setup progress, ⋯, people, Share, the summary
+          card) are drawn into this box by the chat itself. */}
+      <div ref={onActionsEl} style={NO_DRAG} className="flex shrink-0 items-center empty:hidden" />
+      {!chatActive && (multi || maximized) && (
+        <StripButton
+          label={maximized ? 'Restore' : 'Maximize'}
+          onClick={() => ws.update((l) => setMaximized(l, maximized ? null : group.id))}
+        >
+          {maximized ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+        </StripButton>
+      )}
+      {topRight && <SidePanelToggle />}
+      {topRight && <DesktopWindowControlsSpacer />}
+    </div>
+  );
+}
+
+function StripButton({
+  label,
+  active = false,
+  onClick,
+  children,
+}: {
+  label: string;
+  active?: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      onClick={onClick}
+      style={NO_DRAG}
+      className={cn(
+        'inline-flex h-8 w-8 flex-shrink-0 cursor-pointer items-center justify-center rounded hover:bg-muted hover:text-foreground',
+        active ? 'text-foreground' : 'text-muted-foreground',
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+function TabButton({ tab, group, titleMode }: { tab: Tab; group: Group; titleMode: boolean }) {
+  const ws = useWorkspace();
+  const def = tabKind(tab.ref);
+  const Label = def.Label;
+  if (titleMode) {
+    return (
+      <div style={NO_DRAG} className="flex min-w-0 items-center gap-2 font-mono text-sm font-normal text-foreground">
+        <Label tab={tab} />
+      </div>
+    );
+  }
+  const active = group.activeTabId === tab.id;
+  const dirty = tab.ref.kind === 'file' && ws.dirtyPaths.has(tab.ref.path);
+  return (
+    <div
+      ref={active ? scrollIntoViewRef : undefined}
+      style={NO_DRAG}
+      onMouseDown={(e) => {
+        // Middle click closes, as in a browser.
+        if (e.button === 1 && def.closable) {
+          e.preventDefault();
+          ws.closeTab(tab.id);
+        }
+      }}
+      className={cn(
+        'group/tab flex h-8 min-w-[4.5rem] max-w-[15rem] items-center rounded-md font-mono text-xs',
+        // The tab being looked at keeps its width; the others narrow first.
+        active ? 'shrink-0 bg-foreground/[0.06] text-foreground' : 'text-muted-foreground hover:text-foreground',
+      )}
+    >
+      <button
+        type="button"
+        onClick={() => ws.update((l) => activateTab(l, tab.id))}
+        onDoubleClick={() => ws.update((l) => pinTab(l, tab.id))}
+        className={cn(
+          'flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 py-1 pl-2.5 [&>img]:shrink-0 [&>svg]:shrink-0',
+          def.closable ? 'pr-1' : 'pr-2.5',
+        )}
+      >
+        <Label tab={tab} />
+      </button>
+      {def.closable && (
+        <button
+          type="button"
+          aria-label="Close tab"
+          onClick={(e) => {
+            e.stopPropagation();
+            ws.closeTab(tab.id);
+          }}
+          className="mr-1 flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-muted-foreground/20 hover:text-foreground"
+        >
+          {dirty ? (
+            <>
+              {/* Unsaved edits: a dot that turns into the close button on hover. */}
+              <span className="block h-1.5 w-1.5 rounded-full bg-foreground/70 group-hover/tab:hidden" />
+              <X className="hidden h-3 w-3 group-hover/tab:block" />
+            </>
+          ) : (
+            <X className={cn('h-3 w-3', active ? 'opacity-60' : 'opacity-0 group-hover/tab:opacity-60')} />
+          )}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** The active tab, scrolled into a strip too full to show every tab. */
+function scrollIntoViewRef(el: HTMLDivElement | null) {
+  el?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+
+function SidePanelToggle() {
+  const ws = useWorkspace();
+  const visible = sideVisible(ws.layout);
+  // A chat-only workspace has a side panel only once a link opened one.
+  if (!ws.identity.hasFolder && sideGroups(ws.layout.root).length === 0) return null;
+  return (
+    <StripButton
+      label={visible ? 'Hide side panel' : 'Show side panel'}
+      active={visible}
+      onClick={() => ws.update(toggleSide)}
+    >
+      <PanelRight className="h-4 w-4" />
+    </StripButton>
+  );
+}
+
+// ── Opening things: the + menu and an empty group ───────────────────────────
+
+/** A shortcut as keycap chips, on desktop only (the web leaves these keys to
+ *  the browser). */
+function ShortcutKeys({ id }: { id: ShortcutId }) {
+  if (getDesktopConfig() === null) return null;
+  return (
+    <span className="ml-auto flex items-center gap-0.5 pl-4">
+      {comboKeycaps(getShortcutCombo(id)).map((key) => (
+        <kbd key={key} className="rounded border bg-muted px-1 py-0.5 text-[10px] text-muted-foreground">
+          {key}
+        </kbd>
+      ))}
+    </span>
+  );
+}
+
+/** What "+" can open, and how: into this group when it is part of the side
+ *  panel, beside it when it holds a chat. */
+function useOpeners(group: Group) {
+  const ws = useWorkspace();
+  const router = useRouter();
+  const entry = useMessageStoreEntry(ws.instanceId);
+  const { recentInstances } = useAgentDashboard();
+  const session = entry?.instance ?? recentInstances.find((r) => r.id === ws.instanceId) ?? null;
+  const here = isSideGroup(group) || group.tabs.length === 0;
+  const open = (ref: TabRef) => (here ? ws.openHere(ref, group.id) : ws.openBeside(ref, group.id));
+  const { identity } = ws;
+  // A new chat starts in this folder; a worktree goes through its repo, with
+  // the worktree picked, as the sidebar's + does.
+  const repoRoot = session?.instance_metadata?.repo_root ?? null;
+  const target: NewSessionTarget | null = !identity.cwd
+    ? null
+    : session?.worktree_name && repoRoot
+      ? {
+          directory: repoRoot,
+          machineId: identity.machineId,
+          worktreePath: identity.cwd,
+          worktreeBranch: session.worktree_name,
+        }
+      : { directory: identity.cwd, machineId: identity.machineId };
+  return {
+    folder: identity.hasFolder,
+    canUseTerminal: ws.canUseTerminal,
+    projectId: session?.project_id ?? null,
+    linkedTaskId: session?.task_id ?? null,
+    newChat: target ? () => router.push(newSessionHref(target)) : null,
+    openChanges: () => open({ kind: 'changes' }),
+    openFiles: () => open({ kind: 'files' }),
+    openTerminal: () => ws.newTerminal(group.id),
+    openTask: (taskId: string) => open({ kind: 'task', taskId }),
+  };
+}
+
+/** The project's open tasks, the session's own first. */
+function useTaskChoices(projectId: string | null, linkedTaskId: string | null, enabled: boolean) {
+  const { api } = useAgentDashboard();
+  const { data, isLoading } = useSWR(
+    enabled && api ? ['workspace-task-choices', projectId ?? ''] : null,
+    () => api?.listTasks(projectId ? { projectId } : {}) ?? [],
+    { revalidateOnFocus: false },
+  );
+  const tasks = useMemo(() => {
+    const open = (data ?? []).filter((t: TaskResponse) => !isClosedStatus(t.status));
+    open.sort((a, b) => (a.id === linkedTaskId ? -1 : b.id === linkedTaskId ? 1 : 0));
+    return open.slice(0, 30);
+  }, [data, linkedTaskId]);
+  return { tasks, loading: isLoading };
+}
+
+function TaskMenuItems({ projectId, linkedTaskId, onPick }: { projectId: string | null; linkedTaskId: string | null; onPick: (id: string) => void }) {
+  const { tasks, loading } = useTaskChoices(projectId, linkedTaskId, true);
+  if (loading && tasks.length === 0) {
+    return <DropdownMenuItem disabled>Loading</DropdownMenuItem>;
+  }
+  if (tasks.length === 0) return <DropdownMenuItem disabled>No open tasks</DropdownMenuItem>;
+  return (
+    <>
+      {tasks.map((task) => (
+        <DropdownMenuItem key={task.id} className="cursor-pointer gap-2" onSelect={() => onPick(task.id)}>
+          <StatusIcon status={task.status} className="h-3.5 w-3.5 shrink-0" />
+          {task.identifier && <span className="shrink-0 text-muted-foreground">{task.identifier}</span>}
+          <span className="max-w-64 truncate">{task.title}</span>
+        </DropdownMenuItem>
+      ))}
+    </>
+  );
+}
+
+function PlusMenu({ group }: { group: Group }) {
+  const ws = useWorkspace();
+  const o = useOpeners(group);
+  // Someone else's session: nothing of the owner's to open here.
+  if (!ws.isOwner) return null;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          aria-label="Open a tab"
+          title="Open a tab"
+          style={NO_DRAG}
+          className="ml-0.5 inline-flex h-7 w-7 flex-shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
+        >
+          <Plus className="h-4 w-4" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="min-w-[13rem] font-mono">
+        {o.newChat && (
+          <>
+            <DropdownMenuItem className="cursor-pointer gap-2" onSelect={o.newChat}>
+              <MessageCircle className="h-4 w-4 text-muted-foreground" />
+              New chat
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+          </>
+        )}
+        {o.folder && (
+          <DropdownMenuItem className="cursor-pointer gap-2" onSelect={o.openChanges}>
+            <GitCompareArrows className="h-4 w-4 text-muted-foreground" />
+            Changes
+            <ShortcutKeys id="open-diff" />
+          </DropdownMenuItem>
+        )}
+        {o.folder && (
+          <DropdownMenuItem className="cursor-pointer gap-2" onSelect={o.openFiles}>
+            <ListTree className="h-4 w-4 text-muted-foreground" />
+            Files
+            <ShortcutKeys id="open-files" />
+          </DropdownMenuItem>
+        )}
+        {o.canUseTerminal && (
+          <DropdownMenuItem className="cursor-pointer gap-2" onSelect={o.openTerminal}>
+            <TerminalIcon className="h-4 w-4 text-muted-foreground" />
+            Terminal
+            <ShortcutKeys id="terminal-new" />
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger className="cursor-pointer gap-2">
+            <ListTodo className="h-4 w-4 text-muted-foreground" />
+            Task
+          </DropdownMenuSubTrigger>
+          <DropdownMenuSubContent className="max-h-80 overflow-y-auto font-mono custom-scrollbar">
+            <TaskMenuItems projectId={o.projectId} linkedTaskId={o.linkedTaskId} onPick={o.openTask} />
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+const EMPTY_ROW =
+  'flex w-full cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-left font-mono text-sm text-foreground hover:bg-muted';
+
+/** A group with nothing in it: what can be opened, as the + menu lists it. */
+function EmptyGroup({ group }: { group: Group }) {
+  const ws = useWorkspace();
+  const o = useOpeners(group);
+  const { tasks } = useTaskChoices(o.projectId, o.linkedTaskId, ws.isOwner);
+  if (!ws.isOwner) return null;
+  return (
+    <div className="custom-scrollbar flex h-full justify-center overflow-y-auto px-4 py-10">
+      <div className="w-full max-w-xs space-y-1">
+        {o.folder && (
+          <button type="button" className={EMPTY_ROW} onClick={o.openChanges}>
+            <GitCompareArrows className="h-4 w-4 text-muted-foreground" />
+            Changes
+            <ShortcutKeys id="open-diff" />
+          </button>
+        )}
+        {o.folder && (
+          <button type="button" className={EMPTY_ROW} onClick={o.openFiles}>
+            <ListTree className="h-4 w-4 text-muted-foreground" />
+            Files
+            <ShortcutKeys id="open-files" />
+          </button>
+        )}
+        {o.canUseTerminal && (
+          <button type="button" className={EMPTY_ROW} onClick={o.openTerminal}>
+            <TerminalIcon className="h-4 w-4 text-muted-foreground" />
+            Terminal
+            <ShortcutKeys id="terminal-new" />
+          </button>
+        )}
+        {tasks.length > 0 && (
+          <>
+            <p className="px-3 pb-1 pt-4 text-[0.8rem] font-normal text-muted-foreground">Tasks</p>
+            {tasks.slice(0, 8).map((task) => (
+              <button key={task.id} type="button" className={EMPTY_ROW} onClick={() => o.openTask(task.id)}>
+                <StatusIcon status={task.status} className="h-3.5 w-3.5 shrink-0" />
+                {task.identifier && <span className="shrink-0 text-xs text-muted-foreground">{task.identifier}</span>}
+                <span className="truncate">{task.title}</span>
+              </button>
+            ))}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

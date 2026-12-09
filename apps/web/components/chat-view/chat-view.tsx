@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback, useMemo, type CSSProperties, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
+import { createPortal } from 'react-dom';
 import { Virtuoso, type ItemProps, type VirtuosoHandle } from 'react-virtuoso';
 import { AgentTypeIcon } from '@/components/dashboard/agent-type-icon';
 import { PrincipalAvatar } from '@/components/ui/principal-avatar';
@@ -218,6 +219,14 @@ export interface ChatViewProps {
   cover?: (ctx: ChatViewRenderContext) => ReactNode;
   /** Beside the chat column, at its right. */
   aside?: (ctx: ChatViewRenderContext) => ReactNode;
+  /** `'strip'`: the chat sits in a workspace tab, whose strip is its title row.
+   *  It draws no header of its own and puts its actions (setup progress, ⋯,
+   *  people, Share, the summary card) into `actionsContainer` instead. */
+  headerMode?: 'own' | 'strip';
+  /** Strip mode: where the actions go. Nothing is drawn until it is set. */
+  actionsContainer?: HTMLElement | null;
+  /** Told whenever the agent starts or ends a turn. */
+  onAgentWorkingChange?: (working: boolean) => void;
 }
 
 export function ChatView({
@@ -227,6 +236,9 @@ export function ChatView({
   headerTrailing,
   cover,
   aside,
+  headerMode = 'own',
+  actionsContainer = null,
+  onAgentWorkingChange,
 }: ChatViewProps) {
   const router = useRouter();
   const dashboardContext = useAgentDashboard();
@@ -1412,6 +1424,11 @@ export function ChatView({
   // turn that was already running when the page loaded.
   const agentIsWorking =
     isAgentThinking || instance?.status === 'ACTIVE' || instance?.status === 'STARTING';
+  const onAgentWorkingChangeRef = useRef(onAgentWorkingChange);
+  onAgentWorkingChangeRef.current = onAgentWorkingChange;
+  useEffect(() => {
+    onAgentWorkingChangeRef.current?.(agentIsWorking);
+  }, [agentIsWorking]);
 
   const allMessages = useMemo(() => {
     const messages = instance?.messages ?? [];
@@ -2152,6 +2169,7 @@ export function ChatView({
       messageCount={instance.messages.length}
       agentWorking={agentIsWorking}
       onShowChanges={isOwner && onShowChanges ? handleShowChanges : undefined}
+      onOpenedBeside={() => setSummaryFloating(false)}
     />
   );
 
@@ -2317,6 +2335,125 @@ export function ChatView({
     });
   };
 
+  // The actions at the right of the chat's title row: its own header, or a
+  // workspace strip (see `headerMode`).
+  const headerActions = (
+    <div style={NO_DRAG} className="flex flex-shrink-0 items-center gap-0.5">
+      {/* Worktree setup progress lives on the right with the other
+          transient/action controls, not beside the branch: it comes and
+          goes, and this cluster is right-anchored, so its appearance never
+          shifts the ⋯ menu or the edge buttons (and this div is already
+          NO_DRAG for its click). */}
+      {isOwner && (
+        <WorktreeSetupBadge machineId={instance.machine_id ?? null} cwd={instance.project ?? null} />
+      )}
+      {/* The ⋯ menu sits with the other action buttons, left of Share.
+          It also hosts "Open in ▸": the project directory is a
+          session-level target, so it belongs with the session's other
+          actions rather than in its own control. The files panel keeps a
+          top-level "Open in" because there the target is the file on
+          screen. */}
+      {!isOwner ? (
+        <SessionActionsMenu
+          onCopyId={() => {
+            void handleCopySessionId();
+          }}
+          copied={copiedSessionId === (instance?.id || instanceId)}
+          className="h-8 w-8 p-0 hover:bg-muted"
+          iconClassName="h-4 w-4"
+          contentClassName="font-mono"
+        />
+      ) : (
+        <SessionActionsMenu
+          trailingItems={
+            <OpenInSubMenu
+              machineId={instance.machine_id ?? null}
+              cwd={instance.project ?? null}
+              separatorBefore
+            />
+          }
+          projectChoices={sessionProjectChoices(
+            fileable,
+            instance.project_id ?? null,
+            (projectId) => void handleMoveToProject(projectId),
+            newFolder
+              ? { folder: newFolder, onCreate: () => void handleMoveToNewProject() }
+              : undefined,
+          )}
+          onResume={() => void handleResumeSession()}
+          showResume={canResume}
+          resumeDisabledReason={
+            isResuming
+              ? 'Resuming…'
+              : resumeBlocked
+                ? resumeBlockedMessage(resumeBlocked)
+                : null
+          }
+          resumeBlockedLabel={
+            isResuming
+              ? 'Resuming…'
+              : resumeBlocked
+                ? resumeBlockedShortLabel(resumeBlocked)
+                : null
+          }
+          onPin={handleTogglePin}
+          isPinned={!!instance.pinned_at}
+          onShare={
+            !isDesktopLocal() && instance.is_owner !== false ? () => setShareOpen(true) : undefined
+          }
+          onRename={handleOpenRenameDialog}
+          onCopyId={() => {
+            void handleCopySessionId();
+          }}
+          copied={copiedSessionId === (instance?.id || instanceId)}
+          onMarkDone={
+            instance.status !== 'COMPLETED' ? () => handleMarkSessionComplete(instanceId) : undefined
+          }
+          showMarkDone={instance.status !== 'COMPLETED'}
+          onUnread={
+            instance.status === 'REVIEWED'
+              ? () => {
+                  void handleMarkSessionUnread(instanceId);
+                }
+              : undefined
+          }
+          showUnread={instance.status === 'REVIEWED'}
+          onDelete={() => {
+            const sessionName = instance.name || '';
+            handleDeleteSession(instanceId, sessionName);
+          }}
+          className="h-8 w-8 p-0 hover:bg-muted"
+          iconClassName="h-4 w-4"
+          contentClassName="font-mono"
+        />
+      )}
+      {/* Who is in the session, beside the button that shares it. */}
+      <SessionParticipants
+        participants={instance.participants ?? []}
+        owner={isOwner ? null : instance.owner}
+        viewerRole={isOwner ? null : instance.viewer_role}
+        canPrompt={canPrompt}
+      />
+      {/* Share sits next to the panel toggle (same visual weight); the
+          ⋯ menu keeps its entry too. Same gate as the menu entry. */}
+      {!isDesktopLocal() && instance.is_owner !== false && (
+        <button
+          type="button"
+          aria-label="Share session"
+          title="Share"
+          onClick={() => setShareOpen(true)}
+          className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded p-0 text-muted-foreground hover:bg-muted hover:text-foreground"
+        >
+          <Share className="h-4 w-4" />
+        </button>
+      )}
+      {/* Project, folder, branch, computer, task: docked beside the chat
+          when there is room, a menu off this button when not. */}
+      <SessionSummaryToggle state={summary}>{summaryCard}</SessionSummaryToggle>
+      {headerTrailing}
+    </div>
+  );
+
   return (
     <div className="h-full flex">
       <div
@@ -2338,7 +2475,12 @@ export function ChatView({
       {/* Header with title and controls. On desktop the middle panel spans the
           full window height, so its header sits at the top edge — make it a
           drag region (harmless in the browser). Interactive children below opt
-          back out with NO_DRAG so they stay clickable. */}
+          back out with NO_DRAG so they stay clickable. In a workspace tab the
+          strip is the title row: only the actions are drawn, into the strip. */}
+      {headerMode === 'strip' ? (
+        actionsContainer &&
+        createPortal(<TooltipProvider>{headerActions}</TooltipProvider>, actionsContainer)
+      ) : (
       <div style={DRAG_REGION} className="flex items-center justify-between pl-2 xl:pl-6 pr-2 py-2 flex-shrink-0">
         <TooltipProvider>
           <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -2432,122 +2574,10 @@ export function ChatView({
               })()}
             </h1>
           </div>
-          <div style={NO_DRAG} className="flex flex-shrink-0 items-center gap-0.5">
-            {/* Worktree setup progress lives on the right with the other
-                transient/action controls, not beside the branch: it comes and
-                goes, and this cluster is right-anchored, so its appearance never
-                shifts the ⋯ menu or the edge buttons (and this div is already
-                NO_DRAG for its click). */}
-            {isOwner && (
-              <WorktreeSetupBadge machineId={instance.machine_id ?? null} cwd={instance.project ?? null} />
-            )}
-            {/* The ⋯ menu sits with the other action buttons, left of Share.
-                It also hosts "Open in ▸": the project directory is a
-                session-level target, so it belongs with the session's other
-                actions rather than in its own control. The files panel keeps a
-                top-level "Open in" because there the target is the file on
-                screen. */}
-            {!isOwner ? (
-              <SessionActionsMenu
-                onCopyId={() => {
-                  void handleCopySessionId();
-                }}
-                copied={copiedSessionId === (instance?.id || instanceId)}
-                className="h-8 w-8 p-0 hover:bg-muted"
-                iconClassName="h-4 w-4"
-                contentClassName="font-mono"
-              />
-            ) : (
-              <SessionActionsMenu
-                trailingItems={
-                  <OpenInSubMenu
-                    machineId={instance.machine_id ?? null}
-                    cwd={instance.project ?? null}
-                    separatorBefore
-                  />
-                }
-                projectChoices={sessionProjectChoices(
-                  fileable,
-                  instance.project_id ?? null,
-                  (projectId) => void handleMoveToProject(projectId),
-                  newFolder
-                    ? { folder: newFolder, onCreate: () => void handleMoveToNewProject() }
-                    : undefined,
-                )}
-                onResume={() => void handleResumeSession()}
-                showResume={canResume}
-                resumeDisabledReason={
-                  isResuming
-                    ? 'Resuming…'
-                    : resumeBlocked
-                      ? resumeBlockedMessage(resumeBlocked)
-                      : null
-                }
-                resumeBlockedLabel={
-                  isResuming
-                    ? 'Resuming…'
-                    : resumeBlocked
-                      ? resumeBlockedShortLabel(resumeBlocked)
-                      : null
-                }
-                onPin={handleTogglePin}
-                isPinned={!!instance.pinned_at}
-                onShare={
-                  !isDesktopLocal() && instance.is_owner !== false ? () => setShareOpen(true) : undefined
-                }
-                onRename={handleOpenRenameDialog}
-                onCopyId={() => {
-                  void handleCopySessionId();
-                }}
-                copied={copiedSessionId === (instance?.id || instanceId)}
-                onMarkDone={
-                  instance.status !== 'COMPLETED' ? () => handleMarkSessionComplete(instanceId) : undefined
-                }
-                showMarkDone={instance.status !== 'COMPLETED'}
-                onUnread={
-                  instance.status === 'REVIEWED'
-                    ? () => {
-                        void handleMarkSessionUnread(instanceId);
-                      }
-                    : undefined
-                }
-                showUnread={instance.status === 'REVIEWED'}
-                onDelete={() => {
-                  const sessionName = instance.name || '';
-                  handleDeleteSession(instanceId, sessionName);
-                }}
-                className="h-8 w-8 p-0 hover:bg-muted"
-                iconClassName="h-4 w-4"
-                contentClassName="font-mono"
-              />
-            )}
-            {/* Who is in the session, beside the button that shares it. */}
-            <SessionParticipants
-              participants={instance.participants ?? []}
-              owner={isOwner ? null : instance.owner}
-              viewerRole={isOwner ? null : instance.viewer_role}
-              canPrompt={canPrompt}
-            />
-            {/* Share sits next to the panel toggle (same visual weight); the
-                ⋯ menu keeps its entry too. Same gate as the menu entry. */}
-            {!isDesktopLocal() && instance.is_owner !== false && (
-              <button
-                type="button"
-                aria-label="Share session"
-                title="Share"
-                onClick={() => setShareOpen(true)}
-                className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded p-0 text-muted-foreground hover:bg-muted hover:text-foreground"
-              >
-                <Share className="h-4 w-4" />
-              </button>
-            )}
-            {/* Project, folder, branch, computer, task: docked beside the chat
-                when there is room, a menu off this button when not. */}
-            <SessionSummaryToggle state={summary}>{summaryCard}</SessionSummaryToggle>
-            {headerTrailing}
-          </div>
+          {headerActions}
         </TooltipProvider>
       </div>
+      )}
 
       {/* Message Stats Row */}
       {/* <div className="px-6 py-3 bg-muted/30 border-b border-border flex-shrink-0">
