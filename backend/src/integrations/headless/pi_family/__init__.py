@@ -10,10 +10,6 @@ Design and the measured protocol notes live in
 ``plans/todos/pi-oh-my-pi-integration.md``; the wire traces the parsers were
 written against are archived under
 ``integrations/headless/tests/fixtures/omp/``.
-
-Portions of the protocol handling are modelled on the ``pi`` / ``omp``
-providers in `paseo <https://github.com/badlogic/paseo>`_ (Apache-2.0,
-Copyright (c) 2025-present Mohamed Boudra). See ``NOTICE``.
 """
 
 from integrations.headless.pi_family.spec import (

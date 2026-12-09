@@ -8,11 +8,13 @@ import '/custom_code/actions/vicoa_api_config.dart';
 import '/custom_code/utils/task_utils.dart' as tutils;
 import '/flutter_flow/flutter_flow_theme.dart';
 
-/// Faithful Flutter ports of the web dashboard's task glyphs
-/// (`vicoa-web/components/dashboard/task-ui.tsx`). Status is a ring + pie /
-/// dotted-ring / check / slash / X in a 14×14 space; priority is a 4-bar
-/// ascending chart in a 16×16 space. Both are `currentColor`-driven, so each
-/// gets a single accent color.
+/// Flutter twins of the web dashboard's task glyphs
+/// (`apps/web/components/dashboard/task-ui.tsx`), drawn in the same 16×16
+/// frame so the two read alike. Status: open work is a ring whose middle
+/// fills as the task advances, Backlog the ring in dashes, Blocked a bar
+/// across it, Cancelled a cross, Done a solid disc with a check. Priority:
+/// four rising bars lit from the left, or a flat dash for none. Each takes a
+/// single accent colour.
 
 class TaskStatusIcon extends StatelessWidget {
   const TaskStatusIcon({super.key, required this.status, this.size = 14.0});
@@ -39,98 +41,63 @@ class _StatusPainter extends CustomPainter {
   final String status;
   final Color color;
 
+  /// Share of the middle filled in, by status (open statuses only).
+  static const _fill = {'in_progress': 0.5, 'in_review': 0.75};
+
   @override
   void paint(Canvas canvas, Size size) {
-    final s = size.width / 14.0; // web viewBox is 0 0 14 14
-    final cx = 7.0 * s, cy = 7.0 * s;
-    final outerR = 6.0 * s, fillR = 3.5 * s;
-    final strokeW = 1.5 * s;
-
-    final fill = Paint()
+    final u = size.width / 16.0; // one unit of the web's 16×16 viewBox
+    final mid = Offset(8 * u, 8 * u);
+    Paint line(Color c, double width) => Paint()
+      ..color = c
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = width * u
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..isAntiAlias = true;
+    final solid = Paint()
       ..color = color
       ..style = PaintingStyle.fill
       ..isAntiAlias = true;
-    final stroke = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = strokeW
-      ..strokeCap = StrokeCap.round
-      ..isAntiAlias = true;
+    final mark = line(color, 1.6);
 
-    void ring() =>
-        canvas.drawCircle(Offset(cx, cy), outerR, stroke);
+    if (status == 'done') {
+      canvas.drawCircle(mid, 7 * u, solid);
+      canvas.drawPath(
+        Path()
+          ..moveTo(5.1 * u, 8.2 * u)
+          ..lineTo(7.05 * u, 10.15 * u)
+          ..lineTo(10.9 * u, 6.1 * u),
+        line(Colors.white, 1.6),
+      );
+      return;
+    }
 
-    void pie(double progress) {
-      final angle = 2 * math.pi * progress;
-      final path = Path()
-        ..moveTo(cx, cy)
-        ..lineTo(cx, cy - fillR)
-        ..arcToPoint(
-          Offset(cx + fillR * math.sin(angle), cy - fillR * math.cos(angle)),
-          radius: Radius.circular(fillR),
-          clockwise: true,
-          largeArc: progress > 0.5,
-        )
-        ..close();
-      canvas.drawPath(path, fill);
+    // The ring: inset by half its 1.75 stroke so its outer edge sits at 7.
+    final ring = Rect.fromCircle(center: mid, radius: (7 - 0.875) * u);
+    final ringPaint = line(color, 1.75)..strokeCap = StrokeCap.butt;
+    if (status == 'backlog') {
+      // Twelve dashes, each as long as the gap after it.
+      const step = 2 * math.pi / 12;
+      for (var i = 0; i < 12; i++) {
+        canvas.drawArc(ring, i * step, step / 2, false, ringPaint);
+      }
+    } else {
+      canvas.drawOval(ring, ringPaint);
+    }
+
+    final fill = _fill[status];
+    if (fill != null) {
+      canvas.drawArc(Rect.fromCircle(center: mid, radius: 3.6 * u), -math.pi / 2, 2 * math.pi * fill, true, solid);
     }
 
     switch (status) {
-      case 'backlog':
-        // 16 small dots evenly placed on the ring.
-        for (var i = 0; i < 16; i++) {
-          final a = (i / 16) * math.pi * 2 - math.pi / 2;
-          canvas.drawCircle(
-            Offset(cx + outerR * math.cos(a), cy + outerR * math.sin(a)),
-            0.55 * s,
-            fill,
-          );
-        }
-        break;
-      case 'in_progress':
-        ring();
-        pie(0.5);
-        break;
-      case 'in_review':
-        ring();
-        pie(0.75);
-        break;
-      case 'done':
-        canvas.drawCircle(Offset(cx, cy), outerR, fill);
-        final check = Path()
-          ..moveTo(3.95 * s, 7.25 * s)
-          ..lineTo(5.35 * s, 8.65 * s)
-          ..lineTo(9.75 * s, 4.25 * s);
-        canvas.drawPath(
-          check,
-          Paint()
-            ..color = Colors.white
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = strokeW
-            ..strokeCap = StrokeCap.round
-            ..strokeJoin = StrokeJoin.round
-            ..isAntiAlias = true,
-        );
-        break;
       case 'blocked':
-        ring();
-        // Diagonal "\" from 135° to -45° at radius 3.5.
-        canvas.drawLine(
-          Offset(cx + fillR * math.cos(math.pi * 0.75),
-              cy - fillR * math.sin(math.pi * 0.75)),
-          Offset(cx + fillR * math.cos(-math.pi * 0.25),
-              cy - fillR * math.sin(-math.pi * 0.25)),
-          stroke,
-        );
+        canvas.drawLine(Offset(5 * u, 8 * u), Offset(11 * u, 8 * u), mark);
         break;
       case 'cancelled':
-        ring();
-        canvas.drawLine(Offset(5 * s, 5 * s), Offset(9 * s, 9 * s), stroke);
-        canvas.drawLine(Offset(9 * s, 5 * s), Offset(5 * s, 9 * s), stroke);
-        break;
-      case 'todo':
-      default:
-        ring();
+        canvas.drawLine(Offset(5.75 * u, 5.75 * u), Offset(10.25 * u, 10.25 * u), mark);
+        canvas.drawLine(Offset(10.25 * u, 5.75 * u), Offset(5.75 * u, 10.25 * u), mark);
         break;
     }
   }
@@ -164,53 +131,51 @@ class TaskPriorityIcon extends StatelessWidget {
 }
 
 class _PriorityPainter extends CustomPainter {
-  _PriorityPainter(this.bars, this.color, this.mutedColor);
+  _PriorityPainter(this.level, this.color, this.mutedColor);
 
-  final int bars;
+  /// How many of the four bars are lit (0 = no priority).
+  final int level;
   final Color color;
   final Color mutedColor;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final s = size.width / 16.0; // web viewBox is 0 0 16 16
+    final u = size.width / 16.0; // one unit of the web's 16×16 viewBox
 
-    // "No priority" is a single horizontal dash.
-    if (bars == 0) {
+    if (level == 0) {
       canvas.drawLine(
-        Offset(3 * s, 8 * s),
-        Offset(13 * s, 8 * s),
+        Offset(3.5 * u, 8 * u),
+        Offset(12.5 * u, 8 * u),
         Paint()
           ..color = mutedColor
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.5 * s
+          ..strokeWidth = 1.6 * u
           ..strokeCap = StrokeCap.round
           ..isAntiAlias = true,
       );
       return;
     }
 
-    for (var i = 0; i < 4; i++) {
-      final on = i < bars;
-      final paint = Paint()
-        ..color = color.withValues(alpha: on ? 1.0 : 0.2)
-        ..style = PaintingStyle.fill
-        ..isAntiAlias = true;
-      final rect = RRect.fromRectAndRadius(
-        Rect.fromLTWH(
-          (1 + i * 4) * s,
-          (12 - (i + 1) * 3) * s,
-          3 * s,
-          (i + 1) * 3 * s,
+    // Bars 2.6 wide, 3.8 apart, standing on y = 14.5; bar n is 1 + 3n tall.
+    for (var bar = 1; bar <= 4; bar++) {
+      final height = 1.0 + bar * 3;
+      final left = 1 + (bar - 1) * 3.8;
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(left * u, (14.5 - height) * u, 2.6 * u, height * u),
+          Radius.circular(0.8 * u),
         ),
-        Radius.circular(0.5 * s),
+        Paint()
+          ..color = color.withValues(alpha: bar <= level ? 1.0 : 0.22)
+          ..style = PaintingStyle.fill
+          ..isAntiAlias = true,
       );
-      canvas.drawRRect(rect, paint);
     }
   }
 
   @override
   bool shouldRepaint(_PriorityPainter old) =>
-      old.bars != bars || old.color != color;
+      old.level != level || old.color != color || old.mutedColor != mutedColor;
 }
 
 /// A project's icon, in the web `ProjectIcon`'s fallback order: the uploaded /

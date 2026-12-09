@@ -21,7 +21,7 @@ import {
   useSensors,
 } from '@dnd-kit/core';
 import { TaskResponse, TaskStatus, UpdateTaskRequest } from '@/lib/backend-api';
-import { STATUS_ORDER, makeKanbanCollision } from '@/components/dashboard/task-ui';
+import { STATUS_ORDER, boardCollisionDetection } from '@/components/dashboard/task-ui';
 import { CLOSED_COLUMN_LIMIT, capColumnIds, isClosedStatus } from './task-views';
 
 export type ColumnMap = Record<TaskStatus, string[]>;
@@ -79,7 +79,7 @@ export function useStatusColumnsDnd(
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
   );
-  const collisionDetection = useMemo(() => makeKanbanCollision(COLUMN_IDS), []);
+  const collisionDetection = useMemo(() => boardCollisionDetection(COLUMN_IDS), []);
 
   const limitFor = useCallback(
     (status: TaskStatus) =>

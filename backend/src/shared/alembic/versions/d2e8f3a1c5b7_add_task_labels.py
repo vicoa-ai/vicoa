@@ -1,8 +1,7 @@
 """add task labels
 
-Labels for the task tracker, multica's issue_label / issue_to_label shape
-but user-scoped: task_labels holds the per-user vocabulary, task_label_links
-is the plain many-to-many join.
+Labels for the task tracker, user-scoped: task_labels holds the per-user
+vocabulary, task_label_links is the plain many-to-many join.
 
 Revision ID: d2e8f3a1c5b7
 Revises: c9d4e1f7a2b3

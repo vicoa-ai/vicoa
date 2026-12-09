@@ -137,13 +137,13 @@ export const PRIORITY_ORDER: TaskPriority[] = ['urgent', 'high', 'medium', 'low'
 
 export const PRIORITY_CONFIG: Record<
   TaskPriority,
-  { label: string; bars: number; color: string; badgeBg: string; badgeText: string }
+  { label: string; color: string; badgeBg: string; badgeText: string }
 > = {
-  urgent: { label: 'Urgent', bars: 4, color: 'text-red-500', badgeBg: 'bg-red-500/10', badgeText: 'text-red-500' },
-  high: { label: 'High', bars: 3, color: 'text-yellow-500', badgeBg: 'bg-yellow-500/10', badgeText: 'text-yellow-600 dark:text-yellow-500' },
-  medium: { label: 'Medium', bars: 2, color: 'text-yellow-500', badgeBg: 'bg-yellow-500/10', badgeText: 'text-yellow-600 dark:text-yellow-500' },
-  low: { label: 'Low', bars: 1, color: 'text-blue-500', badgeBg: 'bg-blue-500/10', badgeText: 'text-blue-500' },
-  none: { label: 'No priority', bars: 0, color: 'text-muted-foreground', badgeBg: 'bg-muted', badgeText: 'text-muted-foreground' },
+  urgent: { label: 'Urgent', color: 'text-red-500', badgeBg: 'bg-red-500/10', badgeText: 'text-red-500' },
+  high: { label: 'High', color: 'text-yellow-500', badgeBg: 'bg-yellow-500/10', badgeText: 'text-yellow-600 dark:text-yellow-500' },
+  medium: { label: 'Medium', color: 'text-yellow-500', badgeBg: 'bg-yellow-500/10', badgeText: 'text-yellow-600 dark:text-yellow-500' },
+  low: { label: 'Low', color: 'text-blue-500', badgeBg: 'bg-blue-500/10', badgeText: 'text-blue-500' },
+  none: { label: 'No priority', color: 'text-muted-foreground', badgeBg: 'bg-muted', badgeText: 'text-muted-foreground' },
 };
 
 /** A project's name, or "No project" for the unfiled bucket (a null
@@ -195,113 +195,62 @@ export function isPastDate(iso: string | null): boolean {
 }
 
 // ---------------------------------------------------------------------------
-// StatusIcon — progress-circle glyphs (viewBox 0 0 14 14)
+// StatusIcon
+//
+// Every status is drawn in the same 16×16 frame. Open work is a ring whose
+// middle fills in as the task moves along: empty for Todo, half for In
+// Progress, three quarters for In Review. Backlog is that ring broken into
+// dashes (queued, not started), Blocked puts a bar across it, Cancelled a
+// cross. Done is the only solid glyph: a full disc with a check.
 // ---------------------------------------------------------------------------
 
-const CX = 7;
-const CY = 7;
-const OUTER_R = 6;
-const FILL_R = 3.5;
+const GLYPH_MID = 8;
+const RING_STROKE = 1.75;
+/** Inset by half the stroke so the ring's outer edge meets the frame's edge. */
+const RING_RADIUS = GLYPH_MID - 1 - RING_STROKE / 2;
+/**
+ * The middle fill is a circle stroked as wide as its own diameter: a dash
+ * `fraction` long (with `pathLength={1}`) paints a wedge of that share of the
+ * disc, starting at 12 o'clock once the circle is rotated a quarter turn back.
+ */
+const WEDGE_RADIUS = 1.8;
 
-/** Build a pie-wedge SVG path from 12 o'clock, clockwise */
-function piePath(cx: number, cy: number, r: number, progress: number): string {
-  const angle = 2 * Math.PI * progress;
-  const endX = cx + r * Math.sin(angle);
-  const endY = cy - r * Math.cos(angle);
-  const largeArc = progress > 0.5 ? 1 : 0;
-  return `M${cx},${cy} L${cx},${cy - r} A${r},${r} 0 ${largeArc},1 ${endX},${endY} Z`;
-}
-
-function ProgressCircle({
-  progress,
-  children,
-}: {
-  progress: number;
-  children?: React.ReactNode;
-}) {
-  return (
-    <>
-      <circle
-        cx={CX}
-        cy={CY}
-        r={OUTER_R}
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={1.5}
-        strokeDasharray="3.14 0"
-        strokeDashoffset={-0.7}
-      />
-      {progress === 1 ? (
-        <circle cx={CX} cy={CY} r={OUTER_R} fill="currentColor" />
-      ) : progress > 0 ? (
-        <path d={piePath(CX, CY, FILL_R, progress)} fill="currentColor" />
-      ) : null}
-      {children}
-    </>
-  );
-}
-
-/** 16 small dots arranged in a ring */
-function BacklogIcon() {
-  const count = 16;
-  const dotR = 0.55;
-  return (
-    <g>
-      {Array.from({ length: count }, (_, i) => {
-        const angle = (i / count) * Math.PI * 2 - Math.PI / 2;
-        return (
-          <circle
-            key={i}
-            cx={CX + OUTER_R * Math.cos(angle)}
-            cy={CY + OUTER_R * Math.sin(angle)}
-            r={dotR}
-            fill="currentColor"
-          />
-        );
-      })}
-    </g>
-  );
-}
-
-const STATUS_RENDERERS: Record<TaskStatus, () => React.ReactNode> = {
-  backlog: () => <BacklogIcon />,
-  todo: () => <ProgressCircle progress={0} />,
-  in_progress: () => <ProgressCircle progress={0.5} />,
-  in_review: () => <ProgressCircle progress={0.75} />,
-  done: () => (
-    <ProgressCircle progress={1}>
-      <path
-        d="M10.951 4.24896C11.283 4.58091 11.283 5.11909 10.951 5.45104L5.95104 10.451C5.61909 10.783 5.0809 10.783 4.74896 10.451L2.74896 8.45104C2.41701 8.11909 2.41701 7.5809 2.74896 7.24896C3.0809 6.91701 3.61909 6.91701 3.95104 7.24896L5.35 8.64792L9.74896 4.24896C10.0809 3.91701 10.6191 3.91701 10.951 4.24896Z"
-        fill="white"
-        stroke="none"
-      />
-    </ProgressCircle>
-  ),
-  blocked: () => (
-    <ProgressCircle progress={0}>
-      <line
-        x1={CX + FILL_R * Math.cos(Math.PI * 0.75)}
-        y1={CY - FILL_R * Math.sin(Math.PI * 0.75)}
-        x2={CX + FILL_R * Math.cos(-Math.PI * 0.25)}
-        y2={CY - FILL_R * Math.sin(-Math.PI * 0.25)}
-        stroke="currentColor"
-        strokeWidth={1.5}
-        strokeLinecap="round"
-      />
-    </ProgressCircle>
-  ),
-  cancelled: () => (
-    <ProgressCircle progress={0}>
-      <path
-        d="M5 5 L9 9 M9 5 L5 9"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={1.5}
-        strokeLinecap="round"
-      />
-    </ProgressCircle>
-  ),
+type StatusGlyph = {
+  /** Share of the middle that is filled, 0..1. */
+  fill: number;
+  /** Ring broken into dashes. */
+  dashed?: boolean;
+  /** What is drawn across the middle. */
+  mark?: 'bar' | 'cross' | 'check';
 };
+
+const STATUS_GLYPHS: Record<TaskStatus, StatusGlyph> = {
+  backlog: { fill: 0, dashed: true },
+  todo: { fill: 0 },
+  in_progress: { fill: 0.5 },
+  in_review: { fill: 0.75 },
+  blocked: { fill: 0, mark: 'bar' },
+  done: { fill: 1, mark: 'check' },
+  cancelled: { fill: 0, mark: 'cross' },
+};
+
+function StatusMark({ mark }: { mark: NonNullable<StatusGlyph['mark']> }) {
+  const stroke = {
+    fill: 'none',
+    strokeWidth: 1.6,
+    strokeLinecap: 'round' as const,
+    strokeLinejoin: 'round' as const,
+  };
+  switch (mark) {
+    case 'bar':
+      return <path d="M5 8h6" stroke="currentColor" {...stroke} />;
+    case 'cross':
+      return <path d="M5.75 5.75l4.5 4.5m0-4.5l-4.5 4.5" stroke="currentColor" {...stroke} />;
+    case 'check':
+      // Drawn in white on the solid disc.
+      return <path d="M5.1 8.2l1.95 1.95L10.9 6.1" stroke="white" {...stroke} />;
+  }
+}
 
 export function StatusIcon({
   status,
@@ -312,22 +261,66 @@ export function StatusIcon({
   className?: string;
   inheritColor?: boolean;
 }) {
-  const cfg = STATUS_CONFIG[status];
-  const Renderer = STATUS_RENDERERS[status];
+  const glyph = STATUS_GLYPHS[status];
   return (
     <svg
-      viewBox="0 0 14 14"
+      viewBox="0 0 16 16"
       fill="none"
-      className={cn(className, inheritColor ? '' : cfg.iconColor, 'shrink-0')}
+      aria-hidden="true"
+      className={cn(className, inheritColor ? '' : STATUS_CONFIG[status].iconColor, 'shrink-0')}
     >
-      <Renderer />
+      {glyph.fill >= 1 ? (
+        <circle cx={GLYPH_MID} cy={GLYPH_MID} r={GLYPH_MID - 1} fill="currentColor" />
+      ) : (
+        <>
+          <circle
+            cx={GLYPH_MID}
+            cy={GLYPH_MID}
+            r={RING_RADIUS}
+            stroke="currentColor"
+            strokeWidth={RING_STROKE}
+            // 12 dashes: pathLength makes each dash + gap exactly 1/12 of the ring.
+            {...(glyph.dashed ? { pathLength: 24, strokeDasharray: '1 1' } : {})}
+          />
+          {glyph.fill > 0 && (
+            <circle
+              cx={GLYPH_MID}
+              cy={GLYPH_MID}
+              r={WEDGE_RADIUS}
+              stroke="currentColor"
+              strokeWidth={WEDGE_RADIUS * 2}
+              pathLength={1}
+              strokeDasharray={`${glyph.fill} 1`}
+              transform={`rotate(-90 ${GLYPH_MID} ${GLYPH_MID})`}
+            />
+          )}
+        </>
+      )}
+      {glyph.mark && <StatusMark mark={glyph.mark} />}
     </svg>
   );
 }
 
 // ---------------------------------------------------------------------------
-// PriorityIcon — 4-bar glyph
+// PriorityIcon
+//
+// A row of four rising bars, lit from the left: Low lights one, Urgent all
+// four. No priority is a flat dash, so it doesn't read as "low".
 // ---------------------------------------------------------------------------
+
+/** How many of the four bars a priority lights. */
+export const PRIORITY_LEVEL: Record<TaskPriority, number> = {
+  none: 0,
+  low: 1,
+  medium: 2,
+  high: 3,
+  urgent: 4,
+};
+
+// Four 2.6-wide bars, 3.8 apart, span x 1..15; heights 4..13 span y 1.5..14.5.
+const PRIORITY_BAR_WIDTH = 2.6;
+const PRIORITY_BAR_PITCH = 3.8;
+const PRIORITY_BAR_BASELINE = 14.5;
 
 export function PriorityIcon({
   priority,
@@ -338,46 +331,32 @@ export function PriorityIcon({
   className?: string;
   inheritColor?: boolean;
 }) {
-  const cfg = PRIORITY_CONFIG[priority];
-
-  // "none" — a simple horizontal dash
-  if (cfg.bars === 0) {
-    return (
-      <svg
-        viewBox="0 0 16 16"
-        className={cn('h-3.5 w-3.5 shrink-0', inheritColor ? '' : 'text-muted-foreground', className)}
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-      >
-        <line x1="3" y1="8" x2="13" y2="8" />
-      </svg>
-    );
-  }
-
-  const isUrgent = priority === 'urgent';
-
+  const level = PRIORITY_LEVEL[priority];
+  const color = inheritColor ? '' : PRIORITY_CONFIG[priority].color;
   return (
     <svg
       viewBox="0 0 16 16"
-      className={cn('h-3.5 w-3.5 shrink-0', inheritColor ? '' : cfg.color, className)}
-      fill="currentColor"
-      style={isUrgent ? { animation: 'task-priority-pulse 2s ease-in-out infinite' } : undefined}
+      aria-hidden="true"
+      className={cn('h-3.5 w-3.5 shrink-0', color, className)}
     >
-      {[0, 1, 2, 3].map((i) => (
-        <rect
-          key={i}
-          x={1 + i * 4}
-          width="3"
-          rx="0.5"
-          y={12 - (i + 1) * 3}
-          height={(i + 1) * 3}
-          opacity={i < cfg.bars ? 1 : 0.2}
-        />
-      ))}
-      {isUrgent && (
-        <style>{`@keyframes task-priority-pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.08)}}`}</style>
+      {level === 0 ? (
+        <path d="M3.5 8h9" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" />
+      ) : (
+        [1, 2, 3, 4].map((bar) => {
+          const height = 1 + bar * 3;
+          return (
+            <rect
+              key={bar}
+              x={1 + (bar - 1) * PRIORITY_BAR_PITCH}
+              y={PRIORITY_BAR_BASELINE - height}
+              width={PRIORITY_BAR_WIDTH}
+              height={height}
+              rx={0.8}
+              fill="currentColor"
+              fillOpacity={bar <= level ? 1 : 0.22}
+            />
+          );
+        })
       )}
     </svg>
   );
@@ -1169,26 +1148,26 @@ export function TaskActionsMenu({
 // Labels (chips + inline-create palette)
 // ---------------------------------------------------------------------------
 
+/** sRGB channel (0-255) to linear light, as WCAG's relative luminance defines it. */
 /**
- * Map a label's #rrggbb color to a readable text color (BT.601 luminance).
- * The backend pins colors to #rrggbb — LabelChip inline-styles them, so that
- * format must never loosen (injection vector otherwise).
+ * Text colour for a chip filled with `hex`: near-black on light fills, an
+ * off-white on everything else, split on BT.601 luma (the eye weighs green
+ * most, blue least). The backend stores labels as #rrggbb only, which matters
+ * because the chip inlines the value into a style attribute; anything else
+ * falls back to the dark text.
  */
-function contrastTextColor(hex: string): string {
-  const h = hex.replace('#', '');
-  if (h.length !== 6) return '#111827';
-  const r = parseInt(h.slice(0, 2), 16) / 255;
-  const g = parseInt(h.slice(2, 4), 16) / 255;
-  const b = parseInt(h.slice(4, 6), 16) / 255;
-  const luminance = 0.299 * r + 0.587 * g + 0.114 * b;
-  return luminance > 0.55 ? '#111827' : '#f9fafb';
+function labelTextColor(hex: string): string {
+  const rgb = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
+  if (!rgb) return '#111827';
+  const [r, g, b] = rgb.slice(1).map((pair) => parseInt(pair, 16) / 255);
+  return 0.299 * r + 0.587 * g + 0.114 * b > 0.55 ? '#111827' : '#f9fafb';
 }
 
 export function LabelChip({ label }: { label: TaskLabelResponse }) {
   return (
     <span
       className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium leading-4"
-      style={{ backgroundColor: label.color, color: contrastTextColor(label.color) }}
+      style={{ backgroundColor: label.color, color: labelTextColor(label.color) }}
       title={label.name}
     >
       <span className="max-w-[8rem] truncate">{label.name}</span>
@@ -1227,11 +1206,12 @@ export const INLINE_LABEL_COLORS = [
 ] as const;
 
 export function inlineLabelColor(name: string): string {
-  let hash = 0;
+  // 32-bit FNV-1a over the name's UTF-16 code units.
+  let hash = 0x811c9dc5;
   for (let i = 0; i < name.length; i++) {
-    hash = (hash * 31 + name.charCodeAt(i)) | 0;
+    hash = Math.imul(hash ^ name.charCodeAt(i), 0x01000193);
   }
-  return INLINE_LABEL_COLORS[Math.abs(hash) % INLINE_LABEL_COLORS.length];
+  return INLINE_LABEL_COLORS[(hash >>> 0) % INLINE_LABEL_COLORS.length];
 }
 
 /** Multi-select label pill: toggle rows + inline create-from-query. */
@@ -1341,41 +1321,32 @@ export function ProgressRing({
   total: number;
   size?: number;
 }) {
-  const stroke = 1.5;
-  const radius = (size - stroke) / 2;
-  const circumference = 2 * Math.PI * radius;
-  const ratio = total > 0 ? Math.min(done / total, 1) : 0;
-  const offset = circumference * (1 - ratio);
-  const isComplete = total > 0 && done >= total;
+  const share = total > 0 ? Math.min(done / total, 1) : 0;
   return (
     <svg
       width={size}
       height={size}
-      viewBox={`0 0 ${size} ${size}`}
-      className={isComplete ? 'text-blue-500' : 'text-primary'}
+      viewBox="0 0 16 16"
+      fill="none"
       aria-hidden="true"
+      className="text-primary"
     >
-      <circle
-        cx={size / 2}
-        cy={size / 2}
-        r={radius}
-        fill="none"
-        stroke="currentColor"
-        strokeOpacity="0.25"
-        strokeWidth={stroke}
-      />
-      <circle
-        cx={size / 2}
-        cy={size / 2}
-        r={radius}
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={stroke}
-        strokeDasharray={circumference}
-        strokeDashoffset={offset}
-        strokeLinecap="round"
-        transform={`rotate(-90 ${size / 2} ${size / 2})`}
-      />
+      <circle cx={8} cy={8} r={6.6} stroke="currentColor" strokeOpacity={0.25} strokeWidth={2} />
+      {share > 0 && (
+        <circle
+          cx={8}
+          cy={8}
+          r={6.6}
+          stroke="currentColor"
+          strokeWidth={2}
+          strokeLinecap="round"
+          // pathLength 1 lets the dash be the share itself; the quarter turn
+          // back starts it at 12 o'clock.
+          pathLength={1}
+          strokeDasharray={`${share} 1`}
+          transform="rotate(-90 8 8)"
+        />
+      )}
     </svg>
   );
 }
@@ -1394,21 +1365,21 @@ export function ChildProgressChip({ done, total }: { done: number; total: number
 }
 
 // ---------------------------------------------------------------------------
-// Kanban collision: prefer the card under the pointer, else the hovered
-// column, else nearest center — this is what makes drops into EMPTY columns
-// land (closestCorners picks a far card in a neighbouring column instead of
-// the hovered empty column).
+// Board drop targeting
 // ---------------------------------------------------------------------------
 
-export function makeKanbanCollision(columnIds: Set<string>): CollisionDetection {
+/**
+ * Where a dragged card lands on the board: on the card under the pointer if
+ * there is one, else in the column under the pointer, else on whatever is
+ * nearest. Going by the pointer first is what lets a card drop into an empty
+ * column: corner-distance matching would pick a card in the next column over.
+ */
+export function boardCollisionDetection(columnIds: ReadonlySet<string>): CollisionDetection {
   return (args) => {
-    const pointer = pointerWithin(args);
-    if (pointer.length > 0) {
-      const items = pointer.filter((c) => !columnIds.has(String(c.id)));
-      if (items.length > 0) return items;
-      return pointer;
-    }
-    return closestCenter(args);
+    const underPointer = pointerWithin(args);
+    if (underPointer.length === 0) return closestCenter(args);
+    const cards = underPointer.filter(({ id }) => !columnIds.has(String(id)));
+    return cards.length > 0 ? cards : underPointer;
   };
 }
 

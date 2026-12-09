@@ -2,8 +2,8 @@
 
 Human-authored task tracker (plans/todos/tasks-and-projects-feature.md):
 projects + tasks tables, and agent_instances.task_id backpointer so a run
-of a task is an agent_instance. Status/priority are varchar + CHECK
-(multica style); timestamps are timestamptz per the DB design doc.
+of a task is an agent_instance. Status/priority are varchar + CHECK;
+timestamps are timestamptz per the DB design doc.
 
 Revision ID: c9d4e1f7a2b3
 Revises: 8b066f39526b

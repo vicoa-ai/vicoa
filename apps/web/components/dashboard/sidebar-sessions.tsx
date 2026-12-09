@@ -1998,7 +1998,9 @@ export function SidebarSessions({
               <Trash2 className="h-3 w-3" />
             </button>
           )}
-          <div onClick={(e) => e.stopPropagation()}>
+          {/* A flex box, not a block: a block's line box is taller than the
+              button and would sit it above the row's middle. */}
+          <div className="flex" onClick={(e) => e.stopPropagation()}>
             <SessionActionsMenu {...sessionActionsConfig} className="h-5 w-5 p-0" />
           </div>
         </div>
