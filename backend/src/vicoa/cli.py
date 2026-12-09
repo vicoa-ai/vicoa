@@ -2423,7 +2423,7 @@ Examples:
         parents=[session_common],
         help=(
             "Bring sessions started outside Vicoa into Vicoa, with their history "
-            "(ids from `vicoa session ls --local`)"
+            "(ids from `vicoa session ls --local`); again, to bring in what is new"
         ),
     )
     session_import.add_argument(

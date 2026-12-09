@@ -266,7 +266,7 @@ vicoa session import 5e6f0c1a-...-full-uuid
 vicoa session import 0199a3b2-... 0198f7c4-... --agent codex
 ```
 
-Each one becomes an ordinary Vicoa session on this computer: it shows up in the app and the dashboard, can be shared, and continues with **Resume**, which reopens the agent's own session, so you and the agent pick up where you left off. Importing a session again returns the session it already became. The agent is detected from the id; pass `--agent claude|codex` to say which. The computer must be connected to Vicoa (`vicoa daemon` has run on it once).
+Each one becomes an ordinary Vicoa session on this computer: it shows up in the app and the dashboard, can be shared, and continues with **Resume**, which reopens the agent's own session, so you and the agent pick up where you left off. Importing a session again brings in what happened in it since, such as turns you ran in the terminal, and prints `Updated "<title>" as <id>: N new messages`; with nothing new it prints `Already in Vicoa:` and the session's id. A session running in Vicoa at that moment is left as it is: stop it there, then import it again. The agent is detected from the id; pass `--agent claude|codex` to say which. The computer must be connected to Vicoa (`vicoa daemon` has run on it once).
 
 ### vicoa session get
 

@@ -87,8 +87,21 @@ def cmd_ls_local(args: Any, api_key: str) -> int:
     return 0
 
 
+def _import_line(result: dict[str, Any]) -> str:
+    """What one import did. Importing a session that is already in Vicoa brings
+    in what it did since (an older server only answers that it is there)."""
+    where = f'"{result["title"]}" as {result["agent_instance_id"]}'
+    if result["created"]:
+        return f"Imported {where}"
+    added = int(result.get("message_count") or 0)
+    if added:
+        noun = "message" if added == 1 else "messages"
+        return f"Updated {where}: {added} new {noun}"
+    return f"Already in Vicoa: {where}"
+
+
 def cmd_import(args: Any, api_key: str) -> int:
-    """Import native sessions by id. Already-imported ones report their session."""
+    """Import native sessions by id. One already in Vicoa is brought up to date."""
     from vicoa import local_sessions
 
     machine_id = _machine_id(args)
@@ -124,8 +137,7 @@ def cmd_import(args: Any, api_key: str) -> int:
                 continue
             results.append({"native_id": native_id, **result})
             if not getattr(args, "json", False):
-                verb = "Imported" if result["created"] else "Already in Vicoa:"
-                print(f'{verb} "{result["title"]}" as {result["agent_instance_id"]}')
+                print(_import_line(result))
     finally:
         client.close()
     if getattr(args, "json", False):
