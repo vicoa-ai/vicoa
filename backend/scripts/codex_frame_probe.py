@@ -35,12 +35,12 @@ from typing import Any, Dict, List, Optional, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from integrations.headless.codex.spawn import (  # noqa: E402
+from integrations.headless.codex.spawn import (
     CodexSubprocess,
     spawn_codex_app_server,
 )
-from integrations.headless.codex.transport import CodexTransport  # noqa: E402
-from integrations.headless.jsonl_stream import (  # noqa: E402
+from integrations.headless.codex.transport import CodexTransport
+from integrations.headless.jsonl_stream import (
     CODEX_MAX_LINE_BYTES,
     STREAM_READ_AHEAD_BYTES,
     JsonlLineReader,
@@ -74,8 +74,8 @@ async def _build(
     """Wire a transport the way production does, or the way it used to."""
     if args.reader == "framed":
         spawned: CodexSubprocess = await spawn_codex_app_server(cwd=cwd)
-        recorder = RecordingReader(spawned.transport._reader)  # noqa: SLF001
-        spawned.transport._reader = recorder  # noqa: SLF001
+        recorder = RecordingReader(spawned.transport._reader)
+        spawned.transport._reader = recorder
         return spawned.transport, recorder, spawned
 
     process = await asyncio.create_subprocess_exec(

@@ -84,7 +84,7 @@ def _windows_machine_guid() -> Optional[str]:
     the same value the OS reports rather than a WOW6432 redirect.
     """
     try:
-        import winreg  # type: ignore[import-not-found]
+        import winreg
     except ImportError:
         return None
     # Localize the Windows-only API through Any so the type checker on a

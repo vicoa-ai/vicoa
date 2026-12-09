@@ -188,7 +188,7 @@ class SessionMessagesWsClient:
         if socket is not None:
             try:
                 socket.close(timeout=1.0)
-            except Exception:  # noqa: BLE001 - best-effort close
+            except Exception:  # noqa: BLE001, S110 - best-effort close
                 pass
 
     def run(self) -> None:
@@ -259,7 +259,7 @@ class SessionMessagesWsClient:
             self._socket = None
             try:
                 socket.close()
-            except Exception:  # noqa: BLE001 - best-effort close
+            except Exception:  # noqa: BLE001, S110 - best-effort close
                 pass
 
     def _send(self, socket: Any, obj: dict) -> None:

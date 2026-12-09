@@ -46,7 +46,7 @@ async def stamp_agent_profile_when_registered(
                 stamp_instance_agent_profile, user_id, instance_id, agent_profile_id
             ):
                 return
-        except Exception:  # noqa: BLE001 — provenance must never break a spawn
+        except Exception:  # provenance must never break a spawn
             logger.exception("failed to stamp agent_profile_id on %s", instance_id)
             return
         await asyncio.sleep(delay)

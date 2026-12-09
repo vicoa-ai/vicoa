@@ -267,7 +267,7 @@ class SpawnRequestWsClient:
         if socket is not None:
             try:
                 socket.close(timeout=1.0)
-            except Exception:  # noqa: BLE001 - best-effort close
+            except Exception:  # noqa: BLE001, S110 - best-effort close
                 pass
         if self._owns_rpc_executor and self._rpc_executor is not None:
             self._rpc_executor.shutdown(wait=False, cancel_futures=True)
@@ -404,5 +404,5 @@ class SpawnRequestWsClient:
             self._socket = None
             try:
                 socket.close()
-            except Exception:  # noqa: BLE001 - best-effort close
+            except Exception:  # noqa: BLE001, S110 - best-effort close
                 pass

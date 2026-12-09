@@ -318,7 +318,7 @@ def _tls_context() -> ssl.SSLContext:
 
 def _urlopen(url: str) -> AbstractContextManager[IO[bytes]]:
     request = urllib.request.Request(url, headers={"User-Agent": _USER_AGENT})
-    return urllib.request.urlopen(  # noqa: S310 - pinned https URLs
+    return urllib.request.urlopen(  # pinned https URLs
         request, timeout=60, context=_tls_context()
     )
 
@@ -536,7 +536,7 @@ class AgentInstaller:
                 progress.error_code, progress.error = local.code, local.message
                 progress.phase = "failed"
                 return
-            except Exception as exc:  # noqa: BLE001 - surface anything as a failed install
+            except Exception as exc:  # surface anything as a failed install
                 logger.exception("installing %s failed", release.agent)
                 progress.error_code = "download_failed"
                 progress.error = f"Couldn't install {release.agent}: {exc}"
@@ -651,7 +651,7 @@ class AgentInstaller:
         digest = hashlib.sha256()
         done = 0
         try:
-            out = open(dest, "wb")  # noqa: SIM115 - closed below, errors mapped
+            out = open(dest, "wb")  # closed below, errors mapped
         except OSError as exc:
             raise _local_failure(exc) from exc
         try:
@@ -954,7 +954,7 @@ def _unpack(asset: ReleaseAsset, archive: Path, dest: Path) -> None:
                 if has_filter:
                     tar.extractall(dest, filter="data")
                 else:
-                    tar.extractall(dest)  # noqa: S202 - every member checked above
+                    tar.extractall(dest)  # every member checked above
         elif asset.archive == "zip":
             with zipfile.ZipFile(archive) as zf:
                 for info in zf.infolist():

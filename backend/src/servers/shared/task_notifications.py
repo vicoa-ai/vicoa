@@ -75,7 +75,7 @@ def _send_in_thread(user_id: UUID, title: str, body: str, data: dict[str, str]) 
     def run() -> None:
         try:
             asyncio.run(_send(user_id, title, body, data))
-        except Exception:  # noqa: BLE001 — a push must never surface as an error
+        except Exception:  # a push must never surface as an error
             logger.exception("%s push to %s failed", kind, user_id)
 
     threading.Thread(target=run, name=f"{kind}-push", daemon=True).start()

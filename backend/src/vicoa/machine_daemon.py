@@ -4356,7 +4356,7 @@ class MachineDaemon:
                     return None
                 try:
                     process.terminate()
-                except Exception:  # noqa: BLE001 - best effort
+                except Exception:  # noqa: BLE001, S110 - best effort
                     pass
                 # Timed out waiting for the agent to come online — almost always
                 # a transient slow/unreachable server, so retry is the right
@@ -4559,7 +4559,7 @@ class MachineDaemon:
             with self.session.get(url, stream=True, timeout=(10, 35)) as response:
                 self._raise_for_auth(response)
                 response.raise_for_status()
-                client = sseclient.SSEClient(response)  # pyright: ignore[reportArgumentType]
+                client = sseclient.SSEClient(response)
                 for event in client.events():
                     if event.event == "spawn_request":
                         # Treat SSE as a wake-up signal only. Claim via the

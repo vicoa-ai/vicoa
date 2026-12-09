@@ -35,7 +35,7 @@ def test_try_renew_posts_to_the_renew_endpoint(
 ) -> None:
     seen: dict = {}
 
-    def _post(url, *a, **k):  # noqa: ANN001
+    def _post(url, *a, **k):
         seen["url"] = url
         return _FakeResp(200)
 

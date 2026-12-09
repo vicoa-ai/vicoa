@@ -49,7 +49,7 @@ def _make_processor(client: _FakeClient | None) -> MessageProcessor:
     proc.agent_instance_id = "test-instance"
     proc.agent_name = "Claude Code"
     proc.vicoa_client = client  # type: ignore[assignment]
-    proc.log = lambda _msg: None  # noqa: E731
+    proc.log = lambda _msg: None
     return proc
 
 

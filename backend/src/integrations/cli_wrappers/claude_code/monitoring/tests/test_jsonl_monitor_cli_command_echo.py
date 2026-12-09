@@ -34,7 +34,7 @@ def _make_monitor() -> tuple[JSONLMonitor, MagicMock]:
     processor.suppress_cli_user_echo_until = 0.0
     monitor = JSONLMonitor.__new__(JSONLMonitor)
     monitor.agent_instance_id = INSTANCE_ID
-    monitor.log = lambda _msg: None  # noqa: E731
+    monitor.log = lambda _msg: None
     monitor.message_processor = processor
     monitor.message_queue = MagicMock()
     monitor.vicoa_client = None

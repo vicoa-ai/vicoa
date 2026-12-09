@@ -558,7 +558,7 @@ class VicoaClient:
         # `\n\n` event separator. Passing `response.iter_lines()` strips the
         # newlines and breaks parsing — events never dispatch and the buffer
         # grows until the stream closes. Pass the response object directly.
-        client = sseclient.SSEClient(response)  # pyright: ignore[reportArgumentType]
+        client = sseclient.SSEClient(response)
         for event in client.events():
             yield {"event": event.event, "data": event.data}
 

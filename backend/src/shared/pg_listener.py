@@ -299,7 +299,7 @@ class PGNotificationHub:
             self._conn = None
             self._schedule_reconnect_locked()
             return
-        conn.add_termination_listener(self._on_termination)  # pyright: ignore[reportOptionalMemberAccess]
+        conn.add_termination_listener(self._on_termination)
         self._conn = conn
         self._callbacks.clear()
         # Re-register every channel; don't let one failure abandon the rest.

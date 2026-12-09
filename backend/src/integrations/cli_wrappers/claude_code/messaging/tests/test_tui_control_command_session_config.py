@@ -62,7 +62,7 @@ def _make_manager(
     mgr = InputRequestManager.__new__(InputRequestManager)
     mgr.agent_instance_id = INSTANCE_ID
     mgr.vicoa_client_sync = client
-    mgr.log = lambda _msg: None  # noqa: E731
+    mgr.log = lambda _msg: None
 
     toggle = MagicMock()
 

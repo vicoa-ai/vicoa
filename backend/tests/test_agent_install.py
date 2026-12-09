@@ -63,7 +63,7 @@ def server() -> Iterator[_Files]:
     state = _Files()
 
     class Handler(BaseHTTPRequestHandler):
-        def do_GET(self) -> None:  # noqa: N802 - http.server's name
+        def do_GET(self) -> None:  # http.server's name
             state.hits[self.path] = state.hits.get(self.path, 0) + 1
             if state.hold is not None:
                 state.hold.wait(5)

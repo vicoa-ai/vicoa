@@ -176,7 +176,7 @@ class SupabaseAuthProvider:
             # request out on a transient fetch failure.
             keys: dict[str, Any] = self._jwks or {"keys": []}
             try:
-                with urllib.request.urlopen(  # noqa: S310 - fixed https project URL
+                with urllib.request.urlopen(  # fixed https project URL
                     url, timeout=_JWKS_TIMEOUT_SECONDS
                 ) as response:
                     keys = json.loads(response.read().decode("utf-8"))
@@ -281,7 +281,7 @@ class SupabaseAuthProvider:
             url, headers={"apikey": key, "Authorization": f"Bearer {key}"}
         )
         try:
-            with urllib.request.urlopen(  # noqa: S310 - fixed https project URL
+            with urllib.request.urlopen(  # fixed https project URL
                 request, timeout=_ADMIN_TIMEOUT_SECONDS
             ) as response:
                 users = json.loads(response.read().decode("utf-8")).get("users") or []
