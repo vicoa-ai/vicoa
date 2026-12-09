@@ -202,6 +202,19 @@ export function chatInstanceIds(node: LayoutNode): string[] {
   return ids;
 }
 
+/** The chat a workspace would show first: the focused group's, else the
+ *  first chat in reading order. Null when no chat is open. */
+export function focusedChatId(layout: WorkspaceLayout): string | null {
+  const focused = findGroup(layout.root, layout.focusedGroupId);
+  const tab = focused ? activeTab(focused) : null;
+  if (tab?.ref.kind === 'chat') return tab.ref.instanceId;
+  for (const group of allGroups(layout.root)) {
+    const active = activeTab(group);
+    if (active?.ref.kind === 'chat') return active.ref.instanceId;
+  }
+  return chatInstanceIds(layout.root)[0] ?? null;
+}
+
 export interface Rect {
   x: number;
   y: number;

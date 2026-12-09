@@ -6,6 +6,7 @@ import {
   defaultLayout,
   ensureChat,
   findTabByKey,
+  focusedChatId,
   fixLayout,
   groupRects,
   isSideGroup,
@@ -392,5 +393,23 @@ describe('maximize, prune, rects', () => {
   it('fixLayout repairs a focus that points nowhere', () => {
     const layout = fixLayout({ ...defaultLayout('a'), focusedGroupId: 'gone' });
     expect(layout.focusedGroupId).toBe(layout.root.id);
+  });
+});
+
+describe('focusedChatId', () => {
+  it("names the focused group's chat, else the first chat shown", () => {
+    const base = defaultLayout('a');
+    let layout = openBeside(base, task('t1'), base.root.id);
+    expect(focusedChatId(layout)).toBe('a');
+    layout = ensureChat(layout, 'b');
+    expect(focusedChatId(layout)).toBe('b');
+    layout = activateTab(layout, groupOf(layout, 'task:t1').tabs[0].id);
+    expect(focusedChatId(layout)).toBe('b');
+  });
+
+  it('is null with no chat open', () => {
+    const base = defaultLayout('a');
+    const layout = closeTab(base, rootGroup(base).tabs[0].id);
+    expect(focusedChatId(layout)).toBeNull();
   });
 });
