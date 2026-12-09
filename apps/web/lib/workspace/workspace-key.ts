@@ -45,3 +45,25 @@ export function workspaceFor(session: WorkspaceSessionFields): WorkspaceIdentity
   }
   return { key: `${machineId}:${cwd}`, machineId, cwd, homeDir: session.homeDir ?? null, hasFolder: true };
 }
+
+/** A session as the list or its own load describes it: the list marks someone
+ *  else's session with `owner`, the loaded session with `is_owner: false`. */
+export interface SessionRowFields {
+  id: string;
+  machine_id?: string | null;
+  project?: string | null;
+  home_dir?: string | null;
+  owner?: unknown;
+  is_owner?: boolean | null;
+}
+
+/** The workspace a listed or loaded session belongs to. */
+export function workspaceOfRow(row: SessionRowFields): WorkspaceIdentity {
+  return workspaceFor({
+    instanceId: row.id,
+    machineId: row.machine_id,
+    cwd: row.project,
+    homeDir: row.home_dir,
+    isOwner: row.owner ? false : row.is_owner,
+  });
+}

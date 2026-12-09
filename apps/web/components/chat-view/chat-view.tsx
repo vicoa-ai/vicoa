@@ -227,6 +227,9 @@ export interface ChatViewProps {
   actionsContainer?: HTMLElement | null;
   /** Told whenever the agent starts or ends a turn. */
   onAgentWorkingChange?: (working: boolean) => void;
+  /** The chat in use, of those on screen: the window's shortcuts (⌘F, ⌘L,
+   *  ⇧⌘A) and pastes with no target act on it alone. */
+  focused?: boolean;
 }
 
 export function ChatView({
@@ -239,6 +242,7 @@ export function ChatView({
   headerMode = 'own',
   actionsContainer = null,
   onAgentWorkingChange,
+  focused = true,
 }: ChatViewProps) {
   const router = useRouter();
   const dashboardContext = useAgentDashboard();
@@ -1849,6 +1853,7 @@ export function ChatView({
   // CodeMirror editors), so yield when it's the target: the maximized file
   // overlay is up, or focus sits inside the panel.
   useEffect(() => {
+    if (!focused) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.repeat) return;
       if (matchesShortcut(e, 'find-in-page')) {
@@ -1862,7 +1867,7 @@ export function ChatView({
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [openFind, coverActive]);
+  }, [openFind, coverActive, focused]);
 
   // A file path an agent cited as a link in its message. Only offered once the
   // session has a machine to read the file from — otherwise the links render as
@@ -1878,6 +1883,7 @@ export function ChatView({
   // dialog) as the header's Archive control, so a stray keystroke can't discard
   // a session outright. No-op once it's already archived.
   useEffect(() => {
+    if (!focused) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.repeat || !matchesShortcut(e, 'session-archive')) return;
       if (!instance || instance.status === 'COMPLETED' || instance.is_owner === false) return;
@@ -1886,7 +1892,7 @@ export function ChatView({
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [instance, instanceId, handleMarkSessionComplete]);
+  }, [instance, instanceId, handleMarkSessionComplete, focused]);
 
   useEffect(() => {
     // Cold session: this fetch fills the store before first paint (skeleton
@@ -2879,6 +2885,7 @@ export function ChatView({
             {canPrompt ? (
               <ChatInput
                 ref={chatInputRef}
+                windowInputs={focused}
                 canSendMessage={canSendMessage}
                 onSendMessage={sendMessage}
                 isSending={isSending}

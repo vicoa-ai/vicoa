@@ -16,6 +16,9 @@ import {
   Terminal as TerminalIcon,
   X,
 } from 'lucide-react';
+import { AgentTypeIcon } from '@/components/dashboard/agent-type-icon';
+import { getSessionTitle } from '@/components/dashboard/session-display';
+import { CLOSED_STATUSES } from '@/components/dashboard/session-grouping';
 import { newSessionHref, type NewSessionTarget } from '@/components/dashboard/new-session-button';
 import { StatusIcon } from '@/components/dashboard/task-ui';
 import { DesktopCollapsedLead, DesktopWindowControlsSpacer } from '@/components/desktop/window-chrome';
@@ -33,7 +36,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { isClosedStatus } from '@/app/dashboard/tasks/task-views';
 import { DRAG_REGION, NO_DRAG } from '@/lib/app-region';
-import type { TaskResponse } from '@/lib/backend-api';
+import type { AgentInstanceResponse, TaskResponse } from '@/lib/backend-api';
 import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
 import { useDashboardNavigation } from '@/lib/contexts/dashboard-navigation-context';
 import { comboKeycaps, getShortcutCombo, type ShortcutId } from '@/lib/desktop-shortcuts';
@@ -59,6 +62,8 @@ import {
   type Tab,
   type TabRef,
 } from '@/lib/workspace/layout';
+import { requestOpenSession } from '@/lib/workspace/session-signals';
+import { workspaceOfRow } from '@/lib/workspace/workspace-key';
 import { tabKind } from './tab-kinds';
 import { GroupIdProvider, useWorkspace } from './workspace-context';
 
@@ -182,7 +187,9 @@ function GroupView({ group, corner, multi }: { group: Group; corner: Corner; mul
   const ws = useWorkspace();
   const tab = activeTab(group);
   const [actionsEl, setActionsEl] = useState<HTMLDivElement | null>(null);
-  const chatActive = tab?.ref.kind === 'chat';
+  // A chat, or the place one goes (the workspace's last chat closed), draws
+  // on the chat's surface; everything else on the panel's.
+  const chatActive = tab ? tab.ref.kind === 'chat' : !isSideGroup(group);
   const Body = tab ? tabKind(tab.ref).Body : null;
   const focus = () => {
     if (ws.layout.focusedGroupId !== group.id) ws.update((l) => focusGroup(l, group.id));
@@ -315,8 +322,13 @@ function TabButton({ tab, group, titleMode }: { tab: Tab; group: Group; titleMod
   const Label = def.Label;
   if (titleMode) {
     return (
-      <div style={NO_DRAG} className="flex min-w-0 items-center gap-2 font-mono text-sm font-normal text-foreground">
-        <Label tab={tab} />
+      <div
+        style={NO_DRAG}
+        className="group/tab flex min-w-0 items-center gap-2 font-mono text-sm font-normal text-foreground"
+      >
+        <Label tab={tab} titleMode />
+        {/* Read as a header, closable like any tab: the × shows on hover. */}
+        <CloseTabButton tab={tab} className="opacity-0 focus-visible:opacity-60 group-hover/tab:opacity-60" />
       </div>
     );
   }
@@ -328,7 +340,7 @@ function TabButton({ tab, group, titleMode }: { tab: Tab; group: Group; titleMod
       style={NO_DRAG}
       onMouseDown={(e) => {
         // Middle click closes, as in a browser.
-        if (e.button === 1 && def.closable) {
+        if (e.button === 1) {
           e.preventDefault();
           ws.closeTab(tab.id);
         }
@@ -343,35 +355,44 @@ function TabButton({ tab, group, titleMode }: { tab: Tab; group: Group; titleMod
         type="button"
         onClick={() => ws.update((l) => activateTab(l, tab.id))}
         onDoubleClick={() => ws.update((l) => pinTab(l, tab.id))}
-        className={cn(
-          'flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 py-1 pl-2.5 [&>img]:shrink-0 [&>svg]:shrink-0',
-          def.closable ? 'pr-1' : 'pr-2.5',
-        )}
+        className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 py-1 pl-2.5 pr-1 [&>img]:shrink-0 [&>svg]:shrink-0"
       >
         <Label tab={tab} />
       </button>
-      {def.closable && (
-        <button
-          type="button"
-          aria-label="Close tab"
-          onClick={(e) => {
-            e.stopPropagation();
-            ws.closeTab(tab.id);
-          }}
-          className="mr-1 flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-muted-foreground/20 hover:text-foreground"
-        >
-          {dirty ? (
-            <>
-              {/* Unsaved edits: a dot that turns into the close button on hover. */}
-              <span className="block h-1.5 w-1.5 rounded-full bg-foreground/70 group-hover/tab:hidden" />
-              <X className="hidden h-3 w-3 group-hover/tab:block" />
-            </>
-          ) : (
-            <X className={cn('h-3 w-3', active ? 'opacity-60' : 'opacity-0 group-hover/tab:opacity-60')} />
-          )}
-        </button>
-      )}
+      <CloseTabButton tab={tab} className="mr-1">
+        {dirty ? (
+          <>
+            {/* Unsaved edits: a dot that turns into the close button on hover. */}
+            <span className="block h-1.5 w-1.5 rounded-full bg-foreground/70 group-hover/tab:hidden" />
+            <X className="hidden h-3 w-3 group-hover/tab:block" />
+          </>
+        ) : (
+          <X className={cn('h-3 w-3', active ? 'opacity-60' : 'opacity-0 group-hover/tab:opacity-60')} />
+        )}
+      </CloseTabButton>
     </div>
+  );
+}
+
+function CloseTabButton({ tab, className, children }: { tab: Tab; className?: string; children?: React.ReactNode }) {
+  const ws = useWorkspace();
+  return (
+    <button
+      type="button"
+      // Closing a chat's tab only takes it off screen; the session goes on.
+      aria-label="Close tab"
+      title="Close tab"
+      onClick={(e) => {
+        e.stopPropagation();
+        ws.closeTab(tab.id);
+      }}
+      className={cn(
+        'flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-muted-foreground/20 hover:text-foreground',
+        className,
+      )}
+    >
+      {children ?? <X className="h-3 w-3" />}
+    </button>
   );
 }
 
@@ -414,14 +435,14 @@ function ShortcutKeys({ id }: { id: ShortcutId }) {
 }
 
 /** What "+" can open, and how: into this group when it is part of the side
- *  panel, beside it when it holds a chat. */
+ *  panel, beside it when it holds a chat (or keeps a chat's place). */
 function useOpeners(group: Group) {
   const ws = useWorkspace();
   const router = useRouter();
   const entry = useMessageStoreEntry(ws.instanceId);
   const { recentInstances } = useAgentDashboard();
   const session = entry?.instance ?? recentInstances.find((r) => r.id === ws.instanceId) ?? null;
-  const here = isSideGroup(group) || group.tabs.length === 0;
+  const here = isSideGroup(group);
   const open = (ref: TabRef) => (here ? ws.openHere(ref, group.id) : ws.openBeside(ref, group.id));
   const { identity } = ws;
   // A new chat starts in this folder; a worktree goes through its repo, with
@@ -553,6 +574,71 @@ const EMPTY_ROW =
 
 /** A group with nothing in it: what can be opened, as the + menu lists it. */
 function EmptyGroup({ group }: { group: Group }) {
+  if (!isSideGroup(group)) return <ChatPlace group={group} />;
+  return <EmptySideGroup group={group} />;
+}
+
+/** The workspace's sessions, latest first, as the sidebar lists them. */
+function useWorkspaceSessions(): AgentInstanceResponse[] {
+  const { identity } = useWorkspace();
+  const { recentInstances } = useAgentDashboard();
+  return useMemo(
+    () =>
+      recentInstances
+        .filter(
+          (row) =>
+            !CLOSED_STATUSES.has(row.status) && workspaceOfRow(row).key === identity.key,
+        )
+        .sort((a, b) => sessionTime(b) - sessionTime(a))
+        .slice(0, 8),
+    [recentInstances, identity.key],
+  );
+}
+
+function sessionTime(row: AgentInstanceResponse): number {
+  return new Date(row.latest_message_at || row.started_at).getTime();
+}
+
+/** Where the workspace's chats were, once the last one closed: a new chat, or
+ *  one of the sessions already here. */
+function ChatPlace({ group }: { group: Group }) {
+  const router = useRouter();
+  const o = useOpeners(group);
+  const sessions = useWorkspaceSessions();
+  return (
+    <div className="custom-scrollbar flex h-full justify-center overflow-y-auto px-4 py-10">
+      <div className="w-full max-w-sm space-y-1">
+        {o.newChat && (
+          <button type="button" className={EMPTY_ROW} onClick={o.newChat}>
+            <Plus className="h-4 w-4 text-muted-foreground" />
+            New chat
+          </button>
+        )}
+        {sessions.length > 0 && (
+          <>
+            <p className="px-3 pb-1 pt-4 text-[0.8rem] font-normal text-muted-foreground">Sessions</p>
+            {sessions.map((row) => (
+              <button
+                key={row.id}
+                type="button"
+                className={EMPTY_ROW}
+                onClick={() => {
+                  router.push(`/dashboard/sessions/${encodeURIComponent(row.id)}`);
+                  requestOpenSession(row.id);
+                }}
+              >
+                <AgentTypeIcon agentTypeName={row.agent_type_name ?? null} size={14} whiteForOpenAI />
+                <span className="truncate">{getSessionTitle(row)}</span>
+              </button>
+            ))}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function EmptySideGroup({ group }: { group: Group }) {
   const ws = useWorkspace();
   const o = useOpeners(group);
   const { tasks } = useTaskChoices(o.projectId, o.linkedTaskId, ws.isOwner);

@@ -62,6 +62,7 @@ const groupSchema: z.ZodType<Group, z.ZodTypeDef, unknown> = z.object({
   tabs: tabsSchema,
   activeTabId: z.string().nullable(),
   side: z.boolean().optional(),
+  main: z.boolean().optional(),
 });
 
 const nodeSchema: z.ZodType<LayoutNode, z.ZodTypeDef, unknown> = z.lazy(() =>

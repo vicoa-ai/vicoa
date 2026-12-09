@@ -291,35 +291,73 @@ describe('moving and splitting tabs', () => {
 });
 
 describe('ensureChat', () => {
-  it('replaces the chat in place (one chat per workspace)', () => {
-    const base = defaultLayout('a');
-    let layout = openBeside(base, task('t1'), base.root.id);
-    const tabId = groupOf(layout, 'chat:a').tabs[0].id;
-    layout = ensureChat(layout, 'b', 'replace');
-    expect(shape(layout.root)).toEqual({ row: [['chat:b'], ['task:t1']] });
-    expect(groupOf(layout, 'chat:b').tabs[0].id).toBe(tabId);
-    expect(layout.focusedGroupId).toBe(groupOf(layout, 'chat:b').id);
-  });
-
   it('adds a tab in the chat group', () => {
-    const layout = ensureChat(defaultLayout('a'), 'b', 'add');
+    const layout = ensureChat(defaultLayout('a'), 'b');
     expect(shape(layout.root)).toEqual(['chat:a', 'chat:b']);
   });
 
+  it('adds to the focused chat group when there are two', () => {
+    const base = defaultLayout('a');
+    let layout = openBeside(base, chat('b'), base.root.id);
+    expect(shape(layout.root)).toEqual({ row: [['chat:a'], ['chat:b']] });
+    layout = ensureChat(layout, 'c');
+    expect(shape(layout.root)).toEqual({ row: [['chat:a'], ['chat:b', 'chat:c']] });
+  });
+
   it('focuses a chat that is already open', () => {
-    let layout = ensureChat(defaultLayout('a'), 'b', 'add');
-    layout = ensureChat(layout, 'a', 'add');
+    let layout = ensureChat(defaultLayout('a'), 'b');
+    layout = ensureChat(layout, 'a');
     const group = groupOf(layout, 'chat:a');
     expect(group.tabs.find((t) => t.id === group.activeTabId)?.ref).toEqual(chat('a'));
   });
 
-  it('gives a chat its own group when only side groups are left', () => {
+  it('opens in the place the last chat left', () => {
     const base = defaultLayout('a');
     let layout = openBeside(base, task('t1'), base.root.id);
     layout = closeTab(layout, groupOf(layout, 'chat:a').tabs[0].id);
-    expect(shape(layout.root)).toEqual(['task:t1']);
-    layout = ensureChat(layout, 'b', 'replace');
+    expect(shape(layout.root)).toEqual({ row: [[], ['task:t1']] });
+    layout = ensureChat(layout, 'b');
     expect(shape(layout.root)).toEqual({ row: [['chat:b'], ['task:t1']] });
+    expect(allGroups(layout.root).some((g) => g.main)).toBe(false);
+  });
+
+  it('gives a chat its own group when only side groups are left', () => {
+    const layout: WorkspaceLayout = {
+      ...defaultLayout(),
+      root: { type: 'group', id: 'g1', tabs: [{ id: 't1', ref: task('t1') }], activeTabId: 't1' },
+      focusedGroupId: 'g1',
+    };
+    expect(shape(ensureChat(layout, 'b').root)).toEqual({ row: [['chat:b'], ['task:t1']] });
+  });
+});
+
+describe('closing chats', () => {
+  it('keeps the place of the last chat, outside the side panel', () => {
+    const base = defaultLayout('a');
+    let layout = openBeside(base, task('t1'), base.root.id);
+    layout = closeTab(layout, groupOf(layout, 'chat:a').tabs[0].id);
+    const [place, side] = allGroups(layout.root);
+    expect(place.main).toBe(true);
+    expect(isSideGroup(place)).toBe(false);
+    expect(isSideGroup(side)).toBe(true);
+    // Hiding the side panel still leaves the place on screen.
+    expect(shape(visibleRoot(toggleSide(layout)))).toEqual([]);
+  });
+
+  it('opens a place on the left when the last chat shared its group', () => {
+    let layout = openTab(defaultLayout('a'), task('t1'));
+    layout = closeTab(layout, groupOf(layout, 'chat:a').tabs[0].id);
+    expect(shape(layout.root)).toEqual({ row: [[], ['task:t1']] });
+    const place = allGroups(layout.root)[0];
+    expect(place.main).toBe(true);
+    expect(layout.focusedGroupId).toBe(place.id);
+  });
+
+  it('closes a chat that is not the last one like any tab', () => {
+    let layout = ensureChat(defaultLayout('a'), 'b');
+    layout = closeTab(layout, groupOf(layout, 'chat:b').tabs[1].id);
+    expect(shape(layout.root)).toEqual(['chat:a']);
+    expect(allGroups(layout.root).some((g) => g.main)).toBe(false);
   });
 });
 
@@ -335,7 +373,7 @@ describe('maximize, prune, rects', () => {
   });
 
   it('prunes tabs a predicate rejects', () => {
-    let layout = ensureChat(defaultLayout('a'), 'b', 'add');
+    let layout = ensureChat(defaultLayout('a'), 'b');
     layout = pruneTabs(layout, (ref) => !(ref.kind === 'chat' && ref.instanceId === 'b'));
     expect(shape(layout.root)).toEqual(['chat:a']);
   });

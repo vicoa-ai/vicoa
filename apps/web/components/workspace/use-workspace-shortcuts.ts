@@ -118,11 +118,11 @@ export function useWorkspaceShortcuts(api: WorkspaceApi): void {
         return;
       }
       if (matchesShortcut(event, 'terminal-close')) {
-        // ⌘W closes the focused group's tab, except a chat (closing a chat
-        // is for the tab's own ×, once chats are tabs of their own).
+        // ⌘W closes the focused group's tab. A chat's too: that only takes it
+        // off screen, the session goes on.
         const group = focusedGroup();
         const tab = group ? activeTab(group) : null;
-        if (!tab || tab.ref.kind === 'chat') return;
+        if (!tab) return;
         event.preventDefault();
         ws.closeTab(tab.id);
         return;

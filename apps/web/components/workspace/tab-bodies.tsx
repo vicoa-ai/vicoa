@@ -64,6 +64,8 @@ import { useProjects } from '@/lib/use-projects';
 import { AGENT_CATALOG_FALLBACK } from '@/lib/agent-catalog';
 import { findGroup, hasChat, pinTab, tabKey, updateTabRef, type TabRef } from '@/lib/workspace/layout';
 import { WorkspaceLinksProvider, type WorkspaceLinks } from '@/lib/workspace/links-context';
+import { workspaceOfRow } from '@/lib/workspace/workspace-key';
+import { getMessageStore } from '@/lib/message-store';
 import type { TabBodyProps } from './tab-kinds';
 import { useGroupId, useWorkspace, type WorkspaceApi } from './workspace-context';
 
@@ -82,18 +84,27 @@ function useWorkspaceRef(): React.MutableRefObject<WorkspaceApi> {
 function useBesideLinks(): WorkspaceLinks {
   const wsRef = useWorkspaceRef();
   const groupId = useGroupId();
+  const { recentInstances } = useAgentDashboard();
+  const rowsRef = useRef(recentInstances);
+  rowsRef.current = recentInstances;
   return useMemo<WorkspaceLinks>(
     () => ({
       openReference: (kind: ReferenceKind, id: string) => {
+        const ws = wsRef.current;
         if (kind === 'task') {
-          wsRef.current.openBeside({ kind: 'task', taskId: id }, groupId);
+          ws.openBeside({ kind: 'task', taskId: id }, groupId);
           return true;
         }
         if (kind === 'automation') {
-          wsRef.current.openBeside({ kind: 'automation', automationId: id }, groupId);
+          ws.openBeside({ kind: 'automation', automationId: id }, groupId);
           return true;
         }
-        return false;
+        // A session of this workspace opens as a chat beside this one; any
+        // other goes to its own page, which brings its own workspace.
+        const row = rowsRef.current.find((r) => r.id === id) ?? getMessageStore().getSnapshot(id)?.instance ?? null;
+        if (!row || workspaceOfRow(row).key !== ws.identity.key) return false;
+        ws.openBeside({ kind: 'chat', instanceId: id }, groupId);
+        return true;
       },
     }),
     [wsRef, groupId],
@@ -148,6 +159,8 @@ export function ChatTabBody({ tab, actionsContainer }: TabBodyProps) {
         onOpenFile={hasFolder ? onOpenFile : undefined}
         onShowChanges={hasFolder ? onShowChanges : undefined}
         onAgentWorkingChange={onAgentWorkingChange}
+        // The chat the URL names is the one in use (the last chat focused).
+        focused={instanceId === ws.instanceId}
       />
     </WorkspaceLinksProvider>
   );

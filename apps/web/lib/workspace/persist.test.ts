@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { defaultLayout, openBeside, setMaximized, tabKey, allGroups, type WorkspaceLayout } from './layout';
+import { closeTab, defaultLayout, openBeside, setMaximized, tabKey, allGroups, type WorkspaceLayout } from './layout';
 import { layoutStorageKey, loadLayout, parseLayout, saveLayout, serializeLayout } from './persist';
-import { workspaceFor } from './workspace-key';
+import { workspaceFor, workspaceOfRow } from './workspace-key';
 
 function memoryStorage(): Storage {
   const data = new Map<string, string>();
@@ -30,6 +30,17 @@ describe('layout persistence', () => {
     expect(storage.getItem(layoutStorageKey('m1:/code/app'))).not.toBeNull();
     expect(loadLayout(storage, 'm1:/code/app')).toEqual(layout);
     expect(loadLayout(storage, 'm1:/code/other')).toBeNull();
+  });
+
+  it('keeps the place of a closed last chat', () => {
+    const storage = memoryStorage();
+    const layout = sample();
+    const chatTab = allGroups(layout.root).flatMap((g) => g.tabs).find((t) => t.ref.kind === 'chat');
+    const closed = closeTab(layout, chatTab?.id ?? '');
+    saveLayout(storage, 'm1:/code/app', closed);
+    const loaded = loadLayout(storage, 'm1:/code/app');
+    expect(loaded).toEqual(closed);
+    expect(loaded && allGroups(loaded.root)[0].main).toBe(true);
   });
 
   it('does not keep the maximized group', () => {
@@ -82,5 +93,17 @@ describe('workspaceFor', () => {
     const shared = workspaceFor({ instanceId: 's1', machineId: 'm1', cwd: '/x', homeDir: null, isOwner: false });
     expect(shared.key).toBe('session:s1');
     expect(shared.hasFolder).toBe(false);
+  });
+});
+
+describe('workspaceOfRow', () => {
+  const row = { id: 's1', machine_id: 'm1', project: '~/code/app', home_dir: '/Users/ada' };
+  it('keys an owned session by machine and folder', () => {
+    expect(workspaceOfRow(row).key).toBe('m1:/Users/ada/code/app');
+    expect(workspaceOfRow({ ...row, is_owner: true }).key).toBe('m1:/Users/ada/code/app');
+  });
+  it("gives someone else's session a chat-only workspace", () => {
+    expect(workspaceOfRow({ ...row, owner: { id: 'u2' } }).key).toBe('session:s1');
+    expect(workspaceOfRow({ ...row, is_owner: false }).key).toBe('session:s1');
   });
 });

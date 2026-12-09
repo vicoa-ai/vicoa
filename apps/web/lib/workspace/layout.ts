@@ -47,6 +47,10 @@ export interface Group {
    *  Any other empty group is dropped by {@link normalizeRoot}. Cleared once
    *  the group gets a tab. */
   side?: boolean;
+  /** Also only while empty: where the workspace's chats were until the last
+   *  one closed. It stays, offering a new chat, so a workspace always has
+   *  somewhere to talk to an agent; the next chat opens in it. */
+  main?: boolean;
 }
 
 export type SplitDirection = 'row' | 'column';
@@ -112,8 +116,15 @@ export function tabKey(ref: TabRef): string {
 
 // ── Reading the tree ─────────────────────────────────────────────────────────
 
-export function emptyGroup(opts: { side?: boolean } = {}): Group {
-  return { type: 'group', id: newId('g'), tabs: [], activeTabId: null, ...(opts.side ? { side: true } : {}) };
+export function emptyGroup(opts: { side?: boolean; main?: boolean } = {}): Group {
+  return {
+    type: 'group',
+    id: newId('g'),
+    tabs: [],
+    activeTabId: null,
+    ...(opts.side ? { side: true } : {}),
+    ...(opts.main ? { main: true } : {}),
+  };
 }
 
 export function makeTab(ref: TabRef, opts: { preview?: boolean } = {}): Tab {
@@ -254,17 +265,19 @@ function normalizeNode(node: LayoutNode, keep: (group: Group) => boolean): Layou
   return { ...node, children: kids.map((k) => k.node), sizes: normalizeSizes(kids.map((k) => k.size)) };
 }
 
-/** Drop empty groups (except a side placeholder), lift a split's only child,
- *  flatten a split inside a split of the same direction, fix the sizes. An
- *  emptied-out tree becomes one empty group, never nothing. */
+/** Drop empty groups (except a side or chat placeholder), lift a split's
+ *  only child, flatten a split inside a split of the same direction, fix the
+ *  sizes. An emptied-out tree becomes one empty group, never nothing. */
 export function normalizeRoot(root: LayoutNode): LayoutNode {
-  return normalizeNode(root, (g) => g.tabs.length > 0 || g.side === true) ?? emptyGroup();
+  return (
+    normalizeNode(root, (g) => g.tabs.length > 0 || g.side === true || g.main === true) ?? emptyGroup({ main: true })
+  );
 }
 
 function fixGroup(group: Group): Group {
   let next = group;
-  if (next.tabs.length > 0 && next.side) {
-    const { side: _side, ...rest } = next;
+  if (next.tabs.length > 0 && (next.side || next.main)) {
+    const { side: _side, main: _main, ...rest } = next;
     next = rest;
   }
   const activeOk = next.tabs.some((t) => t.id === next.activeTabId);
@@ -392,11 +405,24 @@ export function closeTab(layout: WorkspaceLayout, tabId: string): WorkspaceLayou
   if (!hit) return layout;
   const { group } = hit;
   const index = group.tabs.findIndex((t) => t.id === tabId);
+  const tabs = group.tabs.filter((t) => t.id !== tabId);
+  // The workspace's last chat: its place stays, offering a new one.
+  const lastChat =
+    hit.tab.ref.kind === 'chat' && !allGroups(layout.root).some((g) => g.tabs.some((t) => t.id !== tabId && t.ref.kind === 'chat'));
   const next = updateGroup(layout, group.id, (g) => ({
     ...g,
-    tabs: g.tabs.filter((t) => t.id !== tabId),
+    tabs,
     activeTabId: g.activeTabId === tabId ? neighbourOf(g.tabs, index) : g.activeTabId,
+    ...(lastChat && tabs.length === 0 ? { main: true } : {}),
   }));
+  if (lastChat && tabs.length > 0) {
+    // What was left beside the chat in its group now belongs to the side
+    // panel; the chat's place opens on the left.
+    const fixed = fixLayout(next);
+    const placeholder = emptyGroup({ main: true });
+    const withPlace = insertBeside(fixed, fixed.root.id, 'left', placeholder, 1 - (fixed.sideSize ?? DEFAULT_SIDE_SIZE));
+    return { ...withPlace, focusedGroupId: placeholder.id };
+  }
   const fixed = fixLayout(next);
   // The group went away with its last tab: focus what it sat beside.
   if (!findGroup(fixed.root, group.id) && layout.focusedGroupId === group.id) {
@@ -628,37 +654,18 @@ export function openBeside(
 }
 
 /**
- * Make `instanceId`'s chat the focused tab. Already open: focus it. Otherwise
- * `'add'` opens it as another tab in the focused chat group; `'replace'` has
- * it take the place of the chat showing there (one chat per workspace). With
- * no chat group at all, it gets a group of its own on the left.
+ * Make `instanceId`'s chat the focused tab: focus it when it is open, else open
+ * it as another tab in the focused chat group (or the first one). With no chat
+ * at all it takes the chat placeholder, or a group of its own on the left.
  */
-export function ensureChat(
-  layout: WorkspaceLayout,
-  instanceId: string,
-  mode: 'add' | 'replace',
-): WorkspaceLayout {
+export function ensureChat(layout: WorkspaceLayout, instanceId: string): WorkspaceLayout {
   const ref: TabRef = { kind: 'chat', instanceId };
   const existing = findTabByKey(layout.root, tabKey(ref));
   if (existing) return activateTab(layout, existing.tab.id);
   const groups = allGroups(layout.root);
   const focused = groups.find((g) => g.id === layout.focusedGroupId);
   const chatGroup = (focused && hasChat(focused) ? focused : undefined) ?? groups.find(hasChat);
-  if (chatGroup && mode === 'replace') {
-    const current = activeTab(chatGroup);
-    const replaced = current?.ref.kind === 'chat' ? current : chatGroup.tabs.find((t) => t.ref.kind === 'chat');
-    if (replaced) {
-      const next = updateGroup(layout, chatGroup.id, (g) => ({
-        ...g,
-        tabs: g.tabs.map((t) => (t.id === replaced.id ? { id: t.id, ref } : t)),
-        activeTabId: replaced.id,
-      }));
-      return { ...next, focusedGroupId: chatGroup.id };
-    }
-  }
   if (chatGroup) return openTab(layout, ref, { groupId: chatGroup.id });
-  // No chat anywhere: an empty non-side group takes it, else a new group on
-  // the left of everything.
   const emptyMain = groups.find((g) => g.tabs.length === 0 && !g.side);
   if (emptyMain) return openTab(layout, ref, { groupId: emptyMain.id });
   const tab = makeTab(ref);

@@ -1,16 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
-import {
-  defaultLayout,
-  ensureChat,
-  findTabByKey,
-  pruneTabs,
-  tabKey,
-  type TabRef,
-  type WorkspaceLayout,
-} from '@/lib/workspace/layout';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { defaultLayout, ensureChat, pruneTabs, type TabRef, type WorkspaceLayout } from '@/lib/workspace/layout';
 import { loadLayout, saveLayout } from '@/lib/workspace/persist';
+import { onOpenSessionRequest } from '@/lib/workspace/session-signals';
 import type { WorkspaceIdentity } from '@/lib/workspace/workspace-key';
 
 interface State {
@@ -39,16 +32,14 @@ function load(identity: WorkspaceIdentity | null, instanceId: string): Workspace
   const saved = identity && store ? loadLayout(store, identity.key) : null;
   let layout = saved ?? defaultLayout(instanceId);
   if (identity && !identity.hasFolder) layout = pruneTabs(layout, allowedWithoutFolder);
-  // One chat per workspace for now: the session the URL names takes the place
-  // of whichever chat the saved layout had.
-  return ensureChat(layout, instanceId, 'replace');
+  return ensureChat(layout, instanceId);
 }
 
 /**
  * The layout of the workspace `identity` names, loaded from this device when
- * the workspace changes and saved on every change. The session the URL names
- * is always open and focused: arriving on another session of the same
- * workspace shows it in the chat's place, with the rest of the layout kept.
+ * the workspace changes and saved on every change. Arriving on a session (the
+ * URL names it) opens its chat as a tab, or focuses the tab it has: the chats
+ * open in a workspace are the sessions visited in it, until their tabs close.
  */
 export function useWorkspaceLayout(identity: WorkspaceIdentity | null, instanceId: string) {
   const key = identity?.key ?? null;
@@ -64,11 +55,10 @@ export function useWorkspaceLayout(identity: WorkspaceIdentity | null, instanceI
   if (state.key !== key) {
     current = { key, instanceId, layout: load(identity, instanceId) };
     setState(current);
-  } else if (
-    state.instanceId !== instanceId ||
-    !findTabByKey(state.layout.root, tabKey({ kind: 'chat', instanceId }))
-  ) {
-    current = { ...state, instanceId, layout: ensureChat(state.layout, instanceId, 'replace') };
+  } else if (state.instanceId !== instanceId) {
+    // Only on arrival: closing the tab of the session the URL still names
+    // must not bring it straight back.
+    current = { ...state, instanceId, layout: ensureChat(state.layout, instanceId) };
     setState(current);
   }
 
@@ -84,6 +74,19 @@ export function useWorkspaceLayout(identity: WorkspaceIdentity | null, instanceI
       return next === prev.layout ? prev : { ...prev, layout: next };
     });
   }, []);
+
+  // Asked for the session the URL already names (its sidebar row clicked
+  // again): no navigation happens, so reopen or focus its tab here. A request
+  // for another session is the URL's to deliver.
+  const instanceIdRef = useRef(instanceId);
+  instanceIdRef.current = instanceId;
+  useEffect(
+    () =>
+      onOpenSessionRequest((id) => {
+        if (id === instanceIdRef.current) update((layout) => ensureChat(layout, id));
+      }),
+    [update],
+  );
 
   return { key: current.key, layout: current.layout, update };
 }

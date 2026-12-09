@@ -61,6 +61,7 @@ import { ProjectIcon } from '@/components/dashboard/task-ui';
 import { projectSettingsHref as settingsHrefForProject } from '@/lib/project-settings-route';
 import { newProjectFolder } from '@/lib/project-paths';
 import { useProjects } from '@/lib/use-projects';
+import { requestOpenSession } from '@/lib/workspace/session-signals';
 import { machineLabeler, useMachines } from '@/lib/use-machines';
 import { toast } from '@/lib/toast';
 import { MachineSectionHeader } from '@/components/dashboard/machine-section-header';
@@ -1261,6 +1262,9 @@ export function SidebarSessions({
     startTransition(() => {
       router.push(`/dashboard/sessions/${instance.id}`);
     });
+    // The session already in view: no navigation, but its workspace tab (if
+    // closed or behind another) comes back to the front.
+    requestOpenSession(instance.id);
     // Platform side effect (mark reviewed / auto-review) runs after navigation
     // is scheduled; order doesn't matter for the optimistic status flip. Not
     // for a session someone shared with us: its review state is the owner's.

@@ -4,6 +4,8 @@ import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
 import { toast } from '@/lib/toast';
 import { applyStandingAnswerToTasks } from '@/lib/archive-task';
 import { refusalReason } from '@/lib/backend-api';
+import { isWorkspaceLayoutEnabled } from '@/lib/workspace/flag';
+import { announceSessionGone } from '@/lib/workspace/session-signals';
 
 export function useSessionOperations(instanceId?: string) {
   const { api, refreshData, recentInstances } = useAgentDashboard();
@@ -56,10 +58,13 @@ export function useSessionOperations(instanceId?: string) {
       }
 
       await api.deleteAgentInstance(sessionId);
+      announceSessionGone(sessionId);
       await refreshData();
 
-      // Navigate if this is the current session being deleted
-      if (instanceId === sessionId) {
+      // Navigate if this is the current session being deleted. In the
+      // workspace its tab closed instead, and the URL follows the chat that
+      // took its place.
+      if (instanceId === sessionId && !isWorkspaceLayoutEnabled()) {
         if (nextSessionId) {
           router.push(`/dashboard/sessions/${nextSessionId}`);
         } else {
@@ -82,6 +87,7 @@ export function useSessionOperations(instanceId?: string) {
 
     try {
       await api.updateAgentStatus(sessionId, { status: 'COMPLETED' });
+      announceSessionGone(sessionId);
       await refreshData();
       return true;
     } catch (error) {
@@ -101,6 +107,7 @@ export function useSessionOperations(instanceId?: string) {
     await Promise.all(
       sessions.map((s) => api.updateAgentStatus(s.id, { status: 'COMPLETED' })),
     );
+    for (const s of sessions) announceSessionGone(s.id);
     const failed = await applyStandingAnswerToTasks(api, sessions);
     if (failed.length > 0) {
       toast.error(failed.length === 1 ? "Couldn't update the task" : "Couldn't update the tasks");

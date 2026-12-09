@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { FileSearchPalette } from '@/components/dashboard/file-search-palette';
 import { useDesktopWindows } from '@/components/desktop/window-chrome';
 import { useCommits } from '@/components/files-git-panel/use-commits';
@@ -15,8 +16,11 @@ import { useMessageStoreEntry } from '@/lib/hooks/use-message-store-entry';
 import { useSessionLiveness } from '@/lib/hooks/use-session-liveness';
 import { getDesktopConfig } from '@/lib/runtime-config';
 import {
+  activeTab,
   allGroups,
+  chatInstanceIds,
   closeTab as closeLayoutTab,
+  findGroup,
   findTabById,
   isSideGroup,
   openBeside as openLayoutBeside,
@@ -25,7 +29,9 @@ import {
   tabKey,
   type TabRef,
 } from '@/lib/workspace/layout';
-import { workspaceFor } from '@/lib/workspace/workspace-key';
+import { onSessionGone } from '@/lib/workspace/session-signals';
+import { workspaceFor, type WorkspaceIdentity } from '@/lib/workspace/workspace-key';
+import { ChatGoneWatcher } from './chat-gone-watcher';
 import { LayoutView } from './layout-view';
 import { useWorkspaceLayout } from './use-workspace-layout';
 import { useWorkspaceShortcuts } from './use-workspace-shortcuts';
@@ -81,11 +87,20 @@ export function WorkspaceShell({ instanceId }: { instanceId: string }) {
   // flag (an older backend) reads as the owner; a list row carries `owner`
   // only for someone else's session.
   const isOwner = detail ? detail.is_owner !== false : listed ? !listed.owner : true;
-  const identity = useMemo(
+  const ownIdentity = useMemo(
     () => (known ? workspaceFor({ instanceId, machineId, cwd: rawCwd, homeDir, isOwner }) : null),
     [known, instanceId, machineId, rawCwd, homeDir, isOwner],
   );
+  // A chat tab focused in this workspace is in this workspace, whether or not
+  // its session has loaded yet: keep the workspace rather than dropping to a
+  // stand-in until it does.
+  const lastRef = useRef<{ identity: WorkspaceIdentity; chats: ReadonlySet<string> } | null>(null);
+  const last = lastRef.current;
+  const identity = ownIdentity ?? (last && last.chats.has(instanceId) ? last.identity : null);
   const { key, layout, update } = useWorkspaceLayout(identity, instanceId);
+  useEffect(() => {
+    if (identity) lastRef.current = { identity, chats: new Set(chatInstanceIds(layout.root)) };
+  }, [identity, layout.root]);
   const wsMachineId = identity?.machineId ?? null;
   const wsCwd = identity?.cwd ?? null;
 
@@ -314,6 +329,47 @@ export function WorkspaceShell({ instanceId }: { instanceId: string }) {
     [closeTerminal, terminalKey, update],
   );
 
+  // ── Chats: the URL names the focused one ─────────────────────────────────
+  // Focusing another chat tab (a click, Ctrl+Tab, closing the one in view)
+  // moves the URL to it without stacking history, so a reload, the sidebar's
+  // highlight and a shared link all agree with what is on screen. The URL
+  // arriving on a session is the other direction (useWorkspaceLayout).
+  const router = useRouter();
+  const focusedChatId = useMemo(() => {
+    const group = findGroup(layout.root, layout.focusedGroupId);
+    const tab = group ? activeTab(group) : null;
+    return tab?.ref.kind === 'chat' ? tab.ref.instanceId : null;
+  }, [layout.root, layout.focusedGroupId]);
+  const replacingRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!focusedChatId || focusedChatId === instanceId) {
+      replacingRef.current = null;
+      return;
+    }
+    if (replacingRef.current === focusedChatId) return;
+    replacingRef.current = focusedChatId;
+    router.replace(`/dashboard/sessions/${encodeURIComponent(focusedChatId)}`, { scroll: false });
+  }, [focusedChatId, instanceId, router]);
+
+  // Archiving or deleting a session closes its tab; the session itself was
+  // already dealt with.
+  const closeChatsOf = useCallback(
+    (sessionId: string) => {
+      update((l) => {
+        let next = l;
+        for (const group of allGroups(l.root)) {
+          for (const tab of group.tabs) {
+            if (tab.ref.kind === 'chat' && tab.ref.instanceId === sessionId) next = closeLayoutTab(next, tab.id);
+          }
+        }
+        return next;
+      });
+    },
+    [update],
+  );
+  useEffect(() => onSessionGone(closeChatsOf), [closeChatsOf]);
+  const chatIds = useMemo(() => chatInstanceIds(layout.root), [layout.root]);
+
   // ── Worktree setup a new session handed over ─────────────────────────────
   const focusedGroupRef = useRef(layout.focusedGroupId);
   focusedGroupRef.current = layout.focusedGroupId;
@@ -428,6 +484,9 @@ export function WorkspaceShell({ instanceId }: { instanceId: string }) {
       <div className="flex h-full min-h-0 w-full">
         <LayoutView />
       </div>
+      {chatIds.map((id) => (
+        <ChatGoneWatcher key={id} instanceId={id} onGone={closeChatsOf} />
+      ))}
       {identity?.hasFolder && (
         <FileSearchPalette
           open={fileSearchOpen}

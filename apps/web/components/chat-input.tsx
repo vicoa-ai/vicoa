@@ -160,6 +160,10 @@ interface ChatInputProps {
   // instance id the call needs. A reference never files the session under a
   // task or moves the task's status.
   onReferenceTasks?: (taskIds: string[]) => void;
+  /** The window's keys and pastes with no target come here (⌘L, a pasted
+   *  screenshot). False for a composer beside the one in use, so only one
+   *  of several on screen answers. */
+  windowInputs?: boolean;
 }
 
 export type PermissionModeValue = 'default' | 'plan' | 'acceptEdits' | 'bypassPermissions' | 'auto';
@@ -209,6 +213,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
   canSteer = false,
   referencesEnabled = false,
   onReferenceTasks,
+  windowInputs = true,
 }: ChatInputProps, ref) {
   const { draft: message, setDraft: setMessage, clearDraft } = useMessageDraft({
     instanceId,
@@ -391,7 +396,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
   // and route it to the composer — but never over a field that takes typing
   // (the terminal's helper textarea, a search box), and never over a paste some
   // other handler already consumed.
-  const pasteAcceptEnabled = !disabled && canSendMessage && !isSending;
+  const pasteAcceptEnabled = windowInputs && !disabled && canSendMessage && !isSending;
   useEffect(() => {
     if (!pasteAcceptEnabled) return;
     const onDocumentPaste = (event: ClipboardEvent) => {
@@ -479,6 +484,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
   useEffect(() => {
     if (getDesktopConfig() === null) return;
     setShowFocusHint(true);
+    if (!windowInputs) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (!matchesShortcut(event, 'focus-chat')) return;
       event.preventDefault();
@@ -486,7 +492,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, []);
+  }, [windowInputs]);
 
   const handleMessageChange = useCallback((value: string) => {
     setMessage(value);
