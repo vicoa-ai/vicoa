@@ -416,7 +416,7 @@ its automations, or any mix of them) with anyone. No Vicoa account needed to
 read it.
 
 **Where to find it:**
-- The **Share** button in a session's header, next to the files panel toggle
+- The **Share** button at the right of a session's tab strip
 - A session's **⋯** menu (session header, sidebar or Kanban card) → **Share**
 - A project's **⋯** menu in the sidebar → **Share project…**
 - The Tasks page, with a project selected → **Share**
@@ -607,6 +607,55 @@ as they get Pro of their own, on the web or in the app.
 
 The `vicoa` CLI lists tasks from your personal projects only; work on a team's
 board from the app.
+
+## Tabs and Split View
+
+A session opens in its workspace: everything for one folder on one machine (a
+project's folder, or one of its worktrees) in one window. The chat is a tab,
+and what you open from it goes in tabs beside it.
+
+### Open Things Beside the Chat
+
+- A file link or a tool's file in the chat opens the file beside the chat.
+- A task, an automation or another session of the same folder named in a
+  message opens beside the chat too.
+- The **+** at the end of a tab strip opens a new chat, Changes, Files, a
+  terminal or a task.
+- The panel button at the top right shows or hides what sits beside the chat.
+
+### Several Chats in a Workspace
+
+Click another session of the same folder in the sidebar and it opens as
+another tab. Closing a chat's tab only takes it off screen: the session keeps
+running. Archiving or deleting a session closes its tab.
+
+### Split the Window
+
+- Drag a tab onto another group's tabs to move it there, or near the edge of a
+  group to split the group on that side. Groups nest as deep as you drag them.
+- `Cmd+\` (`Ctrl+\` on Windows and Linux) moves the tab you are in to a new
+  split on the right.
+- `Cmd+E` (`Ctrl+E`) fills the window with the group you are in; press it
+  again, or Esc, to put it back.
+- Terminals in different groups show side by side.
+
+Each workspace remembers its tabs and splits on this device.
+
+### Workspaces in the Sidebar
+
+Grouped by project, each project without worktrees, and each checkout of a
+project with them, is a row that starts collapsed. A collapsed row shows what
+its sessions are doing: a loader while one is working, a blue dot when one
+waits for you, otherwise when it last moved. Click its name to open the
+workspace as you left it; click the arrow to see its sessions. The sidebar
+remembers which rows you opened.
+
+### Narrow Windows
+
+In a narrow window every chat shares one tab strip, with a menu of all tabs
+once they don't fit, and what sits beside the chat slides in over it from the
+right. On a phone-sized page the strip shows the tab you are in and a count
+that opens the list of tabs.
 
 ## View File Changes
 
