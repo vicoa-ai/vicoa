@@ -29,6 +29,11 @@ import {
  * panes are display:none — xterm keeps its buffer, and TerminalPane's own
  * ResizeObserver re-fits on reveal.
  *
+ * A workspace shows several terminals at once, one per visible terminal tab:
+ * each tab registers a viewport of its own for its terminal
+ * (`attachTerminalViewport`), and the pane lays itself over that. The session
+ * page's panel registers one viewport for whichever terminal is active.
+ *
  * Geometry overlay instead of a React portal on purpose: changing a portal's
  * container remounts its children, which would kill the pty on every session
  * switch — the exact bug this exists to fix.
@@ -103,6 +108,12 @@ interface TerminalSessionsApi {
   /** Register (el) / unregister (null) the panel-body area that should show
       the session's active terminal. */
   attachViewport: (instanceId: string, el: HTMLElement | null) => void;
+  /** Register (el) / unregister (null) the area that shows one terminal,
+      whether or not it is the active one (a workspace's terminal tab). */
+  attachTerminalViewport: (instanceId: string, terminalId: string, el: HTMLElement | null) => void;
+  /** Re-read where the viewports are: their boxes can move without resizing
+      (a neighbouring group closed, a tab dragged), which nothing observes. */
+  remeasure: () => void;
   /** Focus a session's terminal, retrying briefly while a freshly revealed
       pane's xterm (loaded async) mounts and becomes visible. Pass the target
       `terminalId` when switching tabs — the just-queued active-tab change isn't
@@ -124,6 +135,9 @@ export function useTerminalSessions(): TerminalSessionsApi {
 export function TerminalSessionsProvider({ children }: { children: React.ReactNode }) {
   const [sessions, setSessions] = useState<Record<string, SessionTerminals>>({});
   const [viewport, setViewport] = useState<Viewport | null>(null);
+  // Per-terminal viewports, keyed `${instanceId}:${terminalId}`.
+  const [terminalViewports, setTerminalViewports] = useState<ReadonlyMap<string, HTMLElement>>(() => new Map());
+  const [measureTick, setMeasureTick] = useState(0);
   const counterRef = useRef(0);
   // Live lookups for focusTerminal (which runs on retry timers, so it must
   // read current state, not a stale closure).
@@ -244,6 +258,24 @@ export function TerminalSessionsProvider({ children }: { children: React.ReactNo
     });
   }, []);
 
+  const attachTerminalViewport = useCallback((instanceId: string, terminalId: string, el: HTMLElement | null) => {
+    const paneKey = `${instanceId}:${terminalId}`;
+    setTerminalViewports((prev) => {
+      if (el === null) {
+        if (!prev.has(paneKey)) return prev;
+        const next = new Map(prev);
+        next.delete(paneKey);
+        return next;
+      }
+      if (prev.get(paneKey) === el) return prev;
+      const next = new Map(prev);
+      next.set(paneKey, el);
+      return next;
+    });
+  }, []);
+
+  const remeasure = useCallback(() => setMeasureTick((n) => n + 1), []);
+
   const focusTerminal = useCallback((instanceId: string, terminalId?: string) => {
     const attempt = (triesLeft: number) => {
       const session = sessionsRef.current[instanceId];
@@ -276,6 +308,8 @@ export function TerminalSessionsProvider({ children }: { children: React.ReactNo
       restoreSession,
       closeSession,
       attachViewport,
+      attachTerminalViewport,
+      remeasure,
       focusTerminal,
     }),
     [
@@ -286,6 +320,8 @@ export function TerminalSessionsProvider({ children }: { children: React.ReactNo
       restoreSession,
       closeSession,
       attachViewport,
+      attachTerminalViewport,
+      remeasure,
       focusTerminal,
     ],
   );
@@ -305,12 +341,12 @@ export function TerminalSessionsProvider({ children }: { children: React.ReactNo
                 else paneElsRef.current.set(paneKey, el);
               }}
               viewportEl={
-                viewport !== null &&
-                viewport.instanceId === instanceId &&
-                session.activeId === info.id
+                terminalViewports.get(paneKey) ??
+                (viewport !== null && viewport.instanceId === instanceId && session.activeId === info.id
                   ? viewport.el
-                  : null
+                  : null)
               }
+              measureTick={measureTick}
             />
           );
         }),
@@ -325,10 +361,13 @@ function TerminalKeepAlive({
   info,
   viewportEl,
   registerEl,
+  measureTick,
 }: {
   info: TerminalTabInfo;
   viewportEl: HTMLElement | null;
   registerEl: (el: HTMLElement | null) => void;
+  /** Bumped when the viewports may have moved. */
+  measureTick: number;
 }) {
   // Pass a FACTORY, not an instance: the pane creates a fresh transport per
   // mount so React StrictMode's dev-only remount can't spawn onto a transport
@@ -348,7 +387,11 @@ function TerminalKeepAlive({
     }
     const update = () => {
       const r = viewportEl.getBoundingClientRect();
-      setRect({ top: r.top, left: r.left, width: r.width, height: r.height });
+      setRect((prev) =>
+        prev && prev.top === r.top && prev.left === r.left && prev.width === r.width && prev.height === r.height
+          ? prev
+          : { top: r.top, left: r.left, width: r.width, height: r.height },
+      );
     };
     update();
     const observer = new ResizeObserver(update);
@@ -362,7 +405,7 @@ function TerminalKeepAlive({
       window.removeEventListener('resize', update);
       window.removeEventListener('scroll', update, true);
     };
-  }, [viewportEl]);
+  }, [viewportEl, measureTick]);
 
   const visible = viewportEl !== null && rect !== null;
 

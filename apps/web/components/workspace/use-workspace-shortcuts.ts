@@ -9,6 +9,7 @@ import {
   allGroups,
   findGroup,
   setMaximized,
+  splitWithTab,
   visibleRoot,
   type Group,
 } from '@/lib/workspace/layout';
@@ -87,6 +88,16 @@ export function useWorkspaceShortcuts(api: WorkspaceApi): void {
         } else if (visibleRoot(layout).type === 'split') {
           ws.update((l) => setMaximized(l, l.focusedGroupId));
         }
+        return;
+      }
+      if (matchesShortcut(event, 'split-right')) {
+        // The focused tab moves to a new group on the right; a group's only
+        // tab stays put (there would be nothing left behind).
+        const group = focusedGroup();
+        const tab = group ? activeTab(group) : null;
+        if (!group || !tab || group.tabs.length < 2) return;
+        event.preventDefault();
+        ws.update((l) => splitWithTab(l, tab.id, group.id, 'right'));
         return;
       }
       if (!desktop) return;

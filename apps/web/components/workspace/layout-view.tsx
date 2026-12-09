@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import useSWR from 'swr';
 import {
@@ -64,6 +64,14 @@ import {
 } from '@/lib/workspace/layout';
 import { requestOpenSession } from '@/lib/workspace/session-signals';
 import { workspaceOfRow } from '@/lib/workspace/workspace-key';
+import {
+  BodyDropIndicator,
+  TabDndProvider,
+  useBodyDrop,
+  useDropTarget,
+  useStripDrop,
+  useTabDrag,
+} from './tab-dnd';
 import { tabKind } from './tab-kinds';
 import { GroupIdProvider, useWorkspace } from './workspace-context';
 
@@ -94,7 +102,11 @@ function minSize(node: LayoutNode, row: boolean): number {
 export function LayoutView() {
   const { layout } = useWorkspace();
   const root = visibleRoot(layout);
-  return <NodeView node={root} corner={{ top: true, left: true, right: true }} multi={root.type === 'split'} />;
+  return (
+    <TabDndProvider>
+      <NodeView node={root} corner={{ top: true, left: true, right: true }} multi={root.type === 'split'} />
+    </TabDndProvider>
+  );
 }
 
 function NodeView({ node, corner, multi }: { node: LayoutNode; corner: Corner; multi: boolean }) {
@@ -191,6 +203,8 @@ function GroupView({ group, corner, multi }: { group: Group; corner: Corner; mul
   // on the chat's surface; everything else on the panel's.
   const chatActive = tab ? tab.ref.kind === 'chat' : !isSideGroup(group);
   const Body = tab ? tabKind(tab.ref).Body : null;
+  const bodyDropRef = useBodyDrop(group.id);
+  const dropZone = useDropTarget(group.id);
   const focus = () => {
     if (ws.layout.focusedGroupId !== group.id) ws.update((l) => focusGroup(l, group.id));
   };
@@ -205,8 +219,9 @@ function GroupView({ group, corner, multi }: { group: Group; corner: Corner; mul
     >
       <GroupIdProvider value={group.id}>
         <TabStrip group={group} corner={corner} multi={multi} chatActive={chatActive} onActionsEl={setActionsEl} />
-        <div className="relative min-h-0 flex-1">
+        <div ref={bodyDropRef} className="relative min-h-0 flex-1">
           {tab && Body ? <Body key={tab.id} tab={tab} actionsContainer={actionsEl} /> : <EmptyGroup group={group} />}
+          <BodyDropIndicator zone={dropZone} />
         </div>
       </GroupIdProvider>
     </div>
@@ -231,15 +246,20 @@ function TabStrip({
   // One chat alone reads like the chat header always has: its title, no tab.
   const titleMode = group.tabs.length === 1 && group.tabs[0].ref.kind === 'chat';
   const maximized = ws.layout.maximizedGroupId === group.id;
+  const stripDropRef = useStripDrop(group.id);
+  const stripDrop = useDropTarget(group.id)?.kind === 'strip';
   const topLeft = corner.top && corner.left;
   const topRight = corner.top && corner.right;
   return (
     // The strips run along the window's top edge: a drag region on desktop,
     // with every control opting out.
     <div
+      ref={stripDropRef}
+      data-strip-group={group.id}
       style={DRAG_REGION}
       className={cn(
-        'flex h-12 flex-shrink-0 items-center gap-1 pr-2',
+        'flex h-12 flex-shrink-0 items-center gap-1 pr-2 transition-colors',
+        stripDrop && 'bg-primary/10',
         chatActive ? 'pl-2 xl:pl-6' : 'border-b border-border pl-1.5',
         topLeft && !chatActive && 'pl-2',
       )}
@@ -318,13 +338,33 @@ function StripButton({
 
 function TabButton({ tab, group, titleMode }: { tab: Tab; group: Group; titleMode: boolean }) {
   const ws = useWorkspace();
-  const def = tabKind(tab.ref);
-  const Label = def.Label;
+  const Label = tabKind(tab.ref).Label;
+  const active = group.activeTabId === tab.id;
+  const drag = useTabDrag(tab.id);
+  const elRef = useRef<HTMLDivElement | null>(null);
+  const setDragNode = drag.setNodeRef;
+  const setRef = useCallback(
+    (el: HTMLDivElement | null) => {
+      elRef.current = el;
+      setDragNode(el);
+    },
+    [setDragNode],
+  );
+  // The active tab, scrolled into a strip too full to show every tab.
+  useEffect(() => {
+    if (active) elRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [active]);
   if (titleMode) {
     return (
       <div
+        ref={setRef}
+        data-tab-id={tab.id}
+        {...drag.listeners}
         style={NO_DRAG}
-        className="group/tab flex min-w-0 items-center gap-2 font-mono text-sm font-normal text-foreground"
+        className={cn(
+          'group/tab flex min-w-0 items-center gap-2 font-mono text-sm font-normal text-foreground',
+          drag.isDragging && 'opacity-40',
+        )}
       >
         <Label tab={tab} titleMode />
         {/* Read as a header, closable like any tab: the × shows on hover. */}
@@ -332,11 +372,12 @@ function TabButton({ tab, group, titleMode }: { tab: Tab; group: Group; titleMod
       </div>
     );
   }
-  const active = group.activeTabId === tab.id;
   const dirty = tab.ref.kind === 'file' && ws.dirtyPaths.has(tab.ref.path);
   return (
     <div
-      ref={active ? scrollIntoViewRef : undefined}
+      ref={setRef}
+      data-tab-id={tab.id}
+      {...drag.listeners}
       style={NO_DRAG}
       onMouseDown={(e) => {
         // Middle click closes, as in a browser.
@@ -349,6 +390,7 @@ function TabButton({ tab, group, titleMode }: { tab: Tab; group: Group; titleMod
         'group/tab flex h-8 min-w-[4.5rem] max-w-[15rem] items-center rounded-md font-mono text-xs',
         // The tab being looked at keeps its width; the others narrow first.
         active ? 'shrink-0 bg-foreground/[0.06] text-foreground' : 'text-muted-foreground hover:text-foreground',
+        drag.isDragging && 'opacity-40',
       )}
     >
       <button
@@ -394,11 +436,6 @@ function CloseTabButton({ tab, className, children }: { tab: Tab; className?: st
       {children ?? <X className="h-3 w-3" />}
     </button>
   );
-}
-
-/** The active tab, scrolled into a strip too full to show every tab. */
-function scrollIntoViewRef(el: HTMLDivElement | null) {
-  el?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
 function SidePanelToggle() {

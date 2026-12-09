@@ -38,6 +38,7 @@ export type ShortcutId =
   | 'open-files'
   | 'peek-chat'
   | 'focus-mode'
+  | 'split-right'
   | 'terminal-new-focused'
   | 'terminal-new'
   | 'terminal-close'
@@ -158,6 +159,15 @@ export const SHORTCUT_DEFS: ShortcutDef[] = [
     // where our chord is ⌘E rather than Ctrl+E).
     label: 'Toggle focus mode',
     defaultCombo: { code: 'KeyE', meta: true, shift: false, alt: false },
+  },
+  {
+    id: 'split-right',
+    section: 'Panel',
+    // Tabs and split view: the focused tab leaves its group for a new one on
+    // the right (the tab is the only one of its kind, so it moves rather than
+    // being copied).
+    label: 'Move tab to a new split on the right',
+    defaultCombo: { code: 'Backslash', meta: true, shift: false, alt: false },
   },
   {
     id: 'terminal-new-focused',

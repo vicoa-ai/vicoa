@@ -695,15 +695,22 @@ export function FileTabBody({ tab }: TabBodyProps) {
 // ── A terminal ──────────────────────────────────────────────────────────────
 
 export function TerminalTabBody({ tab }: TabBodyProps) {
-  const { terminalKey } = useWorkspace();
-  const { setActiveTerminal, attachViewport, sessions } = useTerminalSessions();
+  const { terminalKey, layout } = useWorkspace();
+  const { attachTerminalViewport, remeasure, sessions } = useTerminalSessions();
   const terminalId = tab.ref.kind === 'terminal' ? tab.ref.terminalId : '';
   const alive = (sessions[terminalKey]?.terminals ?? []).some((t) => t.id === terminalId);
-  // The keep-alive pane lays itself over this box while it is registered.
+  // The keep-alive pane lays itself over this box while it is registered; each
+  // terminal tab on screen has its own.
+  const viewportRef = useCallback(
+    (el: HTMLDivElement | null) => {
+      if (terminalId) attachTerminalViewport(terminalKey, terminalId, el);
+    },
+    [attachTerminalViewport, terminalKey, terminalId],
+  );
+  // A layout change can move this box without resizing it.
   useEffect(() => {
-    if (terminalId) setActiveTerminal(terminalKey, terminalId);
-  }, [terminalKey, terminalId, setActiveTerminal]);
-  const viewportRef = useCallback((el: HTMLDivElement | null) => attachViewport(terminalKey, el), [attachViewport, terminalKey]);
+    remeasure();
+  }, [layout, remeasure]);
   if (!alive) {
     return (
       <div className="flex h-full items-center justify-center font-mono text-sm text-muted-foreground">
