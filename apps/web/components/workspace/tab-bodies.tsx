@@ -67,7 +67,7 @@ import { WorkspaceLinksProvider, type WorkspaceLinks } from '@/lib/workspace/lin
 import { workspaceOfRow } from '@/lib/workspace/workspace-key';
 import { getMessageStore } from '@/lib/message-store';
 import type { TabBodyProps } from './tab-kinds';
-import { useGroupId, useWorkspace, type WorkspaceApi } from './workspace-context';
+import { useBodyCovered, useGroupId, useWorkspace, type WorkspaceApi } from './workspace-context';
 
 /** The workspace, read through a ref: for callbacks handed to children that
  *  must stay the same function across layout changes (a new callback would
@@ -696,6 +696,7 @@ export function FileTabBody({ tab }: TabBodyProps) {
 
 export function TerminalTabBody({ tab }: TabBodyProps) {
   const { terminalKey, layout } = useWorkspace();
+  const covered = useBodyCovered();
   const { attachTerminalViewport, remeasure, sessions } = useTerminalSessions();
   const terminalId = tab.ref.kind === 'terminal' ? tab.ref.terminalId : '';
   const alive = (sessions[terminalKey]?.terminals ?? []).some((t) => t.id === terminalId);
@@ -718,7 +719,8 @@ export function TerminalTabBody({ tab }: TabBodyProps) {
       </div>
     );
   }
-  return <div ref={viewportRef} className="absolute inset-0" />;
+  // Covered, the shell goes off screen (it keeps running) until uncovered.
+  return <div ref={covered ? undefined : viewportRef} className="absolute inset-0" />;
 }
 
 // ── A task ──────────────────────────────────────────────────────────────────

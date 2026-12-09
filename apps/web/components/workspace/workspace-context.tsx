@@ -94,3 +94,14 @@ export const GroupIdProvider = GroupIdContext.Provider;
 export function useGroupId(): string {
   return useContext(GroupIdContext);
 }
+
+/** Something is drawn over this group's body (the side panel's overlay on a
+ *  narrow window): a terminal in it takes its shell off screen, since the
+ *  terminal layer would otherwise draw it on top. */
+const BodyCoveredContext = createContext(false);
+
+export const BodyCoveredProvider = BodyCoveredContext.Provider;
+
+export function useBodyCovered(): boolean {
+  return useContext(BodyCoveredContext);
+}

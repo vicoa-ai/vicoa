@@ -4,6 +4,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type Point
 import { useRouter } from 'next/navigation';
 import useSWR from 'swr';
 import {
+  ChevronDown,
   GitCompareArrows,
   ListTodo,
   ListTree,
@@ -46,6 +47,8 @@ import { cn } from '@/lib/utils';
 import {
   activateTab,
   activeTab,
+  allGroups,
+  findGroup,
   focusGroup,
   hasChat,
   isSideGroup,
@@ -73,7 +76,8 @@ import {
   useTabDrag,
 } from './tab-dnd';
 import { tabKind } from './tab-kinds';
-import { GroupIdProvider, useWorkspace } from './workspace-context';
+import { useWorkspaceWidth } from './use-workspace-width';
+import { BodyCoveredProvider, GroupIdProvider, useWorkspace } from './workspace-context';
 
 /** Which outer edges of the workspace a node touches: the top-left strip
  *  holds the sidebar controls, the top-right one the side panel toggle and
@@ -98,9 +102,19 @@ function minSize(node: LayoutNode, row: boolean): number {
   return containsChat(node) ? CHAT_MIN_PX : GROUP_MIN_PX;
 }
 
+/** On a window too narrow for groups side by side: the groups a strip
+ *  stands for, folded into it, and whether there is room for more than the
+ *  tab in view. */
+interface Folded {
+  groups: Group[];
+  phone: boolean;
+}
+
 /** The workspace's groups and splits, as the layout says to draw them. */
 export function LayoutView() {
   const { layout } = useWorkspace();
+  const width = useWorkspaceWidth();
+  if (width !== 'wide') return <NarrowLayout phone={width === 'phone'} />;
   const root = visibleRoot(layout);
   return (
     <TabDndProvider>
@@ -195,7 +209,17 @@ function SplitView({ split, corner, multi }: { split: Split; corner: Corner; mul
   );
 }
 
-function GroupView({ group, corner, multi }: { group: Group; corner: Corner; multi: boolean }) {
+function GroupView({
+  group,
+  corner,
+  multi,
+  folded,
+}: {
+  group: Group;
+  corner: Corner;
+  multi: boolean;
+  folded?: Folded;
+}) {
   const ws = useWorkspace();
   const tab = activeTab(group);
   const [actionsEl, setActionsEl] = useState<HTMLDivElement | null>(null);
@@ -218,7 +242,14 @@ function GroupView({ group, corner, multi }: { group: Group; corner: Corner; mul
       style={chatActive ? undefined : { backgroundColor: PANEL_BG }}
     >
       <GroupIdProvider value={group.id}>
-        <TabStrip group={group} corner={corner} multi={multi} chatActive={chatActive} onActionsEl={setActionsEl} />
+        <TabStrip
+          group={group}
+          corner={corner}
+          multi={multi}
+          folded={folded}
+          chatActive={chatActive}
+          onActionsEl={setActionsEl}
+        />
         <div ref={bodyDropRef} className="relative min-h-0 flex-1">
           {tab && Body ? <Body key={tab.id} tab={tab} actionsContainer={actionsEl} /> : <EmptyGroup group={group} />}
           <BodyDropIndicator zone={dropZone} />
@@ -232,19 +263,32 @@ function TabStrip({
   group,
   corner,
   multi,
+  folded,
   chatActive,
   onActionsEl,
 }: {
   group: Group;
   corner: Corner;
   multi: boolean;
+  folded?: Folded;
   chatActive: boolean;
   onActionsEl: (el: HTMLDivElement | null) => void;
 }) {
   const ws = useWorkspace();
   const { openSidebar } = useDashboardNavigation();
+  // Folded, the strip lists the tabs of every group it stands for; the one
+  // in view is this group's active tab.
+  const entries = useMemo(
+    () => (folded?.groups ?? [group]).flatMap((g) => g.tabs.map((tab) => ({ tab, group: g }))),
+    [folded?.groups, group],
+  );
+  const phone = folded?.phone === true;
+  const shown = phone ? entries.filter((e) => e.tab.id === group.activeTabId) : entries;
   // One chat alone reads like the chat header always has: its title, no tab.
-  const titleMode = group.tabs.length === 1 && group.tabs[0].ref.kind === 'chat';
+  // On a phone every tab reads that way, with a count of the others.
+  const titleMode = phone || (entries.length === 1 && entries[0].tab.ref.kind === 'chat');
+  const [tabsEl, setTabsEl] = useState<HTMLDivElement | null>(null);
+  const overflowing = useOverflowing(tabsEl, folded !== undefined && !phone);
   const maximized = ws.layout.maximizedGroupId === group.id;
   const stripDropRef = useStripDrop(group.id);
   const stripDrop = useDropTarget(group.id)?.kind === 'strip';
@@ -284,17 +328,28 @@ function TabStrip({
       {/* Tabs narrow to share the strip, and scroll once they are as narrow
           as they go; "+" stays right after them, and what is left of the
           strip still drags the window. */}
-      <div className={cn('flex min-w-0 items-center gap-0.5 overflow-x-auto', TAB_SCROLL_STYLE)}>
-        {group.tabs.map((tab) => (
-          <TabButton key={tab.id} tab={tab} group={group} titleMode={titleMode} />
+      <div ref={setTabsEl} className={cn('flex min-w-0 items-center gap-0.5 overflow-x-auto', TAB_SCROLL_STYLE)}>
+        {shown.map(({ tab, group: owner }) => (
+          <TabButton
+            key={tab.id}
+            tab={tab}
+            group={owner}
+            titleMode={titleMode}
+            active={owner.id === group.id && group.activeTabId === tab.id}
+          />
         ))}
       </div>
+      {/* Folded: the tabs that don't fit, or on a phone all but the one in
+          view, are a menu away. */}
+      {(phone ? entries.length > 1 : overflowing) && (
+        <TabSwitcher entries={entries} group={group} count={phone ? entries.length : null} />
+      )}
       <PlusMenu group={group} />
       <div className="min-w-2 flex-1 self-stretch" />
       {/* A chat's own actions (setup progress, ⋯, people, Share, the summary
           card) are drawn into this box by the chat itself. */}
       <div ref={onActionsEl} style={NO_DRAG} className="flex shrink-0 items-center empty:hidden" />
-      {!chatActive && (multi || maximized) && (
+      {!folded && !chatActive && (multi || maximized) && (
         <StripButton
           label={maximized ? 'Restore' : 'Maximize'}
           onClick={() => ws.update((l) => setMaximized(l, maximized ? null : group.id))}
@@ -336,10 +391,20 @@ function StripButton({
   );
 }
 
-function TabButton({ tab, group, titleMode }: { tab: Tab; group: Group; titleMode: boolean }) {
+function TabButton({
+  tab,
+  group,
+  titleMode,
+  active = group.activeTabId === tab.id,
+}: {
+  tab: Tab;
+  group: Group;
+  titleMode: boolean;
+  /** The tab in view; in a folded strip only the shown group's counts. */
+  active?: boolean;
+}) {
   const ws = useWorkspace();
   const Label = tabKind(tab.ref).Label;
-  const active = group.activeTabId === tab.id;
   const drag = useTabDrag(tab.id);
   const elRef = useRef<HTMLDivElement | null>(null);
   const setDragNode = drag.setNodeRef;
@@ -451,6 +516,137 @@ function SidePanelToggle() {
     >
       <PanelRight className="h-4 w-4" />
     </StripButton>
+  );
+}
+
+// ── A narrow window ─────────────────────────────────────────────────────────
+
+/** The element's content is wider than it shows (its tabs scroll). */
+function useOverflowing(el: HTMLElement | null, enabled: boolean): boolean {
+  const [overflowing, setOverflowing] = useState(false);
+  useEffect(() => {
+    if (!enabled || !el) {
+      setOverflowing(false);
+      return;
+    }
+    const check = () => setOverflowing(el.scrollWidth > el.clientWidth + 1);
+    check();
+    const resize = new ResizeObserver(check);
+    resize.observe(el);
+    const children = new MutationObserver(check);
+    children.observe(el, { childList: true });
+    return () => {
+      resize.disconnect();
+      children.disconnect();
+    };
+  }, [el, enabled]);
+  return overflowing;
+}
+
+/** Every tab of a folded strip in a menu: a chevron where some don't fit, the
+ *  number of tabs on a phone. */
+function TabSwitcher({
+  entries,
+  group,
+  count,
+}: {
+  entries: { tab: Tab; group: Group }[];
+  group: Group;
+  count: number | null;
+}) {
+  const ws = useWorkspace();
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          aria-label="All tabs"
+          title="All tabs"
+          style={NO_DRAG}
+          className="inline-flex h-7 min-w-7 flex-shrink-0 cursor-pointer items-center justify-center rounded px-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+        >
+          {count !== null ? (
+            <span className="rounded border border-border px-1.5 font-mono text-[11px] leading-4">{count}</span>
+          ) : (
+            <ChevronDown className="h-4 w-4" />
+          )}
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-72 max-w-[90vw] font-mono">
+        {entries.map(({ tab, group: owner }) => {
+          const Label = tabKind(tab.ref).Label;
+          const inView = owner.id === group.id && group.activeTabId === tab.id;
+          return (
+            <DropdownMenuItem
+              key={tab.id}
+              className={cn(
+                'cursor-pointer gap-1.5 text-xs [&>img]:shrink-0 [&>svg]:shrink-0',
+                inView ? 'text-foreground' : 'text-muted-foreground',
+              )}
+              onSelect={() => ws.update((l) => activateTab(l, tab.id))}
+            >
+              <Label tab={tab} />
+            </DropdownMenuItem>
+          );
+        })}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/**
+ * The workspace on a window too narrow for groups side by side: the groups
+ * that hold chats fold into one strip, and the side panel's groups into
+ * another, drawn over the chat from the right while the side panel is shown.
+ * Opening something beside a chat shows it there; hiding the side panel, or a
+ * click beside it, puts it away.
+ */
+function NarrowLayout({ phone }: { phone: boolean }) {
+  const ws = useWorkspace();
+  const groups = allGroups(ws.layout.root);
+  const main = groups.filter((g) => !isSideGroup(g));
+  const side = groups.filter(isSideGroup);
+  const focused = findGroup(ws.layout.root, ws.layout.focusedGroupId);
+  // Each strip shows the group last focused among its own, so working in the
+  // side panel leaves the chat under it where it was.
+  const lastMain = useRef<string | null>(null);
+  const lastSide = useRef<string | null>(null);
+  const pick = (list: Group[], last: string | null, own: boolean): Group | null =>
+    (focused && own ? focused : list.find((g) => g.id === last)) ?? list[0] ?? null;
+  const shownMain = pick(main, lastMain.current, focused !== null && !isSideGroup(focused));
+  const shownSide = pick(side, lastSide.current, focused !== null && isSideGroup(focused));
+  useEffect(() => {
+    if (shownMain) lastMain.current = shownMain.id;
+    if (shownSide) lastSide.current = shownSide.id;
+  });
+  // No chat group at all (only what the side panel held is left): that is
+  // what the window shows.
+  const base = shownMain ?? shownSide;
+  const overlay = shownMain !== null && shownSide !== null && sideVisible(ws.layout);
+  const corner: Corner = { top: true, left: true, right: true };
+  return (
+    <TabDndProvider>
+      <BodyCoveredProvider value={overlay}>
+        {base && (
+          <GroupView group={base} corner={corner} multi={false} folded={{ groups: shownMain ? main : side, phone }} />
+        )}
+      </BodyCoveredProvider>
+      {overlay && shownSide && (
+        // Below dialogs and menus; the terminal layer (z-45) draws a side
+        // terminal over its box in here.
+        <div className="fixed inset-0 z-40">
+          <div aria-hidden className="absolute inset-0 bg-black/30" onClick={() => ws.update(toggleSide)} />
+          <div className="absolute inset-y-0 right-0 flex w-full max-w-[36rem] shadow-xl" style={{ backgroundColor: PANEL_BG }}>
+            <GroupView
+              group={shownSide}
+              corner={{ top: true, left: false, right: true }}
+              multi={false}
+              folded={{ groups: side, phone }}
+            />
+          </div>
+        </div>
+      )}
+    </TabDndProvider>
   );
 }
 
