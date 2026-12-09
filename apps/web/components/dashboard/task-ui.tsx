@@ -1,8 +1,7 @@
 'use client';
 
-// Design system for the human task tracker, modeled on multica's issue UI
-// (~/playground/multica): Linear-style SVG status icons (dashed ring + pie
-// fill), 4-bar priority icons, pill-button property pickers, and the shared
+// Design system for the human task tracker: SVG status icons (dashed ring +
+// pie fill), 4-bar priority icons, pill-button property pickers, and the shared
 // status/priority vocabulary. Used by the tasks page (list + board), the
 // task dialog, and the new-session task picker.
 
@@ -70,8 +69,8 @@ import { cn } from '@/lib/utils';
 import { pointerWithin, closestCenter, type CollisionDetection } from '@dnd-kit/core';
 
 // ---------------------------------------------------------------------------
-// Status / priority vocabulary (multica STATUS_CONFIG / PRIORITY_CONFIG,
-// colors mapped onto vicoa's palette — no warning/success/info tokens here)
+// Status / priority vocabulary (colors from vicoa's palette; no
+// warning/success/info tokens here)
 // ---------------------------------------------------------------------------
 
 // Open states first, then the two closed ones, so Blocked sits with the work
@@ -196,7 +195,7 @@ export function isPastDate(iso: string | null): boolean {
 }
 
 // ---------------------------------------------------------------------------
-// StatusIcon — multica's progress-circle glyphs (viewBox 0 0 14 14)
+// StatusIcon — progress-circle glyphs (viewBox 0 0 14 14)
 // ---------------------------------------------------------------------------
 
 const CX = 7;
@@ -327,7 +326,7 @@ export function StatusIcon({
 }
 
 // ---------------------------------------------------------------------------
-// PriorityIcon — multica's 4-bar glyph
+// PriorityIcon — 4-bar glyph
 // ---------------------------------------------------------------------------
 
 export function PriorityIcon({
@@ -1009,8 +1008,8 @@ export function DatePickerPill({
         </PillButton>
       </PopoverTrigger>
       {/* The calendar itself is the popover body — opening the pill lands
-          straight on a month grid (multica's DateOnlyPicker), rather than on a
-          native date input that needs a second click to reveal one. */}
+          straight on a month grid, rather than on a native date input that
+          needs a second click to reveal one. */}
       <PopoverContent align="start" className="w-auto p-0">
         <Calendar
           mode="single"
@@ -1167,7 +1166,7 @@ export function TaskActionsMenu({
 }
 
 // ---------------------------------------------------------------------------
-// Labels (multica label-chip + inline-create palette)
+// Labels (chips + inline-create palette)
 // ---------------------------------------------------------------------------
 
 /**
@@ -1197,7 +1196,7 @@ export function LabelChip({ label }: { label: TaskLabelResponse }) {
   );
 }
 
-/** Up to `max` chips + a "+n" overflow hint (multica list-row treatment). */
+/** Up to `max` chips + a "+n" overflow hint, as on list rows. */
 export function LabelChips({
   labels,
   max = 3,
@@ -1220,7 +1219,7 @@ export function LabelChips({
 
 /**
  * Colors cycled by hash(name) for inline label creation, so the same name
- * always gets the same color (multica INLINE_COLORS).
+ * always gets the same color.
  */
 export const INLINE_LABEL_COLORS = [
   '#ef4444', '#f97316', '#eab308', '#22c55e', '#14b8a6',
@@ -1330,7 +1329,7 @@ export function LabelPickerPill({
 }
 
 // ---------------------------------------------------------------------------
-// ProgressRing — sub-task progress (multica progress-ring)
+// ProgressRing — sub-task progress
 // ---------------------------------------------------------------------------
 
 export function ProgressRing({
@@ -1395,10 +1394,10 @@ export function ChildProgressChip({ done, total }: { done: number; total: number
 }
 
 // ---------------------------------------------------------------------------
-// Kanban collision (multica drag-utils.makeKanbanCollision): prefer the card
-// under the pointer, else the hovered column, else nearest center — this is
-// what makes drops into EMPTY columns land (closestCorners picks a far card
-// in a neighbouring column instead of the hovered empty column).
+// Kanban collision: prefer the card under the pointer, else the hovered
+// column, else nearest center — this is what makes drops into EMPTY columns
+// land (closestCorners picks a far card in a neighbouring column instead of
+// the hovered empty column).
 // ---------------------------------------------------------------------------
 
 export function makeKanbanCollision(columnIds: Set<string>): CollisionDetection {

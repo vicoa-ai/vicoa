@@ -1,9 +1,9 @@
 'use client';
 
-// Board view for the human task tracker, styled after multica's board:
-// 280px tinted status columns, Linear-style column headings, compact cards
-// (priority icon, title, description preview, project chip, dates). Drag
-// across columns writes {status}; reorder within a column writes {position}.
+// Board view for the human task tracker: 280px tinted status columns with
+// headings, compact cards (priority icon, title, description preview, project
+// chip, dates). Drag across columns writes {status}; reorder within a column
+// writes {position}.
 
 import {
   DndContext,

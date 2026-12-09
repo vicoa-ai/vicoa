@@ -505,7 +505,7 @@ function sortWorktrees(worktrees: WorktreeSessionGroup[]): WorktreeSessionGroup[
  * Split one project's sessions into its main checkout plus a group per worktree.
  *
  * A worktree's identity is its FOLDER (the session's registered `project`,
- * immutable), never its branch — the same model orca uses (`repoId::path`).
+ * immutable), never its branch.
  * Switching branches inside a worktree therefore keeps every session in the
  * same group and only changes the label; the old branch-keyed split turned
  * one folder into two groups as soon as a session was started after a

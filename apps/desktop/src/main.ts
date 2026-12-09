@@ -73,7 +73,7 @@ import { showProvisioningWindow } from './provisioning-window';
 app.setName('Vicoa');
 
 // ---------------------------------------------------------------------------
-// Windows GPU crash → software-render fallback (Orca pattern, adapted).
+// Windows GPU crash → software-render fallback.
 //
 // Launch with hardware acceleration ON so healthy Windows GPUs keep it. On a
 // machine with a genuinely broken GPU stack (some VMs, stale drivers) the renderer
@@ -491,8 +491,8 @@ function showSessionNotification(payload: SessionNotificationPayload): void {
  * app appears in System Settings -> Notifications — and on a fresh install
  * that first post is also what pops the OS "Allow notifications?" dialog.
  * Fire a silent no-op notification during startup to ensure registration.
- * (Paseo pattern; harmless when already authorized — silent and closed on
- * show. Requires the bundle to carry a signature: see after-pack.cjs.)
+ * (Harmless when already authorized: silent and closed on show. Requires
+ * the bundle to carry a signature: see after-pack.cjs.)
  */
 function ensureNotificationCenterRegistration(): void {
   if (process.platform !== 'darwin' || !Notification.isSupported()) {
@@ -508,7 +508,7 @@ function ensureNotificationCenterRegistration(): void {
 type NotificationAuthorizationStatus = 'authorized' | 'denied' | 'not-determined' | 'unknown';
 
 /**
- * The bundled UNUserNotificationCenter status helper (Orca pattern; built by
+ * The bundled UNUserNotificationCenter status helper (built by
  * scripts/build-notification-status.mjs). It must sit in Contents/MacOS next
  * to the Electron executable — NSBundle resolves the bundle by walking up
  * from the executable path. Absent in dev runs -> callers get null.

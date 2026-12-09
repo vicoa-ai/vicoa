@@ -4,8 +4,7 @@
 // a FontAwesome brand glyph (Dart, TypeScript, Kotlin, C, …) fall back to
 // `Icons.code` tinted with their brand color so they still differ from a
 // neutral text file.
-// Colors are sampled from material-icon-theme via paseo's port (see
-// ~/playground/paseo/packages/app/src/components/material-file-icons.ts).
+// Colors are sampled from material-icon-theme.
 // See `plans/todos/vicoa-app-files-tab.md` §Phase C Helpers.
 
 import 'package:flutter/material.dart';
@@ -19,8 +18,8 @@ class FileIcon {
   final Color? color;
 }
 
-// Brand palette — copied verbatim from the material-icon-theme SVGs in
-// paseo so the colors line up with what users see in VS Code / GitHub.
+// Brand palette — copied verbatim from the material-icon-theme SVGs so the
+// colors line up with what users see in VS Code / GitHub.
 const _cBlue = Color(0xFF0288D1);
 const _cAccentBlue = Color(0xFF42A5F5);
 const _cTealCyan = Color(0xFF00ACC1);

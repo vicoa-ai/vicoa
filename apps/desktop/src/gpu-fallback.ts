@@ -1,5 +1,5 @@
 /**
- * Windows GPU crash → software-render fallback marker (Orca pattern, adapted).
+ * Windows GPU crash → software-render fallback marker.
  *
  * The desktop app launches with hardware acceleration ON so healthy Windows GPUs
  * keep it. On a machine with a genuinely broken GPU stack (some VMs, stale/old

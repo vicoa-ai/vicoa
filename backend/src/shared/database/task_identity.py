@@ -1,7 +1,7 @@
 """Task identifiers — `projects.key` + `tasks.number` (collaboration §3.5, D-B).
 
-Tasks display Linear-style as **KEY-42**. The two halves are independent
-choices that the first draft of the plan conflated:
+Tasks display as **KEY-42**. The two halves are independent choices that the
+first draft of the plan conflated:
 
 * counter **scope** → per project (`projects.task_counter`, every project counts
   from 1), so the numbers stay small and a shared board is self-contained;

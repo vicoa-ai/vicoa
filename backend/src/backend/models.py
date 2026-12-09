@@ -1434,9 +1434,8 @@ class ToggleTaskReactionRequest(BaseModel):
 
 
 def _normalize_label_color(value: str) -> str:
-    """Pin label colors to #rrggbb — the web injects them into inline styles
-    (multica's LabelChip invariant), so anything looser is an injection
-    vector."""
+    """Pin label colors to #rrggbb — the web injects them into inline styles,
+    so anything looser is an injection vector."""
     import re
 
     stripped = value.lstrip("#")

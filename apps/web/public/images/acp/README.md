@@ -11,7 +11,7 @@ will. Sources, all normalised to `fill="currentColor"`:
 
 | Icons | From | Licence |
 | --- | --- | --- |
-| 28 | [paseo](https://github.com/getpaseo/paseo)'s ACP provider catalog, collected from each project's own site | — |
+| 28 | Each project's own site | — |
 | `traecli`, `minimax-code` | [simple-icons](https://github.com/simple-icons/simple-icons) | CC0-1.0 |
 | `grok`, `devin`, `kiro` | [@lobehub/icons-static-svg](https://github.com/lobehub/lobe-icons) | MIT |
 

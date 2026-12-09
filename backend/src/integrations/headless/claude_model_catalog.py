@@ -3,8 +3,7 @@
 Claude Code exposes no ``model/list`` RPC the way codex's app-server does
 (``codex_app_server.discover_and_report_models``), so there is nothing to probe
 at runtime. The "live" set is therefore the static agent catalog merged with any
-custom models the user has configured on this machine — the same merge paseo
-does in ``providers/claude/models.ts``: the ``model`` field of
+custom models the user has configured on this machine: the ``model`` field of
 ``~/.claude/settings.json`` plus any ``ANTHROPIC_*_MODEL`` environment override
 (``ANTHROPIC_MODEL``, ``ANTHROPIC_DEFAULT_SONNET_MODEL``,
 ``ANTHROPIC_SMALL_FAST_MODEL``, …). The Claude Agent SDK the runner spawns reads

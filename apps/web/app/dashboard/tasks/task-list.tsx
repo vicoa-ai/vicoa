@@ -1,10 +1,10 @@
 'use client';
 
 // List view for the human task tracker: collapsible status sections rendered
-// top-to-bottom, Linear-style compact rows. Every status is shown (even when
-// empty) so a task can be dragged into any of them. Drag across sections
-// writes {status}; reorder within a section writes {position} — the same
-// midpoint scheme the board uses, shared via use-status-dnd.
+// top-to-bottom, compact rows. Every status is shown (even when empty) so a
+// task can be dragged into any of them. Drag across sections writes {status};
+// reorder within a section writes {position} — the same midpoint scheme the
+// board uses, shared via use-status-dnd.
 
 import {
   DndContext,
@@ -241,7 +241,7 @@ function ListSection({
 
   return (
     <div ref={setNodeRef} className={cn('rounded-lg transition-colors', isOver && 'bg-accent/40')}>
-      {/* Sticky section header (multica StatusAccordionItem) */}
+      {/* Sticky section header */}
       <div className="group/header sticky top-0 z-10 flex h-10 items-center rounded-lg bg-muted transition-colors hover:bg-accent">
         <button
           type="button"

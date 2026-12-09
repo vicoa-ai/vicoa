@@ -177,11 +177,10 @@ sign-in replaces it.
     `frame: false`) with `autoHideMenuBar`, so the renderer draws the whole
     title bar: a logo + `···` application-menu button on the left of each
     titlebar strip and a min/max/close cluster fixed at the top-right. Windows
-    always; the **Linux default** (as VS Code and Slack ship there, and as Orca
-    does — `frame: false`, controls on the right). Right-hand controls match
-    GNOME/KDE/Xfce/Cinnamon/MATE; left-hand desktops (elementary OS, a
-    hand-edited `button-layout`) are served by `system` rather than by
-    mirroring the whole title bar.
+    always; the **Linux default** (`frame: false`, controls on the right).
+    Right-hand controls match GNOME/KDE/Xfce/Cinnamon/MATE; left-hand
+    desktops (elementary OS, a hand-edited `button-layout`) are served by
+    `system` rather than by mirroring the whole title bar.
   - `system` — the desktop environment's own decorations. Linux only, via
     Settings → Appearance → Window → Title bar (`desktop-title-bar` in
     `settings.json`) or `VICOA_TITLE_BAR=system`; the menu bar stays auto-hidden

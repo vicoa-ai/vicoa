@@ -7,8 +7,7 @@
  * Why this exists: the frozen daemon is a ~130-330 MB PyInstaller onedir. Shipping
  * it inside the installer makes the Windows install slow (NSIS decompresses every
  * file, Defender scans each one) and bloats the download. Instead we ship the
- * installer WITHOUT the daemon and fetch it once, on first run, into userData —
- * the same model multica uses for its Go CLI.
+ * installer WITHOUT the daemon and fetch it once, on first run, into userData.
  *
  * Source: the PUBLIC npm registry. `@vicoa/cli` publishes each platform's binary
  * as an aliased version of itself (`@vicoa/cli@<ver>-<platform>-<arch>`), whose

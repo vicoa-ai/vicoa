@@ -7,10 +7,10 @@ the point of :mod:`protocol.provider_overrides`. Each entry is exactly what
 (``extends: "acp"`` + ``label`` + ``command`` + ``env``), plus ``install_url``
 and ``version`` for the UI.
 
-Ported from paseo's ``acp-provider-catalog.ts`` (2026-08-21 snapshot), minus
-the agents Vicoa already ships as built-ins (cursor, gemini, kimi, hermes —
-those live in ``integrations.headless.generic_acp.GENERIC_ACP_AGENTS`` with
-model-flag handling the generic path does not have).
+A 2026-08-21 snapshot of known ACP agents, minus the agents Vicoa already
+ships as built-ins (cursor, gemini, kimi, hermes — those live in
+``integrations.headless.generic_acp.GENERIC_ACP_AGENTS`` with model-flag
+handling the generic path does not have).
 
 Two kinds of ``command``:
 

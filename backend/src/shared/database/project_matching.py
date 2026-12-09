@@ -8,11 +8,11 @@ points share one matcher:
     minting a project would be wrong.
   * ``resolve_or_create_project_id_for_session`` — match-or-create. The register
     hooks call this so the *first* session in any new dir/repo materializes a
-    real ``projects`` row (orca-style), rather than leaving the sidebar to
-    derive a phantom basename-only group forever (project-identity-unification
-    plan §4a). It also **self-heals**: activity in an archived project
-    un-archives it (running an agent there contradicts "no active work"), it
-    ensures a ``project_directories`` row for this machine so subsequent
+    real ``projects`` row, rather than leaving the sidebar to derive a phantom
+    basename-only group forever (project-identity-unification plan §4a). It
+    also **self-heals**: activity in an archived project un-archives it
+    (running an agent there contradicts "no active work"), it ensures a
+    ``project_directories`` row for this machine so subsequent
     path-tier matches hit, and it stamps the git remote onto a project that was
     linked by folder alone so later sessions (other machines, worktrees) can
     match it by identity. It deliberately does **not** adopt the unfiled

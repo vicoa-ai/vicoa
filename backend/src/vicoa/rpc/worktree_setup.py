@@ -6,8 +6,7 @@ normalized command list (see :mod:`protocol.worktree_config`) it runs each
 command in the worktree, streaming output to an ``on_event`` callback so the
 caller can surface progress, and stops at the first failure.
 
-Ported from Paseo's ``runWorktreeSetupCommands`` with the gaps it documents
-closed: a per-command wall-clock timeout and a cooperative abort (session stop /
+Each command has a wall-clock timeout and a cooperative abort (session stop /
 worktree removal), both enforced with a process-group tree-kill so a hung
 ``npm ci`` can't wedge the worktree forever.
 
@@ -204,7 +203,7 @@ def _build_env(
 ) -> dict[str, str]:
     env = os.environ.copy()
     # BASH_ENV would let a startup file rewrite the environment behind our back;
-    # drop it so the shell the command runs in is predictable (matches Paseo).
+    # drop it so the shell the command runs in is predictable.
     env.pop("BASH_ENV", None)
     env.update(
         worktree_env_vars(

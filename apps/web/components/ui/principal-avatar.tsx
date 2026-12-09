@@ -9,7 +9,7 @@
  *
  *   1. the stored image, served from our own storage through the authed proxy;
  *   2. a picked emoji, bare — no disc behind it;
- *   3. initials on the deterministic paseo hash-palette color (`lib/principals`);
+ *   3. initials on a deterministic hash-palette color (`lib/principals`);
  *   4. a generic per-type glyph, when there is no name to make initials from.
  *
  * Every principal is a circle. An agent used to be a rounded square ("it is a

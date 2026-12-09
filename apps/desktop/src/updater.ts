@@ -66,9 +66,9 @@ const MIN_CHECK_GAP_MS = 5 * 60 * 1000; // 5min
  * for the OLD process to exit before swapping the bundle and relaunching. If a
  * lingering handle keeps the process alive after `quitAndInstall` closes the
  * windows + calls app.quit(), the app looks closed but never terminates, so the
- * update silently never applies and never relaunches (Orca #4438 — the exact
- * "closed but not quit, no relaunch" symptom). A healthy quit exits in well
- * under a second, so this only fires on a wedged teardown.
+ * update silently never applies and never relaunches (the "closed but not
+ * quit, no relaunch" symptom). A healthy quit exits in well under a second,
+ * so this only fires on a wedged teardown.
  */
 const INSTALL_EXIT_WATCHDOG_MS = 10_000;
 

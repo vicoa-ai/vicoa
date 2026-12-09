@@ -49,8 +49,7 @@ import re
 from typing import Any
 
 
-#: Provider ids are lowercase slugs. Matches paseo's rule so a config can be
-#: moved between the two, and stays safe as a directory / log-file name.
+#: Provider ids are lowercase slugs, safe as a directory / log-file name.
 PROVIDER_ID_RE = re.compile(r"^[a-z][a-z0-9-]*$")
 
 #: The sentinel ``extends`` value meaning "a spec-compliant ACP server I will

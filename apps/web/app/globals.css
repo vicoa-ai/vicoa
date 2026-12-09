@@ -127,7 +127,7 @@
     /* Geist (self-hosted via `geist/font/sans`, exposed as --font-geist-sans on
        <html>) is the app-wide default for web and desktop. localFont emits a
        hashed family name, so we reference the variable rather than a literal
-       "Geist"; the trailing system stack mirrors Orca. */
+       "Geist". */
     font-family: var(--font-geist-sans), -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     font-weight: 300;
   }

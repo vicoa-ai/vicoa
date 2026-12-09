@@ -5,8 +5,7 @@ The rule under test is "a frame codex meant to send is always delivered".
 ``asyncio.StreamReader.readline`` cannot honour that: it refuses any line past
 its ``limit``, and *every* choice of limit is a cliff a real tool result can
 run past. So framing goes through :class:`JsonlLineReader`, which has no cap on
-a legal line — the same guarantee Node's ``readline`` gives the equivalent
-integrations in ``paseo``, which is why codex never hit this there.
+a legal line.
 """
 
 from __future__ import annotations

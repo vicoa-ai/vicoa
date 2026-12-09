@@ -30,10 +30,6 @@ The Future-based registry collapses that flow. The runner:
    ``request_id``.
 3. Routes the dashboard's control-message reply (arriving via the SSE user
    stream) directly into ``resolve()`` to settle the future.
-
-This is the same shape Paseo uses in
-``packages/server/src/server/agent/providers/claude/agent.ts:3335`` (its
-``handlePermissionRequest``), adapted for Python / Vicoa.
 """
 
 from __future__ import annotations

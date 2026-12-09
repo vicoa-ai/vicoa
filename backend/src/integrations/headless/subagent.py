@@ -17,8 +17,7 @@ from typing import Dict, Optional, Tuple
 # made every slow ``git push`` render as a "Sub-agent: agent" card holding one
 # line of text. ``task_type`` is the CLI's own answer to the question.
 #
-# Mirrors the SDK's ``DEFERRING_TASK_TYPES`` and paseo's
-# ``isProviderSubagentTask``.
+# Mirrors the SDK's ``DEFERRING_TASK_TYPES``.
 AGENT_TASK_TYPES = frozenset({"local_agent", "local_workflow"})
 
 

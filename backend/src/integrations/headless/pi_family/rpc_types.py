@@ -2,14 +2,13 @@
 
 **Every shape here is extra-allow, and there is no closed union anywhere.**
 That is a deliberate response to measurement, not caution for its own sake:
-the archived traces (``tests/fixtures/omp/``) disagree with paseo's pinned
-schemas in seven places within one minor-version band — ``turn_end`` is a real
-event absent from their union, ``tool_execution_start`` carries a ready-made
-``intent``, ``todo_reminder`` gained ``attempt``/``maxAttempts``,
-``available_commands_update`` commands gained ``subcommands``, ``subagent_event``
-carries event types they never modelled, and both ``get_session_stats`` and
-``get_state.model`` return substantially more fields. Because paseo parses with
-a discriminated union, each of those unmodelled types silently vanishes.
+the archived traces (``tests/fixtures/omp/``) differ from a pinned schema in
+seven places within one minor-version band: ``turn_end`` is a real event the
+schema leaves out, ``tool_execution_start`` carries a ready-made ``intent``, ``todo_reminder``
+gained ``attempt``/``maxAttempts``, ``available_commands_update`` commands
+gained ``subcommands``, ``subagent_event`` carries more event types, and both
+``get_session_stats`` and ``get_state.model`` return substantially more fields.
+Under a discriminated union, each of those unmodelled types silently vanishes.
 
 So: dispatch on ``type`` with an explicit default branch that logs and drops
 (see ``event_mapper.py``), and read individual fields defensively here. These

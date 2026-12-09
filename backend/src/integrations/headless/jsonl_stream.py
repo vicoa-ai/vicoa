@@ -9,9 +9,7 @@ reader's ``limit`` (64 KiB by default) — issue #33, where a single large codex
 notification took down the session. Raising that limit only moves the cliff,
 and a frame dropped at the cliff is *silent* to the user: a lost notification
 is a missing message, a lost response is a turn that hangs until it times out.
-Node's ``readline`` — what the same integrations use in ``paseo`` — has no
-line-length cap at all, which is why codex never hit this there. So we do the
-framing ourselves and match that: no cap on a legal frame.
+So we do the framing ourselves, with no cap on a legal frame.
 """
 
 from __future__ import annotations

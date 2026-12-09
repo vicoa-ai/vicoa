@@ -1,9 +1,8 @@
 'use client';
 
-// Human task tracker (plans/todos/tasks-and-projects-feature.md §5), UI
-// modeled on multica's issues surface: status-section list, tinted board
-// columns, Linear-style status/priority icons. Distinct from the Kanban tab
-// (agent sessions) — this is the human backlog.
+// Human task tracker (plans/todos/tasks-and-projects-feature.md §5):
+// status-section list, tinted board columns, status/priority icons. Distinct
+// from the Kanban tab (agent sessions) — this is the human backlog.
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
@@ -485,8 +484,8 @@ function TasksPageInner() {
     [api, updateActiveView],
   );
 
-  // Inline label creation from the picker; color derives from the name
-  // (multica INLINE_COLORS) so the same name always gets the same color.
+  // Inline label creation from the picker; color derives from the name so
+  // the same name always gets the same color.
   const createLabel = useCallback(
     async (name: string, teamId: string | null = null): Promise<TaskLabelResponse> => {
       if (!api) throw new Error('API not ready');
@@ -755,10 +754,10 @@ function TasksPageInner() {
 
   return (
     <main className="flex h-full flex-col overflow-hidden">
-      {/* Page header (multica PageHeader style). On desktop it is the window
-          titlebar: a drag region whose interactive controls opt back out via
-          NO_DRAG, with the collapsed-sidebar lead clearing the macOS traffic
-          lights. Draggable from the title area + any empty toolbar space. */}
+      {/* Page header. On desktop it is the window titlebar: a drag region
+          whose interactive controls opt back out via NO_DRAG, with the
+          collapsed-sidebar lead clearing the macOS traffic lights. Draggable
+          from the title area + any empty toolbar space. */}
       <div
         style={DRAG_REGION}
         className="flex h-11 shrink-0 items-center gap-2 border-b border-border/60 px-4"

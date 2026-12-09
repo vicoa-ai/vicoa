@@ -2,9 +2,9 @@
 
 Schema per vicoa-backend/plans/projects-tasks-db-design.md and
 plans/todos/tasks-and-projects-feature.md. Task status/priority are
-varchar + CHECK (multica style) rather than native PG enums so the
-vocabulary can grow without an enum migration; timestamps are timestamptz
-(new-table convention from the DB design doc).
+varchar + CHECK rather than native PG enums so the vocabulary can grow without
+an enum migration; timestamps are timestamptz (new-table convention from the
+DB design doc).
 """
 
 from datetime import datetime, timezone
@@ -217,8 +217,7 @@ class ProjectDirectory(Base):
     box) at different paths, so the link is per (project, machine) rather than
     a column on `projects`. At most one row per pair: the new-session directory
     resolver picks the row matching the selected machine, and two rows for one
-    machine would make that ambiguous (same invariant multica enforces on its
-    `local_directory` project resources).
+    machine would make that ambiguous.
     """
 
     __tablename__ = "project_directories"
@@ -325,7 +324,7 @@ class ProjectFollow(Base):
 
 
 class TaskLabel(Base):
-    """Label vocabulary (multica issue_label).
+    """Label vocabulary.
 
     Visibility = (team_id IS NULL AND user_id = me) OR (team_id ∈ my active
     teams) — collaboration §3.3. Labels are the one place sharing forces an
@@ -359,7 +358,7 @@ class TaskLabel(Base):
     )
     name: Mapped[str] = mapped_column(String(100))
     # Pinned to #rrggbb by the API layer — LabelChip injects this into an
-    # inline style, so the format must never loosen (multica's invariant).
+    # inline style, so the format must never loosen.
     color: Mapped[str] = mapped_column(String(16))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_utcnow
@@ -369,7 +368,7 @@ class TaskLabel(Base):
     )
 
 
-# Join table (multica issue_to_label): plain many-to-many, no payload.
+# Join table: plain many-to-many, no payload.
 task_label_links = Table(
     "task_label_links",
     Base.metadata,

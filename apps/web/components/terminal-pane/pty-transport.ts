@@ -1,6 +1,3 @@
-// Terminal pane patterns adapted from Orca (https://github.com/stablyai/orca),
-// MIT License, Copyright (c) 2026 Lovecast Inc.
-//
 // PtyTransport: the seam between the xterm React component and the local
 // daemon's PTY RPC surface (desktop-app-v1 wire contract). The ws-client layer
 // implements PtyRpc; this module owns ordering, base64 framing, and the

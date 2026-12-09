@@ -73,7 +73,7 @@ function WindowRows({
  * The Custom-repeat editor (rows nested inside the Frequency group): pick a unit
  * — Minutely / Hourly / Daily / Weekly / Monthly — then its interval + day/time
  * details. Sub-daily units (minutely/hourly) can additionally be confined to a
- * daily time window. Modeled on ChatGPT's Custom scheduler.
+ * daily time window.
  */
 export function CustomFrequency({
   draft,
