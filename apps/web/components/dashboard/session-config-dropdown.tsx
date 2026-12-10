@@ -4,6 +4,7 @@ import { useState } from 'react';
 import {
   Check,
   ChevronDown,
+  ChevronRight,
   Flame,
   Hammer,
   Loader2,
@@ -32,8 +33,8 @@ export interface SessionConfigChipsProps {
   disabled?: boolean;
   /** Agent type for the model chip's icon (e.g. 'claude', 'codex'). */
   agentTypeName?: string;
-  // Model (all agents)
-  models?: { id: string; label: string }[];
+  // Model (all agents). `more` ones are listed under "More models".
+  models?: { id: string; label: string; more?: boolean }[];
   currentModel?: string | null;
   pendingModel?: string | null;
   onModelChange?: (id: string) => void;
@@ -190,6 +191,59 @@ export function modelListWidthClass(
  */
 export const PERMISSION_LIST_WIDTH_CLASS = 'w-auto min-w-52 max-w-[26rem]';
 
+/**
+ * A model list: the agent's main models, then a "More models" row that opens
+ * the rest in place (older versions, ones the agent hides from its own
+ * picker). Starts open when the selected model is one of them, so the tick is
+ * never out of sight.
+ */
+export function ModelListItems({
+  models,
+  currentModel,
+  pendingModel,
+  onPick,
+}: {
+  models: readonly { id: string; label: string; more?: boolean }[];
+  currentModel?: string | null;
+  pendingModel?: string | null;
+  onPick: (id: string) => void;
+}) {
+  const main = models.filter((m) => !m.more);
+  const more = models.filter((m) => m.more);
+  const [showMore, setShowMore] = useState(
+    () => main.length === 0 || more.some((m) => m.id === currentModel || m.id === pendingModel),
+  );
+  const item = (m: { id: string; label: string }) => (
+    <TickItem
+      key={m.id}
+      label={m.label}
+      sublabel={modelSublabel(m)}
+      isSelected={m.id === currentModel}
+      isPending={m.id === pendingModel}
+      disabled={!!pendingModel}
+      onClick={() => onPick(m.id)}
+    />
+  );
+  return (
+    <>
+      {main.map(item)}
+      {more.length > 0 && main.length > 0 && (
+        <button
+          type="button"
+          aria-expanded={showMore}
+          // Keep the menu open: this row reveals items, it doesn't pick one.
+          onClick={(e) => { e.preventDefault(); setShowMore((v) => !v); }}
+          className="flex w-full cursor-pointer select-none items-center gap-1 rounded-sm px-3 py-1.5 text-left text-[11px] text-muted-foreground/60 outline-none transition-colors hover:bg-foreground/[0.06] hover:text-foreground focus:outline-none dark:hover:bg-foreground/10"
+        >
+          <span className="flex-1">More models</span>
+          {showMore ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+        </button>
+      )}
+      {showMore && more.map(item)}
+    </>
+  );
+}
+
 /** One chip + its dropdown list. */
 export function ChipDropdown({
   chip,
@@ -316,19 +370,14 @@ export function SessionConfigChips({
             </>
           }
         >
-          {(close) =>
-            models!.map((m) => (
-              <TickItem
-                key={m.id}
-                label={m.label}
-                sublabel={modelSublabel(m)}
-                isSelected={m.id === currentModel}
-                isPending={m.id === pendingModel}
-                disabled={!!pendingModel}
-                onClick={() => { onModelChange!(m.id); close(); }}
-              />
-            ))
-          }
+          {(close) => (
+            <ModelListItems
+              models={models!}
+              currentModel={currentModel}
+              pendingModel={pendingModel}
+              onPick={(id) => { onModelChange!(id); close(); }}
+            />
+          )}
         </ChipDropdown>
       )}
 

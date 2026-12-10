@@ -89,6 +89,7 @@ export function DetailsSection({
   agentProfileId,
   onAgentProfileChange,
   catalog,
+  keepUnlistedModel,
 }: {
   api: ReturnType<typeof getBackendAPI>;
   /** The session every run continues, or null for a new session each run.
@@ -113,6 +114,8 @@ export function DetailsSection({
   agentProfileId: string | null;
   onAgentProfileChange: (profile: AgentProfile | null) => void;
   catalog: AgentCatalog;
+  /** The machine's own lists haven't loaded: keep a model the catalog lacks. */
+  keepUnlistedModel?: boolean;
 }) {
   const selected = machines.find((m) => m.machine_id === machineId);
   const online = selected ? isMachineOnline(selected) : false;
@@ -331,6 +334,7 @@ export function DetailsSection({
               value={sessionConfig}
               onChange={onSessionConfigChange}
               catalog={catalog}
+              keepUnlistedModel={keepUnlistedModel}
               savedAgents={{
                 profiles: agentProfiles,
                 teams,

@@ -56,11 +56,13 @@ type Api = ReturnType<typeof getBackendAPI>;
 
 /** A profile's stored `config` is already a SessionConfig — this only repairs
  *  stale ids against the live catalog, which is the whole reason the column is
- *  stored in that exact shape. */
+ *  stored in that exact shape. A model the catalog doesn't list is kept: this
+ *  page has no machine's lists, and the model may well be on one of them. */
 function toSessionConfig(profile: AgentProfile, catalog: AgentCatalog): SessionConfig {
   return reconcileAgainst(
     { ...(profile.config as unknown as SessionConfig), agent: profile.agent },
     catalog,
+    { keepUnlistedModel: true },
   );
 }
 

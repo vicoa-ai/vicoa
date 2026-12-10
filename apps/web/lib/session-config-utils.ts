@@ -1,4 +1,4 @@
-import { normalizeModelLabel } from '@/lib/agent-catalog';
+import { normalizeModelLabel, type CachedAgentEntry } from '@/lib/agent-catalog';
 
 export interface SessionConfigSnapshot {
   agent: string | null;
@@ -44,23 +44,36 @@ export function extractSessionConfigFromInstance(
  * config panel for agents the static catalog doesn't cover.
  */
 export interface AcpControlsSnapshot {
-  models: { id: string; label: string }[];
+  /** With whatever the agent said about each (efforts, default, grouping). */
+  models: CachedAgentEntry[];
   modes: { value: string; label: string }[];
   currentModel: string | null;
   currentMode: string | null;
 }
 
-function parseEntryList(raw: unknown): { id: string; label: string }[] {
+function parseEntryList(raw: unknown): CachedAgentEntry[] {
   if (!Array.isArray(raw)) return [];
-  const out: { id: string; label: string }[] = [];
+  const out: CachedAgentEntry[] = [];
   for (const e of raw) {
     if (e && typeof e === 'object' && (e as { id?: unknown }).id != null) {
-      const id = String((e as { id: unknown }).id);
-      const label = String((e as { label?: unknown }).label ?? id);
+      const entry = e as Record<string, unknown>;
+      const id = String(entry.id);
+      const label = String(entry.label ?? id);
       // A running session pins whatever its daemon reported at bring-up, so an
       // older daemon's `(provider)` suffix persists for that session's whole
       // life. Strip it here rather than waiting for a restart.
-      out.push({ id, label: normalizeModelLabel(id, label) });
+      const parsed: CachedAgentEntry = { id, label: normalizeModelLabel(id, label) };
+      if (Array.isArray(entry.efforts)) {
+        parsed.efforts = entry.efforts.filter((x): x is string => typeof x === 'string');
+      }
+      if (typeof entry.default_effort === 'string') parsed.default_effort = entry.default_effort;
+      if (entry.is_default === true) parsed.is_default = true;
+      if (entry.more === true) parsed.more = true;
+      if (entry.hidden === true) parsed.hidden = true;
+      if (typeof entry.family === 'string') parsed.family = entry.family;
+      if (typeof entry.family_label === 'string') parsed.family_label = entry.family_label;
+      if (typeof entry.effort === 'string') parsed.effort = entry.effort;
+      out.push(parsed);
     }
   }
   return out;

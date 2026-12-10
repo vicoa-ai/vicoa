@@ -6,6 +6,10 @@ import {
   agentById,
   agentPickerLabel,
   defaultsFor,
+  effortChoices,
+  effortField,
+  familyEffortChoices,
+  pickerModels,
   reconcileAgainst,
   type AgentCatalog,
   type CatalogEnumEntry,
@@ -20,10 +24,10 @@ import { PrincipalAvatar } from '@/components/ui/principal-avatar';
 import {
   ChipDropdown,
   ModeIcon,
+  ModelListItems,
   PERMISSION_LIST_WIDTH_CLASS,
   TickItem,
   modelListWidthClass,
-  modelSublabel,
 } from '@/components/dashboard/session-config-dropdown';
 
 /** Saved agents offered at the top of the Agent dropdown. */
@@ -51,12 +55,13 @@ export interface SavedAgentChoice {
  * brings them back.
  */
 export function SessionConfigEditor({
-  value,
+  value: storedValue,
   onChange,
   catalog = AGENT_CATALOG_FALLBACK,
   disabled,
   side = 'bottom',
   savedAgents,
+  keepUnlistedModel = true,
 }: {
   value: SessionConfig;
   onChange: (next: SessionConfig) => void;
@@ -65,7 +70,20 @@ export function SessionConfigEditor({
   /** Preferred open direction for the chip dropdowns (default down). */
   side?: 'top' | 'bottom';
   savedAgents?: SavedAgentChoice;
+  /**
+   * Keep a stored model `catalog` doesn't list. On unless the caller has the
+   * machine's own lists: the static catalog doesn't name the models only a
+   * machine reports (a Pi provider's, say), and dropping one would rewrite
+   * the stored config on the next edit.
+   */
+  keepUnlistedModel?: boolean;
 }) {
+  // What the chips show: the stored config with anything the catalog rules
+  // out (an effort the model doesn't take) replaced by its default.
+  const value = useMemo(
+    () => reconcileAgainst(storedValue, catalog, { keepUnlistedModel }),
+    [storedValue, catalog, keepUnlistedModel],
+  );
   const selectedProfile =
     savedAgents?.profiles.find((p) => p.id === savedAgents.selectedId) ?? null;
   const agentEntries = useMemo(
@@ -80,15 +98,24 @@ export function SessionConfigEditor({
     () => activeAgentDef?.models?.find((m) => m.id === value.model),
     [activeAgentDef, value.model],
   );
-  const modelEntries = activeAgentDef?.models ?? null;
+  const modelEntries = activeAgentDef?.models?.length ? pickerModels(activeAgentDef, value.model) : null;
 
-  const visibleThinking: CatalogEnumEntry[] = useMemo(() => {
-    if (!activeAgentDef?.thinking_efforts?.length) return [];
-    const optIns = new Set(activeModelDef?.thinking_efforts ?? []);
-    return activeAgentDef.thinking_efforts.filter((e) => !e.opt_in || optIns.has(e.id));
-  }, [activeAgentDef, activeModelDef]);
-
-  const visibleReasoning: CatalogEnumEntry[] = activeAgentDef?.reasoning_efforts ?? [];
+  // Same rules as the new-session picker: the model's own efforts when the
+  // machine reported them, a "Default" first for an agent with no list.
+  const activeEffortField = effortField(value.agent);
+  const visibleEfforts: CatalogEnumEntry[] = useMemo(() => {
+    if (!activeAgentDef) return [];
+    const choices = effortChoices(activeAgentDef, activeModelDef);
+    if (choices.length === 0) return [];
+    const agentHasList = !!(activeEffortField === 'reasoning_effort'
+      ? activeAgentDef.reasoning_efforts?.length
+      : activeAgentDef.thinking_efforts?.length);
+    return agentHasList ? choices : [{ id: '', label: 'Default' }, ...choices];
+  }, [activeAgentDef, activeModelDef, activeEffortField]);
+  const familyEfforts = useMemo(
+    () => (activeAgentDef ? familyEffortChoices(activeAgentDef, value.model) : []),
+    [activeAgentDef, value.model],
+  );
 
   const visiblePermission: CatalogEnumEntry[] = useMemo(() => {
     if (!activeAgentDef?.permission_modes?.length) return [];
@@ -114,7 +141,7 @@ export function SessionConfigEditor({
 
   const updateField = (patch: Partial<SessionConfig>) => {
     const merged: SessionConfig = { ...value, ...patch, agent: value.agent };
-    onChange(patch.model !== undefined ? reconcileAgainst(merged, catalog) : merged);
+    onChange(reconcileAgainst(merged, catalog, { keepUnlistedModel }));
   };
 
   return (
@@ -183,16 +210,40 @@ export function SessionConfigEditor({
             </span>
           }
         >
+          {(close) => (
+            <ModelListItems
+              models={modelEntries}
+              currentModel={value.model}
+              onPick={(id) => {
+                updateField({ model: id });
+                close();
+              }}
+            />
+          )}
+        </ChipDropdown>
+      )}
+
+      {!selectedProfile && visibleEfforts.length > 0 && (
+        <ChipDropdown
+          title="Effort"
+          disabled={disabled}
+          side={side}
+          contentClassName="w-44"
+          chip={
+            <span className="min-w-0 truncate">
+              {visibleEfforts.find((e) => e.id === (value[activeEffortField] ?? ''))?.label ?? 'Effort'}
+            </span>
+          }
+        >
           {(close) =>
-            modelEntries.map((m) => (
+            visibleEfforts.map((e) => (
               <TickItem
-                key={m.id}
-                label={m.label}
-                sublabel={modelSublabel(m)}
-                isSelected={m.id === value.model}
+                key={e.id || 'default'}
+                label={e.label}
+                isSelected={e.id === (value[activeEffortField] ?? '')}
                 isPending={false}
                 onClick={() => {
-                  updateField({ model: m.id });
+                  updateField({ [activeEffortField]: e.id || undefined });
                   close();
                 }}
               />
@@ -201,7 +252,7 @@ export function SessionConfigEditor({
         </ChipDropdown>
       )}
 
-      {!selectedProfile && visibleThinking.length > 0 && (
+      {!selectedProfile && familyEfforts.length > 0 && (
         <ChipDropdown
           title="Effort"
           disabled={disabled}
@@ -209,48 +260,19 @@ export function SessionConfigEditor({
           contentClassName="w-44"
           chip={
             <span className="min-w-0 truncate">
-              {visibleThinking.find((e) => e.id === value.thinking_effort)?.label ?? 'Effort'}
+              {familyEfforts.find((e) => e.modelId === value.model)?.label ?? 'Effort'}
             </span>
           }
         >
           {(close) =>
-            visibleThinking.map((e) => (
+            familyEfforts.map((e) => (
               <TickItem
-                key={e.id}
+                key={e.modelId}
                 label={e.label}
-                isSelected={e.id === value.thinking_effort}
+                isSelected={e.modelId === value.model}
                 isPending={false}
                 onClick={() => {
-                  updateField({ thinking_effort: e.id });
-                  close();
-                }}
-              />
-            ))
-          }
-        </ChipDropdown>
-      )}
-
-      {!selectedProfile && visibleReasoning.length > 0 && (
-        <ChipDropdown
-          title="Effort"
-          disabled={disabled}
-          side={side}
-          contentClassName="w-44"
-          chip={
-            <span className="min-w-0 truncate">
-              {visibleReasoning.find((e) => e.id === value.reasoning_effort)?.label ?? 'Effort'}
-            </span>
-          }
-        >
-          {(close) =>
-            visibleReasoning.map((e) => (
-              <TickItem
-                key={e.id}
-                label={e.label}
-                isSelected={e.id === value.reasoning_effort}
-                isPending={false}
-                onClick={() => {
-                  updateField({ reasoning_effort: e.id });
+                  updateField({ model: e.modelId });
                   close();
                 }}
               />

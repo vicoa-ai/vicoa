@@ -155,3 +155,35 @@ export function describeProbe(probe: ProviderProbeResult): string {
   };
   return `${stage[probe.stage] ?? 'Failed'}${probe.error ? ` — ${probe.error}` : ''}`;
 }
+
+/** The daemon routes `refresh-agent-models` (backend `vicoa/rpc/agent_models.py`). */
+export const AGENT_MODELS_REFRESH_CAPABILITY = 'agent-models-refresh';
+
+export function machineSupportsAgentModelsRefresh(machine: MachineLike): boolean {
+  const caps = metadataOf(machine)?.capabilities;
+  return Array.isArray(caps) && caps.some((c) => String(c) === AGENT_MODELS_REFRESH_CAPABILITY);
+}
+
+/** One agent's answer to `refresh-agent-models`. */
+export interface AgentModelsRefreshResult {
+  agent: string;
+  installed?: boolean;
+  /** The CLI ran (its version changed, or nothing was known yet). */
+  probed?: boolean;
+  models?: { id: string; label: string }[];
+  error?: string;
+}
+
+/**
+ * Ask the machine to re-read its agent CLIs' model lists. Cheap when nothing
+ * changed (the daemon checks each CLI's fingerprint first); a CLI that did
+ * change is asked again and the fresh list lands in the machine's cached
+ * lists before this resolves, so a refetch of those shows it.
+ */
+export async function rpcRefreshAgentModels(
+  machineId: string,
+): Promise<Record<string, AgentModelsRefreshResult>> {
+  const result = await getRpcClient(machineId).callRpc(machineId, 'refresh-agent-models', {});
+  const parsed = unwrap<{ agents?: Record<string, AgentModelsRefreshResult> }>(result);
+  return parsed.agents && typeof parsed.agents === 'object' ? parsed.agents : {};
+}

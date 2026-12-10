@@ -40,7 +40,7 @@ import { AgentTypeIcon, getAgentLogoSrc } from '@/components/dashboard/agent-typ
 import { PrincipalAvatar } from '@/components/ui/principal-avatar';
 import { SavedAgentItems } from '@/components/dashboard/saved-agent-items';
 import { agentPrincipal, agentProfileBlockedReason } from '@/lib/use-agent-profiles';
-import { ChipDropdown, ModeIcon, PERMISSION_LIST_WIDTH_CLASS, TickItem, modelListWidthClass, modelSublabel } from '@/components/dashboard/session-config-dropdown';
+import { ChipDropdown, ModeIcon, ModelListItems, PERMISSION_LIST_WIDTH_CLASS, TickItem, modelListWidthClass } from '@/components/dashboard/session-config-dropdown';
 import { rpcGitStatus, rpcGitWorktreeListWithMain, type WorktreeListing } from '@/components/files-git-panel/rpc';
 import { SidePanelButton } from '@/components/workspace/layout-view';
 import { NewSessionPanel, useNewSessionPanel } from '@/components/workspace/new-session-panel';
@@ -71,8 +71,11 @@ import {
   agentPickerLabel,
   customAgentLabel,
   catalogWithCachedModels,
-  defaultsFor,
+  effortChoices,
+  effortField,
+  familyEffortChoices,
   loadPersistedSelection,
+  pickerModels,
   reconcileAgainst,
   savePersistedSelection,
   toSpawnMetadata,
@@ -86,7 +89,13 @@ import { machineSupportsAgentScan, readAvailableAgents, rpcScanAgents } from '@/
 import { installOsForPlatform } from '@/lib/desktop-agent-install';
 import { agentAvailability, firstInstalledAgent, providerSetupHref, splitByInstalled } from '@/lib/agent-availability';
 import { InstallAgentPanel } from './install-agent-panel';
-import { machineSupportsProviderConfig, readAgentLabels, rpcProviderProbe } from '@/lib/desktop-provider-config';
+import {
+  machineSupportsAgentModelsRefresh,
+  machineSupportsProviderConfig,
+  readAgentLabels,
+  rpcProviderProbe,
+  rpcRefreshAgentModels,
+} from '@/lib/desktop-provider-config';
 import { DirectoryPickerPopover } from '@/components/dashboard/directory-picker-popover';
 import {
   SetProjectLocationDialog,
@@ -154,6 +163,9 @@ import { ChevronRight, GitBranch, File as FileIcon, FolderPlus } from 'lucide-re
 const MACHINE_REFRESH_INTERVAL_MS = 30_000;
 
 const EMPTY_AGENT_MODELS_CACHE: MachineAgentModelsCache = { models: {}, modes: {} };
+// Agents a daemon lists without a session (`refresh-agent-models`); the rest
+// (the ACP agents) need the auto-probe below to show their own lists.
+const LISTED_WITHOUT_A_SESSION = new Set(['claude', 'codex', 'pi', 'omp', 'antigravity', 'opencode']);
 
 /** One attachment picked before the session exists: preview now, upload later.
  *
@@ -507,7 +519,15 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
   // Catalog seeds from the baked-in fallback so dropdowns render instantly
   // on cold start; the live catalog refreshes in the background (plan §3.11).
   const [catalog, setCatalog] = useState<AgentCatalog>(AGENT_CATALOG_FALLBACK);
+  // What the user picked per agent, as stored: never reconciled against a
+  // list, so a model this machine's list doesn't have yet (still loading, or
+  // only on another machine) is remembered all the same. What the chips show
+  // and a spawn sends is `sessionConfig`, worked out from it below.
   const [perAgentConfigs, setPerAgentConfigs] = useState<Record<string, SessionConfig>>({});
+  // The same, readable by a save that runs in the commit hydration happens in
+  // (a link's machine switch), before the hydrated state has rendered.
+  const perAgentConfigsRef = useRef(perAgentConfigs);
+  perAgentConfigsRef.current = perAgentConfigs;
   const [activeAgent, setActiveAgent] = useState<string>('claude');
   // Saved agent presets (collab P1). Empty for most users, and the picker then
   // renders exactly as it did before — the "My agents" section only appears
@@ -533,6 +553,11 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
   // Selected machine's cached real per-agent model (and mode) lists, fetched
   // lazily so the picker can show actual models instead of catalog placeholders.
   const [cachedAgentModels, setCachedAgentModels] = useState<MachineAgentModelsCache>(EMPTY_AGENT_MODELS_CACHE);
+  // Which machine's lists `cachedAgentModels` holds, and whether that machine
+  // is still re-reading its CLIs. Until both settle, a remembered model the
+  // list doesn't name is kept rather than swapped for the default.
+  const [agentModelsMachineId, setAgentModelsMachineId] = useState<string | null>(null);
+  const [agentModelsRefreshingFor, setAgentModelsRefreshingFor] = useState<string | null>(null);
 
   // Slash-command + mention state for the prompt box (mirrors the chat input).
   const [showSlashCommands, setShowSlashCommands] = useState(false);
@@ -669,7 +694,14 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
     [catalog, cachedAgentModels, currentMachine],
   );
 
-  const sessionConfig: SessionConfig = perAgentConfigs[activeAgent] ?? defaultsFor(effectiveCatalog, activeAgent);
+  const agentModelsSettled =
+    !!selectedMachineId && agentModelsMachineId === selectedMachineId && agentModelsRefreshingFor !== selectedMachineId;
+  const sessionConfig: SessionConfig = useMemo(
+    () => reconcileAgainst(perAgentConfigs[activeAgent] ?? { agent: activeAgent }, effectiveCatalog, {
+      keepUnlistedModel: !agentModelsSettled,
+    }),
+    [perAgentConfigs, activeAgent, effectiveCatalog, agentModelsSettled],
+  );
   // Which agents the selected machine reports installed. Unknown on a daemon
   // too old to report them, which then gates nothing.
   const machineAvailability = useMemo(
@@ -711,16 +743,26 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
     [activeAgentDef, sessionConfig.model],
   );
 
-  // Per-model filter: agent-level lists are the superset (labels + order);
-  // opt_in entries only appear when the active model names
-  // them in its per-model array. Common entries are always shown.
-  const visibleThinking: CatalogEnumEntry[] = useMemo(() => {
-    if (!activeAgentDef?.thinking_efforts?.length) return [];
-    const optIns = new Set(activeModelDef?.thinking_efforts ?? []);
-    return activeAgentDef.thinking_efforts.filter((e) => !e.opt_in || optIns.has(e.id));
-  }, [activeAgentDef, activeModelDef]);
-
-  const visibleReasoning: CatalogEnumEntry[] = activeAgentDef?.reasoning_efforts ?? [];
+  // The efforts the selected model takes: what the machine's CLI reported for
+  // it, else the catalog's list for the agent. An agent with no list of its
+  // own (OpenCode, the ACP agents) gets a "Default" entry first, which sends
+  // no effort and leaves the model on its own.
+  const activeEffortField = effortField(sessionConfig.agent);
+  const visibleEfforts: CatalogEnumEntry[] = useMemo(() => {
+    if (!activeAgentDef) return [];
+    const choices = effortChoices(activeAgentDef, activeModelDef);
+    if (choices.length === 0) return [];
+    const agentHasList = !!(activeEffortField === 'reasoning_effort'
+      ? activeAgentDef.reasoning_efforts?.length
+      : activeAgentDef.thinking_efforts?.length);
+    return agentHasList ? choices : [{ id: '', label: 'Default' }, ...choices];
+  }, [activeAgentDef, activeModelDef, activeEffortField]);
+  // Antigravity: the effort is part of the model id, so its picker switches
+  // between the ids of one model.
+  const familyEfforts = useMemo(
+    () => (activeAgentDef ? familyEffortChoices(activeAgentDef, sessionConfig.model) : []),
+    [activeAgentDef, sessionConfig.model],
+  );
 
   const visiblePermission: CatalogEnumEntry[] = useMemo(() => {
     if (!activeAgentDef?.permission_modes?.length) return [];
@@ -758,24 +800,21 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
     return '~/';
   }, []);
 
-  // Hydrate persisted per-agent configs once on mount.
+  // Hydrate persisted per-agent configs once on mount, as stored: reconciling
+  // here, against the baked-in catalog, would drop every model only a
+  // machine's list names (and the next save would make that permanent).
   useEffect(() => {
     const persisted = loadPersistedSelection();
-    const next: Record<string, SessionConfig> = {};
-    for (const agent of AGENT_CATALOG_FALLBACK.agents) {
-      const stored = persisted.perAgent[agent.id];
-      next[agent.id] = stored
-        ? reconcileAgainst(stored, AGENT_CATALOG_FALLBACK)
-        : defaultsFor(AGENT_CATALOG_FALLBACK, agent.id);
-    }
-    setPerAgentConfigs(next);
+    perAgentConfigsRef.current = { ...persisted.perAgent };
+    setPerAgentConfigs(perAgentConfigsRef.current);
     // A forked session keeps the source session's agent; otherwise resume the
     // last one used.
-    if (agentParam && next[agentParam]) {
-      setActiveAgent(agentParam);
+    const known = (id: string | undefined) => !!id && !!agentById(AGENT_CATALOG_FALLBACK, id);
+    if (known(agentParam ?? undefined)) {
+      setActiveAgent(agentParam!);
       agentPickedRef.current = true;
-    } else if (persisted.lastAgent && next[persisted.lastAgent]) {
-      setActiveAgent(persisted.lastAgent);
+    } else if (known(persisted.lastAgent)) {
+      setActiveAgent(persisted.lastAgent!);
     }
     // Run once on mount; `agentParam` is a link parameter, not live state.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -790,26 +829,13 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
     return () => { cancelled = true; };
   }, [api]);
 
-  // Background catalog fetch — reconcile per-agent configs against the live
-  // catalog when it arrives so opt_in additions and label changes propagate.
+  // Background catalog fetch. The stored configs stay as they are;
+  // `sessionConfig` reconciles against whatever catalog is current.
   useEffect(() => {
     if (!api) return;
     let cancelled = false;
     api.getAgentCatalog()
-      .then((fresh) => {
-        if (cancelled) return;
-        setCatalog(fresh);
-        setPerAgentConfigs((prev) => {
-          const next: Record<string, SessionConfig> = {};
-          for (const agent of fresh.agents) {
-            const prior = prev[agent.id];
-            next[agent.id] = prior
-              ? reconcileAgainst(prior, fresh)
-              : defaultsFor(fresh, agent.id);
-          }
-          return next;
-        });
-      })
+      .then((fresh) => { if (!cancelled) setCatalog(fresh); })
       .catch(() => { /* fallback already in state */ });
     return () => { cancelled = true; };
   }, [api]);
@@ -829,50 +855,66 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
   // show its real models. Best-effort: empty on error / no cache → catalog
   // defaults. Clears first so we never show another machine's models in flight.
   useEffect(() => {
+    setAgentModelsMachineId(null);
     if (!api || !selectedMachineId) { setCachedAgentModels(EMPTY_AGENT_MODELS_CACHE); return; }
     const machineId = selectedMachineId;
     let cancelled = false;
     setCachedAgentModels(EMPTY_AGENT_MODELS_CACHE);
     api.getMachineAgentModels(machineId)
       .then((cache) => { if (!cancelled) setCachedAgentModels(cache); })
-      .catch(() => { /* keep catalog defaults */ });
+      .catch(() => { /* keep catalog defaults */ })
+      .finally(() => { if (!cancelled) setAgentModelsMachineId(machineId); });
     return () => { cancelled = true; };
   }, [api, selectedMachineId]);
 
-  // An agent picked before its cache arrived (a catalog-added agent the
-  // auto-probe below is still filling in) has a config with no model at all,
-  // so its chips would read "Model" / "Mode" with nothing selected once the
-  // lists land. Fill in the defaults the moment the effective catalog can
-  // describe it; agents the static catalog knows always have a model already.
-  useEffect(() => {
-    setPerAgentConfigs((prev) => {
-      let next = prev;
-      for (const [id, config] of Object.entries(prev)) {
-        if (config.model !== undefined) continue;
-        if (!agentById(effectiveCatalog, id)?.models?.length) continue;
-        if (next === prev) next = { ...prev };
-        next[id] = reconcileAgainst(config, effectiveCatalog);
-      }
-      return next;
-    });
-  }, [effectiveCatalog]);
-
-  // Auto-probe: a catalog-added agent has no picker at all until something
-  // fills the machine's cache (a session, or a Check/Add on the Providers
-  // page). When the selected agent has no cached models, the machine is
-  // online and its daemon routes `provider-probe`, run one probe in the
-  // background and refetch the cache — once per (machine, agent) per page
-  // load, never blocking the form. A failed probe leaves the picker as it is;
-  // the Providers page is where the failure reason shows. Only agents outside
-  // the static catalog: the built-ins already render a usable picker.
-  const autoProbedRef = useRef<Set<string>>(new Set());
+  // Opening the page asks the machine to re-read its agent CLIs, once per
+  // machine per visit: an agent updated since the daemon started may offer
+  // models (or efforts) its cached list doesn't have. Nearly free when nothing
+  // changed (the daemon compares each CLI's fingerprint); when something did,
+  // the fresh list is already stored by the time the call returns, so one
+  // refetch shows it. Old daemons can't, and keep the cached lists.
+  const refreshedMachinesRef = useRef<Set<string>>(new Set());
   const selectedMachineIdRef = useRef(selectedMachineId);
   selectedMachineIdRef.current = selectedMachineId;
+  const currentMachineOnline = !!currentMachine && isMachineOnlineShared(currentMachine);
+  const currentMachineRefreshes = machineSupportsAgentModelsRefresh(currentMachine);
+  useEffect(() => {
+    if (!api || !selectedMachineId || !currentMachineOnline || !currentMachineRefreshes) return;
+    if (refreshedMachinesRef.current.has(selectedMachineId)) return;
+    refreshedMachinesRef.current.add(selectedMachineId);
+    const machineId = selectedMachineId;
+    setAgentModelsRefreshingFor(machineId);
+    // No cleanup cancel, as with the auto-probe below: the result is applied
+    // only if this machine is still the selected one when it lands.
+    rpcRefreshAgentModels(machineId)
+      .then((agents) => {
+        if (!Object.values(agents).some((a) => a.probed && a.models?.length)) return;
+        if (selectedMachineIdRef.current !== machineId) return;
+        return api.getMachineAgentModels(machineId).then((cache) => {
+          if (selectedMachineIdRef.current === machineId) setCachedAgentModels(cache);
+        });
+      })
+      .catch(() => { /* the cached lists stand */ })
+      .finally(() => {
+        setAgentModelsRefreshingFor((current) => (current === machineId ? null : current));
+      });
+  }, [api, selectedMachineId, currentMachineOnline, currentMachineRefreshes]);
+
+  // Auto-probe: an ACP agent's models (and efforts) are only known once one
+  // of its sessions has run, or something filled the machine's cache (a
+  // Check/Add on the Providers page). When the selected agent has no cached
+  // models, the machine is online and its daemon routes `provider-probe`, run
+  // one probe in the background and refetch the cache — once per (machine,
+  // agent) per page load, never blocking the form. A failed probe leaves the
+  // picker as it is; the Providers page is where the failure reason shows. Not
+  // for the agents `refresh-agent-models` lists, which list without a session.
+  const autoProbedRef = useRef<Set<string>>(new Set());
   useEffect(() => {
     if (!api || !selectedMachineId || !currentMachine || !isMachineOnlineShared(currentMachine)) return;
     if (!machineSupportsProviderConfig(currentMachine)) return;
     const agent = activeAgent;
-    if (catalog.agents.some((a) => a.id === agent)) return;
+    if (LISTED_WITHOUT_A_SESSION.has(agent)) return;
+    if (agentModelsMachineId !== selectedMachineId) return;
     if ((cachedAgentModels.models[agent]?.length ?? 0) > 0) return;
     const key = `${selectedMachineId}:${agent}`;
     if (autoProbedRef.current.has(key)) return;
@@ -890,17 +932,17 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
         });
       })
       .catch(() => { /* picker keeps its placeholders */ });
-  }, [api, selectedMachineId, currentMachine, activeAgent, catalog, cachedAgentModels]);
+  }, [api, selectedMachineId, currentMachine, activeAgent, agentModelsMachineId, cachedAgentModels]);
 
   const persistSelection = useCallback(
     (overrides?: Partial<{ machineId: string; agent: string; configs: Record<string, SessionConfig> }>) => {
       savePersistedSelection({
         lastMachineId: overrides?.machineId ?? selectedMachineId,
         lastAgent: overrides?.agent ?? activeAgent,
-        perAgent: overrides?.configs ?? perAgentConfigs,
+        perAgent: overrides?.configs ?? perAgentConfigsRef.current,
       });
     },
-    [selectedMachineId, activeAgent, perAgentConfigs],
+    [selectedMachineId, activeAgent],
   );
 
   // The machines as `pickProjectMachine` reads them, online first (the order
@@ -931,14 +973,13 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
     [selectedMachineId, machines, persistSelection],
   );
 
-  // Patch a single field on the active agent's config. When `model` changes,
-  // reconcile so per-model-gated values (e.g. `auto` after switching off
-  // Opus 4.7+) snap back to the new model's default.
+  // Patch a single field on the active agent's stored config. Only what the
+  // user picked is stored; values a new model doesn't take (an effort, `auto`
+  // after switching off Opus 4.7+) fall back in `sessionConfig`, and come back
+  // with a model that takes them.
   const updateField = useCallback((patch: Partial<SessionConfig>) => {
     setPerAgentConfigs((prev) => {
-      const current = prev[activeAgent] ?? defaultsFor(effectiveCatalog, activeAgent);
-      const merged: SessionConfig = { ...current, ...patch, agent: activeAgent };
-      const next = patch.model !== undefined ? reconcileAgainst(merged, effectiveCatalog) : merged;
+      const next: SessionConfig = { ...(prev[activeAgent] ?? {}), ...patch, agent: activeAgent };
       const updated = { ...prev, [activeAgent]: next };
       savePersistedSelection({
         lastMachineId: selectedMachineId,
@@ -947,7 +988,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
       });
       return updated;
     });
-  }, [activeAgent, effectiveCatalog, selectedMachineId]);
+  }, [activeAgent, selectedMachineId]);
 
   // Switching agents is a different shape: the new agent has its own
   // remembered config, so just flip the active key.
@@ -959,12 +1000,8 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
     agentPickedRef.current = true;
     setInstallPick(nextAgentId);
     setActiveAgent(nextAgentId);
-    setPerAgentConfigs((prev) => {
-      if (prev[nextAgentId]) return prev;
-      return { ...prev, [nextAgentId]: defaultsFor(effectiveCatalog, nextAgentId) };
-    });
     persistSelection({ agent: nextAgentId });
-  }, [effectiveCatalog, persistSelection]);
+  }, [persistSelection]);
 
   /**
    * Apply a saved agent: its config lands in the ordinary per-agent config, so
@@ -972,17 +1009,16 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
    * "leaving" the preset. A preset is a shortcut, never a cage.
    */
   const applyAgentProfile = useCallback((profile: AgentProfile) => {
-    const next = reconcileAgainst(
-      { ...(profile.config as unknown as SessionConfig), agent: profile.agent },
-      effectiveCatalog,
-    );
+    // Stored as the preset has it; `sessionConfig` reconciles it once the
+    // machine's lists are in (a preset's model may be one only they name).
+    const next: SessionConfig = { ...(profile.config as unknown as SessionConfig), agent: profile.agent };
     agentPickedRef.current = true;
     setActiveAgent(profile.agent);
     setPerAgentConfigs((prev) => ({ ...prev, [profile.agent]: next }));
     setSelectedProfileId(profile.id);
     if (profile.default_machine_id) setSelectedMachineId(profile.default_machine_id);
     persistSelection({ agent: profile.agent });
-  }, [effectiveCatalog, persistSelection]);
+  }, [persistSelection]);
 
   // Select/clear the task chip and persist the choice. Marking restoredTaskIdRef
   // supersedes any pending restore so a slow getTask can't overwrite the pick.
@@ -2355,7 +2391,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
     setSelectedWorktreeBranch(null);
   }, [repoListing, worktreeMode, selectedWorktreePath, machineHomeDir]);
 
-  const modelEntries = activeAgentDef?.models ?? null;
+  const modelEntries = activeAgentDef?.models?.length ? pickerModels(activeAgentDef, sessionConfig.model) : null;
   // Catalog agents (static + the machine's cached extras synthesized into
   // `effectiveCatalog`), plus any the selected machine reports that neither
   // knows. Those are user-defined providers from that machine's
@@ -2394,10 +2430,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
   useEffect(() => {
     if (agentPickedRef.current || selectedProfileId || !selectedAgentMissing || !fallbackAgentId) return;
     setActiveAgent(fallbackAgentId);
-    setPerAgentConfigs((prev) =>
-      prev[fallbackAgentId] ? prev : { ...prev, [fallbackAgentId]: defaultsFor(effectiveCatalog, fallbackAgentId) },
-    );
-  }, [selectedProfileId, selectedAgentMissing, fallbackAgentId, effectiveCatalog]);
+  }, [selectedProfileId, selectedAgentMissing, fallbackAgentId]);
 
   // Installing lives in Settings → Providers, not in the composer. The one
   // exception is a machine with no agent at all: nothing here can run, so the
@@ -2990,61 +3023,56 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
                           </span>
                         }
                       >
-                        {(close) =>
-                          modelEntries.map((m) => (
-                            <TickItem
-                              key={m.id}
-                              label={m.label}
-                              sublabel={modelSublabel(m)}
-                              isSelected={m.id === sessionConfig.model}
-                              isPending={false}
-                              onClick={() => { updateField({ model: m.id }); close(); }}
-                            />
-                          ))
-                        }
+                        {(close) => (
+                          <ModelListItems
+                            models={modelEntries}
+                            currentModel={sessionConfig.model}
+                            onPick={(id) => { updateField({ model: id }); close(); }}
+                          />
+                        )}
                       </ChipDropdown>
                     )}
-                    {visibleThinking.length > 0 && (
+                    {visibleEfforts.length > 0 && (
                       <ChipDropdown
                         title="Effort"
                         contentClassName="w-44"
                         chip={
                           <span className="min-w-0 truncate">
-                            {visibleThinking.find((e) => e.id === sessionConfig.thinking_effort)?.label ?? 'Effort'}
+                            {visibleEfforts.find((e) => e.id === (sessionConfig[activeEffortField] ?? ''))?.label ?? 'Effort'}
                           </span>
                         }
                       >
                         {(close) =>
-                          visibleThinking.map((e) => (
+                          visibleEfforts.map((e) => (
                             <TickItem
-                              key={e.id}
+                              key={e.id || 'default'}
                               label={e.label}
-                              isSelected={e.id === sessionConfig.thinking_effort}
+                              isSelected={e.id === (sessionConfig[activeEffortField] ?? '')}
                               isPending={false}
-                              onClick={() => { updateField({ thinking_effort: e.id }); close(); }}
+                              onClick={() => { updateField({ [activeEffortField]: e.id || undefined }); close(); }}
                             />
                           ))
                         }
                       </ChipDropdown>
                     )}
-                    {visibleReasoning.length > 0 && (
+                    {familyEfforts.length > 0 && (
                       <ChipDropdown
                         title="Effort"
                         contentClassName="w-44"
                         chip={
                           <span className="min-w-0 truncate">
-                            {visibleReasoning.find((e) => e.id === sessionConfig.reasoning_effort)?.label ?? 'Effort'}
+                            {familyEfforts.find((e) => e.modelId === sessionConfig.model)?.label ?? 'Effort'}
                           </span>
                         }
                       >
                         {(close) =>
-                          visibleReasoning.map((e) => (
+                          familyEfforts.map((e) => (
                             <TickItem
-                              key={e.id}
+                              key={e.modelId}
                               label={e.label}
-                              isSelected={e.id === sessionConfig.reasoning_effort}
+                              isSelected={e.modelId === sessionConfig.model}
                               isPending={false}
-                              onClick={() => { updateField({ reasoning_effort: e.id }); close(); }}
+                              onClick={() => { updateField({ model: e.modelId }); close(); }}
                             />
                           ))
                         }
