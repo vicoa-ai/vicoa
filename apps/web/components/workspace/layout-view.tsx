@@ -5,9 +5,9 @@ import { useRouter } from 'next/navigation';
 import {
   ChevronDown,
   Columns3,
+  Files as FilesIcon,
   GitCompareArrows,
   ListTodo,
-  ListTree,
   Maximize2,
   Menu,
   MessageCircle,
@@ -681,9 +681,8 @@ function ShortcutKeys({ id, tile = false }: { id: ShortcutId; tile?: boolean }) 
   );
 }
 
-/** What "+" can open, and how: into this group when it is part of the side
- *  panel, beside it when it holds a chat (or keeps a chat's place). A new chat
- *  opens as a tab where chats go. */
+/** What a strip's "+" (or an empty side group's tiles) can open, each into
+ *  that group itself. */
 function useOpeners(group: Group) {
   const ws = useWorkspace();
   const session = useWorkspaceSession();
@@ -732,7 +731,7 @@ function PlusMenu({ group }: { group: Group }) {
         )}
         {o.folder && (
           <DropdownMenuItem className="cursor-pointer gap-2" onSelect={o.openFiles}>
-            <ListTree className="h-4 w-4 text-muted-foreground" />
+            <FilesIcon className="h-4 w-4 text-muted-foreground" />
             Files
             <ShortcutKeys id="open-files" />
           </DropdownMenuItem>
@@ -830,7 +829,13 @@ function ChatPlace({ group }: { group: Group }) {
   );
 }
 
-/** One thing an empty side group can open: a tile in a row of them. */
+/** The surface the side panel's tiles and its task row share: a soft card
+ *  that firms up under the pointer. */
+const OPEN_CARD =
+  'cursor-pointer rounded-xl border border-border/50 bg-foreground/[0.03] text-left transition-colors hover:border-border hover:bg-foreground/[0.06] dark:bg-foreground/[0.04] dark:hover:bg-foreground/[0.08]';
+
+/** One thing an empty side group can open: a card in a grid of them, its
+ *  icon in a chip at the top and its name at the foot. */
 function OpenTile({
   icon,
   label,
@@ -846,20 +851,28 @@ function OpenTile({
     <button
       type="button"
       onClick={onClick}
-      className="flex min-h-[4.5rem] cursor-pointer flex-col items-center justify-center gap-1.5 rounded-lg bg-foreground/[0.05] px-3 py-3 font-mono text-xs text-foreground transition-colors hover:bg-foreground/[0.1] dark:bg-foreground/[0.07] dark:hover:bg-foreground/[0.12]"
+      className={cn('group/tile flex min-h-[6.5rem] flex-col justify-between gap-5 p-4', OPEN_CARD)}
     >
-      <span className="text-muted-foreground [&>svg]:h-4 [&>svg]:w-4">{icon}</span>
-      {label}
-      {shortcut && <ShortcutKeys id={shortcut} tile />}
+      <span className="flex items-start justify-between gap-2">
+        <span className="flex size-9 items-center justify-center rounded-lg bg-foreground/[0.06] text-foreground/75 transition-colors group-hover/tile:text-foreground dark:bg-foreground/[0.08] [&>svg]:size-[18px]">
+          {icon}
+        </span>
+        {shortcut && <ShortcutKeys id={shortcut} tile />}
+      </span>
+      <span className="font-mono text-sm text-foreground">{label}</span>
     </button>
   );
 }
 
-/** The task this session works on, as a row under the tiles. */
+/** The task this session works on, as a card under the tiles. */
 function LinkedTaskRow({ taskId, onOpen }: { taskId: string; onOpen: () => void }) {
   const { info } = useReferenceInfo('task', taskId);
   return (
-    <button type="button" className={EMPTY_ROW} onClick={onOpen}>
+    <button
+      type="button"
+      className={cn('flex w-full items-center gap-3 px-4 py-3 font-mono text-sm text-foreground', OPEN_CARD)}
+      onClick={onOpen}
+    >
       <ListTodo className="h-4 w-4 shrink-0 text-muted-foreground" />
       {info?.identifier && <span className="shrink-0 text-xs text-muted-foreground">{info.identifier}</span>}
       <span className="truncate">{info?.title ?? 'Task'}</span>
@@ -872,11 +885,11 @@ function EmptySideGroup({ group }: { group: Group }) {
   const o = useOpeners(group);
   if (!ws.isOwner) return null;
   return (
-    <div className="custom-scrollbar flex h-full justify-center overflow-y-auto px-4 py-10">
-      <div className="w-full max-w-lg">
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(5.5rem,1fr))] gap-2">
+    <div className="custom-scrollbar flex h-full justify-center overflow-y-auto px-6 py-12">
+      <div className="w-full max-w-xl">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-3">
           {o.newChat && <OpenTile icon={<MessageCircle />} label="Chat" onClick={o.newChat} />}
-          {o.folder && <OpenTile icon={<ListTree />} label="Files" shortcut="open-files" onClick={o.openFiles} />}
+          {o.folder && <OpenTile icon={<FilesIcon />} label="Files" shortcut="open-files" onClick={o.openFiles} />}
           {o.canUseTerminal && (
             <OpenTile icon={<TerminalIcon />} label="Terminal" shortcut="terminal-new" onClick={o.openTerminal} />
           )}
@@ -887,7 +900,7 @@ function EmptySideGroup({ group }: { group: Group }) {
         </div>
         {o.linkedTaskId && (
           <>
-            <p className="px-3 pb-1 pt-6 text-[0.8rem] font-normal text-muted-foreground">This session&apos;s task</p>
+            <p className="pb-2 pt-8 text-[0.8rem] font-normal text-muted-foreground">This session&apos;s task</p>
             <LinkedTaskRow taskId={o.linkedTaskId} onOpen={() => o.openTask(o.linkedTaskId ?? '')} />
           </>
         )}

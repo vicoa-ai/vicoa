@@ -5,9 +5,9 @@ import {
   CalendarClock,
   Columns3,
   FileDiff,
+  Files as FilesIcon,
   GitCompareArrows,
   ListTodo,
-  ListTree,
   MessageCircle,
   Pin,
   Terminal as TerminalIcon,
@@ -146,7 +146,7 @@ function ChangesLabel() {
 function FilesLabel() {
   return (
     <>
-      <ListTree className={ICON} />
+      <FilesIcon className={ICON} />
       <span className="min-w-0 truncate">Files</span>
     </>
   );
