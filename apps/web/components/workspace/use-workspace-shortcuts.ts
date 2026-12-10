@@ -8,6 +8,7 @@ import {
   activeTab,
   allGroups,
   findGroup,
+  openNewChat,
   setMaximized,
   splitWithTab,
   visibleRoot,
@@ -30,10 +31,11 @@ function isTyping(target: EventTarget | null): boolean {
 
 /**
  * The workspace's keyboard shortcuts. The ones the files panel had keep their
- * keys and now act on tabs: ⇧⌘D / ⇧⌘F open Changes / Files beside the chat,
- * ⌘T / ⇧⌘T a terminal, ⌘W closes the focused tab, Ctrl+Tab cycles the focused
- * group's tabs, ⌘J goes to a terminal (desktop only, as before: ⌘T and ⌘W are
- * the browser's own on the web). ⌘P opens the file finder and ⌘E maximizes the
+ * keys and now act on tabs: ⇧⌘D / ⇧⌘F / ⇧⌘O open Changes / Files / Tasks
+ * beside the chat, ⇧⌘N a new chat where the chats go, ⌘T / ⇧⌘T a terminal,
+ * ⌘W closes the focused tab, Ctrl+Tab cycles the focused group's tabs, ⌘J goes
+ * to a terminal (desktop only, as before: these are the browser's own on the
+ * web). ⌘P opens the file finder and ⌘E maximizes the
  * focused group (Esc or ⌘E again restores it) everywhere.
  *
  * Capture phase, like every other app chord, so the editor and the terminal
@@ -110,6 +112,18 @@ export function useWorkspaceShortcuts(api: WorkspaceApi): void {
       if (folder && matchesShortcut(event, 'open-files')) {
         event.preventDefault();
         ws.openBeside({ kind: 'files' }, fromGroupId());
+        return;
+      }
+      // The + menu's other two, offered as it offers them.
+      if (ws.isOwner && matchesShortcut(event, 'open-tasks')) {
+        event.preventDefault();
+        ws.openBeside({ kind: 'tasks' }, fromGroupId());
+        return;
+      }
+      if (ws.isOwner && ws.chats && ws.identity.cwd !== null && matchesShortcut(event, 'chat-new')) {
+        event.preventDefault();
+        const from = fromGroupId();
+        ws.update((l) => openNewChat(l, from));
         return;
       }
       const inTerminal = event.target instanceof HTMLElement && event.target.closest('[data-terminal-pane]') !== null;

@@ -147,4 +147,18 @@ describe('default bindings', () => {
       expect(conflict, `${def.label} collides with ${conflict?.label}`).toBeNull();
     }
   });
+
+  it("leaves the editors' ⇧⌘ keys alone", () => {
+    // The app's chords run first (capture phase), so one of these would take
+    // the key from the file editor (delete line, select matches, undo, redo,
+    // matching bracket) or the rich text editor (quote, strikethrough, lists).
+    const editorKeys = new Set([
+      'KeyK', 'KeyL', 'KeyU', 'KeyZ', 'Backslash', 'KeyB', 'KeyS', 'Digit7', 'Digit8', 'Digit9',
+    ]);
+    for (const def of SHORTCUT_DEFS) {
+      const { code, meta, shift, alt } = def.defaultCombo;
+      const taken = meta && shift && !alt && editorKeys.has(code);
+      expect(taken, `${def.label} takes an editor's key`).toBe(false);
+    }
+  });
 });
