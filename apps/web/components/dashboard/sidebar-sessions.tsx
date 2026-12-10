@@ -2101,11 +2101,17 @@ export function SidebarSessions({
     // its filters and have loaded.
     const rollup = workspaceRow ? rollupOf(instances, livenessNow) : null;
     const latest = rollup?.latest ?? null;
-    const openRow = latest ? () => openWorkspace(latest) : null;
+    // The workspace in view has nothing left to open, so there its name
+    // shows or hides its sessions, as the chevron does.
+    const holdsCurrent = workspaceRow && instances.some((i) => i.id === selectedInstanceId);
+    const openRow = latest
+      ? holdsCurrent
+        ? () => toggleGroupCollapsed(groupKey, workspaceRow)
+        : () => openWorkspace(latest)
+      : null;
     // Collapsed over the session in view, the row is highlighted as that
     // session's own row would be.
-    const holdsSelected =
-      workspaceRow && isGroupCollapsed && instances.some((i) => i.id === selectedInstanceId);
+    const holdsSelected = holdsCurrent && isGroupCollapsed;
     // The DB project this group maps to (only meaningful when
     // grouping by project — time/status keys aren't project ids).
     // Drives the leading icon, the Archive action, and the settings
@@ -2379,6 +2385,9 @@ export function SidebarSessions({
                   const isSubCollapsed = isGroupCollapsedAt(subKey, workspaceRows);
                   const subRollup = workspaceRows ? rollupOf(rsub.instances, livenessNow) : null;
                   const subLatest = subRollup?.latest ?? null;
+                  const subCurrent =
+                    workspaceRows && rsub.instances.some((i) => i.id === selectedInstanceId);
+                  const toggleSub = () => toggleGroupCollapsed(subKey, workspaceRows);
                   const remove = rsub.remove;
                   return (
                     <div key={rsub.key}>
@@ -2386,13 +2395,18 @@ export function SidebarSessions({
                         label={rsub.label}
                         checkoutRef={rsub.checkoutRef}
                         collapsed={isSubCollapsed}
-                        onToggleCollapsed={() => toggleGroupCollapsed(subKey, workspaceRows)}
-                        onOpen={subLatest ? () => openWorkspace(subLatest) : undefined}
-                        rollup={subRollup}
-                        current={
-                          workspaceRows &&
-                          rsub.instances.some((i) => i.id === selectedInstanceId)
+                        onToggleCollapsed={toggleSub}
+                        // In the workspace in view, the name shows or hides
+                        // its sessions instead: there is nothing to open.
+                        onOpen={
+                          subLatest
+                            ? subCurrent
+                              ? toggleSub
+                              : () => openWorkspace(subLatest)
+                            : undefined
                         }
+                        rollup={subRollup}
+                        current={subCurrent}
                         newSessionDirectory={rsub.directory}
                         machineId={rsub.machineId}
                         machineLabel={rsub.machineLabel}
