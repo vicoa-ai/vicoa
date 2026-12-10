@@ -219,6 +219,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get addToChatTakePhoto => 'Camera';
 
   @override
+  String agentCatalogEffortLabel(Object label) {
+    return 'Effort - $label';
+  }
+
+  @override
   String agentCatalogReasoningLabel(Object label) {
     return 'Reasoning - $label';
   }
@@ -398,10 +403,19 @@ class AppLocalizationsEn extends AppLocalizations {
   String get agentConfigAgent => 'Agent';
 
   @override
+  String get agentConfigEffort => 'Effort';
+
+  @override
+  String get agentConfigEffortDefault => 'Default';
+
+  @override
   String get agentConfigMode => 'Mode';
 
   @override
   String get agentConfigModel => 'Model';
+
+  @override
+  String get agentConfigMoreModels => 'More models';
 
   @override
   String get agentConfigMyAgents => 'My agents';

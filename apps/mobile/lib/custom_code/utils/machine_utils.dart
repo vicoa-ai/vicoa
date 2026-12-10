@@ -151,6 +151,21 @@ bool machineSupportsSystemPrompt(dynamic machine) {
   return raw.any((c) => c?.toString() == 'system-prompt');
 }
 
+/// Whether the machine's daemon routes `refresh-agent-models` (re-read its
+/// agent CLIs' model lists): `metadata.capabilities` includes
+/// `agent-models-refresh`. An older daemon doesn't, and its cached lists stand.
+bool machineSupportsAgentModelsRefresh(dynamic machine) {
+  final raw = machineMetadata(machine)?['capabilities'];
+  return raw is List && raw.any((c) => c?.toString() == 'agent-models-refresh');
+}
+
+/// Whether the machine's daemon routes the `provider-*` RPCs, `provider-probe`
+/// among them (`metadata.capabilities` includes `provider-config`).
+bool machineSupportsProviderConfig(dynamic machine) {
+  final raw = machineMetadata(machine)?['capabilities'];
+  return raw is List && raw.any((c) => c?.toString() == 'provider-config');
+}
+
 /// Normalize a machine map (REST or WS-envelope shape) into the canonical REST
 /// shape (`machine_id`, `metadata`). Merging a raw WS update (`id`,
 /// `machine_metadata`) into a REST-fetched row would otherwise leave the stale

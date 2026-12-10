@@ -512,6 +512,12 @@ abstract class AppLocalizations {
   /// **'Camera'**
   String get addToChatTakePhoto;
 
+  /// No description provided for @agentCatalogEffortLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Effort - {label}'**
+  String agentCatalogEffortLabel(Object label);
+
   /// No description provided for @agentCatalogReasoningLabel.
   ///
   /// In en, this message translates to:
@@ -800,6 +806,18 @@ abstract class AppLocalizations {
   /// **'Agent'**
   String get agentConfigAgent;
 
+  /// No description provided for @agentConfigEffort.
+  ///
+  /// In en, this message translates to:
+  /// **'Effort'**
+  String get agentConfigEffort;
+
+  /// No description provided for @agentConfigEffortDefault.
+  ///
+  /// In en, this message translates to:
+  /// **'Default'**
+  String get agentConfigEffortDefault;
+
   /// No description provided for @agentConfigMode.
   ///
   /// In en, this message translates to:
@@ -811,6 +829,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Model'**
   String get agentConfigModel;
+
+  /// No description provided for @agentConfigMoreModels.
+  ///
+  /// In en, this message translates to:
+  /// **'More models'**
+  String get agentConfigMoreModels;
 
   /// No description provided for @agentConfigMyAgents.
   ///

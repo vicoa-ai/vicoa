@@ -610,12 +610,17 @@ class _NewSessionWidgetState extends State<NewSessionWidget>
     FocusScope.of(context).unfocus();
     final catalog = _model.pickerCatalog;
     if (catalog == null) return;
-    final initial = _model.sessionConfig ?? SessionConfig.defaultsFor(catalog, _model.selectedAgentType ?? 'claude');
+    // The stored config, not the reconciled one: the sheet shows what it
+    // resolves to and returns the user's edits over it, so a model the
+    // machine's lists don't name yet is not replaced by a fallback.
     final result = await showAgentConfigSheet(
       context: context,
       catalog: catalog,
-      initial: initial,
+      initial: _model.storedConfigFor(_model.selectedAgentType ?? 'claude'),
       availableAgents: _model.selectedMachineAvailableAgents,
+      lists: _model.pickerLists,
+      rememberedConfigs: _model.storedConfigs,
+      onAgentSwitched: _model.ensureAgentModels,
     );
     if (!mounted || result == null) return;
     setState(() => _model.setSessionConfig(result));

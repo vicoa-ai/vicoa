@@ -69,8 +69,8 @@ void main() {
       final base = agentCatalogFallback();
       final merged = catalogWithCachedModels(base, {
         'cursor': [
-          {'id': 'composer-2.5[fast=true]', 'label': 'composer-2.5'},
-          {'id': 'gpt-5.4[context=272k]', 'label': 'gpt-5.4'},
+          const CachedAgentEntry(id: 'composer-2.5[fast=true]', label: 'composer-2.5'),
+          const CachedAgentEntry(id: 'gpt-5.4[context=272k]', label: 'gpt-5.4'),
         ],
       });
       final cursor = merged.agentById('cursor')!;
@@ -90,31 +90,33 @@ void main() {
     test('does not duplicate the sentinel when the cached list already includes it', () {
       final merged = catalogWithCachedModels(agentCatalogFallback(), {
         'cursor': [
-          {'id': 'auto', 'label': 'Default'},
-          {'id': 'composer-2.5', 'label': 'composer-2.5'},
+          const CachedAgentEntry(id: 'auto', label: 'Default'),
+          const CachedAgentEntry(id: 'composer-2.5', label: 'composer-2.5'),
         ],
       });
       expect(merged.agentById('cursor')!.models!.map((m) => m.id).toList(), ['auto', 'composer-2.5']);
     });
 
     test('keeps per-model capability metadata for ids the catalog knows', () {
-      // Headless Claude reports its real model list (catalog + the machine's
-      // custom slugs). The cached entries carry only {id, label}; dropping the
-      // catalog's per-model fields would lose the default model and the Opus
-      // xhigh thinking default from the new-session sheet.
+      // An older daemon reports Claude's model list as bare {id, label}; the
+      // catalog's per-model fields (the default model here) carry over for the
+      // ids it knows.
       final merged = catalogWithCachedModels(agentCatalogFallback(), {
         'claude': [
-          {'id': 'claude-sonnet-5', 'label': 'Sonnet 5'},
-          {'id': 'claude-opus-4-8', 'label': 'Opus 4.8'},
-          {'id': 'my-org/custom-sonnet', 'label': 'my-org/custom-sonnet'},
+          const CachedAgentEntry(id: 'claude-sonnet-5', label: 'Sonnet 5'),
+          const CachedAgentEntry(id: 'claude-opus-4-8', label: 'Opus 4.8'),
+          const CachedAgentEntry(id: 'my-org/custom-sonnet', label: 'my-org/custom-sonnet'),
         ],
       });
       final models = merged.agentById('claude')!.models!;
       expect(models.map((m) => m.id).toList(), ['claude-sonnet-5', 'claude-opus-4-8', 'my-org/custom-sonnet']);
       expect(models.firstWhere((m) => m.id == 'claude-sonnet-5').isDefault, isTrue);
-      expect(models.firstWhere((m) => m.id == 'claude-opus-4-8').defaultThinkingEffort, 'xhigh');
       // A slug the catalog has never heard of gets no per-model extras.
-      expect(models.firstWhere((m) => m.id == 'my-org/custom-sonnet').defaultThinkingEffort, isNull);
+      final custom = models.firstWhere((m) => m.id == 'my-org/custom-sonnet');
+      expect(custom.isDefault, isFalse);
+      expect(custom.description, isNull);
+      expect(custom.permissionModes, isNull);
+      expect(custom.efforts, isNull);
     });
 
     test('a Claude model the catalog predates still gets auto mode', () {
@@ -122,7 +124,7 @@ void main() {
       // (known only from the session's reported model list, as in the chat
       // gear) offers and defaults to it.
       final merged = catalogWithCachedModels(agentCatalogFallback(), {
-        'claude': [{'id': 'claude-opus-9', 'label': 'Opus 9'}],
+        'claude': [const CachedAgentEntry(id: 'claude-opus-9', label: 'Opus 9')],
       });
       final claude = merged.agentById('claude')!;
       expect(claude.permissionModes.where((e) => e.optIn), isEmpty);
@@ -151,8 +153,8 @@ void main() {
         base,
         {
           'qwen': [
-            {'id': 'qwen3-coder-plus', 'label': 'Qwen3 Coder Plus'},
-            {'id': 'qwen3-max', 'label': 'Qwen3 Max'},
+            const CachedAgentEntry(id: 'qwen3-coder-plus', label: 'Qwen3 Coder Plus'),
+            const CachedAgentEntry(id: 'qwen3-max', label: 'Qwen3 Max'),
           ],
         },
         cachedModes: {
@@ -201,8 +203,8 @@ void main() {
     test('synthesized entry falls back to a derived label and skips modes when none are cached', () {
       final merged = catalogWithCachedModels(agentCatalogFallback(), {
         'kimi-work': [
-          {'id': 'default', 'label': 'Default'},
-          {'id': 'moonshot-ai/kimi-k2.6', 'label': 'Kimi K2.6'},
+          const CachedAgentEntry(id: 'default', label: 'Default'),
+          const CachedAgentEntry(id: 'moonshot-ai/kimi-k2.6', label: 'Kimi K2.6'),
         ],
       });
       final kimi = merged.agentById('kimi-work')!;
@@ -218,7 +220,7 @@ void main() {
         base,
         {
           'copilot': [
-            {'id': 'gpt-5-mini', 'label': 'GPT-5 mini'},
+            const CachedAgentEntry(id: 'gpt-5-mini', label: 'GPT-5 mini'),
           ],
         },
         cachedModes: {
@@ -296,10 +298,10 @@ void main() {
         agentCatalogFallback(),
         {
           'claude': [
-            {'id': 'claude-sonnet-5', 'label': 'Sonnet 5'},
+            const CachedAgentEntry(id: 'claude-sonnet-5', label: 'Sonnet 5'),
           ],
           'qwen': [
-            {'id': 'qwen3-coder', 'label': 'Qwen3 Coder'},
+            const CachedAgentEntry(id: 'qwen3-coder', label: 'Qwen3 Coder'),
           ],
         },
         cachedModes: {

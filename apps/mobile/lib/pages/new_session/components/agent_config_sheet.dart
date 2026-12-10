@@ -1,3 +1,5 @@
+import 'package:collection/collection.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -17,9 +19,23 @@ import '/l10n/app_localizations.dart';
 /// Chat usage: pass [hideAgentSelector] = true to hide the Agent dropdown
 /// (agent can't change mid-session), [title] = 'Model Config',
 /// [heightFraction] = 0.5 for a more compact sheet, [freezeModelAndEffort] =
-/// true so the Model + Thinking + Reasoning dropdowns are visible but
-/// disabled (only Permission / Mode are live-editable mid-chat), and
-/// [footerNote] to surface the "coming soon" affordance.
+/// true so the Model + Effort dropdowns are visible but disabled (only
+/// Permission / Mode are live-editable mid-chat), and [footerNote] to surface
+/// the "coming soon" affordance.
+///
+/// The sheet shows [initial] reconciled against the catalog (an effort the
+/// model doesn't take shows as the model's default) but returns [initial]
+/// with the user's edits over it, never a resolved fallback: a model the
+/// lists don't name yet stays as picked, and an effort comes back with a
+/// model that takes it. [keepUnlistedModel] keeps a model the catalog doesn't
+/// list in that view too (the running model in a session's gear, or a stored
+/// one while a machine's lists load).
+///
+/// [lists], when given, replaces [catalog] and [keepUnlistedModel] with what
+/// it holds as it changes, so the sheet follows a machine's lists landing
+/// while it is open. [rememberedConfigs] is each agent's stored config, which
+/// switching agents in the sheet starts from; [onAgentSwitched] hears about
+/// the switch (the new-session screen fetches that agent's models).
 Future<SessionConfig?> showAgentConfigSheet({
   required BuildContext context,
   required AgentCatalog catalog,
@@ -32,6 +48,10 @@ Future<SessionConfig?> showAgentConfigSheet({
   bool freezeOpencodeMode = false,
   String? footerNote,
   Map<String, bool>? availableAgents,
+  bool keepUnlistedModel = true,
+  ValueListenable<PickerLists?>? lists,
+  Map<String, SessionConfig> rememberedConfigs = const {},
+  ValueChanged<String>? onAgentSwitched,
 }) async {
   return showModalBottomSheet<SessionConfig>(
     context: context,
@@ -49,6 +69,10 @@ Future<SessionConfig?> showAgentConfigSheet({
       freezeOpencodeMode: freezeOpencodeMode,
       footerNote: footerNote,
       availableAgents: availableAgents,
+      keepUnlistedModel: keepUnlistedModel,
+      lists: lists,
+      rememberedConfigs: rememberedConfigs,
+      onAgentSwitched: onAgentSwitched,
     ),
   );
 }
@@ -71,6 +95,11 @@ class AgentPick {
 /// [machineSupportsInstructions] = false for a daemon too old to carry a
 /// saved agent's instructions: agents that have some are then offered as
 /// unavailable rather than left to run without them.
+///
+/// Unlike the new-session sheet this returns the config as shown (reconciled
+/// against [catalog]): an automation stores what its runs send. Pass the
+/// selected machine's lists merged into [catalog], and [keepUnlistedModel] =
+/// false once they have loaded.
 Future<AgentPick?> showAutomationAgentSheet({
   required BuildContext context,
   required AgentCatalog catalog,
@@ -80,6 +109,7 @@ Future<AgentPick?> showAutomationAgentSheet({
   Map<String, String> teamNames = const {},
   bool machineSupportsInstructions = true,
   Map<String, bool>? availableAgents,
+  bool keepUnlistedModel = true,
 }) async {
   return showModalBottomSheet<AgentPick>(
     context: context,
@@ -94,6 +124,7 @@ Future<AgentPick?> showAutomationAgentSheet({
       initialAgentProfileId: initialAgentProfileId,
       teamNames: teamNames,
       machineSupportsInstructions: machineSupportsInstructions,
+      keepUnlistedModel: keepUnlistedModel,
     ),
   );
 }
@@ -114,6 +145,10 @@ class _AgentConfigSheet extends StatefulWidget {
     this.initialAgentProfileId,
     this.teamNames = const {},
     this.machineSupportsInstructions = true,
+    this.keepUnlistedModel = true,
+    this.lists,
+    this.rememberedConfigs = const {},
+    this.onAgentSwitched,
   });
   final AgentCatalog catalog;
   final SessionConfig initial;
@@ -138,6 +173,11 @@ class _AgentConfigSheet extends StatefulWidget {
   final Map<String, String> teamNames;
   final bool machineSupportsInstructions;
 
+  final bool keepUnlistedModel;
+  final ValueListenable<PickerLists?>? lists;
+  final Map<String, SessionConfig> rememberedConfigs;
+  final ValueChanged<String>? onAgentSwitched;
+
   @override
   State<_AgentConfigSheet> createState() => _AgentConfigSheetState();
 }
@@ -151,15 +191,18 @@ const String _dividerValue = 'divider:';
 String? _profileId(dynamic profile) =>
     profile is Map ? profile['id']?.toString() : null;
 
-SessionConfig _profileConfig(dynamic profile, AgentCatalog catalog) {
+/// A saved agent's config as stored; the sheet reconciles what it shows.
+SessionConfig _profileConfig(dynamic profile) {
   final raw = profile is Map ? profile['config'] : null;
   return SessionConfig.fromJson({
     if (raw is Map) ...Map<String, dynamic>.from(raw),
     'agent': (profile as Map)['agent']?.toString() ?? 'claude',
-  }).reconcileAgainst(catalog);
+  });
 }
 
 class _AgentConfigSheetState extends State<_AgentConfigSheet> {
+  /// What the user picked: [_AgentConfigSheet.initial] with their edits over
+  /// it. What the rows show is [_view].
   late SessionConfig _config;
 
   /// The saved agent selected in the picker. Kept as given when it isn't in
@@ -171,16 +214,27 @@ class _AgentConfigSheetState extends State<_AgentConfigSheet> {
   /// show an inline "not installed" explanation under the Agent dropdown.
   String? _unavailableNoticeAgentId;
 
+  AgentCatalog get _catalog => widget.lists?.value?.catalog ?? widget.catalog;
+
+  bool get _keepUnlistedModel {
+    final lists = widget.lists?.value;
+    return lists != null ? !lists.settled : widget.keepUnlistedModel;
+  }
+
+  /// [_config] as the rows show it and a spawn would send it.
+  SessionConfig get _view => _config.reconcileAgainst(_catalog, keepUnlistedModel: _keepUnlistedModel);
+
   @override
   void initState() {
     super.initState();
-    _config = widget.initial.reconcileAgainst(widget.catalog);
+    widget.lists?.addListener(_onListsChanged);
+    _config = widget.initial;
     _agentProfileId = widget.initialAgentProfileId;
     final profile = _selectedProfile;
     if (profile != null) {
       // Open on the agent as it is now, so switching back to its provider
       // starts from the agent's current settings.
-      _config = _profileConfig(profile, widget.catalog);
+      _config = _profileConfig(profile);
       return;
     }
     // If the initial agent isn't available on this machine, land on the
@@ -189,10 +243,22 @@ class _AgentConfigSheetState extends State<_AgentConfigSheet> {
     if (!widget.hideAgentSelector && !_isAgentAvailable(_config.agent)) {
       final agents = _visibleAgents();
       if (agents.isNotEmpty) {
-        _config = SessionConfig.defaultsFor(widget.catalog, agents.first.id);
+        _config = _rememberedFor(agents.first.id);
       }
     }
   }
+
+  @override
+  void dispose() {
+    widget.lists?.removeListener(_onListsChanged);
+    super.dispose();
+  }
+
+  void _onListsChanged() {
+    if (mounted) setState(() {});
+  }
+
+  SessionConfig _rememberedFor(String agentId) => widget.rememberedConfigs[agentId] ?? SessionConfig(agent: agentId);
 
   dynamic get _selectedProfile {
     final id = _agentProfileId;
@@ -220,15 +286,15 @@ class _AgentConfigSheetState extends State<_AgentConfigSheet> {
   /// a machine reporting zero installed agents shouldn't brick the sheet).
   List<CatalogAgent> _visibleAgents() {
     final filtered =
-        widget.catalog.agents.where((a) => _isAgentAvailable(a.id)).toList();
-    return filtered.isNotEmpty ? filtered : widget.catalog.agents;
+        _catalog.agents.where((a) => _isAgentAvailable(a.id)).toList();
+    return filtered.isNotEmpty ? filtered : _catalog.agents;
   }
 
   /// Inline explanation shown when the user taps an uninstalled agent.
   Widget _unavailableNotice(
       BuildContext context, FlutterFlowTheme theme, String agentId) {
     final l10n = AppLocalizations.of(context);
-    final label = widget.catalog.agentById(agentId)?.label ?? agentId;
+    final label = _catalog.agentById(agentId)?.label ?? agentId;
     return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Icon(Icons.info_outline_rounded, size: 15.0, color: theme.secondaryText),
       const SizedBox(width: 8.0),
@@ -255,9 +321,10 @@ class _AgentConfigSheetState extends State<_AgentConfigSheet> {
     ]);
   }
 
-  /// When the user switches agents inside the sheet, swap to a freshly-derived
-  /// config for that agent. Plan §3.5: per-agent memory is per-AGENT, not
-  /// global, so we don't carry [model] etc. across agent boundaries.
+  /// When the user switches agents inside the sheet, swap to that agent's
+  /// remembered config (or a blank one, which shows the defaults). Plan §3.5:
+  /// per-agent memory is per-AGENT, not global, so we don't carry [model]
+  /// etc. across agent boundaries.
   void _switchAgent(String nextAgentId) {
     if (_agentProfileId != null) {
       // Leaving a saved agent. Same provider: keep its settings as the
@@ -265,76 +332,23 @@ class _AgentConfigSheetState extends State<_AgentConfigSheet> {
       setState(() => _agentProfileId = null);
     }
     if (_config.agent == nextAgentId) return;
-    setState(() => _config = SessionConfig.defaultsFor(widget.catalog, nextAgentId));
+    setState(() => _config = _rememberedFor(nextAgentId));
+    widget.onAgentSwitched?.call(nextAgentId);
   }
 
-  void _updateConfig({String? model, String? thinkingEffort, String? reasoningEffort, String? permissionMode, String? opencodeMode}) {
-    setState(() {
-      var next = SessionConfig(
-        agent: _config.agent,
-        model: model ?? _config.model,
-        thinkingEffort: thinkingEffort ?? _config.thinkingEffort,
-        reasoningEffort: reasoningEffort ?? _config.reasoningEffort,
-        permissionMode: permissionMode ?? _config.permissionMode,
-        opencodeMode: opencodeMode ?? _config.opencodeMode,
-      );
-      // When the model changes, reconcile per-model-gated fields against
-      // the new model's allowlists so we don't submit an invalid combo
-      // (e.g. `permission_mode=auto` after switching to Sonnet).
-      if (model != null && model != _config.model) {
-        next = _reconcilePerModelFilters(next);
-      }
-      _config = next;
-    });
-  }
-
-  /// If the model's `permission_modes` / `thinking_efforts` allowlists
-  /// exclude the currently-selected value, swap it for the model's default.
-  /// Mirrors the dropdown's display-time fallback so the dropdown shows
-  /// what we'd actually submit.
-  SessionConfig _reconcilePerModelFilters(SessionConfig config) {
-    final agent = widget.catalog.agentById(config.agent);
-    if (agent == null || agent.models == null || config.model == null) return config;
-    final modelDef = agent.models!.firstWhere(
-      (m) => m.id == config.model,
-      orElse: () => CatalogModel(id: config.model!, label: config.model!),
-    );
-
-    // Common + opt-ins: drop opt_in entries that the new model doesn't name.
-    String? pickDefault(List<CatalogEnumEntry> entries, Set<String> optIns) {
-      final filtered = entries.where((e) => !e.optIn || optIns.contains(e.id)).toList();
-      if (filtered.isEmpty) return null;
-      return filtered.firstWhere((e) => e.isDefault, orElse: () => filtered.first).id;
-    }
-
-    final permOptIns = modelDef.permissionModes?.toSet() ?? <String>{};
-    final permVisible = agent.permissionModes.where((e) => !e.optIn || permOptIns.contains(e.id)).map((e) => e.id).toSet();
-    String? nextPerm = config.permissionMode;
-    if (nextPerm == null || !permVisible.contains(nextPerm)) {
-      nextPerm = pickDefault(agent.permissionModes, permOptIns);
-    }
-
-    final thinkOptIns = modelDef.thinkingEfforts?.toSet() ?? <String>{};
-    final thinkVisible = agent.thinkingEfforts.where((e) => !e.optIn || thinkOptIns.contains(e.id)).map((e) => e.id).toSet();
-    String? nextThink = config.thinkingEffort;
-    if (nextThink == null || !thinkVisible.contains(nextThink)) {
-      nextThink = pickDefault(agent.thinkingEfforts, thinkOptIns);
-    }
-
-    return SessionConfig(
-      agent: config.agent,
-      model: config.model,
-      thinkingEffort: nextThink,
-      reasoningEffort: config.reasoningEffort,
-      permissionMode: nextPerm,
-      opencodeMode: config.opencodeMode,
-    );
+  /// Store an edit over what the user picked. An empty [effort] clears it
+  /// (the "Default" entry). A value a new model doesn't take (an effort, a
+  /// permission mode) shows as that model's default in [_view] and comes back
+  /// with a model that takes it.
+  void _update({String? model, String? effort, String? permissionMode, String? opencodeMode}) {
+    setState(() => _config = _config.merged(model: model, effort: effort, permissionMode: permissionMode, opencodeMode: opencodeMode));
   }
 
   void _confirm() {
     HapticFeedback.lightImpact();
     if (widget.savedAgents != null) {
-      Navigator.of(context).pop(AgentPick(_config, _agentProfileId));
+      // An automation stores what its runs send.
+      Navigator.of(context).pop(AgentPick(_view, _agentProfileId));
     } else {
       Navigator.of(context).pop(_config);
     }
@@ -412,7 +426,7 @@ class _AgentConfigSheetState extends State<_AgentConfigSheet> {
     setState(() {
       _unavailableNoticeAgentId = null;
       _agentProfileId = id;
-      _config = _profileConfig(profile, widget.catalog);
+      _config = _profileConfig(profile);
     });
   }
 
@@ -445,15 +459,17 @@ class _AgentConfigSheetState extends State<_AgentConfigSheet> {
   }
 
   /// Wraps a section in IgnorePointer + half opacity when its corresponding
-  /// freeze flag is set. Used to grey out Model / Thinking / Reasoning (and
-  /// Permission too, for Codex) when the sheet opens from a live chat that
-  /// can't yet change those dimensions mid-session.
+  /// freeze flag is set. Used to grey out Model / Effort (and Permission too,
+  /// for Codex) when the sheet opens from a live chat that can't yet change
+  /// those dimensions mid-session.
   Widget _freeze(Widget child, bool active) {
     if (!active) return child;
     return Opacity(opacity: 0.5, child: IgnorePointer(child: child));
   }
 
   List<Widget> _buildBody(FlutterFlowTheme theme) {
+    final l10n = AppLocalizations.of(context);
+    final catalog = _catalog;
     final widgets = <Widget>[];
     if (!widget.hideAgentSelector) {
       // Show EVERY agent we support, but disable the ones this machine's
@@ -463,7 +479,7 @@ class _AgentConfigSheetState extends State<_AgentConfigSheet> {
       //
       // Installed agents come first, then the uninstalled ones — each group
       // keeps the catalog's given order.
-      final catalogAgents = widget.catalog.agents;
+      final catalogAgents = catalog.agents;
       final allAgents = [
         ...catalogAgents.where((a) => _isAgentAvailable(a.id)),
         ...catalogAgents.where((a) => !_isAgentAvailable(a.id)),
@@ -472,7 +488,6 @@ class _AgentConfigSheetState extends State<_AgentConfigSheet> {
         for (final a in allAgents)
           if (!_isAgentAvailable(a.id)) a.id,
       };
-      final l10n = AppLocalizations.of(context);
       final items = [
         ..._savedAgentItems(l10n),
         for (final a in allAgents)
@@ -482,7 +497,7 @@ class _AgentConfigSheetState extends State<_AgentConfigSheet> {
               label: a.label,
               leading: AgentTypeIconWidget(agentTypeName: a.id, size: 20.0),
               trailing: disabledAgentIds.contains(a.id)
-                  ? AppLocalizations.of(context).agentConfigNotInstalled
+                  ? l10n.agentConfigNotInstalled
                   : null,
               dimmed: disabledAgentIds.contains(a.id),
             ),
@@ -499,7 +514,7 @@ class _AgentConfigSheetState extends State<_AgentConfigSheet> {
           ),
       ];
       widgets.addAll([
-        _sectionLabel(context, AppLocalizations.of(context).agentConfigAgent),
+        _sectionLabel(context, l10n.agentConfigAgent),
         const SizedBox(height: 8),
         _StyledDropdown<String>(
           value: _selectedProfile != null
@@ -536,113 +551,82 @@ class _AgentConfigSheetState extends State<_AgentConfigSheet> {
     // uses them as they are then, so there is nothing more to set here.
     if (_selectedProfile != null) return widgets;
 
-    final agent = widget.catalog.agentById(_config.agent);
+    final agent = catalog.agentById(_config.agent);
     if (agent == null) {
-      widgets.add(Text(AppLocalizations.of(context).agentConfigUnknownAgent));
+      widgets.add(Text(l10n.agentConfigUnknownAgent));
       return widgets;
     }
 
-    if (agent.models != null && agent.models!.isNotEmpty) {
-      widgets.add(_sectionLabel(context, AppLocalizations.of(context).agentConfigModel));
+    final view = _view;
+    final models = agent.models ?? const <CatalogModel>[];
+    final modelDef = models.firstWhereOrNull((m) => m.id == view.model);
+    if (models.isNotEmpty) {
+      widgets.add(_sectionLabel(context, l10n.agentConfigModel));
       widgets.add(const SizedBox(height: 8));
-      // If the running model isn't in the catalog (catalog drift — e.g.
-      // Codex's actual gpt-5-codex vs the catalog's gpt-5.5 placeholder),
-      // prepend it as a synthetic item so the dropdown shows the truth
-      // about what's running instead of either rendering blank or
-      // silently swapping to a catalog default the session isn't using.
-      final items = <DropdownMenuItem<String>>[
-        for (final m in agent.models!)
-          DropdownMenuItem<String>(
-            value: m.id,
-            // Fall back to the raw id as the second line for multi-provider
-            // agents, where the display name alone can't be picked from.
-            child: _OptionRow(label: m.label, description: m.description ?? modelSublabel(m.id, m.label)),
-          ),
-      ];
-      if (_config.model != null && !agent.models!.any((m) => m.id == _config.model)) {
-        items.insert(0, DropdownMenuItem<String>(
-          value: _config.model,
-          child: _OptionRow(label: _config.model!),
+      // One row per model (a family of ids that differ only in their effort
+      // is one row, with its own effort picker below); older and hidden
+      // models under "More models".
+      final rows = pickerModels(agent, view.model);
+      DropdownMenuItem<String> item(PickerModel row) {
+        final def = models.firstWhereOrNull((m) => m.id == row.id);
+        return DropdownMenuItem<String>(
+          value: row.id,
+          // Fall back to the raw id as the second line for multi-provider
+          // agents, where the display name alone can't be picked from.
+          child: _OptionRow(label: row.label, description: def?.description ?? modelSublabel(row.id, row.label)),
+        );
+      }
+
+      var main = [for (final r in rows) if (!r.more) item(r)];
+      var more = [for (final r in rows) if (r.more) item(r)];
+      if (main.isEmpty) {
+        main = more;
+        more = [];
+      }
+      // A model no list names (the session runs one this build's catalog
+      // predates, or the machine's lists are still loading): prepend it so
+      // the dropdown shows the truth about it instead of rendering blank or
+      // silently swapping to a default the session isn't using.
+      if (view.model != null && !rows.any((r) => r.id == view.model)) {
+        main.insert(0, DropdownMenuItem<String>(
+          value: view.model,
+          child: _OptionRow(label: view.model!),
         ));
       }
       widgets.add(_freeze(_StyledDropdown<String>(
-        value: _config.model,
-        items: items,
-        onChanged: (v) => _updateConfig(model: v),
+        value: view.model,
+        items: main,
+        moreItems: more,
+        moreLabel: l10n.agentConfigMoreModels,
+        onChanged: (v) => _update(model: v),
       ), widget.freezeModelAndEffort));
       widgets.add(const SizedBox(height: 16));
     }
 
-    if (agent.thinkingEfforts.isNotEmpty) {
-      // Common + per-model opt-ins: every non-opt_in entry is shown; opt_in
-      // entries appear only when the active model names them in its array.
-      final optIns = <String>{};
-      String? perModelDefault;
-      if (_config.model != null && agent.models != null) {
-        final m = agent.models!.firstWhere((m) => m.id == _config.model, orElse: () => CatalogModel(id: _config.model!, label: _config.model!));
-        if (m.thinkingEfforts != null) optIns.addAll(m.thinkingEfforts!);
-        perModelDefault = m.defaultThinkingEffort;
-      }
-      final efforts = agent.thinkingEfforts.where((e) => !e.optIn || optIns.contains(e.id)).toList();
-      String? selected;
-      if (efforts.any((e) => e.id == _config.thinkingEffort)) {
-        selected = _config.thinkingEffort;
-      } else if (perModelDefault != null && efforts.any((e) => e.id == perModelDefault)) {
-        // Per-model default overrides agent-level is_default — Opus 4.7+
-        // surface `xhigh` rather than the catalog's `low` baseline.
-        selected = perModelDefault;
-      } else if (efforts.isNotEmpty) {
-        selected = efforts.firstWhere((e) => e.isDefault, orElse: () => efforts.first).id;
-      }
-      widgets.add(_sectionLabel(context, AppLocalizations.of(context).agentConfigThinkingEffort));
-      widgets.add(const SizedBox(height: 8));
-      widgets.add(_freeze(_StyledDropdown<String>(
-        value: selected,
-        items: efforts.map((e) => DropdownMenuItem<String>(value: e.id, child: _OptionRow(label: e.label))).toList(),
-        onChanged: (v) => _updateConfig(thinkingEffort: v),
-      ), widget.freezeModelAndEffort));
-      widgets.add(const SizedBox(height: 16));
-    }
-
-    if (agent.reasoningEfforts.isNotEmpty) {
-      widgets.add(_sectionLabel(context, AppLocalizations.of(context).agentConfigReasoningEffort));
-      widgets.add(const SizedBox(height: 8));
-      widgets.add(_freeze(_StyledDropdown<String>(
-        value: agent.reasoningEfforts.any((e) => e.id == _config.reasoningEffort) ? _config.reasoningEffort : null,
-        items: agent.reasoningEfforts.map((e) => DropdownMenuItem<String>(value: e.id, child: _OptionRow(label: e.label))).toList(),
-        onChanged: (v) => _updateConfig(reasoningEffort: v),
-      ), widget.freezeModelAndEffort));
-      widgets.add(const SizedBox(height: 16));
-    }
+    widgets.addAll(_effortSection(l10n, agent, view, modelDef));
 
     if (agent.permissionModes.isNotEmpty) {
-      // Same common + opt-ins shape as thinkingEfforts above.
-      final optInsPerm = <String>{};
-      if (_config.model != null && agent.models != null) {
-        final m = agent.models!.firstWhere((m) => m.id == _config.model, orElse: () => CatalogModel(id: _config.model!, label: _config.model!));
-        if (m.permissionModes != null) optInsPerm.addAll(m.permissionModes!);
-      }
+      // Common + per-model opt-ins: every non-opt_in entry is shown; opt_in
+      // entries appear only when the active model names them in its array.
+      final optInsPerm = modelDef?.permissionModes?.toSet() ?? const <String>{};
       final modes = agent.permissionModes.where((e) => !e.optIn || optInsPerm.contains(e.id)).toList();
-      final selectedPerm = modes.any((e) => e.id == _config.permissionMode)
-          ? _config.permissionMode
-          : (modes.isNotEmpty ? (modes.firstWhere((e) => e.isDefault, orElse: () => modes.first).id) : null);
-      widgets.add(_sectionLabel(context, AppLocalizations.of(context).agentConfigPermission));
+      widgets.add(_sectionLabel(context, l10n.agentConfigPermission));
       widgets.add(const SizedBox(height: 8));
       widgets.add(_freeze(_StyledDropdown<String>(
-        value: selectedPerm,
+        value: view.permissionMode,
         items: modes.map((e) => DropdownMenuItem<String>(value: e.id, child: _OptionRow(label: e.label))).toList(),
-        onChanged: (v) => _updateConfig(permissionMode: v),
+        onChanged: (v) => _update(permissionMode: v),
       ), widget.freezePermission));
       widgets.add(const SizedBox(height: 16));
     }
 
     if (agent.modes.isNotEmpty) {
-      widgets.add(_sectionLabel(context, AppLocalizations.of(context).agentConfigMode));
+      widgets.add(_sectionLabel(context, l10n.agentConfigMode));
       widgets.add(const SizedBox(height: 8));
       widgets.add(_freeze(_StyledDropdown<String>(
-        value: agent.modes.any((e) => e.id == _config.opencodeMode) ? _config.opencodeMode : null,
+        value: view.opencodeMode,
         items: agent.modes.map((e) => DropdownMenuItem<String>(value: e.id, child: _OptionRow(label: e.label))).toList(),
-        onChanged: (v) => _updateConfig(opencodeMode: v),
+        onChanged: (v) => _update(opencodeMode: v),
       ), widget.freezeOpencodeMode));
     }
 
@@ -662,6 +646,48 @@ class _AgentConfigSheetState extends State<_AgentConfigSheet> {
     }
 
     return widgets;
+  }
+
+  /// The Effort dropdown: the selected model's own efforts when the machine
+  /// reported them, else the catalog's list for the agent. Where the effort is
+  /// part of the model id (Antigravity) it switches between the model's ids.
+  /// An agent with no list of its own (OpenCode, the ACP agents) gets a
+  /// "Default" entry first, which sends no effort and leaves the model on its
+  /// own; not mid-session, where there is no "unset" to send.
+  List<Widget> _effortSection(AppLocalizations l10n, CatalogAgent agent, SessionConfig view, CatalogModel? modelDef) {
+    final family = familyEffortChoices(agent, view.model);
+    if (family.isNotEmpty) {
+      return [
+        _sectionLabel(context, l10n.agentConfigEffort),
+        const SizedBox(height: 8),
+        _freeze(_StyledDropdown<String>(
+          value: view.model,
+          items: [for (final e in family) DropdownMenuItem<String>(value: e.modelId, child: _OptionRow(label: e.label))],
+          onChanged: (v) => _update(model: v),
+        ), widget.freezeModelAndEffort),
+        const SizedBox(height: 16),
+      ];
+    }
+    final choices = effortChoices(agent, modelDef);
+    if (choices.isEmpty) return const [];
+    final agentHasList = agentEffortList(agent).isNotEmpty;
+    final offerDefault = !agentHasList && !widget.hideAgentSelector;
+    final title = usesReasoningEffort(agent.id)
+        ? l10n.agentConfigReasoningEffort
+        : (agentHasList ? l10n.agentConfigThinkingEffort : l10n.agentConfigEffort);
+    return [
+      _sectionLabel(context, title),
+      const SizedBox(height: 8),
+      _freeze(_StyledDropdown<String>(
+        value: view.effort ?? (offerDefault ? '' : null),
+        items: [
+          if (offerDefault) DropdownMenuItem<String>(value: '', child: _OptionRow(label: l10n.agentConfigEffortDefault)),
+          for (final e in choices) DropdownMenuItem<String>(value: e.id, child: _OptionRow(label: e.label)),
+        ],
+        onChanged: (v) => _update(effort: v),
+      ), widget.freezeModelAndEffort),
+      const SizedBox(height: 16),
+    ];
   }
 }
 
@@ -804,17 +830,24 @@ class _OptionRow extends StatelessWidget {
 
 /// Dropdown matching the machine-card style on the new-session screen:
 /// primaryBackground card, 16-radius corners, source-sans 16pt items.
+///
+/// [moreItems] are listed after [items] under a [moreLabel] row that opens
+/// them in place (a model list's "More models"); it starts open when the
+/// selected value is one of them, so its row is never out of sight.
 class _StyledDropdown<T> extends StatelessWidget {
-  const _StyledDropdown({required this.value, required this.items, required this.onChanged});
+  const _StyledDropdown({required this.value, required this.items, required this.onChanged, this.moreItems = const [], this.moreLabel});
   final T? value;
   final List<DropdownMenuItem<T>> items;
   final ValueChanged<T?> onChanged;
+  final List<DropdownMenuItem<T>> moreItems;
+  final String? moreLabel;
 
   // Fixed item height + known menu top padding lets us compute the offset that
   // lands the selected item directly on top of the trigger (spinner behavior).
   static const double _itemHeight = 48.0; // kMinInteractiveDimension
   static const double _headerHeight = 32.0;
   static const double _dividerHeight = 16.0;
+  static const double _moreRowHeight = 40.0;
   static const double _menuPaddingTop = 8.0; // kMaterialListPadding.top
   static const AnimationStyle _menuAnimation = AnimationStyle(
     duration: Duration(milliseconds: 240),
@@ -828,7 +861,9 @@ class _StyledDropdown<T> extends StatelessWidget {
     final theme = FlutterFlowTheme.of(context);
     final itemStyle = theme.bodyMedium.override(font: GoogleFonts.sourceSans3(), fontSize: 16.0);
     final selectedIndex = items.indexWhere((i) => i.value == value);
-    final selected = selectedIndex >= 0 ? items[selectedIndex] : null;
+    final moreIndex = selectedIndex >= 0 ? -1 : moreItems.indexWhere((i) => i.value == value);
+    final selected = selectedIndex >= 0 ? items[selectedIndex] : (moreIndex >= 0 ? moreItems[moreIndex] : null);
+    final hasMore = moreItems.isNotEmpty && moreLabel != null;
     // A disabled item is a group header (the saved-agent sections), or a
     // divider when its child is empty; both are shorter than an option row.
     bool isDivider(DropdownMenuItem<T> item) =>
@@ -839,9 +874,10 @@ class _StyledDropdown<T> extends StatelessWidget {
     // Anchor over the trigger and shift up by (the rows above the selected one + menu top padding)
     // so the selected row replaces the trigger in place — no "appear-then-reposition" jump.
     // Flutter's _fitInsideScreen still nudges the menu if it would clip; that's an acceptable fallback.
-    final selectedOffset = selectedIndex >= 0
-        ? -(items.take(selectedIndex).fold<double>(0, (sum, i) => sum + heightOf(i)) + _menuPaddingTop)
-        : 0.0;
+    final double rowsAbove = selectedIndex >= 0
+        ? items.take(selectedIndex).fold<double>(0, (sum, i) => sum + heightOf(i))
+        : (moreIndex >= 0 && hasMore ? items.fold<double>(0, (sum, i) => sum + heightOf(i)) + _moreRowHeight + moreIndex * _itemHeight : -_menuPaddingTop);
+    final selectedOffset = -(rowsAbove + _menuPaddingTop);
     final headerStyle = theme.labelSmall.override(
       font: GoogleFonts.sourceSans3(),
       fontSize: 13.0,
@@ -862,18 +898,29 @@ class _StyledDropdown<T> extends StatelessWidget {
         position: PopupMenuPosition.over,
         offset: Offset(0, selectedOffset),
         popUpAnimationStyle: _menuAnimation,
-        itemBuilder: (context) => items.map<PopupMenuEntry<T>>((item) {
-          if (isDivider(item)) return const PopupMenuDivider(height: _dividerHeight);
-          return PopupMenuItem<T>(
-            value: item.value,
-            enabled: item.enabled,
-            height: heightOf(item),
-            child: DefaultTextStyle(
-              style: item.enabled ? itemStyle : headerStyle,
-              child: item.child,
+        itemBuilder: (context) => [
+          ...items.map<PopupMenuEntry<T>>((item) {
+            if (isDivider(item)) return const PopupMenuDivider(height: _dividerHeight);
+            return PopupMenuItem<T>(
+              value: item.value,
+              enabled: item.enabled,
+              height: heightOf(item),
+              child: DefaultTextStyle(
+                style: item.enabled ? itemStyle : headerStyle,
+                child: item.child,
+              ),
+            );
+          }),
+          if (hasMore)
+            _MoreItemsEntry<T>(
+              label: moreLabel!,
+              items: moreItems,
+              selected: value,
+              initiallyOpen: moreIndex >= 0,
+              itemStyle: itemStyle,
+              labelStyle: headerStyle,
             ),
-          );
-        }).toList(),
+        ],
         onSelected: onChanged,
         child: Container(
           decoration: BoxDecoration(
@@ -891,5 +938,73 @@ class _StyledDropdown<T> extends StatelessWidget {
         ),
       );
     });
+  }
+}
+
+/// The "More models" row of a model menu and the models under it. Tapping
+/// the row opens or closes them in place, keeping the menu open (it reveals
+/// rows, it doesn't pick one); tapping a model picks it like any menu item.
+class _MoreItemsEntry<T> extends PopupMenuEntry<T> {
+  const _MoreItemsEntry({
+    required this.label,
+    required this.items,
+    required this.selected,
+    required this.initiallyOpen,
+    required this.itemStyle,
+    required this.labelStyle,
+  });
+  final String label;
+  final List<DropdownMenuItem<T>> items;
+  final T? selected;
+  final bool initiallyOpen;
+  final TextStyle itemStyle;
+  final TextStyle labelStyle;
+
+  @override
+  double get height => _StyledDropdown._moreRowHeight + (initiallyOpen ? items.length * _StyledDropdown._itemHeight : 0.0);
+
+  // The selected row inside is highlighted here, not the whole group.
+  @override
+  bool represents(T? value) => false;
+
+  @override
+  State<_MoreItemsEntry<T>> createState() => _MoreItemsEntryState<T>();
+}
+
+class _MoreItemsEntryState<T> extends State<_MoreItemsEntry<T>> {
+  late bool _open = widget.initiallyOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = FlutterFlowTheme.of(context);
+    // Same inset as a PopupMenuItem in the ambient Material version.
+    final padding = EdgeInsets.symmetric(horizontal: Theme.of(context).useMaterial3 ? 12.0 : 16.0);
+    return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      InkWell(
+        onTap: () => setState(() => _open = !_open),
+        child: Container(
+          height: _StyledDropdown._moreRowHeight,
+          padding: padding,
+          child: Row(children: [
+            Expanded(child: Text(widget.label, style: widget.labelStyle)),
+            Icon(_open ? Icons.keyboard_arrow_down_rounded : Icons.chevron_right_rounded, size: 18.0, color: theme.secondaryText),
+          ]),
+        ),
+      ),
+      if (_open)
+        for (final item in widget.items)
+          ColoredBox(
+            color: item.value == widget.selected ? Theme.of(context).highlightColor : Colors.transparent,
+            child: InkWell(
+              onTap: () => Navigator.of(context).pop<T>(item.value),
+              child: Container(
+                height: _StyledDropdown._itemHeight,
+                alignment: AlignmentDirectional.centerStart,
+                padding: padding,
+                child: DefaultTextStyle(style: widget.itemStyle, child: item.child),
+              ),
+            ),
+          ),
+    ]);
   }
 }

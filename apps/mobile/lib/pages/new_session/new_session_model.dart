@@ -3,6 +3,7 @@ import '/flutter_flow/flutter_flow_util.dart';
 import '/flutter_flow/custom_functions.dart' as functions;
 import '/custom_code/actions/index.dart' as actions;
 import '/custom_code/actions/rpc_git.dart';
+import '/custom_code/actions/ws_client.dart' show RpcException;
 import '/custom_code/utils/composer_references.dart';
 import '/custom_code/utils/file_mention_utils.dart';
 import '/custom_code/utils/chat_annotations.dart';
@@ -233,20 +234,33 @@ class NewSessionModel extends FlutterFlowModel<NewSessionWidget>
   // sheet open; the baked-in fallback keeps the sheet renderable offline.
   static const String _persistenceKey = 'vicoa:last-remote-session-selection-v2';
   static const String _legacyPersistenceKey = 'vicoa:last-remote-session-selection';
+  // Agents a daemon lists without a session (`refresh-agent-models`); the rest
+  // (the ACP agents) need [_maybeProbeAgent] to show their own lists.
+  static const Set<String> _listedWithoutASession = {'claude', 'codex', 'pi', 'omp', 'antigravity', 'opencode'};
   AgentCatalog? agentCatalog;
   bool isLoadingCatalog = false;
-  /// Selected machine's cached real model (and mode) lists, keyed by agent
-  /// id. Filled lazily from GET /machines/{id}/agent-models so the picker can
-  /// show a machine's actual models instead of catalog placeholders. Empty
-  /// until an ACP agent has run on the machine once or a daemon probe cached
-  /// it (then we fall back to the catalog).
+  /// Selected machine's per-agent model (and mode) lists, keyed by agent id,
+  /// from GET /machines/{id}/agent-models: what each agent CLI there offers,
+  /// with each model's efforts. Empty until loaded, or when the machine has
+  /// reported nothing yet (then the picker falls back to the catalog).
   actions.MachineAgentModelsCache _machineAgentModels =
       const actions.MachineAgentModelsCache();
+  /// Which machine's lists [_machineAgentModels] holds (null while the
+  /// selected machine's are loading), and the machine whose agent CLIs are
+  /// being re-read. Until both settle, a remembered model the lists don't
+  /// name is kept rather than swapped for the default.
+  String? _agentModelsMachineId;
+  String? _agentModelsRefreshingFor;
+  /// Machines asked to re-read their agent CLIs, and `machine:agent` pairs
+  /// probed, during this visit: once each.
+  final Set<String> _refreshedMachines = {};
+  final Set<String> _probedAgents = {};
+  bool _disposed = false;
 
   /// Catalog the new-session picker should render: the base catalog with the
-  /// selected machine's cached models/modes merged in (falls back to base),
-  /// plus a synthesized entry for every cached agent the static catalog
-  /// cannot describe, labelled with the daemon's own `agent_labels`.
+  /// selected machine's lists merged in (falls back to base), plus a
+  /// synthesized entry for every listed agent the static catalog cannot
+  /// describe, labelled with the daemon's own `agent_labels`.
   AgentCatalog? get pickerCatalog {
     final base = agentCatalog;
     if (base == null) return null;
@@ -259,11 +273,44 @@ class NewSessionModel extends FlutterFlowModel<NewSessionWidget>
     );
   }
 
+  /// Whether the selected machine's lists have loaded and it isn't re-reading
+  /// its agent CLIs: only then does the picker swap a remembered model the
+  /// lists don't name for the default.
+  bool get agentModelsSettled =>
+      selectedMachineId != null && _agentModelsMachineId == selectedMachineId && _agentModelsRefreshingFor != selectedMachineId;
+
+  /// [pickerCatalog] and [agentModelsSettled], for a picker sheet open while
+  /// they change (a machine's lists landing).
+  final ValueNotifier<PickerLists?> pickerLists = ValueNotifier(null);
+
+  void _publishPickerLists() {
+    if (_disposed) return;
+    final catalog = pickerCatalog;
+    pickerLists.value = catalog == null ? null : PickerLists(catalog, settled: agentModelsSettled);
+  }
+
+  /// What the user picked per agent, as stored: never reconciled against a
+  /// list, so a model the selected machine's lists don't have (still loading,
+  /// or only on another machine) is remembered all the same. What the card
+  /// shows and a spawn sends is [sessionConfig], worked out from it.
   final Map<String, SessionConfig> _perAgentConfigs = {};
+
+  Map<String, SessionConfig> get storedConfigs => Map.unmodifiable(_perAgentConfigs);
+
+  SessionConfig storedConfigFor(String agentId) => _perAgentConfigs[agentId] ?? SessionConfig(agent: agentId);
+
+  /// The selected agent's config as the card shows it and a spawn sends it:
+  /// the stored one reconciled against [pickerCatalog], with anything the
+  /// lists rule out replaced by its default. Null for an agent nothing can
+  /// describe yet (a provider only the machine knows, before its list lands).
   SessionConfig? get sessionConfig {
     final agent = _selectedAgentType;
     if (agent == null) return null;
-    return _perAgentConfigs[agent];
+    final stored = _perAgentConfigs[agent];
+    final catalog = pickerCatalog;
+    if (catalog == null) return stored;
+    if (stored == null && catalog.agentById(agent) == null) return null;
+    return (stored ?? SessionConfig(agent: agent)).reconcileAgainst(catalog, keepUnlistedModel: !agentModelsSettled);
   }
 
   // FileMentionMixin requirements
@@ -297,7 +344,7 @@ class NewSessionModel extends FlutterFlowModel<NewSessionWidget>
     // (and therefore isAgentTypeSelectable) derive from the catalog now, so
     // the saved-agent restore below needs it in place.
     agentCatalog = agentCatalogFallback();
-    _hydratePerAgentDefaults();
+    _publishPickerLists();
 
     // Restore last-used agent type, falling back to first selectable
     final appState = FFAppState();
@@ -432,14 +479,6 @@ class NewSessionModel extends FlutterFlowModel<NewSessionWidget>
   /// subfolder), or the folder's own name when no project claims it.
   String get directoryLabel => directoryChipLabel(directoryController.text, directoryProject);
 
-  void _hydratePerAgentDefaults() {
-    final catalog = agentCatalog;
-    if (catalog == null) return;
-    for (final agent in catalog.agents) {
-      _perAgentConfigs.putIfAbsent(agent.id, () => SessionConfig.defaultsFor(catalog, agent.id));
-    }
-  }
-
   Future<void> _restorePersistedSelection() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -469,11 +508,14 @@ class NewSessionModel extends FlutterFlowModel<NewSessionWidget>
       if (lastAgent != null && !_forkAgentApplied && isAgentTypeSelectable(lastAgent)) {
         selectedAgentType = lastAgent;
       }
+      // As stored: reconciling here, against the baked-in catalog, would drop
+      // every model only a machine's list names (and the next save would make
+      // that permanent). [sessionConfig] works out what to show from it.
       final perAgent = decoded['perAgent'] as Map<String, dynamic>?;
       if (perAgent != null) {
         perAgent.forEach((agentId, raw) {
           if (raw is Map) {
-            _perAgentConfigs[agentId] = SessionConfig.fromJson(Map<String, dynamic>.from(raw));
+            _perAgentConfigs[agentId] = SessionConfig.fromJson({...Map<String, dynamic>.from(raw), 'agent': agentId});
           }
         });
       }
@@ -504,33 +546,28 @@ class NewSessionModel extends FlutterFlowModel<NewSessionWidget>
     }
   }
 
-  /// SWR-style refresh: keep current state visible, fetch in background,
-  /// reconcile against the live catalog when it arrives (plan §3.11).
+  /// SWR-style refresh: keep current state visible, fetch in background
+  /// (plan §3.11). The stored configs stay as they are; [sessionConfig]
+  /// reconciles against whatever catalog is current.
   Future<void> loadAgentCatalog() async {
     if (isLoadingCatalog) return;
     isLoadingCatalog = true;
     try {
       final fresh = await actions.apiGetAgentCatalog();
+      if (_disposed) return;
       agentCatalog = fresh;
-      // Reconcile each agent's config against the new catalog so stored stale
-      // values fall back to catalog defaults silently (plan §3.5 step 3).
-      final reconciled = <String, SessionConfig>{};
-      for (final agent in fresh.agents) {
-        final prior = _perAgentConfigs[agent.id];
-        reconciled[agent.id] = prior != null ? prior.reconcileAgainst(fresh) : SessionConfig.defaultsFor(fresh, agent.id);
-      }
-      _perAgentConfigs
-        ..clear()
-        ..addAll(reconciled);
+      _publishPickerLists();
       onStateChanged?.call();
     } finally {
       isLoadingCatalog = false;
     }
   }
 
-  /// Replace the active session config and persist. The active agent is
-  /// derived from [config.agent] so changing agents inside the sheet flows
-  /// naturally through this single setter.
+  /// Replace the active agent's stored config and persist. The active agent
+  /// is derived from [config.agent] so changing agents inside the sheet flows
+  /// naturally through this single setter. [config] is what the user picked
+  /// (the sheet returns its edits over the stored config), never a resolved
+  /// fallback: see [_perAgentConfigs].
   void setSessionConfig(SessionConfig config) {
     _selectedAgentType = config.agent;
     _perAgentConfigs[config.agent] = config;
@@ -540,11 +577,12 @@ class NewSessionModel extends FlutterFlowModel<NewSessionWidget>
     _persistSelection();
     onStateChanged?.call();
     unawaited(loadSlashCommands());
+    ensureAgentModels(config.agent);
   }
 
   String get sessionConfigSummaryText {
     final cfg = sessionConfig;
-    final catalog = agentCatalog;
+    final catalog = pickerCatalog;
     if (cfg == null || catalog == null) {
       final agent = agentTypes.firstWhere((a) => a['id'] == _selectedAgentType, orElse: () => {});
       return (agent['name'] as String?) ?? 'Agent';
@@ -720,6 +758,9 @@ class NewSessionModel extends FlutterFlowModel<NewSessionWidget>
     try {
       final freshMachines = await actions.apiGetMachines();
       machines = _sortMachinesByStatus(freshMachines);
+      // The machine may have come online (or updated its daemon) since.
+      _maybeRefreshAgentModels();
+      _publishPickerLists();
       onStateChanged?.call();
     } catch (e) {
       debugPrint('Error refreshing machines: $e');
@@ -755,6 +796,7 @@ class NewSessionModel extends FlutterFlowModel<NewSessionWidget>
       onStateChanged?.call();
       _reloadDirectoryDerivedState();
       unawaited(_loadMachineAgentModels(selectedMachineId));
+      _maybeRefreshAgentModels();
       _machinesRestored = true;
       _applySeedProject();
     } catch (e) {
@@ -837,21 +879,105 @@ class NewSessionModel extends FlutterFlowModel<NewSessionWidget>
     persistWorktreeSelection();
     _ensureAgentSupportedByMachine();
     _reloadDirectoryDerivedState();
-    // Clear the previous machine's cached models immediately, then refetch so
-    // the picker never shows another machine's models while in flight.
+    // Clear the previous machine's lists immediately, then refetch so the
+    // picker never shows another machine's models while in flight.
     _machineAgentModels = const actions.MachineAgentModelsCache();
+    _agentModelsMachineId = null;
+    _publishPickerLists();
     unawaited(_loadMachineAgentModels(machineId));
+    _maybeRefreshAgentModels();
   }
 
-  /// Fetch the selected machine's cached per-agent model lists for the picker.
-  /// Best-effort: on error or no cache the picker just uses catalog defaults.
+  /// Fetch the selected machine's per-agent model lists for the picker.
+  /// Best-effort: on error or no lists the picker just uses catalog defaults,
+  /// and the lists count as loaded either way.
   Future<void> _loadMachineAgentModels(String? machineId) async {
     if (machineId == null) return;
     final cache = await actions.apiGetMachineAgentModels(machineId);
     // Drop a stale response if the user switched machines mid-flight.
-    if (selectedMachineId != machineId) return;
+    if (_disposed || selectedMachineId != machineId) return;
     _machineAgentModels = cache;
+    _agentModelsMachineId = machineId;
+    _publishPickerLists();
     onStateChanged?.call();
+    ensureAgentModels(_selectedAgentType);
+  }
+
+  /// Ask the selected machine to re-read its agent CLIs, once per machine per
+  /// visit: an agent updated since the daemon started may offer models (or
+  /// efforts) its stored list doesn't have. Nearly free when nothing changed
+  /// (the daemon compares each CLI's fingerprint); when something did, the
+  /// fresh list is already stored by the time the call returns, so one
+  /// refetch shows it. An old daemon can't, and keeps its stored lists.
+  void _maybeRefreshAgentModels() {
+    final machineId = selectedMachineId;
+    if (_disposed || machineId == null || _refreshedMachines.contains(machineId)) return;
+    final machine = getSelectedMachine();
+    if (machine == null || !isMachineOnline(machine) || !machineSupportsAgentModelsRefresh(machine)) return;
+    _refreshedMachines.add(machineId);
+    _agentModelsRefreshingFor = machineId;
+    _publishPickerLists();
+    unawaited(_refreshAgentModels(machineId));
+  }
+
+  Future<void> _refreshAgentModels(String machineId) async {
+    try {
+      final agents = await actions.rpcRefreshAgentModels(call: actions.VicoaWsClient.instance.callRpc, machineId: machineId);
+      if (_disposed || selectedMachineId != machineId) return;
+      if (!agents.values.any((a) => a.hasFreshList)) return;
+      final cache = await actions.apiGetMachineAgentModels(machineId);
+      if (_disposed || selectedMachineId != machineId) return;
+      _machineAgentModels = cache;
+      _agentModelsMachineId = machineId;
+    } on RpcException catch (e) {
+      // The link dropped or the daemon timed out: the stored lists stand.
+      debugPrint('NewSession: refresh-agent-models on $machineId: $e');
+    } on actions.AgentModelsRpcException catch (e) {
+      debugPrint('NewSession: refresh-agent-models on $machineId: $e');
+    } finally {
+      if (_agentModelsRefreshingFor == machineId) _agentModelsRefreshingFor = null;
+      _publishPickerLists();
+      if (!_disposed) onStateChanged?.call();
+    }
+  }
+
+  /// Make sure [agentId]'s own models (and efforts) are known on the selected
+  /// machine. An ACP agent's are known only once one of its sessions ran
+  /// there, or something filled the machine's lists in (a Check or Add on the
+  /// desktop's Providers page). When the agent has no list yet, the machine
+  /// is online and its daemon routes `provider-probe`, run one probe in the
+  /// background and refetch the lists: once per (machine, agent) per visit,
+  /// never blocking the form. A failed probe leaves the picker as it is (the
+  /// Providers page is where the reason shows). Not for the agents
+  /// `refresh-agent-models` lists, which list without a session.
+  void ensureAgentModels(String? agentId) {
+    final machineId = selectedMachineId;
+    if (_disposed || machineId == null || agentId == null || _listedWithoutASession.contains(agentId)) return;
+    if (_agentModelsMachineId != machineId) return;
+    if ((_machineAgentModels.models[agentId]?.isNotEmpty ?? false)) return;
+    final machine = getSelectedMachine();
+    if (machine == null || !isMachineOnline(machine) || !machineSupportsProviderConfig(machine)) return;
+    if (!_probedAgents.add('$machineId:$agentId')) return;
+    unawaited(_probeAgent(machineId, agentId));
+  }
+
+  Future<void> _probeAgent(String machineId, String agentId) async {
+    try {
+      final ok = await actions.rpcProbeProvider(call: actions.VicoaWsClient.instance.callRpc, machineId: machineId, providerId: agentId);
+      if (!ok || _disposed || selectedMachineId != machineId) return;
+      final cache = await actions.apiGetMachineAgentModels(machineId);
+      if (_disposed || selectedMachineId != machineId) return;
+      _machineAgentModels = cache;
+      _agentModelsMachineId = machineId;
+      _publishPickerLists();
+      onStateChanged?.call();
+    } on RpcException catch (e) {
+      // A cold start can outlast the RPC timeout; the picker keeps the
+      // catalog's placeholders.
+      debugPrint('NewSession: provider-probe $agentId on $machineId: $e');
+    } on actions.AgentModelsRpcException catch (e) {
+      debugPrint('NewSession: provider-probe $agentId on $machineId: $e');
+    }
   }
 
   /// Refresh everything derived from the selected machine + directory: the
@@ -1276,6 +1402,8 @@ class NewSessionModel extends FlutterFlowModel<NewSessionWidget>
 
   @override
   void dispose() {
+    _disposed = true;
+    pickerLists.dispose();
     _refreshTimer?.cancel();
     _instanceStreamSubscription?.cancel();
     _directoryDebounceTimer?.cancel();
