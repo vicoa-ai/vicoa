@@ -892,26 +892,37 @@ function LinkedTaskRow({ taskId, onOpen }: { taskId: string; onOpen: () => void 
   );
 }
 
+/** A tile's widest, and the space between two. */
+const TILE_REM = 8.5;
+const TILE_GAP_REM = 1;
+
+/** How many tiles a row of the empty side panel holds, at most: rows as
+ *  even as they go (four as two and two, five as three and two). */
+function tileColumns(count: number): number {
+  return count === 4 ? 2 : Math.min(Math.max(count, 1), 3);
+}
+
 function EmptySideGroup({ group }: { group: Group }) {
   const ws = useWorkspace();
   const o = useOpeners(group);
   if (!ws.isOwner) return null;
+  const tiles = [
+    o.newChat && <OpenTile key="chat" icon={<MessageCircle />} label="Chat" onClick={o.newChat} />,
+    o.folder && <OpenTile key="files" icon={<FilesIcon />} label="Files" shortcut="open-files" onClick={o.openFiles} />,
+    o.canUseTerminal && (
+      <OpenTile key="terminal" icon={<TerminalIcon />} label="Terminal" shortcut="terminal-new" onClick={o.openTerminal} />
+    ),
+    <OpenTile key="tasks" icon={<ListTodo />} label="Tasks" onClick={o.openTasks} />,
+    o.folder && <OpenTile key="changes" icon={<FileDiff />} label="Changes" shortcut="open-diff" onClick={o.openChanges} />,
+  ].filter((tile): tile is React.JSX.Element => Boolean(tile));
+  const columns = tileColumns(tiles.length);
   return (
     <div className="custom-scrollbar flex h-full justify-center overflow-y-auto px-6 py-12">
-      {/* Three 8.5rem cards across at most, so the task card below lines up
+      {/* No wider than that many tiles at their widest, so the rows come out
+          even (a narrow panel takes fewer) and the task card below lines up
           with them. */}
-      <div className="w-full max-w-[27.5rem]">
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(7rem,1fr))] gap-4">
-          {o.newChat && <OpenTile icon={<MessageCircle />} label="Chat" onClick={o.newChat} />}
-          {o.folder && <OpenTile icon={<FilesIcon />} label="Files" shortcut="open-files" onClick={o.openFiles} />}
-          {o.canUseTerminal && (
-            <OpenTile icon={<TerminalIcon />} label="Terminal" shortcut="terminal-new" onClick={o.openTerminal} />
-          )}
-          <OpenTile icon={<ListTodo />} label="Tasks" onClick={o.openTasks} />
-          {o.folder && (
-            <OpenTile icon={<FileDiff />} label="Changes" shortcut="open-diff" onClick={o.openChanges} />
-          )}
-        </div>
+      <div className="w-full" style={{ maxWidth: `${columns * TILE_REM + (columns - 1) * TILE_GAP_REM}rem` }}>
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(7rem,1fr))] gap-4">{tiles}</div>
         {o.linkedTaskId && (
           <>
             <p className="pb-2 pt-8 text-[0.8rem] font-normal text-muted-foreground">This session&apos;s task</p>
