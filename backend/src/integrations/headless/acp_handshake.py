@@ -6,13 +6,16 @@ the live session wrapper (:mod:`acp_base`) and the provider probe
 Providers tests exactly the handshake a real session will perform — a probe
 that passed with a different payload would prove nothing.
 
-No I/O and no imports beyond typing; the probe runs inside the daemon and must
-not drag the session wrapper's SDK/WebSocket imports in with it.
+No I/O, and no imports beyond typing and the wire contract; the probe runs
+inside the daemon and must not drag the session wrapper's SDK/WebSocket imports
+in with it.
 """
 
 from __future__ import annotations
 
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
+
+from protocol.agent_models import is_valid_effort_id
 
 #: What this client calls itself in ``initialize``.
 CLIENT_INFO: Dict[str, str] = {"name": "vicoa", "title": "Vicoa", "version": "1.0.0"}
@@ -101,6 +104,60 @@ def normalize_models(
                 )
         return out
     return []
+
+
+def thought_level_efforts(option: Dict[str, Any]) -> List[str]:
+    """The values of an effort config option (``category: "thought_level"``)
+    that are plain effort ids, in the agent's order.
+
+    Options may be flat (``[{value, name}]``) or grouped
+    (``[{group, options: [...]}]``); both are read. ``default`` (OpenCode's
+    "no variant") is left out: not choosing an effort already means that.
+    """
+    out: List[str] = []
+    for entry in option.get("options") or []:
+        if not isinstance(entry, dict):
+            continue
+        nested = entry.get("options")
+        values = nested if isinstance(nested, list) else [entry]
+        for item in values:
+            value = item.get("value") if isinstance(item, dict) else None
+            if is_valid_effort_id(value) and value != "default" and value not in out:
+                out.append(str(value))
+    return out
+
+
+def session_efforts(result: Dict[str, Any]) -> tuple[List[str], Optional[str]]:
+    """A ``session/new`` answer's effort choices and the one it started on."""
+    config_options = result.get("configOptions")
+    option = next(
+        (
+            o
+            for o in (config_options if isinstance(config_options, list) else [])
+            if isinstance(o, dict) and str(o.get("category") or "") == "thought_level"
+        ),
+        None,
+    )
+    if option is None:
+        return [], None
+    efforts = thought_level_efforts(option)
+    current = option.get("currentValue")
+    return efforts, (str(current) if current in efforts else None)
+
+
+def session_current_model(result: Dict[str, Any]) -> Optional[str]:
+    """The model a ``session/new`` answer started on, from either surface."""
+    models = result.get("models")
+    if isinstance(models, dict) and models.get("currentModelId"):
+        return str(models["currentModelId"])
+    for option in result.get("configOptions") or []:
+        if (
+            isinstance(option, dict)
+            and str(option.get("category") or "") == "model"
+            and option.get("currentValue") is not None
+        ):
+            return str(option["currentValue"])
+    return None
 
 
 def session_models(result: Dict[str, Any]) -> List[Dict[str, str]]:

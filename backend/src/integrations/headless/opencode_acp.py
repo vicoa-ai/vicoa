@@ -9,6 +9,7 @@ import uuid
 from typing import Optional, Dict, Any
 
 from integrations.headless.acp_base import ACPWrapperBase, ACPWrapperConfig
+from protocol.agent_models import is_valid_effort_id
 from vicoa.standby import add_standby_argument, apply_standby_argument
 
 
@@ -39,6 +40,7 @@ class OpenCodeACPConfig(ACPWrapperConfig):
         opencode_command: str = "opencode",
         initial_prompt: Optional[str] = None,
         system_prompt: Optional[str] = None,
+        thinking_effort: Optional[str] = None,
     ):
         self.api_key = api_key
         self.base_url = base_url
@@ -50,6 +52,7 @@ class OpenCodeACPConfig(ACPWrapperConfig):
         self.agent_mode = agent_mode
         self.opencode_api_key = opencode_api_key
         self.model = model
+        self.thinking_effort = thinking_effort
 
         self.name = name
         self.is_resuming = is_resuming
@@ -90,6 +93,7 @@ class OpenCodeACPConfig(ACPWrapperConfig):
         opencode_command: str = "opencode",
         initial_prompt: Optional[str] = None,
         system_prompt: Optional[str] = None,
+        thinking_effort: Optional[str] = None,
     ) -> "OpenCodeACPConfig":
         final_api_key = api_key or os.environ.get("VICOA_API_KEY")
         if not final_api_key:
@@ -129,6 +133,7 @@ class OpenCodeACPConfig(ACPWrapperConfig):
             opencode_command=opencode_command,
             initial_prompt=initial_prompt,
             system_prompt=system_prompt,
+            thinking_effort=thinking_effort,
         )
 
 
@@ -148,6 +153,7 @@ class OpenCodeACPWrapper(ACPWrapperBase):
             "agent": "opencode",
             "model": self.config.model,
             "opencode_mode": self.config.agent_mode,
+            "thinking_effort": self.config.thinking_effort,
         }
         return {k: v for k, v in sc.items() if v is not None}
 
@@ -196,6 +202,9 @@ class OpenCodeACPWrapper(ACPWrapperBase):
                 self.log(f"[ACP] Spawn model requested: {self.config.model!r}")
                 if self.config.model:
                     self._apply_initial_model(self.config.model)
+                # The effort (OpenCode's variant) after the model: which
+                # variants exist depends on it.
+                self._apply_initial_effort()
             else:
                 raise ACPError("session/new response missing result")
 
@@ -217,6 +226,8 @@ class OpenCodeACPWrapper(ACPWrapperBase):
             self._handle_agent_type_control(params.get("value"))
         elif method == "model":
             self._handle_model_control(params.get("value"))
+        elif method in {"effort", "thinking_effort"}:
+            self._handle_effort_control(params.get("value"))
         elif method in {"permission_mode", "thinking"}:
             self._send_feedback_message(
                 f"{method} control is not supported in OpenCode ACP mode."
@@ -238,6 +249,8 @@ class OpenCodeACPWrapper(ACPWrapperBase):
             self._handle_agent_type_control(value)
         elif setting == "model":
             self._handle_model_control(value)
+        elif setting in {"effort", "thinking_effort"}:
+            self._handle_effort_control(value)
         elif setting in {"permission_mode", "thinking"}:
             self._send_feedback_message(
                 f"{setting} control is not supported in OpenCode ACP mode."
@@ -299,17 +312,28 @@ class OpenCodeACPWrapper(ACPWrapperBase):
         providers the user has configured. Reporting it lets the mid-session
         gear list and switch models live. Mode (build/plan) keeps its own path.
         """
-        models = self._live_available_models()
+        live = self._live_session_state_config()
+        models = live.get("available_models")
         if not models:
             return
         updates: Dict[str, Any] = {"available_models": models}
         if self.current_model_id:
             updates["current_model"] = self.current_model_id
+        # The variant it runs at now (its effort option), for the gear.
+        if live.get("thinking_effort"):
+            updates["thinking_effort"] = live["thinking_effort"]
         self._patch_session_config(updates)
 
     # OpenCode model switching uses the base live path
     # (session/set_config_option) — see ACPWrapperBase._handle_model_control.
     # Its `model` config option accepts the change immediately; no override.
+
+
+def _effort_id(value: str) -> str:
+    """argparse type for an effort: any plain effort id (``EFFORT_ID_RE``)."""
+    if not is_valid_effort_id(value):
+        raise argparse.ArgumentTypeError(f"invalid effort: {value!r}")
+    return value
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
@@ -358,6 +382,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--opencode-command", default="opencode", help="Path to opencode binary"
     )
     parser.add_argument(
+        "--thinking-effort",
+        type=_effort_id,
+        default=None,
+        help="Effort (one of the model's variants, e.g. 'high')",
+    )
+    parser.add_argument(
         "--prompt", default=None, help="Initial prompt to send on session start"
     )
     add_standby_argument(parser)
@@ -392,6 +422,7 @@ def main() -> int:
             opencode_command=args.opencode_command,
             initial_prompt=args.prompt,
             system_prompt=args.system_prompt,
+            thinking_effort=args.thinking_effort,
         )
         wrapper = OpenCodeACPWrapper(config)
         return wrapper.run()

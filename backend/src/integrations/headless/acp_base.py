@@ -38,6 +38,7 @@ from integrations.headless.acp_handshake import (
     initialize_payloads,
     is_auth_required_error,
     normalize_models,
+    thought_level_efforts,
 )
 from integrations.headless.acp_terminal import TerminalManager
 from integrations.headless.command_index import build_command_index
@@ -138,6 +139,10 @@ class ACPWrapperConfig(ABC):
     # Requested ACP session mode at spawn (validated against the agent's
     # advertised availableModes; silently skipped when unsupported).
     permission_mode: Optional[str] = None
+    # Requested effort at spawn: the value of the agent's ``thought_level``
+    # config option (OpenCode's variants, for one). Skipped when the agent has
+    # no such option or doesn't offer the value.
+    thinking_effort: Optional[str] = None
     # Preferred authMethods id for the authenticate-on-auth-required retry.
     auth_method_id: Optional[str] = None
     # Catalog id persisted in session_config PATCHes ("cursor", "gemini", …).
@@ -1078,6 +1083,7 @@ class ACPWrapperBase(ABC):
         self._persist_acp_session_id()
         self._apply_session_state(result)
         self._apply_initial_mode()
+        self._apply_initial_effort()
         self._report_live_session_state()
         return True
 
@@ -1220,11 +1226,23 @@ class ACPWrapperBase(ABC):
             out["available_modes"] = modes
         if self.current_mode_id:
             out["current_mode"] = self.current_mode_id
-        models = self._live_available_models()
+        models: list[Dict[str, Any]] = list(self._live_available_models())
+        efforts = self._effort_choices()
+        if efforts and self.current_model_id:
+            # The agent's effort option describes the model it is on now; the
+            # machine's cached list learns each model's efforts as sessions
+            # run them (a report only adds fields, see upsert_machine_agent_models).
+            models = [
+                {**m, "efforts": efforts} if m.get("id") == self.current_model_id else m
+                for m in models
+            ]
         if models:
             out["available_models"] = models
         if self.current_model_id:
             out["current_model"] = self.current_model_id
+        current_effort = self._current_effort_value()
+        if current_effort:
+            out["thinking_effort"] = current_effort
         return out
 
     def _report_live_session_state(self) -> None:
@@ -1232,6 +1250,97 @@ class ACPWrapperBase(ABC):
         extras = self._live_session_state_config()
         if extras:
             self._patch_session_config(extras)
+
+    def _thought_level_option(self) -> Optional[Dict[str, Any]]:
+        """The agent's effort config option (``category: "thought_level"``)."""
+        return next(
+            (
+                o
+                for o in self.session_config_options
+                if str(o.get("category") or "") == "thought_level"
+            ),
+            None,
+        )
+
+    def _effort_choices(self) -> list[str]:
+        """The effort values the agent offers now, as effort ids."""
+        option = self._thought_level_option()
+        if option is None:
+            return []
+        return thought_level_efforts(option)
+
+    def _current_effort_value(self) -> Optional[str]:
+        option = self._thought_level_option()
+        value = option.get("currentValue") if option else None
+        return str(value) if value is not None and str(value) else None
+
+    def _set_effort(self, requested: str) -> bool:
+        """``session/set_config_option`` on the effort option. True when the
+        agent now runs at ``requested``."""
+        option = self._thought_level_option()
+        acp = self.acp
+        if option is None or not acp or not self.session_id:
+            return False
+        if requested not in self._effort_choices():
+            return False
+        if option.get("currentValue") == requested:
+            return True
+        try:
+            response = acp.send_request(
+                "session/set_config_option",
+                {
+                    "sessionId": self.session_id,
+                    "configId": option.get("id"),
+                    "value": requested,
+                },
+                timeout=10.0,
+            )
+            response.raise_for_error()
+        except Exception as e:
+            self.log(f"[WARNING] Could not set effort {requested!r}: {e}")
+            return False
+        self._apply_session_state(response.result or {})
+        option = self._thought_level_option()
+        if option is not None and option.get("currentValue") != requested:
+            # An agent that answers without the updated options still took it.
+            option["currentValue"] = requested
+        return True
+
+    def _apply_initial_effort(self) -> None:
+        """Apply the spawn-time effort, after the model (the options an agent
+        offers can depend on the model). Never fails the session."""
+        requested = (getattr(self.config, "thinking_effort", None) or "").strip()
+        if not requested:
+            return
+        if self._set_effort(requested):
+            self.log(f"[ACP] Spawn-time effort applied: {requested}")
+            self._report_live_session_state()
+        else:
+            self.log(
+                f"[ACP] Requested effort {requested!r} not applied "
+                f"(offered: {self._effort_choices()})"
+            )
+
+    def _handle_effort_control(self, value: Optional[str]) -> None:
+        """Change the effort mid-session (the gear's ``effort`` control)."""
+        requested = (value or "").strip()
+        if not requested:
+            self._send_feedback_message("Invalid effort: empty value.")
+            return
+        if self._thought_level_option() is None:
+            self._send_feedback_message("This agent has no effort setting.")
+            return
+        offered = self._effort_choices()
+        if requested not in offered:
+            self._send_feedback_message(
+                f"Invalid effort '{requested}'. Available: {', '.join(offered)}."
+            )
+            return
+        if not self._set_effort(requested):
+            self._send_feedback_message(f"Failed to change effort to {requested}.")
+            return
+        self._patch_session_config({"thinking_effort": requested})
+        self._send_feedback_message(f"Effort changed to {requested}.")
 
     def _apply_initial_mode(self) -> None:
         """Apply the spawn-time requested session mode, when supported."""
@@ -1651,6 +1760,10 @@ class ACPWrapperBase(ABC):
 
         if setting == "model":
             self._handle_model_control(value)
+            return
+
+        if setting in {"effort", "thinking_effort"}:
+            self._handle_effort_control(value)
             return
 
         self._send_feedback_message(f"Unknown control setting '{setting}'.")

@@ -20,8 +20,6 @@ is in a file".
 from __future__ import annotations
 
 import logging
-import shutil
-import tempfile
 import time
 from collections import deque
 from pathlib import Path
@@ -31,6 +29,8 @@ from integrations.headless.acp_client import ACPClient, ACPError, ACPMethodNotFo
 from integrations.headless.acp_handshake import (
     initialize_payloads,
     is_auth_required_error,
+    session_current_model,
+    session_efforts,
     session_models,
     session_modes,
 )
@@ -41,6 +41,7 @@ from integrations.headless.generic_acp import (
     resolve_agent_binary,
 )
 from protocol.acp_catalog import install_hint_for
+from vicoa.rpc.agent_models import PROBE_DIR
 from protocol.provider_overrides import (
     ACP_SENTINEL,
     is_valid_provider_id,
@@ -312,11 +313,15 @@ def provider_probe(
     ``session_new``  handshake fine, but no session: usually "log in with
                      the agent's own CLI first"
     ``ok``           the agent is usable; ``models`` / ``modes`` are what a
-                     session would get
+                     session would get. The model the session started on
+                     carries the efforts the agent offered for it.
 
-    ``cwd`` defaults to a throwaway directory so the probe can never touch a
-    project; some agents care about the directory (trust prompts, project
-    config), so a caller may pass a real one.
+    ``cwd`` defaults to ``~/.vicoa/probe``, a folder of its own so the probe
+    never touches a project, and always the same one, so an agent that files
+    its sessions by folder keeps a probe's under one name. The probe's session
+    is closed afterwards when the agent supports ``session/close``. Some agents
+    care about the directory (trust prompts, project config), so a caller may
+    pass a real one.
     """
     spec = effective_acp_agents().get(provider_id)
     if spec is None:
@@ -350,10 +355,9 @@ def provider_probe(
     budget = max(1.0, min(budget, MAX_PROBE_TIMEOUT_SECONDS))
 
     stderr_tail: deque[str] = deque(maxlen=_STDERR_TAIL_LINES)
-    scratch = None
     if not cwd:
-        scratch = tempfile.mkdtemp(prefix="vicoa-provider-probe-")
-        cwd = scratch
+        PROBE_DIR.mkdir(parents=True, exist_ok=True)
+        cwd = str(PROBE_DIR)
     started = time.monotonic()
 
     client = ACPClient(
@@ -444,8 +448,10 @@ def provider_probe(
         result["ok"] = True
         result["stage"] = "ok"
         result["session_id"] = session.get("sessionId")
-        result["models"] = session_models(session)
+        result["models"] = _models_with_efforts(session)
         result["modes"] = session_modes(session)
+        if _supports_session_close(init_result):
+            _close_session(client, str(session.get("sessionId")))
         return result
     finally:
         result["elapsed_ms"] = int((time.monotonic() - started) * 1000)
@@ -455,8 +461,42 @@ def provider_probe(
             client.stop()
         except Exception:
             logger.debug("probe %s: stop failed", provider_id, exc_info=True)
-        if scratch:
-            shutil.rmtree(scratch, ignore_errors=True)
+
+
+def _models_with_efforts(session: dict[str, Any]) -> list[dict[str, Any]]:
+    """The session's models, the one it started on with the efforts the agent
+    offered for it (its ``thought_level`` option) and the one it started at.
+    Other models' efforts are unknown until a session runs them."""
+    models: list[dict[str, Any]] = [dict(m) for m in session_models(session)]
+    efforts, current_effort = session_efforts(session)
+    current_model = session_current_model(session)
+    if not efforts or not current_model:
+        return models
+    for model in models:
+        if model.get("id") == current_model:
+            model["efforts"] = efforts
+            if current_effort:
+                model["default_effort"] = current_effort
+    return models
+
+
+def _supports_session_close(init_result: dict[str, Any]) -> bool:
+    capabilities = init_result.get("agentCapabilities")
+    session_caps = (
+        capabilities.get("sessionCapabilities")
+        if isinstance(capabilities, dict)
+        else None
+    )
+    return isinstance(session_caps, dict) and "close" in session_caps
+
+
+def _close_session(client: ACPClient, session_id: str) -> None:
+    """End the probe's session the agent's way, so it doesn't linger in the
+    agent's own session list. Best effort: the process is stopped next anyway."""
+    try:
+        client.send_request("session/close", {"sessionId": session_id}, timeout=5.0)
+    except ACPError as exc:
+        logger.debug("probe: session/close refused: %s", exc)
 
 
 def _session_new(

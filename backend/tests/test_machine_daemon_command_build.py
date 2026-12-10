@@ -125,3 +125,39 @@ class TestCodexCommandFlags:
         assert "--model" not in cmd
         assert "--reasoning-effort" not in cmd
         assert "--permission-mode" not in cmd
+
+
+class TestAcpEffortFlag:
+    """OpenCode and the generic ACP agents take the effort as
+    `--thinking-effort`; the wrapper applies it through the agent's
+    thought_level config option."""
+
+    @pytest.mark.parametrize("agent", ["opencode", "cursor"])
+    def test_effort_flag_emitted_when_present(
+        self, daemon: MachineDaemon, agent: str
+    ) -> None:
+        cmd = daemon._build_headless_command(
+            directory="/tmp/x",
+            agent=agent,
+            session_id="sess-1",
+            metadata={"thinking_effort": "high"},
+        )
+        assert _pair_following(cmd, "--thinking-effort") == "high"
+
+    @pytest.mark.parametrize("agent", ["opencode", "cursor"])
+    def test_effort_flag_absent_when_metadata_missing(
+        self, daemon: MachineDaemon, agent: str
+    ) -> None:
+        cmd = daemon._build_headless_command(
+            directory="/tmp/x", agent=agent, session_id="sess-1", metadata=None
+        )
+        assert "--thinking-effort" not in cmd
+
+    def test_effort_with_shell_text_is_refused(self, daemon: MachineDaemon) -> None:
+        with pytest.raises(ValueError):
+            daemon._build_headless_command(
+                directory="/tmp/x",
+                agent="opencode",
+                session_id="sess-1",
+                metadata={"thinking_effort": "high; rm -rf"},
+            )

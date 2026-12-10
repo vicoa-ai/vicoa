@@ -1850,6 +1850,7 @@ class MachineDaemon:
                 model = self._extract_opencode_model(metadata)
                 if model:
                     cmd.extend(["--model", model])
+                cmd.extend(self._acp_effort_args(metadata))
                 prompt = self._extract_prompt(metadata)
                 if prompt:
                     cmd.extend(["--prompt", prompt])
@@ -1889,6 +1890,7 @@ class MachineDaemon:
                 )
                 if permission_mode:
                     cmd.extend(["--permission-mode", permission_mode])
+                cmd.extend(self._acp_effort_args(metadata))
                 prompt = self._extract_prompt(metadata)
                 if prompt:
                     cmd.extend(["--prompt", prompt])
@@ -1989,6 +1991,7 @@ class MachineDaemon:
             model = self._extract_opencode_model(metadata)
             if model:
                 cmd.extend(["--model", model])
+            cmd.extend(self._acp_effort_args(metadata))
             prompt = self._extract_prompt(metadata)
             if prompt:
                 cmd.extend(["--prompt", prompt])
@@ -2085,6 +2088,7 @@ class MachineDaemon:
             )
             if permission_mode:
                 cmd.extend(["--permission-mode", permission_mode])
+            cmd.extend(self._acp_effort_args(metadata))
             prompt = self._extract_prompt(metadata)
             if prompt:
                 cmd.extend(["--prompt", prompt])
@@ -2375,7 +2379,7 @@ class MachineDaemon:
         raise ValueError(f"Invalid permission_mode {normalized!r} for agent {agent!r}")
 
     def _extract_thinking_effort(self, metadata: dict[str, Any] | None) -> str | None:
-        """Return a Claude `thinking_effort` value or None when absent.
+        """Return the `thinking_effort` value (Claude, pi/omp, ACP) or None.
 
         Checked for shape only (`is_valid_effort_id`), not against a list this
         daemon was built with: the CLI adds efforts per model faster than Vicoa
@@ -2414,6 +2418,15 @@ class MachineDaemon:
         if not is_valid_effort_id(normalized):
             raise ValueError(f"Invalid reasoning_effort {normalized!r}")
         return normalized
+
+    def _acp_effort_args(self, metadata: dict[str, Any] | None) -> list[str]:
+        """``--thinking-effort`` for an ACP agent (OpenCode or generic).
+
+        The wrapper sets it through the agent's ``thought_level`` config option
+        and skips a value the agent doesn't offer.
+        """
+        effort = self._extract_thinking_effort(metadata)
+        return ["--thinking-effort", effort] if effort else []
 
     def _extract_opencode_mode(self, metadata: dict[str, Any] | None) -> str | None:
         if not metadata:
