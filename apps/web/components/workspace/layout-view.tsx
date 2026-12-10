@@ -851,7 +851,7 @@ function OpenTile({
     <button
       type="button"
       onClick={onClick}
-      className={cn('group/tile flex min-h-[5.5rem] flex-col justify-between gap-4 p-3.5', OPEN_CARD)}
+      className={cn('group/tile flex flex-col gap-2.5 p-4', OPEN_CARD)}
     >
       <span className="flex items-start justify-between gap-2">
         <span className="text-muted-foreground transition-colors group-hover/tile:text-foreground [&>svg]:size-[18px]">
