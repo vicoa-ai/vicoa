@@ -41,6 +41,7 @@ from integrations.headless.codex.spawn import (
 from integrations.headless.codex_app_server import CodexAppServerSession
 from integrations.headless.session_lifecycle import instance_update_requests_stop
 from integrations.utils.heartbeat import AsyncSessionHeartbeat
+from protocol.agent_models import is_valid_effort_id
 from integrations.utils.registration import (
     REGISTRATION_ATTEMPT_TIMEOUT_SECONDS,
     register_with_retry,
@@ -1079,6 +1080,18 @@ class CodexNativeRunner:
             )
 
 
+def _effort_id(value: str) -> str:
+    """argparse type for an effort: any plain token (``EFFORT_ID_RE``).
+
+    Not a fixed list: Codex adds efforts per model (``max``, ``ultra``) faster
+    than Vicoa ships, and the value reaches ``-c model_reasoning_effort=``, so
+    only its shape needs checking here.
+    """
+    if not is_valid_effort_id(value):
+        raise argparse.ArgumentTypeError(f"invalid reasoning effort: {value!r}")
+    return value
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Headless native codex app-server integration for Vicoa.",
@@ -1136,8 +1149,9 @@ def main() -> int:
     parser.add_argument(
         "--reasoning-effort",
         default=None,
-        choices=["low", "medium", "high", "xhigh"],
-        help="ReasoningEffort override forwarded to turn/start as `effort`.",
+        type=_effort_id,
+        help="ReasoningEffort override forwarded to turn/start as `effort`. Any "
+        "effort the model lists (model/list); codex itself refuses one it doesn't.",
     )
     # vicoa permission_mode -> codex per-turn overrides (approvalPolicy +
     # sandboxPolicy + collaborationMode). Resolved by the session at every

@@ -465,14 +465,26 @@ class MachineOrderResponse(BaseModel):
 
 
 class AgentModelEntry(BaseModel):
+    """One model (or mode) a machine offers. Everything past ``id``/``label``
+    is optional and described in ``protocol/agent_models.py``: the efforts a
+    model takes, whether it is the agent's default, and how to group it."""
+
     id: str
     label: str
+    efforts: list[str] | None = None
+    default_effort: str | None = None
+    is_default: bool | None = None
+    more: bool | None = None
+    hidden: bool | None = None
+    family: str | None = None
+    family_label: str | None = None
+    effort: str | None = None
 
 
 class MachineAgentModelsResponse(BaseModel):
     """Cached available model (and mode) lists per agent for a machine — keyed
-    by catalog agent id (e.g. 'cursor', 'opencode'). Empty until an ACP agent
-    has run at least once on the machine or a daemon probe has cached it.
+    by catalog agent id (e.g. 'cursor', 'opencode'). Empty until the daemon
+    has listed the agent's models or a session of it has run on the machine.
     ``agent_modes`` only has keys for agents whose source reported modes; a
     client keeps its catalog placeholder for the rest."""
 

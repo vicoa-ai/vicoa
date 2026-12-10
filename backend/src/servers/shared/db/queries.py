@@ -24,6 +24,11 @@ from shared.websocket import (
     build_machine_update,
     build_new_message_update,
 )
+from protocol.agent_models import (
+    carry_over_fields,
+    merge_into,
+    normalize_model_entries,
+)
 from shared.agent_profile_resolution import usable_profile_filter
 from shared.database.agent_profile_models import AgentProfile
 from shared.database.session import SessionLocal
@@ -364,17 +369,6 @@ def fetch_user_machines(
     return [build_machine_update(machine)["body"] for machine in machines]
 
 
-def _normalize_agent_models(models: object) -> list[dict]:
-    """Coerce a reported model list to ``[{"id","label"}]``, dropping junk."""
-    out: list[dict] = []
-    if not isinstance(models, list):
-        return out
-    for m in models:
-        if isinstance(m, dict) and m.get("id"):
-            out.append({"id": str(m["id"]), "label": str(m.get("label") or m["id"])})
-    return out
-
-
 def _agent_models_hash(normalized: list[dict], modes: list[dict] | None = None) -> str:
     """Hash of the row's comparable content. ``modes`` folds in only when the
     row has some, so rows written before the column existed hash exactly as
@@ -386,6 +380,28 @@ def _agent_models_hash(normalized: list[dict], modes: list[dict] | None = None) 
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
+def _probe_marker(probe: object) -> dict | None:
+    """The stored ``probe`` column value: where a listing came from."""
+    if not isinstance(probe, dict) or not probe.get("source"):
+        return None
+    return {
+        key: str(probe[key])[:64]
+        for key in ("source", "fingerprint", "probed_at")
+        if probe.get(key)
+    }
+
+
+def _same_probe(a: object, b: object) -> bool:
+    """Same source and fingerprint. ``probed_at`` alone changing (a daemon
+    restart re-reading an unchanged CLI) is not worth a write."""
+    if not isinstance(a, dict) or not isinstance(b, dict):
+        return a is None and b is None
+    return (a.get("source"), a.get("fingerprint")) == (
+        b.get("source"),
+        b.get("fingerprint"),
+    )
+
+
 def upsert_machine_agent_models(
     db: Session,
     *,
@@ -394,9 +410,21 @@ def upsert_machine_agent_models(
     user_id: UUID,
     models: object,
     modes: object = None,
+    probe: object = None,
 ) -> bool:
     """Cache an agent's available models (and modes) for a machine,
     write-on-change.
+
+    Entries are stored in the ``protocol/agent_models.py`` shape. Who wins:
+
+    * A report with a ``probe`` marker came from the daemon asking the CLI
+      itself; it replaces the list.
+    * Once a probe wrote the row, a session's report (no marker) only adds
+      models and refreshes their fields: a session sees part of the list
+      (Codex sessions list no hidden models) and must not shrink it.
+    * Otherwise a report replaces the list, keeping any field it lacks from
+      the entry with the same id, so an id-and-label report can't erase the
+      efforts a richer source recorded.
 
     Skips empty model lists (never clobbers a known-good list with nothing)
     and skips writes when nothing changed (the common case — the lists are
@@ -405,15 +433,28 @@ def upsert_machine_agent_models(
     knows models (an older wrapper) can't erase what a probe stored. Returns
     True iff a row was inserted/updated.
     """
-    normalized = _normalize_agent_models(models)
-    if not normalized:
+    incoming = normalize_model_entries(models)
+    if not incoming:
         return False
     row = db.get(MachineAgentModels, (machine_id, agent_type))
-    new_modes = _normalize_agent_models(modes) or None
+    existing = normalize_model_entries(row.models) if row is not None else []
+    marker = _probe_marker(probe)
+    if marker is not None:
+        normalized = incoming
+    elif row is not None and row.probe:
+        normalized = merge_into(existing, incoming)
+    else:
+        normalized = carry_over_fields(incoming, existing)
+    new_modes = normalize_model_entries(modes) or None
     if new_modes is None and row is not None and isinstance(row.modes, list):
-        new_modes = _normalize_agent_models(row.modes) or None
+        new_modes = normalize_model_entries(row.modes) or None
+    new_probe = marker if marker is not None else (row.probe if row else None)
     new_hash = _agent_models_hash(normalized, new_modes)
-    if row is not None and row.models_hash == new_hash:
+    if (
+        row is not None
+        and row.models_hash == new_hash
+        and _same_probe(row.probe, new_probe)
+    ):
         return False
     if row is None:
         db.add(
@@ -424,12 +465,14 @@ def upsert_machine_agent_models(
                 models=normalized,
                 modes=new_modes,
                 models_hash=new_hash,
+                probe=new_probe,
             )
         )
     else:
         row.models = normalized
         row.modes = new_modes
         row.models_hash = new_hash
+        row.probe = new_probe
         row.user_id = user_id
     return True
 

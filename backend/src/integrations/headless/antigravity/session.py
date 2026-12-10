@@ -45,6 +45,7 @@ from integrations.headless.jsonl_stream import (
     JsonlLineReader,
     OversizedFrameError,
 )
+from integrations.headless.model_discovery import antigravity_entries
 from integrations.headless.session_lifecycle import (
     WRAPPER_STOP_STATUSES as _WRAPPER_STOP_STATUSES,
 )
@@ -183,7 +184,7 @@ class AntigravitySession:
 
         self._watchdog_task: Optional["asyncio.Task[None]"] = None
         self._models_task: Optional["asyncio.Task[None]"] = None
-        self.available_models: List[Dict[str, str]] = []
+        self.available_models: List[Dict[str, Any]] = []
         self.current_model: Optional[str] = None
         #: agy's configured default model (``-p /model``), learned at bring-up.
         self._configured_default_model: Optional[str] = None
@@ -616,6 +617,11 @@ class AntigravitySession:
         current = self._effective_model()
         delta: Dict[str, Any] = {}
         if models:
+            # Each id with the effort it carries, as the daemon's probe reports it.
+            models = antigravity_entries(
+                models,
+                default_id=self._configured_default_model,
+            )
             self.available_models = models
             delta["available_models"] = models
         if current:

@@ -22,7 +22,9 @@ on them because none of them are obvious from ``agy --help``:
   carries its effort (``gemini-3.8-flash-high``, ``gpt-oss-120b-medium``),
   a mismatched ``--effort`` is a hard startup error, and Claude ids reject
   the flag outright. So the model id is the only model-side setting Vicoa
-  passes; there is no thinking-effort picker for this agent.
+  passes. A picker may still show the effort separately: the model list marks
+  each id with its family and effort (``model_discovery.antigravity_entries``),
+  and the id chosen is the one for that family at that effort.
 """
 
 from __future__ import annotations

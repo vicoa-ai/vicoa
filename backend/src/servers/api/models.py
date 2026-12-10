@@ -95,18 +95,50 @@ class UpdateMachineRecentDirectoryRequest(BaseModel):
 
 
 class AgentModelEntry(BaseModel):
+    """One model (or mode) a machine reports. Fields past ``id``/``label`` are
+    described in ``protocol/agent_models.py``; the servers process re-checks
+    every value against that contract before storing it."""
+
     id: str = Field(..., min_length=1, max_length=256)
     label: str | None = Field(default=None, max_length=256)
+    efforts: list[str] | None = Field(default=None, max_length=16)
+    default_effort: str | None = Field(default=None, max_length=32)
+    is_default: bool | None = None
+    more: bool | None = None
+    hidden: bool | None = None
+    family: str | None = Field(default=None, max_length=256)
+    family_label: str | None = Field(default=None, max_length=256)
+    effort: str | None = Field(default=None, max_length=32)
+
+
+class AgentModelsProbe(BaseModel):
+    """Where a daemon's list came from. Present only when the daemon asked the
+    agent CLI itself; it makes the list the row's authority."""
+
+    source: str = Field(..., max_length=32)
+    fingerprint: str | None = Field(default=None, max_length=64)
+    probed_at: str | None = Field(default=None, max_length=64)
 
 
 class PutMachineAgentModelsRequest(BaseModel):
     """Body of the agent-facing ``PUT /machines/{id}/agent-models/{agent}``:
-    what a daemon ``provider-probe`` learned from the agent's ``session/new``.
+    what a daemon learned from the agent itself, through a ``provider-probe``
+    (an ACP ``session/new``) or a model listing (``refresh-agent-models``).
     Same write-on-change upsert as the session PATCH's ``available_models``;
     ``modes`` is optional and merge-only (absent keeps the row's current)."""
 
-    models: list[AgentModelEntry] = Field(..., min_length=1, max_length=500)
+    # Generous: OpenCode lists every model of every provider it's set up with.
+    models: list[AgentModelEntry] = Field(..., min_length=1, max_length=2000)
     modes: list[AgentModelEntry] | None = Field(default=None, max_length=100)
+    probe: AgentModelsProbe | None = None
+
+
+class MachineAgentModelsListResponse(BaseModel):
+    """A machine's cached model (and mode) lists per agent, as the CLI reads
+    them (``vicoa session start --list-models`` and its effort check)."""
+
+    agent_models: dict[str, list[AgentModelEntry]] = Field(default_factory=dict)
+    agent_modes: dict[str, list[AgentModelEntry]] = Field(default_factory=dict)
 
 
 class PutMachineAgentModelsResponse(BaseModel):

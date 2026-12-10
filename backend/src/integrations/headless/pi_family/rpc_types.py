@@ -188,33 +188,6 @@ def qualified_model_id(model: Any) -> str:
     return f"{provider}/{model_id}" if provider else model_id
 
 
-def model_entries(models: Any) -> List[Dict[str, str]]:
-    """``[{id, label}]`` for the mid-session gear, from a ``Model[]``.
-
-    Both agents proxy many providers whose real list is per-machine config, so
-    this live list — not the static catalog — is the authoritative one, exactly
-    as it is for OpenCode.
-
-    ``label`` is the model's display name alone. The provider is deliberately
-    NOT appended: the clients render the qualified id right after the label in
-    a muted tone, so a ``"Claude Haiku 4.5 (anthropic)"`` label would read
-    ``Claude Haiku 4.5 (anthropic) anthropic/claude-haiku-4-5-20251001`` — the
-    provider twice, and still nothing to tell two Haiku builds apart, which is
-    the one thing a user picking between them needs.
-    """
-    entries: List[Dict[str, str]] = []
-    seen: set[str] = set()
-    for model in as_list(models):
-        model_dict = as_dict(model)
-        entry_id = qualified_model_id(model_dict)
-        if not entry_id or entry_id in seen:
-            continue
-        seen.add(entry_id)
-        name = as_str(model_dict.get("name")) or as_str(model_dict.get("id"))
-        entries.append({"id": entry_id, "label": name})
-    return entries
-
-
 def split_model_id(model_id: str) -> tuple[Optional[str], str]:
     """Split a ``provider/id`` selection into ``(provider, id)``.
 
@@ -242,7 +215,6 @@ __all__ = [
     "message_stop_reason",
     "message_text",
     "message_thinking",
-    "model_entries",
     "qualified_model_id",
     "split_model_id",
 ]

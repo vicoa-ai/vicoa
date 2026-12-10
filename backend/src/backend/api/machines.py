@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
+from protocol.agent_models import visible_entries
 from shared.database import (
     Machine,
     MachineAgentModels,
@@ -25,6 +26,7 @@ from ..auth.dependencies import get_current_user
 from ..broadcast_bridge import post_broadcast
 from ..db import agent_profile_queries
 from ..models import (
+    AgentModelEntry,
     MachineAgentModelsResponse,
     MachineListResponse,
     MachineOrderResponse,
@@ -200,16 +202,24 @@ def get_machine_endpoint(
 @router.get(
     "/machines/{machine_id}/agent-models",
     response_model=MachineAgentModelsResponse,
+    response_model_exclude_none=True,
 )
 def get_machine_agent_models_endpoint(
     machine_id: str,
     current_user: Annotated[User, Depends(get_current_user)],
     db: Session = Depends(get_db),
+    include_hidden: bool = False,
 ) -> MachineAgentModelsResponse:
     """Cached available model/mode lists per agent for a machine, so the
     new-session picker can show real lists before a session starts. Populated
-    write-on-change from the ACP wrapper's session/new report and from daemon
-    provider probes; empty until one of those has happened on this machine."""
+    write-on-change from the daemon's model listings and provider probes and
+    from each session's own report; empty until one of those has happened on
+    this machine.
+
+    Models an agent hides from its own picker are left out unless the client
+    asks with ``include_hidden``: a build that predates the ``hidden`` flag
+    lists every entry it gets. Models in ``EXCLUDED_MODELS`` (an agent's
+    internal ones) are never served."""
     machine = _get_machine_for_user(db, machine_id, current_user.id)
     rows = (
         db.query(MachineAgentModels)
@@ -217,7 +227,15 @@ def get_machine_agent_models_endpoint(
         .all()
     )
     return MachineAgentModelsResponse(
-        agent_models={row.agent_type: row.models for row in rows},
+        agent_models={
+            row.agent_type: [
+                AgentModelEntry.model_validate(entry)
+                for entry in visible_entries(
+                    row.agent_type, row.models, include_hidden=include_hidden
+                )
+            ]
+            for row in rows
+        },
         agent_modes={
             row.agent_type: row.modes
             for row in rows

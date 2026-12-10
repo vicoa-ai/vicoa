@@ -1,14 +1,13 @@
-"""Build Claude's live available-model list for the mid-session gear.
+"""Claude's model list when the CLI itself can't be asked.
 
-Claude Code exposes no ``model/list`` RPC the way codex's app-server does
-(``codex_app_server.discover_and_report_models``), so there is nothing to probe
-at runtime. The "live" set is therefore the static agent catalog merged with any
-custom models the user has configured on this machine: the ``model`` field of
+Claude Code answers a ``list_models`` control request (and carries the same
+list in its ``initialize`` answer); ``model_discovery.claude_entries`` turns
+that into the machine's real list, with each model's efforts. This module is
+the fallback for when there is no answer: the static agent catalog merged with
+the custom models the user configured on this machine, the ``model`` field of
 ``~/.claude/settings.json`` plus any ``ANTHROPIC_*_MODEL`` environment override
 (``ANTHROPIC_MODEL``, ``ANTHROPIC_DEFAULT_SONNET_MODEL``,
-``ANTHROPIC_SMALL_FAST_MODEL``, …). The Claude Agent SDK the runner spawns reads
-those very sources, so surfacing them keeps the picker honest about what Claude
-will actually accept.
+``ANTHROPIC_SMALL_FAST_MODEL``, …). The live list appends the same custom ids.
 
 Imports the canonical catalog from ``protocol.agent_catalog`` (shipped in the
 CLI wheel); the ``shared.agent_catalog`` shim is not shipped to the daemon.
@@ -23,6 +22,7 @@ import re
 from pathlib import Path
 from typing import Mapping, Optional
 
+from integrations.headless.model_discovery import claude_entries
 from protocol.agent_catalog import AGENT_CATALOG
 
 logger = logging.getLogger(__name__)
@@ -43,7 +43,7 @@ def _catalog_claude_models() -> list[dict[str, str]]:
     return []
 
 
-def _custom_claude_model_ids(home: Path, env: Mapping[str, str]) -> list[str]:
+def custom_claude_model_ids(home: Path, env: Mapping[str, str]) -> list[str]:
     """User-configured Claude model ids from settings.json + env, in a stable
     order (settings.json first, then env keys sorted). Best-effort: an
     unreadable / malformed settings.json contributes nothing."""
@@ -72,6 +72,27 @@ def _custom_claude_model_ids(home: Path, env: Mapping[str, str]) -> list[str]:
     return ids
 
 
+def live_claude_models(
+    raw_models: object,
+    home: Optional[Path] = None,
+    env: Optional[Mapping[str, str]] = None,
+) -> list[dict]:
+    """The CLI's own model list (``list_models`` / ``initialize``) as entries,
+    plus the machine's custom models. Empty when ``raw_models`` isn't a list,
+    so a caller can fall back to ``build_claude_available_models``.
+
+    The one place both the daemon's probe and a running session build Claude's
+    list from, so the two never describe a model differently.
+    """
+    return claude_entries(
+        raw_models,
+        catalog_models=_catalog_claude_models(),
+        custom_ids=custom_claude_model_ids(
+            home or Path.home(), env if env is not None else os.environ
+        ),
+    )
+
+
 def build_claude_available_models(
     home: Optional[Path] = None,
     env: Optional[Mapping[str, str]] = None,
@@ -88,7 +109,7 @@ def build_claude_available_models(
 
     models = _catalog_claude_models()
     seen = {m["id"] for m in models}
-    for model_id in _custom_claude_model_ids(home, env):
+    for model_id in custom_claude_model_ids(home, env):
         if model_id not in seen:
             models.append({"id": model_id, "label": model_id})
             seen.add(model_id)

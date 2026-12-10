@@ -1,0 +1,63 @@
+[
+ {
+  "id": "claude-fable-5",
+  "name": "Claude Fable 5",
+  "provider": "anthropic",
+  "reasoning": true,
+  "thinkingLevelMap": {
+   "off": null,
+   "xhigh": "xhigh",
+   "max": "max"
+  },
+  "contextWindow": 1000000
+ },
+ {
+  "id": "claude-haiku-4-5",
+  "name": "Claude Haiku 4.5 (latest)",
+  "provider": "anthropic",
+  "reasoning": true,
+  "contextWindow": 200000
+ },
+ {
+  "id": "claude-opus-4-6",
+  "name": "Claude Opus 4.6",
+  "provider": "anthropic",
+  "reasoning": true,
+  "thinkingLevelMap": {
+   "max": "max"
+  },
+  "contextWindow": 1000000
+ },
+ {
+  "id": "claude-opus-5-5",
+  "name": "Claude Opus 5.5",
+  "provider": "anthropic",
+  "reasoning": true,
+  "thinkingLevelMap": {
+   "off": null,
+   "minimal": null,
+   "low": "low",
+   "medium": "medium",
+   "high": "high",
+   "xhigh": "xhigh",
+   "max": "max"
+  },
+  "contextWindow": 1000000
+ },
+ {
+  "id": "k3",
+  "name": "Kimi K3",
+  "provider": "kimi-coding",
+  "reasoning": true,
+  "thinkingLevelMap": {
+   "off": null,
+   "minimal": null,
+   "low": "low",
+   "medium": null,
+   "high": "high",
+   "xhigh": null,
+   "max": "max"
+  },
+  "contextWindow": 1048576
+ }
+]

@@ -170,7 +170,7 @@ not in this terminal.
 | `--agent <name>` | `claude` | Agent to run — every supported agent **except `amp`**, which only runs locally. Also filters `--list-models` |
 | `--agent-profile <NAME>` | — | Start from a saved agent (`vicoa agent ls`); explicit flags still win |
 | `--model <slug>` | — | Model slug |
-| `--effort <level>` | — | Reasoning effort (claude/codex) |
+| `--effort <level>` | — | Reasoning effort (claude/codex). Checked against the efforts the target machine lists for the model (`--list-models --machine`); refused if that model doesn't list it |
 | `--permission-mode <mode>` | — | Permission mode (claude/codex/ACP agents) |
 | `--opencode-mode <mode>` | — | OpenCode mode (`build`\|`plan`) |
 | `--prompt <text>` | — | First user message; omit to start blank |
@@ -179,7 +179,7 @@ not in this terminal.
 | `--wait` | off | Poll until the session leaves STARTING (needs the daemon online) |
 | `--wait-timeout <SECS>` | 60 | Seconds to wait with `--wait` |
 | `--list-machines` | | List registered machines and exit |
-| `--list-models` | | List agents/models/efforts/modes and exit |
+| `--list-models` | | List agents/models/efforts/modes and exit. With `--machine`: that machine's own lists, each model with its efforts |
 
 **Nothing is inherited from the calling session.** `--agent` defaults to
 `claude` and the rest to that agent's defaults, regardless of what the session

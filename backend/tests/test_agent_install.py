@@ -1712,23 +1712,23 @@ def test_a_full_disk_while_unpacking_is_no_space(
 def test_checking_for_the_sdks_bundled_claude_imports_nothing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    agent_install.sdk_bundles_claude.cache_clear()
+    agent_install.sdk_bundled_claude_path.cache_clear()
     for name in [m for m in sys.modules if m.split(".")[0] == "claude_agent_sdk"]:
         monkeypatch.delitem(sys.modules, name)
     try:
         agent_install.sdk_bundles_claude()
         assert "claude_agent_sdk" not in sys.modules
     finally:
-        agent_install.sdk_bundles_claude.cache_clear()
+        agent_install.sdk_bundled_claude_path.cache_clear()
 
 
 def test_no_sdk_means_no_bundled_claude(monkeypatch: pytest.MonkeyPatch) -> None:
-    agent_install.sdk_bundles_claude.cache_clear()
+    agent_install.sdk_bundled_claude_path.cache_clear()
     monkeypatch.setattr(agent_install.importlib.util, "find_spec", lambda name: None)
     try:
         assert agent_install.sdk_bundles_claude() is False
     finally:
-        agent_install.sdk_bundles_claude.cache_clear()
+        agent_install.sdk_bundled_claude_path.cache_clear()
 
 
 def _tar_with(member: tarfile.TarInfo, data: bytes = b"") -> bytes:

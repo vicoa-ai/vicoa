@@ -28,7 +28,8 @@ from datetime import date, datetime, time, timedelta, timezone
 from typing import Any, Optional
 from uuid import UUID
 
-from vicoa.commands._api import request, resolve_api_key
+from protocol.agent_models import is_valid_effort_id
+from vicoa.commands._api import RequestError, request, resolve_api_key
 from vicoa.utils import get_project_path
 
 # At 500, one backend page pulls most transcripts in a single round-trip.
@@ -1085,21 +1086,18 @@ def _cmd_unshare(args, api_key: str) -> int:
 
 
 def _load_agent_catalog():
-    """Deferred import of the static catalog + its validation sets.
+    """Deferred import of the static catalog + its permission-mode sets.
 
     Kept out of module load (``cli.py`` imports this module eagerly) since it's
     only needed when actually spawning. ``protocol`` is on the path in both the
     source tree and the frozen daemon — ``machine_daemon`` imports it the same
-    way — so this resolves in a packaged CLI too.
+    way — so this resolves in a packaged CLI too. Efforts are not in it: which
+    ones a model takes is the machine's CLI's answer
+    (``_check_effort_on_machine``).
     """
-    from protocol.agent_catalog import (
-        AGENT_CATALOG,
-        PERMISSION_MODES,
-        REASONING_EFFORTS,
-        THINKING_EFFORTS,
-    )
+    from protocol.agent_catalog import AGENT_CATALOG, PERMISSION_MODES
 
-    return AGENT_CATALOG, PERMISSION_MODES, THINKING_EFFORTS, REASONING_EFFORTS
+    return AGENT_CATALOG, PERMISSION_MODES
 
 
 def _agent_entry(catalog: dict, agent_id: str) -> Optional[dict]:
@@ -1280,6 +1278,105 @@ def _resolve_spawn_directory(
     return None
 
 
+def _fetch_machine_models(args, api_key: str, machine_id: str) -> Optional[dict]:
+    """The machine's model lists per agent, hidden models included, as its
+    daemon and sessions reported them. ``None`` when the server has no such
+    route (an older server); ``{}`` when nothing was reported yet."""
+    try:
+        data = request(
+            args,
+            api_key,
+            "GET",
+            f"/api/v1/machines/{machine_id}/agent-models",
+            params={"include_hidden": "true"},
+            raise_on_error=True,
+        )
+    except RequestError:
+        return None
+    lists = data.get("agent_models") if isinstance(data, dict) else None
+    return lists if isinstance(lists, dict) else None
+
+
+def _check_effort_on_machine(
+    args, api_key: str, machine: dict, agent: str, meta: dict
+) -> None:
+    """Refuse an effort the machine's CLI doesn't list for the chosen model.
+
+    The model is ``--model``, or the agent's own default when none was given.
+    Only checked when the machine reported that model with its efforts; with
+    no report (an older daemon, a model it never listed) the daemon passes the
+    effort on and the agent CLI is the judge.
+    """
+    key = {"claude": "thinking_effort", "codex": "reasoning_effort"}.get(agent)
+    effort = meta.get(key) if key else None
+    if not effort:
+        return
+    lists = _fetch_machine_models(args, api_key, str(machine["machine_id"]))
+    entries = [e for e in (lists or {}).get(agent) or [] if isinstance(e, dict)]
+    model = meta.get("model")
+    entry = next(
+        (
+            e
+            for e in entries
+            if (e.get("id") == model if model else e.get("is_default"))
+        ),
+        None,
+    )
+    if entry is None:
+        return
+    efforts = entry.get("efforts")
+    if not isinstance(efforts, list) or effort in efforts:
+        return
+    which = f"'{entry['id']}'" if model else f"The default model ('{entry['id']}')"
+    where = _machine_label(machine)
+    if efforts:
+        print(
+            f"{which} on {where} doesn't take effort '{effort}'. "
+            f"Its efforts: {', '.join(efforts)}.",
+            file=sys.stderr,
+        )
+    else:
+        print(
+            f"{which} on {where} has no effort setting; drop --effort.",
+            file=sys.stderr,
+        )
+    sys.exit(2)
+
+
+def _print_machine_models(
+    machine: dict, lists: dict, agent_filter: Optional[str]
+) -> int:
+    """``--list-models --machine``: the machine's own lists, each model with
+    the efforts it takes."""
+    agents = sorted(lists)
+    if agent_filter:
+        agents = [a for a in agents if a == agent_filter]
+    print(f"Models on {_machine_label(machine)}:")
+    if not agents:
+        print(
+            "\n  (nothing reported yet: the daemon lists them when it starts, "
+            "and each session reports its own)"
+        )
+        return 0
+    for agent in agents:
+        print(f"\n{agent}")
+        for entry in lists.get(agent) or []:
+            if not isinstance(entry, dict) or not entry.get("id"):
+                continue
+            marks = "*" if entry.get("is_default") else ""
+            line = f"  {entry['id']}{marks}"
+            if entry.get("label") and entry["label"] != entry["id"]:
+                line += f"  ({entry['label']})"
+            efforts = entry.get("efforts")
+            if isinstance(efforts, list):
+                line += f"  efforts: {', '.join(efforts) if efforts else 'none'}"
+            if entry.get("more"):
+                line += "  [more]"
+            print(line)
+    print("\n(* = default; [more] = listed under More models)")
+    return 0
+
+
 def _print_models(catalog: dict, agent_filter: Optional[str]) -> int:
     agents = catalog.get("agents", [])
     if agent_filter:
@@ -1346,9 +1443,7 @@ def _validate_and_build_metadata(args, agent: str) -> dict:
     an unrecognised model is a soft warning (per-install ACP/opencode models
     aren't in the static catalog), so the daemon still applies it best-effort.
     """
-    catalog, permission_modes, thinking_efforts, reasoning_efforts = (
-        _load_agent_catalog()
-    )
+    catalog, permission_modes = _load_agent_catalog()
     entry = _agent_entry(catalog, agent)
     if entry is None:
         known = ", ".join(a["id"] for a in catalog.get("agents", []))
@@ -1371,18 +1466,15 @@ def _validate_and_build_metadata(args, agent: str) -> dict:
             )
 
     # Effort routes to a per-agent key; reject when the agent has no such axis.
+    # Only its shape is checked here: which efforts a model takes depends on
+    # the machine's CLI, so `_check_effort_on_machine` checks that once the
+    # machine is known.
     if effort:
-        if agent == "claude" and effort not in thinking_efforts:
+        if agent in ("claude", "codex") and not is_valid_effort_id(effort):
             print(
-                f"Invalid effort '{effort}' for claude. "
-                f"Valid: {', '.join(sorted(thinking_efforts))}.",
-                file=sys.stderr,
-            )
-            sys.exit(2)
-        if agent == "codex" and effort not in reasoning_efforts:
-            print(
-                f"Invalid effort '{effort}' for codex. "
-                f"Valid: {', '.join(sorted(reasoning_efforts))}.",
+                f"Invalid effort '{effort}' for {agent}. "
+                "See each model's efforts with `vicoa session start --list-models "
+                "--machine <machine>`.",
                 file=sys.stderr,
             )
             sys.exit(2)
@@ -1496,8 +1588,26 @@ def _cmd_start(args, api_key: str) -> int:
             _print_machines(machines)
         return 0
     if getattr(args, "list_models", False):
-        catalog, *_ = _load_agent_catalog()
+        catalog, _ = _load_agent_catalog()
         agent_filter = getattr(args, "agent", None)
+        if getattr(args, "machine", None):
+            # The machine's own lists: what its CLIs offer, with each model's
+            # efforts. Without --machine, the static catalog below.
+            machine = _select_machine(args, api_key, args.machine)
+            lists = _fetch_machine_models(args, api_key, str(machine["machine_id"]))
+            if lists is None:
+                print(
+                    "This server doesn't serve per-machine model lists; "
+                    "showing the catalog instead.",
+                    file=sys.stderr,
+                )
+            elif as_json:
+                if agent_filter:
+                    lists = {k: v for k, v in lists.items() if k == agent_filter}
+                print(_json.dumps({"agent_models": lists}, indent=2))
+                return 0
+            else:
+                return _print_machine_models(machine, lists, agent_filter)
         if as_json:
             agents = catalog.get("agents", [])
             if agent_filter:
@@ -1533,6 +1643,7 @@ def _cmd_start(args, api_key: str) -> int:
 
     machine = _select_machine(args, api_key, machine_ref)
     machine_id = str(machine["machine_id"])
+    _check_effort_on_machine(args, api_key, machine, agent, metadata)
 
     resolved_dir = _resolve_spawn_directory(
         directory, machine_id, _local_machine_id(args)

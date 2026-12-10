@@ -2340,7 +2340,8 @@ Examples:
         "--list-models",
         action="store_true",
         dest="list_models",
-        help="List agents/models/efforts/modes (optionally filtered by --agent) and exit",
+        help="List agents/models/efforts/modes (optionally filtered by --agent) and "
+        "exit; with --machine, that machine's own models and each one's efforts",
     )
 
     session_ls = session_sub.add_parser(

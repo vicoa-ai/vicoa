@@ -557,7 +557,11 @@ Rarely what a question is about, but worth knowing they exist:
 - **Task keys are per-owner, not global.** `VIC-1` names a different task in a
   different account, and a task that moves project is renumbered.
 - **`--effort` is claude/codex only** (maps to `thinking_effort` /
-  `reasoning_effort`); for other agents use `--session-config-json`.
+  `reasoning_effort`); for other agents use `--session-config-json`. Which
+  efforts a model takes depends on the CLI on the target machine:
+  `--list-models --machine <M> --agent codex` lists them per model, and
+  `session start` refuses one the model doesn't list there (without `--model`,
+  it checks the agent's default model). `automation` and `agent` don't check.
 - **`automation update` has no `--agent` flag** — change the agent by replacing
   the config wholesale with `--session-config-json '{"agent":"…"}'`.
 - **Automations are CRUD-only — there is no "run now."** The server scheduler

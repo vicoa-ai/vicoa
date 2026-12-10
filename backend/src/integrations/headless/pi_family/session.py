@@ -36,10 +36,10 @@ from integrations.headless.pi_family.rpc_types import (
     as_list,
     as_str,
     context_from_session_stats,
-    model_entries,
     qualified_model_id,
     split_model_id,
 )
+from integrations.headless.model_discovery import pi_family_entries
 from integrations.headless.pi_family.spec import PiFamilySpec
 from integrations.headless.pi_family.subagents import (
     DEFAULT_SUBSCRIPTION_LEVEL,
@@ -180,7 +180,7 @@ class PiRuntimeSession:
         #: is filed above the prompt; see ``hold_agent_posts_until``.
         self._agent_post_gate: Optional["asyncio.Task[Any]"] = None
 
-        self.available_models: List[Dict[str, str]] = []
+        self.available_models: List[Dict[str, Any]] = []
         #: The model the agent reports it is actually running, as the same
         #: ``provider/id`` key the picker uses. Read from ``get_state`` rather
         #: than assumed from ``self.model``: the spawn-time value is only a
@@ -351,7 +351,11 @@ class PiRuntimeSession:
         data = await self._try_request("get_available_models")
         if data is None:
             return
-        models = model_entries(data.get("models"))
+        # Each model with the thinking levels it takes, as the daemon's probe
+        # reports it, so the two sources never describe a model differently.
+        models = pi_family_entries(
+            data.get("models"), accepted_levels=self.spec.thinking_levels
+        )
         if not models:
             return
         self.available_models = models

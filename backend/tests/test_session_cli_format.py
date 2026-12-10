@@ -450,8 +450,10 @@ class TestBuildSpawnMetadata:
     def test_invalid_effort_exits(self):
         import pytest
 
+        # Only the shape is checked here (which efforts a model takes is the
+        # machine's to say, see test_session_cli_machine_models.py).
         with pytest.raises(SystemExit) as exc:
-            I._validate_and_build_metadata(self._args(effort="bogus"), "claude")
+            I._validate_and_build_metadata(self._args(effort="high; rm"), "claude")
         assert exc.value.code == 2
 
     def test_invalid_permission_mode_exits(self):
@@ -497,10 +499,15 @@ class TestSessionStart:
             }
         ]
 
-        def fake_request(args, api_key, method, endpoint, *, params=None, json=None):
+        def fake_request(
+            args, api_key, method, endpoint, *, params=None, json=None, **_
+        ):
             calls.append((method, endpoint, json))
             if method == "GET" and endpoint == "/api/v1/machines":
                 return {"machines": machines}
+            if method == "GET" and endpoint.endswith("/agent-models"):
+                # Nothing reported yet: the effort goes to the machine unchecked.
+                return {"agent_models": {}, "agent_modes": {}}
             if method == "POST" and endpoint.endswith("/spawn-requests"):
                 return {"request_id": "req-1", "agent_instance_id": "inst-1"}
             if method == "GET" and endpoint.startswith("/api/v1/agent-instances/"):
