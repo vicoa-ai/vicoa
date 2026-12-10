@@ -726,7 +726,7 @@ function PlusMenu({ group }: { group: Group }) {
         {o.newChat && (
           <DropdownMenuItem className="cursor-pointer gap-2" onSelect={o.newChat}>
             <MessageCircle className="h-4 w-4 text-muted-foreground" />
-            New chat
+            Chat
           </DropdownMenuItem>
         )}
         {o.folder && (
