@@ -120,7 +120,7 @@ export function WorktreeSubGroupHeader({
   // One size for every state, PR or not. PR data lands a beat after the sidebar
   // first paints, so a size that depended on it would jog every branch row in
   // the list a second after load; only the glyph and colour may change.
-  const branchIcon = <BranchIcon className={cn('h-3 w-3 shrink-0', branchIconClassName)} />;
+  const branchIcon = <BranchIcon className={cn('h-3.5 w-3.5 shrink-0', branchIconClassName)} />;
   const newSessionTarget = newSessionDirectory
     ? newSessionHref({ directory: newSessionDirectory, machineId, worktreePath, worktreeBranch })
     : null;
@@ -130,7 +130,7 @@ export function WorktreeSubGroupHeader({
   const chevron = (
     <ChevronRight
       className={cn(
-        'h-3 w-3 shrink-0 text-muted-foreground/50 transition-transform group-hover/label:text-muted-foreground',
+        'h-3.5 w-3.5 shrink-0 text-muted-foreground/50 transition-transform group-hover/label:text-muted-foreground',
         !collapsed && 'rotate-90',
       )}
     />
@@ -144,7 +144,8 @@ export function WorktreeSubGroupHeader({
     <PrHoverCard pr={pr} branch={worktreeBranch ?? label}>
       <div
         className={cn(
-          'group/label relative flex w-full select-none items-center gap-1 py-0.5 pl-3 pr-2',
+          // As tall as a session row, so the two read as one list.
+          'group/label relative flex min-h-7 w-full select-none items-center gap-1 py-1 pl-3 pr-2',
           current && collapsed && 'rounded-md bg-foreground/[0.08] dark:bg-foreground/10',
         )}
       >
@@ -162,7 +163,7 @@ export function WorktreeSubGroupHeader({
           <span
             title={refTitle}
             className={cn(
-              'truncate text-[11px] font-light text-muted-foreground/60',
+              'truncate text-xs font-light text-muted-foreground/60',
               missing && 'line-through text-muted-foreground/40',
             )}
           >
