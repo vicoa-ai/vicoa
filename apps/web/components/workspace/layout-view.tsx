@@ -28,6 +28,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { Kbd } from '@/components/ui/kbd';
 import { DRAG_REGION, NO_DRAG } from '@/lib/app-region';
 import type { AgentInstanceResponse } from '@/lib/backend-api';
 import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
@@ -682,19 +683,11 @@ function NarrowLayout({ phone, corner }: { phone: boolean; corner: Corner }) {
 
 // ── Opening things: the + menu and an empty group ───────────────────────────
 
-/** A shortcut as keycap chips, on desktop only (the web leaves these keys to
+/** A + menu row's shortcut, on desktop only (the web leaves these keys to
  *  the browser). */
-function ShortcutKeys({ id, tile = false }: { id: ShortcutId; tile?: boolean }) {
+function ShortcutKeys({ id }: { id: ShortcutId }) {
   if (getDesktopConfig() === null) return null;
-  return (
-    <span className={cn('flex items-center gap-0.5', tile ? '' : 'ml-auto pl-4')}>
-      {comboKeycaps(getShortcutCombo(id)).map((key) => (
-        <kbd key={key} className="rounded border bg-muted px-1 py-0.5 text-[10px] text-muted-foreground">
-          {key}
-        </kbd>
-      ))}
-    </span>
-  );
+  return <Kbd className="ml-auto" keys={comboKeycaps(getShortcutCombo(id))} />;
 }
 
 /** What a strip's "+" (or an empty side group's tiles) can open, each into
@@ -743,6 +736,7 @@ function PlusMenu({ group }: { group: Group }) {
           <DropdownMenuItem className="cursor-pointer gap-2" onSelect={o.newChat}>
             <MessageCircle className="h-4 w-4 text-muted-foreground" />
             Chat
+            <ShortcutKeys id="chat-new" />
           </DropdownMenuItem>
         )}
         {o.folder && (
@@ -762,6 +756,7 @@ function PlusMenu({ group }: { group: Group }) {
         <DropdownMenuItem className="cursor-pointer gap-2" onSelect={o.openTasks}>
           <ListTodo className="h-4 w-4 text-muted-foreground" />
           Tasks
+          <ShortcutKeys id="open-tasks" />
         </DropdownMenuItem>
         {o.folder && (
           <DropdownMenuItem className="cursor-pointer gap-2" onSelect={o.openChanges}>
@@ -851,29 +846,17 @@ const OPEN_CARD =
   'cursor-pointer rounded-xl border border-border/50 bg-foreground/[0.03] text-left transition-colors hover:border-border hover:bg-foreground/[0.06] dark:bg-foreground/[0.04] dark:hover:bg-foreground/[0.08]';
 
 /** One thing an empty side group can open: a card in a grid of them, its
- *  icon at the top and its name at the foot. */
-function OpenTile({
-  icon,
-  label,
-  shortcut,
-  onClick,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  shortcut?: ShortcutId;
-  onClick: () => void;
-}) {
+ *  icon at the top and its name at the foot. No shortcut on it: the + menu
+ *  carries those, and a tile stays just an icon and a name. */
+function OpenTile({ icon, label, onClick }: { icon: React.ReactNode; label: string; onClick: () => void }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className={cn('group/tile flex flex-col gap-3 p-5', OPEN_CARD)}
+      className={cn('group/tile flex flex-col gap-3 px-5 py-4', OPEN_CARD)}
     >
-      <span className="flex items-start justify-between gap-2">
-        <span className="text-muted-foreground transition-colors group-hover/tile:text-foreground [&>svg]:size-4">
-          {icon}
-        </span>
-        {shortcut && <ShortcutKeys id={shortcut} tile />}
+      <span className="text-muted-foreground transition-colors group-hover/tile:text-foreground [&>svg]:size-4">
+        {icon}
       </span>
       <span className="font-mono text-sm text-foreground">{label}</span>
     </button>
@@ -912,12 +895,10 @@ function EmptySideGroup({ group }: { group: Group }) {
   if (!ws.isOwner) return null;
   const tiles = [
     o.newChat && <OpenTile key="chat" icon={<MessageCircle />} label="Chat" onClick={o.newChat} />,
-    o.folder && <OpenTile key="files" icon={<FilesIcon />} label="Files" shortcut="open-files" onClick={o.openFiles} />,
-    o.canUseTerminal && (
-      <OpenTile key="terminal" icon={<TerminalIcon />} label="Terminal" shortcut="terminal-new" onClick={o.openTerminal} />
-    ),
+    o.folder && <OpenTile key="files" icon={<FilesIcon />} label="Files" onClick={o.openFiles} />,
+    o.canUseTerminal && <OpenTile key="terminal" icon={<TerminalIcon />} label="Terminal" onClick={o.openTerminal} />,
     <OpenTile key="tasks" icon={<ListTodo />} label="Tasks" onClick={o.openTasks} />,
-    o.folder && <OpenTile key="changes" icon={<FileDiff />} label="Changes" shortcut="open-diff" onClick={o.openChanges} />,
+    o.folder && <OpenTile key="changes" icon={<FileDiff />} label="Changes" onClick={o.openChanges} />,
   ].filter((tile): tile is React.JSX.Element => Boolean(tile));
   const columns = tileColumns(tiles.length);
   return (

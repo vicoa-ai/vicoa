@@ -31,11 +31,13 @@ export type ShortcutId =
   | 'session-next'
   | 'session-prev'
   | 'session-new'
+  | 'chat-new'
   | 'session-archive'
   | 'focus-chat'
   | 'find-in-page'
   | 'open-diff'
   | 'open-files'
+  | 'open-tasks'
   | 'focus-mode'
   | 'split-right'
   | 'terminal-new-focused'
@@ -80,6 +82,14 @@ export const SHORTCUT_DEFS: ShortcutDef[] = [
     section: 'Sessions',
     label: 'New session',
     defaultCombo: { code: 'KeyN', meta: true, shift: false, alt: false },
+  },
+  {
+    id: 'chat-new',
+    section: 'Sessions',
+    // ⌘N's tab form, as ⇧⌘T is ⌘T's: a new chat in the workspace in view,
+    // where its chats go, instead of the new-session page.
+    label: 'New chat tab',
+    defaultCombo: { code: 'KeyN', meta: true, shift: true, alt: false },
   },
   {
     id: 'session-archive',
@@ -127,6 +137,14 @@ export const SHORTCUT_DEFS: ShortcutDef[] = [
   // binding handled directly by the workspace. It isn't rebindable here because
   // this combo model has no Control modifier (only the per-platform "primary"
   // ⌘/Ctrl), so it can't represent literal Ctrl+Tab on macOS.
+  {
+    id: 'open-tasks',
+    section: 'Panel',
+    // ⇧⌘K would read better, but the file editor deletes a line with it;
+    // ⇧⌘B and ⇧⌘S are the rich text editor's quote and strikethrough.
+    label: 'Open tasks tab',
+    defaultCombo: { code: 'KeyO', meta: true, shift: true, alt: false },
+  },
   {
     id: 'focus-mode',
     section: 'Panel',
@@ -374,6 +392,11 @@ export function modifierKeycaps(): { meta: string; alt: string; shift: string } 
  * 'Ctrl+L' on Windows/Linux (word modifiers joined with '+').
  */
 export function comboInline(combo: ShortcutCombo): string {
-  const keys = comboKeycaps(combo);
+  return joinKeycaps(comboKeycaps(combo));
+}
+
+/** Keycaps as one chord, the way `comboInline` writes it: run together on
+ *  macOS ('⌃⇥'), joined with '+' elsewhere ('Ctrl+Tab'). */
+export function joinKeycaps(keys: string[]): string {
   return isMacPlatform() ? keys.join('') : keys.join('+');
 }

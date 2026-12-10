@@ -53,6 +53,7 @@ import {
 } from '@/components/dashboard/session-display';
 import { SessionAgentIcon } from '@/components/dashboard/agent-type-icon';
 import { PriorityIcon, StatusIcon, TaskIdentifier } from '@/components/dashboard/task-ui';
+import { Kbd } from '@/components/ui/kbd';
 import {
   buildSearchGroups,
   searchGroupForPath,
@@ -574,9 +575,7 @@ export function SearchPalette({ open, onOpenChange }: SearchPaletteProps) {
             placeholder="Search sessions, tasks, automations…"
             className="flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground/60"
           />
-          <kbd className="hidden shrink-0 rounded border bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground sm:inline-block">
-            esc
-          </kbd>
+          <Kbd className="hidden sm:inline-flex">esc</Kbd>
         </div>
 
         <div
@@ -797,16 +796,7 @@ export function SearchPalette({ open, onOpenChange }: SearchPaletteProps) {
                       <span className="min-w-0 flex-1 truncate">
                         <Highlight text={def.label} query={trimmedQuery} />
                       </span>
-                      <span className="flex shrink-0 items-center gap-1">
-                        {comboKeycaps(getShortcutCombo(def.id)).map((key, keyIndex) => (
-                          <kbd
-                            key={keyIndex}
-                            className="rounded border bg-muted px-1 py-0.5 text-[10px] font-medium text-muted-foreground"
-                          >
-                            {key}
-                          </kbd>
-                        ))}
-                      </span>
+                      <Kbd keys={comboKeycaps(getShortcutCombo(def.id))} />
                     </div>
                   </button>
                 );

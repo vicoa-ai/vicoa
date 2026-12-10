@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowUp, Check } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+import { Kbd } from '@/components/ui/kbd';
 import { comboKeycaps, isMacPlatform, type ShortcutCombo } from '@/lib/desktop-shortcuts';
 import { isImeComposing } from '@/lib/ime';
 import { cn } from '@/lib/utils';
@@ -27,18 +28,6 @@ function textWidth(text: string, font: string): number {
 /** ⌘ on macOS, Ctrl elsewhere: the modifier that turns the submit into Send. */
 function primaryModifierHeld(event: { metaKey: boolean; ctrlKey: boolean }): boolean {
   return isMacPlatform() ? event.metaKey : event.ctrlKey;
-}
-
-function Keycaps({ keys }: { keys: string[] }) {
-  return (
-    <span className="flex justify-end gap-0.5">
-      {keys.map((key) => (
-        <kbd key={key} className="rounded border bg-muted px-1 py-0.5 text-[10px] leading-none text-muted-foreground">
-          {key}
-        </kbd>
-      ))}
-    </span>
-  );
 }
 
 /**
@@ -176,11 +165,11 @@ export function AnnotationCommentField({
               <TooltipContent side="top" align="end" className="bg-menu px-2 py-1.5 text-menu-foreground">
                 <div className="grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1">
                   <span>{submitLabel}</span>
-                  <Keycaps keys={keycaps.submit} />
+                  <Kbd className="justify-self-end" keys={keycaps.submit} />
                   {sendable && (
                     <>
                       <span>Send</span>
-                      <Keycaps keys={keycaps.send} />
+                      <Kbd className="justify-self-end" keys={keycaps.send} />
                     </>
                   )}
                 </div>

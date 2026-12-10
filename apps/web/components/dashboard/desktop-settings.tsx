@@ -31,6 +31,7 @@ import {
 } from '@/lib/runtime-config';
 import { getPref, setPref } from '@/lib/desktop-prefs';
 import { ThemeSelect } from '@/components/plugins/theme-select';
+import { Kbd } from '@/components/ui/kbd';
 import { Switch } from '@/components/ui/switch';
 import {
   checkForUpdates,
@@ -850,6 +851,10 @@ function UpdatesCard() {
 
 const SHORTCUT_SECTION_ORDER = ['General', 'Sessions', 'Chat', 'Code review', 'Files', 'Panel', 'Terminal'] as const;
 
+/** A combo that can't be rebound, boxed like a rebindable one's button
+ *  (padding and its 1px border) so every row stands as tall. */
+const FIXED_COMBO = 'flex items-center rounded-md border border-transparent px-1.5 py-1';
+
 function ShortcutsSection() {
   // Re-render on binding changes (recording saves, resets).
   const [, bump] = useReducer((n: number) => n + 1, 0);
@@ -922,12 +927,8 @@ function ShortcutsSection() {
             {/* The ⌘1–9 jump is a 9-key range, so it isn't rebindable. */}
             {title === 'Sessions' && (
               <ShortcutRow label="Go to the 1st–9th session">
-                <span
-                  className="flex items-center gap-1 px-1.5 py-1"
-                  title="Not customizable"
-                >
-                  <Keycap>{modifierKeycaps().meta}</Keycap>
-                  <Keycap>1–9</Keycap>
+                <span className={FIXED_COMBO} title="Not customizable">
+                  <Kbd keys={[modifierKeycaps().meta, '1–9']} />
                 </span>
               </ShortcutRow>
             )}
@@ -937,16 +938,13 @@ function ShortcutsSection() {
             {title === 'Panel' && (
               <>
                 <ShortcutRow label="Next panel tab (wraps)">
-                  <span className="flex items-center gap-1 px-1.5 py-1" title="Not customizable">
-                    <Keycap>⌃</Keycap>
-                    <Keycap>⇥</Keycap>
+                  <span className={FIXED_COMBO} title="Not customizable">
+                    <Kbd keys={isMacPlatform() ? ['⌃', '⇥'] : ['Ctrl', 'Tab']} />
                   </span>
                 </ShortcutRow>
                 <ShortcutRow label="Previous panel tab (wraps)">
-                  <span className="flex items-center gap-1 px-1.5 py-1" title="Not customizable">
-                    <Keycap>⌃</Keycap>
-                    <Keycap>⇧</Keycap>
-                    <Keycap>⇥</Keycap>
+                  <span className={FIXED_COMBO} title="Not customizable">
+                    <Kbd keys={isMacPlatform() ? ['⌃', '⇧', '⇥'] : ['Ctrl', 'Shift', 'Tab']} />
                   </span>
                 </ShortcutRow>
               </>
@@ -991,9 +989,7 @@ function ShortcutsSection() {
                         {notice ?? 'Press keys'}
                       </span>
                     ) : (
-                      comboKeycaps(getShortcutCombo(def.id)).map((key, index) => (
-                        <Keycap key={`${key}-${index}`}>{key}</Keycap>
-                      ))
+                      <Kbd keys={comboKeycaps(getShortcutCombo(def.id))} />
                     )}
                   </button>
                 </ShortcutRow>
@@ -1015,10 +1011,4 @@ function ShortcutRow({ label, children }: { label: string; children: React.React
   );
 }
 
-function Keycap({ children }: { children: React.ReactNode }) {
-  return (
-    <kbd className="flex h-5 min-w-5 items-center justify-center rounded border border-border/70 bg-menu px-1 font-mono text-[10px] text-muted-foreground">
-      {children}
-    </kbd>
-  );
-}
+
