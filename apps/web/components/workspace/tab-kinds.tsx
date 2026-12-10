@@ -6,7 +6,6 @@ import {
   Columns3,
   FileDiff,
   Files as FilesIcon,
-  GitCompareArrows,
   ListTodo,
   MessageCircle,
   Pin,
@@ -136,7 +135,7 @@ function ChangesLabel() {
   const { changedStatus } = useWorkspace();
   return (
     <>
-      <GitCompareArrows className={ICON} />
+      <FileDiff className={ICON} />
       <span className="min-w-0 truncate">Changes</span>
       {changedStatus.size > 0 && <span className="shrink-0 text-muted-foreground">{changedStatus.size}</span>}
     </>

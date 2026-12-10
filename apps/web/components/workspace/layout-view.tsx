@@ -5,13 +5,13 @@ import { useRouter } from 'next/navigation';
 import {
   ChevronDown,
   Columns3,
+  FileDiff,
   Files as FilesIcon,
-  GitCompareArrows,
   ListTodo,
-  Maximize2,
+  Maximize,
   Menu,
   MessageCircle,
-  Minimize2,
+  Minimize,
   PanelRight,
   Plus,
   Terminal as TerminalIcon,
@@ -364,7 +364,7 @@ function TabStrip({
           label={maximized ? 'Restore' : 'Maximize'}
           onClick={() => ws.update((l) => setMaximized(l, maximized ? null : group.id))}
         >
-          {maximized ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+          {maximized ? <Minimize className="h-3.5 w-3.5" /> : <Maximize className="h-3.5 w-3.5" />}
         </StripButton>
       )}
       {topRight && <SidePanelToggle />}
@@ -749,7 +749,7 @@ function PlusMenu({ group }: { group: Group }) {
         </DropdownMenuItem>
         {o.folder && (
           <DropdownMenuItem className="cursor-pointer gap-2" onSelect={o.openChanges}>
-            <GitCompareArrows className="h-4 w-4 text-muted-foreground" />
+            <FileDiff className="h-4 w-4 text-muted-foreground" />
             Changes
             <ShortcutKeys id="open-diff" />
           </DropdownMenuItem>
@@ -835,7 +835,7 @@ const OPEN_CARD =
   'cursor-pointer rounded-xl border border-border/50 bg-foreground/[0.03] text-left transition-colors hover:border-border hover:bg-foreground/[0.06] dark:bg-foreground/[0.04] dark:hover:bg-foreground/[0.08]';
 
 /** One thing an empty side group can open: a card in a grid of them, its
- *  icon in a chip at the top and its name at the foot. */
+ *  icon at the top and its name at the foot. */
 function OpenTile({
   icon,
   label,
@@ -851,10 +851,10 @@ function OpenTile({
     <button
       type="button"
       onClick={onClick}
-      className={cn('group/tile flex min-h-[6.5rem] flex-col justify-between gap-5 p-4', OPEN_CARD)}
+      className={cn('group/tile flex min-h-[5.5rem] flex-col justify-between gap-4 p-3.5', OPEN_CARD)}
     >
       <span className="flex items-start justify-between gap-2">
-        <span className="flex size-9 items-center justify-center rounded-lg bg-foreground/[0.06] text-foreground/75 transition-colors group-hover/tile:text-foreground dark:bg-foreground/[0.08] [&>svg]:size-[18px]">
+        <span className="text-muted-foreground transition-colors group-hover/tile:text-foreground [&>svg]:size-[18px]">
           {icon}
         </span>
         {shortcut && <ShortcutKeys id={shortcut} tile />}
@@ -886,8 +886,10 @@ function EmptySideGroup({ group }: { group: Group }) {
   if (!ws.isOwner) return null;
   return (
     <div className="custom-scrollbar flex h-full justify-center overflow-y-auto px-6 py-12">
-      <div className="w-full max-w-xl">
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-3">
+      {/* Three 7.5rem cards across at most, so the task card below lines up
+          with them. */}
+      <div className="w-full max-w-[24.5rem]">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(7rem,1fr))] gap-4">
           {o.newChat && <OpenTile icon={<MessageCircle />} label="Chat" onClick={o.newChat} />}
           {o.folder && <OpenTile icon={<FilesIcon />} label="Files" shortcut="open-files" onClick={o.openFiles} />}
           {o.canUseTerminal && (
@@ -895,7 +897,7 @@ function EmptySideGroup({ group }: { group: Group }) {
           )}
           <OpenTile icon={<Columns3 />} label="Tasks" onClick={o.openTasks} />
           {o.folder && (
-            <OpenTile icon={<GitCompareArrows />} label="Changes" shortcut="open-diff" onClick={o.openChanges} />
+            <OpenTile icon={<FileDiff />} label="Changes" shortcut="open-diff" onClick={o.openChanges} />
           )}
         </div>
         {o.linkedTaskId && (
