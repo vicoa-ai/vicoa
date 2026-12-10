@@ -85,20 +85,25 @@ function PanelSkeleton({ className }: { className?: string }) {
 export function TaskDetailSkeleton({
   variant = 'page',
   className,
+  backLink = true,
 }: {
   variant?: 'page' | 'panel';
   /** Panel only: merged onto the column, as TaskDetail's `className` is. */
   className?: string;
+  /** Page only: as TaskDetail's `backLink`. */
+  backLink?: boolean;
 } = {}) {
   if (variant === 'panel') return <PanelSkeleton className={className} />;
   return (
     <div className="mx-auto max-w-5xl px-6 py-8" aria-hidden>
       <div className="animate-pulse">
         {/* "← Tasks" */}
-        <div className="mb-4 flex h-4 items-center gap-1.5">
-          <div className={`size-3.5 ${FAINT_BAR}`} />
-          <div className={`h-2.5 w-10 ${FAINT_BAR}`} />
-        </div>
+        {backLink && (
+          <div className="mb-4 flex h-4 items-center gap-1.5">
+            <div className={`size-3.5 ${FAINT_BAR}`} />
+            <div className={`h-2.5 w-10 ${FAINT_BAR}`} />
+          </div>
+        )}
 
         <div className="flex gap-10">
           <div className="min-w-0 flex-1 space-y-6">

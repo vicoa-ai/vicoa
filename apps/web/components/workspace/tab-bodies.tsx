@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import useSWR from 'swr';
 import {
@@ -728,6 +728,10 @@ export function TerminalTabBody({ tab }: TabBodyProps) {
 
 // ── A task ──────────────────────────────────────────────────────────────────
 
+/** From this width a task tab is laid out as the task's own page, with the
+ * property rail beside the description; narrower, as one column. */
+const TASK_PAGE_MIN_WIDTH = 760;
+
 export function TaskTabBody({ tab }: TabBodyProps) {
   const router = useRouter();
   const links = useBesideLinks();
@@ -738,13 +742,26 @@ export function TaskTabBody({ tab }: TabBodyProps) {
     (taskId: string, subtaskIds: string[]) => wsRef.current.update((l) => openNewChat(l, groupId, { taskId, subtaskIds })),
     [wsRef, groupId],
   );
+  const containerRef = useRef<HTMLDivElement>(null);
+  // Measured before paint, so a wide tab never shows the column first.
+  const [wide, setWide] = useState(false);
+  useLayoutEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const measure = () => setWide(el.getBoundingClientRect().width >= TASK_PAGE_MIN_WIDTH);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
   if (tab.ref.kind !== 'task') return null;
   return (
     <WorkspaceLinksProvider value={links}>
-      <div className="custom-scrollbar h-full overflow-y-auto">
+      <div ref={containerRef} className="custom-scrollbar h-full overflow-y-auto">
         <TaskDetail
           taskId={tab.ref.taskId}
-          variant="panel"
+          variant={wide ? 'page' : 'panel'}
+          backLink={false}
           className="px-5 py-4"
           onOpenSession={(id) => router.push(`/dashboard/sessions/${id}`)}
           onStartSession={wsRef.current.isOwner ? startSession : undefined}

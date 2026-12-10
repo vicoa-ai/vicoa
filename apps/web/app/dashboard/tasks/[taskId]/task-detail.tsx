@@ -5,7 +5,8 @@
 // task spawned. Two hosts render it:
 //
 // - `variant="page"`: the task route (`page.tsx`), with its back link and the
-//   property rail on the right.
+//   property rail on the right; also a session workspace's task tab while the
+//   tab is wide enough for the rail, without the back link.
 // - `variant="panel"`: the peek panel a dashboard plugin page opens beside its
 //   own content (`task-detail-panel.tsx`), one column, plus "Reply and hand
 //   back" for working through tasks an agent handed over.
@@ -52,6 +53,10 @@ export interface TaskDetailProps {
   onStartSession?: (taskId: string, subtaskIds: string[]) => void;
   /** Panel only: merged onto the column, e.g. to change its padding. */
   className?: string;
+  /** Page only: the "Tasks" link back to the board, above the title. Off where
+   *  the page layout is drawn inside another view (a workspace tab), which
+   *  has its own way back. Default: on. */
+  backLink?: boolean;
 }
 
 export function TaskDetail(props: TaskDetailProps): JSX.Element {
@@ -71,6 +76,7 @@ function TaskDetailBody({
   onLoaded,
   onStartSession,
   className,
+  backLink = true,
   reference,
 }: TaskDetailProps & { reference: TaskReferenceData }) {
   const router = useRouter();
@@ -121,10 +127,10 @@ function TaskDetailBody({
     [router, sessionDialog, onStartSession],
   );
 
-  if (isLoading) return <TaskDetailSkeleton variant={variant} className={className} />;
+  if (isLoading) return <TaskDetailSkeleton variant={variant} className={className} backLink={backLink} />;
 
   if (error || !task) {
-    if (variant === 'panel') {
+    if (variant === 'panel' || !backLink) {
       return (
         <div className={cn('px-4 py-4', className)}>
           <p className="text-sm text-muted-foreground">
@@ -205,6 +211,7 @@ function TaskDetailBody({
       onStartSession={startSession}
       onOpenSession={onOpenSession}
       onRequestDeleteComment={requestDeleteComment}
+      backLink={backLink}
     >
       {dialogs}
     </TaskDetailPage>
@@ -220,6 +227,7 @@ function TaskDetailPage({
   onStartSession,
   onOpenSession,
   onRequestDeleteComment,
+  backLink,
   children,
 }: {
   task: TaskResponse;
@@ -229,6 +237,7 @@ function TaskDetailPage({
   onStartSession: () => void;
   onOpenSession?: (sessionId: string) => void;
   onRequestDeleteComment: (commentId: string) => void;
+  backLink: boolean;
   /** The dialogs. */
   children: React.ReactNode;
 }) {
@@ -261,14 +270,16 @@ function TaskDetailPage({
 
   return (
     <div className="mx-auto max-w-5xl px-6 py-8">
-      <button
-        type="button"
-        onClick={() => router.push('/dashboard/tasks')}
-        className="mb-4 flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground"
-      >
-        <ArrowLeft className="size-3.5" />
-        Tasks
-      </button>
+      {backLink && (
+        <button
+          type="button"
+          onClick={() => router.push('/dashboard/tasks')}
+          className="mb-4 flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground"
+        >
+          <ArrowLeft className="size-3.5" />
+          Tasks
+        </button>
+      )}
 
       <div className="flex gap-10">
         <div className="min-w-0 flex-1 space-y-6">
