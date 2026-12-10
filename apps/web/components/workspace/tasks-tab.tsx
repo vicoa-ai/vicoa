@@ -37,11 +37,13 @@ import { useGroupId, useWorkspace } from './workspace-context';
 type TasksView = 'board' | 'list';
 const VIEW_KEY = 'vicoa.workspace-tasks-view';
 
+/** A list by default: a side panel is usually too narrow for the board's
+ * columns. */
 function readView(): TasksView {
   try {
-    return window.localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'board';
+    return window.localStorage.getItem(VIEW_KEY) === 'board' ? 'board' : 'list';
   } catch {
-    return 'board'; // Storage blocked: the default.
+    return 'list'; // Storage blocked: the default.
   }
 }
 
@@ -54,7 +56,7 @@ function writeView(view: TasksView): void {
 }
 
 /**
- * The project's tasks, as the Tasks page shows them (a board or a list by
+ * The project's tasks, as the Tasks page shows them (a list or a board by
  * status), for the project this workspace's session belongs to; every task
  * when it has none. A task opens as a tab beside the board, and "Start
  * session" opens a new chat here with the task picked. Filters, saved views
@@ -70,7 +72,7 @@ export function TasksTabBody() {
   const projects = useProjects().projects ?? [];
   const project = projectId ? (projects.find((p) => p.id === projectId) ?? null) : null;
 
-  const [view, setView] = useState<TasksView>('board');
+  const [view, setView] = useState<TasksView>('list');
   useEffect(() => setView(readView()), []);
   const [collapsed, setCollapsed] = useState<Set<TaskStatus>>(() => new Set());
   const [deleting, setDeleting] = useState<TaskResponse | null>(null);
