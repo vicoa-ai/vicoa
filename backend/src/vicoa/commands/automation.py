@@ -139,9 +139,9 @@ def _session_config(args, *, required: bool) -> Optional[dict]:
     """Build ``session_config`` from ``--session-config-json`` or the convenience
     flags (``--agent`` etc.). Returns ``None`` when nothing was supplied.
 
-    ``--effort`` maps to the per-agent key the scheduler reads (claude →
-    ``thinking_effort``, codex → ``reasoning_effort``); for other agents pass a
-    full ``--session-config-json`` instead.
+    ``--effort`` maps to the per-agent key the scheduler reads (codex →
+    ``reasoning_effort``, every other agent → ``thinking_effort``). Antigravity
+    has none: its effort is part of the model id.
     """
     raw = getattr(args, "session_config_json", None)
     if raw:
@@ -175,15 +175,12 @@ def _session_config(args, *, required: bool) -> Optional[dict]:
     if permission_mode:
         config["permission_mode"] = permission_mode
     if effort:
-        if agent == "claude":
-            config["thinking_effort"] = effort
-        elif agent == "codex":
-            config["reasoning_effort"] = effort
-        else:
+        if agent == "antigravity":
             raise ValueError(
-                f"--effort has no meaning for agent {agent!r}; "
-                "use --session-config-json for its config instead"
+                "Antigravity's effort is part of the model id "
+                "(e.g. --model gemini-3.8-flash-high); drop --effort"
             )
+        config["reasoning_effort" if agent == "codex" else "thinking_effort"] = effort
     return config
 
 

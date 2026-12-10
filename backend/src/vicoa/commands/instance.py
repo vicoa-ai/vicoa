@@ -1307,8 +1307,8 @@ def _check_effort_on_machine(
     no report (an older daemon, a model it never listed) the daemon passes the
     effort on and the agent CLI is the judge.
     """
-    key = {"claude": "thinking_effort", "codex": "reasoning_effort"}.get(agent)
-    effort = meta.get(key) if key else None
+    key = "reasoning_effort" if agent == "codex" else "thinking_effort"
+    effort = meta.get(key)
     if not effort:
         return
     lists = _fetch_machine_models(args, api_key, str(machine["machine_id"]))
@@ -1465,12 +1465,19 @@ def _validate_and_build_metadata(args, agent: str) -> dict:
                 file=sys.stderr,
             )
 
-    # Effort routes to a per-agent key; reject when the agent has no such axis.
-    # Only its shape is checked here: which efforts a model takes depends on
-    # the machine's CLI, so `_check_effort_on_machine` checks that once the
-    # machine is known.
+    # Effort routes to a per-agent key. Only its shape is checked here: which
+    # efforts a model takes depends on the machine's CLI, so
+    # `_check_effort_on_machine` checks that once the machine is known.
+    # Antigravity has no effort of its own: it is part of the model id.
     if effort:
-        if agent in ("claude", "codex") and not is_valid_effort_id(effort):
+        if agent == "antigravity":
+            print(
+                "Warning: Antigravity's effort is part of the model id "
+                "(e.g. gemini-3.8-flash-high); --effort ignored.",
+                file=sys.stderr,
+            )
+            effort = None
+        elif not is_valid_effort_id(effort):
             print(
                 f"Invalid effort '{effort}' for {agent}. "
                 "See each model's efforts with `vicoa session start --list-models "
@@ -1478,12 +1485,6 @@ def _validate_and_build_metadata(args, agent: str) -> dict:
                 file=sys.stderr,
             )
             sys.exit(2)
-        if agent not in ("claude", "codex"):
-            print(
-                f"Warning: --effort is only used by claude/codex; ignored for {agent}.",
-                file=sys.stderr,
-            )
-            effort = None
 
     if permission_mode:
         valid = permission_modes.get(agent)
@@ -1541,9 +1542,13 @@ def _validate_and_build_metadata(args, agent: str) -> dict:
         # `default`/`auto` keep OpenCode's own configured model.
         if model and model not in ("default", "auto"):
             meta["model"] = model
-    else:  # generic ACP agents (cursor/gemini/copilot/kimi/hermes)
+        if effort:
+            meta["thinking_effort"] = effort
+    else:  # pi/omp, Antigravity and the ACP agents (cursor/gemini/copilot/…)
         if model:
             meta["model"] = model
+        if effort:
+            meta["thinking_effort"] = effort
         if permission_mode:
             meta["permission_mode"] = permission_mode
 

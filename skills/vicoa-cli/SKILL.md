@@ -256,8 +256,8 @@ Three things to get right when reading that payload:
   model slug handed to Codex is worse than no inheritance at all.
 
 Omit a flag whose value came back empty rather than passing an empty string.
-`--effort` only applies to claude and codex; for other agents it's ignored with
-a warning.
+`--effort` applies to every agent except Antigravity, whose effort is part of
+the model id (it's ignored there with a warning).
 
 **Stopping:**
 
@@ -556,9 +556,10 @@ Rarely what a question is about, but worth knowing they exist:
   their `VIC-42` identifier.
 - **Task keys are per-owner, not global.** `VIC-1` names a different task in a
   different account, and a task that moves project is renumbered.
-- **`--effort` is claude/codex only** (maps to `thinking_effort` /
-  `reasoning_effort`); for other agents use `--session-config-json`. Which
-  efforts a model takes depends on the CLI on the target machine:
+- **`--effort` works for every agent except Antigravity** (maps to
+  `reasoning_effort` for codex, `thinking_effort` otherwise; Antigravity's
+  model id carries the effort). Which efforts a model takes depends on the CLI
+  on the target machine:
   `--list-models --machine <M> --agent codex` lists them per model, and
   `session start` refuses one the model doesn't list there (without `--model`,
   it checks the agent's default model). `automation` and `agent` don't check.

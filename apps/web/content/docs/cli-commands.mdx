@@ -181,7 +181,7 @@ vicoa session start --dir ~/projects/api \
 |---|---|---|
 | `--agent <name>` | `claude` | Agent to run: `claude`, `codex`, `opencode`, `cursor`, `gemini`, `copilot`, `kimi`, `hermes`, `pi`, or `omp` (not `amp`) |
 | `--model <slug>` | agent default | Model slug (`--list-models` to see options per agent) |
-| `--effort <level>` | agent default | Reasoning/thinking effort — **claude & codex only**. Which efforts a model takes depends on the CLI on the target machine (`--list-models --machine`); `start` refuses one that model doesn't list there |
+| `--effort <level>` | agent default | Reasoning/thinking effort, for every agent except Antigravity (its model id carries the effort). Which efforts a model takes depends on the CLI on the target machine (`--list-models --machine`); `start` refuses one that model doesn't list there |
 | `--permission-mode <mode>` | agent default | Permission mode (claude/codex/ACP agents) |
 | `--opencode-mode <build\|plan>` | — | OpenCode agent mode (opencode only) |
 | `--name <text>` | — | Name for the new session |
@@ -659,7 +659,7 @@ Give it a session config with the convenience flags, or a full JSON blob:
 |---|---|
 | `--agent <name>` | Agent to run, e.g. `claude`, `codex`, `opencode` (required unless `--session-config-json`) |
 | `--model <slug>` | Model slug for the agent |
-| `--effort <level>` | Reasoning/thinking effort — **claude & codex only** |
+| `--effort <level>` | Reasoning/thinking effort, for every agent except Antigravity |
 | `--permission-mode <mode>` | Agent permission mode, e.g. `plan`, `acceptEdits` |
 | `--session-config-json <JSON>` | Full config object; overrides the above; must include `"agent"` |
 | `--agent-profile <NAME>` | Run a saved agent (`vicoa agent ls`) instead of the flags above. Each run uses the agent as it is at that time, and its session shows as that agent. On `update`, `none` unlinks it |

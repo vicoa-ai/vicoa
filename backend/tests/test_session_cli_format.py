@@ -447,6 +447,18 @@ class TestBuildSpawnMetadata:
         )
         assert meta == {"model": "composer-2.5", "permission_mode": "plan"}
 
+    def test_every_other_agent_takes_its_effort_as_thinking_effort(self):
+        # pi/omp, OpenCode and the ACP agents apply it against the model's own
+        # efforts (a thought_level option for the ACP ones).
+        for agent in ("pi", "omp", "opencode", "cursor"):
+            meta = I._validate_and_build_metadata(self._args(effort="high"), agent)
+            assert meta == {"thinking_effort": "high"}, agent
+
+    def test_antigravity_effort_is_ignored_with_a_hint(self, capsys):
+        meta = I._validate_and_build_metadata(self._args(effort="high"), "antigravity")
+        assert meta == {}
+        assert "part of the model id" in capsys.readouterr().err
+
     def test_invalid_effort_exits(self):
         import pytest
 

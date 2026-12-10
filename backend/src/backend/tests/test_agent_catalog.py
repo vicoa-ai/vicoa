@@ -48,7 +48,7 @@ class TestAgentCatalogShape:
         assert xhigh.get("opt_in") is not True
 
     def test_default_thinking_effort_is_high(self):
-        """Agent-level default is `high`; Opus 4.7+ override to `xhigh`."""
+        """Agent-level default is `high`, for every model (see below)."""
         claude = next(a for a in AGENT_CATALOG["agents"] if a["id"] == "claude")
         defaults = [e for e in claude["thinking_efforts"] if e.get("is_default")]
         assert len(defaults) == 1
@@ -69,8 +69,7 @@ class TestAgentCatalogShape:
 
     def test_newest_claude_models_sit_with_their_family(self):
         """Fable 5.2 leads its family and Haiku 5.5 joins the newest tier after
-        Sonnet 5.5. Claude Code defaults both to `medium`, so neither carries
-        Fable 5's `xhigh` override, and neither is the picker default."""
+        Sonnet 5.5. Neither is the picker default."""
         claude = next(a for a in AGENT_CATALOG["agents"] if a["id"] == "claude")
         ids = [m["id"] for m in claude["models"]]
         assert ids[:5] == [
@@ -132,37 +131,14 @@ class TestAgentCatalogShape:
         for model in claude["models"]:
             assert "permission_modes" not in model, model["id"]
 
-    def test_opus_47_plus_default_to_xhigh(self):
-        """Opus 4.7/4.8, Opus 5, and Fable 5 per-model `default_thinking_effort` → `xhigh`.
-
-        Opus 5.5 and Fable 5.2 are the deliberate exceptions: Claude Code's own
-        default for them is `medium`, so they carry no override and take the
-        agent-level `high`.
-        """
+    def test_no_claude_model_overrides_the_default_effort(self):
+        """Every Claude model starts on the agent-level `high`, moved by the
+        client to the nearest effort the machine's CLI says the model takes.
+        A per-model `default_thinking_effort` would override that for every
+        machine alike, whatever its CLI offers, so none is carried."""
         claude = next(a for a in AGENT_CATALOG["agents"] if a["id"] == "claude")
         for model in claude["models"]:
-            model_id = model["id"]
-            is_opus_47_plus = (
-                model_id.startswith("claude-opus-4-7")
-                or model_id.startswith("claude-opus-4-8")
-                or (
-                    model_id.startswith("claude-opus-5")
-                    and not model_id.startswith("claude-opus-5-5")
-                )
-            )
-            # Fable 5 is the deepest-reasoning tier, so it shares the xhigh
-            # baseline with Opus 4.7+. Exact id: Fable 5.2 defaults to medium.
-            is_fable_5 = model_id == "claude-fable-5"
-            should_default_xhigh = is_opus_47_plus or is_fable_5
-            override = model.get("default_thinking_effort")
-            if should_default_xhigh:
-                assert override == "xhigh", (
-                    f"{model_id} should override default_thinking_effort to xhigh"
-                )
-            else:
-                assert override is None, (
-                    f"{model_id} must NOT carry a default_thinking_effort override"
-                )
+            assert "default_thinking_effort" not in model, model["id"]
 
     def test_codex_picker_drops_models_codex_retired(self):
         """gpt-5.4 and gpt-5.4-mini are gone from codex's bundled models.json

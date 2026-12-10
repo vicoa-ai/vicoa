@@ -170,7 +170,7 @@ not in this terminal.
 | `--agent <name>` | `claude` | Agent to run — every supported agent **except `amp`**, which only runs locally. Also filters `--list-models` |
 | `--agent-profile <NAME>` | — | Start from a saved agent (`vicoa agent ls`); explicit flags still win |
 | `--model <slug>` | — | Model slug |
-| `--effort <level>` | — | Reasoning effort (claude/codex). Checked against the efforts the target machine lists for the model (`--list-models --machine`); refused if that model doesn't list it |
+| `--effort <level>` | — | Effort for any agent except Antigravity (whose model id carries it). Checked against the efforts the target machine lists for the model (`--list-models --machine`); refused if that model doesn't list it |
 | `--permission-mode <mode>` | — | Permission mode (claude/codex/ACP agents) |
 | `--opencode-mode <mode>` | — | OpenCode mode (`build`\|`plan`) |
 | `--prompt <text>` | — | First user message; omit to start blank |
@@ -197,8 +197,9 @@ vicoa session get "$VICOA_AGENT_INSTANCE_ID" --json --limit 1 \
 `session_config.agent` is the catalog id `--agent` wants; the sibling
 `agent_type_name` is a display label (`claude code`) and is **not** a valid
 `--agent` value. `current_model` is the model the session is running now,
-`model` only what it was spawned with. Efforts live under `thinking_effort`
-(claude) or `reasoning_effort` (codex) — both map to the one `--effort` flag.
+`model` only what it was spawned with. Efforts live under `reasoning_effort`
+(codex) or `thinking_effort` (every other agent) — both map to the one
+`--effort` flag.
 Carry model/effort/permission-mode only when the new session runs the **same**
 agent; those vocabularies are per-agent.
 
@@ -506,7 +507,7 @@ to recurring schedules — sending it alone on update re-times the next run).
 |---|---|
 | `--agent <name>` | Agent to run (e.g. `claude`, `codex`, `opencode`). Required unless `--session-config-json` |
 | `--model <slug>` | Model slug for the agent |
-| `--effort <level>` | Reasoning/thinking effort — **claude & codex only** (maps to `thinking_effort` / `reasoning_effort`) |
+| `--effort <level>` | Effort, for any agent except Antigravity (maps to `reasoning_effort` for codex, `thinking_effort` otherwise) |
 | `--permission-mode <mode>` | Agent permission mode (e.g. `plan`, `acceptEdits`) |
 | `--session-config-json <JSON>` | Full config object; overrides the above; must include `"agent"` |
 | `--agent-profile <NAME>` | Run a saved agent (`vicoa agent ls`) instead: its provider, config and instructions as they are at each run, and the session shows as that agent. Can't be combined with the flags above |

@@ -60,9 +60,17 @@ def to_spawn_metadata(
             m["agent_mode"] = opencode_mode
         if model and model not in ("default", "auto"):
             m["model"] = model
+        thinking = session_config.get("thinking_effort")
+        if thinking:
+            m["thinking_effort"] = thinking
     else:
-        if model:
+        # pi/omp, Antigravity and the ACP agents. `default`/`auto` is "let the
+        # agent pick its own model" and is not sent.
+        if model and model not in ("default", "auto"):
             m["model"] = model
+        thinking = session_config.get("thinking_effort")
+        if thinking:
+            m["thinking_effort"] = thinking
         permission_mode = session_config.get("permission_mode")
         if permission_mode:
             m["permission_mode"] = permission_mode

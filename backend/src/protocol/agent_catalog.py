@@ -26,7 +26,7 @@ from protocol.acp_catalog import ACP_CATALOG
 
 
 AGENT_CATALOG: dict[str, Any] = {
-    "version": "2026-11-26-2",
+    "version": "2026-12-11-1",
     "min_cli_version": "1.20.0",
     "min_client_version": "0.42.0",
     "agents": [
@@ -47,59 +47,38 @@ AGENT_CATALOG: dict[str, Any] = {
                 # Omit the field entirely when the model has no opt-ins. No
                 # Claude model needs one: every permission mode is common, so a
                 # new model gets `auto` without a per-model field.
-                # Opus 4.7+ default to xhigh thinking — they're the only models
-                # with the depth-of-reasoning to justify the agent-level `high`
-                # baseline being bumped. `default_thinking_effort` overrides
-                # `is_default` when this model is selected.
+                # No model carries `default_thinking_effort`: every Claude model
+                # starts on the agent-level `high`, moved to the nearest effort
+                # the model takes. Which efforts that is comes from the
+                # machine's own CLI (``protocol/agent_models.py``), as does the
+                # model list itself; this list is the fallback for a machine
+                # that hasn't reported one, and the labels for old sessions.
                 # Only Opus 4.6 and Sonnet 4.6 carry a `[1m]` variant: Claude Code
                 # runs their bare id at 200k. Every other model here except Haiku
                 # 4.5 is `native_1m` in the CLI's baked catalog (the bare id
                 # already runs at 1M), so a `[1m]` row would just duplicate it —
                 # see ``integrations/headless/usage.py`` (_CLAUDE_CONTEXT_WINDOWS).
                 # Fable 5 is premium-priced and thinking-always-on, so it is not
-                # the picker default. `xhigh` is the recommended coding/agentic
-                # effort tier for Fable 5 and Opus 5.
+                # the picker default.
                 # Fable 5.2 is the newest Fable (in Claude Code 2.1.330's baked
-                # catalog). Unlike Fable 5, Claude Code defaults it to `medium`,
-                # so it takes the agent-level `high` and carries no
-                # `default_thinking_effort`. Native 1M, rejects disabled thinking.
+                # catalog). Native 1M, rejects disabled thinking.
                 {"id": "claude-fable-5-2", "label": "Fable 5.2"},
-                {
-                    "id": "claude-fable-5",
-                    "label": "Fable 5",
-                    "default_thinking_effort": "xhigh",
-                },
+                {"id": "claude-fable-5", "label": "Fable 5"},
                 # Opus 5.5 is the newest Opus (Claude Code 2.1.282+, where the
-                # bare `opus` alias resolves to it). No `default_thinking_effort`
-                # on purpose: Claude Code's own default for it is `medium`, so it
-                # takes the agent-level `high` rather than Opus 5's `xhigh`.
-                # The model rejects disabled thinking, so the `off` tier is
-                # coerced back on by the CLI rather than erroring.
+                # bare `opus` alias resolves to it). The model rejects disabled
+                # thinking, so the `off` tier is coerced back on by the CLI
+                # rather than erroring.
                 {"id": "claude-opus-5-5", "label": "Opus 5.5"},
                 # Sonnet 5.5 is the newest Sonnet (in Claude Code 2.1.312, not
-                # 2.1.291; the bare `sonnet` alias resolves to it). As Opus 5.5:
-                # Claude Code defaults it to `medium` and it rejects disabled
-                # thinking, so no `default_thinking_effort` override.
+                # 2.1.291; the bare `sonnet` alias resolves to it). It rejects
+                # disabled thinking, as Opus 5.5 does.
                 {"id": "claude-sonnet-5-5", "label": "Sonnet 5.5"},
                 # Haiku 5.5 is the newest Haiku (in Claude Code 2.1.330's baked
                 # catalog). Unlike Haiku 4.5 it is native 1M, so no `[1m]` row.
-                # Claude Code defaults it to `medium`: no override, as Sonnet 5.5.
                 {"id": "claude-haiku-5-5", "label": "Haiku 5.5"},
-                {
-                    "id": "claude-opus-5",
-                    "label": "Opus 5",
-                    "default_thinking_effort": "xhigh",
-                },
-                {
-                    "id": "claude-opus-4-8",
-                    "label": "Opus 4.8",
-                    "default_thinking_effort": "xhigh",
-                },
-                {
-                    "id": "claude-opus-4-7",
-                    "label": "Opus 4.7",
-                    "default_thinking_effort": "xhigh",
-                },
+                {"id": "claude-opus-5", "label": "Opus 5"},
+                {"id": "claude-opus-4-8", "label": "Opus 4.8"},
+                {"id": "claude-opus-4-7", "label": "Opus 4.7"},
                 {"id": "claude-opus-4-6", "label": "Opus 4.6"},
                 {"id": "claude-opus-4-6[1m]", "label": "Opus 4.6 1M"},
                 {
@@ -145,11 +124,14 @@ AGENT_CATALOG: dict[str, Any] = {
             "id": "codex",
             "label": "Codex",
             "supports_steer": True,
-            # Refresh per docs/agents/agent-catalog.md. Do NOT source from
+            # The fallback for a machine that hasn't reported Codex's own
+            # list (`model/list`, filtered to the account, with each model's
+            # efforts and default): an older daemon, or none yet. Where the
+            # machine has, its list and its default replace these, so a new
+            # Codex model needs no change here. Do NOT source from
             # ~/.codex/models_cache.json — that file is per-user / per-account
             # (filtered by entitlements) and doesn't reflect the canonical
-            # list of slugs users could pick. Use the codex CLI's own
-            # documentation or release notes instead.
+            # list of slugs users could pick.
             #
             # gpt-5.6 ships as three variants in codex-cli 0.144.5 (Sol =
             # latest frontier, Terra = balanced everyday, Luna = fast/cheap);
@@ -161,7 +143,8 @@ AGENT_CATALOG: dict[str, Any] = {
             # gpt-6.2-sol and gpt-6.2-astra 0.166.0 (paid ChatGPT plans only),
             # gpt-6.1-terra 0.153.0, gpt-6-luna 0.155.0. They offer `max` (and
             # `ultra` on the first three) beyond the four efforts below; only
-            # the shared four are exposed here.
+            # the shared four are listed here, and a machine that reports a
+            # model's efforts offers exactly those.
             #
             # gpt-5.4 and gpt-5.4-mini are gone: codex hid them in 0.153.0 and
             # dropped them from its bundled models.json by 0.160.0. Sessions
