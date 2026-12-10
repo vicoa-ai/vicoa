@@ -576,14 +576,6 @@
     animation: logo-fade 1.4s ease-in-out infinite;
   }
 
-  /* SnakeLoader: a dot lights, then fades to a faint resting level over the
-     next half lap, so the two or three dots behind the lit one form a tail. */
-  @keyframes working-dot {
-    0%   { opacity: 1; }
-    55%  { opacity: 0.12; }
-    100% { opacity: 0.12; }
-  }
-
   /* Add spacing around folder items in sidebar - Fumadocs uses Radix UI Collapsible */
   /* Target Radix UI Collapsible (folders) in the sidebar */
   #nd-sidebar [data-radix-collection-item]:has([data-state]) {

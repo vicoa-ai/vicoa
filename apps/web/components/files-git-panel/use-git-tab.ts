@@ -34,7 +34,7 @@ export interface SubmoduleEntry {
   error: string | null;
 }
 
-interface UseGitTabApi {
+export interface UseGitTabApi {
   status: GitStatusResult | null;
   statusLoading: boolean;
   statusError: string | null;

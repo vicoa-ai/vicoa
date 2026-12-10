@@ -105,7 +105,7 @@ export function isEditable(tab: OpenFile | null | undefined): boolean {
   return typeof tab?.result?.content_hash === 'string';
 }
 
-export function indexOfTab(tabs: OpenFile[], path: string): number {
+export function indexOfTab(tabs: ReadonlyArray<{ path: string }>, path: string): number {
   return tabs.findIndex((t) => t.path === path);
 }
 
@@ -191,7 +191,7 @@ export function removeTab(tabs: OpenFile[], path: string): OpenFile[] {
  * `closingPath` (call before removing it).
  */
 export function nextActiveAfterClose(
-  tabs: OpenFile[],
+  tabs: ReadonlyArray<{ path: string }>,
   activePath: string | null,
   closingPath: string,
 ): string | null {

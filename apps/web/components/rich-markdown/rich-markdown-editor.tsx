@@ -36,7 +36,8 @@ import { useFileMentions } from '@/lib/hooks/use-file-mentions';
 import { useReferenceCandidates } from '@/lib/hooks/use-references';
 import { useSlashCommands } from '@/lib/hooks/use-slash-commands';
 import type { ProjectMentionTarget } from '@/lib/project-mention-target';
-import { isReferenceHref } from '@/lib/reference-links';
+import { isReferenceHref, parseReferenceHref } from '@/lib/reference-links';
+import { useWorkspaceLinks } from '@/lib/workspace/links-context';
 import { commandInsertText, slashCommandMatches } from '@/lib/slash-command-utils';
 import { cn } from '@/lib/utils';
 
@@ -267,11 +268,14 @@ export function RichMarkdownEditor({
   const onFocusChangeRef = useRef(onFocusChange);
   const placeholderRef = useRef(placeholder ?? '');
   const routerRef = useRef(router);
+  const links = useWorkspaceLinks();
+  const linksRef = useRef(links);
   useLayoutEffect(() => {
     onCommitRef.current = onCommit;
     onFocusChangeRef.current = onFocusChange;
     placeholderRef.current = placeholder ?? '';
     routerRef.current = router;
+    linksRef.current = links;
   });
 
   const adopt = useCallback((editor: Editor, markdown: string) => {
@@ -369,7 +373,12 @@ export function RichMarkdownEditor({
           if (view.editable && !event.metaKey && !event.ctrlKey) return false;
           event.preventDefault();
           const href = anchor.getAttribute('href') ?? '';
-          if (isReferenceHref(href)) routerRef.current.push(href);
+          if (isReferenceHref(href)) {
+            // Inside a workspace tab it opens beside the tab instead.
+            const target = parseReferenceHref(href);
+            const opened = target ? linksRef.current?.openReference(target.kind, target.id) : false;
+            if (!opened) routerRef.current.push(href);
+          }
           else if (OPENABLE_HREF.test(href)) window.open(href, '_blank', 'noopener,noreferrer');
           return true;
         },

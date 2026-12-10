@@ -8,9 +8,9 @@
 // a menu and closes on a click elsewhere.
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import Link from 'next/link';
+import { ReferenceLink } from '@/components/workspace/reference-link';
 import useSWR from 'swr';
-import { CalendarClock, FolderOpen, GitBranch, LayoutList, Laptop } from 'lucide-react';
+import { CalendarClock, FolderOpen, GitBranch, Laptop, ListCollapse } from 'lucide-react';
 
 import { NO_PROJECT_LABEL, ProjectIcon, StatusIcon, TaskIdentifier } from '@/components/dashboard/task-ui';
 import { rpcGitStatus } from '@/components/files-git-panel/rpc';
@@ -142,7 +142,7 @@ export function SessionSummaryToggle({
             shown ? 'text-foreground' : 'text-muted-foreground',
           )}
         >
-          <LayoutList className="h-4 w-4" />
+          <ListCollapse className="h-3.5 w-3.5" />
         </button>
       </PopoverTrigger>
       {/* Portaled, but it opens over the header's bottom edge: in the desktop
@@ -190,6 +190,7 @@ export function SessionSummaryCard({
   messageCount,
   agentWorking,
   onShowChanges,
+  onOpenedBeside,
 }: {
   instance: AgentInstanceDetail;
   /** The project it is filed under, once the project list has it. */
@@ -200,6 +201,9 @@ export function SessionSummaryCard({
   agentWorking: boolean;
   /** Open the files panel on its changes. */
   onShowChanges?: () => void;
+  /** A task or automation row opened beside the chat (inside a workspace)
+   *  rather than navigating: the card's menu closes. */
+  onOpenedBeside?: () => void;
 }) {
   const projectId = instance.project_id ?? null;
   // The branch and computer are read from the owner's machine; someone the
@@ -272,7 +276,7 @@ export function SessionSummaryCard({
         {task && (
           <>
             <Label>Task</Label>
-            <TaskRow task={task} />
+            <TaskRow task={task} onOpenedBeside={onOpenedBeside} />
           </>
         )}
         {created.length > 0 && (
@@ -288,7 +292,7 @@ export function SessionSummaryCard({
               </TooltipContent>
             </Tooltip>
             {created.map((t) => (
-              <TaskRow key={t.id} task={t} />
+              <TaskRow key={t.id} task={t} onOpenedBeside={onOpenedBeside} />
             ))}
           </>
         )}
@@ -301,13 +305,15 @@ export function SessionSummaryCard({
         <Label>Automation</Label>
         <Tooltip>
           <TooltipTrigger asChild>
-            <Link
-              href={`/dashboard/automation?automation=${automation.id}`}
+            <ReferenceLink
+              kind="automation"
+              id={automation.id}
+              onOpenedBeside={onOpenedBeside}
               className="flex min-w-0 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 hover:bg-muted"
             >
               <CalendarClock className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
               <span className="truncate">{automation.title}</span>
-            </Link>
+            </ReferenceLink>
           </TooltipTrigger>
           <TooltipContent align="start">
             <p>
@@ -373,17 +379,19 @@ function Row({
   return <div className={cn(shell, 'cursor-default')}>{body}</div>;
 }
 
-function TaskRow({ task }: { task: TaskResponse }) {
+function TaskRow({ task, onOpenedBeside }: { task: TaskResponse; onOpenedBeside?: () => void }) {
   return (
-    <Link
-      href={`/dashboard/tasks/${task.id}`}
+    <ReferenceLink
+      kind="task"
+      id={task.id}
+      onOpenedBeside={onOpenedBeside}
       title={task.title}
       className="flex min-w-0 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 hover:bg-muted"
     >
       <StatusIcon status={task.status} className="h-3.5 w-3.5 shrink-0" />
       <TaskIdentifier task={task} className="shrink-0" />
       <span className="truncate">{task.title}</span>
-    </Link>
+    </ReferenceLink>
   );
 }
 

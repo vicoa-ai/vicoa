@@ -1,13 +1,12 @@
 import { useState, useRef, useCallback } from 'react';
-import { useRouter } from 'next/navigation';
 import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
 import { toast } from '@/lib/toast';
 import { applyStandingAnswerToTasks } from '@/lib/archive-task';
 import { refusalReason } from '@/lib/backend-api';
+import { announceSessionGone } from '@/lib/workspace/session-signals';
 
-export function useSessionOperations(instanceId?: string) {
-  const { api, refreshData, recentInstances } = useAgentDashboard();
-  const router = useRouter();
+export function useSessionOperations() {
+  const { api, refreshData } = useAgentDashboard();
 
   const renameSession = useCallback(async (sessionId: string, newName: string) => {
     if (!api) {
@@ -24,53 +23,23 @@ export function useSessionOperations(instanceId?: string) {
     }
   }, [api, refreshData]);
 
-  const deleteSession = useCallback(async (sessionId: string, navigateToNextSession = false) => {
+  // A workspace showing the session closes its tab (announceSessionGone), and
+  // the URL moves to the chat that takes its place.
+  const deleteSession = useCallback(async (sessionId: string) => {
     if (!api) {
       toast.error("Couldn't delete session");
       return;
     }
 
     try {
-      // Find the next session to navigate to if requested
-      let nextSessionId: string | null = null;
-
-      if (navigateToNextSession && instanceId === sessionId && recentInstances.length > 1) {
-        // Sort instances by latest message time (same logic as in sidebar)
-        const sortedInstances = [...recentInstances].sort((a, b) => {
-          const aTime = new Date(a.latest_message_at || a.started_at).getTime();
-          const bTime = new Date(b.latest_message_at || b.started_at).getTime();
-          return bTime - aTime;
-        });
-
-        // Find current index
-        const currentIndex = sortedInstances.findIndex(inst => inst.id === sessionId);
-
-        if (currentIndex !== -1) {
-          // Try next item first, then previous
-          if (currentIndex < sortedInstances.length - 1) {
-            nextSessionId = sortedInstances[currentIndex + 1].id;
-          } else if (currentIndex > 0) {
-            nextSessionId = sortedInstances[currentIndex - 1].id;
-          }
-        }
-      }
-
       await api.deleteAgentInstance(sessionId);
+      announceSessionGone(sessionId);
       await refreshData();
-
-      // Navigate if this is the current session being deleted
-      if (instanceId === sessionId) {
-        if (nextSessionId) {
-          router.push(`/dashboard/sessions/${nextSessionId}`);
-        } else {
-          router.push('/dashboard');
-        }
-      }
     } catch (error) {
       console.error('Failed to delete session:', error);
       toast.error("Couldn't delete session");
     }
-  }, [api, refreshData, recentInstances, instanceId, router]);
+  }, [api, refreshData]);
 
   // The session menus call this Archive, so the failure says so. Resolves to
   // whether it worked, so a caller moves the session's task only after it.
@@ -82,6 +51,7 @@ export function useSessionOperations(instanceId?: string) {
 
     try {
       await api.updateAgentStatus(sessionId, { status: 'COMPLETED' });
+      announceSessionGone(sessionId);
       await refreshData();
       return true;
     } catch (error) {
@@ -101,6 +71,7 @@ export function useSessionOperations(instanceId?: string) {
     await Promise.all(
       sessions.map((s) => api.updateAgentStatus(s.id, { status: 'COMPLETED' })),
     );
+    for (const s of sessions) announceSessionGone(s.id);
     const failed = await applyStandingAnswerToTasks(api, sessions);
     if (failed.length > 0) {
       toast.error(failed.length === 1 ? "Couldn't update the task" : "Couldn't update the tasks");

@@ -38,7 +38,7 @@ import { PrincipalAvatar } from '@/components/ui/principal-avatar';
 import { AgentTypeIcon } from '@/components/dashboard/agent-type-icon';
 import { ProjectIcon } from '@/components/dashboard/task-ui';
 import { ConfirmDeleteDialog } from '@/components/dashboard/session-dialogs';
-import { SnakeLoader } from '@/components/dashboard/snake-loader';
+import { WorkingSpinner } from '@/components/dashboard/working-spinner';
 import { formatSidebarTime, getSessionTitle } from '@/components/dashboard/session-display';
 import type BackendAPI from '@/lib/backend-api';
 import type { AgentInstanceResponse, PrincipalResponse, ProjectResponse } from '@/lib/backend-api';
@@ -81,7 +81,8 @@ function SharedSessionRow({
     <Button
       variant="subtle"
       className={cn(
-        'h-auto w-full cursor-pointer justify-start px-2 py-1.5 text-left',
+        // `flex`, not `inline-flex`, as the session rows: see there.
+        'flex h-auto w-full cursor-pointer justify-start px-2 py-1.5 text-left',
         selected && ITEM_SELECTED,
         done && 'opacity-50',
       )}
@@ -89,11 +90,7 @@ function SharedSessionRow({
     >
       <span className="flex w-full min-w-0 items-center justify-between gap-1">
         <span className="flex min-w-0 items-center gap-1 truncate">
-          {working ? (
-            <SnakeLoader size={13} />
-          ) : (
-            <AgentTypeIcon agentTypeName={instance.agent_type_name ?? null} whiteForOpenAI />
-          )}
+          <AgentTypeIcon agentTypeName={instance.agent_type_name ?? null} whiteForOpenAI />
           <span
             className={cn(
               'truncate text-xs font-normal',
@@ -105,7 +102,13 @@ function SharedSessionRow({
         </span>
         <span className="flex min-w-[3rem] shrink-0 items-center justify-end gap-1.5 pl-2 text-[10px] text-muted-foreground">
           <SessionRowAvatars people={sessionRowPeople(instance)} />
-          {formatSidebarTime(instance)}
+          {working ? (
+            <span className="flex" aria-label="Working" title="Working">
+              <WorkingSpinner />
+            </span>
+          ) : (
+            formatSidebarTime(instance)
+          )}
         </span>
       </span>
     </Button>

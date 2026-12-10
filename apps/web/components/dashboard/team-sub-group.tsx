@@ -13,7 +13,7 @@
 import { useState, type ReactNode } from 'react';
 import { ChevronRight, Users } from 'lucide-react';
 
-import { SnakeLoader } from '@/components/dashboard/snake-loader';
+import { WorkingSpinner } from '@/components/dashboard/working-spinner';
 import { TEAM_ROWS_SHOWN } from '@/components/dashboard/team-sessions';
 import type { AgentInstanceResponse } from '@/lib/backend-api';
 import { cn } from '@/lib/utils';
@@ -56,8 +56,8 @@ export function TeamSubGroup({
           )}
         />
         {!expanded && working && (
-          <span className="ml-auto flex shrink-0 items-center" aria-label="Working" title="Working">
-            <SnakeLoader size={11} />
+          <span className="ml-auto flex shrink-0 items-center text-muted-foreground" aria-label="Working" title="Working">
+            <WorkingSpinner size={13} />
           </span>
         )}
       </button>

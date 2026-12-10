@@ -12,7 +12,7 @@ type CommitsApi = ReturnType<typeof useCommits>;
 
 /** The scrollable body of the Commits pane: a virtualized commit list (rows
  *  expand inline to files → diffs) plus a Load-more footer. The collapse/resize
- *  chrome is owned by the parent FilesGitPanel. */
+ *  chrome is its parent's. */
 export function CommitsSection({
   commits,
   wrapLines,

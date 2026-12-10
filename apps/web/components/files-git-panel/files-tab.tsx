@@ -9,19 +9,19 @@ import type { FileEntry } from './rpc';
 import { SCROLL_STYLE } from './styles';
 
 interface FilesTabProps {
-  listings: Map<string, FileEntry[] | null>;
-  expanded: Set<string>;
+  listings: ReadonlyMap<string, FileEntry[] | null>;
+  expanded: ReadonlySet<string>;
   rootError: string | null;
   onToggleDir: (path: string) => void;
   /** Single click opens a preview tab; `{ newTab: true }` (double click) opens
    * a permanent tab. */
   onOpenFile: (path: string, opts?: { newTab?: boolean }) => void;
   /** Project-relative paths of files with unsaved edits — shown with a dot. */
-  dirtyPaths?: Set<string>;
+  dirtyPaths?: ReadonlySet<string>;
   /** Project-relative path → git status letter, coloring changed file rows. */
-  statuses?: Map<string, string>;
+  statuses?: ReadonlyMap<string, string>;
   /** Folders containing a git change — tinted so changes show while collapsed. */
-  changedDirs?: Set<string>;
+  changedDirs?: ReadonlySet<string>;
 }
 
 /** Text color for a git status letter (VSCode convention). `''` = no change. */

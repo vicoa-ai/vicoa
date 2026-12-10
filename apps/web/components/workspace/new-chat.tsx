@@ -1,0 +1,109 @@
+'use client';
+
+import { useCallback, useMemo, useRef } from 'react';
+import dynamic from 'next/dynamic';
+import { useRouter } from 'next/navigation';
+import { Loader2 } from 'lucide-react';
+import { newSessionParams, type NewSessionTarget } from '@/components/dashboard/new-session-button';
+import type { NewSessionEmbed, StartedIn } from '@/app/dashboard/sessions/new/new-session-view';
+import { newChatDraftKey } from '@/lib/new-session-draft';
+import { canonicalPath } from '@/lib/project-paths';
+import { activeTab, findGroup, startChat } from '@/lib/workspace/layout';
+import type { TabBodyProps } from './tab-kinds';
+import { useWorkspaceSession } from './use-workspace-session';
+import { useWorkspace } from './workspace-context';
+
+function Loading() {
+  return (
+    <div className="flex h-full items-center justify-center">
+      <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+    </div>
+  );
+}
+
+// The composer is the new-session page's: loaded when a new chat first opens,
+// not with every session.
+const NewSessionView = dynamic(
+  () => import('@/app/dashboard/sessions/new/new-session-view').then((m) => m.NewSessionView),
+  { ssr: false, loading: Loading },
+);
+
+/**
+ * Where a new chat in this workspace starts: its folder on its machine. A
+ * worktree goes through its repo with the worktree picked, as the sidebar's
+ * "+" does. Null for a workspace without a folder.
+ */
+export function useNewChatTarget(): NewSessionTarget | null {
+  const { identity } = useWorkspace();
+  const session = useWorkspaceSession();
+  const repoRoot = session?.instance_metadata?.repo_root ?? null;
+  const worktreeName = session?.worktree_name ?? null;
+  return useMemo<NewSessionTarget | null>(() => {
+    if (!identity.cwd) return null;
+    if (worktreeName && repoRoot) {
+      return {
+        directory: repoRoot,
+        machineId: identity.machineId,
+        worktreePath: identity.cwd,
+        worktreeBranch: worktreeName,
+      };
+    }
+    return { directory: identity.cwd, machineId: identity.machineId };
+  }, [identity.cwd, identity.machineId, worktreeName, repoRoot]);
+}
+
+/**
+ * A new chat being written: the new-session composer, set to this
+ * workspace's folder. Once its session starts the tab becomes that session's
+ * chat, in place. A session started somewhere else (another folder, a new
+ * worktree) belongs to another workspace: the tab closes and that workspace
+ * opens on it.
+ */
+export function NewChatTabBody({ tab }: TabBodyProps) {
+  const ws = useWorkspace();
+  const wsRef = useRef(ws);
+  wsRef.current = ws;
+  const router = useRouter();
+  const target = useNewChatTarget();
+  const draftId = tab.ref.kind === 'new-chat' ? tab.ref.draftId : '';
+  const taskId = tab.ref.kind === 'new-chat' ? (tab.ref.taskId ?? null) : null;
+  const subtasks = tab.ref.kind === 'new-chat' ? (tab.ref.subtaskIds ?? []).join(',') : '';
+  const query = useMemo(() => {
+    if (!target) return null;
+    const params = newSessionParams(target);
+    // Started from a task: the composer opens with it (and its chosen
+    // sub-tasks) picked.
+    if (taskId) params.set('taskId', taskId);
+    if (taskId && subtasks) params.set('subtasks', subtasks);
+    return params.toString();
+  }, [target, taskId, subtasks]);
+  const params = useMemo(() => new URLSearchParams(query ?? ''), [query]);
+  const group = findGroup(ws.layout.root, ws.layout.focusedGroupId);
+  const focused = (group ? activeTab(group)?.id : null) === tab.id;
+
+  const onStarted = useCallback(
+    (instanceId: string, startedIn: StartedIn | null) => {
+      const { identity, update, closeTab } = wsRef.current;
+      const here =
+        startedIn !== null &&
+        identity.hasFolder &&
+        startedIn.machineId === identity.machineId &&
+        canonicalPath(startedIn.cwd, startedIn.homeDir ?? identity.homeDir) === identity.cwd;
+      if (here) {
+        update((layout) => startChat(layout, tab.id, instanceId));
+        return;
+      }
+      closeTab(tab.id);
+      router.push(`/dashboard/sessions/${encodeURIComponent(instanceId)}`);
+    },
+    [router, tab.id],
+  );
+
+  const embed = useMemo<NewSessionEmbed>(
+    () => ({ params, draftKey: newChatDraftKey(draftId), focused, onStarted }),
+    [params, draftId, focused, onStarted],
+  );
+  // The folder is read once, when the composer mounts: wait for it.
+  if (!draftId || query === null) return <Loading />;
+  return <NewSessionView embed={embed} />;
+}

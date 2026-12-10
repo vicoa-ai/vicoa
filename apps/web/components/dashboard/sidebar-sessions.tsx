@@ -41,7 +41,7 @@ import { AgentTypeIcon } from '@/components/dashboard/agent-type-icon';
 import { PrincipalAvatar } from '@/components/ui/principal-avatar';
 import { SessionRowAvatars } from '@/components/dashboard/session-participants';
 import { agentPrincipal, useAgentProfiles } from '@/lib/use-agent-profiles';
-import { SnakeLoader } from '@/components/dashboard/snake-loader';
+import { WorkingSpinner } from '@/components/dashboard/working-spinner';
 import {
   SessionActionsMenu,
   SessionActionContextMenuItems,
@@ -61,6 +61,19 @@ import { ProjectIcon } from '@/components/dashboard/task-ui';
 import { projectSettingsHref as settingsHrefForProject } from '@/lib/project-settings-route';
 import { newProjectFolder } from '@/lib/project-paths';
 import { useProjects } from '@/lib/use-projects';
+import { requestOpenSession } from '@/lib/workspace/session-signals';
+import { focusedChatId } from '@/lib/workspace/layout';
+import { loadLayout } from '@/lib/workspace/persist';
+import { rollupOf } from '@/lib/workspace/rollup';
+import { workspaceOfRow } from '@/lib/workspace/workspace-key';
+import {
+  SIDEBAR_COLLAPSE_PREF,
+  isRowCollapsed,
+  parseCollapseOverrides,
+  toggleRowCollapsed,
+  type CollapseOverrides,
+} from '@/lib/sidebar-collapse';
+import { WorkspaceRollupMark } from '@/components/dashboard/workspace-rollup-mark';
 import { machineLabeler, useMachines } from '@/lib/use-machines';
 import { toast } from '@/lib/toast';
 import { MachineSectionHeader } from '@/components/dashboard/machine-section-header';
@@ -554,12 +567,9 @@ export function SidebarSessions({
     updateInstanceStatus,
   } = useAgentDashboard();
 
-  // Row hover actions reuse the shared session-operations hook. Passing the
-  // selected id lets a delete of the currently-open session navigate to a
-  // neighbor. `togglePin` doesn't refetch on its own, so we drive `refreshData`.
-  const { togglePin, markAsComplete, archiveSessions, renameSession, deleteSession } = useSessionOperations(
-    selectedInstanceId ?? undefined,
-  );
+  // Row hover actions reuse the shared session-operations hook. `togglePin`
+  // doesn't refetch on its own, so we drive `refreshData`.
+  const { togglePin, markAsComplete, archiveSessions, renameSession, deleteSession } = useSessionOperations();
   const { copied: copiedSessionId, copy: copySessionId } = useCopyToClipboard();
 
   // Rename/delete confirmations reuse the shared dialogs, held locally.
@@ -608,7 +618,7 @@ export function SidebarSessions({
   );
 
   const handleDelete = useCallback(async (instanceId: string) => {
-    await deleteSession(instanceId, true);
+    await deleteSession(instanceId);
     onAfterCloseSession?.(instanceId);
   }, [deleteSession, onAfterCloseSession]);
 
@@ -1217,14 +1227,33 @@ export function SidebarSessions({
 
   // Collapsible groups: clicking a group label hides/shows its sessions.
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
-  const toggleGroupCollapsed = useCallback((key: string) => {
-    setCollapsedGroups((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
-  }, []);
+  // Grouped by project, the rows that are workspaces (a project without
+  // worktrees, and each checkout of one with them) start collapsed, and every
+  // group stays as the user left it across restarts. Time and status groups
+  // start open and forget.
+  const workspaceRows = groupBy === 'project';
+  const [collapseOverrides, setCollapseOverrides] = useState<CollapseOverrides>(() =>
+    parseCollapseOverrides(getPref<unknown>(SIDEBAR_COLLAPSE_PREF)),
+  );
+  const isGroupCollapsedAt = (key: string, workspaceRow: boolean): boolean =>
+    workspaceRows ? isRowCollapsed(collapseOverrides, key, workspaceRow) : collapsedGroups.has(key);
+  const toggleGroupCollapsed = useCallback(
+    (key: string, workspaceRow: boolean) => {
+      if (workspaceRows) {
+        const next = toggleRowCollapsed(collapseOverrides, key, workspaceRow);
+        setCollapseOverrides(next);
+        setPref(SIDEBAR_COLLAPSE_PREF, next);
+        return;
+      }
+      setCollapsedGroups((prev) => {
+        const next = new Set(prev);
+        if (next.has(key)) next.delete(key);
+        else next.add(key);
+        return next;
+      });
+    },
+    [workspaceRows, collapseOverrides],
+  );
 
   // Team rows start collapsed; the ones opened are remembered per project.
   const [expandedTeams, setExpandedTeams] = useState<Set<string>>(() => {
@@ -1261,11 +1290,28 @@ export function SidebarSessions({
     startTransition(() => {
       router.push(`/dashboard/sessions/${instance.id}`);
     });
+    // The session already in view: no navigation, but its workspace tab (if
+    // closed or behind another) comes back to the front.
+    requestOpenSession(instance.id);
     // Platform side effect (mark reviewed / auto-review) runs after navigation
     // is scheduled; order doesn't matter for the optimistic status flip. Not
     // for a session someone shared with us: its review state is the owner's.
     if (!instance.owner) onSessionOpened?.(instance);
   }, [navigatingId, router, onSessionOpened]);
+
+  // A workspace row's name opens the workspace as it was left: the chat it
+  // had in front, while that session is still listed and open, else the
+  // session that moved last.
+  const openWorkspace = useCallback(
+    (latest: AgentInstanceResponse) => {
+      const storage = typeof window === 'undefined' ? null : window.localStorage;
+      const layout = storage ? loadLayout(storage, workspaceOfRow(latest).key) : null;
+      const savedId = layout ? focusedChatId(layout) : null;
+      const saved = savedId ? recentInstances.find((i) => i.id === savedId) : undefined;
+      openSession(saved && !CLOSED_STATUSES.has(saved.status) ? saved : latest);
+    },
+    [recentInstances, openSession],
+  );
 
   // Clear the navigation spinner once the route lands on the opened session.
   useEffect(() => {
@@ -1891,7 +1937,10 @@ export function SidebarSessions({
         <Button
           variant="subtle"
           className={cn(
-            'w-full justify-start h-auto px-2 py-1.5 text-left',
+            // `flex`, not the button's `inline-flex`: an inline box sits on a
+            // text line, and a leading mark with no text of its own (the
+            // navigation spinner) moved that line's baseline and grew the row.
+            'flex w-full justify-start h-auto px-2 py-1.5 text-left',
             isSelected && ITEM_SELECTED,
             done && 'opacity-50',
           )}
@@ -1903,8 +1952,6 @@ export function SidebarSessions({
             <span className="flex items-center gap-1 min-w-0 truncate">
               {isNavigating ? (
                 <Loader2 className="h-3 w-3 shrink-0 animate-spin text-muted-foreground" />
-              ) : active ? (
-                <SnakeLoader size={13} />
               ) : (
                 <span className="relative flex-shrink-0 flex items-center">
                   {/* A session started from a saved agent wears that agent's
@@ -1941,15 +1988,20 @@ export function SidebarSessions({
                 {title}
               </span>
             </span>
-            {/* Right slot: awaiting-input blue dot, else the time. Reserves room
-                for the two hover actions and fades out on hover so they take
-                over the same space without covering the title. */}
+            {/* Right slot: the working spinner, else the awaiting-input blue
+                dot, else the time. Reserves room for the two hover actions and
+                fades out on hover so they take over the same space without
+                covering the title. */}
             <span className="flex-shrink-0 pl-2 min-w-[3rem] flex items-center justify-end gap-1.5 transition-opacity group-hover/session:opacity-0">
               {rowMachineLabel && (
                 <MachineBadge label={rowMachineLabel} className="max-w-[5rem]" />
               )}
               <SessionRowAvatars people={people} />
-              {unread ? (
+              {active ? (
+                <span className="flex text-muted-foreground" aria-label="Working" title="Working">
+                  <WorkingSpinner />
+                </span>
+              ) : unread ? (
                 <span
                   className="h-2 w-2 rounded-full bg-sky-400"
                   aria-label="Awaiting input"
@@ -2046,7 +2098,26 @@ export function SidebarSessions({
     // their machines, so a section of one of yours has none.
     const team = scope === null ? (teamByProject.get(key) ?? []) : [];
     if (!split && !empty && instances.length === 0 && team.length === 0) return null;
-    const isGroupCollapsed = label !== null && collapsedGroups.has(groupKey);
+    // A project without worktrees shown is a workspace row; a project with
+    // them keeps its header, and its checkouts are the workspace rows.
+    const workspaceRow = workspaceRows && isDraggableProject && !split;
+    const isGroupCollapsed = label !== null && isGroupCollapsedAt(groupKey, workspaceRow);
+    // What its sessions are doing, for the right end of the row while it is
+    // collapsed. Only the sessions the sidebar holds count: those that pass
+    // its filters and have loaded.
+    const rollup = workspaceRow ? rollupOf(instances, livenessNow) : null;
+    const latest = rollup?.latest ?? null;
+    // The workspace in view has nothing left to open, so there its name
+    // shows or hides its sessions, as the chevron does.
+    const holdsCurrent = workspaceRow && instances.some((i) => i.id === selectedInstanceId);
+    const openRow = latest
+      ? holdsCurrent
+        ? () => toggleGroupCollapsed(groupKey, workspaceRow)
+        : () => openWorkspace(latest)
+      : null;
+    // Collapsed over the session in view, the row is highlighted as that
+    // session's own row would be.
+    const holdsSelected = holdsCurrent && isGroupCollapsed;
     // The DB project this group maps to (only meaningful when
     // grouping by project — time/status keys aren't project ids).
     // Drives the leading icon, the Archive action, and the settings
@@ -2082,6 +2153,14 @@ export function SidebarSessions({
       followedShared && (followedShared.scopes ?? []).includes('automations')
         ? `/dashboard/automation?project=${encodeURIComponent(followedShared.id)}`
         : null;
+    const groupChevron = (
+      <ChevronRight
+        className={cn(
+          'h-3 w-3 shrink-0 text-muted-foreground/50 transition-transform group-hover/label:text-muted-foreground',
+          !isGroupCollapsed && 'rotate-90',
+        )}
+      />
+    );
     const projectHeader = label ? (
       // Wrapper carries the drag handle and hover group so the
       // collapse toggle, actions menu, and "+" can be sibling buttons
@@ -2101,6 +2180,8 @@ export function SidebarSessions({
         className={cn(
           'group/label flex w-full items-center gap-1 px-2 py-1 mt-2 first:mt-0',
           canDrag && 'cursor-grab active:cursor-grabbing',
+          workspaceRow && 'relative',
+          holdsSelected && cn('rounded-md', ITEM_SELECTED),
         )}
       >
         <button
@@ -2108,10 +2189,14 @@ export function SidebarSessions({
           onClick={
             empty && newSessionTarget
               ? () => router.push(newSessionTarget)
-              : () => toggleGroupCollapsed(groupKey)
+              : (openRow ?? (() => toggleGroupCollapsed(groupKey, workspaceRow)))
           }
-          aria-expanded={empty ? undefined : !isGroupCollapsed}
-          className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left"
+          aria-expanded={empty || openRow ? undefined : !isGroupCollapsed}
+          className={cn(
+            'flex min-w-0 cursor-pointer items-center gap-1.5 text-left',
+            // A workspace row's chevron is its own button, right after the name.
+            !(openRow && !empty) && 'flex-1',
+          )}
         >
           {/* Project groups show the DB project's image/emoji, or a
               folder that opens with the group; time/status groups
@@ -2133,15 +2218,24 @@ export function SidebarSessions({
           <span className="truncate text-[0.8rem] font-normal text-muted-foreground">
             {label}
           </span>
-          {!empty && (
-            <ChevronRight
-              className={cn(
-                'h-3 w-3 shrink-0 text-muted-foreground/50 transition-transform group-hover/label:text-muted-foreground',
-                !isGroupCollapsed && 'rotate-90',
-              )}
-            />
-          )}
+          {!empty && !openRow && groupChevron}
         </button>
+        {!empty && openRow && (
+          <>
+            <button
+              type="button"
+              onClick={() => toggleGroupCollapsed(groupKey, workspaceRow)}
+              aria-expanded={!isGroupCollapsed}
+              aria-label={isGroupCollapsed ? `Expand ${label}` : `Collapse ${label}`}
+              className="flex shrink-0 cursor-pointer items-center self-stretch"
+            >
+              {groupChevron}
+            </button>
+            {/* The rest of the row opens it too; the name is the keyboard's way. */}
+            <span aria-hidden onClick={openRow} className="flex-1 cursor-pointer self-stretch" />
+          </>
+        )}
+        {isGroupCollapsed && rollup && <WorkspaceRollupMark rollup={rollup} />}
         {(projectSettingsHref ||
           canArchiveProject ||
           canShareProject ||
@@ -2294,7 +2388,12 @@ export function SidebarSessions({
                 )
               : subs.map((rsub) => {
                   const subKey = scope === null ? rsub.key : `${scope}::${rsub.key}`;
-                const isSubCollapsed = collapsedGroups.has(subKey);
+                  const isSubCollapsed = isGroupCollapsedAt(subKey, workspaceRows);
+                  const subRollup = workspaceRows ? rollupOf(rsub.instances, livenessNow) : null;
+                  const subLatest = subRollup?.latest ?? null;
+                  const subCurrent =
+                    workspaceRows && rsub.instances.some((i) => i.id === selectedInstanceId);
+                  const toggleSub = () => toggleGroupCollapsed(subKey, workspaceRows);
                   const remove = rsub.remove;
                   return (
                     <div key={rsub.key}>
@@ -2302,7 +2401,18 @@ export function SidebarSessions({
                         label={rsub.label}
                         checkoutRef={rsub.checkoutRef}
                         collapsed={isSubCollapsed}
-                        onToggleCollapsed={() => toggleGroupCollapsed(subKey)}
+                        onToggleCollapsed={toggleSub}
+                        // In the workspace in view, the name shows or hides
+                        // its sessions instead: there is nothing to open.
+                        onOpen={
+                          subLatest
+                            ? subCurrent
+                              ? toggleSub
+                              : () => openWorkspace(subLatest)
+                            : undefined
+                        }
+                        rollup={subRollup}
+                        current={subCurrent}
                         newSessionDirectory={rsub.directory}
                         machineId={rsub.machineId}
                         machineLabel={rsub.machineLabel}
