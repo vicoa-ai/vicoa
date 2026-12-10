@@ -184,7 +184,7 @@ function markSessionHasPrompt(instanceId: string, hasPrompt: boolean) {
 /**
  * Hand a new worktree's setup commands the daemon did NOT run (from the
  * spawn-session result) to the session view. Same one-app-run sessionStorage
- * hand-off as markSessionHasPrompt; the FilesGitPanel reads and clears it once,
+ * hand-off as markSessionHasPrompt; the session's workspace reads and clears it once,
  * so setup never re-runs on a later visit. The daemon runs a trusted repo's
  * setup itself and returns no commands — the header's WorktreeSetupBadge shows
  * that run's progress instead.

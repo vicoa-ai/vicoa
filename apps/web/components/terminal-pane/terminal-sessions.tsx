@@ -21,7 +21,7 @@ import {
 /**
  * Keep-alive terminal sessions (desktop only).
  *
- * Terminal panes used to live inside FilesGitPanel, so switching sessions
+ * Terminal panes used to live inside the old files panel, so switching sessions
  * unmounted them and killed their ptys. This provider owns every terminal for
  * the lifetime of the app instead: panes are mounted in a layer that never
  * unmounts (until the tab is closed), and the visible pane is geometry-synced

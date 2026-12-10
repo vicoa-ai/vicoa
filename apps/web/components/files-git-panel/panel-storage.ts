@@ -1,5 +1,5 @@
 // The persisted, always-present panel tabs. Terminal tabs are dynamic
-// (managed in files-git-panel.tsx / terminal-sessions.tsx, desktop-only) and
+// (managed in terminal-sessions.tsx, desktop-only) and
 // never a value of PanelTab; their *layout* (which tabs, at which cwd) is
 // persisted separately as part of the per-session workspace layout below, so
 // it can be restored on relaunch as fresh shells.

@@ -124,7 +124,7 @@ export const SHORTCUT_DEFS: ShortcutDef[] = [
     defaultCombo: { code: 'KeyP', meta: true, shift: false, alt: false },
   },
   // Panel tab cycling is Ctrl+Tab / Ctrl+Shift+Tab — a fixed, cross-platform
-  // binding handled directly in FilesGitPanel. It isn't rebindable here because
+  // binding handled directly by the workspace. It isn't rebindable here because
   // this combo model has no Control modifier (only the per-platform "primary"
   // ⌘/Ctrl), so it can't represent literal Ctrl+Tab on macOS.
   {
