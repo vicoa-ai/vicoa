@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ReferenceLink } from '@/components/workspace/reference-link';
 import useSWR from 'swr';
-import { CalendarClock, FolderOpen, GitBranch, LayoutList, Laptop } from 'lucide-react';
+import { CalendarClock, FolderOpen, GitBranch, Laptop, ListCollapse } from 'lucide-react';
 
 import { NO_PROJECT_LABEL, ProjectIcon, StatusIcon, TaskIdentifier } from '@/components/dashboard/task-ui';
 import { rpcGitStatus } from '@/components/files-git-panel/rpc';
@@ -142,7 +142,7 @@ export function SessionSummaryToggle({
             shown ? 'text-foreground' : 'text-muted-foreground',
           )}
         >
-          <LayoutList className="h-3.5 w-3.5" />
+          <ListCollapse className="h-3.5 w-3.5" />
         </button>
       </PopoverTrigger>
       {/* Portaled, but it opens over the header's bottom edge: in the desktop
