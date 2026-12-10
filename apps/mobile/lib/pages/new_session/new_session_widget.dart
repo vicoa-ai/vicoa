@@ -616,6 +616,7 @@ class _NewSessionWidgetState extends State<NewSessionWidget>
       catalog: catalog,
       initial: initial,
       availableAgents: _model.selectedMachineAvailableAgents,
+      cliTarget: _model.selectedMachineCliTarget,
     );
     if (!mounted || result == null) return;
     setState(() => _model.setSessionConfig(result));

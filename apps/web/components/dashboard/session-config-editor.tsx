@@ -7,9 +7,11 @@ import {
   agentPickerLabel,
   defaultsFor,
   reconcileAgainst,
+  visibleEntries,
   type AgentCatalog,
   type CatalogEnumEntry,
   type CatalogModel,
+  type CliTarget,
   type SessionConfig,
 } from '@/lib/agent-catalog';
 import type { AgentProfile, TeamSummary } from '@/lib/backend-api';
@@ -57,6 +59,7 @@ export function SessionConfigEditor({
   disabled,
   side = 'bottom',
   savedAgents,
+  cliTarget,
 }: {
   value: SessionConfig;
   onChange: (next: SessionConfig) => void;
@@ -65,6 +68,9 @@ export function SessionConfigEditor({
   /** Preferred open direction for the chip dropdowns (default down). */
   side?: 'top' | 'bottom';
   savedAgents?: SavedAgentChoice;
+  /** The machine the config runs on. Entries gated on a CLI version (Codex
+   *  `max`, `ultra`) are offered only when it is given and new enough. */
+  cliTarget?: CliTarget;
 }) {
   const selectedProfile =
     savedAgents?.profiles.find((p) => p.id === savedAgents.selectedId) ?? null;
@@ -82,19 +88,21 @@ export function SessionConfigEditor({
   );
   const modelEntries = activeAgentDef?.models ?? null;
 
-  const visibleThinking: CatalogEnumEntry[] = useMemo(() => {
-    if (!activeAgentDef?.thinking_efforts?.length) return [];
-    const optIns = new Set(activeModelDef?.thinking_efforts ?? []);
-    return activeAgentDef.thinking_efforts.filter((e) => !e.opt_in || optIns.has(e.id));
-  }, [activeAgentDef, activeModelDef]);
+  const cliVersion = cliTarget?.cliVersion;
+  const visibleThinking: CatalogEnumEntry[] = useMemo(
+    () => visibleEntries(activeAgentDef?.thinking_efforts, activeModelDef?.thinking_efforts, cliVersion),
+    [activeAgentDef, activeModelDef, cliVersion],
+  );
 
-  const visibleReasoning: CatalogEnumEntry[] = activeAgentDef?.reasoning_efforts ?? [];
+  const visibleReasoning: CatalogEnumEntry[] = useMemo(
+    () => visibleEntries(activeAgentDef?.reasoning_efforts, activeModelDef?.reasoning_efforts, cliVersion),
+    [activeAgentDef, activeModelDef, cliVersion],
+  );
 
-  const visiblePermission: CatalogEnumEntry[] = useMemo(() => {
-    if (!activeAgentDef?.permission_modes?.length) return [];
-    const optIns = new Set(activeModelDef?.permission_modes ?? []);
-    return activeAgentDef.permission_modes.filter((e) => !e.opt_in || optIns.has(e.id));
-  }, [activeAgentDef, activeModelDef]);
+  const visiblePermission: CatalogEnumEntry[] = useMemo(
+    () => visibleEntries(activeAgentDef?.permission_modes, activeModelDef?.permission_modes, cliVersion),
+    [activeAgentDef, activeModelDef, cliVersion],
+  );
 
   const visibleModes: CatalogEnumEntry[] = activeAgentDef?.modes ?? [];
 
@@ -114,7 +122,7 @@ export function SessionConfigEditor({
 
   const updateField = (patch: Partial<SessionConfig>) => {
     const merged: SessionConfig = { ...value, ...patch, agent: value.agent };
-    onChange(patch.model !== undefined ? reconcileAgainst(merged, catalog) : merged);
+    onChange(patch.model !== undefined ? reconcileAgainst(merged, catalog, cliTarget) : merged);
   };
 
   return (
@@ -238,7 +246,7 @@ export function SessionConfigEditor({
           contentClassName="w-44"
           chip={
             <span className="min-w-0 truncate">
-              {visibleReasoning.find((e) => e.id === value.reasoning_effort)?.label ?? 'Effort'}
+              {activeAgentDef?.reasoning_efforts?.find((e) => e.id === value.reasoning_effort)?.label ?? 'Effort'}
             </span>
           }
         >

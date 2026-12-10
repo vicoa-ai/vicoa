@@ -188,6 +188,8 @@ vicoa session start --dir ~/projects/api \
 | `--prompt <text>` | — | Optional first user message; omit to start the session blank |
 | `--task <TASK_UUID>` | — | Link the new session to a task (full UUID, from `vicoa task ls`) |
 
+Codex also takes `--effort max` and `--effort ultra`, on the models that offer them (`--list-models --agent codex` names them). The machine that runs the session needs Vicoa CLI 1.10.8 or later for these two: `start` refuses them, before sending anything, for a model that doesn't offer them or a machine on an older or unknown CLI.
+
 **Kick-off & discovery**
 
 | Flag | Default | Meaning |
@@ -655,7 +657,7 @@ Give it a session config with the convenience flags, or a full JSON blob:
 |---|---|
 | `--agent <name>` | Agent to run, e.g. `claude`, `codex`, `opencode` (required unless `--session-config-json`) |
 | `--model <slug>` | Model slug for the agent |
-| `--effort <level>` | Reasoning/thinking effort — **claude & codex only** |
+| `--effort <level>` | Reasoning/thinking effort — **claude & codex only**. Codex `max` and `ultra` run only on a machine with Vicoa CLI 1.10.8 or later, which this command doesn't check |
 | `--permission-mode <mode>` | Agent permission mode, e.g. `plan`, `acceptEdits` |
 | `--session-config-json <JSON>` | Full config object; overrides the above; must include `"agent"` |
 | `--agent-profile <NAME>` | Run a saved agent (`vicoa agent ls`) instead of the flags above. Each run uses the agent as it is at that time, and its session shows as that agent. On `update`, `none` unlinks it |

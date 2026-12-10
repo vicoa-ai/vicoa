@@ -348,6 +348,7 @@ class _AutomationEditSheetState extends State<_AutomationEditSheet> {
       initialAgentProfileId: _agentProfileId,
       teamNames: _teamNames,
       machineSupportsInstructions: machineSupportsSystemPrompt(_machine),
+      cliTarget: _machine == null ? null : CliTarget(cliVersion(_machine)),
       availableAgents: parseAvailableAgents(_machine),
     );
     if (picked == null) return;

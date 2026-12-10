@@ -463,6 +463,38 @@ class TestBuildSpawnMetadata:
             )
         assert exc.value.code == 2
 
+    def test_codex_model_specific_effort_on_a_model_that_has_it(self):
+        meta = I._validate_and_build_metadata(
+            self._args(model="gpt-6.2-sol", effort="ultra"), "codex"
+        )
+        assert meta == {"model": "gpt-6.2-sol", "reasoning_effort": "ultra"}
+
+    def test_codex_model_specific_effort_on_a_model_without_it_exits(self, capsys):
+        with pytest.raises(SystemExit) as exc:
+            I._validate_and_build_metadata(
+                self._args(model="gpt-5.5", effort="max"), "codex"
+            )
+        assert exc.value.code == 2
+        err = capsys.readouterr().err
+        assert "isn't offered by gpt-5.5" in err
+        assert "low, medium, high, xhigh." in err
+
+    def test_codex_ultra_on_luna_exits(self):
+        with pytest.raises(SystemExit):
+            I._validate_and_build_metadata(
+                self._args(model="gpt-6-luna", effort="ultra"), "codex"
+            )
+
+    def test_codex_model_specific_effort_without_a_catalog_model_passes(self):
+        # No --model (codex picks it) or one the catalog doesn't know: codex decides.
+        assert I._validate_and_build_metadata(self._args(effort="max"), "codex") == {
+            "reasoning_effort": "max"
+        }
+        meta = I._validate_and_build_metadata(
+            self._args(model="gpt-7-preview", effort="max"), "codex"
+        )
+        assert meta["reasoning_effort"] == "max"
+
 
 class TestSessionStart:
     def _args(self, **over):
@@ -540,6 +572,58 @@ class TestSessionStart:
         patch = [c for c in calls if c[0] == "PATCH"][0]
         assert patch[1] == "/api/v1/agent-instances/inst-1"
         assert patch[2] == {"task_id": "task-uuid"}
+
+    def _codex_max(self, **over):
+        return self._args(agent="codex", model="gpt-6.2-sol", effort="max", **over)
+
+    def _machine(self, cli_version):
+        machine: dict[str, object] = {
+            "machine_id": "mach-1234",
+            "display_name": "Laptop",
+            "hostname": "host",
+            "last_heartbeat_at": _iso_ago(5),
+        }
+        if cli_version is not None:
+            machine["metadata"] = {"cli_version": cli_version}
+        return machine
+
+    @pytest.mark.parametrize("cli_version", ["1.10.8", "1.10.10", "1.11.0"])
+    def test_model_specific_effort_on_a_new_enough_cli(self, monkeypatch, cli_version):
+        calls = []
+        monkeypatch.setattr(
+            I,
+            "request",
+            self._fake_request(calls, machines=[self._machine(cli_version)]),
+        )
+        assert I._cmd_start(self._codex_max(), "key") == 0
+        post = [c for c in calls if c[0] == "POST"][0]
+        assert post[2]["metadata"]["reasoning_effort"] == "max"
+
+    @pytest.mark.parametrize("cli_version", ["1.9.9", "1.10.4", "1.10.7", None])
+    def test_model_specific_effort_on_an_old_or_unknown_cli_exits(
+        self, monkeypatch, capsys, cli_version
+    ):
+        calls = []
+        monkeypatch.setattr(
+            I,
+            "request",
+            self._fake_request(calls, machines=[self._machine(cli_version)]),
+        )
+        with pytest.raises(SystemExit) as exc:
+            I._cmd_start(self._codex_max(), "key")
+        assert exc.value.code == 2
+        assert not [c for c in calls if c[0] == "POST"]
+        err = capsys.readouterr().err
+        assert "needs the Vicoa CLI 1.10.8 or later on Laptop" in err
+        assert (cli_version or "an unknown version") in err
+
+    def test_common_effort_needs_no_cli_version(self, monkeypatch):
+        calls = []
+        monkeypatch.setattr(
+            I, "request", self._fake_request(calls, machines=[self._machine(None)])
+        )
+        args = self._args(agent="codex", model="gpt-6.2-sol", effort="xhigh")
+        assert I._cmd_start(args, "key") == 0
 
     def test_missing_dir_returns_2(self, monkeypatch):
         def boom(*a, **k):

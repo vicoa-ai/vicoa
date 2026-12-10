@@ -170,7 +170,7 @@ not in this terminal.
 | `--agent <name>` | `claude` | Agent to run — every supported agent **except `amp`**, which only runs locally. Also filters `--list-models` |
 | `--agent-profile <NAME>` | — | Start from a saved agent (`vicoa agent ls`); explicit flags still win |
 | `--model <slug>` | — | Model slug |
-| `--effort <level>` | — | Reasoning effort (claude/codex) |
+| `--effort <level>` | — | Reasoning effort (claude/codex). Codex `max`/`ultra` only on the models that list them, and only on a machine with CLI 1.10.8+ (refused otherwise) |
 | `--permission-mode <mode>` | — | Permission mode (claude/codex/ACP agents) |
 | `--opencode-mode <mode>` | — | OpenCode mode (`build`\|`plan`) |
 | `--prompt <text>` | — | First user message; omit to start blank |
@@ -506,7 +506,7 @@ to recurring schedules — sending it alone on update re-times the next run).
 |---|---|
 | `--agent <name>` | Agent to run (e.g. `claude`, `codex`, `opencode`). Required unless `--session-config-json` |
 | `--model <slug>` | Model slug for the agent |
-| `--effort <level>` | Reasoning/thinking effort — **claude & codex only** (maps to `thinking_effort` / `reasoning_effort`) |
+| `--effort <level>` | Reasoning/thinking effort — **claude & codex only** (maps to `thinking_effort` / `reasoning_effort`). Codex `max`/`ultra` run only on a machine with CLI 1.10.8+, which this command doesn't check |
 | `--permission-mode <mode>` | Agent permission mode (e.g. `plan`, `acceptEdits`) |
 | `--session-config-json <JSON>` | Full config object; overrides the above; must include `"agent"` |
 | `--agent-profile <NAME>` | Run a saved agent (`vicoa agent ls`) instead: its provider, config and instructions as they are at each run, and the session shows as that agent. Can't be combined with the flags above |

@@ -1,6 +1,7 @@
 // Backend API Client
 // This client integrates with the backend API
 
+import { withOptInEfforts } from '@/lib/agent-catalog';
 import { getBrowserAccessToken } from '@/lib/auth/browser-token';
 import { getCloudApiBase, getDesktopConfig } from '@/lib/runtime-config';
 import type { LiveState } from '@/lib/session-liveness';
@@ -2118,7 +2119,8 @@ class BackendAPI {
    * is small (~3 KB) and only loaded once per page open.
    */
   async getAgentCatalog(): Promise<import('./agent-catalog').AgentCatalog> {
-    return this.request<import('./agent-catalog').AgentCatalog>('/api/v1/agent-catalog');
+    const catalog = await this.request<import('./agent-catalog').AgentCatalog>('/api/v1/agent-catalog');
+    return withOptInEfforts(catalog);
   }
 
   /**

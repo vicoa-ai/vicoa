@@ -34,24 +34,65 @@ String customAgentLabel(String agentId) => agentId
 /// active model's per-model array explicitly opts in by id. Entries without
 /// the flag are "common" and shown for every model.
 class CatalogEnumEntry {
-  CatalogEnumEntry({required this.id, required this.label, this.isDefault = false, this.optIn = false, this.description});
+  CatalogEnumEntry({required this.id, required this.label, this.isDefault = false, this.optIn = false, this.minCliVersion, this.description});
   final String id;
   final String label;
   final bool isDefault;
   final bool optIn;
+  /// The oldest Vicoa CLI whose daemon accepts this id. A machine running an
+  /// older CLI, or one that reports no version, is never offered the entry:
+  /// its daemon would refuse the spawn.
+  final String? minCliVersion;
   final String? description;
 
-  factory CatalogEnumEntry.fromJson(Map<String, dynamic> json) => CatalogEnumEntry(
+  factory CatalogEnumEntry.fromJson(Map<String, dynamic> json, {bool optIn = false}) => CatalogEnumEntry(
         id: json['id'] as String,
         label: (json['label'] as String?) ?? _labelFallback(json['id'] as String),
         isDefault: json['is_default'] as bool? ?? false,
-        optIn: json['opt_in'] as bool? ?? false,
+        optIn: optIn || (json['opt_in'] as bool? ?? false),
+        minCliVersion: json['min_cli_version'] as String?,
         description: json['description'] as String?,
       );
 }
 
+/// `"1.10.8"` -> `[1, 10, 8]`; null when it doesn't start with a number.
+List<int>? _versionParts(String version) {
+  final m = RegExp(r'^\s*v?(\d+)(?:\.(\d+))?(?:\.(\d+))?').firstMatch(version);
+  if (m == null) return null;
+  return [int.parse(m.group(1)!), int.parse(m.group(2) ?? '0'), int.parse(m.group(3) ?? '0')];
+}
+
+/// Whether a machine's CLI version is [minimum] or newer, compared as numbers
+/// (`1.10.10` is newer than `1.9.9`). An unknown version is never new enough.
+/// Mirrors `cliVersionAtLeast` in `apps/web/lib/agent-catalog.ts`.
+bool cliVersionAtLeast(String? version, String minimum) {
+  final have = (version == null || version.isEmpty) ? null : _versionParts(version);
+  final want = _versionParts(minimum);
+  if (have == null || want == null) return false;
+  for (var i = 0; i < 3; i++) {
+    if (have[i] != want[i]) return have[i] > want[i];
+  }
+  return true;
+}
+
+/// The machine a config will run on, as far as gated entries care: its CLI
+/// version, null when it reports none.
+class CliTarget {
+  const CliTarget(this.cliVersion);
+  final String? cliVersion;
+}
+
+/// The entries a picker offers: every common entry, the opt-in ones the model
+/// names in [optIns], and of those with a `minCliVersion` only what the
+/// machine's CLI ([cliVersion]) accepts: none when it is unknown.
+List<CatalogEnumEntry> visibleEntries(List<CatalogEnumEntry> entries, List<String>? optIns, String? cliVersion) => entries
+    .where((e) =>
+        (!e.optIn || (optIns?.contains(e.id) ?? false)) &&
+        (e.minCliVersion == null || cliVersionAtLeast(cliVersion, e.minCliVersion!)))
+    .toList();
+
 class CatalogModel {
-  CatalogModel({required this.id, required this.label, this.description, this.isDefault = false, this.thinkingEfforts, this.permissionModes, this.defaultThinkingEffort});
+  CatalogModel({required this.id, required this.label, this.description, this.isDefault = false, this.thinkingEfforts, this.permissionModes, this.defaultThinkingEffort, this.reasoningEfforts});
   final String id;
   final String label;
   final String? description;
@@ -68,6 +109,8 @@ class CatalogModel {
   /// Opus 4.7+ default to `xhigh` (they're the only models with the depth
   /// to justify going above the agent-level `high` baseline).
   final String? defaultThinkingEffort;
+  /// The opt-in `reasoningEfforts` this Codex model adds (`max`, `ultra`).
+  final List<String>? reasoningEfforts;
 
   factory CatalogModel.fromJson(Map<String, dynamic> json) => CatalogModel(
         id: json['id'] as String,
@@ -77,6 +120,7 @@ class CatalogModel {
         thinkingEfforts: (json['thinking_efforts'] as List?)?.map((e) => e as String).toList(),
         permissionModes: (json['permission_modes'] as List?)?.map((e) => e as String).toList(),
         defaultThinkingEffort: json['default_thinking_effort'] as String?,
+        reasoningEfforts: (json['reasoning_efforts'] as List?)?.map((e) => e as String).toList(),
       );
 }
 
@@ -114,10 +158,25 @@ class CatalogAgent {
         supportsSteer: json['supports_steer'] == true,
         models: (json['models'] as List?)?.map((m) => CatalogModel.fromJson(Map<String, dynamic>.from(m as Map))).toList(),
         thinkingEfforts: ((json['thinking_efforts'] as List?) ?? const []).map((e) => CatalogEnumEntry.fromJson(Map<String, dynamic>.from(e as Map))).toList(),
-        reasoningEfforts: ((json['reasoning_efforts'] as List?) ?? const []).map((e) => CatalogEnumEntry.fromJson(Map<String, dynamic>.from(e as Map))).toList(),
+        reasoningEfforts: _reasoningEffortsFromJson(json),
         permissionModes: ((json['permission_modes'] as List?) ?? const []).map((e) => CatalogEnumEntry.fromJson(Map<String, dynamic>.from(e as Map))).toList(),
         modes: ((json['modes'] as List?) ?? const []).map((e) => CatalogEnumEntry.fromJson(Map<String, dynamic>.from(e as Map))).toList(),
       );
+}
+
+/// `reasoning_efforts` with `opt_in_reasoning_efforts` appended, marked opt-in.
+/// The server sends the model-specific efforts apart so builds that predate
+/// them (they show every `reasoning_efforts` entry on every model) never see
+/// them; this build merges them and filters per model ([visibleEntries]).
+List<CatalogEnumEntry> _reasoningEffortsFromJson(Map<String, dynamic> json) {
+  final common = ((json['reasoning_efforts'] as List?) ?? const [])
+      .map((e) => CatalogEnumEntry.fromJson(Map<String, dynamic>.from(e as Map)))
+      .toList();
+  final ids = common.map((e) => e.id).toSet();
+  final extra = ((json['opt_in_reasoning_efforts'] as List?) ?? const [])
+      .map((e) => CatalogEnumEntry.fromJson(Map<String, dynamic>.from(e as Map), optIn: true))
+      .where((e) => !ids.contains(e.id));
+  return [...common, ...extra];
 }
 
 class AgentCatalog {
@@ -245,7 +304,11 @@ class SessionConfig {
   /// Reconcile a stored config against the live catalog: stale values fall
   /// back to catalog defaults silently (plan §3.5 step 3). Returns a new
   /// SessionConfig — never mutates.
-  SessionConfig reconcileAgainst(AgentCatalog catalog) {
+  ///
+  /// [target] is the machine the config will run on. Given, an entry gated on
+  /// a CLI version that machine lacks falls back too. Left out (no machine
+  /// yet, or a stored config only being shown), gated values stay as they are.
+  SessionConfig reconcileAgainst(AgentCatalog catalog, {CliTarget? target}) {
     final agent = catalog.agentById(this.agent);
     if (agent == null) return SessionConfig.defaultsFor(catalog, this.agent);
 
@@ -276,8 +339,9 @@ class SessionConfig {
     // the additive shape: agent-level is the basic set + label registry;
     // per-model arrays add extras.
     bool isVisibleForModel(CatalogEnumEntry entry, List<String>? optIns) {
-      if (!entry.optIn) return true;
-      return optIns != null && optIns.contains(entry.id);
+      if (entry.optIn && !(optIns?.contains(entry.id) ?? false)) return false;
+      final gate = entry.minCliVersion;
+      return target == null || gate == null || cliVersionAtLeast(target.cliVersion, gate);
     }
 
     String? pickWithModelFilter(
@@ -302,7 +366,7 @@ class SessionConfig {
       agent: this.agent,
       model: nextModel,
       thinkingEffort: pickWithModelFilter(agent.thinkingEfforts, modelDef?.thinkingEfforts, thinkingEffort, perModelDefault: modelDef?.defaultThinkingEffort),
-      reasoningEffort: agent.reasoningEfforts.isEmpty ? null : (inEnum(agent.reasoningEfforts, reasoningEffort) ? reasoningEffort : defaultEnum(agent.reasoningEfforts)),
+      reasoningEffort: pickWithModelFilter(agent.reasoningEfforts, modelDef?.reasoningEfforts, reasoningEffort),
       permissionMode: pickWithModelFilter(agent.permissionModes, modelDef?.permissionModes, permissionMode),
       opencodeMode: agent.modes.isEmpty ? null : (inEnum(agent.modes, opencodeMode) ? opencodeMode : defaultEnum(agent.modes)),
     );
@@ -450,7 +514,7 @@ String sessionConfigSummary(AgentCatalog catalog, SessionConfig config) {
 /// the flag today; this comment is the rule.
 const String _agentCatalogFallbackJson = r'''
 {
-  "version": "2026-11-26-2",
+  "version": "2026-12-10",
   "min_cli_version": "1.20.0",
   "min_client_version": "0.42.0",
   "agents": [
@@ -496,19 +560,23 @@ const String _agentCatalogFallbackJson = r'''
       "supports_steer": true,
       "models": [
         {"id": "gpt-5.5", "label": "GPT-5.5", "is_default": true},
-        {"id": "gpt-6.2-sol", "label": "GPT-6.2-Sol"},
-        {"id": "gpt-6.2-astra", "label": "GPT-6.2-Astra"},
-        {"id": "gpt-6.1-terra", "label": "GPT-6.1 Terra"},
-        {"id": "gpt-6-luna", "label": "GPT-6-Luna"},
-        {"id": "gpt-5.6-sol", "label": "GPT-5.6-Sol"},
-        {"id": "gpt-5.6-terra", "label": "GPT-5.6-Terra"},
-        {"id": "gpt-5.6-luna", "label": "GPT-5.6-Luna"}
+        {"id": "gpt-6.2-sol", "label": "GPT-6.2-Sol", "reasoning_efforts": ["max", "ultra"]},
+        {"id": "gpt-6.2-astra", "label": "GPT-6.2-Astra", "reasoning_efforts": ["max", "ultra"]},
+        {"id": "gpt-6.1-terra", "label": "GPT-6.1 Terra", "reasoning_efforts": ["max", "ultra"]},
+        {"id": "gpt-6-luna", "label": "GPT-6-Luna", "reasoning_efforts": ["max"]},
+        {"id": "gpt-5.6-sol", "label": "GPT-5.6-Sol", "reasoning_efforts": ["max", "ultra"]},
+        {"id": "gpt-5.6-terra", "label": "GPT-5.6-Terra", "reasoning_efforts": ["max", "ultra"]},
+        {"id": "gpt-5.6-luna", "label": "GPT-5.6-Luna", "reasoning_efforts": ["max"]}
       ],
       "reasoning_efforts": [
         {"id": "low", "label": "Low"},
         {"id": "medium", "label": "Medium", "is_default": true},
         {"id": "high", "label": "High"},
         {"id": "xhigh", "label": "Extra High"}
+      ],
+      "opt_in_reasoning_efforts": [
+        {"id": "max", "label": "Max", "opt_in": true, "min_cli_version": "1.10.8"},
+        {"id": "ultra", "label": "Ultra", "opt_in": true, "min_cli_version": "1.10.8"}
       ],
       "permission_modes": [
         {"id": "default", "label": "Default", "is_default": true},
@@ -794,6 +862,7 @@ AgentCatalog catalogWithCachedModels(
         thinkingEfforts: known.thinkingEfforts,
         permissionModes: known.permissionModes,
         defaultThinkingEffort: known.defaultThinkingEffort,
+        reasoningEfforts: known.reasoningEfforts,
       );
     }).toList();
     // Keep the agent's "defer to its own model" sentinel (the isDefault

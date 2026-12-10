@@ -317,4 +317,94 @@ void main() {
       expect(merged.agentById('qwen')!.supportsSteer, isFalse);
     });
   });
+
+  group('cliVersionAtLeast', () {
+    test('compares as numbers, not text', () {
+      expect(cliVersionAtLeast('1.9.9', '1.10.8'), isFalse);
+      expect(cliVersionAtLeast('1.10.4', '1.10.8'), isFalse);
+      expect(cliVersionAtLeast('1.10.7', '1.10.8'), isFalse);
+      expect(cliVersionAtLeast('1.10.8', '1.10.8'), isTrue);
+      expect(cliVersionAtLeast('1.10.10', '1.10.8'), isTrue);
+      expect(cliVersionAtLeast('2.0', '1.10.8'), isTrue);
+      expect(cliVersionAtLeast('1.10.8rc1', '1.10.8'), isTrue);
+    });
+
+    test('an unknown version is never new enough', () {
+      expect(cliVersionAtLeast(null, '1.10.8'), isFalse);
+      expect(cliVersionAtLeast('', '1.10.8'), isFalse);
+      expect(cliVersionAtLeast('dev', '1.10.8'), isFalse);
+    });
+  });
+
+  group('Codex model-specific efforts (max, ultra)', () {
+    final codex = agentCatalogFallback().agentById('codex')!;
+    CatalogModel model(String id) => codex.models!.firstWhere((m) => m.id == id);
+    List<String> offered(String id, String? cli) =>
+        visibleEntries(codex.reasoningEfforts, model(id).reasoningEfforts, cli).map((e) => e.id).toList();
+
+    test('the fallback merges the opt-in list after the common one', () {
+      expect(codex.reasoningEfforts.map((e) => e.id), ['low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
+      expect(codex.reasoningEfforts.where((e) => e.optIn).map((e) => e.minCliVersion), ['1.10.8', '1.10.8']);
+    });
+
+    test('gpt-5.5 never offers them, whatever the CLI', () {
+      for (final cli in ['1.10.10', '9.0.0', null]) {
+        expect(offered('gpt-5.5', cli), ['low', 'medium', 'high', 'xhigh']);
+      }
+    });
+
+    test('a 6.x model offers them only on a new enough CLI', () {
+      expect(offered('gpt-6.2-sol', '1.10.10'), ['low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
+      expect(offered('gpt-6-luna', '1.10.10'), ['low', 'medium', 'high', 'xhigh', 'max']);
+    });
+
+    test('an old or unknown CLI never gets them', () {
+      for (final cli in ['1.9.9', '1.10.4', '1.10.7', null, '']) {
+        expect(offered('gpt-6.2-sol', cli), ['low', 'medium', 'high', 'xhigh']);
+      }
+    });
+
+    test('a stored max falls back on a model or machine that cannot take it', () {
+      final catalog = agentCatalogFallback();
+      String? reconcile(String model, String effort, {CliTarget? target}) =>
+          SessionConfig(agent: 'codex', model: model, reasoningEffort: effort)
+              .reconcileAgainst(catalog, target: target)
+              .reasoningEffort;
+      expect(reconcile('gpt-6.2-sol', 'max', target: const CliTarget('1.10.10')), 'max');
+      expect(reconcile('gpt-6.2-sol', 'max', target: const CliTarget('1.10.4')), 'medium');
+      expect(reconcile('gpt-6.2-sol', 'max', target: const CliTarget(null)), 'medium');
+      // No machine yet: the model decides, the version gate waits for one.
+      expect(reconcile('gpt-6.2-sol', 'max'), 'max');
+      expect(reconcile('gpt-5.5', 'max'), 'medium');
+      expect(reconcile('gpt-6-luna', 'ultra', target: const CliTarget('1.10.10')), 'medium');
+    });
+
+    test('a served catalog without the opt-in list keeps the four efforts', () {
+      final agent = CatalogAgent.fromJson({
+        'id': 'codex',
+        'reasoning_efforts': [
+          {'id': 'low', 'label': 'Low'},
+          {'id': 'medium', 'label': 'Medium', 'is_default': true},
+        ],
+      });
+      expect(agent.reasoningEfforts.map((e) => e.id), ['low', 'medium']);
+    });
+
+    test('spawn metadata carries the picked effort', () {
+      expect(
+        SessionConfig(agent: 'codex', model: 'gpt-6.2-sol', reasoningEffort: 'ultra').toSpawnMetadata(),
+        {'model': 'gpt-6.2-sol', 'reasoning_effort': 'ultra'},
+      );
+    });
+
+    test('a machine-reported model the catalog knows keeps its opt-ins', () {
+      final merged = catalogWithCachedModels(agentCatalogFallback(), {
+        'codex': [
+          {'id': 'gpt-6.2-sol', 'label': 'GPT-6.2-Sol'},
+        ],
+      });
+      final sol = merged.agentById('codex')!.models!.firstWhere((m) => m.id == 'gpt-6.2-sol');
+      expect(sol.reasoningEfforts, ['max', 'ultra']);
+    });
+  });
 }

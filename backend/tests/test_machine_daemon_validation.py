@@ -115,7 +115,13 @@ class TestExtractReasoningEffort:
 
     def test_garbage_raises_value_error(self, daemon: MachineDaemon):
         with pytest.raises(ValueError, match="reasoning_effort"):
-            daemon._extract_reasoning_effort({"reasoning_effort": "ultra"})
+            daemon._extract_reasoning_effort({"reasoning_effort": "extreme"})
+
+    @pytest.mark.parametrize("effort", ["max", "ultra"])
+    def test_model_specific_efforts_pass_through(
+        self, daemon: MachineDaemon, effort: str
+    ):
+        assert daemon._extract_reasoning_effort({"reasoning_effort": effort}) == effort
 
 
 class TestSpawnSessionRpcSurfacesValidationError:

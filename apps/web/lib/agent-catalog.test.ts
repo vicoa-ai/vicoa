@@ -1,12 +1,17 @@
 import { describe, test, expect } from 'vitest';
 import {
+  agentById,
   agentPickerLabel,
   catalogWithCachedModels,
+  cliVersionAtLeast,
   customAgentLabel,
   defaultsFor,
   reconcileAgainst,
   toSpawnMetadata,
+  visibleEntries,
+  withOptInEfforts,
   AGENT_CATALOG_FALLBACK,
+  type AgentCatalog,
 } from './agent-catalog';
 
 describe('agentPickerLabel', () => {
@@ -201,5 +206,105 @@ describe('customAgentLabel', () => {
   test('survives ids with stray separators', () => {
     expect(customAgentLabel('a--b')).toBe('A B');
     expect(customAgentLabel('')).toBe('');
+  });
+});
+
+describe('cliVersionAtLeast', () => {
+  test('compares as numbers, not text', () => {
+    expect(cliVersionAtLeast('1.9.9', '1.10.8')).toBe(false);
+    expect(cliVersionAtLeast('1.10.4', '1.10.8')).toBe(false);
+    expect(cliVersionAtLeast('1.10.7', '1.10.8')).toBe(false);
+    expect(cliVersionAtLeast('1.10.8', '1.10.8')).toBe(true);
+    expect(cliVersionAtLeast('1.10.10', '1.10.8')).toBe(true);
+    expect(cliVersionAtLeast('1.11.0', '1.10.8')).toBe(true);
+    expect(cliVersionAtLeast('2.0', '1.10.8')).toBe(true);
+    expect(cliVersionAtLeast('1.10.8rc1', '1.10.8')).toBe(true);
+  });
+
+  test('an unknown version is never new enough', () => {
+    expect(cliVersionAtLeast(null, '1.10.8')).toBe(false);
+    expect(cliVersionAtLeast(undefined, '1.10.8')).toBe(false);
+    expect(cliVersionAtLeast('', '1.10.8')).toBe(false);
+    expect(cliVersionAtLeast('dev', '1.10.8')).toBe(false);
+  });
+});
+
+describe('Codex model-specific efforts (max, ultra)', () => {
+  const codex = agentById(AGENT_CATALOG_FALLBACK, 'codex')!;
+  const model = (id: string) => codex.models!.find((m) => m.id === id)!;
+  const offered = (id: string, cli: string | null | undefined) =>
+    visibleEntries(codex.reasoning_efforts, model(id).reasoning_efforts, cli).map((e) => e.id);
+
+  test('gpt-5.5 never offers them, whatever the CLI', () => {
+    for (const cli of ['1.10.10', '9.0.0', null]) {
+      expect(offered('gpt-5.5', cli)).toEqual(['low', 'medium', 'high', 'xhigh']);
+    }
+  });
+
+  test('a 6.x model offers them only on a new enough CLI', () => {
+    expect(offered('gpt-6.2-sol', '1.10.10')).toEqual(['low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
+    expect(offered('gpt-6.2-sol', '1.10.8')).toEqual(['low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
+    expect(offered('gpt-6-luna', '1.10.10')).toEqual(['low', 'medium', 'high', 'xhigh', 'max']);
+  });
+
+  test('an old or unknown CLI never gets them', () => {
+    for (const cli of ['1.9.9', '1.10.4', '1.10.7', null, undefined, '']) {
+      expect(offered('gpt-6.2-sol', cli)).toEqual(['low', 'medium', 'high', 'xhigh']);
+    }
+  });
+
+  test('a stored max falls back on a model or machine that cannot take it', () => {
+    const stored = { agent: 'codex', model: 'gpt-6.2-sol', reasoning_effort: 'max' };
+    const reconcile = (config: typeof stored, cli?: string | null) =>
+      reconcileAgainst(config, AGENT_CATALOG_FALLBACK, cli === undefined ? undefined : { cliVersion: cli })
+        .reasoning_effort;
+    expect(reconcile(stored, '1.10.10')).toBe('max');
+    expect(reconcile(stored, '1.10.4')).toBe('medium');
+    expect(reconcile(stored, null)).toBe('medium');
+    // No machine yet: the model decides, the version gate waits for one.
+    expect(reconcile(stored)).toBe('max');
+    expect(reconcile({ ...stored, model: 'gpt-5.5' })).toBe('medium');
+    expect(reconcile({ ...stored, model: 'gpt-5.5' }, '1.10.10')).toBe('medium');
+    expect(reconcile({ ...stored, model: 'gpt-6-luna', reasoning_effort: 'ultra' }, '1.10.10')).toBe('medium');
+  });
+
+  test('spawn metadata carries the picked effort', () => {
+    expect(toSpawnMetadata({ agent: 'codex', model: 'gpt-6.2-sol', reasoning_effort: 'ultra' })).toEqual({
+      model: 'gpt-6.2-sol',
+      reasoning_effort: 'ultra',
+    });
+  });
+});
+
+describe('withOptInEfforts', () => {
+  const served = (): AgentCatalog => ({
+    version: 'x',
+    min_cli_version: '0',
+    min_client_version: '0',
+    agents: [
+      {
+        id: 'codex',
+        label: 'Codex',
+        models: [{ id: 'm', label: 'M', reasoning_efforts: ['max'] }],
+        reasoning_efforts: [{ id: 'low', label: 'Low', is_default: true }],
+        opt_in_reasoning_efforts: [{ id: 'max', label: 'Max', min_cli_version: '1.10.8' }],
+      },
+      { id: 'opencode', label: 'OpenCode', models: null },
+    ],
+  });
+
+  test('appends the opt-in list to reasoning_efforts, marked opt_in, once', () => {
+    const merged = withOptInEfforts(served());
+    expect(merged.agents[0].reasoning_efforts).toEqual([
+      { id: 'low', label: 'Low', is_default: true },
+      { id: 'max', label: 'Max', min_cli_version: '1.10.8', opt_in: true },
+    ]);
+    expect(withOptInEfforts(merged).agents[0].reasoning_efforts).toHaveLength(2);
+    expect(merged.agents[1]).toEqual(served().agents[1]);
+  });
+
+  test('the baked-in fallback is already merged', () => {
+    const ids = agentById(AGENT_CATALOG_FALLBACK, 'codex')!.reasoning_efforts!.map((e) => e.id);
+    expect(ids).toEqual(['low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
   });
 });

@@ -263,7 +263,31 @@ class NewSessionModel extends FlutterFlowModel<NewSessionWidget>
   SessionConfig? get sessionConfig {
     final agent = _selectedAgentType;
     if (agent == null) return null;
-    return _perAgentConfigs[agent];
+    final config = _perAgentConfigs[agent];
+    final catalog = pickerCatalog;
+    final target = selectedMachineCliTarget;
+    if (config == null || catalog == null || target == null || config.reasoningEffort == null) return config;
+    // An effort the selected machine's CLI can't take (Codex `max`/`ultra`
+    // before their minimum version, or a CLI that reports none) falls back to
+    // the model's default: that daemon would refuse the spawn. The stored pick
+    // stays, so a machine that can take it gets it back.
+    final effort = config.reconcileAgainst(catalog, target: target).reasoningEffort;
+    if (effort == config.reasoningEffort) return config;
+    return SessionConfig(
+      agent: config.agent,
+      model: config.model,
+      thinkingEffort: config.thinkingEffort,
+      reasoningEffort: effort,
+      permissionMode: config.permissionMode,
+      opencodeMode: config.opencodeMode,
+    );
+  }
+
+  /// The selected machine's CLI version, for the efforts gated on one. Null
+  /// while no machine is selected.
+  CliTarget? get selectedMachineCliTarget {
+    final machine = getSelectedMachine();
+    return machine == null ? null : CliTarget(cliVersion(machine));
   }
 
   // FileMentionMixin requirements

@@ -19,6 +19,12 @@ export interface CatalogEnumEntry {
    * are always shown. Mirrors the additive shape in the backend catalog.
    */
   opt_in?: boolean;
+  /**
+   * The oldest Vicoa CLI whose daemon accepts this id. A machine running an
+   * older CLI, or one that reports no version, is never offered the entry:
+   * its daemon would refuse the spawn.
+   */
+  min_cli_version?: string;
   description?: string;
 }
 
@@ -31,6 +37,8 @@ export interface CatalogModel {
   thinking_efforts?: string[];
   /** Override the agent-level `is_default` for this model (Opus 4.7+ → `xhigh`). */
   default_thinking_effort?: string;
+  /** The opt-in `reasoning_efforts` this Codex model adds (`max`, `ultra`). */
+  reasoning_efforts?: string[];
   /** Per-model filter over the agent-level `permission_modes` (Sonnet 4.6+ and Opus 4.7+ carry `auto`). */
   permission_modes?: string[];
 }
@@ -46,6 +54,13 @@ export interface CatalogAgent {
   models: CatalogModel[] | null;
   thinking_efforts?: CatalogEnumEntry[];
   reasoning_efforts?: CatalogEnumEntry[];
+  /**
+   * Model-specific reasoning efforts, sent apart from `reasoning_efforts` so
+   * clients that predate them (they show every `reasoning_efforts` entry on
+   * every model) never see them. `withOptInEfforts` merges them in; every
+   * catalog this module hands out has been through it.
+   */
+  opt_in_reasoning_efforts?: CatalogEnumEntry[];
   permission_modes?: CatalogEnumEntry[];
   modes?: CatalogEnumEntry[];
 }
@@ -81,6 +96,68 @@ export interface AgentCatalog {
 
 export function agentById(catalog: AgentCatalog, id: string): CatalogAgent | undefined {
   return catalog.agents.find((a) => a.id === id);
+}
+
+/**
+ * The catalog with each agent's `opt_in_reasoning_efforts` appended to its
+ * `reasoning_efforts`, so every picker reads one list and filters it like the
+ * other per-model lists (`visibleEntries`). Idempotent.
+ */
+export function withOptInEfforts(catalog: AgentCatalog): AgentCatalog {
+  if (!catalog.agents.some((a) => a.opt_in_reasoning_efforts?.length)) return catalog;
+  return {
+    ...catalog,
+    agents: catalog.agents.map((a) => {
+      const extra = a.opt_in_reasoning_efforts ?? [];
+      const have = new Set((a.reasoning_efforts ?? []).map((e) => e.id));
+      const missing = extra.filter((e) => !have.has(e.id)).map((e) => ({ ...e, opt_in: true }));
+      return missing.length ? { ...a, reasoning_efforts: [...(a.reasoning_efforts ?? []), ...missing] } : a;
+    }),
+  };
+}
+
+/** `"1.10.8"` → `[1, 10, 8]`; null when it doesn't start with a number. */
+function versionParts(version: string): [number, number, number] | null {
+  const m = /^\s*v?(\d+)(?:\.(\d+))?(?:\.(\d+))?/.exec(version);
+  if (!m) return null;
+  return [Number(m[1]), Number(m[2] ?? 0), Number(m[3] ?? 0)];
+}
+
+/**
+ * Whether a machine's CLI version is `minimum` or newer, compared as numbers
+ * (`1.10.10` is newer than `1.9.9`). An unknown version is never new enough.
+ */
+export function cliVersionAtLeast(version: string | null | undefined, minimum: string): boolean {
+  const have = version ? versionParts(version) : null;
+  const want = versionParts(minimum);
+  if (!have || !want) return false;
+  for (let i = 0; i < 3; i++) {
+    if (have[i] !== want[i]) return have[i] > want[i];
+  }
+  return true;
+}
+
+/** The machine a config will run on, as far as gated entries care: its CLI version, null when it reports none. */
+export interface CliTarget {
+  cliVersion: string | null;
+}
+
+/**
+ * The entries a picker offers: every common entry, the opt-in ones the model
+ * names in `optIns`, and of those with a `min_cli_version` only what the
+ * machine's CLI accepts (none when its version is unknown or not given).
+ */
+export function visibleEntries(
+  entries: CatalogEnumEntry[] | undefined,
+  optIns: string[] | undefined,
+  cliVersion: string | null | undefined,
+): CatalogEnumEntry[] {
+  const named = new Set(optIns ?? []);
+  return (entries ?? []).filter(
+    (e) =>
+      (!e.opt_in || named.has(e.id)) &&
+      (!e.min_cli_version || cliVersionAtLeast(cliVersion, e.min_cli_version)),
+  );
 }
 
 /** Picker label for an agent — every agent renders with its plain label. */
@@ -287,8 +364,12 @@ export function defaultsFor(catalog: AgentCatalog, agentId: string): SessionConf
 /**
  * Reconcile a stored config against the live catalog. Stale values silently
  * fall back to catalog defaults (plan §3.5 step 3); never mutates input.
+ *
+ * `target` is the machine the config will run on. Given, an entry gated on a
+ * CLI version that machine lacks falls back too. Left out (no machine yet, or
+ * a stored config only being shown), gated values stay as they are.
  */
-export function reconcileAgainst(config: SessionConfig, catalog: AgentCatalog): SessionConfig {
+export function reconcileAgainst(config: SessionConfig, catalog: AgentCatalog, target?: CliTarget): SessionConfig {
   const agent = agentById(catalog, config.agent);
   if (!agent) return defaultsFor(catalog, config.agent);
 
@@ -312,7 +393,8 @@ export function reconcileAgainst(config: SessionConfig, catalog: AgentCatalog): 
   }
 
   // Common + per-model opt-ins: every entry without `opt_in` is shown;
-  // opt_in entries only when the model names them.
+  // opt_in entries only when the model names them, and version-gated ones
+  // only when `target` (if given) runs a CLI that accepts them.
   const pickWithModelFilter = (
     entries: CatalogEnumEntry[] | undefined,
     optIns: string[] | undefined,
@@ -320,8 +402,12 @@ export function reconcileAgainst(config: SessionConfig, catalog: AgentCatalog): 
     perModelDefault?: string,
   ): string | undefined => {
     if (!entries || entries.length === 0) return undefined;
-    const optInSet = new Set(optIns ?? []);
-    const filtered = entries.filter((e) => !e.opt_in || optInSet.has(e.id));
+    const named = new Set(optIns ?? []);
+    const filtered = entries.filter(
+      (e) =>
+        (!e.opt_in || named.has(e.id)) &&
+        (!target || !e.min_cli_version || cliVersionAtLeast(target.cliVersion, e.min_cli_version)),
+    );
     if (filtered.length === 0) return defaultEnum(entries);
     if (current && filtered.some((e) => e.id === current)) return current;
     // Per-model default overrides agent-level is_default (Opus 4.7+ → xhigh).
@@ -335,11 +421,7 @@ export function reconcileAgainst(config: SessionConfig, catalog: AgentCatalog): 
     agent: config.agent,
     model: nextModel,
     thinking_effort: pickWithModelFilter(agent.thinking_efforts, modelDef?.thinking_efforts, config.thinking_effort, modelDef?.default_thinking_effort),
-    reasoning_effort: !agent.reasoning_efforts?.length
-      ? undefined
-      : inEnum(agent.reasoning_efforts, config.reasoning_effort)
-        ? config.reasoning_effort
-        : defaultEnum(agent.reasoning_efforts),
+    reasoning_effort: pickWithModelFilter(agent.reasoning_efforts, modelDef?.reasoning_efforts, config.reasoning_effort),
     permission_mode: pickWithModelFilter(agent.permission_modes, modelDef?.permission_modes, config.permission_mode),
     opencode_mode: !agent.modes?.length
       ? undefined
@@ -528,8 +610,8 @@ export function savePersistedSelection(payload: Partial<PersistedSelection>): vo
 // the flag today; this comment is the rule.
 // ---------------------------------------------------------------------------
 
-export const AGENT_CATALOG_FALLBACK: AgentCatalog = {
-  version: "2026-11-26-2",
+export const AGENT_CATALOG_FALLBACK: AgentCatalog = withOptInEfforts({
+  version: "2026-12-10",
   min_cli_version: "1.20.0",
   min_client_version: "0.42.0",
   agents: [
@@ -588,21 +670,31 @@ export const AGENT_CATALOG_FALLBACK: AgentCatalog = {
       // ~/.codex/models_cache.json — that file is per-user / per-account
       // and reflects entitlements rather than the canonical slug list.
       // gpt-6.x in codex's own list order; minimum codex CLI per model in the canonical catalog.
+      // Per-model `reasoning_efforts` name the opt-in efforts each model offers
+      // (codex rust-v0.175.0 models.json): `max` on all but gpt-5.5, `ultra` also
+      // but not on the Luna models.
       models: [
         { id: "gpt-5.5", label: "GPT-5.5", is_default: true },
-        { id: "gpt-6.2-sol", label: "GPT-6.2-Sol" },
-        { id: "gpt-6.2-astra", label: "GPT-6.2-Astra" },
-        { id: "gpt-6.1-terra", label: "GPT-6.1 Terra" },
-        { id: "gpt-6-luna", label: "GPT-6-Luna" },
-        { id: "gpt-5.6-sol", label: "GPT-5.6-Sol" },
-        { id: "gpt-5.6-terra", label: "GPT-5.6-Terra" },
-        { id: "gpt-5.6-luna", label: "GPT-5.6-Luna" },
+        { id: "gpt-6.2-sol", label: "GPT-6.2-Sol", reasoning_efforts: ["max", "ultra"] },
+        { id: "gpt-6.2-astra", label: "GPT-6.2-Astra", reasoning_efforts: ["max", "ultra"] },
+        { id: "gpt-6.1-terra", label: "GPT-6.1 Terra", reasoning_efforts: ["max", "ultra"] },
+        { id: "gpt-6-luna", label: "GPT-6-Luna", reasoning_efforts: ["max"] },
+        { id: "gpt-5.6-sol", label: "GPT-5.6-Sol", reasoning_efforts: ["max", "ultra"] },
+        { id: "gpt-5.6-terra", label: "GPT-5.6-Terra", reasoning_efforts: ["max", "ultra"] },
+        { id: "gpt-5.6-luna", label: "GPT-5.6-Luna", reasoning_efforts: ["max"] },
       ],
       reasoning_efforts: [
         { id: "low", label: "Low" },
         { id: "medium", label: "Medium", is_default: true },
         { id: "high", label: "High" },
         { id: "xhigh", label: "Extra High" },
+      ],
+      // Model-specific, and only for a machine whose CLI accepts them (an older
+      // daemon refuses the spawn). Apart from `reasoning_efforts` so released
+      // clients never show them; `withOptInEfforts` merges them in.
+      opt_in_reasoning_efforts: [
+        { id: "max", label: "Max", opt_in: true, min_cli_version: "1.10.8" },
+        { id: "ultra", label: "Ultra", opt_in: true, min_cli_version: "1.10.8" },
       ],
       // Vicoa permission_mode is a BUNDLED abstraction — each slug collapses
       // 2-3 codex settings (approval_policy + sandbox_mode + collaboration_mode).
@@ -776,7 +868,7 @@ export const AGENT_CATALOG_FALLBACK: AgentCatalog = {
       models: [{ id: "default", label: "Provider default", is_default: true }],
     },
   ],
-};
+});
 
 export function agentCatalogFallback(): AgentCatalog {
   return AGENT_CATALOG_FALLBACK;

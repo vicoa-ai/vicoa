@@ -1,8 +1,10 @@
 import 'package:app_settings/app_settings.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '/app_state.dart';
 import '/backend/agent_catalog.dart';
 import '/custom_code/actions/index.dart' as actions;
+import '/custom_code/utils/machine_utils.dart' as mutils;
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/l10n/app_localizations.dart';
 import '/pages/agent_chat/agent_chat_model.dart';
@@ -549,6 +551,10 @@ class _AgentConfigPillState extends State<_AgentConfigPill> {
       hideAgentSelector: true,
       title: AppLocalizations.of(context).chatInputModelConfig,
       heightFraction: 0.55,
+      // Codex's model-specific efforts (max, ultra) only when the session's
+      // machine runs a CLI that accepts them: the effort is stored on the
+      // session, and a later resume sends it to that machine's daemon.
+      cliTarget: CliTarget(mutils.cliVersion(_sessionMachine())),
       // Closed sessions render as pure state inspection (everything frozen).
       // Active sessions allow model + effort + permission_mode edits for both
       // Claude and Codex per plans/inprogress/mid-session-mode-switching.md.
@@ -642,6 +648,16 @@ class _AgentConfigPillState extends State<_AgentConfigPill> {
   /// opt-ins, default effort) is carried over for models the static catalog
   /// recognizes; unknown (user-custom) models get a plain entry. Falls back to
   /// [base] unchanged when nothing was reported (older daemon / no discovery).
+  /// The session's machine from the cached machine list, or null.
+  dynamic _sessionMachine() {
+    final id = widget.model.machineId;
+    if (id == null) return null;
+    for (final m in FFAppState().cachedMachines) {
+      if (mutils.machineId(m) == id) return m;
+    }
+    return null;
+  }
+
   AgentCatalog _withLiveModels(AgentCatalog base, String agentId) {
     final live = widget.model.acpAvailableModels;
     if (live.isEmpty) return base;
@@ -651,7 +667,7 @@ class _AgentConfigPillState extends State<_AgentConfigPill> {
       final g = known[id];
       return g == null
           ? CatalogModel(id: id, label: e['label']!)
-          : CatalogModel(id: id, label: e['label']!, description: g.description, isDefault: g.isDefault, thinkingEfforts: g.thinkingEfforts, permissionModes: g.permissionModes, defaultThinkingEffort: g.defaultThinkingEffort);
+          : CatalogModel(id: id, label: e['label']!, description: g.description, isDefault: g.isDefault, thinkingEfforts: g.thinkingEfforts, permissionModes: g.permissionModes, defaultThinkingEffort: g.defaultThinkingEffort, reasoningEfforts: g.reasoningEfforts);
     }).toList();
     final agents = base.agents
         .map((a) => a.id == agentId

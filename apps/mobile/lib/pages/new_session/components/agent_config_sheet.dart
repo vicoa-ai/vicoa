@@ -32,6 +32,7 @@ Future<SessionConfig?> showAgentConfigSheet({
   bool freezeOpencodeMode = false,
   String? footerNote,
   Map<String, bool>? availableAgents,
+  CliTarget? cliTarget,
 }) async {
   return showModalBottomSheet<SessionConfig>(
     context: context,
@@ -49,6 +50,7 @@ Future<SessionConfig?> showAgentConfigSheet({
       freezeOpencodeMode: freezeOpencodeMode,
       footerNote: footerNote,
       availableAgents: availableAgents,
+      cliTarget: cliTarget,
     ),
   );
 }
@@ -80,6 +82,7 @@ Future<AgentPick?> showAutomationAgentSheet({
   Map<String, String> teamNames = const {},
   bool machineSupportsInstructions = true,
   Map<String, bool>? availableAgents,
+  CliTarget? cliTarget,
 }) async {
   return showModalBottomSheet<AgentPick>(
     context: context,
@@ -94,6 +97,7 @@ Future<AgentPick?> showAutomationAgentSheet({
       initialAgentProfileId: initialAgentProfileId,
       teamNames: teamNames,
       machineSupportsInstructions: machineSupportsInstructions,
+      cliTarget: cliTarget,
     ),
   );
 }
@@ -114,6 +118,7 @@ class _AgentConfigSheet extends StatefulWidget {
     this.initialAgentProfileId,
     this.teamNames = const {},
     this.machineSupportsInstructions = true,
+    this.cliTarget,
   });
   final AgentCatalog catalog;
   final SessionConfig initial;
@@ -137,6 +142,10 @@ class _AgentConfigSheet extends StatefulWidget {
   final String? initialAgentProfileId;
   final Map<String, String> teamNames;
   final bool machineSupportsInstructions;
+
+  /// The machine the config runs on. Entries gated on a CLI version (Codex
+  /// `max`, `ultra`) are offered only when it is given and new enough.
+  final CliTarget? cliTarget;
 
   @override
   State<_AgentConfigSheet> createState() => _AgentConfigSheetState();
@@ -314,6 +323,14 @@ class _AgentConfigSheetState extends State<_AgentConfigSheet> {
       nextPerm = pickDefault(agent.permissionModes, permOptIns);
     }
 
+    final reasonVisible = visibleEntries(agent.reasoningEfforts, modelDef.reasoningEfforts, widget.cliTarget?.cliVersion);
+    String? nextReason = config.reasoningEffort;
+    if (agent.reasoningEfforts.isNotEmpty && (nextReason == null || !reasonVisible.any((e) => e.id == nextReason))) {
+      nextReason = reasonVisible.isEmpty
+          ? null
+          : reasonVisible.firstWhere((e) => e.isDefault, orElse: () => reasonVisible.first).id;
+    }
+
     final thinkOptIns = modelDef.thinkingEfforts?.toSet() ?? <String>{};
     final thinkVisible = agent.thinkingEfforts.where((e) => !e.optIn || thinkOptIns.contains(e.id)).map((e) => e.id).toSet();
     String? nextThink = config.thinkingEffort;
@@ -325,7 +342,7 @@ class _AgentConfigSheetState extends State<_AgentConfigSheet> {
       agent: config.agent,
       model: config.model,
       thinkingEffort: nextThink,
-      reasoningEffort: config.reasoningEffort,
+      reasoningEffort: nextReason,
       permissionMode: nextPerm,
       opencodeMode: config.opencodeMode,
     );
@@ -605,11 +622,20 @@ class _AgentConfigSheetState extends State<_AgentConfigSheet> {
     }
 
     if (agent.reasoningEfforts.isNotEmpty) {
+      // Common + the model's opt-ins (Codex `max`, `ultra`), and those only
+      // when the machine's CLI accepts them.
+      CatalogModel? reasonModel;
+      if (_config.model != null && agent.models != null) {
+        for (final m in agent.models!) {
+          if (m.id == _config.model) reasonModel = m;
+        }
+      }
+      final efforts = visibleEntries(agent.reasoningEfforts, reasonModel?.reasoningEfforts, widget.cliTarget?.cliVersion);
       widgets.add(_sectionLabel(context, AppLocalizations.of(context).agentConfigReasoningEffort));
       widgets.add(const SizedBox(height: 8));
       widgets.add(_freeze(_StyledDropdown<String>(
-        value: agent.reasoningEfforts.any((e) => e.id == _config.reasoningEffort) ? _config.reasoningEffort : null,
-        items: agent.reasoningEfforts.map((e) => DropdownMenuItem<String>(value: e.id, child: _OptionRow(label: e.label))).toList(),
+        value: efforts.any((e) => e.id == _config.reasoningEffort) ? _config.reasoningEffort : null,
+        items: efforts.map((e) => DropdownMenuItem<String>(value: e.id, child: _OptionRow(label: e.label))).toList(),
         onChanged: (v) => _updateConfig(reasoningEffort: v),
       ), widget.freezeModelAndEffort));
       widgets.add(const SizedBox(height: 16));

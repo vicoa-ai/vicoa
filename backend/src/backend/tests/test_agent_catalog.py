@@ -6,6 +6,7 @@ import json
 from integrations.cli_wrappers.claude_code.monitoring.jsonl_monitor import (
     _CLAUDE_LABEL_TO_SLUG,
 )
+from protocol.agent_catalog import cli_version_at_least, opt_in_reasoning_effort
 from shared.agent_catalog import (
     AGENT_CATALOG,
     AGENT_CATALOG_ETAG,
@@ -98,9 +99,11 @@ class TestAgentCatalogShape:
             "gpt-6-luna",
         ]
         assert [m["id"] for m in codex["models"] if m.get("is_default")] == ["gpt-5.5"]
-        # Codex efforts are one agent-level list: no per-model fields.
+        # The only per-model field is the opt-in efforts list (max, ultra).
         for model in codex["models"]:
-            assert set(model) <= {"id", "label", "is_default"}, model["id"]
+            assert set(model) <= {"id", "label", "is_default", "reasoning_efforts"}, (
+                model["id"]
+            )
 
     def test_terminal_label_map_mirrors_every_claude_model(self):
         """The terminal wrapper learns a /model pick from its label alone, so a
@@ -210,9 +213,74 @@ class TestDerivedConstants:
         assert {"off", "low", "medium", "high", "max"}.issubset(THINKING_EFFORTS)
 
     def test_reasoning_efforts_match_codex_enum(self):
-        # Subset of codex's full enum (none/minimal/low/medium/high/xhigh) —
-        # we expose the four most useful for coding sessions.
-        assert REASONING_EFFORTS == {"low", "medium", "high", "xhigh"}
+        # What the daemon accepts: the four every model offers, plus the
+        # model-specific max and ultra.
+        assert REASONING_EFFORTS == {"low", "medium", "high", "xhigh", "max", "ultra"}
+
+
+class TestCodexModelSpecificEfforts:
+    """max and ultra: per model, behind a CLI version, unseen by old clients."""
+
+    @staticmethod
+    def _codex() -> dict:
+        return next(a for a in AGENT_CATALOG["agents"] if a["id"] == "codex")
+
+    def test_served_common_list_is_what_released_clients_show(self):
+        # Released web, desktop and mobile builds show every `reasoning_efforts`
+        # entry on every model, so the model-specific ones must not be in it.
+        ids = [e["id"] for e in self._codex()["reasoning_efforts"]]
+        assert ids == ["low", "medium", "high", "xhigh"]
+        assert not any(e.get("opt_in") for e in self._codex()["reasoning_efforts"])
+
+    def test_opt_in_list_is_gated(self):
+        extra = self._codex()["opt_in_reasoning_efforts"]
+        assert [e["id"] for e in extra] == ["max", "ultra"]
+        for entry in extra:
+            assert entry["opt_in"] is True
+            assert entry["min_cli_version"] == "1.10.8"
+
+    def test_per_model_opt_ins_follow_codex_models_json(self):
+        # codex rust-v0.175.0 models.json `supported_reasoning_levels`.
+        per_model = {
+            m["id"]: m.get("reasoning_efforts") for m in self._codex()["models"]
+        }
+        assert per_model == {
+            "gpt-5.5": None,
+            "gpt-6.2-sol": ["max", "ultra"],
+            "gpt-6.2-astra": ["max", "ultra"],
+            "gpt-6.1-terra": ["max", "ultra"],
+            "gpt-6-luna": ["max"],
+            "gpt-5.6-sol": ["max", "ultra"],
+            "gpt-5.6-terra": ["max", "ultra"],
+            "gpt-5.6-luna": ["max"],
+        }
+
+    def test_every_per_model_opt_in_names_a_known_entry(self):
+        known = {e["id"] for e in self._codex()["opt_in_reasoning_efforts"]}
+        for model in self._codex()["models"]:
+            assert set(model.get("reasoning_efforts") or []) <= known, model["id"]
+
+    def test_lookup_finds_only_model_specific_efforts(self):
+        entry = opt_in_reasoning_effort("codex", "max")
+        assert entry is not None and entry["min_cli_version"] == "1.10.8"
+        assert opt_in_reasoning_effort("codex", "xhigh") is None
+        assert opt_in_reasoning_effort("claude", "max") is None
+
+
+class TestCliVersionAtLeast:
+    def test_compares_as_numbers_not_text(self):
+        assert not cli_version_at_least("1.9.9", "1.10.8")
+        assert not cli_version_at_least("1.10.4", "1.10.8")
+        assert not cli_version_at_least("1.10.7", "1.10.8")
+        assert cli_version_at_least("1.10.8", "1.10.8")
+        assert cli_version_at_least("1.10.10", "1.10.8")
+        assert cli_version_at_least("2.0", "1.10.8")
+        assert cli_version_at_least("1.10.8rc1", "1.10.8")
+
+    def test_unknown_version_is_never_new_enough(self):
+        assert not cli_version_at_least(None, "1.10.8")
+        assert not cli_version_at_least("", "1.10.8")
+        assert not cli_version_at_least("dev", "1.10.8")
 
 
 class TestAgentCatalogEndpoint:

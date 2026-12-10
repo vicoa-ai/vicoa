@@ -47,8 +47,10 @@ import type {
   TeamSummary,
   getBackendAPI,
 } from '@/lib/backend-api';
+import { machineCliVersion } from '@/lib/machine-display';
 import { canManageTeam } from '@/lib/team-settings';
 import { agentPrincipal } from '@/lib/use-agent-profiles';
+import { useMachines } from '@/lib/use-machines';
 import { FieldGroup } from '../../automation/components/field-row';
 import { RunHistorySection } from './run-history-section';
 
@@ -94,6 +96,10 @@ export function AgentDetailPanel({
   const [systemPrompt, setSystemPrompt] = useState(profile.system_prompt ?? '');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Where the agent runs by default: its model-specific efforts (Codex `max`,
+  // `ultra`) are offered only when that machine's CLI accepts them.
+  const { machines } = useMachines();
+  const defaultMachine = machines?.find((m) => m.machine_id === profile.default_machine_id);
   const maxConcurrent = profile.max_concurrent_sessions ?? DEFAULT_MAX_CONCURRENT;
 
   const config = useMemo(() => toSessionConfig(profile, catalog), [profile, catalog]);
@@ -214,6 +220,7 @@ export function AgentDetailPanel({
             <SessionConfigEditor
               value={config}
               catalog={catalog}
+              cliTarget={defaultMachine ? { cliVersion: machineCliVersion(defaultMachine) } : undefined}
               disabled={!editable}
               onChange={(next) =>
                 void save({

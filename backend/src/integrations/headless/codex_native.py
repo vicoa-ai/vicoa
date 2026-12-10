@@ -46,6 +46,7 @@ from integrations.utils.registration import (
     register_with_retry,
     report_fatal_before_registration,
 )
+from protocol.agent_catalog import REASONING_EFFORTS
 from vicoa.agents.codex_acp import read_codex_auth_openai_key
 from vicoa.attachments import AttachmentRef, extract_attachment_refs
 from vicoa.sdk.async_client import AsyncVicoaClient
@@ -1079,7 +1080,8 @@ class CodexNativeRunner:
             )
 
 
-def main() -> int:
+def build_arg_parser() -> argparse.ArgumentParser:
+    """The wrapper's command line, as the daemon's `vicoa headless` passes it."""
     parser = argparse.ArgumentParser(
         description="Headless native codex app-server integration for Vicoa.",
     )
@@ -1136,7 +1138,10 @@ def main() -> int:
     parser.add_argument(
         "--reasoning-effort",
         default=None,
-        choices=["low", "medium", "high", "xhigh"],
+        # Every Codex effort the bundled catalog knows, model-specific ones
+        # (max, ultra) included: the daemon has already checked the value
+        # against the same set (`_extract_reasoning_effort`).
+        choices=sorted(REASONING_EFFORTS),
         help="ReasoningEffort override forwarded to turn/start as `effort`.",
     )
     # vicoa permission_mode -> codex per-turn overrides (approvalPolicy +
@@ -1164,7 +1169,11 @@ def main() -> int:
         default=os.environ.get("VICOA_DEBUG", "").strip().lower()
         in {"1", "true", "yes", "on"},
     )
-    args = parser.parse_args()
+    return parser
+
+
+def main() -> int:
+    args = build_arg_parser().parse_args()
 
     if not args.api_key:
         logger.error("Vicoa API key required: pass --api-key or set VICOA_API_KEY")

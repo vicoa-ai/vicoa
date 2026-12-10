@@ -119,7 +119,9 @@ class _ChatAgentConfigBodyState extends State<ChatAgentConfigBody> {
     }
 
     final isCodex = agentId == 'codex';
-    final efforts = isCodex ? agent.reasoningEfforts : agent.thinkingEfforts;
+    // This panel knows neither the model's opt-ins nor the machine's CLI, so
+    // it offers only the common efforts (no Codex `max`/`ultra`).
+    final efforts = visibleEntries(isCodex ? agent.reasoningEfforts : agent.thinkingEfforts, null, null);
     if (agentId != 'opencode' && efforts.isNotEmpty) {
       if (cols.isNotEmpty) cols.add(const SizedBox(width: 12));
       cols.add(Expanded(child: _RadioColumn(
@@ -301,7 +303,9 @@ class _AgentConfigPanelForNewSessionState extends State<_AgentConfigPanelForNewS
         if (cols.isNotEmpty) cols.add(const SizedBox(width: 12));
         cols.add(Expanded(child: _RadioColumn(
           title: AppLocalizations.of(context).agentConfigPanelReasoning,
-          options: agent.reasoningEfforts.map((e) => _RadioOption(id: e.id, label: e.label)).toList(),
+          // Common efforts only: this panel doesn't know the machine's CLI,
+          // which Codex `max`/`ultra` need.
+          options: visibleEntries(agent.reasoningEfforts, null, null).map((e) => _RadioOption(id: e.id, label: e.label)).toList(),
           selectedId: _config.reasoningEffort,
           onChanged: (id) => _update(reasoningEffort: id),
         )));

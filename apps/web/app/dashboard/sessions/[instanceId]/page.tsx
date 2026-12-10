@@ -117,7 +117,9 @@ import {
   findLatestEffort,
 } from '@/lib/session-control-messages';
 import { messageSortKey, groupMessagesByDate } from '@/lib/message-grouping';
-import { AGENT_CATALOG_FALLBACK, agentById } from '@/lib/agent-catalog';
+import { AGENT_CATALOG_FALLBACK, agentById, visibleEntries } from '@/lib/agent-catalog';
+import { machineCliVersion } from '@/lib/machine-display';
+import { useMachines } from '@/lib/use-machines';
 import { buildModelControlMessage, buildEffortControlMessage, extractSessionConfigFromInstance, extractAcpControlsFromInstance } from '@/lib/session-config-utils';
 
 // Git diff functionality moved to separate component
@@ -316,6 +318,9 @@ function AgentInstanceContent() {
   const [pendingOpencodeAgentMode, setPendingOpencodeAgentMode] = useState<OpencodeAgentModeValue | null>(null);
   const [thinkingSettingEnabled, setThinkingSettingEnabled] = useState<boolean | null>(null);
   const [confirmedModel, setConfirmedModel] = useState<string | null>(null);
+  // The machines list the sidebar already holds (one shared SWR read): the
+  // gear's Codex efforts depend on the CLI version of the session's machine.
+  const { machines: sessionMachines } = useMachines();
   const [pendingModel, setPendingModel] = useState<string | null>(null);
   const [confirmedEffort, setConfirmedEffort] = useState<string | null>(null);
   const [pendingEffort, setPendingEffort] = useState<string | null>(null);
@@ -2317,6 +2322,8 @@ function AgentInstanceContent() {
   const canShowSessionConfig = isClaudeCodeAgent || isCodexAgent || isOpencodeAgent;
 
   const sessionCatalogAgent = agentById(AGENT_CATALOG_FALLBACK, agentType);
+  const sessionMachine = sessionMachines?.find((m) => m.machine_id === instance?.machine_id);
+  const sessionCliVersion = sessionMachine ? machineCliVersion(sessionMachine) : null;
   const sessionModels = sessionCatalogAgent?.models?.map((m) => ({ id: m.id, label: m.label })) ?? undefined;
   // Both native agents advertise their machine's real models onto
   // session_config — codex from its `model/list` RPC (account/version
@@ -2333,10 +2340,15 @@ function AgentInstanceContent() {
   const sessionEfforts = (() => {
     const entries = isCodexAgent ? sessionCatalogAgent?.reasoning_efforts : sessionCatalogAgent?.thinking_efforts;
     if (!entries?.length) return undefined;
-    if (isCodexAgent) return entries.map((e) => ({ id: e.id, label: e.label }));
-    const activeModel = sessionCatalogAgent?.models?.find((m) => m.id === sessionConfigSnapshot.model);
-    const optIns = new Set(activeModel?.thinking_efforts ?? []);
-    return entries.filter((e) => !e.opt_in || optIns.has(e.id)).map((e) => ({ id: e.id, label: e.label }));
+    // Codex follows a model switch at once (`confirmedModel`), and its
+    // model-specific efforts (max, ultra) also need a CLI on the session's
+    // machine that accepts them: the effort is stored on the session and a
+    // later resume sends it to that daemon, which refuses an id it doesn't know.
+    const activeModel = sessionCatalogAgent?.models?.find(
+      (m) => m.id === (isCodexAgent ? (confirmedModel ?? sessionConfigSnapshot.model) : sessionConfigSnapshot.model),
+    );
+    const optIns = isCodexAgent ? activeModel?.reasoning_efforts : activeModel?.thinking_efforts;
+    return visibleEntries(entries, optIns, sessionCliVersion).map((e) => ({ id: e.id, label: e.label }));
   })();
 
   const sessionPermissionModes = (() => {

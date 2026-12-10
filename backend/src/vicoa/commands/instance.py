@@ -1305,6 +1305,15 @@ def _print_models(catalog: dict, agent_filter: Optional[str]) -> int:
             print(f"  thinking efforts: {_ids(agent.get('thinking_efforts'))}")
         if agent.get("reasoning_efforts"):
             print(f"  reasoning efforts:{_ids(agent.get('reasoning_efforts'))}")
+        for extra in agent.get("opt_in_reasoning_efforts") or []:
+            models = [
+                m["id"]
+                for m in agent.get("models") or []
+                if extra["id"] in (m.get("reasoning_efforts") or [])
+            ]
+            gate = extra.get("min_cli_version")
+            note = f"; machine CLI {gate}+" if gate else ""
+            print(f"    {extra['id']}: only {', '.join(models) or 'no model'}{note}")
         if agent.get("permission_modes"):
             print(f"  permission modes: {_ids(agent.get('permission_modes'))}")
         if agent.get("modes"):
@@ -1335,6 +1344,56 @@ def _apply_profile_defaults(args, profile: dict) -> None:
         args.opencode_mode = config["opencode_mode"]
     if not getattr(args, "machine", None) and profile.get("default_machine_id"):
         args.machine = profile["default_machine_id"]
+
+
+def _check_codex_effort_for_model(
+    entry: dict, model: Optional[str], effort: str
+) -> None:
+    """Refuse a model-specific effort (max, ultra) on a model that lacks it.
+
+    Only a catalog model is checked: with no `--model`, or one the catalog
+    doesn't know, codex picks or knows the model, so the effort goes through.
+    """
+    if effort not in {e["id"] for e in entry.get("opt_in_reasoning_efforts") or []}:
+        return
+    model_entry = next(
+        (m for m in entry.get("models") or [] if m.get("id") == model), None
+    )
+    if model_entry is None or effort in (model_entry.get("reasoning_efforts") or []):
+        return
+    offered = [e["id"] for e in entry.get("reasoning_efforts") or []]
+    offered += list(model_entry.get("reasoning_efforts") or [])
+    print(
+        f"Effort '{effort}' isn't offered by {model}. "
+        f"Valid for {model}: {', '.join(offered)}.",
+        file=sys.stderr,
+    )
+    sys.exit(2)
+
+
+def _check_effort_for_machine(metadata: dict, machine: dict) -> None:
+    """Refuse a model-specific Codex effort the machine's CLI is too old to take.
+
+    Its daemon would refuse the spawn (it validates the effort against its own
+    bundled catalog), so say so here, with the version that accepts it.
+    """
+    from protocol.agent_catalog import cli_version_at_least, opt_in_reasoning_effort
+
+    effort = metadata.get("reasoning_effort")
+    entry = opt_in_reasoning_effort("codex", effort) if effort else None
+    minimum = (entry or {}).get("min_cli_version")
+    if not minimum:
+        return
+    have = (machine.get("metadata") or {}).get("cli_version")
+    if cli_version_at_least(have if isinstance(have, str) else None, minimum):
+        return
+    print(
+        f"Effort '{effort}' needs the Vicoa CLI {minimum} or later on "
+        f"{_machine_label(machine)}, which runs {have or 'an unknown version'}. "
+        "Update the CLI there, or pick another effort.",
+        file=sys.stderr,
+    )
+    sys.exit(2)
 
 
 def _validate_and_build_metadata(args, agent: str) -> dict:
@@ -1386,6 +1445,8 @@ def _validate_and_build_metadata(args, agent: str) -> dict:
                 file=sys.stderr,
             )
             sys.exit(2)
+        if agent == "codex":
+            _check_codex_effort_for_model(entry, model, effort)
         if agent not in ("claude", "codex"):
             print(
                 f"Warning: --effort is only used by claude/codex; ignored for {agent}.",
@@ -1533,6 +1594,7 @@ def _cmd_start(args, api_key: str) -> int:
 
     machine = _select_machine(args, api_key, machine_ref)
     machine_id = str(machine["machine_id"])
+    _check_effort_for_machine(metadata, machine)
 
     resolved_dir = _resolve_spawn_directory(
         directory, machine_id, _local_machine_id(args)

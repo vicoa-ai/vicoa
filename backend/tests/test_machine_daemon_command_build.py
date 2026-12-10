@@ -113,6 +113,23 @@ class TestCodexCommandFlags:
         cmd = self._build(daemon, reasoning_effort="high")
         assert _pair_following(cmd, "--reasoning-effort") == "high"
 
+    @pytest.mark.parametrize("effort", ["max", "ultra"])
+    def test_model_specific_effort_reaches_the_codex_wrapper(
+        self, daemon: MachineDaemon, effort: str
+    ):
+        # The daemon accepts it, and the wrapper's own parser takes the value
+        # the daemon forwards (it used to allow only low..xhigh).
+        from integrations.headless.codex_native import build_arg_parser
+
+        cmd = self._build(daemon, reasoning_effort=effort)
+        assert _pair_following(cmd, "--reasoning-effort") == effort
+        args = build_arg_parser().parse_args(["--reasoning-effort", effort])
+        assert args.reasoning_effort == effort
+
+    def test_unknown_effort_is_refused(self, daemon: MachineDaemon):
+        with pytest.raises(ValueError, match="Invalid reasoning_effort"):
+            self._build(daemon, reasoning_effort="extreme")
+
     def test_permission_mode_flag_emitted_when_present(self, daemon: MachineDaemon):
         # `default` is the new codex-specific value the widened extractor
         # accepts. The daemon forwards the canonical token; the wrapper

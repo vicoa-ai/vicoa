@@ -39,7 +39,7 @@ import {
   type TeamSummary,
 } from '@/lib/backend-api';
 import { TEAMS_KEY } from '@/lib/use-team-invitations';
-import { machineDisplayName } from '@/lib/machine-display';
+import { machineCliVersion, machineDisplayName } from '@/lib/machine-display';
 import {
   directoryChipLabel,
   projectsNotOnMachine,
@@ -338,6 +338,7 @@ export function DetailsSection({
                 machine: selected,
                 onSelect: onAgentProfileChange,
               }}
+              cliTarget={selected ? { cliVersion: machineCliVersion(selected) } : undefined}
             />
           </FieldRow>
         </>

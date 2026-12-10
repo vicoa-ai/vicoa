@@ -75,12 +75,15 @@ import {
   reconcileAgainst,
   savePersistedSelection,
   toSpawnMetadata,
+  visibleEntries,
   type AgentCatalog,
   type CatalogEnumEntry,
   type CatalogModel,
+  type CliTarget,
   type SessionConfig,
 } from '@/lib/agent-catalog';
 import type { MachineAgentModelsCache } from '@/lib/backend-api';
+import { machineCliVersion } from '@/lib/machine-display';
 import { machineSupportsAgentScan, readAvailableAgents, rpcScanAgents } from '@/lib/desktop-agent-scan';
 import { installOsForPlatform } from '@/lib/desktop-agent-install';
 import { agentAvailability, firstInstalledAgent, providerSetupHref, splitByInstalled } from '@/lib/agent-availability';
@@ -591,6 +594,14 @@ function NewSessionContent() {
   }, []);
 
   const currentMachine = machines.find((m) => m.machine_id === selectedMachineId) || null;
+  // The picked machine's CLI version: model-specific efforts gated on one
+  // (Codex `max`/`ultra`) are offered only when its daemon accepts them.
+  const selectedCliVersion = currentMachine ? machineCliVersion(currentMachine) : null;
+  const hasSelectedMachine = currentMachine !== null;
+  const cliTarget = useMemo<CliTarget | undefined>(
+    () => (hasSelectedMachine ? { cliVersion: selectedCliVersion } : undefined),
+    [hasSelectedMachine, selectedCliVersion],
+  );
 
   // Map the worktree selection onto the spawn directory + optional param.
   // The folder's part below the repo root (a monorepo session at
@@ -678,19 +689,20 @@ function NewSessionContent() {
   // Per-model filter: agent-level lists are the superset (labels + order);
   // opt_in entries only appear when the active model names
   // them in its per-model array. Common entries are always shown.
-  const visibleThinking: CatalogEnumEntry[] = useMemo(() => {
-    if (!activeAgentDef?.thinking_efforts?.length) return [];
-    const optIns = new Set(activeModelDef?.thinking_efforts ?? []);
-    return activeAgentDef.thinking_efforts.filter((e) => !e.opt_in || optIns.has(e.id));
-  }, [activeAgentDef, activeModelDef]);
+  const visibleThinking: CatalogEnumEntry[] = useMemo(
+    () => visibleEntries(activeAgentDef?.thinking_efforts, activeModelDef?.thinking_efforts, selectedCliVersion),
+    [activeAgentDef, activeModelDef, selectedCliVersion],
+  );
 
-  const visibleReasoning: CatalogEnumEntry[] = activeAgentDef?.reasoning_efforts ?? [];
+  const visibleReasoning: CatalogEnumEntry[] = useMemo(
+    () => visibleEntries(activeAgentDef?.reasoning_efforts, activeModelDef?.reasoning_efforts, selectedCliVersion),
+    [activeAgentDef, activeModelDef, selectedCliVersion],
+  );
 
-  const visiblePermission: CatalogEnumEntry[] = useMemo(() => {
-    if (!activeAgentDef?.permission_modes?.length) return [];
-    const optIns = new Set(activeModelDef?.permission_modes ?? []);
-    return activeAgentDef.permission_modes.filter((e) => !e.opt_in || optIns.has(e.id));
-  }, [activeAgentDef, activeModelDef]);
+  const visiblePermission: CatalogEnumEntry[] = useMemo(
+    () => visibleEntries(activeAgentDef?.permission_modes, activeModelDef?.permission_modes, selectedCliVersion),
+    [activeAgentDef, activeModelDef, selectedCliVersion],
+  );
 
   const visibleModes: CatalogEnumEntry[] = activeAgentDef?.modes ?? [];
 
@@ -821,6 +833,25 @@ function NewSessionContent() {
     });
   }, [effectiveCatalog]);
 
+  // An effort the picked machine's CLI can't take (Codex `max` or `ultra`
+  // before their `min_cli_version`, or a CLI that reports no version) falls
+  // back to the model's default once that machine is known: its daemon would
+  // refuse the spawn. Only the effort changes; the rest stays as picked.
+  useEffect(() => {
+    if (!cliTarget) return;
+    setPerAgentConfigs((prev) => {
+      let next = prev;
+      for (const [id, config] of Object.entries(prev)) {
+        if (!config.reasoning_effort) continue;
+        const effort = reconcileAgainst(config, effectiveCatalog, cliTarget).reasoning_effort;
+        if (effort === config.reasoning_effort) continue;
+        if (next === prev) next = { ...prev };
+        next[id] = { ...config, reasoning_effort: effort };
+      }
+      return next;
+    });
+  }, [effectiveCatalog, cliTarget]);
+
   // Auto-probe: a catalog-added agent has no picker at all until something
   // fills the machine's cache (a session, or a Check/Add on the Providers
   // page). When the selected agent has no cached models, the machine is
@@ -902,7 +933,7 @@ function NewSessionContent() {
     setPerAgentConfigs((prev) => {
       const current = prev[activeAgent] ?? defaultsFor(effectiveCatalog, activeAgent);
       const merged: SessionConfig = { ...current, ...patch, agent: activeAgent };
-      const next = patch.model !== undefined ? reconcileAgainst(merged, effectiveCatalog) : merged;
+      const next = patch.model !== undefined ? reconcileAgainst(merged, effectiveCatalog, cliTarget) : merged;
       const updated = { ...prev, [activeAgent]: next };
       savePersistedSelection({
         lastMachineId: selectedMachineId,
@@ -911,7 +942,7 @@ function NewSessionContent() {
       });
       return updated;
     });
-  }, [activeAgent, effectiveCatalog, selectedMachineId]);
+  }, [activeAgent, effectiveCatalog, selectedMachineId, cliTarget]);
 
   // Switching agents is a different shape: the new agent has its own
   // remembered config, so just flip the active key.

@@ -20,13 +20,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from typing import Any
 
 from protocol.acp_catalog import ACP_CATALOG
 
 
 AGENT_CATALOG: dict[str, Any] = {
-    "version": "2026-11-26-2",
+    "version": "2026-12-10",
     "min_cli_version": "1.20.0",
     "min_client_version": "0.42.0",
     "agents": [
@@ -159,32 +160,83 @@ AGENT_CATALOG: dict[str, Any] = {
             # The gpt-6.x line follows in codex's own list order (codex-rs
             # models.json, rust-v0.172.0). Each needs a minimum codex CLI:
             # gpt-6.2-sol and gpt-6.2-astra 0.166.0 (paid ChatGPT plans only),
-            # gpt-6.1-terra 0.153.0, gpt-6-luna 0.155.0. They offer `max` (and
-            # `ultra` on the first three) beyond the four efforts below; only
-            # the shared four are exposed here.
+            # gpt-6.1-terra 0.153.0, gpt-6-luna 0.155.0.
             #
             # gpt-5.4 and gpt-5.4-mini are gone: codex hid them in 0.153.0 and
             # dropped them from its bundled models.json by 0.160.0. Sessions
             # saved with either id keep it; the catalog only feeds the picker.
+            #
+            # Per-model `reasoning_efforts` name the opt-in efforts below that
+            # the model offers, per its `supported_reasoning_levels` in codex
+            # rust-v0.175.0 models.json: `max` on every listed model but
+            # gpt-5.5, `ultra` on all of those but the two Luna models.
             "models": [
                 {"id": "gpt-5.5", "label": "GPT-5.5", "is_default": True},
-                {"id": "gpt-6.2-sol", "label": "GPT-6.2-Sol"},
-                {"id": "gpt-6.2-astra", "label": "GPT-6.2-Astra"},
-                {"id": "gpt-6.1-terra", "label": "GPT-6.1 Terra"},
-                {"id": "gpt-6-luna", "label": "GPT-6-Luna"},
-                {"id": "gpt-5.6-sol", "label": "GPT-5.6-Sol"},
-                {"id": "gpt-5.6-terra", "label": "GPT-5.6-Terra"},
-                {"id": "gpt-5.6-luna", "label": "GPT-5.6-Luna"},
+                {
+                    "id": "gpt-6.2-sol",
+                    "label": "GPT-6.2-Sol",
+                    "reasoning_efforts": ["max", "ultra"],
+                },
+                {
+                    "id": "gpt-6.2-astra",
+                    "label": "GPT-6.2-Astra",
+                    "reasoning_efforts": ["max", "ultra"],
+                },
+                {
+                    "id": "gpt-6.1-terra",
+                    "label": "GPT-6.1 Terra",
+                    "reasoning_efforts": ["max", "ultra"],
+                },
+                {
+                    "id": "gpt-6-luna",
+                    "label": "GPT-6-Luna",
+                    "reasoning_efforts": ["max"],
+                },
+                {
+                    "id": "gpt-5.6-sol",
+                    "label": "GPT-5.6-Sol",
+                    "reasoning_efforts": ["max", "ultra"],
+                },
+                {
+                    "id": "gpt-5.6-terra",
+                    "label": "GPT-5.6-Terra",
+                    "reasoning_efforts": ["max", "ultra"],
+                },
+                {
+                    "id": "gpt-5.6-luna",
+                    "label": "GPT-5.6-Luna",
+                    "reasoning_efforts": ["max"],
+                },
             ],
-            # Subset of codex-rs ReasoningEffort (openai_models.rs:45) — full
-            # enum is none/minimal/low/medium/high/xhigh. We expose the four
-            # useful for coding; `none` and `minimal` are skipped (analogous
-            # to skipping Claude's `off` from the default picker).
+            # The efforts every Codex model offers. codex's ReasoningEffort also
+            # has none/minimal; they are skipped (as Claude's `off` is not the
+            # default), and max/ultra are model-specific (next list).
             "reasoning_efforts": [
                 {"id": "low", "label": "Low"},
                 {"id": "medium", "label": "Medium", "is_default": True},
                 {"id": "high", "label": "High"},
                 {"id": "xhigh", "label": "Extra High"},
+            ],
+            # Model-specific efforts: shown only for a model whose per-model
+            # `reasoning_efforts` names them, and only when the machine's CLI is
+            # at least `min_cli_version` (the first CLI whose daemon and codex
+            # wrapper accept the id; an older daemon refuses the spawn). They
+            # are kept out of `reasoning_efforts` on purpose: clients released
+            # before this list show every entry there on every model, so they
+            # must never see these. Clients that know this list merge it in.
+            "opt_in_reasoning_efforts": [
+                {
+                    "id": "max",
+                    "label": "Max",
+                    "opt_in": True,
+                    "min_cli_version": "1.10.8",
+                },
+                {
+                    "id": "ultra",
+                    "label": "Ultra",
+                    "opt_in": True,
+                    "min_cli_version": "1.10.8",
+                },
             ],
             # Vicoa's permission_mode is a BUNDLED abstraction — each slug
             # collapses 2-3 codex settings (approval_policy + sandbox_mode +
@@ -458,12 +510,52 @@ def _build_enum_indices(
                 thinking_efforts.add(effort)
         for entry in agent.get("reasoning_efforts") or []:
             reasoning_efforts.add(entry["id"])
+        for entry in agent.get("opt_in_reasoning_efforts") or []:
+            reasoning_efforts.add(entry["id"])
     return permission_modes, thinking_efforts, reasoning_efforts
 
 
 PERMISSION_MODES, THINKING_EFFORTS, REASONING_EFFORTS = _build_enum_indices(
     AGENT_CATALOG
 )
+
+
+_VERSION = re.compile(r"\s*v?(\d+)(?:\.(\d+))?(?:\.(\d+))?")
+
+
+def _version_parts(version: str) -> tuple[int, int, int] | None:
+    """``"1.10.8"`` -> ``(1, 10, 8)``; None for anything without a leading number.
+
+    Compares as numbers, not text (``"1.10.4" < "1.9.0"`` as strings). Anything
+    after the third number is ignored, so ``1.10.8rc1`` counts as 1.10.8.
+    """
+    match = _VERSION.match(version)
+    if match is None:
+        return None
+    major, minor, patch = (int(group or 0) for group in match.groups())
+    return major, minor, patch
+
+
+def cli_version_at_least(version: str | None, minimum: str) -> bool:
+    """Whether a machine's reported CLI version is ``minimum`` or newer.
+
+    An unknown version (None, empty, unparseable) is never new enough: an entry
+    gated on a version is offered only to a CLI known to accept it.
+    """
+    have = _version_parts(version) if version else None
+    want = _version_parts(minimum)
+    return have is not None and want is not None and have >= want
+
+
+def opt_in_reasoning_effort(agent_id: str, effort: str) -> dict[str, Any] | None:
+    """The catalog's model-specific reasoning effort ``effort`` of ``agent_id``, if it is one."""
+    for agent in AGENT_CATALOG["agents"]:
+        if agent["id"] == agent_id:
+            for entry in agent.get("opt_in_reasoning_efforts") or []:
+                if entry["id"] == effort:
+                    return entry
+    return None
+
 
 #: The exact key set of ``apps/web/lib/agent-catalog.ts::SessionConfig``. Three
 #: tables store this shape verbatim — ``agent_instances.session_config``,
