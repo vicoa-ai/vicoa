@@ -12,6 +12,7 @@ import {
   DropdownMenuTrigger,
   DropdownMenuSeparator
 } from '@/components/ui/dropdown-menu';
+import { Kbd } from '@/components/ui/kbd';
 import { cn } from '@/lib/utils';
 import {
   Kanban,
@@ -55,7 +56,7 @@ import { SidebarSessions } from '@/components/dashboard/sidebar-sessions';
 import { SetupChecklist } from '@/components/dashboard/setup-checklist';
 import { DesktopSettingsSidebar, DESKTOP_LAST_APP_PATH_KEY } from '@/components/dashboard/desktop-settings-sidebar';
 import { TerminalSessionsProvider, useTerminalSessions } from '@/components/terminal-pane/terminal-sessions';
-import { matchesShortcut, comboKeycaps, getShortcutCombo } from '@/lib/desktop-shortcuts';
+import { matchesShortcut, comboInline, getShortcutCombo } from '@/lib/desktop-shortcuts';
 import { SearchPalette } from '@/components/dashboard/search-palette';
 import { useHiddenSidebarNavItems } from '@/lib/sidebar-nav-pref';
 import { useDesktopNotificationNavigation } from '@/lib/hooks/use-desktop-session-notifications';
@@ -128,9 +129,9 @@ function DashboardSidebar({
 
   // Platform-dependent (⌘ K vs Ctrl K) — computed post-mount to avoid a
   // server/client hydration mismatch.
-  const [searchKeycaps, setSearchKeycaps] = useState<string[]>([]);
+  const [searchKeys, setSearchKeys] = useState<string | null>(null);
   useEffect(() => {
-    setSearchKeycaps(comboKeycaps(getShortcutCombo('open-search')));
+    setSearchKeys(comboInline(getShortcutCombo('open-search')));
   }, []);
 
   // Archiving/deleting a session tears its terminals + persisted layout down;
@@ -519,18 +520,7 @@ function DashboardSidebar({
             >
               <Search className={cn("h-4 w-4", showSideBar && "mr-2")} />
               {showSideBar ? 'Search' : null}
-              {showSideBar && searchKeycaps.length > 0 ? (
-                <span className="ml-auto flex gap-0.5">
-                  {searchKeycaps.map((key) => (
-                    <kbd
-                      key={key}
-                      className="rounded border bg-muted px-1 py-0.5 font-sans text-[10px] font-medium leading-none text-foreground/70"
-                    >
-                      {key}
-                    </kbd>
-                  ))}
-                </span>
-              ) : null}
+              {showSideBar && searchKeys ? <Kbd className="ml-auto">{searchKeys}</Kbd> : null}
             </Button>
           )}
         </div>

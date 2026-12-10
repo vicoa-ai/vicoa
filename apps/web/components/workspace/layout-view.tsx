@@ -28,6 +28,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { Kbd } from '@/components/ui/kbd';
 import { DRAG_REGION, NO_DRAG } from '@/lib/app-region';
 import type { AgentInstanceResponse } from '@/lib/backend-api';
 import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
@@ -683,18 +684,10 @@ function NarrowLayout({ phone, corner }: { phone: boolean; corner: Corner }) {
 // ── Opening things: the + menu and an empty group ───────────────────────────
 
 /** A + menu row's shortcut, on desktop only (the web leaves these keys to
- *  the browser): the whole chord in one soft chip, not a box per key, on a
- *  neutral tint of the menu rather than the muted fill, so it reads as a hint
- *  beside the name. */
+ *  the browser). */
 function ShortcutKeys({ id }: { id: ShortcutId }) {
   if (getDesktopConfig() === null) return null;
-  return (
-    <span className="ml-auto pl-4">
-      <kbd className="rounded bg-foreground/[0.06] px-1.5 py-0.5 font-sans text-[10px] leading-none text-muted-foreground">
-        {comboInline(getShortcutCombo(id))}
-      </kbd>
-    </span>
-  );
+  return <Kbd className="ml-auto">{comboInline(getShortcutCombo(id))}</Kbd>;
 }
 
 /** What a strip's "+" (or an empty side group's tiles) can open, each into

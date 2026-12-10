@@ -13,6 +13,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { Kbd } from '@/components/ui/kbd';
 import { cn } from '@/lib/utils';
 import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
 import { createClient } from '@/lib/auth/supabase-client';
@@ -27,7 +28,7 @@ import { ReportIssueDialog } from '@/components/dashboard/report-issue-dialog';
 import { DiscordIcon } from '@/components/discord-icon';
 import { DISCORD_APP_INVITE_URL } from '@/lib/constants/links';
 import { SidebarUpdateCallout } from '@/components/dashboard/sidebar-update-callout';
-import { comboKeycaps, getShortcutCombo } from '@/lib/desktop-shortcuts';
+import { comboInline, getShortcutCombo } from '@/lib/desktop-shortcuts';
 import { SidebarSessions } from '@/components/dashboard/sidebar-sessions';
 import { PluginSidebarItems } from '@/components/plugins/plugin-sidebar-items';
 import { SetupChecklist } from '@/components/dashboard/setup-checklist';
@@ -86,9 +87,9 @@ export function DesktopSidebar({
 
   // Platform-dependent (⌘ K vs Ctrl K) — computed post-mount to avoid a
   // server/client hydration mismatch.
-  const [searchKeycaps, setSearchKeycaps] = useState<string[]>([]);
+  const [searchKeys, setSearchKeys] = useState<string | null>(null);
   useEffect(() => {
-    setSearchKeycaps(comboKeycaps(getShortcutCombo('open-search')));
+    setSearchKeys(comboInline(getShortcutCombo('open-search')));
   }, []);
 
   // The shared list highlights the selected row and clears its nav spinner off
@@ -316,18 +317,7 @@ export function DesktopSidebar({
           >
             <Search className="h-4 w-4 mr-1.5" />
             Search
-            {searchKeycaps.length > 0 ? (
-              <span className="ml-auto flex gap-0.5">
-                {searchKeycaps.map((key) => (
-                  <kbd
-                    key={key}
-                    className="rounded border bg-muted px-1 py-0.5 font-sans text-[10px] font-medium leading-none text-foreground/70"
-                  >
-                    {key}
-                  </kbd>
-                ))}
-              </span>
-            ) : null}
+            {searchKeys ? <Kbd className="ml-auto">{searchKeys}</Kbd> : null}
           </Button>
         )}
       </div>
