@@ -311,12 +311,13 @@ function TabStrip({
   let position = 0;
   const topRight = corner.top && corner.right;
   return (
-    // The strips run along the window's top edge: a drag region on desktop,
-    // with every control opting out.
+    // A strip along the window's top edge is the title bar on desktop: a drag
+    // region, with every control opting out. A strip lower down (the bottom
+    // half of a split) is not, or dragging its empty end would move the window.
     <div
       ref={stripDropRef}
       data-strip-group={group.id}
-      style={DRAG_REGION}
+      style={corner.top ? DRAG_REGION : undefined}
       className={cn(
         'flex h-12 flex-shrink-0 items-center gap-1 pr-2',
         chatActive ? 'pl-2 xl:pl-6' : 'border-b border-border pl-1.5',
@@ -659,8 +660,11 @@ function NarrowLayout({ phone, corner }: { phone: boolean; corner: Corner }) {
       </BodyCoveredProvider>
       {overlay && shownSide && (
         // Below dialogs and menus; the terminal layer (z-45) draws a side
-        // terminal over its box in here.
-        <div className="fixed inset-0 z-40">
+        // terminal over its box in here. No-drag over the whole window, as
+        // the window's drag area ignores stacking: without it the dimmed
+        // title bar beside the panel would move the window, not close the
+        // panel. The panel's own strip is a drag region again inside.
+        <div className="fixed inset-0 z-40" style={NO_DRAG}>
           <div aria-hidden className="absolute inset-0 bg-black/30" onClick={ws.toggleSide} />
           <div className="absolute inset-y-0 right-0 flex w-full max-w-[36rem] shadow-xl" style={{ backgroundColor: PANEL_BG }}>
             <GroupView
