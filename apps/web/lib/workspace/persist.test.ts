@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { closeTab, defaultLayout, openBeside, setMaximized, tabKey, allGroups, type WorkspaceLayout } from './layout';
+import { closeTab, defaultLayout, openBeside, openNewChat, setMaximized, tabKey, allGroups, type WorkspaceLayout } from './layout';
 import { layoutStorageKey, loadLayout, parseLayout, saveLayout, serializeLayout } from './persist';
 import { workspaceFor, workspaceOfRow } from './workspace-key';
 
@@ -41,6 +41,19 @@ describe('layout persistence', () => {
     const loaded = loadLayout(storage, 'm1:/code/app');
     expect(loaded).toEqual(closed);
     expect(loaded && allGroups(loaded.root)[0].main).toBe(true);
+  });
+
+  it('keeps a new chat (with its task) and the task board', () => {
+    const storage = memoryStorage();
+    const base = defaultLayout('a');
+    let layout = openNewChat(base, base.root.id, { taskId: 'task-1', subtaskIds: ['task-2'] });
+    layout = openBeside(layout, { kind: 'tasks' }, layout.focusedGroupId);
+    saveLayout(storage, 'm1:/code/app', layout);
+    const loaded = loadLayout(storage, 'm1:/code/app');
+    expect(loaded).toEqual(layout);
+    const refs = loaded ? allGroups(loaded.root).flatMap((g) => g.tabs.map((t) => t.ref)) : [];
+    expect(refs.find((r) => r.kind === 'new-chat')).toMatchObject({ taskId: 'task-1', subtaskIds: ['task-2'] });
+    expect(refs.some((r) => r.kind === 'tasks')).toBe(true);
   });
 
   it('does not keep the maximized group', () => {

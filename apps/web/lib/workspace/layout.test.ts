@@ -13,6 +13,7 @@ import {
   moveTab,
   normalizeRoot,
   openBeside,
+  openNewChat,
   openTab,
   pruneTabs,
   resizeSplit,
@@ -20,6 +21,7 @@ import {
   sideVisible,
   splitWith,
   splitWithTab,
+  startChat,
   tabKey,
   toggleSide,
   updateTabRef,
@@ -359,6 +361,58 @@ describe('closing chats', () => {
     layout = closeTab(layout, groupOf(layout, 'chat:b').tabs[1].id);
     expect(shape(layout.root)).toEqual(['chat:a']);
     expect(allGroups(layout.root).some((g) => g.main)).toBe(false);
+  });
+});
+
+describe('new chats', () => {
+  const kinds = (group: Group) => group.tabs.map((t) => t.ref.kind);
+
+  it('opens a new chat as a tab in the chat group "+" was pressed in', () => {
+    const base = defaultLayout('a');
+    const layout = openNewChat(base, base.root.id);
+    const group = rootGroup(layout);
+    expect(kinds(group)).toEqual(['chat', 'new-chat']);
+    expect(group.tabs.find((t) => t.id === group.activeTabId)?.ref.kind).toBe('new-chat');
+  });
+
+  it('opens it where chats go when "+" was pressed in the side panel', () => {
+    const base = defaultLayout('a');
+    let layout = openBeside(base, task('t1'), base.root.id);
+    const side = groupOf(layout, 'task:t1');
+    layout = openNewChat(layout, side.id);
+    expect(kinds(groupOf(layout, 'chat:a'))).toEqual(['chat', 'new-chat']);
+    expect(kinds(groupOf(layout, 'task:t1'))).toEqual(['task']);
+  });
+
+  it('takes the place the last chat left, and keeps the group a chat group', () => {
+    const base = defaultLayout('a');
+    let layout = openBeside(base, task('t1'), base.root.id);
+    layout = closeTab(layout, groupOf(layout, 'chat:a').tabs[0].id);
+    const place = allGroups(layout.root)[0];
+    layout = openNewChat(layout, place.id);
+    const [chats, side] = allGroups(layout.root);
+    expect(kinds(chats)).toEqual(['new-chat']);
+    expect(isSideGroup(chats)).toBe(false);
+    expect(isSideGroup(side)).toBe(true);
+  });
+
+  it('counts as the last chat: closing it keeps the place', () => {
+    const base = defaultLayout();
+    let layout = openNewChat(base, base.root.id);
+    layout = closeTab(layout, rootGroup(layout).tabs[0].id);
+    expect(rootGroup(layout).main).toBe(true);
+  });
+
+  it("becomes the session's chat in place once it starts", () => {
+    const base = defaultLayout('a');
+    let layout = openNewChat(base, base.root.id);
+    const draft = rootGroup(layout).tabs[1];
+    layout = startChat(layout, draft.id, 'b');
+    expect(shape(layout.root)).toEqual(['chat:a', 'chat:b']);
+    expect(rootGroup(layout).tabs[1].id).toBe(draft.id);
+    expect(focusedChatId(layout)).toBe('b');
+    // Only a new chat becomes one.
+    expect(startChat(layout, draft.id, 'c')).toBe(layout);
   });
 });
 

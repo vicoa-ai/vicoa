@@ -14,6 +14,7 @@ import { useTerminalSessions } from '@/components/terminal-pane/terminal-session
 import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
 import { useMessageStoreEntry } from '@/lib/hooks/use-message-store-entry';
 import { useSessionLiveness } from '@/lib/hooks/use-session-liveness';
+import { clearPromptDraft, newChatDraftKey } from '@/lib/new-session-draft';
 import { getDesktopConfig } from '@/lib/runtime-config';
 import {
   activeTab,
@@ -321,8 +322,10 @@ export function WorkspaceShell({ instanceId }: { instanceId: string }) {
   const closeTab = useCallback(
     (tabId: string) => {
       const hit = findTabById(layoutRef.current.root, tabId);
-      // Closing a terminal's tab ends its shell.
+      // Closing a terminal's tab ends its shell; closing a new chat drops
+      // what was written in it.
       if (hit?.tab.ref.kind === 'terminal') closeTerminal(terminalKey, hit.tab.ref.terminalId);
+      if (hit?.tab.ref.kind === 'new-chat') clearPromptDraft(newChatDraftKey(hit.tab.ref.draftId));
       update((l) => closeLayoutTab(l, tabId));
     },
     [closeTerminal, terminalKey, update],

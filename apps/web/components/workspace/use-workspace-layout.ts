@@ -24,7 +24,7 @@ interface State {
 
 /** What a workspace without a folder can show: chats, tasks, automations. */
 function allowedWithoutFolder(ref: TabRef): boolean {
-  return ref.kind === 'chat' || ref.kind === 'task' || ref.kind === 'automation';
+  return ref.kind === 'chat' || ref.kind === 'tasks' || ref.kind === 'task' || ref.kind === 'automation';
 }
 
 function storage(): Storage | null {

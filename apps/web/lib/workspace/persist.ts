@@ -34,8 +34,15 @@ const id = z.string().min(1).max(200);
 
 const tabRefSchema: z.ZodType<TabRef> = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('chat'), instanceId: id }),
+  z.object({
+    kind: z.literal('new-chat'),
+    draftId: id,
+    taskId: id.optional(),
+    subtaskIds: z.array(id).max(200).optional(),
+  }),
   z.object({ kind: z.literal('changes') }),
   z.object({ kind: z.literal('files') }),
+  z.object({ kind: z.literal('tasks') }),
   z.object({
     kind: z.literal('file'),
     path: z.string().min(1).max(4096),

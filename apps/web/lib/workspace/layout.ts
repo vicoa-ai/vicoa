@@ -4,8 +4,9 @@
  * tests all share one model and nothing here touches React or the DOM.
  *
  * A workspace is one worktree (or a project folder without worktrees) on one
- * machine. Everything opened for it lives in one tree: chats, the Changes and
- * Files views, open files and diffs, terminals, tasks, automations.
+ * machine. Everything opened for it lives in one tree: chats (and new chats
+ * still being written), the Changes and Files views, open files and diffs,
+ * terminals, the task board, tasks, automations.
  *
  * The "side panel" is not a separate structure: it is every group that holds
  * no chat tab. Hiding it keeps those groups (and their tabs) in the tree and
@@ -17,8 +18,13 @@ export const LAYOUT_VERSION = 1;
 /** What a tab shows. One per kind of thing a workspace can open. */
 export type TabRef =
   | { kind: 'chat'; instanceId: string }
+  /** A new chat being written: the new-session composer, until its session
+   *  starts and the tab becomes that session's chat. */
+  | { kind: 'new-chat'; draftId: string; taskId?: string; subtaskIds?: string[] }
   | { kind: 'changes' }
   | { kind: 'files' }
+  /** The project's tasks, as a board or a list. */
+  | { kind: 'tasks' }
   | { kind: 'file'; path: string; mode: FileTabMode; baseRef?: FileBaseRef }
   | { kind: 'terminal'; terminalId: string }
   | { kind: 'task'; taskId: string }
@@ -88,7 +94,7 @@ let idSeq = 0;
 
 /** A fresh id for a tab, group or split. Unique within a run and across runs
  *  (time + counter + random), which is all a persisted layout needs. */
-export function newId(prefix: 't' | 'g' | 's'): string {
+export function newId(prefix: 't' | 'g' | 's' | 'd'): string {
   idSeq += 1;
   return `${prefix}-${Date.now().toString(36)}${idSeq.toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 }
@@ -99,10 +105,14 @@ export function tabKey(ref: TabRef): string {
   switch (ref.kind) {
     case 'chat':
       return `chat:${ref.instanceId}`;
+    case 'new-chat':
+      return `new-chat:${ref.draftId}`;
     case 'changes':
       return 'changes';
     case 'files':
       return 'files';
+    case 'tasks':
+      return 'tasks';
     case 'file':
       return `file:${ref.mode}:${ref.path}`;
     case 'terminal':
@@ -175,8 +185,13 @@ export function activeTab(group: Group): Tab | null {
   return group.tabs.find((t) => t.id === group.activeTabId) ?? null;
 }
 
+/** A chat, or a new one being written: both live where chats live. */
+export function isChatRef(ref: TabRef): boolean {
+  return ref.kind === 'chat' || ref.kind === 'new-chat';
+}
+
 export function hasChat(group: Group): boolean {
-  return group.tabs.some((t) => t.ref.kind === 'chat');
+  return group.tabs.some((t) => isChatRef(t.ref));
 }
 
 /** Part of the side panel: holds tabs but no chat, or is the empty group the
@@ -421,7 +436,8 @@ export function closeTab(layout: WorkspaceLayout, tabId: string): WorkspaceLayou
   const tabs = group.tabs.filter((t) => t.id !== tabId);
   // The workspace's last chat: its place stays, offering a new one.
   const lastChat =
-    hit.tab.ref.kind === 'chat' && !allGroups(layout.root).some((g) => g.tabs.some((t) => t.id !== tabId && t.ref.kind === 'chat'));
+    isChatRef(hit.tab.ref) &&
+    !allGroups(layout.root).some((g) => g.tabs.some((t) => t.id !== tabId && isChatRef(t.ref)));
   const next = updateGroup(layout, group.id, (g) => ({
     ...g,
     tabs,
@@ -648,7 +664,7 @@ export function openBeside(
   }
   const source = findGroup(layout.root, fromGroupId) ?? findGroup(layout.root, layout.focusedGroupId);
   if (!source) return openTab(layout, ref, opts);
-  if (ref.kind === 'chat') return splitWith(layout, source.id, 'right', ref).layout;
+  if (isChatRef(ref)) return splitWith(layout, source.id, 'right', ref).layout;
   if (isSideGroup(source)) return openTab(layout, ref, { ...opts, groupId: source.id });
 
   const sides = sideGroups(layout.root);
@@ -667,15 +683,14 @@ export function openBeside(
 }
 
 /**
- * Make `instanceId`'s chat the focused tab: focus it when it is open, else open
- * it as another tab in the focused chat group (or the first one). With no chat
- * at all it takes the chat placeholder, or a group of its own on the left.
+ * Open `ref` (a chat, or a new one) where chats go: in `preferGroupId` when
+ * that group holds chats or keeps their place, else in the focused chat group,
+ * the first one, the chat placeholder, or a group of its own on the left.
  */
-export function ensureChat(layout: WorkspaceLayout, instanceId: string): WorkspaceLayout {
-  const ref: TabRef = { kind: 'chat', instanceId };
-  const existing = findTabByKey(layout.root, tabKey(ref));
-  if (existing) return activateTab(layout, existing.tab.id);
+function openWhereChatsGo(layout: WorkspaceLayout, ref: TabRef, preferGroupId?: string): WorkspaceLayout {
   const groups = allGroups(layout.root);
+  const preferred = preferGroupId ? groups.find((g) => g.id === preferGroupId) : undefined;
+  if (preferred && !isSideGroup(preferred)) return openTab(layout, ref, { groupId: preferred.id });
   const focused = groups.find((g) => g.id === layout.focusedGroupId);
   const chatGroup = (focused && hasChat(focused) ? focused : undefined) ?? groups.find(hasChat);
   if (chatGroup) return openTab(layout, ref, { groupId: chatGroup.id });
@@ -684,6 +699,43 @@ export function ensureChat(layout: WorkspaceLayout, instanceId: string): Workspa
   const tab = makeTab(ref);
   const group: Group = { ...emptyGroup(), tabs: [tab], activeTabId: tab.id };
   return insertBeside(layout, layout.root.id, 'left', group, 1 - (layout.sideSize ?? DEFAULT_SIDE_SIZE));
+}
+
+/**
+ * Make `instanceId`'s chat the focused tab: focus it when it is open, else open
+ * it as another tab in the focused chat group (or the first one). With no chat
+ * at all it takes the chat placeholder, or a group of its own on the left.
+ */
+export function ensureChat(layout: WorkspaceLayout, instanceId: string): WorkspaceLayout {
+  const ref: TabRef = { kind: 'chat', instanceId };
+  const existing = findTabByKey(layout.root, tabKey(ref));
+  if (existing) return activateTab(layout, existing.tab.id);
+  return openWhereChatsGo(layout, ref);
+}
+
+/** A new chat to write, as a tab: in the group "+" was pressed in when that
+ *  holds chats, else where chats go. Started from a task, it opens with that
+ *  task (and the sub-tasks chosen to ride along) picked. */
+export function openNewChat(
+  layout: WorkspaceLayout,
+  fromGroupId: string,
+  opts: { taskId?: string; subtaskIds?: string[] } = {},
+): WorkspaceLayout {
+  const ref: TabRef = {
+    kind: 'new-chat',
+    draftId: newId('d'),
+    ...(opts.taskId ? { taskId: opts.taskId } : {}),
+    ...(opts.taskId && opts.subtaskIds?.length ? { subtaskIds: opts.subtaskIds } : {}),
+  };
+  return openWhereChatsGo(layout, ref, fromGroupId);
+}
+
+/** The new chat in `tabId` started its session: the tab becomes its chat, in
+ *  place. */
+export function startChat(layout: WorkspaceLayout, tabId: string, instanceId: string): WorkspaceLayout {
+  const hit = findTabById(layout.root, tabId);
+  if (hit?.tab.ref.kind !== 'new-chat') return layout;
+  return updateTabRef(layout, tabId, { kind: 'chat', instanceId });
 }
 
 /** What is drawn: the maximized group alone, or the tree without the side

@@ -2,9 +2,9 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import useSWR from 'swr';
 import {
   ChevronDown,
+  Columns3,
   GitCompareArrows,
   ListTodo,
   ListTree,
@@ -20,8 +20,6 @@ import {
 import { AgentTypeIcon } from '@/components/dashboard/agent-type-icon';
 import { getSessionTitle } from '@/components/dashboard/session-display';
 import { CLOSED_STATUSES } from '@/components/dashboard/session-grouping';
-import { newSessionHref, type NewSessionTarget } from '@/components/dashboard/new-session-button';
-import { StatusIcon } from '@/components/dashboard/task-ui';
 import { DesktopCollapsedLead, DesktopWindowControlsSpacer } from '@/components/desktop/window-chrome';
 import { PANEL_BG, TAB_SCROLL_STYLE } from '@/components/files-git-panel/styles';
 import { Button } from '@/components/ui/button';
@@ -30,19 +28,15 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { isClosedStatus } from '@/app/dashboard/tasks/task-views';
 import { DRAG_REGION, NO_DRAG } from '@/lib/app-region';
-import type { AgentInstanceResponse, TaskResponse } from '@/lib/backend-api';
+import type { AgentInstanceResponse } from '@/lib/backend-api';
 import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
 import { useDashboardNavigation } from '@/lib/contexts/dashboard-navigation-context';
 import { comboKeycaps, getShortcutCombo, type ShortcutId } from '@/lib/desktop-shortcuts';
-import { useMessageStoreEntry } from '@/lib/hooks/use-message-store-entry';
 import { getDesktopConfig } from '@/lib/runtime-config';
+import { useReferenceInfo } from '@/lib/use-reference-info';
 import { cn } from '@/lib/utils';
 import {
   activateTab,
@@ -51,7 +45,9 @@ import {
   findGroup,
   focusGroup,
   hasChat,
+  isChatRef,
   isSideGroup,
+  openNewChat,
   pinTab,
   resizeSplit,
   setMaximized,
@@ -75,7 +71,9 @@ import {
   useStripDrop,
   useTabDrag,
 } from './tab-dnd';
+import { useNewChatTarget } from './new-chat';
 import { tabKind } from './tab-kinds';
+import { useWorkspaceSession } from './use-workspace-session';
 import { useWorkspaceWidth } from './use-workspace-width';
 import { BodyCoveredProvider, GroupIdProvider, useWorkspace } from './workspace-context';
 
@@ -225,7 +223,7 @@ function GroupView({
   const [actionsEl, setActionsEl] = useState<HTMLDivElement | null>(null);
   // A chat, or the place one goes (the workspace's last chat closed), draws
   // on the chat's surface; everything else on the panel's.
-  const chatActive = tab ? tab.ref.kind === 'chat' : !isSideGroup(group);
+  const chatActive = tab ? isChatRef(tab.ref) : !isSideGroup(group);
   const Body = tab ? tabKind(tab.ref).Body : null;
   const bodyDropRef = useBodyDrop(group.id);
   const dropZone = useDropTarget(group.id);
@@ -286,7 +284,7 @@ function TabStrip({
   const shown = phone ? entries.filter((e) => e.tab.id === group.activeTabId) : entries;
   // One chat alone reads like the chat header always has: its title, no tab.
   // On a phone every tab reads that way, with a count of the others.
-  const titleMode = phone || (entries.length === 1 && entries[0].tab.ref.kind === 'chat');
+  const titleMode = phone || (entries.length === 1 && isChatRef(entries[0].tab.ref));
   const [tabsEl, setTabsEl] = useState<HTMLDivElement | null>(null);
   const overflowing = useOverflowing(tabsEl, folded !== undefined && !phone);
   const maximized = ws.layout.maximizedGroupId === group.id;
@@ -654,10 +652,10 @@ function NarrowLayout({ phone }: { phone: boolean }) {
 
 /** A shortcut as keycap chips, on desktop only (the web leaves these keys to
  *  the browser). */
-function ShortcutKeys({ id }: { id: ShortcutId }) {
+function ShortcutKeys({ id, tile = false }: { id: ShortcutId; tile?: boolean }) {
   if (getDesktopConfig() === null) return null;
   return (
-    <span className="ml-auto flex items-center gap-0.5 pl-4">
+    <span className={cn('flex items-center gap-0.5', tile ? '' : 'ml-auto pl-4')}>
       {comboKeycaps(getShortcutCombo(id)).map((key) => (
         <kbd key={key} className="rounded border bg-muted px-1 py-0.5 text-[10px] text-muted-foreground">
           {key}
@@ -668,75 +666,25 @@ function ShortcutKeys({ id }: { id: ShortcutId }) {
 }
 
 /** What "+" can open, and how: into this group when it is part of the side
- *  panel, beside it when it holds a chat (or keeps a chat's place). */
+ *  panel, beside it when it holds a chat (or keeps a chat's place). A new chat
+ *  opens as a tab where chats go. */
 function useOpeners(group: Group) {
   const ws = useWorkspace();
-  const router = useRouter();
-  const entry = useMessageStoreEntry(ws.instanceId);
-  const { recentInstances } = useAgentDashboard();
-  const session = entry?.instance ?? recentInstances.find((r) => r.id === ws.instanceId) ?? null;
+  const session = useWorkspaceSession();
+  const target = useNewChatTarget();
   const here = isSideGroup(group);
   const open = (ref: TabRef) => (here ? ws.openHere(ref, group.id) : ws.openBeside(ref, group.id));
-  const { identity } = ws;
-  // A new chat starts in this folder; a worktree goes through its repo, with
-  // the worktree picked, as the sidebar's + does.
-  const repoRoot = session?.instance_metadata?.repo_root ?? null;
-  const target: NewSessionTarget | null = !identity.cwd
-    ? null
-    : session?.worktree_name && repoRoot
-      ? {
-          directory: repoRoot,
-          machineId: identity.machineId,
-          worktreePath: identity.cwd,
-          worktreeBranch: session.worktree_name,
-        }
-      : { directory: identity.cwd, machineId: identity.machineId };
   return {
-    folder: identity.hasFolder,
+    folder: ws.identity.hasFolder,
     canUseTerminal: ws.canUseTerminal,
-    projectId: session?.project_id ?? null,
     linkedTaskId: session?.task_id ?? null,
-    newChat: target ? () => router.push(newSessionHref(target)) : null,
+    newChat: target ? () => ws.update((l) => openNewChat(l, group.id)) : null,
     openChanges: () => open({ kind: 'changes' }),
     openFiles: () => open({ kind: 'files' }),
+    openTasks: () => open({ kind: 'tasks' }),
     openTerminal: () => ws.newTerminal(group.id),
     openTask: (taskId: string) => open({ kind: 'task', taskId }),
   };
-}
-
-/** The project's open tasks, the session's own first. */
-function useTaskChoices(projectId: string | null, linkedTaskId: string | null, enabled: boolean) {
-  const { api } = useAgentDashboard();
-  const { data, isLoading } = useSWR(
-    enabled && api ? ['workspace-task-choices', projectId ?? ''] : null,
-    () => api?.listTasks(projectId ? { projectId } : {}) ?? [],
-    { revalidateOnFocus: false },
-  );
-  const tasks = useMemo(() => {
-    const open = (data ?? []).filter((t: TaskResponse) => !isClosedStatus(t.status));
-    open.sort((a, b) => (a.id === linkedTaskId ? -1 : b.id === linkedTaskId ? 1 : 0));
-    return open.slice(0, 30);
-  }, [data, linkedTaskId]);
-  return { tasks, loading: isLoading };
-}
-
-function TaskMenuItems({ projectId, linkedTaskId, onPick }: { projectId: string | null; linkedTaskId: string | null; onPick: (id: string) => void }) {
-  const { tasks, loading } = useTaskChoices(projectId, linkedTaskId, true);
-  if (loading && tasks.length === 0) {
-    return <DropdownMenuItem disabled>Loading</DropdownMenuItem>;
-  }
-  if (tasks.length === 0) return <DropdownMenuItem disabled>No open tasks</DropdownMenuItem>;
-  return (
-    <>
-      {tasks.map((task) => (
-        <DropdownMenuItem key={task.id} className="cursor-pointer gap-2" onSelect={() => onPick(task.id)}>
-          <StatusIcon status={task.status} className="h-3.5 w-3.5 shrink-0" />
-          {task.identifier && <span className="shrink-0 text-muted-foreground">{task.identifier}</span>}
-          <span className="max-w-64 truncate">{task.title}</span>
-        </DropdownMenuItem>
-      ))}
-    </>
-  );
 }
 
 function PlusMenu({ group }: { group: Group }) {
@@ -788,15 +736,10 @@ function PlusMenu({ group }: { group: Group }) {
             <ShortcutKeys id="terminal-new" />
           </DropdownMenuItem>
         )}
-        <DropdownMenuSub>
-          <DropdownMenuSubTrigger className="cursor-pointer gap-2">
-            <ListTodo className="h-4 w-4 text-muted-foreground" />
-            Task
-          </DropdownMenuSubTrigger>
-          <DropdownMenuSubContent className="max-h-80 overflow-y-auto font-mono custom-scrollbar">
-            <TaskMenuItems projectId={o.projectId} linkedTaskId={o.linkedTaskId} onPick={o.openTask} />
-          </DropdownMenuSubContent>
-        </DropdownMenuSub>
+        <DropdownMenuItem className="cursor-pointer gap-2" onSelect={o.openTasks}>
+          <Columns3 className="h-4 w-4 text-muted-foreground" />
+          Tasks
+        </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -836,12 +779,13 @@ function sessionTime(row: AgentInstanceResponse): number {
  *  one of the sessions already here. */
 function ChatPlace({ group }: { group: Group }) {
   const router = useRouter();
+  const ws = useWorkspace();
   const o = useOpeners(group);
   const sessions = useWorkspaceSessions();
   return (
     <div className="custom-scrollbar flex h-full justify-center overflow-y-auto px-4 py-10">
       <div className="w-full max-w-sm space-y-1">
-        {o.newChat && (
+        {o.newChat && ws.isOwner && (
           <button type="button" className={EMPTY_ROW} onClick={o.newChat}>
             <Plus className="h-4 w-4 text-muted-foreground" />
             New chat
@@ -871,45 +815,64 @@ function ChatPlace({ group }: { group: Group }) {
   );
 }
 
+/** One thing an empty side group can open: a tile in a row of them. */
+function OpenTile({
+  icon,
+  label,
+  shortcut,
+  onClick,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  shortcut?: ShortcutId;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex min-h-[4.5rem] cursor-pointer flex-col items-center justify-center gap-1.5 rounded-lg bg-foreground/[0.05] px-3 py-3 font-mono text-xs text-foreground transition-colors hover:bg-foreground/[0.1] dark:bg-foreground/[0.07] dark:hover:bg-foreground/[0.12]"
+    >
+      <span className="text-muted-foreground [&>svg]:h-4 [&>svg]:w-4">{icon}</span>
+      {label}
+      {shortcut && <ShortcutKeys id={shortcut} tile />}
+    </button>
+  );
+}
+
+/** The task this session works on, as a row under the tiles. */
+function LinkedTaskRow({ taskId, onOpen }: { taskId: string; onOpen: () => void }) {
+  const { info } = useReferenceInfo('task', taskId);
+  return (
+    <button type="button" className={EMPTY_ROW} onClick={onOpen}>
+      <ListTodo className="h-4 w-4 shrink-0 text-muted-foreground" />
+      {info?.identifier && <span className="shrink-0 text-xs text-muted-foreground">{info.identifier}</span>}
+      <span className="truncate">{info?.title ?? 'Task'}</span>
+    </button>
+  );
+}
+
 function EmptySideGroup({ group }: { group: Group }) {
   const ws = useWorkspace();
   const o = useOpeners(group);
-  const { tasks } = useTaskChoices(o.projectId, o.linkedTaskId, ws.isOwner);
   if (!ws.isOwner) return null;
   return (
     <div className="custom-scrollbar flex h-full justify-center overflow-y-auto px-4 py-10">
-      <div className="w-full max-w-xs space-y-1">
-        {o.folder && (
-          <button type="button" className={EMPTY_ROW} onClick={o.openChanges}>
-            <GitCompareArrows className="h-4 w-4 text-muted-foreground" />
-            Changes
-            <ShortcutKeys id="open-diff" />
-          </button>
-        )}
-        {o.folder && (
-          <button type="button" className={EMPTY_ROW} onClick={o.openFiles}>
-            <ListTree className="h-4 w-4 text-muted-foreground" />
-            Files
-            <ShortcutKeys id="open-files" />
-          </button>
-        )}
-        {o.canUseTerminal && (
-          <button type="button" className={EMPTY_ROW} onClick={o.openTerminal}>
-            <TerminalIcon className="h-4 w-4 text-muted-foreground" />
-            Terminal
-            <ShortcutKeys id="terminal-new" />
-          </button>
-        )}
-        {tasks.length > 0 && (
+      <div className="w-full max-w-md">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(6.5rem,1fr))] gap-2">
+          {o.folder && (
+            <OpenTile icon={<GitCompareArrows />} label="Changes" shortcut="open-diff" onClick={o.openChanges} />
+          )}
+          {o.folder && <OpenTile icon={<ListTree />} label="Files" shortcut="open-files" onClick={o.openFiles} />}
+          {o.canUseTerminal && (
+            <OpenTile icon={<TerminalIcon />} label="Terminal" shortcut="terminal-new" onClick={o.openTerminal} />
+          )}
+          <OpenTile icon={<Columns3 />} label="Tasks" onClick={o.openTasks} />
+        </div>
+        {o.linkedTaskId && (
           <>
-            <p className="px-3 pb-1 pt-4 text-[0.8rem] font-normal text-muted-foreground">Tasks</p>
-            {tasks.slice(0, 8).map((task) => (
-              <button key={task.id} type="button" className={EMPTY_ROW} onClick={() => o.openTask(task.id)}>
-                <StatusIcon status={task.status} className="h-3.5 w-3.5 shrink-0" />
-                {task.identifier && <span className="shrink-0 text-xs text-muted-foreground">{task.identifier}</span>}
-                <span className="truncate">{task.title}</span>
-              </button>
-            ))}
+            <p className="px-3 pb-1 pt-6 text-[0.8rem] font-normal text-muted-foreground">This session&apos;s task</p>
+            <LinkedTaskRow taskId={o.linkedTaskId} onOpen={() => o.openTask(o.linkedTaskId ?? '')} />
           </>
         )}
       </div>

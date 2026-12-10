@@ -46,6 +46,10 @@ export interface TaskDetailProps {
   onOpenSession?: (sessionId: string) => void;
   /** Fired whenever the task (re)loads, e.g. so a host can show its title. */
   onLoaded?: (task: TaskResponse) => void;
+  /** "Start session" chose the task (and the sub-tasks that ride along): a host
+   *  that can start one in place (a session's workspace) takes it from here.
+   *  Default: the New Session page. */
+  onStartSession?: (taskId: string, subtaskIds: string[]) => void;
   /** Panel only: merged onto the column, e.g. to change its padding. */
   className?: string;
 }
@@ -65,6 +69,7 @@ function TaskDetailBody({
   variant,
   onOpenSession,
   onLoaded,
+  onStartSession,
   className,
   reference,
 }: TaskDetailProps & { reference: TaskReferenceData }) {
@@ -92,23 +97,28 @@ function TaskDetailBody({
     if (!task) return;
     const children = allTasks.filter((t) => t.parent_task_id === task.id);
     if (children.length === 0) {
-      router.push(`/dashboard/sessions/new?taskId=${task.id}`);
+      if (onStartSession) onStartSession(task.id, []);
+      else router.push(`/dashboard/sessions/new?taskId=${task.id}`);
       return;
     }
     setSessionDialog({ task, subtasks: children });
-  }, [router, task, allTasks]);
+  }, [router, task, allTasks, onStartSession]);
 
   // Picker confirmed: carry the chosen sub-task ids to the New Session page,
   // which seeds them into the prompt and advances their status with the parent.
   const confirmStartSession = useCallback(
     (selectedIds: string[]) => {
       if (!sessionDialog) return;
+      setSessionDialog(null);
+      if (onStartSession) {
+        onStartSession(sessionDialog.task.id, selectedIds);
+        return;
+      }
       const params = new URLSearchParams({ taskId: sessionDialog.task.id });
       if (selectedIds.length > 0) params.set('subtasks', selectedIds.join(','));
-      setSessionDialog(null);
       router.push(`/dashboard/sessions/new?${params.toString()}`);
     },
-    [router, sessionDialog],
+    [router, sessionDialog, onStartSession],
   );
 
   if (isLoading) return <TaskDetailSkeleton variant={variant} className={className} />;

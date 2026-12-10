@@ -1,7 +1,17 @@
 'use client';
 
 import type { ComponentType } from 'react';
-import { CalendarClock, FileDiff, GitCompareArrows, ListTodo, ListTree, Pin, Terminal as TerminalIcon } from 'lucide-react';
+import {
+  CalendarClock,
+  Columns3,
+  FileDiff,
+  GitCompareArrows,
+  ListTodo,
+  ListTree,
+  MessageCircle,
+  Pin,
+  Terminal as TerminalIcon,
+} from 'lucide-react';
 import { AgentTypeIcon } from '@/components/dashboard/agent-type-icon';
 import { SnakeLoader } from '@/components/dashboard/snake-loader';
 import { PrincipalAvatar } from '@/components/ui/principal-avatar';
@@ -17,7 +27,9 @@ import { useReferenceInfo } from '@/lib/use-reference-info';
 import { agentPrincipal, useAgentProfiles } from '@/lib/use-agent-profiles';
 import type { Tab, TabKind, TabRef } from '@/lib/workspace/layout';
 import { cn } from '@/lib/utils';
+import { NewChatTabBody } from './new-chat';
 import { AutomationTabBody, ChangesTabBody, ChatTabBody, FilesTabBody, FileTabBody, TaskTabBody, TerminalTabBody } from './tab-bodies';
+import { TasksTabBody } from './tasks-tab';
 import { useWorkspace } from './workspace-context';
 
 export interface TabBodyProps {
@@ -100,6 +112,15 @@ function ChatLabel({ tab, titleMode }: TabLabelProps) {
   );
 }
 
+function NewChatLabel() {
+  return (
+    <>
+      <MessageCircle className={ICON} />
+      <span className="min-w-0 truncate">New chat</span>
+    </>
+  );
+}
+
 function ChangesLabel() {
   const { changedStatus } = useWorkspace();
   return (
@@ -152,6 +173,15 @@ function TerminalLabel({ tab }: TabLabelProps) {
   );
 }
 
+function TasksLabel() {
+  return (
+    <>
+      <Columns3 className={ICON} />
+      <span className="min-w-0 truncate">Tasks</span>
+    </>
+  );
+}
+
 function TaskLabel({ tab }: TabLabelProps) {
   const { info } = useReferenceInfo('task', tab.ref.kind === 'task' ? tab.ref.taskId : '');
   return (
@@ -177,8 +207,10 @@ function AutomationLabel({ tab }: TabLabelProps) {
  *  a kind themselves. */
 export const TAB_KINDS: Record<TabKind, TabKindDef> = {
   chat: { Label: ChatLabel, Body: ChatTabBody },
+  'new-chat': { Label: NewChatLabel, Body: NewChatTabBody },
   changes: { Label: ChangesLabel, Body: ChangesTabBody },
   files: { Label: FilesLabel, Body: FilesTabBody },
+  tasks: { Label: TasksLabel, Body: TasksTabBody },
   file: { Label: FileLabel, Body: FileTabBody },
   terminal: { Label: TerminalLabel, Body: TerminalTabBody },
   task: { Label: TaskLabel, Body: TaskTabBody },

@@ -20,16 +20,22 @@ export type NewSessionTarget =
     themselves: an empty project or worktree row navigates here on click, since
     it has nothing to collapse. */
 export function newSessionHref(target: NewSessionTarget): string {
+  return `/dashboard/sessions/new?${newSessionParams(target).toString()}`;
+}
+
+/** The query `newSessionHref` puts on the page's URL; a new chat tab hands the
+    same keys to the composer directly. */
+export function newSessionParams(target: NewSessionTarget): URLSearchParams {
   if ('projectId' in target) {
     const params = new URLSearchParams({ projectId: target.projectId });
     if (target.recentMachineId) params.set('recentMachineId', target.recentMachineId);
-    return `/dashboard/sessions/new?${params.toString()}`;
+    return params;
   }
   const params = new URLSearchParams({ directory: target.directory });
   if (target.machineId) params.set('machineId', target.machineId);
   if (target.worktreePath) params.set('worktreePath', target.worktreePath);
   if (target.worktreeBranch) params.set('worktreeBranch', target.worktreeBranch);
-  return `/dashboard/sessions/new?${params.toString()}`;
+  return params;
 }
 
 /** Hover-revealed "+" on a project or worktree header: starts a session in that

@@ -62,7 +62,7 @@ import { comboInline, matchesShortcut } from '@/lib/desktop-shortcuts';
 import { useFileMentions } from '@/lib/hooks/use-file-mentions';
 import { useProjects } from '@/lib/use-projects';
 import { AGENT_CATALOG_FALLBACK } from '@/lib/agent-catalog';
-import { findGroup, hasChat, pinTab, tabKey, updateTabRef, type TabRef } from '@/lib/workspace/layout';
+import { activeTab, findGroup, hasChat, openNewChat, pinTab, tabKey, updateTabRef, type TabRef } from '@/lib/workspace/layout';
 import { WorkspaceLinksProvider, type WorkspaceLinks } from '@/lib/workspace/links-context';
 import { workspaceOfRow } from '@/lib/workspace/workspace-key';
 import { getMessageStore } from '@/lib/message-store';
@@ -113,7 +113,7 @@ function useBesideLinks(): WorkspaceLinks {
 
 /** Opening from a tool view (the Changes list, the Files tree): into its own
  *  group, unless that group holds a chat, then beside it. */
-function useOpenFromTool(): (ref: TabRef, opts?: { preview?: boolean }) => void {
+export function useOpenFromTool(): (ref: TabRef, opts?: { preview?: boolean }) => void {
   const wsRef = useWorkspaceRef();
   const groupId = useGroupId();
   return useCallback(
@@ -148,6 +148,10 @@ export function ChatTabBody({ tab, actionsContainer }: TabBodyProps) {
     (working: boolean) => wsRef.current.reportAgentWorking(instanceId, working),
     [wsRef, instanceId],
   );
+  // A new chat being written, when it is the tab in use, takes the window's
+  // shortcuts and paste; otherwise the chat the URL names does.
+  const focusedGroup = findGroup(ws.layout.root, ws.layout.focusedGroupId);
+  const writingNewChat = (focusedGroup ? activeTab(focusedGroup) : null)?.ref.kind === 'new-chat';
   if (!instanceId) return null;
   return (
     <WorkspaceLinksProvider value={links}>
@@ -159,7 +163,7 @@ export function ChatTabBody({ tab, actionsContainer }: TabBodyProps) {
         onShowChanges={hasFolder ? onShowChanges : undefined}
         onAgentWorkingChange={onAgentWorkingChange}
         // The chat the URL names is the one in use (the last chat focused).
-        focused={instanceId === ws.instanceId}
+        focused={instanceId === ws.instanceId && !writingNewChat}
       />
     </WorkspaceLinksProvider>
   );
@@ -176,7 +180,7 @@ function NoFolder() {
 }
 
 /** The row under the strip that holds a tool's own controls. */
-function ToolRow({ children }: { children: React.ReactNode }) {
+export function ToolRow({ children }: { children: React.ReactNode }) {
   return (
     <div style={NO_DRAG} className="flex flex-shrink-0 items-center gap-1 border-b border-border px-2 py-1">
       {children}
@@ -727,6 +731,13 @@ export function TerminalTabBody({ tab }: TabBodyProps) {
 export function TaskTabBody({ tab }: TabBodyProps) {
   const router = useRouter();
   const links = useBesideLinks();
+  const wsRef = useWorkspaceRef();
+  const groupId = useGroupId();
+  // A session started from the task opens as a new chat here, the task picked.
+  const startSession = useCallback(
+    (taskId: string, subtaskIds: string[]) => wsRef.current.update((l) => openNewChat(l, groupId, { taskId, subtaskIds })),
+    [wsRef, groupId],
+  );
   if (tab.ref.kind !== 'task') return null;
   return (
     <WorkspaceLinksProvider value={links}>
@@ -736,6 +747,7 @@ export function TaskTabBody({ tab }: TabBodyProps) {
           variant="panel"
           className="px-5 py-4"
           onOpenSession={(id) => router.push(`/dashboard/sessions/${id}`)}
+          onStartSession={wsRef.current.isOwner ? startSession : undefined}
         />
       </div>
     </WorkspaceLinksProvider>
