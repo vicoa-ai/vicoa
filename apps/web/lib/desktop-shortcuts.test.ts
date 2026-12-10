@@ -6,6 +6,7 @@ import {
   findShortcutConflict,
   getShortcutCombo,
   isModifierCode,
+  joinKeycaps,
   keycapForCode,
   matchesShortcut,
   SHORTCUT_DEFS,
@@ -100,6 +101,13 @@ describe('keycap formatting', () => {
     expect(comboInline(getShortcutCombo('focus-chat'))).toBe('⌘L');
     usePlatform('Windows NT 10.0');
     expect(comboInline(getShortcutCombo('focus-chat'))).toBe('Ctrl+L');
+  });
+
+  it('joins fixed chords the same way: ⌃⇥ vs Ctrl+Tab', () => {
+    usePlatform('Macintosh');
+    expect(joinKeycaps(['⌃', '⇥'])).toBe('⌃⇥');
+    usePlatform('Windows NT 10.0');
+    expect(joinKeycaps(['Ctrl', 'Tab'])).toBe('Ctrl+Tab');
   });
 });
 

@@ -392,6 +392,11 @@ export function modifierKeycaps(): { meta: string; alt: string; shift: string } 
  * 'Ctrl+L' on Windows/Linux (word modifiers joined with '+').
  */
 export function comboInline(combo: ShortcutCombo): string {
-  const keys = comboKeycaps(combo);
+  return joinKeycaps(comboKeycaps(combo));
+}
+
+/** Keycaps as one chord, the way `comboInline` writes it: run together on
+ *  macOS ('⌃⇥'), joined with '+' elsewhere ('Ctrl+Tab'). */
+export function joinKeycaps(keys: string[]): string {
   return isMacPlatform() ? keys.join('') : keys.join('+');
 }

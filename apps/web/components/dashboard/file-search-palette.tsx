@@ -18,6 +18,7 @@ import { cn } from '@/lib/utils';
 import { useFileMentions } from '@/lib/hooks/use-file-mentions';
 import { rankFileMatches } from '@/components/files-git-panel/file-search';
 import { FileTypeIcon } from '@/components/files-git-panel/file-type-icon';
+import { Kbd } from '@/components/ui/kbd';
 
 const RESULT_CAP = 200;
 
@@ -199,9 +200,7 @@ export function FileSearchPalette({
             placeholder="Search files by name…"
             className="flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground/60"
           />
-          <kbd className="hidden shrink-0 rounded border bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground sm:inline-block">
-            esc
-          </kbd>
+          <Kbd className="hidden sm:inline-block">esc</Kbd>
         </div>
 
         <div
