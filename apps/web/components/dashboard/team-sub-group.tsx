@@ -57,7 +57,7 @@ export function TeamSubGroup({
         />
         {!expanded && working && (
           <span className="ml-auto flex shrink-0 items-center text-muted-foreground" aria-label="Working" title="Working">
-            <WorkingSpinner size={11} />
+            <WorkingSpinner size={13} />
           </span>
         )}
       </button>

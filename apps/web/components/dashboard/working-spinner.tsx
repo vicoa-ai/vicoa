@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils';
  * "awaiting input" dot and the time go, so the left keeps the agent's mark.
  * Drawn in the current text colour.
  */
-export function WorkingSpinner({ size = 12, className }: { size?: number; className?: string }) {
+export function WorkingSpinner({ size = 14, className }: { size?: number; className?: string }) {
   return (
     <svg
       aria-hidden="true"
@@ -17,8 +17,8 @@ export function WorkingSpinner({ size = 12, className }: { size?: number; classN
       fill="none"
       className={cn('block shrink-0 animate-spin motion-reduce:animate-none', className)}
     >
-      <circle cx="8" cy="8" r="6" stroke="currentColor" strokeOpacity="0.2" strokeWidth="2" />
-      <path d="M8 2a6 6 0 0 1 6 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+      <circle cx="8" cy="8" r="6.75" stroke="currentColor" strokeOpacity="0.2" strokeWidth="1.4" />
+      <path d="M8 1.25a6.75 6.75 0 0 1 6.75 6.75" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
     </svg>
   );
 }

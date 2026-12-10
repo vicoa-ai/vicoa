@@ -106,7 +106,7 @@ function ChatLabel({ tab, titleMode }: TabLabelProps) {
       <span className="min-w-0 truncate">{title}</span>
       {status && working && (
         <span className="flex shrink-0 text-muted-foreground" aria-label="Working" title="Working">
-          <WorkingSpinner size={11} />
+          <WorkingSpinner size={13} />
         </span>
       )}
       {status && !working && unread && (
