@@ -8,10 +8,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
-  Check,
-  Columns3,
   Folders,
-  List,
   ListTodo,
   Plus,
   Settings,
@@ -28,7 +25,6 @@ import {
 } from '@/components/ui/dropdown-menu';
 import {
   TaskSessionResponse,
-  CreateTaskRequest,
   ProjectResponse,
   TaskLabelResponse,
   TaskResponse,
@@ -52,6 +48,8 @@ import { StartSessionDialog } from './start-session-dialog';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { CreateProjectDialog, TaskDialog, TaskFormValues } from './task-dialog';
 import { TaskViewsBar } from './task-views-bar';
+import { TaskViewModeMenu } from './task-view-mode-menu';
+import { newTaskRequest, taskFormRequest } from './task-create';
 import {
   ShareLinkDialog,
   type ShareTab,
@@ -88,11 +86,6 @@ import {
   taskMatchesProjects,
   taskMatchesRelation,
 } from './task-views';
-
-/** ISO timestamp from a yyyy-mm-dd date input ('' → null). */
-function fromDateInputValue(value: string): string | null {
-  return value ? `${value}T00:00:00Z` : null;
-}
 
 // useSearchParams needs a Suspense boundary for prerender (same pattern as
 // sessions/new/page.tsx).
@@ -431,32 +424,13 @@ function TasksPageInner() {
   const submitDialog = useCallback(
     async (values: TaskFormValues) => {
       if (!api) return;
-      const payload: CreateTaskRequest & UpdateTaskRequest = {
-        title: values.title.trim(),
-        description: values.description.trim() || null,
-        project_id: values.project_id || null,
-        status: values.status,
-        priority: values.priority,
-        label_ids: values.label_ids,
-        parent_task_id: values.parent_task_id,
-        start_date: fromDateInputValue(values.start_date),
-        due_date: fromDateInputValue(values.due_date),
-      };
       try {
         if (dialog.task) {
-          const updated = await api.updateTask(dialog.task.id, payload);
+          const updated = await api.updateTask(dialog.task.id, taskFormRequest(values));
           setTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
           return updated;
         }
-        // Append to the end of its status group. An agent assignee starts on
-        // it right away (unless it's in Backlog), placed by the server.
-        const maxPosition = tasks.reduce((max, t) => Math.max(max, t.position), 0);
-        const created = await api.createTask({
-          ...payload,
-          position: maxPosition + 1,
-          assignee_type: values.assignee?.type ?? null,
-          assignee_id: values.assignee?.id ?? null,
-        });
+        const created = await api.createTask(newTaskRequest(values, tasks));
         setTasks((prev) => [...prev, created]);
         notifyOnboardingProgress();
         return created;
@@ -874,26 +848,7 @@ function TasksPageInner() {
 
         {/* View mode, then Display: how the view is drawn, on the right; what
             it shows (project, filters) is on the left. */}
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="outline" size="sm" className="h-7 gap-1.5 text-xs">
-              {view === 'board' ? <Columns3 className="size-3.5" /> : <List className="size-3.5" />}
-              <span className="hidden md:inline">{view === 'board' ? 'Board' : 'List'}</span>
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-32 text-xs">
-            <DropdownMenuItem onSelect={() => updateActiveView({ mode: 'list' })}>
-              <List className="mr-2 size-3.5" />
-              List
-              {view === 'list' && <Check className="ml-auto h-3 w-3" />}
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => updateActiveView({ mode: 'board' })}>
-              <Columns3 className="mr-2 size-3.5" />
-              Board
-              {view === 'board' && <Check className="ml-auto h-3 w-3" />}
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <TaskViewModeMenu mode={view} onChange={(mode) => updateActiveView({ mode })} />
 
         {/* Display options — ordering + show sub-tasks + which properties show */}
         <TaskDisplayMenu
