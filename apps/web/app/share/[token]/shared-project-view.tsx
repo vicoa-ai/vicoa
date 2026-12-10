@@ -21,7 +21,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/compon
 import { SessionAgentIcon } from '@/components/dashboard/agent-type-icon';
 import { FilterOptionItem, FilterSubRow } from '@/components/dashboard/filter-menu';
 import { STATUS_FILTER_OPTIONS, type StatusFilter } from '@/components/dashboard/session-grouping';
-import { SnakeLoader } from '@/components/dashboard/snake-loader';
+import { WorkingSpinner } from '@/components/dashboard/working-spinner';
 import { ProjectIcon } from '@/components/dashboard/task-ui';
 import { formatSidebarTime } from '@/components/dashboard/session-display';
 import { parseUTCTimestamp } from '@/lib/message-grouping';
@@ -116,15 +116,17 @@ export function SharedSessionRow({
         selected && SHARE_ROW_SELECTED,
       )}
     >
-      {isSessionLive(session) ? (
-        <SnakeLoader size={13} />
-      ) : (
-        <SessionAgentIcon agentTypeName={session.agent_type_name} status={session.status} size={14} />
-      )}
+      <SessionAgentIcon agentTypeName={session.agent_type_name} status={session.status} size={14} />
       <span className="min-w-0 flex-1 truncate">{session.name || 'Untitled session'}</span>
-      <span className="shrink-0 text-[11px] text-muted-foreground">
-        {formatSidebarTime({ latest_message_at: session.latest_message_at, started_at: session.started_at })}
-      </span>
+      {isSessionLive(session) ? (
+        <span className="flex shrink-0 text-muted-foreground" aria-label="Working" title="Working">
+          <WorkingSpinner />
+        </span>
+      ) : (
+        <span className="shrink-0 text-[11px] text-muted-foreground">
+          {formatSidebarTime({ latest_message_at: session.latest_message_at, started_at: session.started_at })}
+        </span>
+      )}
     </button>
   );
 }

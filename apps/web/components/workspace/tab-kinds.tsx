@@ -13,7 +13,7 @@ import {
   Terminal as TerminalIcon,
 } from 'lucide-react';
 import { AgentTypeIcon } from '@/components/dashboard/agent-type-icon';
-import { SnakeLoader } from '@/components/dashboard/snake-loader';
+import { WorkingSpinner } from '@/components/dashboard/working-spinner';
 import { PrincipalAvatar } from '@/components/ui/principal-avatar';
 import { FileTypeIcon } from '@/components/files-git-panel/file-type-icon';
 import { gitStatusColor } from '@/components/files-git-panel/files-tab';
@@ -87,13 +87,12 @@ function ChatLabel({ tab, titleMode }: TabLabelProps) {
   const instanceId = tab.ref.kind === 'chat' ? tab.ref.instanceId : '';
   const { title, agentTypeName, profile, pinned, working, unread } = useSessionLabel(instanceId);
   // As a title the chat reads as its header always has; as a tab it shows
-  // what the sidebar row would: working, or waiting with a blue dot.
+  // what the sidebar row would, after the title: working, or waiting with a
+  // blue dot.
   const status = !titleMode;
   return (
     <>
-      {status && working ? (
-        <SnakeLoader size={13} />
-      ) : profile ? (
+      {profile ? (
         // Provenance, not a live link: the config chips stay the authority on
         // what it runs, and the two diverge once the model is switched.
         <span title={profile.system_prompt || undefined} className="flex shrink-0 items-center gap-1.5">
@@ -105,7 +104,12 @@ function ChatLabel({ tab, titleMode }: TabLabelProps) {
       )}
       {pinned && <Pin className={ICON} />}
       <span className="min-w-0 truncate">{title}</span>
-      {status && unread && (
+      {status && working && (
+        <span className="flex shrink-0 text-muted-foreground" aria-label="Working" title="Working">
+          <WorkingSpinner size={11} />
+        </span>
+      )}
+      {status && !working && unread && (
         <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-sky-400" aria-label="Awaiting input" title="Awaiting input" />
       )}
     </>

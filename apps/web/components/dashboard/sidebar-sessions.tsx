@@ -41,7 +41,7 @@ import { AgentTypeIcon } from '@/components/dashboard/agent-type-icon';
 import { PrincipalAvatar } from '@/components/ui/principal-avatar';
 import { SessionRowAvatars } from '@/components/dashboard/session-participants';
 import { agentPrincipal, useAgentProfiles } from '@/lib/use-agent-profiles';
-import { SnakeLoader } from '@/components/dashboard/snake-loader';
+import { WorkingSpinner } from '@/components/dashboard/working-spinner';
 import {
   SessionActionsMenu,
   SessionActionContextMenuItems,
@@ -1937,7 +1937,10 @@ export function SidebarSessions({
         <Button
           variant="subtle"
           className={cn(
-            'w-full justify-start h-auto px-2 py-1.5 text-left',
+            // `flex`, not the button's `inline-flex`: an inline box sits on a
+            // text line, and a leading mark with no text of its own (the
+            // navigation spinner) moved that line's baseline and grew the row.
+            'flex w-full justify-start h-auto px-2 py-1.5 text-left',
             isSelected && ITEM_SELECTED,
             done && 'opacity-50',
           )}
@@ -1949,8 +1952,6 @@ export function SidebarSessions({
             <span className="flex items-center gap-1 min-w-0 truncate">
               {isNavigating ? (
                 <Loader2 className="h-3 w-3 shrink-0 animate-spin text-muted-foreground" />
-              ) : active ? (
-                <SnakeLoader size={13} />
               ) : (
                 <span className="relative flex-shrink-0 flex items-center">
                   {/* A session started from a saved agent wears that agent's
@@ -1987,15 +1988,20 @@ export function SidebarSessions({
                 {title}
               </span>
             </span>
-            {/* Right slot: awaiting-input blue dot, else the time. Reserves room
-                for the two hover actions and fades out on hover so they take
-                over the same space without covering the title. */}
+            {/* Right slot: the working spinner, else the awaiting-input blue
+                dot, else the time. Reserves room for the two hover actions and
+                fades out on hover so they take over the same space without
+                covering the title. */}
             <span className="flex-shrink-0 pl-2 min-w-[3rem] flex items-center justify-end gap-1.5 transition-opacity group-hover/session:opacity-0">
               {rowMachineLabel && (
                 <MachineBadge label={rowMachineLabel} className="max-w-[5rem]" />
               )}
               <SessionRowAvatars people={people} />
-              {unread ? (
+              {active ? (
+                <span className="flex text-muted-foreground" aria-label="Working" title="Working">
+                  <WorkingSpinner />
+                </span>
+              ) : unread ? (
                 <span
                   className="h-2 w-2 rounded-full bg-sky-400"
                   aria-label="Awaiting input"
