@@ -683,6 +683,26 @@ export function openBeside(
 }
 
 /**
+ * Open `ref` in `groupId` itself: what a strip's + menu (or an empty side
+ * group's tiles) asked for shows in that strip. A tab already open in another
+ * group moves here rather than being shown over there. Not for chats, which
+ * go where chats go.
+ */
+export function openInGroup(layout: WorkspaceLayout, ref: TabRef, groupId: string): WorkspaceLayout {
+  const target = findGroup(layout.root, groupId);
+  if (!target) return openTab(layout, ref);
+  const existing = findTabByKey(layout.root, tabKey(ref));
+  if (!existing) return openTab(layout, ref, { groupId });
+  if (existing.group.id !== groupId) {
+    const active = target.tabs.findIndex((t) => t.id === target.activeTabId);
+    layout = moveTab(layout, existing.tab.id, groupId, active >= 0 ? active + 1 : undefined);
+  } else {
+    layout = activateTab(layout, existing.tab.id);
+  }
+  return pinTab(layout, existing.tab.id);
+}
+
+/**
  * Open `ref` (a chat, or a new one) where chats go: in `preferGroupId` when
  * that group holds chats or keeps their place, else in the focused chat group,
  * the first one, the chat placeholder, or a group of its own on the left.

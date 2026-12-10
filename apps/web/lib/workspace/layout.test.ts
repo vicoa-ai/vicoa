@@ -13,6 +13,7 @@ import {
   moveTab,
   normalizeRoot,
   openBeside,
+  openInGroup,
   openNewChat,
   openTab,
   pruneTabs,
@@ -56,6 +57,12 @@ function groupOf(layout: WorkspaceLayout, key: string): Group {
 
 function chatGroupId(layout: WorkspaceLayout): string {
   return groupOf(layout, 'chat:a').id;
+}
+
+function activeTabKey(layout: WorkspaceLayout, groupId: string): string | null {
+  const group = allGroups(layout.root).find((g) => g.id === groupId);
+  const tab = group?.tabs.find((t) => t.id === group.activeTabId);
+  return tab ? tabKey(tab.ref) : null;
 }
 
 describe('defaultLayout', () => {
@@ -232,6 +239,48 @@ describe('openBeside', () => {
     const layout = openBeside(base, chat('b'), base.root.id);
     expect(shape(layout.root)).toEqual({ row: [['chat:a'], ['chat:b']] });
     expect(allGroups(layout.root).every((g) => !isSideGroup(g))).toBe(true);
+  });
+});
+
+describe('openInGroup (the + menu)', () => {
+  it('opens in the chat group it was asked from, even with a side group open', () => {
+    const base = defaultLayout('a');
+    let layout = openBeside(base, task('t1'), base.root.id);
+    layout = openInGroup(layout, { kind: 'files' }, chatGroupId(layout));
+    expect(shape(layout.root)).toEqual({ row: [['chat:a', 'files'], ['task:t1']] });
+    expect(layout.focusedGroupId).toBe(chatGroupId(layout));
+  });
+
+  it('opens in a side group it was asked from', () => {
+    const base = defaultLayout('a');
+    let layout = openBeside(base, task('t1'), base.root.id);
+    layout = openInGroup(layout, { kind: 'tasks' }, groupOf(layout, 'task:t1').id);
+    expect(shape(layout.root)).toEqual({ row: [['chat:a'], ['task:t1', 'tasks']] });
+  });
+
+  it('moves a tab already open in another group here, after the active tab', () => {
+    const base = defaultLayout('a');
+    let layout = openBeside(base, task('t1'), base.root.id);
+    layout = openBeside(layout, { kind: 'changes' }, chatGroupId(layout));
+    layout = openInGroup(layout, { kind: 'changes' }, chatGroupId(layout));
+    expect(shape(layout.root)).toEqual({ row: [['chat:a', 'changes'], ['task:t1']] });
+    expect(activeTabKey(layout, chatGroupId(layout))).toBe('changes');
+  });
+
+  it('shows one already in this group without adding another', () => {
+    const base = defaultLayout('a');
+    let layout = openInGroup(base, { kind: 'files' }, base.root.id);
+    layout = activateTab(layout, groupOf(layout, 'chat:a').tabs[0].id);
+    layout = openInGroup(layout, { kind: 'files' }, chatGroupId(layout));
+    expect(shape(layout.root)).toEqual(['chat:a', 'files']);
+    expect(activeTabKey(layout, chatGroupId(layout))).toBe('files');
+  });
+
+  it('closes the side group a moved tab leaves empty', () => {
+    const base = defaultLayout('a');
+    let layout = openBeside(base, { kind: 'files' }, base.root.id);
+    layout = openInGroup(layout, { kind: 'files' }, chatGroupId(layout));
+    expect(shape(layout.root)).toEqual(['chat:a', 'files']);
   });
 });
 

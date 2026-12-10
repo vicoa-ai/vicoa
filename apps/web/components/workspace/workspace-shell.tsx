@@ -25,6 +25,7 @@ import {
   findTabById,
   isSideGroup,
   openBeside as openLayoutBeside,
+  openInGroup,
   openTab,
   pruneTabs,
   tabKey,
@@ -279,11 +280,11 @@ export function WorkspaceShell({ instanceId }: { instanceId: string }) {
   }, [terminalKey, update]);
 
   const openTerminal = useCallback(
-    (fromGroupId: string, initialInput?: string) => {
+    (fromGroupId: string, opts: { here?: boolean; initialInput?: string } = {}) => {
       if (!canUseTerminal || !wsCwd) return;
-      const id = addTerminal(terminalKey, wsMachineId ?? 'local', wsCwd, initialInput);
+      const id = addTerminal(terminalKey, wsMachineId ?? 'local', wsCwd, opts.initialInput);
       const ref: TabRef = { kind: 'terminal', terminalId: id };
-      update((l) => openLayoutBeside(l, ref, fromGroupId));
+      update((l) => (opts.here ? openInGroup(l, ref, fromGroupId) : openLayoutBeside(l, ref, fromGroupId)));
       focusTerminal(terminalKey, id);
     },
     [canUseTerminal, wsCwd, addTerminal, terminalKey, wsMachineId, update, focusTerminal],
@@ -376,7 +377,7 @@ export function WorkspaceShell({ instanceId }: { instanceId: string }) {
   const focusedGroupRef = useRef(layout.focusedGroupId);
   focusedGroupRef.current = layout.focusedGroupId;
   const runSetupInTerminal = useCallback(
-    (input: string) => openTerminal(focusedGroupRef.current, input),
+    (input: string) => openTerminal(focusedGroupRef.current, { initialInput: input }),
     [openTerminal],
   );
   const worktreeSetup = useWorktreeSetupHandoff({

@@ -37,8 +37,7 @@ export interface WorkspaceApi {
   update: (change: (layout: WorkspaceLayout) => WorkspaceLayout) => void;
   /** Open beside `fromGroupId` (the one path every link takes). */
   openBeside: (ref: TabRef, fromGroupId: string, opts?: OpenOptions) => void;
-  /** Open in `groupId` itself (the Changes list, the Files tree, a + in a
-   *  side group). */
+  /** Open in `groupId` itself (the Changes list, the Files tree). */
   openHere: (ref: TabRef, groupId: string, opts?: OpenOptions) => void;
   /** A file link with a line: open the file beside and scroll there. */
   openFileAt: (path: string, line: number | undefined, fromGroupId: string) => void;
@@ -65,8 +64,9 @@ export interface WorkspaceApi {
   canUseTerminal: boolean;
   /** The key this workspace's terminals live under in the terminal provider. */
   terminalKey: string;
-  /** Open a new terminal tab beside `fromGroupId` (or in it, for a side group). */
-  newTerminal: (fromGroupId: string) => void;
+  /** Open a new terminal tab beside `fromGroupId` (or in it, for a side
+   *  group), or with `here`, in that group itself (its + menu). */
+  newTerminal: (fromGroupId: string, opts?: { here?: boolean }) => void;
   /** Put the caret in a terminal tab's shell. */
   focusTerminal: (terminalId: string) => void;
   /** A chat reports its agent starting or ending a turn; the end of a turn

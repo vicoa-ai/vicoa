@@ -47,6 +47,7 @@ import {
   hasChat,
   isChatRef,
   isSideGroup,
+  openInGroup,
   openNewChat,
   pinTab,
   resizeSplit,
@@ -688,8 +689,9 @@ function useOpeners(group: Group) {
   const ws = useWorkspace();
   const session = useWorkspaceSession();
   const target = useNewChatTarget();
-  const here = isSideGroup(group);
-  const open = (ref: TabRef) => (here ? ws.openHere(ref, group.id) : ws.openBeside(ref, group.id));
+  // What the + menu (or an empty side group's tiles) opens shows in this
+  // group, the strip it was asked from.
+  const open = (ref: TabRef) => ws.update((l) => openInGroup(l, ref, group.id));
   return {
     folder: ws.identity.hasFolder,
     canUseTerminal: ws.canUseTerminal,
@@ -698,7 +700,7 @@ function useOpeners(group: Group) {
     openChanges: () => open({ kind: 'changes' }),
     openFiles: () => open({ kind: 'files' }),
     openTasks: () => open({ kind: 'tasks' }),
-    openTerminal: () => ws.newTerminal(group.id),
+    openTerminal: () => ws.newTerminal(group.id, { here: true }),
     openTask: (taskId: string) => open({ kind: 'task', taskId }),
   };
 }
