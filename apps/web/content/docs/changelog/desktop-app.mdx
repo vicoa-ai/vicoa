@@ -5,6 +5,19 @@ description: Release notes for the Vicoa desktop app (macOS, Windows) — new fe
 
 # Desktop App
 
+### v0.2.8
+10 December, 2026
+- Bundle Vicoa CLI daemon [v1.10.7](/docs/changelog/vicoa-cli#v1107)
+- A session now opens in a workspace of tabs and splits, which replaces the files panel. The chat is a tab, and the "+" at the end of a tab strip opens a new Chat, Files, a Terminal, the project's Tasks or Changes as a tab beside it
+- A file, task, automation or another session of the same folder named in the chat opens beside the chat instead of leaving the page
+- Drag a tab onto another group to move it, or near a group's edge to split the window on that side. `Cmd+\` (`Ctrl+\` on Windows and Linux) moves the tab you are in to a new split on the right, `Cmd+E` fills the window with the group you are in, and terminals in different groups show side by side
+- Several chats can share a workspace: click another session of the same folder in the sidebar and it opens as a tab. Closing a chat's tab takes it off screen without stopping the session, and each workspace remembers its tabs and splits on this device
+- The Tasks tab lists the project's tasks with the Tasks page's filters, as a list or a board, and Start session on a task opens a new chat tab with the task already picked
+- The New Session page has the same side panel for the folder you picked. Start the session with it open and its tabs go along into the session's workspace, a running terminal included
+- In the sidebar, each project, or each checkout of a project with worktrees, is a workspace row that starts collapsed and shows what its sessions are doing: a spinner while one works, a blue dot when one waits for you. A working session's spinner now sits at the right end of its row, so the left always shows the agent
+- In a narrow window the chats share one tab strip, and the side panel slides in over the chat from the right
+- Fix a few spots near the top of the window dragging the window instead of taking the click, such as the tabs of the lower half of a split and the dimmed title bar beside an open side panel
+
 ### v0.2.7
 9 December, 2026
 - Bundle Vicoa CLI daemon [v1.10.7](/docs/changelog/vicoa-cli#v1107)
