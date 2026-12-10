@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as
 import { useRouter } from 'next/navigation';
 import { clearWorkspaceLayout, loadPanelSessionView } from '@/components/files-git-panel/panel-storage';
 import { PANEL_BG } from '@/components/files-git-panel/styles';
+import { NO_DRAG } from '@/lib/app-region';
 import { getPref, setPref } from '@/lib/desktop-prefs';
 import {
   DEFAULT_SIDE_SIZE,
@@ -294,10 +295,12 @@ function WidePanel({ panel }: { panel: NewSessionPanelState }) {
 
 /** Over the page from the right; a click beside it puts it away. Below
  *  dialogs and menus; the terminal layer (z-45) draws a terminal over its box
- *  in here. */
+ *  in here. No-drag over the whole window, so the page's title bar beside the
+ *  panel closes it instead of moving the window (see the workspace's own
+ *  overlay in layout-view). */
 function OverlayPanel({ panel }: { panel: NewSessionPanelState }) {
   return (
-    <div className="fixed inset-0 z-40">
+    <div className="fixed inset-0 z-40" style={NO_DRAG}>
       <div aria-hidden className="absolute inset-0 bg-black/30" onClick={panel.toggle} />
       <div
         className="absolute inset-y-0 right-0 flex w-full max-w-[36rem] shadow-xl"

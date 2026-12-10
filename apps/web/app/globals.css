@@ -328,6 +328,13 @@
   h6 {
     font-weight: 450;
   }
+  /* Desktop title bar: a menu, popover or tooltip opened from a title-bar
+     strip can reach into the strip's drag region, and the window's drag area
+     ignores stacking, so that part would move the window instead of taking
+     the click. Every floating layer opts out. */
+  [data-radix-popper-content-wrapper] {
+    -webkit-app-region: no-drag;
+  }
 }
 
 @layer utilities {
