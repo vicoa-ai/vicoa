@@ -851,10 +851,10 @@ function OpenTile({
     <button
       type="button"
       onClick={onClick}
-      className={cn('group/tile flex flex-col gap-2.5 p-5', OPEN_CARD)}
+      className={cn('group/tile flex flex-col gap-3 p-5', OPEN_CARD)}
     >
       <span className="flex items-start justify-between gap-2">
-        <span className="text-muted-foreground transition-colors group-hover/tile:text-foreground [&>svg]:size-[18px]">
+        <span className="text-muted-foreground transition-colors group-hover/tile:text-foreground [&>svg]:size-4">
           {icon}
         </span>
         {shortcut && <ShortcutKeys id={shortcut} tile />}
@@ -886,9 +886,9 @@ function EmptySideGroup({ group }: { group: Group }) {
   if (!ws.isOwner) return null;
   return (
     <div className="custom-scrollbar flex h-full justify-center overflow-y-auto px-6 py-12">
-      {/* Three 7.5rem cards across at most, so the task card below lines up
+      {/* Three 8.5rem cards across at most, so the task card below lines up
           with them. */}
-      <div className="w-full max-w-[24.5rem]">
+      <div className="w-full max-w-[27.5rem]">
         <div className="grid grid-cols-[repeat(auto-fill,minmax(7rem,1fr))] gap-4">
           {o.newChat && <OpenTile icon={<MessageCircle />} label="Chat" onClick={o.newChat} />}
           {o.folder && <OpenTile icon={<FilesIcon />} label="Files" shortcut="open-files" onClick={o.openFiles} />}
