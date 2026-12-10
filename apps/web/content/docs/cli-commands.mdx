@@ -188,7 +188,7 @@ vicoa session start --dir ~/projects/api \
 | `--prompt <text>` | — | Optional first user message; omit to start the session blank |
 | `--task <TASK_UUID>` | — | Link the new session to a task (full UUID, from `vicoa task ls`) |
 
-Codex also takes `--effort max` and `--effort ultra`, on the models that offer them (`--list-models --agent codex` names them). The machine that runs the session needs Vicoa CLI 1.10.8 or later for these two: `start` refuses them, before sending anything, for a model that doesn't offer them or a machine on an older or unknown CLI.
+Codex also takes `--effort max` and `--effort ultra`, on the models that offer them (`--list-models --agent codex` names them). The machine that runs the session needs Vicoa CLI 1.10.8 or later for these two: `start` refuses them, before sending anything, without `--model`, for a model that doesn't offer them, or for a machine on an older or unknown CLI.
 
 **Kick-off & discovery**
 

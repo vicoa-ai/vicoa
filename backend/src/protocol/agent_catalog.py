@@ -219,8 +219,9 @@ AGENT_CATALOG: dict[str, Any] = {
             ],
             # Model-specific efforts: shown only for a model whose per-model
             # `reasoning_efforts` names them, and only when the machine's CLI is
-            # at least `min_cli_version` (the first CLI whose daemon and codex
-            # wrapper accept the id; an older daemon refuses the spawn). They
+            # at least `min_cli_version`: the release meant to ship the daemon
+            # and codex wrapper that accept the id (an older daemon refuses the
+            # spawn), so bump it if that release goes out without them. They
             # are kept out of `reasoning_efforts` on purpose: clients released
             # before this list show every entry there on every model, so they
             # must never see these. Clients that know this list merge it in.

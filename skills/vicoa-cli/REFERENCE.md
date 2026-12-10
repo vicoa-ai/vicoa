@@ -170,7 +170,7 @@ not in this terminal.
 | `--agent <name>` | `claude` | Agent to run — every supported agent **except `amp`**, which only runs locally. Also filters `--list-models` |
 | `--agent-profile <NAME>` | — | Start from a saved agent (`vicoa agent ls`); explicit flags still win |
 | `--model <slug>` | — | Model slug |
-| `--effort <level>` | — | Reasoning effort (claude/codex). Codex `max`/`ultra` only on the models that list them, and only on a machine with CLI 1.10.8+ (refused otherwise) |
+| `--effort <level>` | — | Reasoning effort (claude/codex). Codex `max`/`ultra` only with a `--model` that lists them, and only on a machine with CLI 1.10.8+ (refused otherwise) |
 | `--permission-mode <mode>` | — | Permission mode (claude/codex/ACP agents) |
 | `--opencode-mode <mode>` | — | OpenCode mode (`build`\|`plan`) |
 | `--prompt <text>` | — | First user message; omit to start blank |

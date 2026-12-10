@@ -1351,11 +1351,23 @@ def _check_codex_effort_for_model(
 ) -> None:
     """Refuse a model-specific effort (max, ultra) on a model that lacks it.
 
-    Only a catalog model is checked: with no `--model`, or one the catalog
-    doesn't know, codex picks or knows the model, so the effort goes through.
+    With no `--model` codex runs its own default, which may lack it, so the
+    model has to be named. One the catalog doesn't know is codex's to judge.
     """
     if effort not in {e["id"] for e in entry.get("opt_in_reasoning_efforts") or []}:
         return
+    if not model:
+        having = [
+            m["id"]
+            for m in entry.get("models") or []
+            if effort in (m.get("reasoning_efforts") or [])
+        ]
+        print(
+            f"Effort '{effort}' needs a model that offers it: pass --model "
+            f"({', '.join(having)}).",
+            file=sys.stderr,
+        )
+        sys.exit(2)
     model_entry = next(
         (m for m in entry.get("models") or [] if m.get("id") == model), None
     )

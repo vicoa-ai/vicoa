@@ -560,7 +560,7 @@ Rarely what a question is about, but worth knowing they exist:
   `reasoning_effort`); for other agents use `--session-config-json`. Codex
   `max` and `ultra` exist only on some models (`--list-models --agent codex`)
   and need CLI 1.10.8+ on the target machine; `session start` refuses them
-  otherwise, `automation` and `agent` don't check.
+  otherwise, and without `--model`; `automation` and `agent` don't check.
 - **`automation update` has no `--agent` flag** — change the agent by replacing
   the config wholesale with `--session-config-json '{"agent":"…"}'`.
 - **Automations are CRUD-only — there is no "run now."** The server scheduler

@@ -485,11 +485,16 @@ class TestBuildSpawnMetadata:
                 self._args(model="gpt-6-luna", effort="ultra"), "codex"
             )
 
-    def test_codex_model_specific_effort_without_a_catalog_model_passes(self):
-        # No --model (codex picks it) or one the catalog doesn't know: codex decides.
-        assert I._validate_and_build_metadata(self._args(effort="max"), "codex") == {
-            "reasoning_effort": "max"
-        }
+    def test_codex_model_specific_effort_without_a_model_exits(self, capsys):
+        # Codex's own default model may lack it, so the model has to be named.
+        with pytest.raises(SystemExit) as exc:
+            I._validate_and_build_metadata(self._args(effort="max"), "codex")
+        assert exc.value.code == 2
+        err = capsys.readouterr().err
+        assert "Effort 'max' needs a model that offers it: pass --model" in err
+        assert "gpt-6.2-sol" in err and "gpt-5.5" not in err
+
+    def test_codex_model_specific_effort_on_a_model_the_catalog_lacks_passes(self):
         meta = I._validate_and_build_metadata(
             self._args(model="gpt-7-preview", effort="max"), "codex"
         )

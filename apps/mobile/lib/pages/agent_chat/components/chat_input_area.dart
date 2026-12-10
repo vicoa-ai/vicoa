@@ -641,13 +641,6 @@ class _AgentConfigPillState extends State<_AgentConfigPill> {
     }
   }
 
-  /// Return [base] with [agentId]'s model list replaced by the live list the
-  /// wrapper reported onto session_config — Claude's catalog + ~/.claude custom
-  /// models, Codex's account/version-filtered `model/list`, or OpenCode's
-  /// provider-aware models. Per-model gating (thinking efforts, permission
-  /// opt-ins, default effort) is carried over for models the static catalog
-  /// recognizes; unknown (user-custom) models get a plain entry. Falls back to
-  /// [base] unchanged when nothing was reported (older daemon / no discovery).
   /// The session's machine from the cached machine list, or null.
   dynamic _sessionMachine() {
     final id = widget.model.machineId;
@@ -658,6 +651,13 @@ class _AgentConfigPillState extends State<_AgentConfigPill> {
     return null;
   }
 
+  /// Return [base] with [agentId]'s model list replaced by the live list the
+  /// wrapper reported onto session_config — Claude's catalog + ~/.claude custom
+  /// models, Codex's account/version-filtered `model/list`, or OpenCode's
+  /// provider-aware models. Per-model gating (thinking efforts, permission
+  /// opt-ins, default effort) is carried over for models the static catalog
+  /// recognizes; unknown (user-custom) models get a plain entry. Falls back to
+  /// [base] unchanged when nothing was reported (older daemon / no discovery).
   AgentCatalog _withLiveModels(AgentCatalog base, String agentId) {
     final live = widget.model.acpAvailableModels;
     if (live.isEmpty) return base;

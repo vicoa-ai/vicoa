@@ -432,6 +432,28 @@ export function reconcileAgainst(config: SessionConfig, catalog: AgentCatalog, t
 }
 
 /**
+ * Each agent's config with a reasoning effort the target machine's CLI can't
+ * take (Codex `max`, `ultra` before their `min_cli_version`) replaced by the
+ * model's default; everything else stays as it is. Returns `configs` itself
+ * when nothing changes.
+ */
+export function gateEffortsFor(
+  configs: Record<string, SessionConfig>,
+  catalog: AgentCatalog,
+  target: CliTarget,
+): Record<string, SessionConfig> {
+  let next = configs;
+  for (const [id, config] of Object.entries(configs)) {
+    if (!config.reasoning_effort) continue;
+    const effort = reconcileAgainst(config, catalog, target).reasoning_effort;
+    if (effort === config.reasoning_effort) continue;
+    if (next === configs) next = { ...configs };
+    next[id] = { ...config, reasoning_effort: effort };
+  }
+  return next;
+}
+
+/**
  * Build the daemon-bound `metadata` payload (plan §3.6). Dual-writes
  * `enable_thinking` for old daemons when `thinking_effort` is set.
  */

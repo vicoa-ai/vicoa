@@ -71,6 +71,7 @@ import {
   customAgentLabel,
   catalogWithCachedModels,
   defaultsFor,
+  gateEffortsFor,
   loadPersistedSelection,
   reconcileAgainst,
   savePersistedSelection,
@@ -836,21 +837,13 @@ function NewSessionContent() {
   // An effort the picked machine's CLI can't take (Codex `max` or `ultra`
   // before their `min_cli_version`, or a CLI that reports no version) falls
   // back to the model's default once that machine is known: its daemon would
-  // refuse the spawn. Only the effort changes; the rest stays as picked.
+  // refuse the spawn. Only the effort changes; the rest stays as picked. It
+  // runs on every config change too, because an effort also arrives without
+  // a machine change: a saved agent applied on the machine already picked.
   useEffect(() => {
     if (!cliTarget) return;
-    setPerAgentConfigs((prev) => {
-      let next = prev;
-      for (const [id, config] of Object.entries(prev)) {
-        if (!config.reasoning_effort) continue;
-        const effort = reconcileAgainst(config, effectiveCatalog, cliTarget).reasoning_effort;
-        if (effort === config.reasoning_effort) continue;
-        if (next === prev) next = { ...prev };
-        next[id] = { ...config, reasoning_effort: effort };
-      }
-      return next;
-    });
-  }, [effectiveCatalog, cliTarget]);
+    setPerAgentConfigs((prev) => gateEffortsFor(prev, effectiveCatalog, cliTarget));
+  }, [effectiveCatalog, cliTarget, perAgentConfigs]);
 
   // Auto-probe: a catalog-added agent has no picker at all until something
   // fills the machine's cache (a session, or a Check/Add on the Providers

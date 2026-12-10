@@ -6,6 +6,7 @@ import {
   cliVersionAtLeast,
   customAgentLabel,
   defaultsFor,
+  gateEffortsFor,
   reconcileAgainst,
   toSpawnMetadata,
   visibleEntries,
@@ -266,6 +267,20 @@ describe('Codex model-specific efforts (max, ultra)', () => {
     expect(reconcile({ ...stored, model: 'gpt-5.5' })).toBe('medium');
     expect(reconcile({ ...stored, model: 'gpt-5.5' }, '1.10.10')).toBe('medium');
     expect(reconcile({ ...stored, model: 'gpt-6-luna', reasoning_effort: 'ultra' }, '1.10.10')).toBe('medium');
+  });
+
+  test('a saved max on a machine too old for it falls back, the rest of each config untouched', () => {
+    const configs = {
+      codex: { agent: 'codex', model: 'gpt-6.2-sol', reasoning_effort: 'max', permission_mode: 'bypassPermissions' },
+      claude: { agent: 'claude', model: 'claude-opus-5-5', thinking_effort: 'max' },
+    };
+    const onOld = gateEffortsFor(configs, AGENT_CATALOG_FALLBACK, { cliVersion: '1.10.7' });
+    expect(onOld.codex).toEqual({ ...configs.codex, reasoning_effort: 'medium' });
+    expect(onOld.claude).toBe(configs.claude);
+    expect(gateEffortsFor(configs, AGENT_CATALOG_FALLBACK, { cliVersion: null }).codex.reasoning_effort).toBe('medium');
+    // Nothing to change: the same object, so a state setter re-renders nothing.
+    expect(gateEffortsFor(configs, AGENT_CATALOG_FALLBACK, { cliVersion: '1.10.8' })).toBe(configs);
+    expect(gateEffortsFor(onOld, AGENT_CATALOG_FALLBACK, { cliVersion: '1.10.7' })).toBe(onOld);
   });
 
   test('spawn metadata carries the picked effort', () => {
