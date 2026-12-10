@@ -46,9 +46,7 @@ import { notifyOnboardingProgress } from '@/lib/onboarding-progress';
 import { toast } from '@/lib/toast';
 import { useAgentProfiles } from '@/lib/use-agent-profiles';
 import { useProjects } from '@/lib/use-projects';
-import { openNewChat } from '@/lib/workspace/layout';
 import { ToolRow, useOpenFromTool } from './tab-bodies';
-import { useWorkspaceSession } from './use-workspace-session';
 import { useGroupId, useWorkspace } from './workspace-context';
 
 /** The tab's one view, kept like a Tasks page view but apart from them. */
@@ -66,19 +64,17 @@ function loadTabView(): TaskView {
 
 /**
  * The project's tasks, drawn as the Tasks page draws them (a list or a board
- * by status, with its Filter, Display and New task), for the project this
- * workspace's session belongs to; every task when it has none. A task opens
- * as a tab beside the list, and "Start session" opens a new chat with the task
- * picked. Picking projects and saved views stay on the Tasks page, one click
- * away.
+ * by status, with its Filter, Display and New task), for the workspace's
+ * project; every task when it has none. A task opens as a tab beside the
+ * list, and "Start session" starts a chat with the task picked. Picking
+ * projects and saved views stay on the Tasks page, one click away.
  */
 export function TasksTabBody() {
   const ws = useWorkspace();
   const groupId = useGroupId();
   const openFromTool = useOpenFromTool();
   const { api } = useAgentDashboard();
-  const session = useWorkspaceSession();
-  const projectId = session?.project_id ?? null;
+  const projectId = ws.projectId;
   const projects = useProjects().projects ?? [];
   const project = projectId ? (projects.find((p) => p.id === projectId) ?? null) : null;
 
@@ -270,7 +266,7 @@ export function TasksTabBody() {
 
   const openTask = useCallback((task: TaskResponse) => openFromTool({ kind: 'task', taskId: task.id }), [openFromTool]);
   const openChatFor = useCallback(
-    (taskId: string, subtaskIds: string[]) => ws.update((l) => openNewChat(l, groupId, { taskId, subtaskIds })),
+    (taskId: string, subtaskIds: string[]) => ws.startTaskSession(taskId, subtaskIds, groupId),
     [ws, groupId],
   );
   const startSession = useCallback(

@@ -43,7 +43,6 @@ import {
   allGroups,
   findGroup,
   focusGroup,
-  hasChat,
   isChatRef,
   isSideGroup,
   openInGroup,
@@ -53,7 +52,6 @@ import {
   setMaximized,
   sideGroups,
   sideVisible,
-  toggleSide,
   visibleRoot,
   type Group,
   type LayoutNode,
@@ -81,7 +79,7 @@ import { BodyCoveredProvider, GroupIdProvider, useWorkspace } from './workspace-
 /** Which outer edges of the workspace a node touches: the top-left strip
  *  holds the sidebar controls, the top-right one the side panel toggle and
  *  the room a frameless window's own buttons need. */
-interface Corner {
+export interface Corner {
   top: boolean;
   left: boolean;
   right: boolean;
@@ -92,8 +90,9 @@ const CHAT_MIN_PX = 400;
 const GROUP_MIN_PX = 220;
 const GROUP_MIN_HEIGHT_PX = 120;
 
+/** Holds a chat, or the place one goes. */
 function containsChat(node: LayoutNode): boolean {
-  return node.type === 'group' ? hasChat(node) : node.children.some(containsChat);
+  return node.type === 'group' ? !isSideGroup(node) : node.children.some(containsChat);
 }
 
 function minSize(node: LayoutNode, row: boolean): number {
@@ -109,15 +108,19 @@ interface Folded {
   phone: boolean;
 }
 
-/** The workspace's groups and splits, as the layout says to draw them. */
-export function LayoutView() {
+const WINDOW_CORNER: Corner = { top: true, left: true, right: true };
+
+/** The workspace's groups and splits, as the layout says to draw them.
+ *  `corner` is which of the window's edges they reach: all of them, unless
+ *  something else (the new-session page's composer) sits on the left. */
+export function LayoutView({ corner = WINDOW_CORNER }: { corner?: Corner }) {
   const { layout } = useWorkspace();
   const width = useWorkspaceWidth();
-  if (width !== 'wide') return <NarrowLayout phone={width === 'phone'} />;
+  if (width !== 'wide') return <NarrowLayout phone={width === 'phone'} corner={corner} />;
   const root = visibleRoot(layout);
   return (
     <TabDndProvider>
-      <NodeView node={root} corner={{ top: true, left: true, right: true }} multi={root.type === 'split'} />
+      <NodeView node={root} corner={corner} multi={root.type === 'split'} />
     </TabDndProvider>
   );
 }
@@ -177,22 +180,7 @@ function SplitView({ split, corner, multi }: { split: Split; corner: Corner; mul
     <div ref={containerRef} className={cn('flex h-full min-h-0 w-full min-w-0', row ? 'flex-row' : 'flex-col')}>
       {split.children.map((child, i) => (
         <Fragment key={child.id}>
-          {i > 0 && (
-            <div
-              role="separator"
-              aria-orientation={row ? 'vertical' : 'horizontal'}
-              aria-label="Resize"
-              onPointerDown={(e) => startDrag(i - 1, e)}
-              // Above the keep-alive terminal layer (z-45), below dialogs.
-              className={cn(
-                "relative z-[46] shrink-0 bg-border transition-colors hover:bg-muted-foreground/60 before:absolute before:content-['']",
-                row
-                  ? 'w-px cursor-col-resize before:inset-y-0 before:-left-1 before:-right-1'
-                  : 'h-px cursor-row-resize before:inset-x-0 before:-top-1 before:-bottom-1',
-              )}
-              style={NO_DRAG}
-            />
-          )}
+          {i > 0 && <ResizeHandle row={row} onPointerDown={(e) => startDrag(i - 1, e)} />}
           <div
             className="relative flex min-h-0 min-w-0"
             style={{
@@ -205,6 +193,32 @@ function SplitView({ split, corner, multi }: { split: Split; corner: Corner; mul
         </Fragment>
       ))}
     </div>
+  );
+}
+
+/** The line between two groups, dragged to share their room differently. */
+export function ResizeHandle({
+  row,
+  onPointerDown,
+}: {
+  row: boolean;
+  onPointerDown: (event: ReactPointerEvent) => void;
+}) {
+  return (
+    <div
+      role="separator"
+      aria-orientation={row ? 'vertical' : 'horizontal'}
+      aria-label="Resize"
+      onPointerDown={onPointerDown}
+      // Above the keep-alive terminal layer (z-45), below dialogs.
+      className={cn(
+        "relative z-[46] shrink-0 bg-border transition-colors hover:bg-muted-foreground/60 before:absolute before:content-['']",
+        row
+          ? 'w-px cursor-col-resize before:inset-y-0 before:-left-1 before:-right-1'
+          : 'h-px cursor-row-resize before:inset-x-0 before:-top-1 before:-bottom-1',
+      )}
+      style={NO_DRAG}
+    />
   );
 }
 
@@ -517,20 +531,20 @@ function CloseTabButton({ tab, className, children }: { tab: Tab; className?: st
   );
 }
 
-function SidePanelToggle() {
-  const ws = useWorkspace();
-  const visible = sideVisible(ws.layout);
-  // A chat-only workspace has a side panel only once a link opened one.
-  if (!ws.identity.hasFolder && sideGroups(ws.layout.root).length === 0) return null;
+/** Shows or puts away the side panel; drawn at the window's top right. */
+export function SidePanelButton({ shown, onToggle }: { shown: boolean; onToggle: () => void }) {
   return (
-    <StripButton
-      label={visible ? 'Hide side panel' : 'Show side panel'}
-      active={visible}
-      onClick={() => ws.update(toggleSide)}
-    >
+    <StripButton label={shown ? 'Hide side panel' : 'Show side panel'} active={shown} onClick={onToggle}>
       <PanelRight className="h-3.5 w-3.5" />
     </StripButton>
   );
+}
+
+function SidePanelToggle() {
+  const ws = useWorkspace();
+  // A chat-only workspace has a side panel only once a link opened one.
+  if (!ws.identity.hasFolder && sideGroups(ws.layout.root).length === 0) return null;
+  return <SidePanelButton shown={ws.sideShown} onToggle={ws.toggleSide} />;
 }
 
 // ── A narrow window ─────────────────────────────────────────────────────────
@@ -615,7 +629,7 @@ function TabSwitcher({
  * Opening something beside a chat shows it there; hiding the side panel, or a
  * click beside it, puts it away.
  */
-function NarrowLayout({ phone }: { phone: boolean }) {
+function NarrowLayout({ phone, corner }: { phone: boolean; corner: Corner }) {
   const ws = useWorkspace();
   const groups = allGroups(ws.layout.root);
   const main = groups.filter((g) => !isSideGroup(g));
@@ -637,7 +651,6 @@ function NarrowLayout({ phone }: { phone: boolean }) {
   // what the window shows.
   const base = shownMain ?? shownSide;
   const overlay = shownMain !== null && shownSide !== null && sideVisible(ws.layout);
-  const corner: Corner = { top: true, left: true, right: true };
   return (
     <TabDndProvider>
       <BodyCoveredProvider value={overlay}>
@@ -649,7 +662,7 @@ function NarrowLayout({ phone }: { phone: boolean }) {
         // Below dialogs and menus; the terminal layer (z-45) draws a side
         // terminal over its box in here.
         <div className="fixed inset-0 z-40">
-          <div aria-hidden className="absolute inset-0 bg-black/30" onClick={() => ws.update(toggleSide)} />
+          <div aria-hidden className="absolute inset-0 bg-black/30" onClick={ws.toggleSide} />
           <div className="absolute inset-y-0 right-0 flex w-full max-w-[36rem] shadow-xl" style={{ backgroundColor: PANEL_BG }}>
             <GroupView
               group={shownSide}
@@ -694,7 +707,7 @@ function useOpeners(group: Group) {
     folder: ws.identity.hasFolder,
     canUseTerminal: ws.canUseTerminal,
     linkedTaskId: session?.task_id ?? null,
-    newChat: target ? () => ws.update((l) => openNewChat(l, group.id, { here: true })) : null,
+    newChat: ws.chats && target ? () => ws.update((l) => openNewChat(l, group.id, { here: true })) : null,
     openChanges: () => open({ kind: 'changes' }),
     openFiles: () => open({ kind: 'files' }),
     openTasks: () => open({ kind: 'tasks' }),

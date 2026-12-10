@@ -42,7 +42,8 @@ import { SavedAgentItems } from '@/components/dashboard/saved-agent-items';
 import { agentPrincipal, agentProfileBlockedReason } from '@/lib/use-agent-profiles';
 import { ChipDropdown, ModeIcon, PERMISSION_LIST_WIDTH_CLASS, TickItem, modelListWidthClass, modelSublabel } from '@/components/dashboard/session-config-dropdown';
 import { rpcGitStatus, rpcGitWorktreeListWithMain, type WorktreeListing } from '@/components/files-git-panel/rpc';
-import { FilesGitPanel, FilesGitPanelToggle, usePanelState } from '@/components/files-git-panel';
+import { SidePanelButton } from '@/components/workspace/layout-view';
+import { NewSessionPanel, useNewSessionPanel } from '@/components/workspace/new-session-panel';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -125,7 +126,7 @@ import { useLocalMachineId } from '@/lib/use-is-local-machine';
 import { ProjectIcon } from '@/components/dashboard/task-ui';
 import { loadPromptDraft, savePromptDraft, clearPromptDraft } from '@/lib/new-session-draft';
 import { clearForkContext, loadForkContext, type ForkContext } from '@/lib/fork-session';
-import { currentPathname, openCreatedSession } from '@/lib/new-session-navigation';
+import { currentPathname, openCreatedSession, shouldOpenCreatedSession } from '@/lib/new-session-navigation';
 import { getSessionPrewarmer, machineSupportsPrewarm, shouldPrewarm } from '@/lib/session-prewarm';
 import { getDesktopConfig } from '@/lib/runtime-config';
 import { DRAG_REGION, NO_DRAG } from '@/lib/app-region';
@@ -441,9 +442,6 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
   // empty pre-hydration state.
   const hydratedRef = useRef(false);
   const { api, refreshData } = useAgentDashboard();
-  // Right panel (files/git/terminal) for the selected project folder, before a
-  // session exists — mirrors the chat page's panel.
-  const panel = usePanelState('new-session');
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const promptContainerRef = useRef<HTMLDivElement>(null);
 
@@ -649,6 +647,14 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
   // session runs in; `directory` stays the project chip (and drives git status
   // and the worktree listing, which are about the repo, not the checkout).
   const launchDirectory = directory.trim() ? worktreeSpawn.directory : '';
+  // The side panel: a workspace's side panel for that folder, before a
+  // session exists (a composer in a workspace's tab has that one instead).
+  const panel = useNewSessionPanel(
+    { machineId: selectedMachineId || null, cwd: launchDirectory || null, homeDir: currentHomeDir ?? null },
+    !embedded,
+  );
+  const panelRef = useRef(panel);
+  panelRef.current = panel;
 
   // The catalog the picker renders: base catalog with the selected machine's
   // cached models/modes merged in (falls back to base when nothing is cached),
@@ -1924,6 +1930,12 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
         result.worktree_setup && typeof result.worktree_setup === 'object'
           ? (result.worktree_setup as { worktree_path?: unknown })
           : null;
+      const newWorktreePath =
+        typeof worktreeSetup?.worktree_path === 'string'
+          ? worktreeSetup.worktree_path
+          : typeof result.worktree_path === 'string'
+            ? result.worktree_path
+            : '';
       markSessionSetupCommands(newInstanceId, {
         commands: Array.isArray(result.setup_commands)
           ? result.setup_commands.filter((c): c is string => typeof c === 'string')
@@ -1944,12 +1956,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
               )
             : {},
         daemonRuns: worktreeSetup !== null,
-        worktreePath:
-          typeof worktreeSetup?.worktree_path === 'string'
-            ? worktreeSetup.worktree_path
-            : typeof result.worktree_path === 'string'
-              ? result.worktree_path
-              : '',
+        worktreePath: newWorktreePath,
       });
       await getWsClient().waitForEntity('agent_instances', newInstanceId);
 
@@ -2029,7 +2036,19 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
       // from; if they moved on during the spawn, leave them where they are (the
       // session is already in the sidebar via refreshData).
       if (onStartedRef.current) onStartedRef.current(newInstanceId, startedIn);
-      else openCreatedSession(router, startPath, `/dashboard/sessions/${newInstanceId}`);
+      else {
+        // Still on the page: what its side panel shows goes along, into the
+        // folder the session started in (a new worktree's, now it exists).
+        const carryInto =
+          startedIn ??
+          (newWorktreePath
+            ? { machineId: selectedMachineId, cwd: newWorktreePath, homeDir: startMachine?.home_dir ?? null }
+            : null);
+        if (carryInto && shouldOpenCreatedSession(startPath, currentPathname())) {
+          panelRef.current.carryTo(newInstanceId, carryInto);
+        }
+        openCreatedSession(router, startPath, `/dashboard/sessions/${newInstanceId}`);
+      }
     } catch (error) {
       let message = 'Failed to start session. Please verify the daemon is running.';
       let reason: SessionCreateFailure = 'unknown';
@@ -2449,6 +2468,8 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
     <div className="h-full flex">
       <div
         className="relative h-full flex-1 flex flex-col min-w-0"
+        onPointerDownCapture={panel.focusComposer}
+        onFocusCapture={panel.focusComposer}
         onDragEnter={handleDropDragEnter}
         onDragOver={handleDropDragOver}
         onDragLeave={handleDropDragLeave}
@@ -2475,8 +2496,9 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
             <h1 className="text-sm font-normal font-mono text-muted-foreground">New Session</h1>
           </div>
           <div style={NO_DRAG} className="flex items-center gap-0.5">
-            <FilesGitPanelToggle open={panel.open} onToggle={panel.toggleOpen} />
-            {!panel.open && <DesktopWindowControlsSpacer />}
+            {/* Shown, the panel's own strip has its button. */}
+            {panel.offered && !panel.shown && <SidePanelButton shown={false} onToggle={panel.toggle} />}
+            {!panel.shown && <DesktopWindowControlsSpacer />}
           </div>
         </div>
       )}
@@ -3115,13 +3137,11 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
         </div>
       </div>
       </div>
-      {!embedded && panel.open && (
-        <FilesGitPanel
-          machineId={selectedMachineId || null}
-          cwd={launchDirectory || null}
-          homeDir={currentMachine?.home_dir ?? null}
-          instanceId="new-session"
+      {panel.ready && (
+        <NewSessionPanel
           panel={panel}
+          projectId={directoryProject?.project.id ?? null}
+          machineOnline={currentMachine !== null && isMachineOnline(currentMachine)}
         />
       )}
       <SetProjectLocationDialog

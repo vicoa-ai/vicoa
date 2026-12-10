@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  LAYOUT_VERSION,
   activateTab,
   allGroups,
+  carrySidePanel,
   closeTab,
   defaultLayout,
+  emptyGroup,
   ensureChat,
   findTabByKey,
   focusedChatId,
@@ -533,5 +536,57 @@ describe('focusedChatId', () => {
     const base = defaultLayout('a');
     const layout = closeTab(base, rootGroup(base).tabs[0].id);
     expect(focusedChatId(layout)).toBeNull();
+  });
+});
+
+describe('carrySidePanel (a new session takes the new-session panel along)', () => {
+  const terminal: TabRef = { kind: 'terminal', terminalId: 'x' };
+  /** The page's panel: `refs` in one side group, the last one in view. */
+  function panelWith(...refs: TabRef[]): WorkspaceLayout {
+    const group = emptyGroup({ side: true });
+    let layout: WorkspaceLayout = { version: LAYOUT_VERSION, root: group, focusedGroupId: group.id, sideHidden: false };
+    for (const ref of refs) layout = openTab(layout, ref);
+    return layout;
+  }
+  const everything = () => true;
+
+  it('brings the panel as it was into a workspace without a side panel', () => {
+    let panel = panelWith({ kind: 'files' }, file('a.ts'));
+    panel = splitWith(panel, panel.focusedGroupId, 'right', terminal).layout;
+    const into = defaultLayout('a');
+    const layout = carrySidePanel(into, panel, everything);
+    expect(shape(layout.root)).toEqual({ row: [['chat:a'], ['files', 'file:edit:a.ts'], ['terminal:x']] });
+    expect(layout.focusedGroupId).toBe(chatGroupId(layout));
+    expect(activeTabKey(layout, groupOf(layout, 'files').id)).toBe('file:edit:a.ts');
+    expect(sideVisible(layout)).toBe(true);
+  });
+
+  it('adds only what the workspace lacks to its side panel, on the tab in view', () => {
+    let into = defaultLayout('a');
+    into = openBeside(into, { kind: 'files' }, into.root.id);
+    into = activateTab(into, groupOf(into, 'chat:a').tabs[0].id);
+    const panel = panelWith({ kind: 'files' }, { kind: 'changes' }, task('t1'));
+    const inView = groupOf(panel, 'changes').tabs[1].id;
+    const layout = carrySidePanel(into, activateTab(panel, inView), everything);
+    expect(shape(layout.root)).toEqual({ row: [['chat:a'], ['files', 'changes', 'task:t1']] });
+    expect(activeTabKey(layout, groupOf(layout, 'files').id)).toBe('changes');
+    expect(layout.focusedGroupId).toBe(chatGroupId(layout));
+  });
+
+  it('leaves out what `keep` rejects, and shows a hidden side panel', () => {
+    let into = defaultLayout('a');
+    into = openBeside(into, task('t1'), into.root.id);
+    into = toggleSide(into);
+    expect(sideVisible(into)).toBe(false);
+    const layout = carrySidePanel(into, panelWith({ kind: 'files' }, terminal), (ref) => ref.kind !== 'terminal');
+    expect(shape(layout.root)).toEqual({ row: [['chat:a'], ['task:t1', 'files']] });
+    expect(sideVisible(layout)).toBe(true);
+  });
+
+  it('changes nothing when there is nothing new to bring', () => {
+    let into = defaultLayout('a');
+    into = openBeside(into, { kind: 'files' }, into.root.id);
+    expect(carrySidePanel(into, panelWith({ kind: 'files' }), everything)).toBe(into);
+    expect(carrySidePanel(into, panelWith(), everything)).toBe(into);
   });
 });

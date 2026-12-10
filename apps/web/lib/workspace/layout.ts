@@ -490,11 +490,13 @@ function axisOf(edge: Edge): SplitDirection {
 }
 
 /** Put `group` on `edge` of the node `targetId`, taking `size` of its room. */
+/** Put `added` (a group, or a whole subtree) on `edge` of the node `targetId`,
+ *  taking `size` of the room they then share. A group added is focused. */
 function insertBeside(
   layout: WorkspaceLayout,
   targetId: string,
   edge: Edge,
-  group: Group,
+  added: LayoutNode,
   size: number,
 ): WorkspaceLayout {
   const direction = axisOf(edge);
@@ -507,9 +509,9 @@ function insertBeside(
     const children = [...parent.children];
     const sizes = [...parent.sizes];
     sizes[index] = targetSize * (1 - size);
-    children.splice(before ? index : index + 1, 0, group);
+    children.splice(before ? index : index + 1, 0, added);
     sizes.splice(before ? index : index + 1, 0, targetSize * size);
-    root = replaceNode(layout.root, parent.id, { ...parent, children, sizes }) ?? group;
+    root = replaceNode(layout.root, parent.id, { ...parent, children, sizes }) ?? added;
   } else {
     const node = findNode(layout.root, targetId);
     if (!node) return layout;
@@ -517,12 +519,13 @@ function insertBeside(
       type: 'split',
       id: newId('s'),
       direction,
-      children: before ? [group, node] : [node, group],
+      children: before ? [added, node] : [node, added],
       sizes: before ? [size, 1 - size] : [1 - size, size],
     };
     root = replaceNode(layout.root, targetId, split) ?? split;
   }
-  return fixLayout({ ...layout, root, focusedGroupId: group.id });
+  const focusedGroupId = added.type === 'group' ? added.id : layout.focusedGroupId;
+  return fixLayout({ ...layout, root, focusedGroupId });
 }
 
 function findNode(node: LayoutNode, id: string): LayoutNode | null {
@@ -759,6 +762,49 @@ export function startChat(layout: WorkspaceLayout, tabId: string, instanceId: st
   const hit = findTabById(layout.root, tabId);
   if (hit?.tab.ref.kind !== 'new-chat') return layout;
   return updateTabRef(layout, tabId, { kind: 'chat', instanceId });
+}
+
+/** The same tree with fresh ids, to join another layout. */
+function withFreshIds(node: LayoutNode): LayoutNode {
+  if (node.type === 'split') return { ...node, id: newId('s'), children: node.children.map(withFreshIds) };
+  const tabs = node.tabs.map((t) => ({ ...t, id: newId('t') }));
+  const active = node.tabs.findIndex((t) => t.id === node.activeTabId);
+  return { ...node, id: newId('g'), tabs, activeTabId: tabs[active]?.id ?? tabs[0]?.id ?? null };
+}
+
+/**
+ * What the new-session page's side panel had open, carried into the
+ * workspace of the session it started: every tab `keep` allows that `into`
+ * doesn't show already. Into a workspace without a side panel they come as
+ * the page had them, groups and all; else they join its first side group.
+ * Either way the side panel shows, on the tab that was in view, and focus
+ * stays where it was.
+ */
+export function carrySidePanel(
+  into: WorkspaceLayout,
+  from: WorkspaceLayout,
+  keep: (ref: TabRef) => boolean,
+): WorkspaceLayout {
+  const carried = pruneTabs(
+    from,
+    (ref) => !isChatRef(ref) && keep(ref) && !findTabByKey(into.root, tabKey(ref)),
+  );
+  const tabs = allGroups(carried.root).flatMap((g) => g.tabs);
+  if (tabs.length === 0) return into;
+  const sides = sideGroups(into.root);
+  let next: WorkspaceLayout;
+  if (sides.length === 0) {
+    const size = into.sideSize ?? from.sideSize ?? DEFAULT_SIDE_SIZE;
+    next = insertBeside(into, into.root.id, 'right', withFreshIds(carried.root), size);
+  } else {
+    const inView = findGroup(carried.root, carried.focusedGroupId)?.activeTabId ?? null;
+    const added = tabs.map((t) => makeTab(t.ref));
+    const shown = added[Math.max(0, tabs.findIndex((t) => t.id === inView))];
+    next = fixLayout(
+      updateGroup(into, sides[0].id, (g) => ({ ...g, tabs: [...g.tabs, ...added], activeTabId: shown.id })),
+    );
+  }
+  return fixLayout({ ...next, focusedGroupId: into.focusedGroupId, sideHidden: false });
 }
 
 /** What is drawn: the maximized group alone, or the tree without the side

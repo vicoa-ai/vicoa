@@ -86,7 +86,8 @@ export function useWorkspaceShortcuts(api: WorkspaceApi): void {
         if (layout.maximizedGroupId) {
           ws.update((l) => setMaximized(l, null));
         } else if (visibleRoot(layout).type === 'split') {
-          ws.update((l) => setMaximized(l, l.focusedGroupId));
+          const groupId = layout.focusedGroupId;
+          ws.update((l) => setMaximized(l, groupId));
         }
         return;
       }

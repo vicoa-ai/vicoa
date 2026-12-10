@@ -62,7 +62,7 @@ import { comboInline, matchesShortcut } from '@/lib/desktop-shortcuts';
 import { useFileMentions } from '@/lib/hooks/use-file-mentions';
 import { useProjects } from '@/lib/use-projects';
 import { AGENT_CATALOG_FALLBACK } from '@/lib/agent-catalog';
-import { activeTab, findGroup, hasChat, openNewChat, pinTab, tabKey, updateTabRef, type TabRef } from '@/lib/workspace/layout';
+import { activeTab, findGroup, hasChat, pinTab, tabKey, updateTabRef, type TabRef } from '@/lib/workspace/layout';
 import { WorkspaceLinksProvider, type WorkspaceLinks } from '@/lib/workspace/links-context';
 import { workspaceOfRow } from '@/lib/workspace/workspace-key';
 import { getMessageStore } from '@/lib/message-store';
@@ -102,7 +102,7 @@ function useBesideLinks(): WorkspaceLinks {
         // A session of this workspace opens as a chat beside this one; any
         // other goes to its own page, which brings its own workspace.
         const row = rowsRef.current.find((r) => r.id === id) ?? getMessageStore().getSnapshot(id)?.instance ?? null;
-        if (!row || workspaceOfRow(row).key !== ws.identity.key) return false;
+        if (!ws.chats || !row || workspaceOfRow(row).key !== ws.identity.key) return false;
         ws.openBeside({ kind: 'chat', instanceId: id }, groupId);
         return true;
       },
@@ -737,9 +737,9 @@ export function TaskTabBody({ tab }: TabBodyProps) {
   const links = useBesideLinks();
   const wsRef = useWorkspaceRef();
   const groupId = useGroupId();
-  // A session started from the task opens as a new chat here, the task picked.
+  // A session started from the task gets a new chat with the task picked.
   const startSession = useCallback(
-    (taskId: string, subtaskIds: string[]) => wsRef.current.update((l) => openNewChat(l, groupId, { taskId, subtaskIds })),
+    (taskId: string, subtaskIds: string[]) => wsRef.current.startTaskSession(taskId, subtaskIds, groupId),
     [wsRef, groupId],
   );
   const containerRef = useRef<HTMLDivElement>(null);

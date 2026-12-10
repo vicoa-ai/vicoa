@@ -1,0 +1,409 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FileSearchPalette } from '@/components/dashboard/file-search-palette';
+import { useDesktopWindows } from '@/components/desktop/window-chrome';
+import { useCommits } from '@/components/files-git-panel/use-commits';
+import { useGitTab } from '@/components/files-git-panel/use-git-tab';
+import { useWorkspaceFiles } from '@/components/files-git-panel/use-workspace-files';
+import { ancestorPaths } from '@/components/files-git-panel/tree';
+import { useTerminalSessions } from '@/components/terminal-pane/terminal-sessions';
+import { clearPromptDraft, newChatDraftKey } from '@/lib/new-session-draft';
+import { getDesktopConfig } from '@/lib/runtime-config';
+import {
+  allGroups,
+  closeTab as closeLayoutTab,
+  findTabById,
+  isSideGroup,
+  openBeside as openLayoutBeside,
+  openInGroup,
+  openTab,
+  pruneTabs,
+  tabKey,
+  type TabRef,
+  type WorkspaceLayout,
+} from '@/lib/workspace/layout';
+import { treeStorageKey } from '@/lib/workspace/persist';
+import type { WorkspaceIdentity } from '@/lib/workspace/workspace-key';
+import { useWorkspaceShortcuts } from './use-workspace-shortcuts';
+import type { OpenOptions, RevealRequest, WorkspaceApi } from './workspace-context';
+
+function readExpanded(key: string): Set<string> {
+  try {
+    const raw = window.localStorage.getItem(treeStorageKey(key));
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(parsed) ? parsed.filter((p): p is string => typeof p === 'string') : []);
+  } catch {
+    return new Set(); // Unreadable or blocked: start collapsed.
+  }
+}
+
+function writeExpanded(key: string, expanded: ReadonlySet<string>): void {
+  try {
+    window.localStorage.setItem(treeStorageKey(key), JSON.stringify([...expanded]));
+  } catch {
+    // Storage full or blocked: the tree just opens collapsed next time.
+  }
+}
+
+export interface WorkspaceApiInput {
+  /** What the workspace shows: its folder, or a chat-only stand-in. */
+  identity: WorkspaceIdentity;
+  /** The workspace its folder makes it: the Files tree's open folders and the
+   *  terminals live under this. Null until a session's folder is known. */
+  key: string | null;
+  instanceId: string;
+  isOwner: boolean;
+  chats: boolean;
+  projectId: string | null;
+  layout: WorkspaceLayout;
+  update: (change: (layout: WorkspaceLayout) => WorkspaceLayout) => void;
+  sideShown: boolean;
+  toggleSide: () => void;
+  startTaskSession: WorkspaceApi['startTaskSession'];
+  /** The machine answers, so the file finder can search it. */
+  machineOnline: boolean;
+}
+
+export interface WorkspaceRuntime {
+  api: WorkspaceApi;
+  /** A new terminal tab beside `fromGroupId`, or in it with `here`; typed
+   *  into first with `initialInput`. */
+  openTerminal: (fromGroupId: string, opts?: { here?: boolean; initialInput?: string }) => void;
+  /** The file finder (⌘P), to draw beside the layout. */
+  fileSearch: React.ReactNode;
+}
+
+/**
+ * Everything a workspace's tabs reach (its files, git, terminals, the tree's
+ * open folders, opening and closing tabs) for a layout kept elsewhere: a
+ * session's workspace, or the new-session page's side panel. Also listens
+ * for the workspace's keyboard shortcuts.
+ */
+export function useWorkspaceApi(input: WorkspaceApiInput): WorkspaceRuntime {
+  const { identity, key, instanceId, layout, update } = input;
+  const wsMachineId = identity.machineId;
+  const wsCwd = identity.cwd;
+
+  // ── Files, Changes, history ───────────────────────────────────────────────
+  // Git status is read only while something shows it (Changes, Files, a file
+  // tab), not on every session visit.
+  const needsGit = useMemo(
+    () =>
+      allGroups(layout.root).some((g) =>
+        g.tabs.some((t) => t.ref.kind === 'changes' || t.ref.kind === 'files' || t.ref.kind === 'file'),
+      ),
+    [layout.root],
+  );
+  const files = useWorkspaceFiles(wsMachineId, wsCwd);
+  const git = useGitTab({ machineId: needsGit ? wsMachineId : null, cwd: needsGit ? wsCwd : null });
+  const commits = useCommits({ machineId: needsGit ? wsMachineId : null, cwd: needsGit ? wsCwd : null });
+
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  useEffect(() => {
+    setExpanded(key ? readExpanded(key) : new Set());
+  }, [key]);
+  const expandedRef = useRef(expanded);
+  expandedRef.current = expanded;
+  const filesStore = files.store;
+  const toggleDir = useCallback(
+    (path: string) => {
+      setExpanded((prev) => {
+        const next = new Set(prev);
+        if (next.has(path)) next.delete(path);
+        else {
+          next.add(path);
+          void filesStore?.fetchListing(path);
+        }
+        if (key) writeExpanded(key, next);
+        return next;
+      });
+    },
+    [filesStore, key],
+  );
+  const revealDir = useCallback(
+    (dirPath: string) => {
+      const prefixes = ancestorPaths(dirPath);
+      if (prefixes.length === 0) return;
+      setExpanded((prev) => {
+        const next = new Set(prev);
+        for (const p of prefixes) next.add(p);
+        if (key) writeExpanded(key, next);
+        return next;
+      });
+      for (const p of prefixes) {
+        if (!Array.isArray(filesStore?.getSnapshot().listings.get(p))) void filesStore?.fetchListing(p);
+      }
+    },
+    [filesStore, key],
+  );
+
+  const { changedStatus, changedDirs, stagedPaths } = useMemo(() => {
+    const statusMap = new Map<string, string>();
+    const dirs = new Set<string>();
+    const staged = new Set<string>();
+    const s = git.status;
+    if (s) {
+      for (const list of [s.staged, s.unstaged, s.untracked]) {
+        for (const e of list) {
+          if (e.path.endsWith('/')) continue;
+          if (!statusMap.has(e.path)) statusMap.set(e.path, e.status);
+          const slash = e.path.lastIndexOf('/');
+          if (slash > 0) for (const dir of ancestorPaths(e.path.slice(0, slash))) dirs.add(dir);
+        }
+      }
+      for (const e of s.staged) staged.add(e.path);
+    }
+    return { changedStatus: statusMap, changedDirs: dirs, stagedPaths: staged };
+  }, [git.status]);
+  const dirtyPaths = useMemo(() => {
+    const out = new Set<string>();
+    for (const [path, buffer] of files.snapshot.buffers) if (buffer.dirty) out.add(path);
+    return out;
+  }, [files.snapshot.buffers]);
+
+  // Each file tab holds its buffer in the workspace store for as long as the
+  // tab is open, shown or not: an unsaved edit in a tab behind another stays.
+  // A tab on screen is "shown", which keeps its file polled for outside edits.
+  const visibleGroupIds = useMemo(() => {
+    if (layout.maximizedGroupId) return new Set([layout.maximizedGroupId]);
+    return new Set(allGroups(layout.root).filter((g) => !layout.sideHidden || !isSideGroup(g)).map((g) => g.id));
+  }, [layout]);
+  const heldRef = useRef(new Map<string, { path: string; shown: boolean }>());
+  useEffect(() => {
+    const store = filesStore;
+    if (!store) return;
+    const next = new Map<string, { path: string; shown: boolean }>();
+    for (const group of allGroups(layout.root)) {
+      for (const tab of group.tabs) {
+        if (tab.ref.kind !== 'file') continue;
+        const shown = visibleGroupIds.has(group.id) && group.activeTabId === tab.id;
+        next.set(`ws-${tab.id}`, { path: tab.ref.path, shown });
+      }
+    }
+    const held = heldRef.current;
+    for (const [holder, h] of held) {
+      if (next.get(holder)?.path !== h.path) store.release(h.path, holder);
+    }
+    for (const [holder, h] of next) {
+      const before = held.get(holder);
+      if (before?.path !== h.path) store.open(h.path, holder);
+      if (before?.path !== h.path || before.shown !== h.shown) store.setShown(h.path, holder, h.shown);
+    }
+    heldRef.current = next;
+  }, [filesStore, layout.root, visibleGroupIds]);
+  useEffect(() => {
+    const store = filesStore;
+    return () => {
+      if (!store) return;
+      for (const [holder, h] of heldRef.current) store.release(h.path, holder);
+      heldRef.current = new Map();
+    };
+  }, [filesStore]);
+
+  const refreshAll = useCallback(() => {
+    const store = filesStore;
+    if (store) {
+      if (store.getSnapshot().listings.has('')) void store.fetchListing('');
+      for (const path of expandedRef.current) void store.fetchListing(path);
+      // A file mid-edit is never refetched: that would drop the unsaved buffer
+      // (the poll keeps editing buffers fresh without that).
+      for (const { path, shown } of heldRef.current.values()) {
+        if (!shown) continue;
+        if (!store.getSnapshot().buffers.get(path)?.editing) void store.reload(path);
+      }
+    }
+    git.refresh();
+    commits.refresh();
+  }, [filesStore, git, commits]);
+  const refreshAllRef = useRef(refreshAll);
+  refreshAllRef.current = refreshAll;
+  const needsGitRef = useRef(needsGit);
+  needsGitRef.current = needsGit;
+
+  // The end of an agent's turn is when its edits and commits have landed;
+  // nothing else says "the repo changed". A hidden page waits for visibility.
+  const workingRef = useRef(new Map<string, boolean>());
+  const reportAgentWorking = useCallback((id: string, working: boolean) => {
+    const was = workingRef.current.get(id) === true;
+    workingRef.current.set(id, working);
+    if (was && !working && needsGitRef.current && document.visibilityState === 'visible') {
+      refreshAllRef.current();
+    }
+  }, []);
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible' && needsGitRef.current) refreshAllRef.current();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, []);
+
+  // ── Terminals ─────────────────────────────────────────────────────────────
+  const isWindows = useDesktopWindows();
+  const desktop = getDesktopConfig() !== null;
+  const canUseTerminal = identity.hasFolder && (desktop || wsMachineId !== null) && !isWindows;
+  const terminalKey = `ws:${key ?? `pending:${instanceId}`}`;
+  const {
+    sessions: terminalSessions,
+    addTerminal,
+    closeTerminal,
+    focusTerminal,
+  } = useTerminalSessions();
+  const terminalSessionsRef = useRef(terminalSessions);
+  terminalSessionsRef.current = terminalSessions;
+  // Terminals don't outlive the app run yet: a saved layout's terminal tabs
+  // whose shells are gone close when the workspace loads.
+  useEffect(() => {
+    const live = new Set((terminalSessionsRef.current[terminalKey]?.terminals ?? []).map((t) => t.id));
+    update((l) => pruneTabs(l, (ref) => ref.kind !== 'terminal' || live.has(ref.terminalId)));
+  }, [terminalKey, update]);
+
+  const openTerminal = useCallback(
+    (fromGroupId: string, opts: { here?: boolean; initialInput?: string } = {}) => {
+      if (!canUseTerminal || !wsCwd) return;
+      const id = addTerminal(terminalKey, wsMachineId ?? 'local', wsCwd, opts.initialInput);
+      const ref: TabRef = { kind: 'terminal', terminalId: id };
+      update((l) => (opts.here ? openInGroup(l, ref, fromGroupId) : openLayoutBeside(l, ref, fromGroupId)));
+      focusTerminal(terminalKey, id);
+    },
+    [canUseTerminal, wsCwd, addTerminal, terminalKey, wsMachineId, update, focusTerminal],
+  );
+
+  const focusWorkspaceTerminal = useCallback(
+    (terminalId: string) => focusTerminal(terminalKey, terminalId),
+    [focusTerminal, terminalKey],
+  );
+
+  // ── Opening and closing ───────────────────────────────────────────────────
+  const openBeside = useCallback(
+    (ref: TabRef, fromGroupId: string, opts?: OpenOptions) => {
+      update((l) => openLayoutBeside(l, ref, fromGroupId, opts));
+    },
+    [update],
+  );
+  const openHere = useCallback(
+    (ref: TabRef, groupId: string, opts?: OpenOptions) => {
+      update((l) => openTab(l, ref, { ...opts, groupId }));
+    },
+    [update],
+  );
+  const [reveal, setReveal] = useState<RevealRequest | null>(null);
+  const openFileAt = useCallback(
+    (path: string, line: number | undefined, fromGroupId: string) => {
+      const ref: TabRef = { kind: 'file', path, mode: 'edit' };
+      update((l) => openLayoutBeside(l, ref, fromGroupId));
+      setReveal(line ? { tabKey: tabKey(ref), line, nonce: Date.now() } : null);
+    },
+    [update],
+  );
+  const clearReveal = useCallback(() => setReveal(null), []);
+  const layoutRef = useRef(layout);
+  layoutRef.current = layout;
+  const closeTab = useCallback(
+    (tabId: string) => {
+      const hit = findTabById(layoutRef.current.root, tabId);
+      // Closing a terminal's tab ends its shell; closing a new chat drops
+      // what was written in it.
+      if (hit?.tab.ref.kind === 'terminal') closeTerminal(terminalKey, hit.tab.ref.terminalId);
+      if (hit?.tab.ref.kind === 'new-chat') clearPromptDraft(newChatDraftKey(hit.tab.ref.draftId));
+      update((l) => closeLayoutTab(l, tabId));
+    },
+    [closeTerminal, terminalKey, update],
+  );
+
+  // ── File finder (⌘P) ──────────────────────────────────────────────────────
+  const [fileSearchOpen, setFileSearchOpen] = useState(false);
+  const canSearchFiles = identity.hasFolder && input.machineOnline;
+  const openFileSearch = useCallback(() => {
+    if (canSearchFiles) setFileSearchOpen((v) => !v);
+  }, [canSearchFiles]);
+
+  const { isOwner, chats, projectId, sideShown, toggleSide, startTaskSession } = input;
+  const api = useMemo<WorkspaceApi>(
+    () => ({
+      identity,
+      instanceId,
+      isOwner,
+      chats,
+      projectId,
+      layout,
+      update,
+      sideShown,
+      toggleSide,
+      startTaskSession,
+      openBeside,
+      openHere,
+      openFileAt,
+      closeTab,
+      reveal,
+      clearReveal,
+      files: files.store,
+      filesSnapshot: files.snapshot,
+      tree: { expanded, toggleDir, revealDir },
+      git,
+      commits,
+      changedStatus,
+      changedDirs,
+      stagedPaths,
+      dirtyPaths,
+      refreshAll,
+      canUseTerminal,
+      terminalKey,
+      newTerminal: openTerminal,
+      focusTerminal: focusWorkspaceTerminal,
+      reportAgentWorking,
+      openFileSearch,
+    }),
+    [
+      identity,
+      instanceId,
+      isOwner,
+      chats,
+      projectId,
+      layout,
+      update,
+      sideShown,
+      toggleSide,
+      startTaskSession,
+      openBeside,
+      openHere,
+      openFileAt,
+      closeTab,
+      reveal,
+      clearReveal,
+      files.store,
+      files.snapshot,
+      expanded,
+      toggleDir,
+      revealDir,
+      git,
+      commits,
+      changedStatus,
+      changedDirs,
+      stagedPaths,
+      dirtyPaths,
+      refreshAll,
+      canUseTerminal,
+      terminalKey,
+      openTerminal,
+      focusWorkspaceTerminal,
+      reportAgentWorking,
+      openFileSearch,
+    ],
+  );
+
+  useWorkspaceShortcuts(api);
+
+  const fileSearch = identity.hasFolder ? (
+    <FileSearchPalette
+      open={fileSearchOpen}
+      onOpenChange={setFileSearchOpen}
+      machineId={wsMachineId}
+      projectPath={wsCwd ?? undefined}
+      onOpenFile={(path) => openFileAt(path, undefined, layout.focusedGroupId)}
+    />
+  ) : null;
+
+  return { api, openTerminal, fileSearch };
+}
