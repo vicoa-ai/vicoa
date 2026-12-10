@@ -365,7 +365,7 @@ function TabStrip({
           label={maximized ? 'Restore' : 'Maximize'}
           onClick={() => ws.update((l) => setMaximized(l, maximized ? null : group.id))}
         >
-          {maximized ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+          {maximized ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
         </StripButton>
       )}
       {topRight && <SidePanelToggle />}
@@ -529,7 +529,7 @@ function SidePanelToggle() {
       active={visible}
       onClick={() => ws.update(toggleSide)}
     >
-      <PanelRight className="h-4 w-4" />
+      <PanelRight className="h-3.5 w-3.5" />
     </StripButton>
   );
 }

@@ -142,7 +142,7 @@ export function SessionSummaryToggle({
             shown ? 'text-foreground' : 'text-muted-foreground',
           )}
         >
-          <LayoutList className="h-4 w-4" />
+          <LayoutList className="h-3.5 w-3.5" />
         </button>
       </PopoverTrigger>
       {/* Portaled, but it opens over the header's bottom edge: in the desktop

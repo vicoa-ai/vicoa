@@ -2327,7 +2327,7 @@ export function ChatView({
           }}
           copied={copiedSessionId === (instance?.id || instanceId)}
           className="h-8 w-8 p-0 hover:bg-muted"
-          iconClassName="h-4 w-4"
+          iconClassName="size-3.5"
           contentClassName="font-mono"
         />
       ) : (
@@ -2390,7 +2390,7 @@ export function ChatView({
             handleDeleteSession(instanceId, sessionName);
           }}
           className="h-8 w-8 p-0 hover:bg-muted"
-          iconClassName="h-4 w-4"
+          iconClassName="size-3.5"
           contentClassName="font-mono"
         />
       )}
@@ -2411,7 +2411,7 @@ export function ChatView({
           onClick={() => setShareOpen(true)}
           className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded p-0 text-muted-foreground hover:bg-muted hover:text-foreground"
         >
-          <Share className="h-4 w-4" />
+          <Share className="h-3.5 w-3.5" />
         </button>
       )}
       {/* Project, folder, branch, computer, task: docked beside the chat
