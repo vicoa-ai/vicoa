@@ -13,6 +13,7 @@ import {
   Terminal as TerminalIcon,
 } from 'lucide-react';
 import { AgentTypeIcon } from '@/components/dashboard/agent-type-icon';
+import { getSessionTitle } from '@/components/dashboard/session-display';
 import { WorkingSpinner } from '@/components/dashboard/working-spinner';
 import { PrincipalAvatar } from '@/components/ui/principal-avatar';
 import { FileTypeIcon } from '@/components/files-git-panel/file-type-icon';
@@ -61,8 +62,14 @@ export function useSessionLabel(instanceId: string) {
   const listed = recentInstances.find((r) => r.id === instanceId) ?? null;
   const row = entry?.instance ?? listed;
   const agentTypeName = row?.agent_type_name ?? null;
+  // The sidebar row's title, so a chat reads the same in both places: its
+  // name, else its latest message. The list row carries the latest message;
+  // the loaded chat, a rename made in it. A session the sidebar doesn't list
+  // has no row to match, and reads as its folder.
   const folder = row?.project ? basename(row.project.replace(/\/+$/, '')) : '';
-  const title = row?.name || folder || agentTypeName || 'Code agent';
+  const title = listed
+    ? getSessionTitle({ ...listed, name: row?.name || listed.name })
+    : row?.name || folder || agentTypeName || 'Code agent';
   // Status as the sidebar shows it: the list row takes live updates for every
   // session, the loaded chat only for those on screen.
   const statusRow = listed ?? entry?.instance ?? null;
