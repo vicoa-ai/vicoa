@@ -27,7 +27,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { DRAG_REGION, NO_DRAG } from '@/lib/app-region';
@@ -696,7 +695,7 @@ function useOpeners(group: Group) {
     folder: ws.identity.hasFolder,
     canUseTerminal: ws.canUseTerminal,
     linkedTaskId: session?.task_id ?? null,
-    newChat: target ? () => ws.update((l) => openNewChat(l, group.id)) : null,
+    newChat: target ? () => ws.update((l) => openNewChat(l, group.id, { here: true })) : null,
     openChanges: () => open({ kind: 'changes' }),
     openFiles: () => open({ kind: 'files' }),
     openTasks: () => open({ kind: 'tasks' }),
@@ -720,24 +719,15 @@ function PlusMenu({ group }: { group: Group }) {
           style={NO_DRAG}
           className="ml-0.5 inline-flex h-7 w-7 flex-shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
         >
-          <Plus className="h-4 w-4" />
+          <Plus className="h-3.5 w-3.5" />
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="min-w-[13rem] font-mono">
+        {/* The side panel's tiles, in the same order. */}
         {o.newChat && (
-          <>
-            <DropdownMenuItem className="cursor-pointer gap-2" onSelect={o.newChat}>
-              <MessageCircle className="h-4 w-4 text-muted-foreground" />
-              New chat
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-          </>
-        )}
-        {o.folder && (
-          <DropdownMenuItem className="cursor-pointer gap-2" onSelect={o.openChanges}>
-            <GitCompareArrows className="h-4 w-4 text-muted-foreground" />
-            Changes
-            <ShortcutKeys id="open-diff" />
+          <DropdownMenuItem className="cursor-pointer gap-2" onSelect={o.newChat}>
+            <MessageCircle className="h-4 w-4 text-muted-foreground" />
+            New chat
           </DropdownMenuItem>
         )}
         {o.folder && (
@@ -758,6 +748,13 @@ function PlusMenu({ group }: { group: Group }) {
           <Columns3 className="h-4 w-4 text-muted-foreground" />
           Tasks
         </DropdownMenuItem>
+        {o.folder && (
+          <DropdownMenuItem className="cursor-pointer gap-2" onSelect={o.openChanges}>
+            <GitCompareArrows className="h-4 w-4 text-muted-foreground" />
+            Changes
+            <ShortcutKeys id="open-diff" />
+          </DropdownMenuItem>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -876,16 +873,17 @@ function EmptySideGroup({ group }: { group: Group }) {
   if (!ws.isOwner) return null;
   return (
     <div className="custom-scrollbar flex h-full justify-center overflow-y-auto px-4 py-10">
-      <div className="w-full max-w-md">
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(6.5rem,1fr))] gap-2">
-          {o.folder && (
-            <OpenTile icon={<GitCompareArrows />} label="Changes" shortcut="open-diff" onClick={o.openChanges} />
-          )}
+      <div className="w-full max-w-lg">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(5.5rem,1fr))] gap-2">
+          {o.newChat && <OpenTile icon={<MessageCircle />} label="Chat" onClick={o.newChat} />}
           {o.folder && <OpenTile icon={<ListTree />} label="Files" shortcut="open-files" onClick={o.openFiles} />}
           {o.canUseTerminal && (
             <OpenTile icon={<TerminalIcon />} label="Terminal" shortcut="terminal-new" onClick={o.openTerminal} />
           )}
           <OpenTile icon={<Columns3 />} label="Tasks" onClick={o.openTasks} />
+          {o.folder && (
+            <OpenTile icon={<GitCompareArrows />} label="Changes" shortcut="open-diff" onClick={o.openChanges} />
+          )}
         </div>
         {o.linkedTaskId && (
           <>

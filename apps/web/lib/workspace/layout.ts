@@ -733,13 +733,15 @@ export function ensureChat(layout: WorkspaceLayout, instanceId: string): Workspa
   return openWhereChatsGo(layout, ref);
 }
 
-/** A new chat to write, as a tab: in the group "+" was pressed in when that
- *  holds chats, else where chats go. Started from a task, it opens with that
- *  task (and the sub-tasks chosen to ride along) picked. */
+/** A new chat to write, as a tab: in the group `fromGroupId` when that holds
+ *  chats, else where chats go. With `here` (a strip's + menu, the side
+ *  panel's Chat tile) it opens in that group whatever it holds, which makes a
+ *  side group a chat group. Started from a task, it opens with that task (and
+ *  the sub-tasks chosen to ride along) picked. */
 export function openNewChat(
   layout: WorkspaceLayout,
   fromGroupId: string,
-  opts: { taskId?: string; subtaskIds?: string[] } = {},
+  opts: { here?: boolean; taskId?: string; subtaskIds?: string[] } = {},
 ): WorkspaceLayout {
   const ref: TabRef = {
     kind: 'new-chat',
@@ -747,6 +749,7 @@ export function openNewChat(
     ...(opts.taskId ? { taskId: opts.taskId } : {}),
     ...(opts.taskId && opts.subtaskIds?.length ? { subtaskIds: opts.subtaskIds } : {}),
   };
+  if (opts.here && findGroup(layout.root, fromGroupId)) return openTab(layout, ref, { groupId: fromGroupId });
   return openWhereChatsGo(layout, ref, fromGroupId);
 }
 

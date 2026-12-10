@@ -424,13 +424,32 @@ describe('new chats', () => {
     expect(group.tabs.find((t) => t.id === group.activeTabId)?.ref.kind).toBe('new-chat');
   });
 
-  it('opens it where chats go when "+" was pressed in the side panel', () => {
+  it('opens it where chats go when asked from the side panel (Start session on a task)', () => {
     const base = defaultLayout('a');
     let layout = openBeside(base, task('t1'), base.root.id);
     const side = groupOf(layout, 'task:t1');
     layout = openNewChat(layout, side.id);
     expect(kinds(groupOf(layout, 'chat:a'))).toEqual(['chat', 'new-chat']);
     expect(kinds(groupOf(layout, 'task:t1'))).toEqual(['task']);
+  });
+
+  it('opens in the side panel itself from its + or Chat tile', () => {
+    const base = defaultLayout('a');
+    let layout = openBeside(base, task('t1'), base.root.id);
+    const side = groupOf(layout, 'task:t1');
+    layout = openNewChat(layout, side.id, { here: true });
+    expect(kinds(groupOf(layout, 'task:t1'))).toEqual(['task', 'new-chat']);
+    expect(kinds(groupOf(layout, 'chat:a'))).toEqual(['chat']);
+    expect(isSideGroup(groupOf(layout, 'task:t1'))).toBe(false);
+  });
+
+  it('opens in an empty side panel from its Chat tile', () => {
+    let layout = toggleSide(defaultLayout('a'));
+    const side = allGroups(layout.root).find((g) => g.tabs.length === 0);
+    if (!side) throw new Error('expected an empty side group');
+    layout = openNewChat(layout, side.id, { here: true });
+    expect(shape(layout.root)).toEqual({ row: [['chat:a'], [expect.stringMatching(/^new-chat:/)]] });
+    expect(layout.sideHidden).toBeFalsy();
   });
 
   it('takes the place the last chat left, and keeps the group a chat group', () => {
