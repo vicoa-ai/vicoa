@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import {
   DndContext,
   DragOverlay,
@@ -10,9 +10,11 @@ import {
   useDroppable,
   useSensor,
   useSensors,
+  type ClientRect,
   type DragEndEvent,
   type DragMoveEvent,
   type DragStartEvent,
+  type MeasuringConfiguration,
 } from '@dnd-kit/core';
 import { applyDrop, bodyZone, type DropTarget, type DropZone, type Point } from '@/lib/workspace/drop';
 import { findTabById, type Edge, type Tab } from '@/lib/workspace/layout';
@@ -25,6 +27,10 @@ import { useWorkspace } from './workspace-context';
  * group, at the place between tabs it was dropped; on a group's body it moves
  * into the group (the middle) or splits it (near an edge), so groups nest as
  * deep as the user drags them.
+ *
+ * While a tab is dragged it leaves its strip (a ghost follows the pointer),
+ * and the strip under the pointer opens a gap where it would land: the tabs
+ * after that place slide right to make room, as they would in a browser.
  */
 
 const TAB_ID = 'tab:';
@@ -34,9 +40,17 @@ const BODY_ID = 'body:';
 interface TabDndState {
   draggingTabId: string | null;
   target: DropTarget | null;
+  /** How wide a gap the dragged tab needs in a strip. */
+  gapWidth: number;
+  /** Gaps slide open and shut; not on the first frame, when the dragged tab
+   *  leaves its place and the gap opens there at once. */
+  animate: boolean;
 }
 
-const TabDndContext = createContext<TabDndState>({ draggingTabId: null, target: null });
+const TabDndContext = createContext<TabDndState>({ draggingTabId: null, target: null, gapWidth: 0, animate: false });
+
+/** The space between two tabs in a strip (`gap-0.5`). */
+const TAB_GAP_PX = 2;
 
 function idAfter(prefix: string, id: string | number | undefined): string | null {
   return typeof id === 'string' && id.startsWith(prefix) ? id.slice(prefix.length) : null;
@@ -49,7 +63,10 @@ function pointerOf(event: DragMoveEvent | DragEndEvent): Point | null {
   return { x: start.clientX + event.delta.x, y: start.clientY + event.delta.y };
 }
 
-/** Where among a strip's tabs (not counting the one dragged) the pointer is. */
+/** Where among a strip's tabs (not counting the one dragged) the pointer is,
+ *  by where the tabs show, the gap included: the gap stays put while the
+ *  pointer is in it, and moves past a tab once the pointer is past that tab's
+ *  middle. A tab sliding over never crosses the pointer, so it can't flicker. */
 function stripIndex(groupId: string, draggedTabId: string, p: Point): number {
   const tabs = document.querySelectorAll<HTMLElement>(`[data-strip-group="${CSS.escape(groupId)}"] [data-tab-id]`);
   let index = 0;
@@ -77,6 +94,25 @@ export function TabDndProvider({ children }: { children: ReactNode }) {
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
   const [draggingTabId, setDraggingTabId] = useState<string | null>(null);
   const [target, setTarget] = useState<DropTarget | null>(null);
+  const [gapWidth, setGapWidth] = useState(0);
+  const [animate, setAnimate] = useState(false);
+  const layoutRef = useRef(layout);
+  layoutRef.current = layout;
+  // The dragged tab leaves its strip (it is hidden), so measuring it again
+  // would put the ghost at the window's corner: it keeps the box it had when
+  // the drag started.
+  const startRectRef = useRef<{ el: HTMLElement; rect: ClientRect } | null>(null);
+  const measuring = useMemo<MeasuringConfiguration>(
+    () => ({
+      draggable: {
+        measure: (el: HTMLElement) => {
+          const start = startRectRef.current;
+          return start && start.el === el ? start.rect : el.getBoundingClientRect();
+        },
+      },
+    }),
+    [],
+  );
   const targetRef = useRef<DropTarget | null>(null);
 
   const setDropTarget = useCallback((next: DropTarget | null) => {
@@ -91,9 +127,26 @@ export function TabDndProvider({ children }: { children: ReactNode }) {
     setTarget(next);
   }, []);
 
-  const onDragStart = useCallback((event: DragStartEvent) => {
-    setDraggingTabId(idAfter(TAB_ID, event.active.id));
-  }, []);
+  const onDragStart = useCallback(
+    (event: DragStartEvent) => {
+      const tabId = idAfter(TAB_ID, event.active.id);
+      setDraggingTabId(tabId);
+      if (!tabId) return;
+      const el = document.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(tabId)}"]`);
+      const rect = el?.getBoundingClientRect() ?? null;
+      startRectRef.current = el && rect ? { el, rect } : null;
+      setGapWidth((rect?.width ?? 0) + TAB_GAP_PX);
+      // The gap starts where the tab was, so lifting it out moves nothing.
+      const hit = findTabById(layoutRef.current.root, tabId);
+      if (hit) {
+        const index = hit.group.tabs.findIndex((t) => t.id === tabId);
+        setDropTarget({ groupId: hit.group.id, zone: { kind: 'strip', index } });
+      }
+      setAnimate(false);
+      requestAnimationFrame(() => requestAnimationFrame(() => setAnimate(true)));
+    },
+    [setDropTarget],
+  );
   const onDragMove = useCallback(
     (event: DragMoveEvent) => {
       const tabId = idAfter(TAB_ID, event.active.id);
@@ -102,8 +155,10 @@ export function TabDndProvider({ children }: { children: ReactNode }) {
     [setDropTarget],
   );
   const reset = useCallback(() => {
+    startRectRef.current = null;
     setDraggingTabId(null);
     setDropTarget(null);
+    setAnimate(false);
   }, [setDropTarget]);
   const onDragEnd = useCallback(
     (event: DragEndEvent) => {
@@ -116,11 +171,12 @@ export function TabDndProvider({ children }: { children: ReactNode }) {
   );
 
   const dragging = draggingTabId ? findTabById(layout.root, draggingTabId)?.tab ?? null : null;
-  const state = useMemo(() => ({ draggingTabId, target }), [draggingTabId, target]);
+  const state = useMemo(() => ({ draggingTabId, target, gapWidth, animate }), [draggingTabId, target, gapWidth, animate]);
   return (
     <TabDndContext.Provider value={state}>
       <DndContext
         sensors={sensors}
+        measuring={measuring}
         collisionDetection={pointerWithin}
         onDragStart={onDragStart}
         onDragMove={onDragMove}
@@ -164,6 +220,31 @@ export function useDropTarget(groupId: string): DropZone | null {
 
 export function useIsDraggingTab(): boolean {
   return useContext(TabDndContext).draggingTabId !== null;
+}
+
+/** A strip's gap for the dragged tab: the place among its tabs (not counting
+ *  the dragged one) it opens before, and how each tab and the strip's end
+ *  are styled to show it. Null while nothing is dragged. */
+export function useStripGap(groupId: string): {
+  draggingTabId: string;
+  /** The index among the strip's other tabs the gap opens before; null when
+   *  the pointer is not over this strip. */
+  index: number | null;
+  /** For the tab at `position` among the others. */
+  before: (position: number) => CSSProperties;
+  /** For the spacer after the last tab. */
+  end: (count: number) => CSSProperties;
+} | null {
+  const { draggingTabId, target, gapWidth, animate } = useContext(TabDndContext);
+  if (!draggingTabId) return null;
+  const index = target?.groupId === groupId && target.zone.kind === 'strip' ? target.zone.index : null;
+  const transition = animate ? 'margin-left 150ms ease, width 150ms ease' : undefined;
+  return {
+    draggingTabId,
+    index,
+    before: (position) => ({ marginLeft: index === position ? gapWidth : 0, transition }),
+    end: (count) => ({ width: index !== null && index >= count ? gapWidth : 0, transition }),
+  };
 }
 
 const EDGE_BOX: Record<Edge, string> = {

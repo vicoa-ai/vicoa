@@ -69,6 +69,7 @@ import {
   useBodyDrop,
   useDropTarget,
   useStripDrop,
+  useStripGap,
   useTabDrag,
 } from './tab-dnd';
 import { useNewChatTarget } from './new-chat';
@@ -289,8 +290,12 @@ function TabStrip({
   const overflowing = useOverflowing(tabsEl, folded !== undefined && !phone);
   const maximized = ws.layout.maximizedGroupId === group.id;
   const stripDropRef = useStripDrop(group.id);
-  const stripDrop = useDropTarget(group.id)?.kind === 'strip';
+  // A folded strip stands for several groups; its drops keep no gap.
+  const gap = useStripGap(group.id);
+  const showGap = gap !== null && !folded;
   const topLeft = corner.top && corner.left;
+  // Each tab's place among the strip's tabs other than the one dragged.
+  let position = 0;
   const topRight = corner.top && corner.right;
   return (
     // The strips run along the window's top edge: a drag region on desktop,
@@ -300,8 +305,7 @@ function TabStrip({
       data-strip-group={group.id}
       style={DRAG_REGION}
       className={cn(
-        'flex h-12 flex-shrink-0 items-center gap-1 pr-2 transition-colors',
-        stripDrop && 'bg-primary/10',
+        'flex h-12 flex-shrink-0 items-center gap-1 pr-2',
         chatActive ? 'pl-2 xl:pl-6' : 'border-b border-border pl-1.5',
         topLeft && !chatActive && 'pl-2',
       )}
@@ -327,15 +331,23 @@ function TabStrip({
           as they go; "+" stays right after them, and what is left of the
           strip still drags the window. */}
       <div ref={setTabsEl} className={cn('flex min-w-0 items-center gap-0.5 overflow-x-auto', TAB_SCROLL_STYLE)}>
-        {shown.map(({ tab, group: owner }) => (
-          <TabButton
-            key={tab.id}
-            tab={tab}
-            group={owner}
-            titleMode={titleMode}
-            active={owner.id === group.id && group.activeTabId === tab.id}
-          />
-        ))}
+        {shown.map(({ tab, group: owner }) => {
+          const dragged = gap?.draggingTabId === tab.id;
+          const style = showGap && !dragged ? gap.before(position) : undefined;
+          if (!dragged) position += 1;
+          return (
+            <TabButton
+              key={tab.id}
+              tab={tab}
+              group={owner}
+              titleMode={titleMode}
+              active={owner.id === group.id && group.activeTabId === tab.id}
+              gapStyle={style}
+            />
+          );
+        })}
+        {/* Cancels the strip's own spacing until it opens, so the "+" stays put. */}
+        {showGap && <div aria-hidden className="-ml-0.5 shrink-0 self-stretch" style={gap.end(position)} />}
       </div>
       {/* Folded: the tabs that don't fit, or on a phone all but the one in
           view, are a menu away. */}
@@ -394,12 +406,15 @@ function TabButton({
   group,
   titleMode,
   active = group.activeTabId === tab.id,
+  gapStyle,
 }: {
   tab: Tab;
   group: Group;
   titleMode: boolean;
   /** The tab in view; in a folded strip only the shown group's counts. */
   active?: boolean;
+  /** While a tab is dragged: the gap this tab opens before itself. */
+  gapStyle?: React.CSSProperties;
 }) {
   const ws = useWorkspace();
   const Label = tabKind(tab.ref).Label;
@@ -423,10 +438,11 @@ function TabButton({
         ref={setRef}
         data-tab-id={tab.id}
         {...drag.listeners}
-        style={NO_DRAG}
+        style={{ ...NO_DRAG, ...gapStyle }}
         className={cn(
           'group/tab flex min-w-0 items-center gap-2 font-mono text-sm font-normal text-foreground',
-          drag.isDragging && 'opacity-40',
+          // Dragged, it leaves the strip; the ghost is what moves.
+          drag.isDragging && 'hidden',
         )}
       >
         <Label tab={tab} titleMode />
@@ -441,7 +457,7 @@ function TabButton({
       ref={setRef}
       data-tab-id={tab.id}
       {...drag.listeners}
-      style={NO_DRAG}
+      style={{ ...NO_DRAG, ...gapStyle }}
       onMouseDown={(e) => {
         // Middle click closes, as in a browser.
         if (e.button === 1) {
@@ -453,7 +469,7 @@ function TabButton({
         'group/tab flex h-8 min-w-[4.5rem] max-w-[15rem] items-center rounded-md font-mono text-xs',
         // The tab being looked at keeps its width; the others narrow first.
         active ? 'shrink-0 bg-foreground/[0.06] text-foreground' : 'text-muted-foreground hover:text-foreground',
-        drag.isDragging && 'opacity-40',
+        drag.isDragging && 'hidden',
       )}
     >
       <button
