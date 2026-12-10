@@ -4,7 +4,6 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type Point
 import { useRouter } from 'next/navigation';
 import {
   ChevronDown,
-  Columns3,
   FileDiff,
   Files as FilesIcon,
   ListTodo,
@@ -757,7 +756,7 @@ function PlusMenu({ group }: { group: Group }) {
           </DropdownMenuItem>
         )}
         <DropdownMenuItem className="cursor-pointer gap-2" onSelect={o.openTasks}>
-          <Columns3 className="h-4 w-4 text-muted-foreground" />
+          <ListTodo className="h-4 w-4 text-muted-foreground" />
           Tasks
         </DropdownMenuItem>
         {o.folder && (
@@ -908,7 +907,7 @@ function EmptySideGroup({ group }: { group: Group }) {
           {o.canUseTerminal && (
             <OpenTile icon={<TerminalIcon />} label="Terminal" shortcut="terminal-new" onClick={o.openTerminal} />
           )}
-          <OpenTile icon={<Columns3 />} label="Tasks" onClick={o.openTasks} />
+          <OpenTile icon={<ListTodo />} label="Tasks" onClick={o.openTasks} />
           {o.folder && (
             <OpenTile icon={<FileDiff />} label="Changes" shortcut="open-diff" onClick={o.openChanges} />
           )}

@@ -3,7 +3,6 @@
 import type { ComponentType } from 'react';
 import {
   CalendarClock,
-  Columns3,
   FileDiff,
   Files as FilesIcon,
   ListTodo,
@@ -186,7 +185,8 @@ function TerminalLabel({ tab }: TabLabelProps) {
 function TasksLabel() {
   return (
     <>
-      <Columns3 className={ICON} />
+      {/* The sidebar's Tasks icon. */}
+      <ListTodo className={ICON} />
       <span className="min-w-0 truncate">Tasks</span>
     </>
   );
