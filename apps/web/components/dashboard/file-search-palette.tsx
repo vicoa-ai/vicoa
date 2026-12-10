@@ -200,7 +200,7 @@ export function FileSearchPalette({
             placeholder="Search files by name…"
             className="flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground/60"
           />
-          <Kbd className="hidden sm:inline-block">esc</Kbd>
+          <Kbd className="hidden sm:inline-flex">esc</Kbd>
         </div>
 
         <div

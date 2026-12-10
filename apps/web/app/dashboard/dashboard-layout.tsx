@@ -56,7 +56,7 @@ import { SidebarSessions } from '@/components/dashboard/sidebar-sessions';
 import { SetupChecklist } from '@/components/dashboard/setup-checklist';
 import { DesktopSettingsSidebar, DESKTOP_LAST_APP_PATH_KEY } from '@/components/dashboard/desktop-settings-sidebar';
 import { TerminalSessionsProvider, useTerminalSessions } from '@/components/terminal-pane/terminal-sessions';
-import { matchesShortcut, comboInline, getShortcutCombo } from '@/lib/desktop-shortcuts';
+import { matchesShortcut, comboKeycaps, getShortcutCombo } from '@/lib/desktop-shortcuts';
 import { SearchPalette } from '@/components/dashboard/search-palette';
 import { useHiddenSidebarNavItems } from '@/lib/sidebar-nav-pref';
 import { useDesktopNotificationNavigation } from '@/lib/hooks/use-desktop-session-notifications';
@@ -129,9 +129,9 @@ function DashboardSidebar({
 
   // Platform-dependent (⌘ K vs Ctrl K) — computed post-mount to avoid a
   // server/client hydration mismatch.
-  const [searchKeys, setSearchKeys] = useState<string | null>(null);
+  const [searchKeys, setSearchKeys] = useState<string[] | null>(null);
   useEffect(() => {
-    setSearchKeys(comboInline(getShortcutCombo('open-search')));
+    setSearchKeys(comboKeycaps(getShortcutCombo('open-search')));
   }, []);
 
   // Archiving/deleting a session tears its terminals + persisted layout down;
@@ -520,7 +520,7 @@ function DashboardSidebar({
             >
               <Search className={cn("h-4 w-4", showSideBar && "mr-2")} />
               {showSideBar ? 'Search' : null}
-              {showSideBar && searchKeys ? <Kbd className="ml-auto">{searchKeys}</Kbd> : null}
+              {showSideBar && searchKeys ? <Kbd className="ml-auto" keys={searchKeys} /> : null}
             </Button>
           )}
         </div>

@@ -28,7 +28,7 @@ import { ReportIssueDialog } from '@/components/dashboard/report-issue-dialog';
 import { DiscordIcon } from '@/components/discord-icon';
 import { DISCORD_APP_INVITE_URL } from '@/lib/constants/links';
 import { SidebarUpdateCallout } from '@/components/dashboard/sidebar-update-callout';
-import { comboInline, getShortcutCombo } from '@/lib/desktop-shortcuts';
+import { comboKeycaps, getShortcutCombo } from '@/lib/desktop-shortcuts';
 import { SidebarSessions } from '@/components/dashboard/sidebar-sessions';
 import { PluginSidebarItems } from '@/components/plugins/plugin-sidebar-items';
 import { SetupChecklist } from '@/components/dashboard/setup-checklist';
@@ -87,9 +87,9 @@ export function DesktopSidebar({
 
   // Platform-dependent (⌘ K vs Ctrl K) — computed post-mount to avoid a
   // server/client hydration mismatch.
-  const [searchKeys, setSearchKeys] = useState<string | null>(null);
+  const [searchKeys, setSearchKeys] = useState<string[] | null>(null);
   useEffect(() => {
-    setSearchKeys(comboInline(getShortcutCombo('open-search')));
+    setSearchKeys(comboKeycaps(getShortcutCombo('open-search')));
   }, []);
 
   // The shared list highlights the selected row and clears its nav spinner off
@@ -317,7 +317,7 @@ export function DesktopSidebar({
           >
             <Search className="h-4 w-4 mr-1.5" />
             Search
-            {searchKeys ? <Kbd className="ml-auto">{searchKeys}</Kbd> : null}
+            {searchKeys ? <Kbd className="ml-auto" keys={searchKeys} /> : null}
           </Button>
         )}
       </div>

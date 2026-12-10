@@ -66,13 +66,12 @@ import { ActivityHeatmap } from './activity-heatmap';
 import {
   SHORTCUT_DEFS,
   clearShortcutOverride,
-  comboInline,
+  comboKeycaps,
   findShortcutConflict,
   getShortcutCombo,
   isMacPlatform,
   isModifierCode,
   isShortcutOverridden,
-  joinKeycaps,
   modifierKeycaps,
   setShortcutOverride,
   subscribeShortcuts,
@@ -929,7 +928,7 @@ function ShortcutsSection() {
             {title === 'Sessions' && (
               <ShortcutRow label="Go to the 1st–9th session">
                 <span className={FIXED_COMBO} title="Not customizable">
-                  <Kbd>{joinKeycaps([modifierKeycaps().meta, '1–9'])}</Kbd>
+                  <Kbd keys={[modifierKeycaps().meta, '1–9']} />
                 </span>
               </ShortcutRow>
             )}
@@ -940,12 +939,12 @@ function ShortcutsSection() {
               <>
                 <ShortcutRow label="Next panel tab (wraps)">
                   <span className={FIXED_COMBO} title="Not customizable">
-                    <Kbd>{joinKeycaps(isMacPlatform() ? ['⌃', '⇥'] : ['Ctrl', 'Tab'])}</Kbd>
+                    <Kbd keys={isMacPlatform() ? ['⌃', '⇥'] : ['Ctrl', 'Tab']} />
                   </span>
                 </ShortcutRow>
                 <ShortcutRow label="Previous panel tab (wraps)">
                   <span className={FIXED_COMBO} title="Not customizable">
-                    <Kbd>{joinKeycaps(isMacPlatform() ? ['⌃', '⇧', '⇥'] : ['Ctrl', 'Shift', 'Tab'])}</Kbd>
+                    <Kbd keys={isMacPlatform() ? ['⌃', '⇧', '⇥'] : ['Ctrl', 'Shift', 'Tab']} />
                   </span>
                 </ShortcutRow>
               </>
@@ -990,7 +989,7 @@ function ShortcutsSection() {
                         {notice ?? 'Press keys'}
                       </span>
                     ) : (
-                      <Kbd>{comboInline(getShortcutCombo(def.id))}</Kbd>
+                      <Kbd keys={comboKeycaps(getShortcutCombo(def.id))} />
                     )}
                   </button>
                 </ShortcutRow>

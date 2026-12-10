@@ -36,7 +36,7 @@ import { isImeComposing } from '@/lib/ime';
 import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
 import {
   SHORTCUT_DEFS,
-  comboInline,
+  comboKeycaps,
   getShortcutCombo,
   type ShortcutDef,
 } from '@/lib/desktop-shortcuts';
@@ -575,7 +575,7 @@ export function SearchPalette({ open, onOpenChange }: SearchPaletteProps) {
             placeholder="Search sessions, tasks, automations…"
             className="flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground/60"
           />
-          <Kbd className="hidden sm:inline-block">esc</Kbd>
+          <Kbd className="hidden sm:inline-flex">esc</Kbd>
         </div>
 
         <div
@@ -796,7 +796,7 @@ export function SearchPalette({ open, onOpenChange }: SearchPaletteProps) {
                       <span className="min-w-0 flex-1 truncate">
                         <Highlight text={def.label} query={trimmedQuery} />
                       </span>
-                      <Kbd>{comboInline(getShortcutCombo(def.id))}</Kbd>
+                      <Kbd keys={comboKeycaps(getShortcutCombo(def.id))} />
                     </div>
                   </button>
                 );

@@ -33,7 +33,7 @@ import { DRAG_REGION, NO_DRAG } from '@/lib/app-region';
 import type { AgentInstanceResponse } from '@/lib/backend-api';
 import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
 import { useDashboardNavigation } from '@/lib/contexts/dashboard-navigation-context';
-import { comboInline, getShortcutCombo, type ShortcutId } from '@/lib/desktop-shortcuts';
+import { comboKeycaps, getShortcutCombo, type ShortcutId } from '@/lib/desktop-shortcuts';
 import { getDesktopConfig } from '@/lib/runtime-config';
 import { useReferenceInfo } from '@/lib/use-reference-info';
 import { cn } from '@/lib/utils';
@@ -687,7 +687,7 @@ function NarrowLayout({ phone, corner }: { phone: boolean; corner: Corner }) {
  *  the browser). */
 function ShortcutKeys({ id }: { id: ShortcutId }) {
   if (getDesktopConfig() === null) return null;
-  return <Kbd className="ml-auto">{comboInline(getShortcutCombo(id))}</Kbd>;
+  return <Kbd className="ml-auto" keys={comboKeycaps(getShortcutCombo(id))} />;
 }
 
 /** What a strip's "+" (or an empty side group's tiles) can open, each into
@@ -853,7 +853,7 @@ function OpenTile({ icon, label, onClick }: { icon: React.ReactNode; label: stri
     <button
       type="button"
       onClick={onClick}
-      className={cn('group/tile flex flex-col gap-3 p-5', OPEN_CARD)}
+      className={cn('group/tile flex flex-col gap-3 px-5 py-4', OPEN_CARD)}
     >
       <span className="text-muted-foreground transition-colors group-hover/tile:text-foreground [&>svg]:size-4">
         {icon}
