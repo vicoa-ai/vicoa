@@ -34,6 +34,26 @@ describe('rollupOf', () => {
   it('picks the session that moved last', () => {
     const rollup = rollupOf([session('old', 'REVIEWED', 90), session('new', 'REVIEWED', 3)], now);
     expect(rollup.latest?.id).toBe('new');
-    expect(rollupOf([], now)).toEqual({ working: false, unread: false, latest: null });
+    expect(rollupOf([], now)).toEqual({ count: 0, working: false, unread: false, waiting: null, latest: null });
+  });
+
+  it('points at the newest of my sessions waiting on me', () => {
+    const rollup = rollupOf(
+      [
+        session('older', 'AWAITING_INPUT', 30),
+        session('newer', 'AWAITING_INPUT', 10),
+        session('theirs', 'AWAITING_INPUT', 1, { owner: { id: 'u2' } }),
+        session('moved-last', 'REVIEWED', 0),
+      ],
+      now,
+    );
+    expect(rollup.waiting?.id).toBe('newer');
+    expect(rollup.latest?.id).toBe('moved-last');
+    expect(rollupOf([session('theirs', 'AWAITING_INPUT', 1, { owner: { id: 'u2' } })], now).waiting).toBeNull();
+  });
+
+  it('counts its sessions, whatever they are doing', () => {
+    const sessions = [session('a', 'REVIEWED', 90), session('b', 'AWAITING_INPUT', 3), session('c', 'ACTIVE', 1)];
+    expect(rollupOf(sessions, now).count).toBe(3);
   });
 });
