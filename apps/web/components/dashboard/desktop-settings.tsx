@@ -463,7 +463,7 @@ function SidebarItemsSettings() {
           <Fragment key={item.id}>
             <SettingsRow title={item.label} description={item.description}>
               <Switch
-                checked={mounted ? !hiddenNav.has(item.id) : true}
+                checked={!hiddenNav.has(item.id)}
                 onCheckedChange={(checked) => setSidebarNavItemHidden(item.id, !checked)}
                 aria-label={`Show ${item.label} in the sidebar`}
                 disabled={!mounted}
