@@ -82,7 +82,7 @@ export const INTRO_SLIDES: Slide[] = [
   },
   {
     id: 'desktop-mobile-sync',
-    title: 'Start on desktop, pick up on mobile',
+    title: 'Install Vicoa on your Phone and Tablet',
     subtitle: 'Agent team on any device',
     description:
       'Orchestrate Claude Code, Codex, and 40+ more coding agents side by side on your own machine, then start a task on your desktop and pick it up on your phone. Every message and file change synced in real time.',
@@ -135,6 +135,17 @@ export const INTRO_SLIDES: Slide[] = [
     imagePlaceholderLabel: 'Desktop command center screenshot',
   },  
 ];
+
+/**
+ * The desktop intro: the welcome, then the one slide that shows the product.
+ * The web modal keeps the full `INTRO_SLIDES`.
+ */
+const DESKTOP_INTRO_SLIDE_IDS = ['welcome', 'desktop-mobile-sync'];
+
+export const DESKTOP_INTRO_SLIDES: Slide[] = DESKTOP_INTRO_SLIDE_IDS.flatMap((id) => {
+  const slide = INTRO_SLIDES.find((s) => s.id === id);
+  return slide ? [slide] : [];
+});
 
 export function ImagePlaceholder({ label }: { label: string }) {
   return (

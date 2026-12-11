@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   annualSavingPercent,
   checkoutErrorMessage,
+  deferredPaywallAction,
   isPro,
   settleWithin,
   shouldShowPaywall,
@@ -50,6 +51,32 @@ describe('shouldShowPaywall', () => {
     // is far worse than missing an upsell.
     expect(shouldShowPaywall(null)).toBe(false);
     expect(shouldShowPaywall(undefined)).toBe(false);
+  });
+});
+
+describe('deferredPaywallAction', () => {
+  const free = { plan_type: 'free' };
+  const pro = { plan_type: 'pro' };
+
+  it('does nothing until it is due, whatever the plan says', () => {
+    expect(deferredPaywallAction({ due: false, plan: free, readFailed: false })).toBe('none');
+    expect(deferredPaywallAction({ due: false, plan: undefined, readFailed: false })).toBe('none');
+  });
+
+  it('waits while the plan read is in flight', () => {
+    expect(deferredPaywallAction({ due: true, plan: undefined, readFailed: false })).toBe('wait');
+  });
+
+  it('opens the offer for Free', () => {
+    expect(deferredPaywallAction({ due: true, plan: free, readFailed: false })).toBe('show');
+  });
+
+  it('drops the offer for anyone already on Pro', () => {
+    expect(deferredPaywallAction({ due: true, plan: pro, readFailed: false })).toBe('drop');
+  });
+
+  it('never opens the offer on an unknown plan, and keeps it armed', () => {
+    expect(deferredPaywallAction({ due: true, plan: undefined, readFailed: true })).toBe('later');
   });
 });
 

@@ -485,7 +485,7 @@ function SidebarItemsCard() {
               <p className="text-xs text-muted-foreground">{item.description}</p>
             </div>
             <Switch
-              checked={mounted ? !hiddenNav.has(item.id) : true}
+              checked={!hiddenNav.has(item.id)}
               onCheckedChange={(checked) => setSidebarNavItemHidden(item.id, !checked)}
               aria-label={`Show ${item.label} in the sidebar`}
               disabled={!mounted}

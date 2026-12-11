@@ -1,7 +1,20 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { AGENT_LOGOS } from './intro-slides';
+import { AGENT_LOGOS, DESKTOP_INTRO_SLIDES, INTRO_SLIDES } from './intro-slides';
+
+describe('the desktop intro deck', () => {
+  it('is the welcome, then the slide that shows the product', () => {
+    expect(DESKTOP_INTRO_SLIDES.map((s) => s.id)).toEqual(['welcome', 'desktop-mobile-sync']);
+  });
+
+  it('reuses the shared slides rather than copying them', () => {
+    for (const slide of DESKTOP_INTRO_SLIDES) {
+      expect(INTRO_SLIDES).toContain(slide);
+    }
+    expect(INTRO_SLIDES.length).toBeGreaterThan(DESKTOP_INTRO_SLIDES.length);
+  });
+});
 
 /* How many chips fit one row of the agent strip.
    The web modal is the narrower of the two surfaces that render the deck: a

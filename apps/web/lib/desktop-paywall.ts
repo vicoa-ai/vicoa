@@ -42,6 +42,32 @@ export function shouldShowPaywall(plan: { plan_type: string } | null | undefined
   return !isPro(plan);
 }
 
+export type DeferredPaywallAction =
+  /** Nothing is armed, or the user hasn't sent a message yet. */
+  | 'none'
+  /** Armed, and the plan read is still in flight. */
+  | 'wait'
+  /** Armed, but the plan read failed: leave it armed and ask again next launch. */
+  | 'later'
+  /** On Free: open the offer. */
+  | 'show'
+  /** Already on Pro (any store, or a Team seat): there is nothing to offer. */
+  | 'drop';
+
+/**
+ * What the first-return paywall does with what it knows. An unknown plan never
+ * opens the offer (a paying customer must not be asked because a request failed).
+ */
+export function deferredPaywallAction(input: {
+  due: boolean;
+  plan: { plan_type: string } | undefined;
+  readFailed: boolean;
+}): DeferredPaywallAction {
+  if (!input.due) return 'none';
+  if (!input.plan) return input.readFailed ? 'later' : 'wait';
+  return isPro(input.plan) ? 'drop' : 'show';
+}
+
 /**
  * How long onboarding waits on a plan read before letting the user through.
  * No API request has a timeout of its own, and a slow backend must never keep

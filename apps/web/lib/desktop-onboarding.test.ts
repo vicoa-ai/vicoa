@@ -1,10 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   DESKTOP_INTRO_KEY,
+  DESKTOP_PAYWALL_PENDING_KEY,
   DESKTOP_SETUP_KEY,
+  FIRST_DESKTOP_MESSAGE_KEY,
+  clearDesktopPaywallPending,
   hasCompletedDesktopSetup,
   hasSeenDesktopIntro,
+  isDeferredPaywallDue,
   markDesktopIntroSeen,
+  markDesktopPaywallPending,
   markDesktopSetupDone,
 } from './desktop-onboarding';
 
@@ -92,5 +97,73 @@ describe('desktop onboarding flags', () => {
   it('treats any non-"true" value as not done', () => {
     stubStorage({ getItem: () => 'yes', setItem: () => {} });
     expect(hasSeenDesktopIntro()).toBe(false);
+  });
+
+  describe('the deferred paywall', () => {
+    function memoryStorage(): Record<string, string> {
+      const store: Record<string, string> = {};
+      stubStorage({
+        getItem: (k: string) => store[k] ?? null,
+        setItem: (k: string, v: string) => {
+          store[k] = v;
+        },
+        removeItem: (k: string) => {
+          delete store[k];
+        },
+      });
+      return store;
+    }
+
+    it('is not due on an install that was never armed, message or not', () => {
+      // Installs that finished setup before the offer moved here.
+      const store = memoryStorage();
+      store[FIRST_DESKTOP_MESSAGE_KEY] = '1';
+      expect(isDeferredPaywallDue()).toBe(false);
+    });
+
+    it('is not due while armed but no message has been sent', () => {
+      memoryStorage();
+      markDesktopPaywallPending();
+      expect(isDeferredPaywallDue()).toBe(false);
+    });
+
+    it('is due once armed and a message has been sent', () => {
+      const store = memoryStorage();
+      markDesktopPaywallPending();
+      store[FIRST_DESKTOP_MESSAGE_KEY] = '1';
+      expect(store[DESKTOP_PAYWALL_PENDING_KEY]).toBe('true');
+      expect(isDeferredPaywallDue()).toBe(true);
+    });
+
+    it('stops being due once cleared', () => {
+      const store = memoryStorage();
+      markDesktopPaywallPending();
+      store[FIRST_DESKTOP_MESSAGE_KEY] = '1';
+      clearDesktopPaywallPending();
+      expect(store[DESKTOP_PAYWALL_PENDING_KEY]).toBeUndefined();
+      expect(isDeferredPaywallDue()).toBe(false);
+    });
+
+    it('is never due when storage cannot be read, so it never shows on a guess', () => {
+      stubStorage({
+        getItem: () => {
+          throw new Error('storage disabled');
+        },
+        setItem: () => {},
+        removeItem: () => {},
+      });
+      expect(isDeferredPaywallDue()).toBe(false);
+    });
+
+    it('does not throw when clearing fails', () => {
+      stubStorage({
+        getItem: () => null,
+        setItem: () => {},
+        removeItem: () => {
+          throw new Error('storage disabled');
+        },
+      });
+      expect(() => clearDesktopPaywallPending()).not.toThrow();
+    });
   });
 });

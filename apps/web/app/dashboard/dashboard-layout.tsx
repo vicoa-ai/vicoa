@@ -56,6 +56,7 @@ import { SidebarSessions } from '@/components/dashboard/sidebar-sessions';
 import { SetupChecklist } from '@/components/dashboard/setup-checklist';
 import { SidebarUsage } from '@/components/dashboard/sidebar-usage';
 import { GlobalUsageProvider } from '@/lib/contexts/global-usage-context';
+import { DeferredPaywall } from '@/components/dashboard/deferred-paywall';
 import { DesktopSettingsSidebar, DESKTOP_LAST_APP_PATH_KEY } from '@/components/dashboard/desktop-settings-sidebar';
 import { TerminalSessionsProvider, useTerminalSessions } from '@/components/terminal-pane/terminal-sessions';
 import { matchesShortcut, comboKeycaps, getShortcutCombo } from '@/lib/desktop-shortcuts';
@@ -1002,6 +1003,7 @@ function DashboardShell({
       <SearchPalette open={searchOpen} onOpenChange={setSearchOpen} />
 
       <UpgradeDialog />
+      <DeferredPaywall />
       <MachineLimitDialog />
     </>
   );
