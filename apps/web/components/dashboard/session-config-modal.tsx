@@ -204,7 +204,7 @@ export function SessionConfigModal({
           <Button variant="ghost" size="sm" className="font-mono text-xs h-7" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button size="sm" className="font-mono text-xs h-7" onClick={handleConfirm} disabled={isReadOnly}>
+          <Button data-dialog-confirm size="sm" className="font-mono text-xs h-7" onClick={handleConfirm} disabled={isReadOnly}>
             Confirm
           </Button>
         </div>

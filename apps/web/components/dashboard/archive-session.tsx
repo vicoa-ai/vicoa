@@ -284,7 +284,7 @@ function ArchiveSessionDialog({
           <Button variant="outline" onClick={onCancel}>
             Cancel
           </Button>
-          <Button data-autofocus onClick={submit}>
+          <Button data-autofocus data-dialog-confirm onClick={submit}>
             Archive Session
           </Button>
         </DialogFooter>

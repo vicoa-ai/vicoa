@@ -137,6 +137,7 @@ export function StartSessionDialog({
             {selected.size} of {ordered.length} selected
           </span>
           <Button
+            data-dialog-confirm
             size="sm"
             className="gap-1.5"
             onClick={() => onConfirm(ordered.filter((t) => selected.has(t.id)).map((t) => t.id))}

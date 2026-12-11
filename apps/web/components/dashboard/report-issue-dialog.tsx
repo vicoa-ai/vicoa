@@ -139,6 +139,7 @@ export function ReportIssueDialog({ open, onOpenChange, userEmail }: ReportIssue
                 Cancel
               </Button>
               <Button
+                data-dialog-confirm
                 onClick={handleSubmit}
                 disabled={!message.trim() || isSubmitting || remaining < 0}
               >

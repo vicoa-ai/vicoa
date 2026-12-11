@@ -3,6 +3,7 @@
 import * as React from "react"
 import { createPortal } from "react-dom"
 import { cn } from "@/lib/utils"
+import { dialogKeyAction, ENTER_OWNER_SELECTOR } from "@/lib/dialog-keys"
 
 interface DialogProps {
   open?: boolean
@@ -10,26 +11,74 @@ interface DialogProps {
   children: React.ReactNode
 }
 
+/** Open dialogs, oldest first: only the last one answers the keyboard. */
+const openDialogs: object[] = []
+
 const Dialog = ({ open, onOpenChange, children }: DialogProps) => {
-  // Close on Escape. Skip when a Radix popover / dropdown / select is open (it
-  // owns that Escape and should close first) or when a nested handler already
-  // consumed it (e.g. the mention panel calls preventDefault). One Escape then
-  // closes the top layer, the next closes the dialog.
+  const layerRef = React.useRef<HTMLDivElement>(null)
+  const onOpenChangeRef = React.useRef(onOpenChange)
+  onOpenChangeRef.current = onOpenChange
+
+  // Enter presses the button marked `data-dialog-confirm`, Escape closes (see
+  // lib/dialog-keys.ts for when each applies). A key sent to the page behind
+  // (focus left on the opener or the chat box) is caught on the way down, so
+  // the page never sees it; a key inside the dialog is read on the way back
+  // up, after its own fields had their turn (the mention panel's Escape, a
+  // text field's Enter). Only the newest open dialog answers.
   React.useEffect(() => {
     if (!open) return
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return
-      if (document.querySelector("[data-radix-popper-content-wrapper]")) return
-      onOpenChange?.(false)
+    const token = {}
+    openDialogs.push(token)
+    const handle = (e: KeyboardEvent, inside: boolean) => {
+      const layer = layerRef.current
+      if (!layer || openDialogs[openDialogs.length - 1] !== token) return
+      const target = e.target instanceof Element ? e.target : null
+      if ((!!target && layer.contains(target)) !== inside) return
+      const action = dialogKeyAction({
+        key: e.key,
+        repeat: e.repeat,
+        composing: e.isComposing || e.keyCode === 229,
+        modified: e.shiftKey || e.altKey || e.ctrlKey || e.metaKey,
+        inside,
+        handled: e.defaultPrevented,
+        ownsEnter: !!target?.closest(ENTER_OWNER_SELECTOR),
+        // A Radix menu, select or popover owns its own Escape and Enter.
+        popperOpen: !!document.querySelector("[data-radix-popper-content-wrapper]"),
+      })
+      if (action === "pass") return
+      if (!inside) e.stopPropagation()
+      if (action === "cancel") {
+        e.preventDefault()
+        onOpenChangeRef.current?.(false)
+        return
+      }
+      if (action === "confirm") {
+        const button = layer.querySelector<HTMLButtonElement>("[data-dialog-confirm]")
+        if (button && !button.disabled) {
+          e.preventDefault()
+          button.click()
+          return
+        }
+      }
+      // Not acted on: still keep it from the page behind.
+      if (!inside) e.preventDefault()
     }
-    document.addEventListener("keydown", onKeyDown)
-    return () => document.removeEventListener("keydown", onKeyDown)
-  }, [open, onOpenChange])
+    const onWayDown = (e: KeyboardEvent) => handle(e, false)
+    const onWayUp = (e: KeyboardEvent) => handle(e, true)
+    window.addEventListener("keydown", onWayDown, true)
+    document.addEventListener("keydown", onWayUp)
+    return () => {
+      window.removeEventListener("keydown", onWayDown, true)
+      document.removeEventListener("keydown", onWayUp)
+      const index = openDialogs.indexOf(token)
+      if (index >= 0) openDialogs.splice(index, 1)
+    }
+  }, [open])
 
   if (!open) return null
 
   const layer = (
-    <div className="fixed inset-0 z-50">
+    <div ref={layerRef} className="fixed inset-0 z-50">
       <div
         className="fixed inset-0 bg-background/80 backdrop-blur-sm"
         onClick={() => onOpenChange?.(false)}

@@ -218,7 +218,7 @@ export function PluginTrustGate() {
           <Button variant="ghost" onClick={onDismiss} disabled={busy}>
             Not now
           </Button>
-          <Button onClick={onTrust} disabled={busy}>
+          <Button data-dialog-confirm onClick={onTrust} disabled={busy}>
             {busy ? 'Trusting…' : 'Trust'}
           </Button>
         </DialogFooter>

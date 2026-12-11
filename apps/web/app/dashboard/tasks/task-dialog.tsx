@@ -747,7 +747,7 @@ export function TaskDialog({
               />
             </label>
           )}
-          <Button size="sm" onClick={() => void handleSubmit()} disabled={!canSubmit}>
+          <Button data-dialog-confirm size="sm" onClick={() => void handleSubmit()} disabled={!canSubmit}>
             {saving ? (
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : task ? (
@@ -870,7 +870,7 @@ export function CreateProjectDialog({
           <Button variant="ghost" size="sm" onClick={onClose} disabled={saving}>
             Cancel
           </Button>
-          <Button size="sm" onClick={() => void handleSubmit()} disabled={!canSubmit}>
+          <Button data-dialog-confirm size="sm" onClick={() => void handleSubmit()} disabled={!canSubmit}>
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Create project'}
           </Button>
         </div>

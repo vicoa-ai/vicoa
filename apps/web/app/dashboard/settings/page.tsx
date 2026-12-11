@@ -390,6 +390,7 @@ function SettingsContent() {
                                   Cancel
                                 </Button>
                                 <Button
+                                  data-dialog-confirm
                                   type="button"
                                   variant="destructive"
                                   onClick={handleDeleteAccount}

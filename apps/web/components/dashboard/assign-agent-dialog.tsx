@@ -365,6 +365,7 @@ export function AssignAgentDialog({
           )}
           <Button
             ref={startRef}
+            data-dialog-confirm
             size="sm"
             onClick={() => void submit(true)}
             disabled={!!sending || !canStart}
