@@ -54,6 +54,7 @@ import { OnboardingModal } from '@/components/dashboard/onboarding-modal';
 import { DesktopSidebar } from '@/components/dashboard/desktop-sidebar';
 import { SidebarSessions } from '@/components/dashboard/sidebar-sessions';
 import { SetupChecklist } from '@/components/dashboard/setup-checklist';
+import { SidebarUsage } from '@/components/dashboard/sidebar-usage';
 import { DesktopSettingsSidebar, DESKTOP_LAST_APP_PATH_KEY } from '@/components/dashboard/desktop-settings-sidebar';
 import { TerminalSessionsProvider, useTerminalSessions } from '@/components/terminal-pane/terminal-sessions';
 import { matchesShortcut, comboKeycaps, getShortcutCombo } from '@/lib/desktop-shortcuts';
@@ -554,6 +555,10 @@ function DashboardSidebar({
             <SetupChecklist />
           </div>
         )}
+
+        {/* Plan usage across machines, right above the account row. Hidden in
+            the collapsed rail; hides itself until a provider reports limits. */}
+        {showSideBar && user && <SidebarUsage className="px-2" />}
 
       {/* User Menu at Bottom */}
         <div className="border-border p-1">

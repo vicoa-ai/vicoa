@@ -1,10 +1,11 @@
 'use client';
 
 /**
- * Visibility preferences for the sidebar's fixed nav rows (New Session, Tasks,
- * Automations, Agents, Skills, Search). Not everyone uses all of them, so each
- * can be hidden from Settings → Appearance; the session list below them is
- * always shown.
+ * Visibility preferences for the sidebar's fixed rows: the nav rows at the top
+ * (New Session, Tasks, Automations, Agents, Skills, Search) and the plan-usage
+ * row above the account (Usage). Not everyone uses all of them, so each can be
+ * hidden from Settings → Appearance; the session list between them is always
+ * shown.
  *
  * Stored as the list of *hidden* ids so the default (everything shown) is an
  * absent key, and a row added later shows up for existing users. Persisted via
@@ -26,7 +27,8 @@ export type SidebarNavItemId =
   | 'automations'
   | 'agents'
   | 'skills'
-  | 'search';
+  | 'search'
+  | 'usage';
 
 /** Rendered in sidebar order; the settings list reuses it. */
 export const SIDEBAR_NAV_ITEMS: ReadonlyArray<{
@@ -40,6 +42,7 @@ export const SIDEBAR_NAV_ITEMS: ReadonlyArray<{
   { id: 'agents', label: 'Agents', description: 'Saved agent presets' },
   { id: 'skills', label: 'Skills', description: 'Agent skills installed on your machines' },
   { id: 'search', label: 'Search', description: 'Search sessions, tasks and automations' },
+  { id: 'usage', label: 'Usage', description: 'Plan limits of the agents on your machines' },
 ];
 
 const KNOWN_IDS = new Set<string>(SIDEBAR_NAV_ITEMS.map((item) => item.id));
@@ -85,4 +88,20 @@ export function useHiddenSidebarNavItems(): Set<SidebarNavItemId> {
     return () => window.removeEventListener(CHANGE_EVENT, read);
   }, []);
   return hidden;
+}
+
+/**
+ * Whether one row is shown, or null until the preference has been read. A row
+ * that does work of its own while shown (Usage polls the machines) waits for
+ * the real answer instead of starting on the first render's default.
+ */
+export function useSidebarNavItemShown(id: SidebarNavItemId): boolean | null {
+  const [shown, setShown] = useState<boolean | null>(null);
+  useEffect(() => {
+    const read = () => setShown(!isSidebarNavItemHidden(id));
+    read();
+    window.addEventListener(CHANGE_EVENT, read);
+    return () => window.removeEventListener(CHANGE_EVENT, read);
+  }, [id]);
+  return shown;
 }

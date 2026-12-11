@@ -8,9 +8,11 @@ import type { MachineSummary, SessionUsageWindow } from '@/lib/backend-api';
  * CLI's `auth.json`, Copilot the `gh` token. Anything else has no on-demand
  * source, so the usage indicator stays on whatever the wrapper stamped
  * in-band (or hidden). Keep in sync with the backend registry and mobile
- * `chat_usage_indicator.dart`.
+ * `chat_usage_indicator.dart`. The order is the order the sidebar's usage
+ * indicator lists them in.
  */
-const PROVIDERS_WITH_USAGE_FETCHER: ReadonlySet<string> = new Set(['claude', 'codex', 'copilot']);
+export const USAGE_PROVIDERS: readonly string[] = ['claude', 'codex', 'copilot'];
+const PROVIDERS_WITH_USAGE_FETCHER: ReadonlySet<string> = new Set(USAGE_PROVIDERS);
 
 export function providerHasUsageFetcher(agent: string | null | undefined): boolean {
   return !!agent && PROVIDERS_WITH_USAGE_FETCHER.has(agent);

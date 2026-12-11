@@ -74,7 +74,9 @@ function Ring({ pct, size = 14 }: { pct: number | null; size?: number }) {
   );
 }
 
-function WindowBar({ window }: { window: SessionUsageWindow }) {
+/** One rate-limit window: label, percent, reset time and a bar. Shared with
+ *  the sidebar's account-wide usage popover so both read the same. */
+export function WindowBar({ window }: { window: SessionUsageWindow }) {
   const pct = Math.max(0, Math.min(100, window.used_pct));
   const reset = formatReset(window.resets_at);
   return (

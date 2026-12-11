@@ -1,0 +1,107 @@
+import { describe, expect, test } from 'vitest';
+
+import type { MachineSummary, SessionUsageWindow } from '@/lib/backend-api';
+import { groupUsage, usageTargetKey, usageTargets, type UsageReading } from './global-usage';
+
+const NOW = Date.parse('2026-12-11T10:00:00Z');
+const FRESH = new Date(NOW - 10_000).toISOString();
+const STALE = new Date(NOW - 10 * 60_000).toISOString();
+
+function machine(
+  id: string,
+  agents: Record<string, boolean> | null,
+  opts: { heartbeat?: string | null; capabilities?: string[]; name?: string } = {},
+): MachineSummary {
+  const metadata: Record<string, unknown> = { capabilities: opts.capabilities ?? ['provider-usage'] };
+  if (agents) metadata.available_agents = agents;
+  return {
+    machine_id: id,
+    display_name: opts.name ?? id,
+    last_heartbeat_at: opts.heartbeat === undefined ? FRESH : opts.heartbeat,
+    metadata,
+    recent_directories: [],
+  };
+}
+
+function win(id: string, used_pct: number, resets_at: string | null = '2026-12-11T13:00:00Z'): SessionUsageWindow {
+  return { id, label: id === 'five_hour' ? 'Session' : 'Weekly', used_pct, resets_at };
+}
+
+function reading(machineId: string, provider: string, windows: SessionUsageWindow[] | null): UsageReading {
+  return { machineId, machineName: machineId, provider, windows };
+}
+
+describe('usageTargets', () => {
+  test('asks each online machine about each installed provider that has a fetcher', () => {
+    const targets = usageTargets(
+      [machine('alpha', { claude: true, codex: true, gemini: true, copilot: false })],
+      NOW,
+    );
+    expect(targets.map(usageTargetKey)).toEqual(['alpha:claude', 'alpha:codex']);
+  });
+
+  test('skips offline machines, never-connected machines and machines with no agent list', () => {
+    const targets = usageTargets(
+      [
+        machine('offline', { claude: true }, { heartbeat: STALE }),
+        machine('never', { claude: true }, { heartbeat: null }),
+        machine('unknown', null),
+        machine('beta', { codex: true }),
+      ],
+      NOW,
+    );
+    expect(targets.map(usageTargetKey)).toEqual(['beta:codex']);
+  });
+
+  test('an old daemon without the capability is asked about Claude only', () => {
+    const targets = usageTargets([machine('old', { claude: true, codex: true, copilot: true }, { capabilities: [] })], NOW);
+    expect(targets.map(usageTargetKey)).toEqual(['old:claude']);
+  });
+
+  test('labels each target with the machine display name', () => {
+    const [target] = usageTargets([machine('m-1', { claude: true }, { name: 'Studio' })], NOW);
+    expect(target).toEqual({ machineId: 'm-1', machineName: 'Studio', provider: 'claude' });
+  });
+
+  test('no machines loaded yet means nothing to ask', () => {
+    expect(usageTargets(undefined, NOW)).toEqual([]);
+  });
+});
+
+describe('groupUsage', () => {
+  test('one group per provider in the fixed order, providers with no windows left out', () => {
+    const groups = groupUsage([
+      reading('alpha', 'copilot', [win('chat', 5)]),
+      reading('alpha', 'codex', null),
+      reading('alpha', 'claude', [win('five_hour', 40), win('seven_day', 72)]),
+    ]);
+    expect(groups.map((g) => g.provider)).toEqual(['claude', 'copilot']);
+    expect(groups[0].tightest).toBe(72);
+    expect(groups[0].accounts).toHaveLength(1);
+  });
+
+  test('two machines on the same account merge into one reading with both names', () => {
+    const groups = groupUsage([
+      reading('alpha', 'claude', [win('five_hour', 40.2), win('seven_day', 72)]),
+      // A few seconds later on the other machine: the same whole percent and reset minute.
+      reading('beta', 'claude', [win('seven_day', 71.9), win('five_hour', 39.8, '2026-12-11T13:00:20Z')]),
+    ]);
+    expect(groups).toHaveLength(1);
+    expect(groups[0].accounts).toHaveLength(1);
+    expect(groups[0].accounts[0].machineNames).toEqual(['alpha', 'beta']);
+  });
+
+  test('two machines on different accounts stay apart, tightest first', () => {
+    const groups = groupUsage([
+      reading('alpha', 'codex', [win('session', 10, '2026-12-11T12:00:00Z')]),
+      reading('beta', 'codex', [win('session', 90, '2026-12-11T14:30:00Z')]),
+    ]);
+    expect(groups[0].accounts.map((a) => a.machineNames)).toEqual([['beta'], ['alpha']]);
+    expect(groups[0].tightest).toBe(90);
+  });
+
+  test('nothing to show is an empty list', () => {
+    expect(groupUsage([])).toEqual([]);
+    expect(groupUsage([reading('alpha', 'claude', [])])).toEqual([]);
+  });
+});
