@@ -19,6 +19,26 @@
 //     return await page.locator('main').last().innerText(); // printed as JSON; the dashboard nests two <main>
 //   };
 //
+// It also gets:
+//   context, browser   the Playwright objects
+//   sleep(ms)
+//   sh(command)        run a bash command (fake-machine.sh, curl) with the preview's
+//                      PREVIEW_* variables; returns stdout, throws on a non-zero exit
+//   frames             every websocket frame so far: { t, dir: 'sent'|'received', data }
+//   rpcCalls(method)   the page's rpc-calls (all, or one method), each with its answer:
+//                      { t, method, machine_id, params, ms, result, error }
+//   desktop, platform  whether this is a desktop preview, and the platform it poses as
+//
+// Requests to any host but the preview's and this machine's are blocked, so a
+// page cannot reach production or a third party; the hosts it tried are listed
+// at the end.
+//
+// In a desktop preview (`up --mode desktop`) the account signs in as usual and
+// the page is then set up the way the desktop shell sets up its renderer: the
+// injected desktop config pointing at the desktop's own daemon, the platform, a
+// desktop sign-in session, and the first-run screens marked seen. Scripts and
+// paths start from there, at /dashboard/sessions/new.
+//
 // Zero dependencies of its own; Playwright is looked up (PREVIEW_PLAYWRIGHT,
 // apps/web, the npx cache, the global npm root) so nothing is added to the repo.
 
@@ -36,6 +56,9 @@ const password = env.PREVIEW_CHECK_PASSWORD ?? '';
 const shotsDir = env.PREVIEW_CHECK_SHOTS ?? '';
 const script = env.PREVIEW_CHECK_SCRIPT ?? '';
 const paths = process.argv.slice(2);
+const desktop = env.PREVIEW_WEB_MODE === 'desktop';
+const platform = env.PREVIEW_CHECK_PLATFORM || 'darwin';
+const theme = env.PREVIEW_CHECK_THEME ?? '';
 
 function fail(message) {
   console.error(`check: error: ${message}`);
@@ -91,6 +114,12 @@ const clip = (text, max = 240) => {
   return line.length > max ? `${line.slice(0, max)}…` : line;
 };
 
+const previewHost = new URL(base).hostname;
+const reachableHosts = new Set([previewHost, '127.0.0.1', 'localhost', '[::1]']);
+const blockedHosts = new Set();
+const frames = [];
+const MAX_FRAMES = 20_000;
+
 let current = '(sign-in)';
 let collecting = false;
 let ignored = 0;
@@ -111,8 +140,38 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
 let exitCode = 0;
 try {
   const context = await browser.newContext({ viewport });
+  await context.route(
+    (url) => !reachableHosts.has(url.hostname),
+    (route) => {
+      blockedHosts.add(new URL(route.request().url()).hostname);
+      return route.abort('blockedbyclient');
+    },
+  );
+  if (theme) {
+    // Once per tab, so a script that switches the theme keeps its choice.
+    await context.addInitScript((value) => {
+      if (sessionStorage.getItem('preview-check-theme')) return;
+      sessionStorage.setItem('preview-check-theme', '1');
+      localStorage.setItem('ui-theme', value);
+    }, theme);
+  }
   const page = await context.newPage();
   page.setDefaultTimeout(15_000); // a wrong selector should fail in seconds, not 30 s
+
+  page.on('websocket', (ws) => {
+    const record = (dir) => (frame) => {
+      if (frames.length >= MAX_FRAMES || typeof frame.payload !== 'string') return;
+      let data = null;
+      try {
+        data = JSON.parse(frame.payload);
+      } catch {
+        data = frame.payload.slice(0, 500);
+      }
+      frames.push({ t: Date.now(), dir, data });
+    };
+    ws.on('framesent', record('sent'));
+    ws.on('framereceived', record('received'));
+  });
 
   page.on('pageerror', (error) => note(`pageerror: ${error.message}`));
   page.on('console', (message) => {
@@ -134,6 +193,7 @@ try {
   page.on('requestfailed', (request) => {
     const reason = request.failure()?.errorText ?? '';
     if (reason.includes('ERR_ABORTED')) return; // a navigation cancelled the request
+    if (reason.includes('ERR_BLOCKED_BY_CLIENT')) return; // off-host, listed at the end
     note(`request failed: ${request.method()} ${new URL(request.url()).pathname} (${reason})`);
   });
 
@@ -176,6 +236,91 @@ try {
     return status;
   }
 
+  // The desktop shell's preload sets these on every load (apps/desktop/src/preload.ts);
+  // the cloud session lives in a cookie the renderer's Supabase client reads
+  // without a network call.
+  async function becomeDesktop() {
+    await context.addInitScript(({ pose, port, nonce }) => {
+      window.__VICOA_DESKTOP__ = {
+        mode: 'cloud',
+        wsUrl: `ws://127.0.0.1:${port}/ws`,
+        apiBase: `http://127.0.0.1:${port}`,
+        token: nonce,
+      };
+      window.__VICOA_PLATFORM__ = pose;
+      if (sessionStorage.getItem('preview-check-desktop')) return;
+      sessionStorage.setItem('preview-check-desktop', '1');
+      localStorage.setItem('vicoa_desktop_intro_v1_seen', 'true');
+      localStorage.setItem('vicoa_desktop_setup_v1_done', 'true');
+    }, { pose: platform, port: env.PREVIEW_DESKTOP_DAEMON_PORT, nonce: env.PREVIEW_DESKTOP_DAEMON_NONCE });
+    const supabase = new URL(env.PREVIEW_DESKTOP_SUPABASE_URL);
+    const now = Math.floor(Date.now() / 1000);
+    const session = {
+      access_token: 'preview-desktop',
+      refresh_token: 'preview-desktop',
+      token_type: 'bearer',
+      expires_in: 7 * 86400,
+      expires_at: now + 7 * 86400,
+      user: {
+        id: '00000000-0000-4000-8000-000000000001',
+        email,
+        aud: 'authenticated',
+        role: 'authenticated',
+        app_metadata: {},
+        user_metadata: {},
+      },
+    };
+    await context.addCookies([
+      {
+        name: `sb-${supabase.hostname.split('.')[0]}-auth-token`,
+        value: `base64-${Buffer.from(JSON.stringify(session)).toString('base64url')}`,
+        domain: previewHost,
+        path: '/',
+      },
+    ]);
+    await page.goto(`${base}/dashboard/sessions/new`, { waitUntil: 'load', timeout: 120_000 });
+    await settle();
+    const injected = await page.evaluate(() => Boolean(window.__VICOA_DESKTOP__));
+    if (!injected) throw new Error('the desktop config did not reach the page');
+  }
+
+  const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+
+  function sh(command) {
+    return execFileSync('/bin/bash', ['-c', command], {
+      encoding: 'utf8',
+      env: process.env,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+  }
+
+  function rpcCalls(method) {
+    const answers = new Map();
+    for (const frame of frames) {
+      const data = frame.data;
+      if (frame.dir === 'received' && (data?.type === 'rpc-result' || data?.type === 'rpc-error')) {
+        answers.set(String(data.request_id), frame);
+      }
+    }
+    return frames
+      .filter(
+        (frame) =>
+          frame.dir === 'sent' && frame.data?.type === 'rpc-call' && (!method || frame.data.method === method),
+      )
+      .map(({ t, data }) => {
+        const answer = answers.get(String(data.request_id));
+        return {
+          t,
+          method: data.method,
+          machine_id: data.machine_id,
+          params: data.params,
+          ms: answer ? answer.t - t : null,
+          result: answer?.data.type === 'rpc-result' ? answer.data.result : undefined,
+          error: answer?.data.type === 'rpc-error' ? String(answer.data.code ?? 'rpc_failed') : undefined,
+        };
+      });
+  }
+
   async function shot(name, options = {}) {
     if (!shotsDir) {
       if (!shotsSkipped) console.log('shot skipped: screenshots are off (pass --shot when asked for one)');
@@ -194,13 +339,30 @@ try {
   try {
     await signIn();
     await settle(); // the landing page's own requests belong to sign-in, not to the first path
+    if (desktop) {
+      current = '(desktop setup)';
+      await becomeDesktop();
+    }
     collecting = true;
 
     if (script) {
       current = '(script)'; // until the script calls go()
       const mod = await import(pathToFileURL(resolve(script)).href);
       if (typeof mod.default !== 'function') fail(`${script} must export default an async function`);
-      const result = await mod.default({ page, context, browser, url: base, go, shot });
+      const result = await mod.default({
+        page,
+        context,
+        browser,
+        url: base,
+        go,
+        shot,
+        sleep,
+        sh,
+        frames,
+        rpcCalls,
+        desktop,
+        platform,
+      });
       if (result !== undefined) console.log(JSON.stringify(result, null, 1));
     }
     for (const path of paths) {
@@ -218,7 +380,9 @@ try {
     const moved = visit.landed !== visit.path.split(/[?#]/)[0] ? `  -> ${visit.landed}` : '';
     const title = visit.title ? `  "${clip(visit.title, 60)}"` : '';
     console.log(`${visit.status} ${visit.path}${moved}${title}`);
-    if (visit.status >= 400 || visit.landed.startsWith('/sign-in')) exitCode = 1;
+    if (visit.status >= 400 || visit.landed.startsWith('/sign-in') || visit.landed.startsWith('/desktop-welcome')) {
+      exitCode = 1;
+    }
   }
   const byPath = new Map();
   for (const { path, text } of problems) {
@@ -235,6 +399,8 @@ try {
   }
   if (!byPath.size && !exitCode) console.log('no console errors or failed requests');
   if (ignored) console.log(`ignored ${ignored} expected response(s): billing 404, supabase-user 401`);
+  if (blockedHosts.size) console.log(`blocked off-host requests to: ${[...blockedHosts].sort().join(', ')}`);
+  if (desktop) console.log(`desktop renderer, posing as ${platform}`);
   if (shotCount) console.log(`${shotCount} screenshot(s) in ${shotsDir}`);
 } finally {
   await browser.close();

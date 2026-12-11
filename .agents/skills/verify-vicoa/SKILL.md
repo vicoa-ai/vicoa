@@ -1,6 +1,6 @@
 ---
 name: verify-vicoa
-description: Prove a Vicoa change works in the running product, on the surfaces the change touches, and report a verdict with evidence (PASS, PASS+NOTES, FAIL or INCONCLUSIVE). Use after building a change to check your own work, as an independent verifier of someone else's change at an exact commit, or to put a branch into a state a person can click through. Covers the REST API, the CLI, the web dashboard in a headless browser, and the mobile app on an iOS simulator (Xcode 27 Device Hub) or an Android emulator.
+description: Prove a Vicoa change works in the running product, on the surfaces the change touches, and report a verdict with evidence (PASS, PASS+NOTES, FAIL or INCONCLUSIVE). Use after building a change to check your own work, as an independent verifier of someone else's change at an exact commit, or to put a branch into a state a person can click through. Covers the REST API, the CLI, the web dashboard and the desktop app's renderer in a headless browser, extra machines with made-up usage, and the mobile app on an iOS simulator (Xcode 27 Device Hub) or an Android emulator.
 ---
 
 # verify-vicoa
@@ -48,7 +48,7 @@ git worktree add --detach "$T/base" "$(git merge-base origin/main <head-sha>)"  
 
 ## 3. Drive each lane
 
-### The stack (every lane but desktop)
+### The stack (every lane)
 
 ```bash
 SP=<this repo>/.agents/skills/stack-preview/scripts/stack-preview.sh
@@ -86,8 +86,8 @@ Runs that checkout's own `vicoa` CLI against its preview, with an API key it
 mints for Ada and a throwaway HOME (your `~/.vicoa` is never touched). The CLI
 talks to the agent-facing server, as in production; read what it wrote back
 through `$PREVIEW_BACKEND` with the user token. A daemon change (the machine
-daemon, `vicoa/rpc/`) has no driver here yet: drive what the CLI reaches and
-mark the rest NOT VERIFIED.
+daemon, `vicoa/rpc/`) reaches the user through the app: run head's daemon as a
+machine (below) and drive the screen that calls it.
 
 ### web
 
@@ -100,6 +100,40 @@ throws when the page is in the wrong state, so exit 1 is a FAIL; return the
 values you assert on. Add `--shot` only where there is something to see (a
 layout, a new screen), `--viewport 390x844` for a phone width. Flows live in the
 state dir, never in the repo.
+
+Don't write a driver of your own: the flow already gets `sleep`, `sh` (to run
+`fake-machine.sh` mid-flow), every websocket frame and `rpcCalls(method)` with
+each call's answer and timing (stack-preview's SKILL.md, step 3). Requests off
+the preview's host are blocked.
+
+### Machines
+
+Machine, usage and liveness screens need machines. `scripts/fake-machine.sh`
+runs head's own daemon as extra machines on the preview, each with a name, the
+agents and the vendor usage you give it, and nothing of this Mac's:
+
+```bash
+F=scripts/fake-machine.sh
+$F up alpha --repo "$T/head" claude=64/30 codex=86 copilot=23  # % used: session/weekly
+$F up beta --repo "$T/head" claude=40@alpha       # the same Claude account as alpha
+$F usage alpha --repo "$T/head" claude=off        # the vendor now answers 401
+$F calls alpha --repo "$T/head"                   # what the daemon asked the vendors
+$F kill beta --repo "$T/head"                     # a crash
+```
+
+- The app asks a machine for usage only of the agents it has installed;
+  `--agents` defaults to the providers you gave usage for.
+- The daemon caches usage for 30 s, and a screen may poll less often: after
+  `usage`, wait 30 s and reload. The app shows a machine offline 90 s after its
+  last heartbeat.
+- A fake has an empty HOME, its own hardware id and hostname (its name), stub
+  agent binaries, and no route past loopback. Its Keychain, `gh` and agent
+  lookups are replaced, so it never reads your sign-ins or calls a vendor, and
+  your own daemon does not see it. If the daemon renames a function the fake
+  replaces, `up` stops and names it: update `fake_machine.py`.
+- Fakes cannot run sessions: their agents are stubs.
+- `--drop-cap CAP` acts as an older daemon without that capability. `$SP down`
+  stops the fakes with everything else.
 
 ### ios
 
@@ -205,15 +239,34 @@ $I build --repo "$T/released" --url "$PREVIEW_URL" --env-json <file>   # then in
 - An app release older than the `VICOA_API_URL` define cannot be pointed at a
   preview (`doctor` says `compiled_url=no`): the app's compat line is
   INCONCLUSIVE.
-- The daemon's RPC has no driver yet: a change there is NOT VERIFIED for the
-  daemon.
+- The released daemon: `$F up old --repo "$T/head" --client "$T/released"`,
+  then drive the screen that calls the changed RPC.
 - Adding a field or an endpoint is safe for old clients. Removing or renaming
   one, making one required, or changing what a value means is a FAIL unless the
   released client is shown to cope.
 
 ### desktop
 
-Not covered yet: mark it NOT VERIFIED, with why.
+`lanes.sh --why` lists two kinds of path under `desktop`:
+
+- **Under `apps/web/`**: web code only the desktop app renders, or a web change
+  whose lines branch on the desktop. Drive it in the desktop app's renderer,
+  wired to the desktop's own daemon the way the desktop shell wires it:
+
+  ```bash
+  $F up desk --local --repo "$T/head" claude=20     # this desktop's own machine
+  $SP restart web --mode desktop --repo "$T/head"    # the desktop build of the web
+  $SP check --repo "$T/head" --script "$PREVIEW_STATE/flow-desktop.mjs" [--platform win32]
+  $SP restart web --mode web --repo "$T/head"        # back, for the web lane
+  ```
+
+  Drive each changed path once, in the mode where it renders: shared code in
+  web mode, desktop-gated code in desktop mode. Don't repeat a web flow in
+  desktop mode.
+- **Under `apps/desktop/`**: the Electron shell (windows, menus, preload,
+  packaging, updates). Not covered: NOT VERIFIED, with why. So is renderer UI
+  that needs the shell's bridges (window controls, notifications, file dialogs):
+  without the shell they are absent.
 
 ## 4. The verdict
 

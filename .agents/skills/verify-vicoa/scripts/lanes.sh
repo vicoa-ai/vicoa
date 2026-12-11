@@ -8,6 +8,9 @@
 # Lanes: api, cli, web, ios, android, desktop, and compat when the change
 # touches a shape that released clients read (the APIs the app and the CLI call,
 # the daemon's protocol): their last release then runs against this change too.
+# desktop covers web code only the desktop app renders, web changes whose lines
+# mention the desktop, and the Electron shell (apps/desktop); --why tells them
+# apart.
 # Nothing printed means no lane: docs, tests, CI config or skills only. Runs on
 # macOS's bash 3.2.
 set -euo pipefail
@@ -33,6 +36,7 @@ lanes_of() { # PATH -> its lanes, one per line, or nothing
     backend/src/backend/* | backend/src/servers/* | backend/src/shared/* | backend/src/protocol/*) echo api ;;
     backend/pyproject.toml | backend/uv.lock | backend/requirements*.txt) echo api ;;
     apps/web/content/* | apps/web/*.test.ts | apps/web/*.test.tsx) ;;
+    apps/web/*/desktop-* | apps/web/*/use-desktop-* | apps/web/components/desktop/*) echo desktop ;;
     apps/web/*) echo web ;;
     apps/mobile/test/* | apps/mobile/*.md) ;;
     apps/mobile/android/*) echo android ;;
@@ -41,11 +45,15 @@ lanes_of() { # PATH -> its lanes, one per line, or nothing
   esac
 }
 
+changed_lines() { # PATH
+  git diff -U0 "$BASE_REF" "$HEAD_REF" -- "$1" | grep -E '^[+-]' | grep -vE '^(\+\+\+|---) ' || true
+}
+
 # A release bump: the file's changed lines differ only in version numbers
 # (pyproject, pubspec, package.json, a version string in code).
 version_only() { # PATH
   local changed norm minus plus
-  changed=$(git diff -U0 "$BASE_REF" "$HEAD_REF" -- "$1" | grep -E '^[+-]' | grep -vE '^(\+\+\+|---) ' || true)
+  changed=$(changed_lines "$1")
   [ -n "$changed" ] || return 1
   norm='s/[0-9]+\.[0-9]+\.[0-9]+([+.-][0-9A-Za-z.]+)?/V/g'
   minus=$(printf '%s\n' "$changed" | grep '^-' | sed -E "s/^-//; $norm" | sort || true)
@@ -64,9 +72,13 @@ while IFS= read -r path; do
     # Dart that branches on Android is Android's lane too.
     case $lane:$path in
       ios:*.dart)
-        if git diff "$BASE_REF" "$HEAD_REF" -- "$path" |
-          grep -qE '^[+-].*(Platform\.isAndroid|TargetPlatform\.android)'; then
+        if changed_lines "$path" | grep -E '(Platform\.isAndroid|TargetPlatform\.android)' >/dev/null; then
           pairs="${pairs}android $path"$'\n'
+        fi
+        ;;
+      web:*)
+        if changed_lines "$path" | grep -E '([Dd]esktop|DESKTOP|__VICOA_)' >/dev/null; then
+          pairs="${pairs}desktop $path"$'\n'
         fi
         ;;
     esac

@@ -3,17 +3,19 @@
 # so a branch can be reviewed from another machine or from the Vicoa app.
 #
 #   stack-preview.sh up [--env-file FILE] [--allow-signup] [--provider cloudflare|ngrok|local]
-#                       [--auth builtin|supabase] [--viewer]
+#                       [--auth builtin|supabase] [--viewer] [--mode web|desktop]
 #   stack-preview.sh status
 #   stack-preview.sh env                  # shell exports for seed scripts and curl
 #   stack-preview.sh token owner|viewer   # bearer token for a seeded account (viewer: --viewer only)
 #   stack-preview.sh seed FILE            # run a seed script (.py or shell) against the preview
-#   stack-preview.sh check [--as owner|viewer] [--shot] [--viewport WxH] [--script FILE] [PATH...]
+#   stack-preview.sh check [--as owner|viewer] [--shot] [--viewport WxH] [--script FILE]
+#                          [--platform darwin|win32] [--theme light|dark] [PATH...]
 #                                         # sign in at the public URL in headless Chromium, visit
 #                                         # the paths (or run --script) and print only what is
 #                                         # broken. No screenshots unless --shot
 #   stack-preview.sh run NAME -- CMD...   # start a side process (webhook forwarder, ...) that `down` stops
-#   stack-preview.sh restart [backend|server|web]...  # pick up code changes; the public URL stays
+#   stack-preview.sh restart [backend|server|web]... [--mode web|desktop]
+#                                         # pick up code changes; the public URL stays
 #   stack-preview.sh down [--keep-db | --delete-db | --purge]
 #                                         # stop everything. A worktree's preview also deletes
 #                                         # its database container, volume and the Postgres
@@ -34,6 +36,14 @@
 #   --viewer     also seed a second person, Bea (bea@example.com), for reviewing
 #                sharing and permissions. Builtin auth only. Without it the preview
 #                has just the owner, Ada. Once seeded, Bea stays in that database.
+#   --mode       web (default) or desktop: serve the desktop app's renderer
+#                (NEXT_PUBLIC_VICOA_DESKTOP=1) instead of the web app, and have `check`
+#                open it signed in, as the desktop shell would on --platform (darwin
+#                by default), wired to the desktop's own daemon recorded in
+#                <state>/desktop-daemon (verify-vicoa's `fake-machine.sh up NAME --local`
+#                starts one). The Electron shell itself does not run. Builtin auth only.
+#                `restart web --mode ...` switches a running preview; `restart web`
+#                alone keeps its mode.
 #
 #   Postgres (Docker) -> backend + server (uvicorn) -> web (next dev)
 #     -> proxy.mjs (one origin) -> cloudflared or ngrok (one public URL)
@@ -46,6 +56,9 @@ set -euo pipefail
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 STATE_ROOT=${VICOA_PREVIEW_STATE_ROOT:-/tmp/vicoa-stack-preview}
 PG_IMAGE=postgres:16-alpine
+# The desktop renderer insists on a Supabase session; nothing listens here, and
+# `check` plants a session for this URL.
+DESKTOP_SUPABASE_URL=http://127.0.0.1:9
 SERVICES="tunnel proxy server backend web"
 BASE_PATH=/usr/bin:/bin:/usr/sbin:/sbin
 OWNER_EMAIL=ada@example.com
@@ -79,7 +92,7 @@ usage() {
 CMD=${1:-}
 [ $# -gt 0 ] && shift
 REPO="" ENV_FILE="" ALLOW_SIGNUP=0 PROVIDER="" PURGE=0 KEEP_DB=0 DELETE_DB=0 AUTH="" VIEWER=0
-AS="" SHOT=0 VIEWPORT="" CHECK_SCRIPT=""
+AS="" SHOT=0 VIEWPORT="" CHECK_SCRIPT="" MODE="" PLATFORM="" THEME=""
 ARGS=()
 while [ $# -gt 0 ]; do
   case $1 in
@@ -93,6 +106,9 @@ while [ $# -gt 0 ]; do
     --shot) SHOT=1; shift ;;
     --viewport) VIEWPORT=${2:?--viewport needs WIDTHxHEIGHT}; shift 2 ;;
     --script) CHECK_SCRIPT=${2:?--script needs a file}; shift 2 ;;
+    --mode) MODE=${2:?--mode needs web or desktop}; shift 2 ;;
+    --platform) PLATFORM=${2:?--platform needs darwin or win32}; shift 2 ;;
+    --theme) THEME=${2:?--theme needs light or dark}; shift 2 ;;
     --purge) PURGE=1; shift ;;
     --keep-db) KEEP_DB=1; shift ;;
     --delete-db) DELETE_DB=1; shift ;;
@@ -106,6 +122,9 @@ case $CMD in up | status | env | token | seed | check | run | restart | down | p
   die "--keep-db keeps the database and --delete-db/--purge delete it; pick one"
 case $PROVIDER in "" | cloudflare | ngrok | local) ;; *) die "unknown --provider $PROVIDER (cloudflare, ngrok or local)" ;; esac
 case $AUTH in "" | builtin | supabase) ;; *) die "unknown --auth $AUTH (builtin or supabase)" ;; esac
+case $MODE in "" | web | desktop) ;; *) die "unknown --mode $MODE (web or desktop)" ;; esac
+case $PLATFORM in "" | darwin | win32) ;; *) die "unknown --platform $PLATFORM (darwin or win32)" ;; esac
+case $THEME in "" | light | dark) ;; *) die "unknown --theme $THEME (light or dark)" ;; esac
 
 if [ -z "$REPO" ]; then
   REPO=$(git rev-parse --show-toplevel 2>/dev/null) || die "not inside a git checkout; pass --repo"
@@ -118,6 +137,7 @@ SLUG=$(printf '%s-%s' "$(basename "$(dirname "$REPO")")" "$(basename "$REPO")" |
   tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9-' '-')
 STATE="$STATE_ROOT/$SLUG"
 PG_CONTAINER="vicoa-preview-$SLUG"
+DESKTOP_DAEMON="$STATE/desktop-daemon"
 # The Python `up` started the preview with is kept, so later commands (seed,
 # token, restart) use it without VICOA_PREVIEW_PYTHON being set again.
 PY=${VICOA_PREVIEW_PYTHON:-$(cat "$STATE/python" 2>/dev/null || echo "$REPO/backend/.venv/bin/python")}
@@ -173,6 +193,7 @@ stop_all() {
   for f in "$STATE"/extra/*.pid; do
     [ -e "$f" ] && stop "$(basename "$f" .pid)" "$STATE/extra"
   done
+  rm -f "$DESKTOP_DAEMON"
   for svc in web backend server proxy tunnel; do stop "$svc"; done
   if command -v docker >/dev/null 2>&1 && docker container inspect "$PG_CONTAINER" >/dev/null 2>&1; then
     docker stop "$PG_CONTAINER" >/dev/null 2>&1 || true
@@ -225,6 +246,7 @@ load_state() {
   # shellcheck disable=SC1091
   [ -f "$STATE/auth" ] && . "$STATE/auth"
   AUTH=${AUTH:-builtin}
+  WEB_MODE=$(cat "$STATE/web_mode" 2>/dev/null || echo web)
   DATABASE_URL="postgresql://vicoa:vicoa@127.0.0.1:$PG_PORT/vicoa"
   PUBLIC_URL=${PUBLIC_URL:-}
 }
@@ -273,6 +295,7 @@ preview_vars() {
     "PREVIEW_SERVER_PORT=$SERVER_PORT" \
     "PREVIEW_WEB_PORT=$WEB_PORT" \
     "PREVIEW_PYTHON=$PY" \
+    "PREVIEW_DESKTOP_DAEMON=$DESKTOP_DAEMON" \
     "PYTHONPATH=$REPO/backend/src" \
     "DATABASE_URL=$DATABASE_URL" \
     "OWNER_EMAIL=$OWNER_EMAIL" \
@@ -499,6 +522,13 @@ start_web() {
     "BACKEND_INTERNAL_URL=http://127.0.0.1:$BACKEND_PORT"
     "BASE_URL=$PUBLIC_URL"
   )
+  if [ "$WEB_MODE" = desktop ]; then
+    web_env+=(
+      "NEXT_PUBLIC_VICOA_DESKTOP=1"
+      "NEXT_PUBLIC_SUPABASE_URL=$DESKTOP_SUPABASE_URL"
+      "NEXT_PUBLIC_SUPABASE_ANON_KEY=preview-desktop"
+    )
+  fi
   if [ "$AUTH" = supabase ]; then
     web_env+=(
       "NEXT_PUBLIC_SUPABASE_URL=$SUPABASE_URL"
@@ -577,8 +607,11 @@ cmd_up() {
   # Builtin unless asked for: a mobile review must not leave the next `up` on
   # hosted sign-in. `restart` keeps the running preview's mode (load_state).
   AUTH=${AUTH:-builtin}
+  WEB_MODE=${MODE:-web}
   [ "$VIEWER" = 1 ] && [ "$AUTH" = supabase ] &&
     die "--viewer seeds a builtin account; with --auth supabase people sign in with their own"
+  [ "$WEB_MODE" = desktop ] && [ "$AUTH" = supabase ] &&
+    die "--mode desktop signs in with the seeded builtin accounts; drop --auth supabase"
   if [ "$AUTH" = supabase ] && { [ -z "${SUPABASE_URL:-}" ] || [ -z "${SUPABASE_ANON_KEY:-}" ]; }; then
     # shellcheck disable=SC1091
     [ -f "$STATE/supabase.env" ] && . "$STATE/supabase.env"
@@ -617,6 +650,7 @@ cmd_up() {
   printf "PUBLIC_URL='%s'\nTUNNEL_PROVIDER='%s'\n" "$PUBLIC_URL" "$TUNNEL_PROVIDER" >"$STATE/public"
   printf '%s' "$ENV_FILE" >"$STATE/env_file"
   printf "AUTH='%s'\n" "$AUTH" >"$STATE/auth"
+  echo "$WEB_MODE" >"$STATE/web_mode"
   if [ "$AUTH" = supabase ]; then
     (
       umask 077
@@ -705,6 +739,7 @@ print_result() { # STATUS MESSAGE
     "* public_url: ${PUBLIC_URL:-null}" \
     "* sign_in: $([ -n "${PUBLIC_URL:-}" ] && echo "$PUBLIC_URL/sign-in" || echo null)" \
     "* auth: ${AUTH:-builtin}" \
+    "* web: ${WEB_MODE:-web}" \
     "* owner: $([ "${AUTH:-builtin}" = builtin ] && echo "$OWNER_EMAIL / ${OWNER_PASSWORD:-?}" || echo "none (sign in with a hosted Supabase account)")"
   if [ "${AUTH:-builtin}" = builtin ] && has_viewer; then
     echo "* viewer: $VIEWER_EMAIL / ${VIEWER_PASSWORD:-?}"
@@ -807,9 +842,21 @@ cmd_check() {
     shots="$STATE/shots"
     mkdir -p "$shots"
   fi
+  [ "$WEB_MODE" = desktop ] || [ -z "$PLATFORM" ] ||
+    die "--platform is for a desktop preview (restart web --mode desktop)"
+  local daemon_port="" daemon_nonce=""
+  if [ "$WEB_MODE" = desktop ]; then
+    [ -f "$DESKTOP_DAEMON" ] ||
+      die "a desktop preview needs the desktop's own daemon: .agents/skills/verify-vicoa/scripts/fake-machine.sh up NAME --local"
+    daemon_port=$(sed -n 's/^PORT=//p' "$DESKTOP_DAEMON")
+    daemon_nonce=$(sed -n 's/^NONCE=//p' "$DESKTOP_DAEMON")
+  fi
   PREVIEW_URL="$PUBLIC_URL" PREVIEW_REPO="$REPO" \
     PREVIEW_CHECK_EMAIL="$email" PREVIEW_CHECK_PASSWORD="$password" \
     PREVIEW_CHECK_SHOTS="$shots" PREVIEW_CHECK_VIEWPORT="$VIEWPORT" PREVIEW_CHECK_SCRIPT="$script" \
+    PREVIEW_WEB_MODE="$WEB_MODE" PREVIEW_CHECK_PLATFORM="${PLATFORM:-darwin}" PREVIEW_CHECK_THEME="$THEME" \
+    PREVIEW_DESKTOP_SUPABASE_URL="$DESKTOP_SUPABASE_URL" \
+    PREVIEW_DESKTOP_DAEMON_PORT="$daemon_port" PREVIEW_DESKTOP_DAEMON_NONCE="$daemon_nonce" \
     node "$SCRIPT_DIR/check.mjs" ${ARGS[@]+"${ARGS[@]}"}
 }
 
@@ -839,6 +886,13 @@ cmd_restart() {
   [ "$AUTH" = supabase ] && [ -f "$STATE/supabase.env" ] && . "$STATE/supabase.env"
   local svc
   [ ${#ARGS[@]} -gt 0 ] || ARGS=(server backend)
+  if [ -n "$MODE" ]; then
+    case " ${ARGS[*]} " in *" web "*) ;; *) die "--mode applies to the web server: restart web --mode $MODE" ;; esac
+    [ "$MODE" = desktop ] && [ "$AUTH" = supabase ] &&
+      die "--mode desktop signs in with the seeded builtin accounts, and this preview uses --auth supabase"
+    WEB_MODE=$MODE
+    echo "$WEB_MODE" >"$STATE/web_mode"
+  fi
   for svc in "${ARGS[@]}"; do
     case $svc in
       server) stop server; start_server; wait_http server "http://127.0.0.1:$SERVER_PORT/health" 90 ;;
@@ -846,7 +900,7 @@ cmd_restart() {
       web) stop web; start_web; wait_http web "http://127.0.0.1:$WEB_PORT/sign-in" 240 ;;
       *) die "restart: expected backend, server or web, got $svc" ;;
     esac
-    log "$svc restarted (pid $(pid_of "$svc"))"
+    log "$svc restarted (pid $(pid_of "$svc"))$([ "$svc" = web ] && echo ", $WEB_MODE mode")"
   done
 }
 
