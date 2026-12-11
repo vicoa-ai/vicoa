@@ -179,6 +179,7 @@ export function InstallSkillDialog({
             Cancel
           </Button>
           <Button
+            data-dialog-confirm
             onClick={() => void submit()}
             disabled={busy || !machineId || !gitUrl.trim()}
             className="gap-1.5"

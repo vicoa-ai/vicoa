@@ -465,6 +465,7 @@ export default function SkillsPage() {
               Cancel
             </Button>
             <Button
+              data-dialog-confirm
               variant="destructive"
               className="text-destructive-foreground"
               disabled={uninstalling !== null}

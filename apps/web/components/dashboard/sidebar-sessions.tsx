@@ -1299,11 +1299,18 @@ export function SidebarSessions({
     if (!instance.owner) onSessionOpened?.(instance);
   }, [navigatingId, router, onSessionOpened]);
 
-  // A workspace row's name opens the workspace as it was left: the chat it
-  // had in front, while that session is still listed and open, else the
-  // session that moved last.
+  // A workspace row's name opens the newest session in it waiting for you,
+  // the one its blue dot is about. With none waiting, the workspace opens as
+  // it was left: the chat it had in front, while that session is still listed
+  // and open, else the session that moved last.
   const openWorkspace = useCallback(
-    (latest: AgentInstanceResponse) => {
+    ({ waiting, latest }: { waiting: AgentInstanceResponse | null; latest: AgentInstanceResponse }) => {
+      // A session waiting for you is what the row's blue dot points at: the
+      // newest one opens (as a tab, beside those left open) instead.
+      if (waiting) {
+        openSession(waiting);
+        return;
+      }
       const storage = typeof window === 'undefined' ? null : window.localStorage;
       const layout = storage ? loadLayout(storage, workspaceOfRow(latest).key) : null;
       const savedId = layout ? focusedChatId(layout) : null;
@@ -2113,7 +2120,7 @@ export function SidebarSessions({
     const openRow = latest
       ? holdsCurrent
         ? () => toggleGroupCollapsed(groupKey, workspaceRow)
-        : () => openWorkspace(latest)
+        : () => openWorkspace({ waiting: rollup?.waiting ?? null, latest })
       : null;
     // Collapsed over the session in view, the row is highlighted as that
     // session's own row would be.
@@ -2408,7 +2415,7 @@ export function SidebarSessions({
                           subLatest
                             ? subCurrent
                               ? toggleSub
-                              : () => openWorkspace(subLatest)
+                              : () => openWorkspace({ waiting: subRollup?.waiting ?? null, latest: subLatest })
                             : undefined
                         }
                         rollup={subRollup}

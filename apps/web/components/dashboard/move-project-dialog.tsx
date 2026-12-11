@@ -246,6 +246,7 @@ export function MoveProjectDialog({
             Cancel
           </Button>
           <Button
+            data-dialog-confirm
             onClick={() => void submit()}
             disabled={busy || !destination || keyInvalid}
             className="cursor-pointer"

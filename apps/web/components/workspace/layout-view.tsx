@@ -70,6 +70,7 @@ import {
   useStripGap,
   useTabDrag,
 } from './tab-dnd';
+import { ChatTabMenu } from './chat-tab-menu';
 import { useNewChatTarget } from './new-chat';
 import { tabKind } from './tab-kinds';
 import { useWorkspaceSession } from './use-workspace-session';
@@ -447,8 +448,17 @@ function TabButton({
   useEffect(() => {
     if (active) elRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [active]);
+  // A chat's tab, right-clicked, offers Archive beside Close.
+  const withMenu = (el: React.ReactElement) =>
+    tab.ref.kind === 'chat' ? (
+      <ChatTabMenu instanceId={tab.ref.instanceId} onClose={() => ws.closeTab(tab.id)}>
+        {el}
+      </ChatTabMenu>
+    ) : (
+      el
+    );
   if (titleMode) {
-    return (
+    return withMenu(
       <div
         ref={setRef}
         data-tab-id={tab.id}
@@ -463,11 +473,11 @@ function TabButton({
         <Label tab={tab} titleMode />
         {/* Read as a header, closable like any tab: the × shows on hover. */}
         <CloseTabButton tab={tab} className="opacity-0 focus-visible:opacity-60 group-hover/tab:opacity-60" />
-      </div>
+      </div>,
     );
   }
   const dirty = tab.ref.kind === 'file' && ws.dirtyPaths.has(tab.ref.path);
-  return (
+  return withMenu(
     <div
       ref={setRef}
       data-tab-id={tab.id}
@@ -510,7 +520,7 @@ function TabButton({
           <X className={cn('h-3 w-3', active ? 'opacity-60' : 'opacity-0 group-hover/tab:opacity-60')} />
         )}
       </CloseTabButton>
-    </div>
+    </div>,
   );
 }
 

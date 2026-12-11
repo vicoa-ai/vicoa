@@ -365,7 +365,7 @@ function AgentsPageInner() {
             <Button variant="outline" onClick={() => setDeleteTarget(null)}>
               Cancel
             </Button>
-            <Button variant="destructive" onClick={() => void confirmDelete()}>
+            <Button data-dialog-confirm variant="destructive" onClick={() => void confirmDelete()}>
               Delete
             </Button>
           </DialogFooter>

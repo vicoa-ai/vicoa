@@ -52,6 +52,7 @@ export function ConfirmDialog({
             Cancel
           </Button>
           <Button
+            data-dialog-confirm
             variant={destructive ? 'destructive' : 'default'}
             className={destructive ? 'text-destructive-foreground' : undefined}
             onClick={() => {

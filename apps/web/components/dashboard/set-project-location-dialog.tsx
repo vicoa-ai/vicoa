@@ -425,6 +425,7 @@ function LocationForm({
           Cancel
         </Button>
         <Button
+          data-dialog-confirm
           type="button"
           className="cursor-pointer gap-1.5"
           disabled={!canSave}

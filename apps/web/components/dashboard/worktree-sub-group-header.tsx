@@ -73,7 +73,8 @@ export interface WorktreeSubGroupHeaderProps {
   /** The row is a workspace: clicking its name opens it, and only the chevron
       collapses it. Absent, the whole row collapses as it always has. */
   onOpen?: () => void;
-  /** What its sessions are doing, shown at the right while it is collapsed. */
+  /** What its sessions are doing and how many there are, shown at the right
+      while it is collapsed. */
   rollup?: WorkspaceRollup<RollupSession> | null;
   /** Collapsed over the session in view: drawn as that session's row would be. */
   current?: boolean;

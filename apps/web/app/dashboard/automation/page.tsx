@@ -908,6 +908,7 @@ function AutomationPageInner() {
               Cancel
             </Button>
             <Button
+              data-dialog-confirm
               variant="destructive"
               onClick={() => {
                 const target = deleteTarget;

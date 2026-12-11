@@ -75,7 +75,7 @@ export function RenameSessionDialog({
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button onClick={handleSubmit} disabled={!name.trim() || name === currentName}>
+          <Button data-dialog-confirm onClick={handleSubmit} disabled={!name.trim() || name === currentName}>
             Rename
           </Button>
         </DialogFooter>
@@ -121,6 +121,7 @@ export function DeleteSessionDialog({
             Cancel
           </Button>
           <Button
+            data-dialog-confirm
             variant="destructive"
             onClick={handleDelete}
             className="text-destructive-foreground"
@@ -202,6 +203,7 @@ export function WorktreeDeleteDialog({
             Cancel
           </Button>
           <Button
+            data-dialog-confirm
             variant="destructive"
             className="text-destructive-foreground"
             onClick={onConfirm}
@@ -265,6 +267,7 @@ export function ConfirmDeleteDialog({
             Cancel
           </Button>
           <Button
+            data-dialog-confirm
             variant="destructive"
             className="text-destructive-foreground"
             onClick={() => void handleConfirm()}

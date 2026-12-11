@@ -287,6 +287,7 @@ export function MachinesSettingsSection() {
               Cancel
             </Button>
             <Button
+              data-dialog-confirm
               type="button"
               variant="destructive"
               disabled={removing}

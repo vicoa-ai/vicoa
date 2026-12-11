@@ -68,7 +68,7 @@ export function ConfirmChargeDialog({
           >
             Cancel
           </Button>
-          <Button className="cursor-pointer" onClick={() => void confirm()} disabled={busy}>
+          <Button data-dialog-confirm className="cursor-pointer" onClick={() => void confirm()} disabled={busy}>
             {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : confirmLabel}
           </Button>
         </DialogFooter>

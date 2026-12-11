@@ -73,7 +73,7 @@ export function WorktreeSetupConfirmDialog({
           <Button variant="outline" className="cursor-pointer" onClick={onCancel}>
             Not now
           </Button>
-          <Button className="cursor-pointer" onClick={onConfirm}>
+          <Button data-dialog-confirm className="cursor-pointer" onClick={onConfirm}>
             Run setup
           </Button>
         </DialogFooter>
