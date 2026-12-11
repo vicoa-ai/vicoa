@@ -31,6 +31,7 @@ export function TaskDisplayMenu({
   onPropertyChange,
   onSortByChange,
   onSortDirectionChange,
+  variant = 'outline',
 }: {
   showSubTasks: boolean;
   properties: TaskViewProperties;
@@ -40,6 +41,7 @@ export function TaskDisplayMenu({
   onPropertyChange: (key: keyof TaskViewProperties, value: boolean) => void;
   onSortByChange: (value: TaskSortField) => void;
   onSortDirectionChange: (value: TaskSortDirection) => void;
+  variant?: 'outline' | 'subtle';
 }) {
   const sortLabel =
     TASK_SORT_OPTIONS.find((o) => o.key === sortBy)?.label ?? 'Manual';
@@ -47,7 +49,7 @@ export function TaskDisplayMenu({
     <Popover>
       <PopoverTrigger asChild>
         <Button
-          variant="outline"
+          variant={variant}
           size="sm"
           className="h-7 gap-1.5 text-xs"
           title="Display options"

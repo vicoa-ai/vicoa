@@ -224,16 +224,18 @@ function LabelsSubmenu({ state }: { state: TaskFilterState }) {
 export function TaskFilterMenu({
   state,
   onClear,
+  variant = 'outline',
 }: {
   state: TaskFilterState;
   onClear: () => void;
+  variant?: 'outline' | 'subtle';
 }) {
   const count = activeFilterCount(state);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button
-          variant="outline"
+          variant={variant}
           size="sm"
           className={cn(
             'h-7 gap-1.5 text-xs',
