@@ -5,6 +5,15 @@ description: Release notes for the Vicoa CLI and daemon — new agent support, b
 
 # Vicoa CLI
 
+### v1.10.8
+11 December, 2026
+- The daemon now asks each installed agent CLI which models it offers and which efforts each model takes, so the app's model pickers show what is actually on that computer instead of a list built into Vicoa. It reads them again at start, on Rescan, after you install an agent, and when its CLI or config changes
+- `vicoa session start --list-models --machine <machine>` lists that computer's own models with each one's efforts. Without `--machine` it still shows the built-in list
+- `--effort` on `vicoa session start`, `vicoa automation create` and `vicoa agent add` now works for every agent, not only Claude Code and Codex, so OpenCode, Pi, Oh My Pi and the ACP agents get it too. Antigravity's effort is part of its model id, so there `--effort` is ignored with a hint (an automation refuses it)
+- `vicoa session start` refuses an effort the chosen model doesn't take on that computer and names the ones it does
+- OpenCode and the other ACP agents report their effort choices and take an effort change in the middle of a session
+- Claude Code sessions start on high effort for every model, moved to the nearest effort the model takes, instead of some models starting on xhigh
+
 ### v1.10.7
 9 December, 2026
 - `vicoa session import <id>` on a session already in Vicoa now brings in what happened since, instead of answering "Already in Vicoa" and leaving out the turns you ran in the terminal. It prints `Updated "<title>" as <id>: N new messages`. A turn you ran from Vicoa isn't added twice, and a prompt you type again later still counts as new. A session whose agent is running in Vicoa is refused until you stop it there
