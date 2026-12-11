@@ -40,7 +40,7 @@ from ..auth.dependencies import get_current_user
 from ..db import agent_profile_queries as queries
 from ..db import collab_queries
 from ..db.queries import get_agent_profile_instances
-from ..models import AgentInstanceResponse
+from ..models import AgentInstanceResponse, _utc_z
 
 logger = logging.getLogger(__name__)
 
@@ -204,7 +204,7 @@ def to_response(
         created_at=profile.created_at.isoformat(),
         updated_at=profile.updated_at.isoformat(),
         session_count=session_count,
-        last_active_at=last_active_at.isoformat() if last_active_at else None,
+        last_active_at=_utc_z(last_active_at) if last_active_at else None,
     )
 
 
