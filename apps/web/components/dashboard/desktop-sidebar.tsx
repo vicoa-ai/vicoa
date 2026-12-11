@@ -34,6 +34,7 @@ import { PluginSidebarItems } from '@/components/plugins/plugin-sidebar-items';
 import { SetupChecklist } from '@/components/dashboard/setup-checklist';
 import { PrincipalAvatar } from '@/components/ui/principal-avatar';
 import { AccountMenuInvitations } from '@/components/dashboard/account-menu-invitations';
+import { SidebarUsage } from '@/components/dashboard/sidebar-usage';
 import type { AuthUser } from '@/lib/auth/user';
 import { AccountPlanItem, SidebarPlanButton } from '@/components/billing/account-plan-item';
 import { MENU_MAX_AGE_MS, refreshBillingSubscriptionIfOlderThan } from '@/lib/billing-subscription';
@@ -339,11 +340,16 @@ export function DesktopSidebar({
           nothing on web/SSR or in non-actionable states. */}
       <SidebarUpdateCallout />
 
-      {/* Onboarding guide — floats just above the account row. Hides itself in
-          local (signed-out) mode. */}
+      {/* Onboarding guide — floats above the usage line and the account row.
+          Hides itself in local (signed-out) mode. */}
       <div className="shrink-0 px-2 pb-2 pt-1">
         <SetupChecklist />
       </div>
+
+      {/* Plan usage across machines, right above the account row. Hides
+          itself until a provider reports limits, and in local mode (no
+          machine list to ask). */}
+      <SidebarUsage className="px-2 pb-1" />
 
       {/* Account area */}
       <div className="border-t border-border p-2">

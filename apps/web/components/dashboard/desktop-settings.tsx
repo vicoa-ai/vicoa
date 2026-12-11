@@ -436,9 +436,10 @@ function AppearanceSection() {
 }
 
 /**
- * Which fixed nav rows the sidebar shows. Everything is on by default; turning a
- * row off only hides the shortcut — the page itself stays reachable by URL, and
- * Search keeps its ⌘K binding. The session list below the rows is not
+ * Which fixed rows the sidebar shows. Everything is on by default; turning a
+ * nav row off only hides the shortcut — the page itself stays reachable by URL,
+ * and Search keeps its ⌘K binding. Turning Usage off also stops it asking the
+ * machines for plan usage. The session list between the rows is not
  * configurable.
  */
 function SidebarItemsSettings() {
