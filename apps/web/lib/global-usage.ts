@@ -13,9 +13,9 @@ import { isMachineOnline } from '@/lib/session-liveness';
  *
  * A provider's limits belong to the account its CLI is signed in to, not to
  * the machine, but each machine holds its own credential: two machines on the
- * same account report the same reading, two on different accounts don't.
- * Readings are therefore merged when they are the same, and kept apart (each
- * with its machine names) when they differ.
+ * same account report that account's windows, two on different accounts
+ * don't. Readings that look like one account are therefore merged, and the
+ * rest are kept apart, each with its machine names.
  */
 
 /** Who to ask: one online machine and one provider installed on it. */
@@ -94,19 +94,45 @@ function tightestOf(windows: readonly SessionUsageWindow[]): number {
   return windows.reduce((max, w) => Math.max(max, w.used_pct), 0);
 }
 
-// Two readings are the same account's when every window matches: the same ids,
-// the same whole percent and the same reset minute. Rounding absorbs the few
-// seconds between two daemons' fetches; a different account almost never
-// lands on the same reset minute for every window.
-function readingSignature(windows: readonly SessionUsageWindow[]): string {
-  return windows
-    .map((w) => {
-      const reset = w.resets_at ? new Date(w.resets_at).getTime() : NaN;
-      const minute = Number.isNaN(reset) ? '' : String(Math.round(reset / 60_000));
-      return `${w.id}=${Math.round(w.used_pct)}@${minute}`;
-    })
-    .sort()
-    .join('|');
+// Two machines on one account can answer a little apart: each daemon caches
+// its answer for 30 s on its own clock, so while the account is in use one
+// reading can be a point or two behind the other. Reset times don't move with
+// use, so they are what tells accounts apart: the same window ids, each
+// resetting within a couple of minutes of the other's. A window with no reset
+// time on either side falls back to its whole percent.
+const RESET_TOLERANCE_MS = 2 * 60_000;
+
+function resetEpoch(window: SessionUsageWindow): number | null {
+  if (!window.resets_at) return null;
+  const at = new Date(window.resets_at).getTime();
+  return Number.isNaN(at) ? null : at;
+}
+
+function sameAccount(a: readonly SessionUsageWindow[], b: readonly SessionUsageWindow[]): boolean {
+  if (a.length !== b.length) return false;
+  const byId = new Map(b.map((w) => [w.id, w]));
+  return a.every((w) => {
+    const other = byId.get(w.id);
+    if (!other) return false;
+    const resetA = resetEpoch(w);
+    const resetB = resetEpoch(other);
+    if (resetA !== null && resetB !== null) return Math.abs(resetA - resetB) <= RESET_TOLERANCE_MS;
+    if (resetA === null && resetB === null) return Math.round(w.used_pct) === Math.round(other.used_pct);
+    return false;
+  });
+}
+
+// One account, two answers: each window keeps the higher percent, the one
+// closer to the limit.
+function higherPerWindow(
+  kept: readonly SessionUsageWindow[],
+  incoming: readonly SessionUsageWindow[],
+): SessionUsageWindow[] {
+  const byId = new Map(incoming.map((w) => [w.id, w]));
+  return kept.map((w) => {
+    const other = byId.get(w.id);
+    return other && other.used_pct > w.used_pct ? other : w;
+  });
 }
 
 /**
@@ -118,23 +144,21 @@ function readingSignature(windows: readonly SessionUsageWindow[]): string {
 export function groupUsage(readings: readonly UsageReading[]): ProviderUsageGroup[] {
   const groups: ProviderUsageGroup[] = [];
   for (const provider of USAGE_PROVIDERS) {
-    const bySignature = new Map<string, UsageAccount>();
+    const found: UsageAccount[] = [];
     for (const reading of readings) {
-      if (reading.provider !== provider || !reading.windows || reading.windows.length === 0) continue;
-      const signature = readingSignature(reading.windows);
-      const existing = bySignature.get(signature);
+      const windows = reading.windows;
+      if (reading.provider !== provider || !windows || windows.length === 0) continue;
+      const existing = found.find((account) => sameAccount(account.windows, windows));
       if (existing) {
         if (!existing.machineNames.includes(reading.machineName)) existing.machineNames.push(reading.machineName);
+        existing.windows = higherPerWindow(existing.windows, windows);
+        existing.tightest = tightestOf(existing.windows);
         continue;
       }
-      bySignature.set(signature, {
-        machineNames: [reading.machineName],
-        windows: reading.windows,
-        tightest: tightestOf(reading.windows),
-      });
+      found.push({ machineNames: [reading.machineName], windows, tightest: tightestOf(windows) });
     }
-    if (bySignature.size === 0) continue;
-    const accounts = [...bySignature.values()].sort((a, b) => b.tightest - a.tightest);
+    if (found.length === 0) continue;
+    const accounts = found.sort((a, b) => b.tightest - a.tightest);
     groups.push({ provider, accounts, tightest: accounts[0].tightest });
   }
   return groups;

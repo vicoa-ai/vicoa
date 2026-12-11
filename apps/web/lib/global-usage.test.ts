@@ -91,6 +91,38 @@ describe('groupUsage', () => {
     expect(groups[0].accounts[0].machineNames).toEqual(['alpha', 'beta']);
   });
 
+  test('one account read a little apart (usage moved between the two fetches) stays one, at the higher reading', () => {
+    const groups = groupUsage([
+      reading('alpha', 'claude', [win('five_hour', 41, '2026-12-11T13:00:00Z'), win('seven_day', 72, '2026-12-15T09:00:00Z')]),
+      reading('beta', 'claude', [win('five_hour', 44, '2026-12-11T13:01:30Z'), win('seven_day', 71, '2026-12-15T09:00:00Z')]),
+    ]);
+    expect(groups[0].accounts).toHaveLength(1);
+    expect(groups[0].accounts[0].machineNames).toEqual(['alpha', 'beta']);
+    expect(groups[0].accounts[0].windows.map((w) => w.used_pct)).toEqual([44, 72]);
+    expect(groups[0].tightest).toBe(72);
+  });
+
+  test('resets more than two minutes apart are two accounts, even at the same percent', () => {
+    const groups = groupUsage([
+      reading('alpha', 'codex', [win('session', 50, '2026-12-11T12:00:00Z')]),
+      reading('beta', 'codex', [win('session', 50, '2026-12-11T12:05:00Z')]),
+    ]);
+    expect(groups[0].accounts).toHaveLength(2);
+  });
+
+  test('windows without reset times fall back to the whole percent', () => {
+    const same = groupUsage([
+      reading('alpha', 'copilot', [win('chat', 20.2, null)]),
+      reading('beta', 'copilot', [win('chat', 19.8, null)]),
+    ]);
+    expect(same[0].accounts).toHaveLength(1);
+    const apart = groupUsage([
+      reading('alpha', 'copilot', [win('chat', 20, null)]),
+      reading('beta', 'copilot', [win('chat', 35, null)]),
+    ]);
+    expect(apart[0].accounts).toHaveLength(2);
+  });
+
   test('two machines on different accounts stay apart, tightest first', () => {
     const groups = groupUsage([
       reading('alpha', 'codex', [win('session', 10, '2026-12-11T12:00:00Z')]),

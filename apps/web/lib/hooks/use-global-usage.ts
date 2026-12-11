@@ -14,6 +14,20 @@ import { useNow } from '@/lib/hooks/use-session-liveness';
 import { fetchProviderUsageWindows } from '@/lib/provider-usage';
 import { useMachines } from '@/lib/use-machines';
 
+const POLL_MS = 5 * 60_000;
+const REFOCUS_MS = 2 * 60_000;
+const OPEN_MS = 30_000;
+const TICK_MS = 60_000;
+
+export interface GlobalUsage {
+  /** One group per provider that reported windows, in display order. */
+  groups: ProviderUsageGroup[];
+  /** A fetch of every target is in flight. */
+  fetching: boolean;
+  /** Ask again unless the last full fetch is under 30 s old. */
+  refresh: () => void;
+}
+
 /**
  * Plan usage for every provider on every online machine, for the sidebar's
  * usage indicator. The daemons do the fetching (`fetch-provider-usage`, which
@@ -29,21 +43,6 @@ import { useMachines } from '@/lib/use-machines';
  * refused) keeps the last good reading: a reading a few minutes old is more
  * use than a row that blinks out.
  */
-
-const POLL_MS = 5 * 60_000;
-const REFOCUS_MS = 2 * 60_000;
-const OPEN_MS = 30_000;
-const TICK_MS = 60_000;
-
-export interface GlobalUsage {
-  /** One group per provider that reported windows, in display order. */
-  groups: ProviderUsageGroup[];
-  /** A fetch of every target is in flight. */
-  fetching: boolean;
-  /** Ask again unless the last full fetch is under 30 s old. */
-  refresh: () => void;
-}
-
 export function useGlobalUsage(enabled: boolean = true): GlobalUsage {
   const { machines } = useMachines(enabled);
   // No frame says a machine went offline: its heartbeat just ages out, so the

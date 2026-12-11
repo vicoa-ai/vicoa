@@ -19,7 +19,8 @@ import { cn } from '@/lib/utils';
  * Renders nothing until a provider reports limits (no machine online, no
  * agent signed in, an API-key setup with no plan), and nothing at all when
  * the row is switched off in Settings → Sidebar, in which case nothing is
- * fetched either. Same monochrome look as the composer's usage indicator.
+ * fetched either. Meters and text are monochrome like the composer's usage
+ * indicator; only the provider marks carry their own colours.
  */
 export function SidebarUsage({ className }: { className?: string }) {
   const shown = useSidebarNavItemShown('usage');
