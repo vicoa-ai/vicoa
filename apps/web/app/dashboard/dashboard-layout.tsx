@@ -548,8 +548,9 @@ function DashboardSidebar({
           <div className="flex-1" />
         )}
 
-        {/* Onboarding guide — floats just above the account row. Hidden in the
-            collapsed rail; the component itself hides when signed-out. */}
+        {/* Onboarding guide — floats above the usage line and the account row.
+            Hidden in the collapsed rail; the component itself hides when
+            signed-out. */}
         {showSideBar && (
           <div className="shrink-0 px-2 pb-2 pt-1">
             <SetupChecklist />

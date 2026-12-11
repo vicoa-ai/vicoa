@@ -110,7 +110,17 @@ describe('groupUsage', () => {
     expect(groups[0].accounts).toHaveLength(2);
   });
 
-  test('windows without reset times fall back to the whole percent', () => {
+  test('accounts with the same reset time but different usage stay apart', () => {
+    // Every Copilot plan resets at the start of the month.
+    const groups = groupUsage([
+      reading('alpha', 'copilot', [win('premium_interactions', 23, '2027-01-01T00:00:00Z')]),
+      reading('beta', 'copilot', [win('premium_interactions', 80, '2027-01-01T00:00:00Z')]),
+    ]);
+    expect(groups[0].accounts.map((a) => a.machineNames)).toEqual([['beta'], ['alpha']]);
+    expect(groups[0].accounts.map((a) => a.tightest)).toEqual([80, 23]);
+  });
+
+  test('windows without reset times match on the percent alone', () => {
     const same = groupUsage([
       reading('alpha', 'copilot', [win('chat', 20.2, null)]),
       reading('beta', 'copilot', [win('chat', 19.8, null)]),

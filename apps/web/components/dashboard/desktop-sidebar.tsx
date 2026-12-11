@@ -340,8 +340,8 @@ export function DesktopSidebar({
           nothing on web/SSR or in non-actionable states. */}
       <SidebarUpdateCallout />
 
-      {/* Onboarding guide — floats just above the account row. Hides itself in
-          local (signed-out) mode. */}
+      {/* Onboarding guide — floats above the usage line and the account row.
+          Hides itself in local (signed-out) mode. */}
       <div className="shrink-0 px-2 pb-2 pt-1">
         <SetupChecklist />
       </div>

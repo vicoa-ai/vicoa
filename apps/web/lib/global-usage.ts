@@ -30,7 +30,10 @@ export interface UsageReading extends UsageTarget {
   windows: SessionUsageWindow[] | null;
 }
 
-/** One account's windows, and every machine that reported exactly them. */
+/**
+ * One account as its machines report it: each window at the highest percent
+ * any of them reported, and the names of those machines.
+ */
 export interface UsageAccount {
   machineNames: string[];
   windows: SessionUsageWindow[];
@@ -94,12 +97,17 @@ function tightestOf(windows: readonly SessionUsageWindow[]): number {
   return windows.reduce((max, w) => Math.max(max, w.used_pct), 0);
 }
 
-// Two machines on one account can answer a little apart: each daemon caches
-// its answer for 30 s on its own clock, so while the account is in use one
-// reading can be a point or two behind the other. Reset times don't move with
-// use, so they are what tells accounts apart: the same window ids, each
-// resetting within a couple of minutes of the other's. A window with no reset
-// time on either side falls back to its whole percent.
+// Which account a machine is signed in to can't be seen, only what it
+// reports. Two machines on one account can answer a little apart: each daemon
+// caches its answer for 30 s on its own clock, so while the account is in use
+// one reading can be a point or two behind the other. Readings therefore count
+// as one account when every window matches within a margin: the same id, a
+// percent within 3 points, and a reset time within 2 minutes of the other's
+// (or none on either side). The percent can't be left out: every Copilot plan
+// resets at the start of the month, so reset times alone would merge different
+// accounts. Two accounts that read alike within the margin on every window
+// show once, at numbers that hold for both to within 3 points.
+const PCT_TOLERANCE = 3;
 const RESET_TOLERANCE_MS = 2 * 60_000;
 
 function resetEpoch(window: SessionUsageWindow): number | null {
@@ -114,11 +122,11 @@ function sameAccount(a: readonly SessionUsageWindow[], b: readonly SessionUsageW
   return a.every((w) => {
     const other = byId.get(w.id);
     if (!other) return false;
+    if (Math.abs(w.used_pct - other.used_pct) > PCT_TOLERANCE) return false;
     const resetA = resetEpoch(w);
     const resetB = resetEpoch(other);
-    if (resetA !== null && resetB !== null) return Math.abs(resetA - resetB) <= RESET_TOLERANCE_MS;
-    if (resetA === null && resetB === null) return Math.round(w.used_pct) === Math.round(other.used_pct);
-    return false;
+    if (resetA === null || resetB === null) return resetA === resetB;
+    return Math.abs(resetA - resetB) <= RESET_TOLERANCE_MS;
   });
 }
 
