@@ -112,6 +112,8 @@ export 'rpc_file_index.dart'
     show rpcScanFiles, FileIndexException, FileIndexResult;
 export 'rpc_command_index.dart'
     show rpcScanCommands, CommandIndexException, CommandIndexResult;
+export 'rpc_agent_models.dart'
+    show rpcRefreshAgentModels, rpcProbeProvider, AgentModelsRpcException, AgentModelsRefreshResult;
 export 'fetch_slash_commands.dart'
     show
         fetchSlashCommands,

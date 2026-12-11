@@ -4,20 +4,34 @@ import 'package:flutter/material.dart';
 // Begin custom action code
 // DO NOT REMOVE OR MODIFY THE CODE ABOVE!
 
-/// A machine's cached per-agent lists from GET /machines/{id}/agent-models:
-/// real model lists (populated once an ACP agent has run there, or once the
-/// desktop's Providers page Checked/Added it) and, for agents whose source
-/// reported them, ACP session modes. Both `{agentId: [{id,label}]}`; both
-/// empty on any error or when nothing is cached yet, so the caller cleanly
-/// falls back to the static catalog defaults.
+import '/backend/agent_catalog.dart' show CachedAgentEntry;
+
+/// A machine's per-agent lists from GET /machines/{id}/agent-models: the
+/// models each agent CLI offers there, each with what the CLI said about it
+/// (efforts, default, older or hidden, an Antigravity id's effort; see
+/// [CachedAgentEntry]), and, for agents whose source reported them, ACP
+/// session modes (`{agentId: [{id,label}]}`). A daemon lists the agents it can
+/// ask without a session itself; an ACP agent's list lands once one of its
+/// sessions has run there or a probe filled it in. Both empty on any error or
+/// when nothing is known yet, so the caller cleanly falls back to the static
+/// catalog defaults.
 class MachineAgentModelsCache {
   const MachineAgentModelsCache({this.models = const {}, this.modes = const {}});
-  final Map<String, List<Map<String, String>>> models;
+  final Map<String, List<CachedAgentEntry>> models;
   final Map<String, List<Map<String, String>>> modes;
   bool get isEmpty => models.isEmpty && modes.isEmpty;
 }
 
-Map<String, List<Map<String, String>>> _parseEntryLists(dynamic raw) {
+Map<String, List<CachedAgentEntry>> _parseModelLists(dynamic raw) {
+  final out = <String, List<CachedAgentEntry>>{};
+  if (raw is! Map) return out;
+  raw.forEach((agent, entries) {
+    if (entries is List) out[agent.toString()] = CachedAgentEntry.listFromJson(entries);
+  });
+  return out;
+}
+
+Map<String, List<Map<String, String>>> _parseModeLists(dynamic raw) {
   final out = <String, List<Map<String, String>>>{};
   if (raw is! Map) return out;
   raw.forEach((agent, entries) {
@@ -37,14 +51,17 @@ Map<String, List<Map<String, String>>> _parseEntryLists(dynamic raw) {
 
 /// GET /machines/{id}/agent-models — see [MachineAgentModelsCache]. Lets the
 /// new-session picker show real models (and modes) before a session starts.
+///
+/// `include_hidden`: this client lists the models an agent hides from its own
+/// picker (after the rest); a build that can't is served without them.
 Future<MachineAgentModelsCache> apiGetMachineAgentModels(String machineId) async {
   try {
     final result = await vicoaApiRequest(
-        'get', '/api/v1/machines/$machineId/agent-models', null);
+        'get', '/api/v1/machines/$machineId/agent-models?include_hidden=true', null);
     if (result is Map) {
       return MachineAgentModelsCache(
-        models: _parseEntryLists(result['agent_models']),
-        modes: _parseEntryLists(result['agent_modes']),
+        models: _parseModelLists(result['agent_models']),
+        modes: _parseModeLists(result['agent_modes']),
       );
     }
   } catch (e) {

@@ -1835,7 +1835,7 @@ Examples:
     agent_add.add_argument("--model", help="Model slug")
     agent_add.add_argument(
         "--effort",
-        help="Reasoning effort — claude thinking_effort / codex reasoning_effort",
+        help="Effort — codex reasoning_effort, other agents thinking_effort",
     )
     agent_add.add_argument(
         "--permission-mode", dest="permission_mode", help="Permission mode"
@@ -2295,7 +2295,10 @@ Examples:
     )
     session_start.add_argument(
         "--effort",
-        help="Reasoning effort — claude thinking_effort / codex reasoning_effort",
+        help=(
+            "Effort — codex reasoning_effort, other agents thinking_effort "
+            "(`--list-models --machine` lists each model's)"
+        ),
     )
     session_start.add_argument(
         "--permission-mode",
@@ -2340,7 +2343,8 @@ Examples:
         "--list-models",
         action="store_true",
         dest="list_models",
-        help="List agents/models/efforts/modes (optionally filtered by --agent) and exit",
+        help="List agents/models/efforts/modes (optionally filtered by --agent) and "
+        "exit; with --machine, that machine's own models and each one's efforts",
     )
 
     session_ls = session_sub.add_parser(

@@ -31,6 +31,7 @@ from integrations.headless.codex.permission import (
     render_command_permission_prompt,
     render_file_change_permission_prompt,
 )
+from integrations.headless.model_discovery import codex_entries
 from integrations.headless.codex.transport import (
     CodexTransport,
     CodexTransportClosed,
@@ -225,7 +226,7 @@ class CodexAppServerSession:
         # :py:meth:`discover_and_report_models` after bring-up; stays empty when
         # the installed codex predates ``model/list`` or the call fails, in
         # which case the static agent-catalog list is the picker fallback.
-        self.available_models: List[Dict[str, str]] = []
+        self.available_models: List[Dict[str, Any]] = []
         self.discovered_default_model: Optional[str] = None
 
         self.status = "starting"
@@ -390,26 +391,20 @@ class CodexAppServerSession:
         server, or an auth error leaves ``available_models`` empty and the
         static agent-catalog list remains the picker fallback.
         """
-        models: List[Dict[str, str]] = []
-        default_id: Optional[str] = None
+        raw_models: List[Any] = []
         cursor: Optional[str] = None
         try:
             for _ in range(20):  # bounded pagination guard
+                # Hidden models stay out of the gear: released apps list every
+                # entry they get. The daemon's probe caches them for the
+                # new-session picker, and this report can't remove them there.
                 params: Dict[str, Any] = {"includeHidden": False}
                 if cursor:
                     params["cursor"] = cursor
                 result = await self.transport.send_request(
                     "model/list", params, timeout=_MODEL_LIST_TIMEOUT
                 )
-                for m in result.get("data") or []:
-                    mid = m.get("id")
-                    if not mid:
-                        continue
-                    models.append(
-                        {"id": str(mid), "label": str(m.get("displayName") or mid)}
-                    )
-                    if m.get("isDefault") and default_id is None:
-                        default_id = str(mid)
+                raw_models.extend(result.get("data") or [])
                 cursor = result.get("nextCursor")
                 if not cursor:
                     break
@@ -420,6 +415,9 @@ class CodexAppServerSession:
             )
             return
 
+        # Each model with the efforts it takes, as the daemon's probe reports it.
+        models = codex_entries(raw_models)
+        default_id = next((m["id"] for m in models if m.get("is_default")), None)
         self.available_models = models
         self.discovered_default_model = default_id
         if not models:

@@ -55,10 +55,9 @@ describe('catalogWithCachedModels', () => {
   });
 
   test('keeps per-model capability metadata for ids the catalog knows', () => {
-    // Headless Claude reports its real model list (catalog + the machine's
-    // custom slugs). The cached entries carry only {id, label}; dropping the
-    // catalog's per-model fields would lose the default model and the Opus
-    // xhigh thinking default from the new-session picker.
+    // An older daemon reports Claude's model list as bare {id, label}; the
+    // catalog's per-model fields (the default model here) carry over for the
+    // ids it knows.
     const merged = catalogWithCachedModels(AGENT_CATALOG_FALLBACK, {
       claude: [
         { id: 'claude-sonnet-5', label: 'Sonnet 5' },
@@ -73,9 +72,11 @@ describe('catalogWithCachedModels', () => {
       'my-org/custom-sonnet',
     ]);
     expect(models?.find((m) => m.id === 'claude-sonnet-5')?.is_default).toBe(true);
-    expect(models?.find((m) => m.id === 'claude-opus-4-8')?.default_thinking_effort).toBe('xhigh');
     // A slug the catalog has never heard of gets no per-model extras.
-    expect(models?.find((m) => m.id === 'my-org/custom-sonnet')?.default_thinking_effort).toBeUndefined();
+    expect(models?.find((m) => m.id === 'my-org/custom-sonnet')).toEqual({
+      id: 'my-org/custom-sonnet',
+      label: 'my-org/custom-sonnet',
+    });
   });
 
   test('a Claude model the catalog predates still gets auto mode', () => {

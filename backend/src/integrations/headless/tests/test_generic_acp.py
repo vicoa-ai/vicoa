@@ -448,3 +448,47 @@ def test_next_prompt_re_enables_stream_output(agent_id: str) -> None:
     assert wrapper._drop_stream_output_until_next_prompt is False
     assert wrapper._interrupt_active is False
     assert wrapper._should_buffer_assistant_chunk("fresh turn") is True
+
+
+# ---------------------------------------------------------------------------
+# effort (thought_level config option)
+# ---------------------------------------------------------------------------
+
+
+def _effort_option(current: str = "medium") -> Dict[str, Any]:
+    return {
+        "id": "reasoning",
+        "category": "thought_level",
+        "currentValue": current,
+        "options": [
+            {"value": "low", "name": "Low"},
+            {"value": "medium", "name": "Medium"},
+            {"value": "high", "name": "High"},
+        ],
+    }
+
+
+def test_spawn_effort_applied_through_thought_level_option() -> None:
+    wrapper = _build_wrapper("cursor", thinking_effort="high")
+    _create_with_model_option(wrapper, _effort_option())
+    calls = _set_option_calls(wrapper)
+    assert [c.args[1] for c in calls] == [
+        {"sessionId": _SESSION_ID, "configId": "reasoning", "value": "high"}
+    ]
+    assert wrapper.build_session_config()["thinking_effort"] == "high"
+
+
+def test_spawn_effort_not_offered_keeps_agent_default() -> None:
+    wrapper = _build_wrapper("cursor", thinking_effort="max")
+    _create_with_model_option(wrapper, _effort_option())
+    assert _set_option_calls(wrapper) == []
+
+
+def test_thinking_effort_flag_parses_and_rejects_garbage() -> None:
+    from integrations.headless.generic_acp import build_arg_parser
+
+    parser = build_arg_parser(GENERIC_ACP_AGENTS)
+    args = parser.parse_args(["--agent", "cursor", "--thinking-effort", "high"])
+    assert args.thinking_effort == "high"
+    with pytest.raises(SystemExit):
+        parser.parse_args(["--agent", "cursor", "--thinking-effort", "high; rm"])

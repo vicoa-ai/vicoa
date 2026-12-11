@@ -66,7 +66,10 @@ from integrations.headless.claude_usage_fetcher import (
     fetch_claude_usage,
     read_claude_oauth_token,
 )
-from integrations.headless.claude_model_catalog import build_claude_available_models
+from integrations.headless.claude_model_catalog import (
+    build_claude_available_models,
+    live_claude_models,
+)
 from integrations.headless.permission import (
     format_dict_as_markdown as _format_dict_as_markdown,  # re-exported for tests
 )
@@ -1216,35 +1219,55 @@ class HeadlessClaudeRunner:
             if not task.cancelled():
                 raise  # we were cancelled, not the report
 
+    async def _live_models(self) -> list[dict]:
+        """The CLI's own model list, from the SDK's ``initialize`` answer."""
+        client = self.claude_client
+        if client is None:
+            return []
+        try:
+            info = await client.get_server_info()
+        except Exception:
+            self.logger.debug("claude: no server info for models", exc_info=True)
+            return []
+        raw = info.get("models") if isinstance(info, dict) else None
+        return live_claude_models(raw)
+
     async def discover_and_report_models(self) -> None:
         """Report Claude's available models onto ``session_config`` for the
-        mid-session gear, mirroring codex's ``discover_and_report_models``.
+        mid-session gear (and, through the servers process, the machine's
+        cached list), mirroring codex's ``discover_and_report_models``.
 
-        Claude Code has no ``model/list`` RPC, so the set is the static catalog
-        plus the machine's custom models (``~/.claude/settings.json`` +
-        ``ANTHROPIC_*_MODEL`` env) — see ``claude_model_catalog``. Writing it to
-        the same ``session_config.available_models`` field every other agent
-        already reports lets the mobile gear read one field regardless of agent.
+        The list is the one the CLI gave in its ``initialize`` answer, built
+        exactly as the daemon's probe builds it (``live_claude_models``), so
+        both describe each model with the efforts it takes. A CLI that sent
+        none falls back to the static catalog plus the machine's custom
+        models (``~/.claude/settings.json`` + ``ANTHROPIC_*_MODEL`` env).
 
         Best-effort: any failure leaves ``available_models`` unset and the
         static agent-catalog list stays the picker fallback.
         """
-        try:
-            models = build_claude_available_models()
-        except Exception:
-            self.logger.warning(
-                "claude: failed to build available_models (non-fatal)",
-                exc_info=True,
-            )
-            return
+        models = await self._live_models()
+        if not models:
+            try:
+                models = build_claude_available_models()
+            except Exception:
+                self.logger.warning(
+                    "claude: failed to build available_models (non-fatal)",
+                    exc_info=True,
+                )
+                return
         if not models or not self.vicoa_client or not self.session_id:
             return
         delta: dict = {"available_models": models}
-        # current_model lets the gear open on the running model. Only the user's
-        # explicit spawn pick is known here (Claude reports no default); when it
-        # is unset the app resolves the picker default itself.
-        if self.model:
-            delta["current_model"] = self.model
+        # current_model lets the gear open on the running model: the user's
+        # explicit spawn pick, else the model the CLI starts on by default
+        # (the live list marks it). With neither, the app resolves the picker
+        # default itself.
+        current = self.model or next(
+            (m["id"] for m in models if m.get("is_default")), None
+        )
+        if current:
+            delta["current_model"] = current
         try:
             await self.vicoa_client.patch_agent_instance(
                 self.session_id, session_config=delta
@@ -1252,7 +1275,7 @@ class HeadlessClaudeRunner:
             self.logger.info(
                 "claude: reported %d available models (current=%s)",
                 len(models),
-                self.model,
+                current,
             )
         except Exception:
             self.logger.warning(

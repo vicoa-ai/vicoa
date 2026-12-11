@@ -37,10 +37,12 @@ from shared.database import (
     SenderType,
     AgentStatus,
     Machine,
+    MachineAgentModels,
     MachineSpawnRequest,
     SlashCommands,
     FileMentions,
 )
+from protocol.agent_models import normalize_model_entries, visible_entries
 from shared.database.agent_instances import create_agent_instance
 from shared.database.spawn_requests import queue_spawn_request
 from shared.database.project_matching import (
@@ -103,6 +105,8 @@ from .models import (
     SpawnSessionRequest,
     SpawnSessionResponse,
     NextSpawnRequestResponse,
+    AgentModelEntry,
+    MachineAgentModelsListResponse,
     PutMachineAgentModelsRequest,
     PutMachineAgentModelsResponse,
     UpdateSpawnRequestRequest,
@@ -543,6 +547,50 @@ def update_machine_recent_directories_endpoint(
 _AGENT_TYPE_KEY_MAX = 64  # machine_agent_models.agent_type is String(64)
 
 
+@agent_router.get(
+    "/machines/{machine_id}/agent-models",
+    response_model=MachineAgentModelsListResponse,
+    response_model_exclude_none=True,
+)
+def get_machine_agent_models_endpoint(
+    machine_id: str,
+    user_id: Annotated[str, Depends(get_current_user_id)],
+    db: Session = Depends(get_db),
+    include_hidden: bool = False,
+) -> MachineAgentModelsListResponse:
+    """The machine's cached model lists, for the CLI: what
+    ``vicoa session start`` checks an effort against and ``--list-models``
+    prints. Same lists, same filtering as the dashboard's
+    ``GET /machines/{id}/agent-models``. Owner-only, as every agent route."""
+    machine = _get_machine_for_user(db, machine_id, user_id)
+    rows = (
+        db.query(MachineAgentModels)
+        .filter(
+            MachineAgentModels.machine_id == machine.id,
+            MachineAgentModels.user_id == machine.user_id,
+        )
+        .all()
+    )
+    return MachineAgentModelsListResponse(
+        agent_models={
+            row.agent_type: [
+                AgentModelEntry(**entry)
+                for entry in visible_entries(
+                    row.agent_type, row.models, include_hidden=include_hidden
+                )
+            ]
+            for row in rows
+        },
+        agent_modes={
+            row.agent_type: [
+                AgentModelEntry(**entry) for entry in normalize_model_entries(row.modes)
+            ]
+            for row in rows
+            if isinstance(row.modes, list) and row.modes
+        },
+    )
+
+
 @agent_router.put(
     "/machines/{machine_id}/agent-models/{agent_type}",
     response_model=PutMachineAgentModelsResponse,
@@ -554,12 +602,13 @@ def put_machine_agent_models_endpoint(
     user_id: Annotated[str, Depends(get_current_user_id)],
     db: Session = Depends(get_db),
 ) -> PutMachineAgentModelsResponse:
-    """Cache an agent's real model/mode lists for a machine from a daemon
-    ``provider-probe`` — the out-of-session source for ``machine_agent_models``
-    (plans/todos/agent-integration-followups.md §2b). Lets the new-session
-    picker offer a just-added catalog agent's real lists before it has ever
-    run. Same write-on-change upsert the session PATCH uses, so the two
-    sources can't disagree about what a row means.
+    """Cache an agent's real model/mode lists for a machine from the daemon —
+    the out-of-session source for ``machine_agent_models``: a ``provider-probe``
+    (ACP ``session/new``) or a model listing with a ``probe`` marker
+    (``vicoa/rpc/agent_models.py``). Lets the new-session picker offer a
+    machine's real lists before an agent has ever run there. Same
+    write-on-change upsert the session PATCH uses, so the two sources can't
+    disagree about what a row means.
     """
     machine = _get_machine_for_user(db, machine_id, user_id)
     key = agent_type.strip().lower()
@@ -572,8 +621,11 @@ def put_machine_agent_models_endpoint(
         machine_id=machine.id,
         agent_type=key,
         user_id=machine.user_id,
-        models=[m.model_dump() for m in request.models],
-        modes=[m.model_dump() for m in request.modes] if request.modes else None,
+        models=[m.model_dump(exclude_none=True) for m in request.models],
+        modes=[m.model_dump(exclude_none=True) for m in request.modes]
+        if request.modes
+        else None,
+        probe=request.probe.model_dump(exclude_none=True) if request.probe else None,
     )
     db.commit()
     return PutMachineAgentModelsResponse(agent_type=key, updated=updated)

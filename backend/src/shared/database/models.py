@@ -713,12 +713,14 @@ class MachineAgentModels(Base):
     Written write-on-change from two sources: the ``available_models`` /
     ``available_modes`` a headless wrapper reports onto
     ``agent_instances.session_config`` on session/new (see
-    ``update_agent_instance_endpoint``), and a successful daemon
-    ``provider-probe`` (agent-facing ``PUT /machines/{id}/agent-models/{agent}``),
-    which is how a just-added catalog agent gets a real picker before it has
-    ever run. Lets the new-session picker show a machine's REAL lists before a
-    session is started — the catalog only ships static defaults, and the live
-    list is account/version/config-specific.
+    ``update_agent_instance_endpoint``), and the daemon (agent-facing
+    ``PUT /machines/{id}/agent-models/{agent}``): a model listing it ran
+    against the agent CLI (``vicoa/rpc/agent_models.py``) or a successful
+    ``provider-probe``, which is how a just-added catalog agent gets a real
+    picker before it has ever run. Lets the new-session picker show a
+    machine's REAL lists before a session is started — the catalog only ships
+    static defaults, and the live list is account/version/config-specific.
+    Entries follow ``protocol/agent_models.py``.
     """
 
     __tablename__ = "machine_agent_models"
@@ -735,7 +737,7 @@ class MachineAgentModels(Base):
         ForeignKey("users.id", ondelete="CASCADE"),
         type_=PostgresUUID(as_uuid=True),
     )
-    # [{"id": ..., "label": ...}] exactly as the agent's ACP session reported.
+    # [{"id", "label", ...}] in the protocol/agent_models.py shape.
     models: Mapped[list] = mapped_column(JSONB)
     # Same shape for the agent's ACP session modes (plan/build/…). NULL when
     # the source didn't report any (rows written before the column existed,
@@ -744,6 +746,11 @@ class MachineAgentModels(Base):
     modes: Mapped[list | None] = mapped_column(JSONB, default=None)
     # sha256 of the normalized model + mode lists — gates write-on-change.
     models_hash: Mapped[str] = mapped_column(String(64))
+    # {"source", "fingerprint", "probed_at"} when the daemon asked the agent
+    # CLI itself (vicoa/rpc/agent_models.py). Its presence makes the row's list
+    # the authority: a session's report then only adds to it. NULL for rows a
+    # session (or an older daemon) wrote.
+    probe: Mapped[dict | None] = mapped_column(JSONB, default=None)
     created_at: Mapped[datetime] = mapped_column(
         default=lambda: datetime.now(timezone.utc)
     )

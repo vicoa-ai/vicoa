@@ -30,6 +30,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Dict, Optional
 
 from integrations.headless.acp_base import ACPWrapperBase, ACPWrapperConfig
+from protocol.agent_models import is_valid_effort_id
 from vicoa.standby import add_standby_argument, apply_standby_argument
 
 
@@ -331,6 +332,7 @@ class GenericACPConfig(ACPWrapperConfig):
         acp_session_id: Optional[str] = None,
         agent_command: Optional[str] = None,
         name: Optional[str] = None,
+        thinking_effort: Optional[str] = None,
     ):
         self.spec = spec
         self.api_key = api_key
@@ -346,6 +348,7 @@ class GenericACPConfig(ACPWrapperConfig):
 
         self.model = model
         self.permission_mode = permission_mode
+        self.thinking_effort = thinking_effort
         self.name = name or spec.display_name
         self.is_resuming = is_resuming
         self.acp_session_id = acp_session_id
@@ -403,6 +406,7 @@ class GenericACPConfig(ACPWrapperConfig):
         acp_session_id: Optional[str] = None,
         agent_command: Optional[str] = None,
         name: Optional[str] = None,
+        thinking_effort: Optional[str] = None,
     ) -> "GenericACPConfig":
         final_api_key = api_key or os.environ.get("VICOA_API_KEY")
         if not final_api_key:
@@ -431,6 +435,7 @@ class GenericACPConfig(ACPWrapperConfig):
             acp_session_id=acp_session_id,
             agent_command=agent_command,
             name=name,
+            thinking_effort=thinking_effort,
         )
 
 
@@ -448,6 +453,7 @@ class GenericACPWrapper(ACPWrapperBase):
             "agent": self.config.catalog_agent_id,
             "model": self.config.model,
             "permission_mode": self.config.permission_mode,
+            "thinking_effort": self.config.thinking_effort,
         }
         return {k: v for k, v in sc.items() if v is not None}
 
@@ -459,6 +465,15 @@ class GenericACPWrapper(ACPWrapperBase):
         # ``_apply_initial_model`` lives on ACPWrapperBase (shared with OpenCode).
         if self.config.model and not self.config.spec.model_arg:
             self._apply_initial_model(self.config.model)
+        # After the model: the efforts an agent offers can depend on it.
+        self._apply_initial_effort()
+
+
+def _effort_id(value: str) -> str:
+    """argparse type for an effort: any plain effort id (``EFFORT_ID_RE``)."""
+    if not is_valid_effort_id(value):
+        raise argparse.ArgumentTypeError(f"invalid effort: {value!r}")
+    return value
 
 
 def build_arg_parser(
@@ -501,6 +516,12 @@ def build_arg_parser(
     parser.add_argument("--model", help="Model id from the agent catalog")
     parser.add_argument(
         "--permission-mode", help="Initial ACP session mode (e.g. plan)"
+    )
+    parser.add_argument(
+        "--thinking-effort",
+        type=_effort_id,
+        default=None,
+        help="Initial effort: a value of the agent's thought_level option",
     )
     parser.add_argument("--name", help="Agent display name override")
     parser.add_argument("--agent-command", help="Explicit path to the agent binary")
@@ -545,6 +566,7 @@ def main() -> int:
             acp_session_id=args.acp_session_id,
             agent_command=args.agent_command,
             name=args.name,
+            thinking_effort=args.thinking_effort,
         )
         wrapper = GenericACPWrapper(config)
         return wrapper.run()

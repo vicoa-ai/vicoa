@@ -4,7 +4,7 @@ import '/pages/common/session_actions.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import '/custom_code/actions/index.dart' as actions;
 import '/custom_code/actions/ws_protocol.dart' as ws_protocol;
-import '/backend/agent_catalog.dart' show AgentCatalog, agentCatalogFallback, normalizeModelLabel;
+import '/backend/agent_catalog.dart' show AgentCatalog, CachedAgentEntry, agentCatalogFallback, normalizeModelLabel;
 import '/backend/posthog/posthog_analytics.dart';
 import '/custom_code/utils/text_sanitizer.dart';
 import '/custom_code/utils/fetch_with_retry.dart';
@@ -664,6 +664,35 @@ String? latestWebPreviewUrl;
 
   List<Map<String, String>> get acpAvailableModes => _acpEntries('available_modes');
   List<Map<String, String>> get acpAvailableModels => _acpEntries('available_models');
+
+  /// The models the running session reported (`session_config.available_models`)
+  /// with what its agent said about each: efforts, default, "More models", an
+  /// Antigravity id's effort. Labels lose an older daemon's `(provider)`
+  /// suffix, as in [acpAvailableModels].
+  List<CachedAgentEntry> get liveModelEntries => [
+        for (final e in CachedAgentEntry.listFromJson(_sessionConfigMap?['available_models']))
+          CachedAgentEntry(
+            id: e.id,
+            label: normalizeModelLabel(e.id, e.label),
+            efforts: e.efforts,
+            defaultEffort: e.defaultEffort,
+            isDefault: e.isDefault,
+            more: e.more,
+            hidden: e.hidden,
+            family: e.family,
+            familyLabel: e.familyLabel,
+            effort: e.effort,
+          ),
+      ];
+
+  /// The effort the session runs on, as its `session_config` records it.
+  String? get sessionEffort {
+    final sc = _sessionConfigMap;
+    final thinking = sc?['thinking_effort'];
+    if (thinking is String) return thinking;
+    final reasoning = sc?['reasoning_effort'];
+    return reasoning is String ? reasoning : null;
+  }
   String? get acpCurrentMode =>
       _sessionConfigMap?['current_mode']?.toString() ??
       _sessionConfigMap?['permission_mode']?.toString();

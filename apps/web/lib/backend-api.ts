@@ -4,6 +4,7 @@
 import { getBrowserAccessToken } from '@/lib/auth/browser-token';
 import { getCloudApiBase, getDesktopConfig } from '@/lib/runtime-config';
 import type { LiveState } from '@/lib/session-liveness';
+import type { CachedAgentEntry } from '@/lib/agent-catalog';
 
 export interface BackendConfig {
   baseUrl: string;
@@ -276,7 +277,7 @@ export interface SessionUsageWindow {
 
 /** GET /machines/{id}/agent-models — see `getMachineAgentModels`. */
 export interface MachineAgentModelsCache {
-  models: Record<string, { id: string; label: string }[]>;
+  models: Record<string, CachedAgentEntry[]>;
   modes: Record<string, { id: string; label: string }[]>;
 }
 
@@ -2132,10 +2133,12 @@ class BackendAPI {
    * by the wrappers' session/new report and by daemon provider probes.
    */
   async getMachineAgentModels(machineId: string): Promise<MachineAgentModelsCache> {
+    // `include_hidden`: this client lists the models an agent hides from its
+    // own picker (after the rest); a build that can't is served without.
     const resp = await this.request<{
-      agent_models?: Record<string, { id: string; label: string }[]>;
+      agent_models?: Record<string, CachedAgentEntry[]>;
       agent_modes?: Record<string, { id: string; label: string }[]>;
-    }>(`/api/v1/machines/${machineId}/agent-models`);
+    }>(`/api/v1/machines/${machineId}/agent-models?include_hidden=true`);
     return { models: resp.agent_models ?? {}, modes: resp.agent_modes ?? {} };
   }
 

@@ -181,7 +181,7 @@ vicoa session start --dir ~/projects/api \
 |---|---|---|
 | `--agent <name>` | `claude` | Agent to run: `claude`, `codex`, `opencode`, `cursor`, `gemini`, `copilot`, `kimi`, `hermes`, `pi`, or `omp` (not `amp`) |
 | `--model <slug>` | agent default | Model slug (`--list-models` to see options per agent) |
-| `--effort <level>` | agent default | Reasoning/thinking effort — **claude & codex only** |
+| `--effort <level>` | agent default | Reasoning/thinking effort, for every agent except Antigravity (its model id carries the effort). Which efforts a model takes depends on the CLI on the target machine (`--list-models --machine`); `start` refuses one that model doesn't list there |
 | `--permission-mode <mode>` | agent default | Permission mode (claude/codex/ACP agents) |
 | `--opencode-mode <build\|plan>` | — | OpenCode agent mode (opencode only) |
 | `--name <text>` | — | Name for the new session |
@@ -195,7 +195,7 @@ vicoa session start --dir ~/projects/api \
 | `--wait` | off | Poll until the session leaves `STARTING` (needs the daemon online) |
 | `--wait-timeout <SECS>` | 60 | How long to wait with `--wait` |
 | `--list-machines` | off | List your registered machines (id, name, hostname, online status) and exit |
-| `--list-models` | off | List agents/models/efforts/modes (optionally filtered by `--agent`) and exit |
+| `--list-models` | off | List agents/models/efforts/modes (optionally filtered by `--agent`) and exit. With `--machine`, list what that machine's agent CLIs report instead: each model with the efforts it takes |
 | `--json` | | Emit the spawn result as JSON, including `agent_instance_id` and `machine_id` |
 
 Discover what's available before you start:
@@ -204,7 +204,11 @@ Discover what's available before you start:
 vicoa session start --list-machines               # which machines can run a session
 vicoa session start --list-models                 # every agent's models/efforts/modes
 vicoa session start --list-models --agent codex    # just Codex's options
+vicoa session start --list-models --machine laptop --agent codex
+                                                  # what Codex on that machine offers, per model
 ```
+
+The machine's lists come from its daemon, which asks each installed agent CLI for its models when it starts and again when the CLI changes (an upgrade, another account). A model marked `[more]` is an older version, or one the agent's own picker hides.
 
 `session start` returns immediately with the new session id (the daemon launches it out of band), then points you at follow-ups:
 
@@ -655,7 +659,7 @@ Give it a session config with the convenience flags, or a full JSON blob:
 |---|---|
 | `--agent <name>` | Agent to run, e.g. `claude`, `codex`, `opencode` (required unless `--session-config-json`) |
 | `--model <slug>` | Model slug for the agent |
-| `--effort <level>` | Reasoning/thinking effort — **claude & codex only** |
+| `--effort <level>` | Reasoning/thinking effort, for every agent except Antigravity |
 | `--permission-mode <mode>` | Agent permission mode, e.g. `plan`, `acceptEdits` |
 | `--session-config-json <JSON>` | Full config object; overrides the above; must include `"agent"` |
 | `--agent-profile <NAME>` | Run a saved agent (`vicoa agent ls`) instead of the flags above. Each run uses the agent as it is at that time, and its session shows as that agent. On `update`, `none` unlinks it |

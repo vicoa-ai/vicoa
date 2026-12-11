@@ -267,3 +267,121 @@ def test_put_is_user_scoped_and_validates(
         with SessionLocal() as db:
             db.query(User).filter(User.id == other_user).delete()
             db.commit()
+
+
+# --- rich entries from a daemon probe ----------------------------------------
+
+_CODEX_PROBE_MODELS = [
+    {
+        "id": "gpt-6-luna",
+        "label": "GPT-6 Luna",
+        "efforts": ["low", "medium", "high", "xhigh", "max"],
+        "default_effort": "medium",
+        "is_default": True,
+    },
+    {
+        "id": "gpt-5.6-terra",
+        "label": "GPT-5.6 Terra",
+        "efforts": ["low", "medium", "high"],
+        "hidden": True,
+        "more": True,
+    },
+    {"id": "gpt-reserve", "label": "Reserve", "hidden": True, "more": True},
+]
+_PROBE = {"source": "probe", "fingerprint": "0123abcd", "probed_at": "2026-12-11"}
+
+
+def _read_hidden(machine_id: UUID, user_id: UUID, include_hidden: bool):
+    with SessionLocal() as db:
+        user = db.query(User).filter(User.id == user_id).one()
+        return get_machine_agent_models_endpoint(
+            machine_id=str(machine_id),
+            current_user=user,
+            db=db,
+            include_hidden=include_hidden,
+        )
+
+
+def test_probe_put_keeps_rich_fields_and_filters_on_read(
+    user_machine_instance: tuple[UUID, UUID, UUID],
+) -> None:
+    user_id, machine_id, _ = user_machine_instance
+    assert _put(
+        machine_id,
+        user_id,
+        "codex",
+        {"models": _CODEX_PROBE_MODELS, "probe": _PROBE},
+    )
+    with SessionLocal() as db:
+        row = db.get(MachineAgentModels, (machine_id, "codex"))
+        assert row is not None
+        assert row.probe == _PROBE
+        assert row.models == _CODEX_PROBE_MODELS  # stored whole
+
+    # A build that predates `hidden` gets neither hidden nor excluded models.
+    legacy = _read_hidden(machine_id, user_id, include_hidden=False)
+    assert [m.id for m in legacy.agent_models["codex"]] == ["gpt-6-luna"]
+    luna = legacy.agent_models["codex"][0]
+    assert luna.efforts == ["low", "medium", "high", "xhigh", "max"]
+    assert luna.default_effort == "medium"
+    assert luna.is_default is True
+
+    # A current build asks for hidden ones; the internal model never comes.
+    current = _read_hidden(machine_id, user_id, include_hidden=True)
+    assert [m.id for m in current.agent_models["codex"]] == [
+        "gpt-6-luna",
+        "gpt-5.6-terra",
+    ]
+    assert current.agent_models["codex"][1].more is True
+
+
+def test_session_report_does_not_shrink_a_probed_list(
+    user_machine_instance: tuple[UUID, UUID, UUID],
+) -> None:
+    """A Codex session lists no hidden models; after a probe stored them, its
+    report must not drop them, nor the efforts the probe learned."""
+    user_id, machine_id, _ = user_machine_instance
+    _put(machine_id, user_id, "codex", {"models": _CODEX_PROBE_MODELS, "probe": _PROBE})
+    # Same route a session-side reporter takes, without a probe marker.
+    _put(
+        machine_id,
+        user_id,
+        "codex",
+        {"models": [{"id": "gpt-6-luna", "label": "GPT-6 Luna"}]},
+    )
+    current = _read_hidden(machine_id, user_id, include_hidden=True)
+    models = current.agent_models["codex"]
+    assert [m.id for m in models] == ["gpt-6-luna", "gpt-5.6-terra"]
+    assert models[0].efforts == ["low", "medium", "high", "xhigh", "max"]
+
+
+def test_agent_facing_list_matches_the_dashboard(
+    user_machine_instance: tuple[UUID, UUID, UUID],
+) -> None:
+    from servers.api.routers import (
+        get_machine_agent_models_endpoint as agent_get_models,
+    )
+
+    user_id, machine_id, _ = user_machine_instance
+    _put(machine_id, user_id, "codex", {"models": _CODEX_PROBE_MODELS, "probe": _PROBE})
+    with SessionLocal() as db:
+        resp = agent_get_models(
+            machine_id=str(machine_id),
+            user_id=str(user_id),
+            db=db,
+            include_hidden=True,
+        )
+    assert [m.id for m in resp.agent_models["codex"]] == [
+        "gpt-6-luna",
+        "gpt-5.6-terra",
+    ]
+    other = uuid4()
+    with SessionLocal() as db:
+        with pytest.raises(HTTPException) as exc:
+            agent_get_models(
+                machine_id=str(machine_id),
+                user_id=str(other),
+                db=db,
+                include_hidden=True,
+            )
+    assert exc.value.status_code == 404

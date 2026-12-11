@@ -98,6 +98,13 @@ class _AutomationEditSheetState extends State<_AutomationEditSheet> {
   // them out of the save. Sent on save only when it changed, like the agent.
   String? _targetSessionId;
   String? _initialTargetSessionId;
+
+  // The selected machine's own model lists, so the Agent sheet offers what
+  // its CLIs have (the new-session picker's source), and which machine they
+  // are for. Until they arrive, a stored model the catalog doesn't list is
+  // kept as it is.
+  actions.MachineAgentModelsCache _machineLists = const actions.MachineAgentModelsCache();
+  String? _machineListsFor;
   String? _targetSessionName;
   // The picked session's agent, for the prompt's `/` and `@`. Null on open:
   // a saved target's agent is already in [_sessionConfig], its snapshot.
@@ -140,9 +147,11 @@ class _AutomationEditSheetState extends State<_AutomationEditSheet> {
     if (a != null) {
       _machineId = autils.automationMachineId(a);
       _directory = autils.automationDirectory(a);
+      // Kept unlisted: the static catalog can't name a model only the
+      // machine's lists have, and the Agent sheet shows the reconciled view.
       _sessionConfig =
           SessionConfig.fromJson(autils.automationSessionConfig(a))
-              .reconcileAgainst(widget.catalog);
+              .reconcileAgainst(widget.catalog, keepUnlistedModel: true);
       _draft = autils.automationToDraft(a);
       _agentProfileId = autils.automationAgentProfileId(a);
       _initialAgentProfileId = _agentProfileId;
@@ -161,6 +170,28 @@ class _AutomationEditSheetState extends State<_AutomationEditSheet> {
     }
     _startMachineRealtime();
     _loadAgentProfiles();
+    _loadMachineLists();
+  }
+
+  bool get _machineListsLoaded => _machineId != null && _machineListsFor == _machineId;
+
+  /// The catalog the Agent row and sheet use: the selected machine's lists
+  /// merged in once they have loaded.
+  AgentCatalog get _editorCatalog => _machineListsLoaded
+      ? catalogWithCachedModels(widget.catalog, _machineLists.models, cachedModes: _machineLists.modes, agentLabels: parseAgentLabels(_machine))
+      : widget.catalog;
+
+  /// Fetch [_machineId]'s model lists. Best effort: on error the lists are
+  /// empty and the catalog's stand.
+  Future<void> _loadMachineLists() async {
+    final id = _machineId;
+    if (id == null || _machineListsFor == id) return;
+    final lists = await actions.apiGetMachineAgentModels(id);
+    if (!mounted || _machineId != id) return;
+    setState(() {
+      _machineLists = lists;
+      _machineListsFor = id;
+    });
   }
 
   /// The caller's saved agents for the Agent picker, plus team names when a
@@ -325,6 +356,7 @@ class _AutomationEditSheetState extends State<_AutomationEditSheet> {
         _directory = target.project;
       }
     });
+    _loadMachineLists();
   }
 
   Future<void> _pickDirectory() async {
@@ -342,7 +374,8 @@ class _AutomationEditSheetState extends State<_AutomationEditSheet> {
     dismissKeyboard();
     final picked = await showAutomationAgentSheet(
       context: context,
-      catalog: widget.catalog,
+      catalog: _editorCatalog,
+      keepUnlistedModel: !_machineListsLoaded,
       initial: _sessionConfig,
       savedAgents: _agentProfiles,
       initialAgentProfileId: _agentProfileId,
@@ -818,6 +851,7 @@ class _AutomationEditSheetState extends State<_AutomationEditSheet> {
           _machineId = value;
           _directory = _defaultDirectoryFor(_machineForId(value));
         });
+        _loadMachineLists();
       },
     );
   }
@@ -888,7 +922,7 @@ class _AutomationEditSheetState extends State<_AutomationEditSheet> {
       ),
       AutomationFieldRow(
         label: l10n.automationsAgent,
-        value: sessionConfigSummary(widget.catalog, _sessionConfig),
+        value: sessionConfigSummary(_editorCatalog, _sessionConfig),
         valueWidget: _savedAgentValue(theme),
         onTap: _pickAgentConfig,
       ),

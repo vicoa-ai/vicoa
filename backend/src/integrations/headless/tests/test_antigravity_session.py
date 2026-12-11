@@ -140,7 +140,8 @@ async def test_bring_up_waits_for_init_and_publishes_models(fake_binary, tmp_pat
         await _wait_for(lambda: bool(client.session_config_patches))
         assert client.session_config_patches[-1] == {
             "available_models": [
-                {"id": "m-a", "label": "A"},
+                # agy's own default (from its settings), not the spawn pick.
+                {"id": "m-a", "label": "A", "is_default": True},
                 {"id": "m-b", "label": "B"},
             ],
             "current_model": "m-b",

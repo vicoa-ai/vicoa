@@ -32,7 +32,7 @@ export interface SessionConfigChipsProps {
   disabled?: boolean;
   /** Agent type for the model chip's icon (e.g. 'claude', 'codex'). */
   agentTypeName?: string;
-  // Model (all agents)
+  // Model (all agents).
   models?: { id: string; label: string }[];
   currentModel?: string | null;
   pendingModel?: string | null;
@@ -190,6 +190,39 @@ export function modelListWidthClass(
  */
 export const PERMISSION_LIST_WIDTH_CLASS = 'w-auto min-w-52 max-w-[26rem]';
 
+/**
+ * A model list, in the order the machine's daemon gives: each family's models
+ * together, newest first, and the models an agent hides from its own picker
+ * last.
+ */
+export function ModelListItems({
+  models,
+  currentModel,
+  pendingModel,
+  onPick,
+}: {
+  models: readonly { id: string; label: string }[];
+  currentModel?: string | null;
+  pendingModel?: string | null;
+  onPick: (id: string) => void;
+}) {
+  return (
+    <>
+      {models.map((m) => (
+        <TickItem
+          key={m.id}
+          label={m.label}
+          sublabel={modelSublabel(m)}
+          isSelected={m.id === currentModel}
+          isPending={m.id === pendingModel}
+          disabled={!!pendingModel}
+          onClick={() => onPick(m.id)}
+        />
+      ))}
+    </>
+  );
+}
+
 /** One chip + its dropdown list. */
 export function ChipDropdown({
   chip,
@@ -316,19 +349,14 @@ export function SessionConfigChips({
             </>
           }
         >
-          {(close) =>
-            models!.map((m) => (
-              <TickItem
-                key={m.id}
-                label={m.label}
-                sublabel={modelSublabel(m)}
-                isSelected={m.id === currentModel}
-                isPending={m.id === pendingModel}
-                disabled={!!pendingModel}
-                onClick={() => { onModelChange!(m.id); close(); }}
-              />
-            ))
-          }
+          {(close) => (
+            <ModelListItems
+              models={models!}
+              currentModel={currentModel}
+              pendingModel={pendingModel}
+              onPick={(id) => { onModelChange!(id); close(); }}
+            />
+          )}
         </ChipDropdown>
       )}
 

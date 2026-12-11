@@ -7,7 +7,12 @@ library;
 
 import 'dart:convert';
 
+import 'package:collection/collection.dart';
+
 import '/flutter_flow/app_locale.dart';
+import 'agent_model_choices.dart';
+
+export 'agent_model_choices.dart';
 
 /// Capitalize the first character — used as a label fallback when a catalog
 /// entry omits the `label` field. Keeps the rest of the id untouched so we
@@ -51,23 +56,58 @@ class CatalogEnumEntry {
 }
 
 class CatalogModel {
-  CatalogModel({required this.id, required this.label, this.description, this.isDefault = false, this.thinkingEfforts, this.permissionModes, this.defaultThinkingEffort});
+  CatalogModel({
+    required this.id,
+    required this.label,
+    this.description,
+    this.isDefault = false,
+    this.thinkingEfforts,
+    this.permissionModes,
+    this.defaultThinkingEffort,
+    this.efforts,
+    this.defaultEffort,
+    this.more = false,
+    this.hidden = false,
+    this.family,
+    this.familyLabel,
+    this.effort,
+  });
   final String id;
   final String label;
   final String? description;
   final bool isDefault;
-  /// Per-model filter over agent-level `thinkingEfforts`. Currently every
-  /// Claude model supports the full set, so this stays null in the catalog;
-  /// the field exists for future per-model gating.
+  /// Per-model opt-ins over the agent-level `thinkingEfforts` (entries tagged
+  /// `opt_in`). No catalog model sets it today.
   final List<String>? thinkingEfforts;
   /// Per-model filter over agent-level `permissionModes`. Same shape as
   /// `thinkingEfforts`. No Claude model sets it: `auto` is deliberately common,
   /// not opt-in, so a model this build's catalog predates still offers it.
   final List<String>? permissionModes;
-  /// Override the agent-level `thinkingEfforts is_default` for this model.
-  /// Opus 4.7+ default to `xhigh` (they're the only models with the depth
-  /// to justify going above the agent-level `high` baseline).
+  /// Override the agent-level `is_default` effort for this model. No catalog
+  /// model sets it: Claude models start on the agent-level `high`, moved to
+  /// the nearest effort the model takes (see [defaultEffortFor]).
   final String? defaultThinkingEffort;
+
+  // What the machine's CLI reported about this model (backend
+  // `protocol/agent_models.py`, via [CachedAgentEntry]); unset on the static
+  // catalog's entries.
+
+  /// The efforts this model takes, in the agent's order. Null = unknown (the
+  /// agent-level list applies); empty = the model has no effort setting.
+  final List<String>? efforts;
+  /// The effort the agent itself starts this model on.
+  final String? defaultEffort;
+  /// An older version, or one the agent hides (the daemon lists these after
+  /// the rest of their kind).
+  final bool more;
+  /// The agent hides it from its own picker (always [more] too; listed last).
+  final bool hidden;
+  /// For ids that carry their effort (`gemini-3.8-flash-high`): the model
+  /// without it, and that model's label.
+  final String? family;
+  final String? familyLabel;
+  /// The effort this id stands for, within its [family].
+  final String? effort;
 
   factory CatalogModel.fromJson(Map<String, dynamic> json) => CatalogModel(
         id: json['id'] as String,
@@ -77,6 +117,13 @@ class CatalogModel {
         thinkingEfforts: (json['thinking_efforts'] as List?)?.map((e) => e as String).toList(),
         permissionModes: (json['permission_modes'] as List?)?.map((e) => e as String).toList(),
         defaultThinkingEffort: json['default_thinking_effort'] as String?,
+        efforts: (json['efforts'] as List?)?.whereType<String>().toList(),
+        defaultEffort: json['default_effort'] as String?,
+        more: json['more'] == true,
+        hidden: json['hidden'] == true,
+        family: json['family'] as String?,
+        familyLabel: json['family_label'] as String?,
+        effort: json['effort'] as String?,
       );
 }
 
@@ -107,6 +154,18 @@ class CatalogAgent {
   /// false for ACP agents and OpenCode, which only queue. Mirrors
   /// `supports_steer` in the web's agent-catalog.ts.
   final bool supportsSteer;
+
+  /// This agent with its model list and/or permission modes replaced.
+  CatalogAgent copyWith({List<CatalogModel>? models, List<CatalogEnumEntry>? permissionModes}) => CatalogAgent(
+        id: id,
+        label: label,
+        models: models ?? this.models,
+        thinkingEfforts: thinkingEfforts,
+        reasoningEfforts: reasoningEfforts,
+        permissionModes: permissionModes ?? this.permissionModes,
+        modes: modes,
+        supportsSteer: supportsSteer,
+      );
 
   factory CatalogAgent.fromJson(Map<String, dynamic> json) => CatalogAgent(
         id: json['id'] as String,
@@ -146,12 +205,35 @@ class AgentCatalog {
 /// Persisted to FFAppState as JSON; see also api_spawn_session_ws metadata builder.
 class SessionConfig {
   SessionConfig({required this.agent, this.model, this.thinkingEffort, this.reasoningEffort, this.permissionMode, this.opencodeMode});
-  final String agent; // 'claude' | 'codex' | 'opencode'
+  final String agent; // a catalog agent id, or a provider id only a machine knows
   final String? model;
-  final String? thinkingEffort; // claude
+  final String? thinkingEffort; // every agent with an effort setting except Codex (see [usesReasoningEffort])
   final String? reasoningEffort; // codex
-  final String? permissionMode; // claude / codex
+  final String? permissionMode; // claude / codex / pi family / ACP agents
   final String? opencodeMode; // opencode `build|plan`
+
+  /// The effort, in whichever field this agent carries it.
+  String? get effort => usesReasoningEffort(agent) ? reasoningEffort : thinkingEffort;
+
+  /// `{...this, ...patch}`: each field given replaces this one's, and an empty
+  /// string clears it (the "Default" effort, which sends none and leaves the
+  /// model on its own). [effort] goes to whichever field this agent uses.
+  ///
+  /// A picker stores what the user picked this way rather than a reconciled
+  /// config, so a model only another machine's list has (or one still
+  /// loading) is not replaced by a fallback.
+  SessionConfig merged({String? model, String? effort, String? permissionMode, String? opencodeMode}) {
+    String? pick(String? patch, String? current) => patch == null ? current : (patch.isEmpty ? null : patch);
+    final reasoning = usesReasoningEffort(agent);
+    return SessionConfig(
+      agent: agent,
+      model: pick(model, this.model),
+      thinkingEffort: reasoning ? thinkingEffort : pick(effort, thinkingEffort),
+      reasoningEffort: reasoning ? pick(effort, reasoningEffort) : reasoningEffort,
+      permissionMode: pick(permissionMode, this.permissionMode),
+      opencodeMode: pick(opencodeMode, this.opencodeMode),
+    );
+  }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
         'agent': agent,
@@ -193,7 +275,7 @@ class SessionConfig {
       // Pi family (native RPC, not ACP): model + thinking effort + (omp only)
       // permission mode. No legacy `enable_thinking` to dual-write.
       // `default`/`auto` means "keep the agent's own configured model".
-      if (model != null && model != 'default' && model != 'auto') {
+      if (model != null && !isDeferModelId(model)) {
         m['model'] = model;
       }
       if (thinkingEffort != null) m['thinking_effort'] = thinkingEffort;
@@ -202,52 +284,47 @@ class SessionConfig {
       if (opencodeMode != null) m['agent_mode'] = opencodeMode;
       // `default`/`auto` = keep OpenCode's own configured model (don't force
       // one); anything else is an explicit provider/model the user picked.
-      if (model != null && model != 'default' && model != 'auto') m['model'] = model;
+      if (model != null && !isDeferModelId(model)) m['model'] = model;
+      // A model variant; unset keeps the model's own.
+      if (thinkingEffort != null) m['thinking_effort'] = thinkingEffort;
     } else {
       // Generic ACP agents (cursor/gemini/copilot/kimi/hermes and any
-      // catalog-added or synthesized one) and Antigravity: model +
-      // permission_mode pass through; the wrapper applies them best-effort against the agent's live
-      // ACP session state. `default`/`auto` is the "keep the agent's own
-      // model" sentinel and is not sent (the wrapper would skip it anyway).
-      if (model != null && model != 'default' && model != 'auto') m['model'] = model;
+      // catalog-added or synthesized one) and Antigravity: model, effort and
+      // permission_mode pass through; the wrapper applies them best-effort
+      // against the agent's live ACP session state. `default`/`auto` is the
+      // "keep the agent's own model" sentinel and is not sent (the wrapper
+      // would skip it anyway).
+      if (model != null && !isDeferModelId(model)) m['model'] = model;
       if (permissionMode != null) m['permission_mode'] = permissionMode;
+      // The agent's thought_level option, where it has one; Antigravity's
+      // effort is part of the model id and never set here.
+      if (thinkingEffort != null) m['thinking_effort'] = thinkingEffort;
     }
     return m;
   }
 
-  /// Initialize a config from catalog defaults — used when no prior selection
-  /// exists for [agentId], or when the prior selection contains stale values
-  /// no longer in the catalog (plan §3.5 field-init order: stored → default).
+  /// Default config for [agentId], sourced from `is_default` in the catalog
+  /// (and, once a machine's lists are merged in, from what its CLI reported).
   static SessionConfig defaultsFor(AgentCatalog catalog, String agentId) {
-    final agent = catalog.agentById(agentId);
-    if (agent == null) return SessionConfig(agent: agentId);
-    String? defaultOf(List<CatalogEnumEntry> entries) {
-      for (final e in entries) {
-        if (e.isDefault) return e.id;
-      }
-      return entries.isNotEmpty ? entries.first.id : null;
-    }
-
-    String? defaultModel;
-    if (agent.models != null && agent.models!.isNotEmpty) {
-      defaultModel = agent.models!.firstWhere((m) => m.isDefault, orElse: () => agent.models!.first).id;
-    }
-    return SessionConfig(
-      agent: agentId,
-      model: defaultModel,
-      thinkingEffort: agent.thinkingEfforts.isNotEmpty ? defaultOf(agent.thinkingEfforts) : null,
-      reasoningEffort: agent.reasoningEfforts.isNotEmpty ? defaultOf(agent.reasoningEfforts) : null,
-      permissionMode: agent.permissionModes.isNotEmpty ? defaultOf(agent.permissionModes) : null,
-      opencodeMode: agent.modes.isNotEmpty ? defaultOf(agent.modes) : null,
-    );
+    if (catalog.agentById(agentId) == null) return SessionConfig(agent: agentId);
+    return SessionConfig(agent: agentId).reconcileAgainst(catalog);
   }
 
   /// Reconcile a stored config against the live catalog: stale values fall
-  /// back to catalog defaults silently (plan §3.5 step 3). Returns a new
-  /// SessionConfig — never mutates.
-  SessionConfig reconcileAgainst(AgentCatalog catalog) {
+  /// back to catalog defaults (plan §3.5 step 3). Returns a new SessionConfig,
+  /// never mutates. The result is what a picker shows and a spawn sends;
+  /// callers keep storing what the user picked, so a list that changes back
+  /// brings the choice back with it.
+  ///
+  /// [keepUnlistedModel] keeps a model the list doesn't name, with the effort
+  /// stored for it: for a machine's list that hasn't loaded yet (the
+  /// remembered choice may well be on it), and for a running session's gear,
+  /// which shows what the session runs even when no list names it.
+  SessionConfig reconcileAgainst(AgentCatalog catalog, {bool keepUnlistedModel = false}) {
     final agent = catalog.agentById(this.agent);
-    if (agent == null) return SessionConfig.defaultsFor(catalog, this.agent);
+    if (agent == null) {
+      return keepUnlistedModel ? merged() : SessionConfig(agent: this.agent);
+    }
 
     bool inEnum(List<CatalogEnumEntry> entries, String? v) => v != null && entries.any((e) => e.id == v);
     String? defaultEnum(List<CatalogEnumEntry> entries) {
@@ -259,54 +336,61 @@ class SessionConfig {
 
     String? nextModel = model;
     CatalogModel? modelDef;
-    if (agent.models != null) {
-      // No stored model yet — fall back to the catalog default. If the
-      // stored slug isn't in the catalog (e.g. the binary advertises a
-      // model not yet listed here), KEEP the stored value so the
-      // dropdown reflects what's actually running rather than silently
-      // swapping to a catalog default the session isn't using.
-      nextModel ??= agent.models!.firstWhere((m) => m.isDefault, orElse: () => agent.models!.first).id;
-      modelDef = agent.models!.firstWhere((m) => m.id == nextModel, orElse: () => CatalogModel(id: nextModel!, label: nextModel));
+    final models = agent.models;
+    if (models != null && models.isNotEmpty) {
+      modelDef = models.firstWhereOrNull((m) => m.id == nextModel);
+      if (modelDef == null && !(keepUnlistedModel && nextModel != null)) {
+        modelDef = models.firstWhereOrNull((m) => m.isDefault) ?? models.first;
+        nextModel = modelDef.id;
+      }
     } else {
       nextModel = null;
+    }
+
+    // Effort: the stored one while the model takes it, else the model's
+    // default. An unlisted model kept as is keeps its effort too.
+    final storedEffort = effort;
+    String? nextEffort;
+    if (keepUnlistedModel && modelDef == null && storedEffort != null) {
+      nextEffort = storedEffort;
+    } else if (storedEffort != null && effortChoices(agent, modelDef).any((e) => e.id == storedEffort)) {
+      nextEffort = storedEffort;
+    } else {
+      nextEffort = defaultEffortFor(agent, modelDef);
     }
 
     // Per-model filter helper — keeps every "common" entry (opt_in=false)
     // PLUS any opt-in entries the model's per-model array names. Mirrors
     // the additive shape: agent-level is the basic set + label registry;
     // per-model arrays add extras.
-    bool isVisibleForModel(CatalogEnumEntry entry, List<String>? optIns) {
-      if (!entry.optIn) return true;
-      return optIns != null && optIns.contains(entry.id);
-    }
-
-    String? pickWithModelFilter(
-      List<CatalogEnumEntry> entries,
-      List<String>? optIns,
-      String? current, {
-      String? perModelDefault,
-    }) {
+    String? pickWithModelFilter(List<CatalogEnumEntry> entries, List<String>? optIns, String? current) {
       if (entries.isEmpty) return null;
-      final visible = entries.where((e) => isVisibleForModel(e, optIns)).toList();
+      final visible = entries.where((e) => !e.optIn || (optIns?.contains(e.id) ?? false)).toList();
       if (visible.isEmpty) return defaultEnum(entries);
       if (current != null && visible.any((e) => e.id == current)) return current;
-      // Per-model default overrides agent-level is_default (e.g. Opus 4.7+
-      // pick xhigh instead of the agent-level `high` baseline).
-      if (perModelDefault != null && visible.any((e) => e.id == perModelDefault)) {
-        return perModelDefault;
-      }
       return visible.firstWhere((e) => e.isDefault, orElse: () => visible.first).id;
     }
 
+    final reasoning = usesReasoningEffort(agent.id);
     return SessionConfig(
       agent: this.agent,
       model: nextModel,
-      thinkingEffort: pickWithModelFilter(agent.thinkingEfforts, modelDef?.thinkingEfforts, thinkingEffort, perModelDefault: modelDef?.defaultThinkingEffort),
-      reasoningEffort: agent.reasoningEfforts.isEmpty ? null : (inEnum(agent.reasoningEfforts, reasoningEffort) ? reasoningEffort : defaultEnum(agent.reasoningEfforts)),
+      thinkingEffort: reasoning ? null : nextEffort,
+      reasoningEffort: reasoning ? nextEffort : null,
       permissionMode: pickWithModelFilter(agent.permissionModes, modelDef?.permissionModes, permissionMode),
       opencodeMode: agent.modes.isEmpty ? null : (inEnum(agent.modes, opencodeMode) ? opencodeMode : defaultEnum(agent.modes)),
     );
   }
+}
+
+/// What a model picker reconciles against: [catalog] with a machine's lists
+/// merged in, and whether those lists are final. Until they are (still
+/// loading, or the machine is re-reading its agent CLIs), a remembered model
+/// the catalog doesn't name is kept rather than swapped for the default.
+class PickerLists {
+  const PickerLists(this.catalog, {this.settled = true});
+  final AgentCatalog catalog;
+  final bool settled;
 }
 
 /// Two-row breakdown of a SessionConfig for the new-session card. Row 1 is
@@ -331,19 +415,14 @@ List<List<String>> sessionConfigSummaryRows(AgentCatalog catalog, SessionConfig 
     );
     row2.add(p.label);
   }
-  if (config.agent == 'claude' && config.thinkingEffort != null && agent?.thinkingEfforts.isNotEmpty == true) {
-    final t = agent!.thinkingEfforts.firstWhere(
-      (e) => e.id == config.thinkingEffort,
-      orElse: () => CatalogEnumEntry(id: config.thinkingEffort!, label: config.thinkingEffort!),
-    );
-    row2.add(tr().agentCatalogThinkingLabel(t.label));
-  }
-  if (config.agent == 'codex' && config.reasoningEffort != null && agent?.reasoningEfforts.isNotEmpty == true) {
-    final r = agent!.reasoningEfforts.firstWhere(
-      (e) => e.id == config.reasoningEffort,
-      orElse: () => CatalogEnumEntry(id: config.reasoningEffort!, label: config.reasoningEffort!),
-    );
-    row2.add(tr().agentCatalogReasoningLabel(r.label));
+  final effort = config.effort;
+  if (effort != null) {
+    final label = effortLabel(effort, agent);
+    row2.add(switch (config.agent) {
+      'codex' => tr().agentCatalogReasoningLabel(label),
+      'claude' => tr().agentCatalogThinkingLabel(label),
+      _ => tr().agentCatalogEffortLabel(label),
+    });
   }
   if (config.agent == 'opencode' && config.opencodeMode != null && agent?.modes.isNotEmpty == true) {
     final m = agent!.modes.firstWhere(
@@ -436,9 +515,13 @@ String sessionConfigSummary(AgentCatalog catalog, SessionConfig config) {
 }
 
 /// Baked-in fallback used at cold start when the catalog endpoint is
-/// unreachable. Keep in sync with `vicoa-backend/src/shared/agent_catalog.py`.
+/// unreachable. Keep in sync with `backend/src/protocol/agent_catalog.py`.
 /// Refresh process and upstream slug discovery: docs/agents/agent-catalog.md.
-/// Version 2026-06-14-9.
+///
+/// Its model lists only stand in for a machine that hasn't reported its own
+/// (see [catalogWithCachedModels]). No Claude model carries
+/// `default_thinking_effort`: every one starts on the agent-level `high`,
+/// moved to the nearest effort the machine's CLI says the model takes.
 ///
 /// **Never delete a model entry, even after upstream retires it.** Spawn-time
 /// `session_config` rows persisted on `agent_instances` reference model ids
@@ -450,7 +533,7 @@ String sessionConfigSummary(AgentCatalog catalog, SessionConfig config) {
 /// the flag today; this comment is the rule.
 const String _agentCatalogFallbackJson = r'''
 {
-  "version": "2026-11-26-2",
+  "version": "2026-12-11-1",
   "min_cli_version": "1.20.0",
   "min_client_version": "0.42.0",
   "agents": [
@@ -460,13 +543,13 @@ const String _agentCatalogFallbackJson = r'''
       "supports_steer": true,
       "models": [
         {"id": "claude-fable-5-2", "label": "Fable 5.2"},
-        {"id": "claude-fable-5", "label": "Fable 5", "default_thinking_effort": "xhigh"},
+        {"id": "claude-fable-5", "label": "Fable 5"},
         {"id": "claude-opus-5-5", "label": "Opus 5.5"},
         {"id": "claude-sonnet-5-5", "label": "Sonnet 5.5"},
         {"id": "claude-haiku-5-5", "label": "Haiku 5.5"},
-        {"id": "claude-opus-5", "label": "Opus 5", "default_thinking_effort": "xhigh"},
-        {"id": "claude-opus-4-8", "label": "Opus 4.8", "default_thinking_effort": "xhigh"},
-        {"id": "claude-opus-4-7", "label": "Opus 4.7", "default_thinking_effort": "xhigh"},
+        {"id": "claude-opus-5", "label": "Opus 5"},
+        {"id": "claude-opus-4-8", "label": "Opus 4.8"},
+        {"id": "claude-opus-4-7", "label": "Opus 4.7"},
         {"id": "claude-opus-4-6", "label": "Opus 4.6"},
         {"id": "claude-opus-4-6[1m]", "label": "Opus 4.6 1M"},
         {"id": "claude-sonnet-5", "label": "Sonnet 5", "is_default": true},
@@ -706,30 +789,126 @@ List<CatalogEnumEntry>? _cachedModesAsPermissionModes(List<Map<String, String>>?
   ];
 }
 
-/// Return [base] with each agent's model list replaced by the machine's cached
-/// real models when present (keyed by agent id, `{agentId: [{id,label}]}`).
-/// Agents without a cached entry keep their static catalog defaults. Used so
-/// the new-session picker shows a machine's actual models once an agent has
-/// run there once — or, since a daemon `provider-probe` also fills the cache,
-/// once it has been Checked/Added from the desktop's Providers page (the
-/// catalog only ships placeholders for ACP agents, and for Claude it can't
-/// know the machine's own custom slugs).
+/// One entry of a machine's `machine_agent_models` row, or of a running
+/// session's `available_models`: `{id, label}` plus whatever the agent's CLI
+/// told the daemon (backend `protocol/agent_models.py`; the [CatalogModel]
+/// fields of the same names). A daemon or session from before those facts
+/// sends only id + label. Mirrors `CachedAgentEntry` in the web's
+/// agent-catalog.ts.
+class CachedAgentEntry {
+  const CachedAgentEntry({
+    required this.id,
+    required this.label,
+    this.efforts,
+    this.defaultEffort,
+    this.isDefault = false,
+    this.more = false,
+    this.hidden = false,
+    this.family,
+    this.familyLabel,
+    this.effort,
+  });
+  final String id;
+  final String label;
+  final List<String>? efforts;
+  final String? defaultEffort;
+  final bool isDefault;
+  final bool more;
+  final bool hidden;
+  final String? family;
+  final String? familyLabel;
+  final String? effort;
+
+  /// One JSON entry, every fact type-checked (the row is JSON); null without
+  /// an id.
+  static CachedAgentEntry? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final rawId = raw['id'];
+    if (rawId == null) return null;
+    final id = rawId.toString();
+    if (id.isEmpty) return null;
+    String? text(String key) {
+      final value = raw[key];
+      return value is String ? value : null;
+    }
+
+    final efforts = raw['efforts'];
+    return CachedAgentEntry(
+      id: id,
+      label: (raw['label'] ?? id).toString(),
+      efforts: efforts is List ? efforts.whereType<String>().toList() : null,
+      defaultEffort: text('default_effort'),
+      isDefault: raw['is_default'] == true,
+      more: raw['more'] == true,
+      hidden: raw['hidden'] == true,
+      family: text('family'),
+      familyLabel: text('family_label'),
+      effort: text('effort'),
+    );
+  }
+
+  /// Every usable entry of a JSON list, in order.
+  static List<CachedAgentEntry> listFromJson(Object? raw) => raw is List ? raw.map(CachedAgentEntry.fromJson).whereType<CachedAgentEntry>().toList() : const [];
+}
+
+/// The "let the agent pick its own model" ids: never sent as a model.
+bool isDeferModelId(String? id) => id == 'default' || id == 'auto';
+
+/// The model [entry] describes, over what the catalog says of the same id
+/// ([known], when it has heard of it): the machine's entry wins on what its
+/// CLI reported (efforts, default, grouping), the catalog fills in what only
+/// Vicoa knows (`permission_modes`, a description). When the CLI named its
+/// own default ([liveDefault]), that one is the default.
+CatalogModel _liveModel(CatalogModel? known, CachedAgentEntry entry, {required bool liveDefault}) {
+  final label = normalizeModelLabel(entry.id, entry.label.isEmpty ? entry.id : entry.label);
+  return CatalogModel(
+    id: entry.id,
+    label: (known != null && entry.label.isEmpty) ? known.label : label,
+    description: known?.description,
+    isDefault: liveDefault ? entry.isDefault : (known?.isDefault ?? false),
+    thinkingEfforts: known?.thinkingEfforts,
+    permissionModes: known?.permissionModes,
+    defaultThinkingEffort: known?.defaultThinkingEffort,
+    efforts: entry.efforts ?? known?.efforts,
+    defaultEffort: entry.defaultEffort ?? known?.defaultEffort,
+    more: entry.more || (known?.more ?? false),
+    hidden: entry.hidden || (known?.hidden ?? false),
+    family: entry.family ?? known?.family,
+    familyLabel: entry.familyLabel ?? known?.familyLabel,
+    effort: entry.effort ?? known?.effort,
+  );
+}
+
+/// Return [base] with each agent's model list replaced by the machine's
+/// lists when present (keyed by agent id), each entry carrying what the
+/// agent's CLI reported about the model ([CachedAgentEntry]). Agents without
+/// a list keep their static catalog defaults. A daemon lists the agents it
+/// can ask without a session (Claude, Codex, the Pi family, Antigravity,
+/// OpenCode) on its own; an ACP agent's list lands once one of its sessions
+/// has run there, or a `provider-probe` filled it in.
+///
+/// When the CLI names its own default model, that one is the default: the
+/// catalog's pick (a model this account may not even have) steps aside, and
+/// is only listed if the machine has it. The catalog's "let the agent pick"
+/// sentinel (`default`/`auto`, see [isDeferModelId]) stays on top while the
+/// CLI names no default, so a stored default still matches an entry and the
+/// spawn keeps deferring (toSpawnMetadata sends no model for it). A concrete
+/// catalog default (Codex's) is a model like any other, never prepended.
 ///
 /// [cachedModes] is the agent's ACP session modes (`{agentId: [{id,label}]}`,
 /// only for agents whose source reported them); [agentLabels] the daemon's
 /// `agent_labels` map. Cached ids the static catalog cannot describe (a
 /// catalog-added agent such as Qwen Code, or a provider hand-written into
-/// the machine's config) get a synthesized entry appended — the `default`
-/// sentinel (never sent as a model) plus the cached models, and the cached
+/// the machine's config) get a synthesized entry appended: the `default`
+/// sentinel while the agent names no default, then its models, and the cached
 /// modes as `permissionModes`, the field the generic ACP spawn path forwards
-/// as the initial session mode. Without this the sheet had no model/mode
-/// picker at all for such an agent. A static entry with no curated mode list
+/// as the initial session mode. A static entry with no curated mode list
 /// (Copilot, Kimi, Hermes) takes the cached modes too.
 ///
-/// Keep in sync with `vicoa-web/lib/agent-catalog.ts` `catalogWithCachedModels`.
+/// Keep in sync with `apps/web/lib/agent-catalog.ts` `catalogWithCachedModels`.
 AgentCatalog catalogWithCachedModels(
   AgentCatalog base,
-  Map<String, List<Map<String, String>>> cachedByAgent, {
+  Map<String, List<CachedAgentEntry>> cachedByAgent, {
   Map<String, List<Map<String, String>>> cachedModes = const {},
   Map<String, String> agentLabels = const {},
 }) {
@@ -740,11 +919,12 @@ AgentCatalog catalogWithCachedModels(
       .toList()
     ..sort();
   final synthesized = synthesizedIds.map((id) {
+    final cached = [for (final e in cachedByAgent[id]!) if (e.id != 'default') e];
+    final liveDefault = cached.any((e) => e.isDefault);
     final models = <CatalogModel>[
-      CatalogModel(id: 'default', label: 'Default', isDefault: true),
-      for (final e in cachedByAgent[id]!)
-        if (e['id'] != 'default')
-          CatalogModel(id: e['id']!, label: normalizeModelLabel(e['id']!, e['label'] ?? e['id']!)),
+      // The agent named its own default: that one is the default, no sentinel.
+      if (!liveDefault) CatalogModel(id: 'default', label: 'Default', isDefault: true),
+      for (final e in cached) _liveModel(null, e, liveDefault: liveDefault),
     ];
     final label = agentLabels[id];
     return CatalogAgent(
@@ -761,67 +941,16 @@ AgentCatalog catalogWithCachedModels(
     final cached = cachedByAgent[a.id];
     final modesForA = a.permissionModes.isNotEmpty ? null : _cachedModesAsPermissionModes(cachedModes[a.id]);
     if (cached == null || cached.isEmpty) {
-      if (modesForA == null) return a;
-      return CatalogAgent(
-        id: a.id,
-        label: a.label,
-        models: a.models,
-        thinkingEfforts: a.thinkingEfforts,
-        reasoningEfforts: a.reasoningEfforts,
-        permissionModes: modesForA,
-        modes: a.modes,
-        supportsSteer: a.supportsSteer,
-      );
+      return modesForA == null ? a : a.copyWith(permissionModes: modesForA);
     }
-    // A machine reports only `{id, label}` — no capability metadata. Carry the
-    // catalog entry's fields over for ids we already know (isDefault,
-    // permissionModes, defaultThinkingEffort, …); without this, the pickers
-    // silently lose per-model behaviour (the Opus `xhigh` default) the moment
-    // an agent starts reporting its models — which is what happened when
-    // headless Claude began PATCHing `available_models`. Unknown slugs (a
-    // user's ANTHROPIC_MODEL) keep the common set only.
+    final liveDefault = cached.any((e) => e.isDefault);
     final catalogById = {for (final m in a.models ?? const <CatalogModel>[]) m.id: m};
-    final models = cached.map((e) {
-      final id = e['id']!;
-      final label = normalizeModelLabel(id, e['label'] ?? id);
-      final known = catalogById[id];
-      if (known == null) return CatalogModel(id: id, label: label);
-      return CatalogModel(
-        id: known.id,
-        label: label.isEmpty ? known.label : label,
-        description: known.description,
-        isDefault: known.isDefault,
-        thinkingEfforts: known.thinkingEfforts,
-        permissionModes: known.permissionModes,
-        defaultThinkingEffort: known.defaultThinkingEffort,
-      );
-    }).toList();
-    // Keep the agent's "defer to its own model" sentinel (the isDefault
-    // catalog entry, e.g. `auto`/`default`) at the top. The cached list is the
-    // machine's *real* models and never includes that synthetic id, so without
-    // this a stored default would no longer match any entry — the picker would
-    // render "—" and the spawn would lose the defer behaviour
-    // (toSpawnMetadata skips sending a model for auto/default).
-    CatalogModel? sentinel;
-    for (final m in a.models ?? const <CatalogModel>[]) {
-      if (m.isDefault) {
-        sentinel = m;
-        break;
-      }
-    }
-    if (sentinel != null && !models.any((m) => m.id == sentinel!.id)) {
+    final models = [for (final e in cached) _liveModel(catalogById[e.id], e, liveDefault: liveDefault)];
+    final sentinel = liveDefault ? null : a.models?.firstWhereOrNull((m) => m.isDefault && isDeferModelId(m.id));
+    if (sentinel != null && !models.any((m) => m.id == sentinel.id)) {
       models.insert(0, sentinel);
     }
-    return CatalogAgent(
-      id: a.id,
-      label: a.label,
-      models: models,
-      thinkingEfforts: a.thinkingEfforts,
-      reasoningEfforts: a.reasoningEfforts,
-      permissionModes: modesForA ?? a.permissionModes,
-      modes: a.modes,
-      supportsSteer: a.supportsSteer,
-    );
+    return a.copyWith(models: models, permissionModes: modesForA);
   }).toList();
   return AgentCatalog(
     version: base.version,
@@ -829,4 +958,18 @@ AgentCatalog catalogWithCachedModels(
     minClientVersion: base.minClientVersion,
     agents: [...agents, ...synthesized],
   );
+}
+
+/// The agent a running session's gear offers: [agentId] as [base] has it,
+/// with the model list the session reported ([live], with what its agent said
+/// about each model) in place of the catalog's. Only the reported ids: the
+/// catalog's "let the agent pick" sentinel means nothing mid-session. The
+/// catalog's own entry when nothing was reported (older daemon); null when
+/// the catalog doesn't know the agent either.
+CatalogAgent? sessionGearAgent(AgentCatalog base, String agentId, List<CachedAgentEntry> live) {
+  if (live.isEmpty) return base.agentById(agentId);
+  final merged = catalogWithCachedModels(base, {agentId: live}).agentById(agentId);
+  if (merged == null) return null;
+  final liveIds = {for (final e in live) e.id};
+  return merged.copyWith(models: [for (final m in merged.models ?? const <CatalogModel>[]) if (liveIds.contains(m.id)) m]);
 }

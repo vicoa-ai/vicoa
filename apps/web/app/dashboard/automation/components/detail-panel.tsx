@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { X } from 'lucide-react';
 import { cn, toAbsolutePath } from '@/lib/utils';
 import { isMachineOnline } from '@/lib/session-liveness';
@@ -13,6 +13,7 @@ import { MentionPromptField } from '@/components/mention-prompt-field';
 import type { AgentType } from '@/lib/constants/slash-commands';
 import {
   AGENT_CATALOG_FALLBACK,
+  catalogWithCachedModels,
   defaultsFor,
   reconcileAgainst,
   type AgentCatalog,
@@ -22,9 +23,11 @@ import type {
   AgentProfile,
   AutomationResponse,
   getBackendAPI,
+  MachineAgentModelsCache,
   MachineSummary,
   ProjectResponse,
 } from '@/lib/backend-api';
+import { readAgentLabels } from '@/lib/desktop-provider-config';
 import {
   automationToDraft,
   defaultScheduleDraft,
@@ -124,6 +127,38 @@ export function DetailPanel({
   // to save (create mode always shows Create).
   const [dirty, setDirty] = useState(false);
 
+  // The selected machine's own model lists, so the agent chips offer what its
+  // CLIs have (the new-session picker's source). Until they arrive, a stored
+  // model the catalog doesn't list is kept as it is.
+  const [machineModels, setMachineModels] = useState<
+    { machineId: string; cache: MachineAgentModelsCache } | null
+  >(null);
+  useEffect(() => {
+    if (!machineId) return;
+    let cancelled = false;
+    api
+      .getMachineAgentModels(machineId)
+      .catch((): MachineAgentModelsCache => ({ models: {}, modes: {} }))
+      .then((cache) => {
+        if (!cancelled) setMachineModels({ machineId, cache });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [api, machineId]);
+  const machineListsLoaded = !!machineId && machineModels?.machineId === machineId;
+  const listsMachine = machines.find((m) => m.machine_id === machineId);
+  const editorCatalog = useMemo(
+    () =>
+      machineListsLoaded && machineModels
+        ? catalogWithCachedModels(catalog, machineModels.cache.models, {
+            modes: machineModels.cache.modes,
+            labels: readAgentLabels(listsMachine),
+          })
+        : catalog,
+    [catalog, machineListsLoaded, machineModels, listsMachine],
+  );
+
   // Re-seed when the selected automation changes (or create mode opens).
   useEffect(() => {
     setError(null);
@@ -137,8 +172,12 @@ export function DetailPanel({
         mode: automation.worktree?.mode ?? 'none',
         path: automation.worktree?.path ?? null,
       });
+      // Kept unlisted: the static catalog can't name a model only the
+      // machine's lists have, and the editor shows the reconciled view anyway.
       setSessionConfig(
-        reconcileAgainst(automation.session_config as unknown as SessionConfig, catalog),
+        reconcileAgainst(automation.session_config as unknown as SessionConfig, catalog, {
+          keepUnlistedModel: true,
+        }),
       );
       setAgentProfileId(automation.agent_profile_id ?? null);
       setTargetSession(targetOf(automation));
@@ -363,12 +402,14 @@ export function DetailPanel({
               setSessionConfig(
                 reconcileAgainst(
                   { ...(profile.config as unknown as SessionConfig), agent: profile.agent },
-                  catalog,
+                  editorCatalog,
+                  { keepUnlistedModel: !machineListsLoaded },
                 ),
               );
             }
           })}
-          catalog={catalog}
+          catalog={editorCatalog}
+          keepUnlistedModel={!machineListsLoaded}
         />
 
         <FrequencySection draft={schedule} patch={patchSchedule} />

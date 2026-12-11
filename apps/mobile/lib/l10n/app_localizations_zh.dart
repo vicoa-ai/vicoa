@@ -216,6 +216,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get addToChatTakePhoto => '相机';
 
   @override
+  String agentCatalogEffortLabel(Object label) {
+    return '强度 - $label';
+  }
+
+  @override
   String agentCatalogReasoningLabel(Object label) {
     return '推理 - $label';
   }
@@ -383,6 +388,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get agentConfigAgent => 'Agent';
+
+  @override
+  String get agentConfigEffort => '强度';
+
+  @override
+  String get agentConfigEffortDefault => '默认';
 
   @override
   String get agentConfigMode => '模式';

@@ -27,12 +27,27 @@ export interface CatalogModel {
   label: string;
   description?: string;
   is_default?: boolean;
-  /** Per-model filter over the agent-level `thinking_efforts`. Currently every Claude model supports the full set; field stays for future gating. */
+  /** Per-model filter over the agent-level `thinking_efforts` (opt-in entries). */
   thinking_efforts?: string[];
-  /** Override the agent-level `is_default` for this model (Opus 4.7+ → `xhigh`). */
+  /** Override the agent-level `is_default` effort for this model. */
   default_thinking_effort?: string;
   /** Per-model filter over the agent-level `permission_modes` (Sonnet 4.6+ and Opus 4.7+ carry `auto`). */
   permission_modes?: string[];
+  // What the machine's CLI reported about this model (backend
+  // `protocol/agent_models.py`); absent on the static catalog's entries.
+  /** The efforts this model takes, in the agent's order. `[]` = no effort setting. */
+  efforts?: string[];
+  /** The effort the agent itself starts this model on. */
+  default_effort?: string;
+  /** An older version, or one the agent hides (the daemon lists these after the rest of their kind). */
+  more?: boolean;
+  /** The agent hides it from its own picker (always `more` too; listed last). */
+  hidden?: boolean;
+  /** For ids that carry their effort (`gemini-3.8-flash-high`): the model without it. */
+  family?: string;
+  family_label?: string;
+  /** The effort this id stands for, within its `family`. */
+  effort?: string;
 }
 
 export interface CatalogAgent {
@@ -126,10 +141,42 @@ export function normalizeModelLabel(id: string, label: string): string {
   return label.endsWith(suffix) ? label.slice(0, -suffix.length) : label;
 }
 
-/** One cached `{id, label}` entry as the machine's `machine_agent_models` row stores it. */
+/**
+ * One entry of the machine's `machine_agent_models` row: `{id, label}` plus
+ * whatever its CLI told the daemon (the `CatalogModel` fields of the same
+ * names). A daemon or session from before those facts sends only id + label.
+ */
 export interface CachedAgentEntry {
   id: string;
   label: string;
+  efforts?: string[];
+  default_effort?: string;
+  is_default?: boolean;
+  more?: boolean;
+  hidden?: boolean;
+  family?: string;
+  family_label?: string;
+  effort?: string;
+}
+
+/** The facts a cached entry adds to a model, type-checked (the row is JSON). */
+function liveFacts(entry: CachedAgentEntry): Partial<CatalogModel> {
+  const out: Partial<CatalogModel> = {};
+  if (Array.isArray(entry.efforts)) {
+    out.efforts = entry.efforts.filter((e): e is string => typeof e === 'string');
+  }
+  if (typeof entry.default_effort === 'string') out.default_effort = entry.default_effort;
+  if (entry.more === true) out.more = true;
+  if (entry.hidden === true) out.hidden = true;
+  if (typeof entry.family === 'string') out.family = entry.family;
+  if (typeof entry.family_label === 'string') out.family_label = entry.family_label;
+  if (typeof entry.effort === 'string') out.effort = entry.effort;
+  return out;
+}
+
+/** The "let the agent pick its own model" ids: never sent as a model. */
+export function isDeferModelId(id: string | undefined): boolean {
+  return id === 'default' || id === 'auto';
 }
 
 /**
@@ -175,11 +222,17 @@ export function catalogWithCachedModels(
     .filter((id) => !known.has(id) && (cachedByAgent[id]?.length ?? 0) > 0)
     .sort()
     .map((id) => {
+      const cached = cachedByAgent[id].filter((m) => m.id !== SYNTHESIZED_DEFAULT_MODEL.id);
+      const liveDefault = cached.some((m) => m.is_default === true);
       const models: CatalogModel[] = [
-        { ...SYNTHESIZED_DEFAULT_MODEL },
-        ...cachedByAgent[id]
-          .filter((m) => m.id !== SYNTHESIZED_DEFAULT_MODEL.id)
-          .map((m) => ({ id: m.id, label: normalizeModelLabel(m.id, m.label || m.id) })),
+        // The agent named its own default: that one is the default, no sentinel.
+        ...(liveDefault ? [] : [{ ...SYNTHESIZED_DEFAULT_MODEL }]),
+        ...cached.map((m) => ({
+          id: m.id,
+          label: normalizeModelLabel(m.id, m.label || m.id),
+          ...liveFacts(m),
+          ...(m.is_default === true ? { is_default: true } : {}),
+        })),
       ];
       const entry: CatalogAgent = {
         id,
@@ -199,27 +252,37 @@ export function catalogWithCachedModels(
       // and Gemini keep their verified catalog lists.
       const cachedModes = a.permission_modes?.length ? undefined : cachedModesAsPermissionModes(extras.modes?.[a.id]);
       if (!cached || cached.length === 0) return cachedModes ? { ...a, permission_modes: cachedModes } : a;
-      // A machine reports only `{id, label}` — no capability metadata. Carry the
-      // catalog entry's fields over for ids we already know (`is_default`,
-      // `permission_modes`, `default_thinking_effort`, …); without this, the
-      // pickers silently lose per-model behaviour (the Opus `xhigh` default)
-      // the moment an agent starts reporting its models — which is exactly
-      // what happened when headless Claude began PATCHing `available_models`.
-      // Genuinely custom ids (a user's ANTHROPIC_MODEL slug, an ACP variant)
-      // keep the common set only.
+      // The machine's entry wins on what its CLI reported (efforts, default,
+      // grouping); the catalog entry fills in what only Vicoa knows about an id
+      // it has heard of (`permission_modes`, a description). Genuinely custom
+      // ids (a user's ANTHROPIC_MODEL slug, an ACP variant) keep the common
+      // set only.
+      const liveDefault = cached.some((m) => m.is_default === true);
       const catalogById = new Map((a.models ?? []).map((m) => [m.id, m] as const));
       const cachedModels: CatalogModel[] = cached.map((m) => {
         const known = catalogById.get(m.id);
         const label = normalizeModelLabel(m.id, m.label || m.id);
-        return known ? { ...known, label: m.label ? label : known.label } : { id: m.id, label };
+        const merged: CatalogModel = known
+          ? { ...known, label: m.label ? label : known.label, ...liveFacts(m) }
+          : { id: m.id, label, ...liveFacts(m) };
+        // When the CLI named its default, it is the default: the catalog's own
+        // pick (a model this account may not even have) steps aside.
+        if (liveDefault) {
+          if (m.is_default === true) merged.is_default = true;
+          else delete merged.is_default;
+        }
+        return merged;
       });
-      // Keep the agent's "defer to its own model" sentinel (the is_default
-      // catalog entry, e.g. `auto`/`default`) at the top of the list. The
-      // cached list is the machine's *real* models and never includes that
-      // synthetic id, so without this a stored default would no longer match
-      // any entry — the picker would render "—" and the spawn would lose the
-      // defer behaviour (toSpawnMetadata skips sending a model for auto/default).
-      const sentinel = a.models?.find((m) => m.is_default);
+      // Keep the agent's "defer to its own model" sentinel (`auto`/`default`)
+      // at the top while the CLI names no default of its own: the cached list
+      // is the machine's real models and never includes that synthetic id, so
+      // without it a stored default would match no entry and the spawn would
+      // lose the defer behaviour (toSpawnMetadata sends no model for it). Only
+      // the sentinel ids: a concrete catalog default (Codex's) is a model like
+      // any other and is listed only if the machine has it.
+      const sentinel = liveDefault
+        ? undefined
+        : a.models?.find((m) => m.is_default && isDeferModelId(m.id));
       const models = sentinel && !cachedModels.some((m) => m.id === sentinel.id)
         ? [{ ...sentinel }, ...cachedModels]
         : cachedModels;
@@ -249,7 +312,7 @@ function cachedModesAsPermissionModes(modes: CachedAgentEntry[] | undefined): Ca
 export interface SessionConfig {
   agent: RemoteAgentType | string;
   model?: string;
-  /** claude */
+  /** Every agent with an effort setting except Codex (see `effortField`). */
   thinking_effort?: string;
   /** codex */
   reasoning_effort?: string;
@@ -259,38 +322,211 @@ export interface SessionConfig {
   opencode_mode?: string;
 }
 
-/** Default config for a given agent, sourced from `is_default` in the catalog. */
-export function defaultsFor(catalog: AgentCatalog, agentId: string): SessionConfig {
-  const agent = agentById(catalog, agentId);
-  if (!agent) return { agent: agentId };
+// ---------------------------------------------------------------------------
+// Efforts
+// ---------------------------------------------------------------------------
 
-  const defaultOf = (entries?: CatalogEnumEntry[]) => {
-    if (!entries || entries.length === 0) return undefined;
-    return entries.find((e) => e.is_default)?.id ?? entries[0].id;
-  };
+/** Labels for effort ids no agent-level list names (a CLI adds them first). */
+export const EFFORT_LABELS: Record<string, string> = {
+  max: 'Max',
+  ultra: 'Ultra',
+  xhigh: 'Extra High',
+  high: 'High',
+  medium: 'Medium',
+  low: 'Low',
+  minimal: 'Minimal',
+  none: 'None',
+  off: 'Off',
+};
 
-  let defaultModel: string | undefined;
-  if (agent.models && agent.models.length > 0) {
-    defaultModel = (agent.models.find((m) => m.is_default) ?? agent.models[0]).id;
-  }
+/** Low to high, for ordering a model's efforts and finding the nearest one. */
+const EFFORT_RANK = new Map<string, number>(
+  ['off', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'ultra', 'max'].map((id, i) => [id, i]),
+);
 
-  return {
-    agent: agentId,
-    model: defaultModel,
-    thinking_effort: defaultOf(agent.thinking_efforts),
-    reasoning_effort: defaultOf(agent.reasoning_efforts),
-    permission_mode: defaultOf(agent.permission_modes),
-    opencode_mode: defaultOf(agent.modes),
-  };
+/** Which `SessionConfig` field carries an agent's effort. */
+export function effortField(agentId: string): 'thinking_effort' | 'reasoning_effort' {
+  return agentId === 'codex' ? 'reasoning_effort' : 'thinking_effort';
+}
+
+function agentEffortList(agent: CatalogAgent): CatalogEnumEntry[] {
+  return (effortField(agent.id) === 'reasoning_effort' ? agent.reasoning_efforts : agent.thinking_efforts) ?? [];
+}
+
+/** Display label for an effort id: the agent's own, else a generic one. */
+export function effortLabel(id: string, agent?: CatalogAgent): string {
+  const own = agent ? agentEffortList(agent).find((e) => e.id === id)?.label : undefined;
+  if (own) return own;
+  if (EFFORT_LABELS[id]) return EFFORT_LABELS[id];
+  return id
+    .split(/[-_]/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ');
 }
 
 /**
- * Reconcile a stored config against the live catalog. Stale values silently
- * fall back to catalog defaults (plan §3.5 step 3); never mutates input.
+ * A model's effort ids in the direction the agent's list reads (Claude top
+ * down, Codex bottom up), so a new id lands where it belongs. Without an
+ * agent-level list the CLI's own order stands.
  */
-export function reconcileAgainst(config: SessionConfig, catalog: AgentCatalog): SessionConfig {
+function orderEfforts(ids: string[], agentList: CatalogEnumEntry[]): string[] {
+  const unique = Array.from(new Set(ids));
+  const first = agentList.length > 1 ? EFFORT_RANK.get(agentList[0].id) : undefined;
+  const last = agentList.length > 1 ? EFFORT_RANK.get(agentList[agentList.length - 1].id) : undefined;
+  if (first === undefined || last === undefined) return unique;
+  const sign = first > last ? -1 : 1;
+  const ranked = unique
+    .filter((id) => EFFORT_RANK.has(id))
+    .sort((a, b) => sign * (EFFORT_RANK.get(a)! - EFFORT_RANK.get(b)!));
+  return [...ranked, ...unique.filter((id) => !EFFORT_RANK.has(id))];
+}
+
+/**
+ * The efforts to offer for `model`: the ones its CLI reported when the
+ * machine said (an empty list means the model has none), else the catalog's
+ * agent-level list with its per-model opt-ins.
+ */
+export function effortChoices(agent: CatalogAgent, model: CatalogModel | undefined): CatalogEnumEntry[] {
+  const agentList = agentEffortList(agent);
+  if (model?.efforts) {
+    return orderEfforts(model.efforts, agentList).map((id) => ({ id, label: effortLabel(id, agent) }));
+  }
+  const optIns = new Set(model?.thinking_efforts ?? []);
+  return agentList.filter((e) => !e.opt_in || optIns.has(e.id));
+}
+
+/** `target` if offered, else the offered effort closest to it (the lower on a tie). */
+export function nearestEffort(target: string, ids: string[]): string | undefined {
+  if (ids.length === 0) return undefined;
+  if (ids.includes(target)) return target;
+  const want = EFFORT_RANK.get(target);
+  if (want === undefined) return ids[0];
+  let best: string | undefined;
+  let bestRank = 0;
+  let bestDistance = Infinity;
+  for (const id of ids) {
+    const rank = EFFORT_RANK.get(id);
+    if (rank === undefined) continue;
+    const distance = Math.abs(rank - want);
+    if (distance < bestDistance || (distance === bestDistance && rank < bestRank)) {
+      best = id;
+      bestRank = rank;
+      bestDistance = distance;
+    }
+  }
+  return best ?? ids[0];
+}
+
+/**
+ * The effort a new session of `model` starts on: what the agent itself
+ * starts the model on (Codex reports it), else the catalog's choice for the
+ * agent, moved to the nearest effort the model takes. `undefined` for an
+ * agent with no catalog list (OpenCode, the ACP agents): their own default
+ * stands and no effort is sent.
+ */
+export function defaultEffortFor(agent: CatalogAgent, model: CatalogModel | undefined): string | undefined {
+  const agentList = agentEffortList(agent);
+  if (agentList.length === 0) return undefined;
+  const choices = effortChoices(agent, model).map((e) => e.id);
+  const wanted =
+    model?.default_effort ??
+    model?.default_thinking_effort ??
+    (agentList.find((e) => e.is_default) ?? agentList[0]).id;
+  return nearestEffort(wanted, choices);
+}
+
+/**
+ * For an agent whose model ids carry their effort (Antigravity's
+ * `gemini-3.8-flash-high`): the efforts of `modelId`'s family, each with the
+ * id that picks it. Empty when the model has no family or only one effort.
+ */
+export function familyEffortChoices(
+  agent: CatalogAgent,
+  modelId: string | undefined,
+): { id: string; label: string; modelId: string }[] {
+  const models = agent.models ?? [];
+  const current = models.find((m) => m.id === modelId);
+  if (!current?.family) return [];
+  const members = models.filter((m) => m.family === current.family && m.effort);
+  if (members.length < 2) return [];
+  return members
+    .slice()
+    .sort((a, b) => (EFFORT_RANK.get(b.effort!) ?? -1) - (EFFORT_RANK.get(a.effort!) ?? -1))
+    .map((m) => ({ id: m.effort!, label: effortLabel(m.effort!, agent), modelId: m.id }));
+}
+
+/** One row of a model picker. */
+export interface PickerModel {
+  id: string;
+  label: string;
+}
+
+/**
+ * The rows a model picker shows: one per model, except that a family of ids
+ * differing only in their effort is one row (labelled without the effort,
+ * which gets its own picker). A family row stands for the selected member when
+ * it holds it, else the member at the current effort, the agent's default or
+ * the first. Rows keep the list's order.
+ */
+export function pickerModels(agent: CatalogAgent | undefined, currentModelId: string | undefined): PickerModel[] {
+  const models = agent?.models ?? [];
+  const currentEffort = models.find((m) => m.id === currentModelId)?.effort;
+  const out: PickerModel[] = [];
+  const seenFamilies = new Set<string>();
+  for (const m of models) {
+    if (!m.family) {
+      out.push({ id: m.id, label: m.label });
+      continue;
+    }
+    if (seenFamilies.has(m.family)) continue;
+    seenFamilies.add(m.family);
+    const members = models.filter((x) => x.family === m.family);
+    const pick =
+      members.find((x) => x.id === currentModelId) ??
+      members.find((x) => currentEffort !== undefined && x.effort === currentEffort) ??
+      members.find((x) => x.is_default) ??
+      members[0];
+    out.push({ id: pick.id, label: m.family_label ?? m.family });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Defaults and reconciling a stored config
+// ---------------------------------------------------------------------------
+
+function defaultModelOf(agent: CatalogAgent): CatalogModel | undefined {
+  return agent.models?.find((m) => m.is_default) ?? agent.models?.[0];
+}
+
+/** Default config for a given agent, sourced from `is_default` in the catalog. */
+export function defaultsFor(catalog: AgentCatalog, agentId: string): SessionConfig {
+  if (!agentById(catalog, agentId)) return { agent: agentId };
+  return reconcileAgainst({ agent: agentId }, catalog);
+}
+
+export interface ReconcileOptions {
+  /**
+   * Keep a model the list doesn't name, with the efforts stored for it. For
+   * a list that hasn't loaded yet: the remembered choice may well be on it.
+   */
+  keepUnlistedModel?: boolean;
+}
+
+/**
+ * Reconcile a stored config against the live catalog. Stale values fall back
+ * to catalog defaults (plan §3.5 step 3); never mutates input. The result is
+ * what a picker shows and a spawn sends; callers keep storing what the user
+ * picked, so a list that changes back brings the choice back with it.
+ */
+export function reconcileAgainst(
+  config: SessionConfig,
+  catalog: AgentCatalog,
+  opts: ReconcileOptions = {},
+): SessionConfig {
   const agent = agentById(catalog, config.agent);
-  if (!agent) return defaultsFor(catalog, config.agent);
+  if (!agent) return opts.keepUnlistedModel ? { ...config } : { agent: config.agent };
 
   const inEnum = (entries: CatalogEnumEntry[] | undefined, v: string | undefined) =>
     v != null && (entries ?? []).some((e) => e.id === v);
@@ -301,15 +537,25 @@ export function reconcileAgainst(config: SessionConfig, catalog: AgentCatalog): 
 
   let nextModel: string | undefined = config.model;
   let modelDef: CatalogModel | undefined;
-  if (agent.models) {
-    const ids = new Set(agent.models.map((m) => m.id));
-    if (!nextModel || !ids.has(nextModel)) {
-      nextModel = (agent.models.find((m) => m.is_default) ?? agent.models[0])?.id;
+  if (agent.models && agent.models.length > 0) {
+    modelDef = agent.models.find((m) => m.id === nextModel);
+    if (!modelDef && !(opts.keepUnlistedModel && nextModel)) {
+      modelDef = defaultModelOf(agent);
+      nextModel = modelDef?.id;
     }
-    modelDef = agent.models.find((m) => m.id === nextModel) ?? agent.models[0];
   } else {
     nextModel = undefined;
   }
+
+  // Effort: the stored one while the model takes it, else the model's default.
+  // An unlisted model kept as is keeps its effort too.
+  const field = effortField(agent.id);
+  const storedEffort = config[field];
+  const choices = effortChoices(agent, modelDef);
+  let effort: string | undefined;
+  if (opts.keepUnlistedModel && !modelDef && storedEffort) effort = storedEffort;
+  else if (storedEffort && choices.some((e) => e.id === storedEffort)) effort = storedEffort;
+  else effort = defaultEffortFor(agent, modelDef);
 
   // Common + per-model opt-ins: every entry without `opt_in` is shown;
   // opt_in entries only when the model names them.
@@ -317,29 +563,20 @@ export function reconcileAgainst(config: SessionConfig, catalog: AgentCatalog): 
     entries: CatalogEnumEntry[] | undefined,
     optIns: string[] | undefined,
     current: string | undefined,
-    perModelDefault?: string,
   ): string | undefined => {
     if (!entries || entries.length === 0) return undefined;
     const optInSet = new Set(optIns ?? []);
     const filtered = entries.filter((e) => !e.opt_in || optInSet.has(e.id));
     if (filtered.length === 0) return defaultEnum(entries);
     if (current && filtered.some((e) => e.id === current)) return current;
-    // Per-model default overrides agent-level is_default (Opus 4.7+ → xhigh).
-    if (perModelDefault && filtered.some((e) => e.id === perModelDefault)) {
-      return perModelDefault;
-    }
     return (filtered.find((e) => e.is_default) ?? filtered[0]).id;
   };
 
   return {
     agent: config.agent,
     model: nextModel,
-    thinking_effort: pickWithModelFilter(agent.thinking_efforts, modelDef?.thinking_efforts, config.thinking_effort, modelDef?.default_thinking_effort),
-    reasoning_effort: !agent.reasoning_efforts?.length
-      ? undefined
-      : inEnum(agent.reasoning_efforts, config.reasoning_effort)
-        ? config.reasoning_effort
-        : defaultEnum(agent.reasoning_efforts),
+    thinking_effort: field === 'thinking_effort' ? effort : undefined,
+    reasoning_effort: field === 'reasoning_effort' ? effort : undefined,
     permission_mode: pickWithModelFilter(agent.permission_modes, modelDef?.permission_modes, config.permission_mode),
     opencode_mode: !agent.modes?.length
       ? undefined
@@ -385,9 +622,11 @@ export function toSpawnMetadata(config: SessionConfig, prompt?: string): Record<
     if (config.model && config.model !== "default" && config.model !== "auto") {
       m.model = config.model;
     }
+    // A model variant; unset keeps the model's own.
+    if (config.thinking_effort) m.thinking_effort = config.thinking_effort;
   } else {
     // Generic ACP agents (cursor/gemini/copilot/kimi/hermes and any
-    // catalog-added or synthesized one) and Antigravity: model +
+    // catalog-added or synthesized one) and Antigravity: model, effort and
     // permission_mode pass through;
     // the wrapper applies them best-effort against the agent's live ACP
     // session state. `default`/`auto` is the "keep the agent's own model"
@@ -396,6 +635,9 @@ export function toSpawnMetadata(config: SessionConfig, prompt?: string): Record<
       m.model = config.model;
     }
     if (config.permission_mode) m.permission_mode = config.permission_mode;
+    // The agent's thought_level option, where it has one; Antigravity's
+    // effort is part of the model id and never set here.
+    if (config.thinking_effort) m.thinking_effort = config.thinking_effort;
   }
   return m;
 }
@@ -418,13 +660,10 @@ export function sessionConfigSummaryRows(catalog: AgentCatalog, config: SessionC
     const p = agent.permission_modes.find((e) => e.id === config.permission_mode);
     row2.push(p?.label ?? config.permission_mode);
   }
-  if (config.agent === "claude" && config.thinking_effort && agent?.thinking_efforts?.length) {
-    const t = agent.thinking_efforts.find((e) => e.id === config.thinking_effort);
-    row2.push(`Thinking - ${t?.label ?? config.thinking_effort}`);
-  }
-  if (config.agent === "codex" && config.reasoning_effort && agent?.reasoning_efforts?.length) {
-    const r = agent.reasoning_efforts.find((e) => e.id === config.reasoning_effort);
-    row2.push(`Reasoning - ${r?.label ?? config.reasoning_effort}`);
+  const effort = config[effortField(config.agent)];
+  if (effort) {
+    const prefix = config.agent === "codex" ? "Reasoning" : config.agent === "claude" ? "Thinking" : "Effort";
+    row2.push(`${prefix} - ${effortLabel(effort, agent)}`);
   }
   if (config.agent === "opencode" && config.opencode_mode && agent?.modes?.length) {
     const m = agent.modes.find((e) => e.id === config.opencode_mode);
@@ -529,7 +768,7 @@ export function savePersistedSelection(payload: Partial<PersistedSelection>): vo
 // ---------------------------------------------------------------------------
 
 export const AGENT_CATALOG_FALLBACK: AgentCatalog = {
-  version: "2026-11-26-2",
+  version: "2026-12-11-1",
   min_cli_version: "1.20.0",
   min_client_version: "0.42.0",
   agents: [
@@ -538,22 +777,20 @@ export const AGENT_CATALOG_FALLBACK: AgentCatalog = {
       label: "Claude Code",
       supports_steer: true,
       models: [
-        // Opus 4.7+ default to xhigh via `default_thinking_effort` (per-model
-        // override of the agent-level `high` is_default).
+        // The fallback for a machine that hasn't reported Claude's own list
+        // (with each model's efforts); every model starts on the agent-level
+        // `high`, moved to the nearest effort it takes.
         // Only Opus 4.6 and Sonnet 4.6 carry a `[1m]` variant (Claude Code runs their bare id at
         // 200k); every other model here except Haiku 4.5 is natively 1M-context in Claude Code.
         // Fable 5 is premium-priced and thinking-always-on — offered but not the picker default.
-        // Fable 5.2, Opus 5.5, Sonnet 5.5 and Haiku 5.5 carry no `default_thinking_effort` on
-        // purpose: Claude Code's own default for them is `medium`, so they take the agent-level
-        // `high`, not `xhigh`.
         { id: "claude-fable-5-2", label: "Fable 5.2" },
-        { id: "claude-fable-5", label: "Fable 5", default_thinking_effort: "xhigh" },
+        { id: "claude-fable-5", label: "Fable 5" },
         { id: "claude-opus-5-5", label: "Opus 5.5" },
         { id: "claude-sonnet-5-5", label: "Sonnet 5.5" },
         { id: "claude-haiku-5-5", label: "Haiku 5.5" },
-        { id: "claude-opus-5", label: "Opus 5", default_thinking_effort: "xhigh" },
-        { id: "claude-opus-4-8", label: "Opus 4.8", default_thinking_effort: "xhigh" },
-        { id: "claude-opus-4-7", label: "Opus 4.7", default_thinking_effort: "xhigh" },
+        { id: "claude-opus-5", label: "Opus 5" },
+        { id: "claude-opus-4-8", label: "Opus 4.8" },
+        { id: "claude-opus-4-7", label: "Opus 4.7" },
         { id: "claude-opus-4-6", label: "Opus 4.6" },
         { id: "claude-opus-4-6[1m]", label: "Opus 4.6 1M" },
         { id: "claude-sonnet-5", label: "Sonnet 5", is_default: true },
@@ -584,7 +821,8 @@ export const AGENT_CATALOG_FALLBACK: AgentCatalog = {
       id: "codex",
       label: "Codex",
       supports_steer: true,
-      // Refresh per docs/agents/agent-catalog.md. Do NOT source from
+      // The fallback for a machine that hasn't reported Codex's own list; a
+      // machine's list (and its default) replaces these. Do NOT source from
       // ~/.codex/models_cache.json — that file is per-user / per-account
       // and reflects entitlements rather than the canonical slug list.
       // gpt-6.x in codex's own list order; minimum codex CLI per model in the canonical catalog.

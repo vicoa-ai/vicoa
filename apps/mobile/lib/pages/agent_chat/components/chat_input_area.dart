@@ -488,20 +488,34 @@ class _AgentConfigPillState extends State<_AgentConfigPill> {
     }
   }
 
+  /// The gear's one-agent catalog: [agentId] with the models the running
+  /// session reported, each with what its agent said about it (efforts, "More
+  /// models", an Antigravity id's effort), else the static catalog's (older
+  /// daemon / no discovery). [liveModes], when the session reported any,
+  /// replace the catalog's permission modes (an ACP agent's own modes).
+  AgentCatalog? _gearCatalog(String agentId, {List<Map<String, String>> liveModes = const []}) {
+    final base = agentCatalogFallback();
+    var agent = sessionGearAgent(base, agentId, widget.model.liveModelEntries);
+    if (agent == null) return null;
+    if (liveModes.isNotEmpty) {
+      agent = agent.copyWith(permissionModes: [for (final e in liveModes) CatalogEnumEntry(id: e['id']!, label: e['label']!)]);
+    }
+    return AgentCatalog(version: base.version, minCliVersion: base.minCliVersion, minClientVersion: base.minClientVersion, agents: [agent]);
+  }
+
   /// Open the dropdown-style agent_config_sheet from the new-session screen.
-  /// Apply only the dimensions that are live-editable mid-chat (permission
-  /// mode for Claude/Codex; opencode mode for OpenCode). Other dimensions
-  /// (agent, model, thinking/reasoning) round-trip through the sheet but are
-  /// ignored on return because the backend can't change them mid-session.
+  /// Apply only what changed: model, effort (the running model's own efforts
+  /// when the session reported them; for Antigravity a switch between the
+  /// model's ids, sent as a model change), permission mode for Claude/Codex,
+  /// opencode mode for OpenCode. The agent itself can't change mid-session.
   Future<void> _openSheet() async {
     HapticFeedback.lightImpact();
-    // ACP agents (cursor/gemini/copilot/kimi/hermes) source their modes/models
-    // from the live session, not the catalog — render those instead.
+    // ACP agents (cursor/gemini/copilot/kimi/hermes) source their modes from
+    // the live session, not the catalog: render those instead.
     if (widget.model.isAcpAgent()) {
       await _openAcpSheet();
       return;
     }
-    var catalog = agentCatalogFallback();
     final agentId = widget.model.isOpencodeAgent()
         ? 'opencode'
         : widget.model.supportsControlSettings()
@@ -510,10 +524,10 @@ class _AgentConfigPillState extends State<_AgentConfigPill> {
     // Claude / Codex / OpenCode all report their machine-real model list onto
     // session_config.available_models (Claude: catalog + ~/.claude custom
     // models; Codex: account/version-filtered `model/list`; OpenCode:
-    // provider-aware). Prefer it over the static catalog so the gear shows what
-    // the running agent actually supports; no-ops back to the static list when
-    // nothing was reported (older daemon / no discovery).
-    catalog = _withLiveModels(catalog, agentId);
+    // provider-aware), with each model's efforts. Prefer it over the static
+    // catalog so the gear shows what the running agent actually supports.
+    final catalog = _gearCatalog(agentId);
+    if (catalog == null) return;
     // A session a send would resume has no agent to apply a change to; the
     // resume relaunches it with the stored config, so it stays read-only.
     final canSend = widget.model.canSendMessages() && !widget.model.resumesOnSend;
@@ -533,20 +547,15 @@ class _AgentConfigPillState extends State<_AgentConfigPill> {
     // agent — current_model falls back to the spawn model when discovery hasn't
     // reported, so this is a no-op for un-discovered sessions.
     if (widget.model.acpCurrentModel != null) {
-      initial = SessionConfig(
-        agent: initial.agent,
-        model: widget.model.acpCurrentModel,
-        thinkingEffort: initial.thinkingEffort,
-        reasoningEffort: initial.reasoningEffort,
-        permissionMode: initial.permissionMode,
-        opencodeMode: initial.opencodeMode,
-      );
+      initial = initial.merged(model: widget.model.acpCurrentModel);
     }
     final result = await showAgentConfigSheet(
       context: context,
       catalog: catalog,
       initial: initial,
       hideAgentSelector: true,
+      // The running model stays listed even when no list names it.
+      keepUnlistedModel: true,
       title: AppLocalizations.of(context).chatInputModelConfig,
       heightFraction: 0.55,
       // Closed sessions render as pure state inspection (everything frozen).
@@ -560,13 +569,11 @@ class _AgentConfigPillState extends State<_AgentConfigPill> {
           : null,
     );
     if (result == null || !mounted || !canSend) return;
-    final initialModel = initial.model;
-    final initialEffort = initial.thinkingEffort ?? initial.reasoningEffort;
-    if (result.model != null && result.model != initialModel) {
+    if (result.model != null && result.model != initial.model) {
       widget.model.requestModelChange(result.model!);
     }
-    final effort = result.thinkingEffort ?? result.reasoningEffort;
-    if (effort != null && effort != initialEffort) {
+    final effort = result.effort;
+    if (effort != null && effort != initial.effort) {
       widget.model.requestEffortChange(effort);
     }
     if (result.permissionMode != null && result.permissionMode != widget.model.permissionMode.controlValue) {
@@ -585,39 +592,28 @@ class _AgentConfigPillState extends State<_AgentConfigPill> {
     }
   }
 
-  /// Mid-session config sheet for ACP agents. Reuses the new-session sheet UI
-  /// by building a one-agent synthetic catalog from the modes/models the
-  /// wrapper reported onto session_config (the agent's real session/new
-  /// state). Mode change → set_mode; model change → the wrapper's model
-  /// control (live for cursor/copilot, next-session for gemini/kimi).
+  /// Mid-session config sheet for ACP agents (and the Pi family and
+  /// Antigravity): the modes and models the wrapper reported onto
+  /// session_config (the agent's real session state), each model with its
+  /// efforts. Mode change → set_mode; model change → the wrapper's model
+  /// control (live for cursor/copilot, next-session for gemini/kimi); effort
+  /// change → the `effort` control, where the running model has efforts.
   Future<void> _openAcpSheet() async {
     final m = widget.model;
     final agentId = m.acpAgentId();
     if (agentId == null) return;
+    final catalog = _gearCatalog(agentId, liveModes: m.acpAvailableModes);
+    if (catalog == null) return;
     // Read-only while a send would resume it, as in the model sheet above.
     final canSend = m.canSendMessages() && !m.resumesOnSend;
-    final modeEntries = m.acpAvailableModes;
-    final modelEntries = m.acpAvailableModels;
-
-    final agent = CatalogAgent(
-      id: agentId,
-      label: agentId,
-      models: modelEntries.isEmpty
-          ? null
-          : modelEntries.map((e) => CatalogModel(id: e['id']!, label: e['label']!)).toList(),
-      thinkingEfforts: const [],
-      reasoningEfforts: const [],
-      permissionModes: modeEntries.map((e) => CatalogEnumEntry(id: e['id']!, label: e['label']!)).toList(),
-      modes: const [],
-    );
-    final catalog = AgentCatalog(version: 'live', minCliVersion: '0', minClientVersion: '0', agents: [agent]);
-    final initial = SessionConfig(agent: agentId, model: m.acpCurrentModel, permissionMode: m.acpCurrentMode);
+    final initial = SessionConfig(agent: agentId, model: m.acpCurrentModel, thinkingEffort: m.sessionEffort, permissionMode: m.acpCurrentMode);
 
     final result = await showAgentConfigSheet(
       context: context,
       catalog: catalog,
       initial: initial,
       hideAgentSelector: true,
+      keepUnlistedModel: true,
       title: AppLocalizations.of(context).chatInputSessionConfig,
       heightFraction: 0.5,
       freezeModelAndEffort: !canSend,
@@ -633,41 +629,10 @@ class _AgentConfigPillState extends State<_AgentConfigPill> {
     if (result.model != null && result.model != initial.model) {
       await m.requestModelChange(result.model!);
     }
-  }
-
-  /// Return [base] with [agentId]'s model list replaced by the live list the
-  /// wrapper reported onto session_config — Claude's catalog + ~/.claude custom
-  /// models, Codex's account/version-filtered `model/list`, or OpenCode's
-  /// provider-aware models. Per-model gating (thinking efforts, permission
-  /// opt-ins, default effort) is carried over for models the static catalog
-  /// recognizes; unknown (user-custom) models get a plain entry. Falls back to
-  /// [base] unchanged when nothing was reported (older daemon / no discovery).
-  AgentCatalog _withLiveModels(AgentCatalog base, String agentId) {
-    final live = widget.model.acpAvailableModels;
-    if (live.isEmpty) return base;
-    final known = {for (final m in base.agentById(agentId)?.models ?? const <CatalogModel>[]) m.id: m};
-    final models = live.map((e) {
-      final id = e['id']!;
-      final g = known[id];
-      return g == null
-          ? CatalogModel(id: id, label: e['label']!)
-          : CatalogModel(id: id, label: e['label']!, description: g.description, isDefault: g.isDefault, thinkingEfforts: g.thinkingEfforts, permissionModes: g.permissionModes, defaultThinkingEffort: g.defaultThinkingEffort);
-    }).toList();
-    final agents = base.agents
-        .map((a) => a.id == agentId
-            ? CatalogAgent(
-                id: a.id,
-                label: a.label,
-                models: models,
-                thinkingEfforts: a.thinkingEfforts,
-                reasoningEfforts: a.reasoningEfforts,
-                permissionModes: a.permissionModes,
-                modes: a.modes,
-                supportsSteer: a.supportsSteer,
-              )
-            : a)
-        .toList();
-    return AgentCatalog(version: base.version, minCliVersion: base.minCliVersion, minClientVersion: base.minClientVersion, agents: agents);
+    final effort = result.effort;
+    if (effort != null && effort != initial.effort) {
+      await m.requestEffortChange(effort);
+    }
   }
 
   void _show() {

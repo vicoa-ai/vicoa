@@ -40,9 +40,12 @@ FAKE_AGENT = textwrap.dedent(
         if method == "initialize":
             if mode == "hang":
                 import time; time.sleep(30)
+            caps = {"loadSession": False}
+            if mode == "efforts":
+                caps["sessionCapabilities"] = {"close": {}}
             result = {
                 "protocolVersion": params.get("protocolVersion"),
-                "agentCapabilities": {"loadSession": False},
+                "agentCapabilities": caps,
                 "authMethods": [{"id": "oauth", "name": "Log in"}],
                 "agentInfo": {"name": "fake-agent", "version": "0.1.0"},
             }
@@ -75,7 +78,25 @@ FAKE_AGENT = textwrap.dedent(
                     ],
                 },
             }
+            if mode == "efforts":
+                result["configOptions"] = [{
+                    "id": "effort",
+                    "category": "thought_level",
+                    "currentValue": "medium",
+                    "options": [
+                        {"value": "default", "name": "Default"},
+                        {"value": "low", "name": "Low"},
+                        {"value": "medium", "name": "Medium"},
+                        {"value": "high", "name": "High"},
+                    ],
+                }]
+            with open(os.environ.get("FAKE_ACP_LOG", os.devnull), "a") as log:
+                log.write("cwd " + str(params.get("cwd")) + "\\n")
             print(json.dumps({"jsonrpc": "2.0", "id": mid, "result": result}), flush=True)
+        elif method == "session/close":
+            with open(os.environ.get("FAKE_ACP_LOG", os.devnull), "a") as log:
+                log.write("close " + str(params.get("sessionId")) + "\\n")
+            print(json.dumps({"jsonrpc": "2.0", "id": mid, "result": {}}), flush=True)
         else:
             err = {"code": -32601, "message": "Method not found"}
             print(json.dumps({"jsonrpc": "2.0", "id": mid, "error": err}), flush=True)
@@ -325,3 +346,53 @@ def test_probe_uses_a_scratch_cwd_and_cleans_it(
         p for p in Path(os.environ.get("TMPDIR", "/tmp")).glob("vicoa-provider-probe-*")
     }
     assert after <= before
+
+
+def test_probe_runs_in_the_probe_folder_and_reads_efforts(
+    config_path: Path, fake_agent: list[str], tmp_path: Path, monkeypatch
+):
+    """The probe's session starts in one fixed folder (not a fresh temp dir per
+    probe), the model it started on carries the efforts the agent offered, and
+    the session is closed when the agent can close one."""
+    probe_dir = tmp_path / "probe"
+    monkeypatch.setattr(provider_ops, "PROBE_DIR", probe_dir)
+    log = tmp_path / "agent.log"
+    provider_ops.provider_add(
+        {
+            "id": "fake",
+            "label": "Fake",
+            "command": fake_agent,
+            "env": {"FAKE_ACP_MODE": "efforts", "FAKE_ACP_LOG": str(log)},
+        }
+    )
+    result = provider_ops.provider_probe("fake", timeout=20)
+    assert result["ok"] is True
+    assert result["models"] == [
+        {
+            "id": "fast",
+            "label": "Fast",
+            "efforts": ["low", "medium", "high"],
+            "default_effort": "medium",
+        },
+        {"id": "smart", "label": "Smart"},
+    ]
+    lines = log.read_text().splitlines()
+    assert lines == [f"cwd {probe_dir}", "close sess-1"]
+    assert probe_dir.is_dir()  # kept for the next probe
+
+
+def test_probe_does_not_close_when_the_agent_cannot(
+    config_path: Path, fake_agent: list[str], tmp_path: Path, monkeypatch
+):
+    monkeypatch.setattr(provider_ops, "PROBE_DIR", tmp_path / "probe")
+    log = tmp_path / "agent.log"
+    provider_ops.provider_add(
+        {
+            "id": "fake",
+            "label": "Fake",
+            "command": fake_agent,
+            "env": {"FAKE_ACP_LOG": str(log)},
+        }
+    )
+    assert provider_ops.provider_probe("fake", timeout=20)["ok"] is True
+    assert not any(line.startswith("close") for line in log.read_text().splitlines())

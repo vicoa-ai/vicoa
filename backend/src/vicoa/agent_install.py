@@ -1050,8 +1050,8 @@ def has_build_for_this_host() -> bool:
 
 
 @functools.lru_cache(maxsize=1)
-def sdk_bundles_claude() -> bool:
-    """Whether the Claude Agent SDK here carries its own Claude CLI build.
+def sdk_bundled_claude_path() -> Optional[str]:
+    """The Claude CLI build the Claude Agent SDK here carries, if it has one.
 
     A pip or npm install of Vicoa gets the SDK's platform wheel, which does;
     the frozen daemon in the desktop app leaves that ~370 MB file out.
@@ -1061,11 +1061,17 @@ def sdk_bundles_claude() -> bool:
     try:
         spec = importlib.util.find_spec("claude_agent_sdk")
     except (ImportError, ValueError):
-        return False
+        return None
     if spec is None or not spec.origin:
-        return False
+        return None
     name = "claude.exe" if sys.platform == "win32" else "claude"
-    return (Path(spec.origin).parent / "_bundled" / name).is_file()
+    bundled = Path(spec.origin).parent / "_bundled" / name
+    return str(bundled) if bundled.is_file() else None
+
+
+def sdk_bundles_claude() -> bool:
+    """Whether the Claude Agent SDK here carries its own Claude CLI build."""
+    return sdk_bundled_claude_path() is not None
 
 
 def pinned_build_env(agent: str, cli_path: Optional[str]) -> dict[str, str]:

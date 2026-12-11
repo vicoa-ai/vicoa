@@ -144,9 +144,14 @@ class TestSessionConfig:
         cfg = A._session_config(_args(agent="codex", effort="medium"), required=True)
         assert cfg == {"agent": "codex", "reasoning_effort": "medium"}
 
-    def test_effort_on_unsupported_agent_errors(self):
+    def test_effort_on_other_agents_is_thinking_effort(self):
+        cfg = A._session_config(_args(agent="opencode", effort="high"), required=True)
+        assert cfg == {"agent": "opencode", "thinking_effort": "high"}
+
+    def test_effort_on_antigravity_errors(self):
+        # Its model id carries the effort (gemini-3.8-flash-high).
         with pytest.raises(ValueError):
-            A._session_config(_args(agent="opencode", effort="high"), required=True)
+            A._session_config(_args(agent="antigravity", effort="high"), required=True)
 
     def test_required_but_absent_errors(self):
         with pytest.raises(ValueError):

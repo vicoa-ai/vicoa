@@ -96,9 +96,17 @@ class TestExtractThinkingEffort:
         assert daemon._extract_thinking_effort({}) is None
         assert daemon._extract_thinking_effort(None) is None
 
-    def test_garbage_raises_value_error(self, daemon: MachineDaemon):
+    def test_effort_the_daemon_was_not_built_with_passes_through(
+        self, daemon: MachineDaemon
+    ):
+        # A CLI release adds efforts faster than Vicoa ships; the model's own
+        # list (from the probe) is what clients offer, so any plain token goes.
+        assert daemon._extract_thinking_effort({"thinking_effort": "ultra"}) == "ultra"
+
+    @pytest.mark.parametrize("value", ["high; rm -rf ~", "--yolo", "High", 3])
+    def test_garbage_raises_value_error(self, daemon: MachineDaemon, value: object):
         with pytest.raises(ValueError, match="thinking_effort"):
-            daemon._extract_thinking_effort({"thinking_effort": "ultra"})
+            daemon._extract_thinking_effort({"thinking_effort": value})
 
 
 class TestExtractReasoningEffort:
@@ -113,9 +121,17 @@ class TestExtractReasoningEffort:
         assert daemon._extract_reasoning_effort({}) is None
         assert daemon._extract_reasoning_effort(None) is None
 
-    def test_garbage_raises_value_error(self, daemon: MachineDaemon):
+    def test_effort_the_daemon_was_not_built_with_passes_through(
+        self, daemon: MachineDaemon
+    ):
+        assert (
+            daemon._extract_reasoning_effort({"reasoning_effort": "ultra"}) == "ultra"
+        )
+
+    @pytest.mark.parametrize("value", ["high model=x", "-c", "MAX", 1.5])
+    def test_garbage_raises_value_error(self, daemon: MachineDaemon, value: object):
         with pytest.raises(ValueError, match="reasoning_effort"):
-            daemon._extract_reasoning_effort({"reasoning_effort": "ultra"})
+            daemon._extract_reasoning_effort({"reasoning_effort": value})
 
 
 class TestSpawnSessionRpcSurfacesValidationError:

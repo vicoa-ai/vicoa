@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import enum
+import getpass
 import logging
 import os
 import platform
@@ -45,6 +46,7 @@ from vicoa.prewarm import (
     send_go,
     standby_key,
 )
+from vicoa.rpc.agent_models import AgentModelsRefresher, rpc_agents_param
 from vicoa.spawn_ws_client import SpawnRequestWsClient
 from vicoa.terminal.coalescer import TerminalOutputCoalescer
 from vicoa.terminal.rpc import PTY_ORDERED_METHODS, PTY_RPC_METHODS, handle_pty_rpc
@@ -53,11 +55,8 @@ from requests.exceptions import RequestException, Timeout
 
 from protocol.system_prompt import SYSTEM_PROMPT_CAPABILITY
 from protocol.worktree_naming import AUTO_NAME_PARAM
-from protocol.agent_catalog import (
-    PERMISSION_MODES,
-    REASONING_EFFORTS,
-    THINKING_EFFORTS,
-)
+from protocol.agent_catalog import PERMISSION_MODES
+from protocol.agent_models import is_valid_effort_id
 from integrations.headless.generic_acp import effective_acp_agents
 from integrations.headless.pi_family.spec import PI_FAMILY_AGENTS
 from integrations.headless.antigravity import spec as antigravity_spec
@@ -86,6 +85,7 @@ from vicoa.agent_install import (
     is_managed_path,
     managed_cli_path,
     pinned_build_env,
+    sdk_bundled_claude_path,
     sdk_bundles_claude,
 )
 from vicoa.machine_state import (
@@ -1016,6 +1016,13 @@ class MachineDaemon:
         # The `available_agents` the machine row last got from us, so a spawn
         # that finds an agent gone can tell whether the pickers still offer it.
         self._published_agents: dict[str, bool] = {}
+        # Each installed agent's model list, re-read from its CLI only when the
+        # CLI or its config changed (see vicoa/rpc/agent_models.py).
+        self._agent_models = AgentModelsRefresher(
+            binary_for=self._model_listing_binary,
+            env_for=self._model_listing_env,
+            publish=self._publish_agent_models,
+        )
         # Prewarmed sessions waiting for their spawn (see vicoa.prewarm).
         self._prewarm = PrewarmPool(on_discard=self._forget_standby)
         # Set when registration is refused for want of plan capacity (402 with
@@ -1379,6 +1386,12 @@ class MachineDaemon:
         offer an Install button instead of a command to paste. An old daemon
         omits it and the app keeps showing the command.
 
+        `agent-models-refresh` tells the client the `refresh-agent-models` RPC
+        is routable here: it returns this machine's model lists as the agent
+        CLIs report them, each model with the efforts it takes, re-reading a
+        CLI only if it changed. A client calls it when the new-session screen
+        opens. An old daemon omits it, and the client keeps the cached lists.
+
         `system-prompt` tells the client this daemon forwards the spawn-metadata
         `system_prompt` to the agent, so an agent profile carrying custom
         instructions can be offered for this machine. This one matters more than
@@ -1402,6 +1415,7 @@ class MachineDaemon:
             "skill-manage",
             "open-in",
             "provider-usage",
+            "agent-models-refresh",
             # Only where some agent has a pinned build for this host: an
             # Install button that can only answer unsupported_platform would
             # replace the install command that works.
@@ -1836,6 +1850,7 @@ class MachineDaemon:
                 model = self._extract_opencode_model(metadata)
                 if model:
                     cmd.extend(["--model", model])
+                cmd.extend(self._acp_effort_args(metadata))
                 prompt = self._extract_prompt(metadata)
                 if prompt:
                     cmd.extend(["--prompt", prompt])
@@ -1875,6 +1890,7 @@ class MachineDaemon:
                 )
                 if permission_mode:
                     cmd.extend(["--permission-mode", permission_mode])
+                cmd.extend(self._acp_effort_args(metadata))
                 prompt = self._extract_prompt(metadata)
                 if prompt:
                     cmd.extend(["--prompt", prompt])
@@ -1975,6 +1991,7 @@ class MachineDaemon:
             model = self._extract_opencode_model(metadata)
             if model:
                 cmd.extend(["--model", model])
+            cmd.extend(self._acp_effort_args(metadata))
             prompt = self._extract_prompt(metadata)
             if prompt:
                 cmd.extend(["--prompt", prompt])
@@ -2071,6 +2088,7 @@ class MachineDaemon:
             )
             if permission_mode:
                 cmd.extend(["--permission-mode", permission_mode])
+            cmd.extend(self._acp_effort_args(metadata))
             prompt = self._extract_prompt(metadata)
             if prompt:
                 cmd.extend(["--prompt", prompt])
@@ -2361,7 +2379,13 @@ class MachineDaemon:
         raise ValueError(f"Invalid permission_mode {normalized!r} for agent {agent!r}")
 
     def _extract_thinking_effort(self, metadata: dict[str, Any] | None) -> str | None:
-        """Return a Claude `thinking_effort` value or None when absent."""
+        """Return the `thinking_effort` value (Claude, pi/omp, ACP) or None.
+
+        Checked for shape only (`is_valid_effort_id`), not against a list this
+        daemon was built with: the CLI adds efforts per model faster than Vicoa
+        ships, the pickers only offer what the machine's CLI listed, and the
+        CLI itself refuses one it doesn't take.
+        """
         if not metadata:
             return None
         value = metadata.get("thinking_effort")
@@ -2372,12 +2396,15 @@ class MachineDaemon:
         normalized = value.strip()
         if not normalized:
             return None
-        if normalized not in THINKING_EFFORTS:
+        if not is_valid_effort_id(normalized):
             raise ValueError(f"Invalid thinking_effort {normalized!r}")
         return normalized
 
     def _extract_reasoning_effort(self, metadata: dict[str, Any] | None) -> str | None:
-        """Return a Codex `reasoning_effort` value or None when absent."""
+        """Return a Codex `reasoning_effort` value or None when absent.
+
+        Shape-checked only, as `_extract_thinking_effort`.
+        """
         if not metadata:
             return None
         value = metadata.get("reasoning_effort")
@@ -2388,9 +2415,18 @@ class MachineDaemon:
         normalized = value.strip()
         if not normalized:
             return None
-        if normalized not in REASONING_EFFORTS:
+        if not is_valid_effort_id(normalized):
             raise ValueError(f"Invalid reasoning_effort {normalized!r}")
         return normalized
+
+    def _acp_effort_args(self, metadata: dict[str, Any] | None) -> list[str]:
+        """``--thinking-effort`` for an ACP agent (OpenCode or generic).
+
+        The wrapper sets it through the agent's ``thought_level`` config option
+        and skips a value the agent doesn't offer.
+        """
+        effort = self._extract_thinking_effort(metadata)
+        return ["--thinking-effort", effort] if effort else []
 
     def _extract_opencode_mode(self, metadata: dict[str, Any] | None) -> str | None:
         if not metadata:
@@ -2934,6 +2970,13 @@ class MachineDaemon:
             return self._after_provider_change(
                 provider_ops.provider_set_enabled(**(frame.get("params") or {}))
             )
+        if method == "refresh-agent-models":
+            params = frame.get("params") or {}
+            return {
+                "agents": self._agent_models.refresh_many(
+                    rpc_agents_param(params), force=params.get("force") is True
+                )
+            }
         if method == "provider-probe":
             from vicoa.rpc import provider_ops
 
@@ -3013,6 +3056,7 @@ class MachineDaemon:
             "provider-remove",
             "provider-set-enabled",
             "provider-probe",
+            "refresh-agent-models",
             "fetch-provider-usage",
             "fetch-claude-usage",
             *PTY_RPC_METHODS,
@@ -3037,6 +3081,11 @@ class MachineDaemon:
         """
         agents = self._detect_available_agents()
         self.push_available_agents(agents)
+        # A Rescan is also how a user says "I changed something": re-read the
+        # model lists of the CLIs that changed (unchanged ones cost a stat).
+        self._agent_models.refresh_in_background(
+            agent for agent, installed in agents.items() if installed
+        )
         return {"available_agents": agents}
 
     def agent_install_rpc(self, params: dict[str, Any]) -> dict[str, Any]:
@@ -3105,6 +3154,7 @@ class MachineDaemon:
         print(f"[daemon] installed {agent} for this machine")
         self._forget_cli_lookups()
         self._publish_available_agents()
+        self._agent_models.refresh_in_background([agent])
 
     def _managed_upgrade_due(self, agent: str) -> str | None:
         """The older build of Vicoa's copy this machine runs ``agent`` on, if any.
@@ -3285,6 +3335,63 @@ class MachineDaemon:
             logger.debug(
                 "[daemon] agent-models cache for %s not written: %s", agent_id, exc
             )
+
+    def _model_listing_binary(self, agent: str) -> str | None:
+        """The CLI a session of ``agent`` would run, for listing its models.
+
+        The same binary on purpose: the list differs between versions, and the
+        picker must offer what the session will accept. For Claude that is the
+        SDK's bundled build whenever the spawn leaves the choice to the SDK
+        (see `_claude_cli_args`).
+        """
+        if agent == "claude":
+            path = self._resolved_cli("claude")
+            if path and not is_managed_path(path) and sdk_bundles_claude():
+                return sdk_bundled_claude_path() or path
+            return path
+        if agent in ("codex", "opencode"):
+            return self._resolved_cli(agent)
+        pi_spec = PI_FAMILY_AGENTS.get(agent)
+        if pi_spec is not None:
+            from integrations.headless.pi_family.spec import resolve_agent_binary
+
+            found = resolve_agent_binary(pi_spec, which=_find_cli_in_common_locations)
+            if found and not os.path.isabs(found):
+                found = _find_cli_in_common_locations(found) or found
+            return found
+        if agent == antigravity_spec.CATALOG_ID:
+            return antigravity_spec.resolve_agy_binary(
+                which=_find_cli_in_common_locations
+            )
+        return None
+
+    def _model_listing_env(self, agent: str, binary: str) -> dict[str, str]:
+        """Environment for a model listing: the user's, minus Vicoa's own.
+
+        A `VICOA_*` variable inherited from the shell that started the daemon
+        could make the CLI's Vicoa hooks or plugins think this is a session.
+        Claude also needs `USER`, which a launchd-started daemon may lack.
+        """
+        env = {k: v for k, v in os.environ.items() if not k.startswith("VICOA_")}
+        if "USER" not in env:
+            try:
+                env["USER"] = getpass.getuser()
+            except (KeyError, OSError):
+                pass  # no user name to give; the CLI then works without one
+        if agent in SELF_UPDATE_OFF:
+            env.update(pinned_build_env(agent, binary))
+        return env
+
+    def _publish_agent_models(
+        self, agent: str, models: list[dict[str, Any]], probe: dict[str, Any]
+    ) -> None:
+        """Send a fresh model list to the machine's cached lists."""
+        if not self.machine_id:
+            return
+        self._put(
+            f"/api/v1/machines/{self.machine_id}/agent-models/{agent}",
+            {"models": models, "probe": probe},
+        ).raise_for_status()
 
     def _probe_and_cache_agent_models_background(self, agent_id: str) -> None:
         """Probe `agent_id` on a worker thread and cache the result (see
@@ -4404,6 +4511,13 @@ class MachineDaemon:
             logger.warning("tidying managed agents failed", exc_info=True)
         try:
             self.register_machine()
+            # Read each installed agent's model list once per start, off the
+            # main thread: the pickers show it before any session has run.
+            self._agent_models.refresh_in_background(
+                agent
+                for agent, installed in self._published_agents.items()
+                if installed
+            )
             Thread(
                 target=self._upgrade_managed_agents,
                 name="agent-upgrade",

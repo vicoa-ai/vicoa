@@ -907,3 +907,42 @@ def test_startup_sweep_reclaims_a_trashed_worktree_left_by_an_earlier_daemon(
 
     assert not leftover.exists()
     assert not (workspaces_root() / "app-worktrees").exists()
+
+
+def test_refresh_agent_models_dispatched_and_advertised(daemon: MachineDaemon):
+    """The new-session screen asks the daemon for fresh lists; the daemon
+    returns what its refresher knows, probing only CLIs that changed."""
+    seen: list = []
+
+    def fake_refresh_many(agents, *, force=False):
+        seen.append((agents, force))
+        return {a: {"agent": a, "installed": False} for a in agents}
+
+    daemon._agent_models.refresh_many = fake_refresh_many
+    result = daemon._handle_rpc_request(
+        {"method": "refresh-agent-models", "params": {"agents": ["codex"]}}
+    )
+    assert result == {"agents": {"codex": {"agent": "codex", "installed": False}}}
+    daemon._handle_rpc_request(
+        {"method": "refresh-agent-models", "params": {"agent": "claude", "force": True}}
+    )
+    # `force` must be a real boolean, not any truthy value.
+    daemon._handle_rpc_request(
+        {"method": "refresh-agent-models", "params": {"force": "yes"}}
+    )
+    assert seen[1] == (["claude"], True)
+    assert seen[2][1] is False and "claude" in seen[2][0]
+    assert "refresh-agent-models" in daemon._supported_rpc_methods()
+    assert "agent-models-refresh" in daemon._capabilities()
+
+
+def test_model_listing_env_drops_vicoa_keys(
+    daemon: MachineDaemon, monkeypatch: pytest.MonkeyPatch
+):
+    """A probed CLI must not inherit the daemon's own session key."""
+    monkeypatch.setenv("VICOA_API_KEY", "secret")
+    monkeypatch.setenv("VICOA_AGENT_INSTANCE_ID", "x")
+    monkeypatch.delenv("USER", raising=False)
+    env = daemon._model_listing_env("codex", "/usr/bin/codex")
+    assert not any(key.startswith("VICOA_") for key in env)
+    assert env.get("USER")

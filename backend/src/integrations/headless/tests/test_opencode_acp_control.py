@@ -307,3 +307,109 @@ def test_create_session_records_the_acp_session_id_for_resume() -> None:
         if c.kwargs.get("instance_metadata")
     ]
     assert metadata == [{"acp_session_id": "ses-new"}]
+
+
+# ---------------------------------------------------------------------------
+# effort (OpenCode's variants, its `thought_level` config option)
+# ---------------------------------------------------------------------------
+
+
+def _effort_option(current: str = "default") -> dict:
+    """OpenCode's effort config option: the model's variants plus `default`."""
+    return {
+        "id": "effort",
+        "category": "thought_level",
+        "currentValue": current,
+        "options": [
+            {"value": "default", "name": "Default"},
+            {"value": "low", "name": "Low"},
+            {"value": "high", "name": "High"},
+            {"value": "max", "name": "Max"},
+        ],
+    }
+
+
+def test_create_session_applies_spawn_effort_after_the_model() -> None:
+    vc = MagicMock()
+    wrapper = _build_wrapper(vicoa_client=vc, model="opencode/deepseek-v4-flash-free")
+    wrapper.config.thinking_effort = "high"
+
+    def _send(method: str, params: dict, **kwargs: object) -> MagicMock:
+        resp = MagicMock()
+        resp.raise_for_error = MagicMock()
+        resp.result = (
+            {
+                "sessionId": _SESSION_ID,
+                "configOptions": [_model_option(), _effort_option()],
+            }
+            if method == "session/new"
+            else {}
+        )
+        return resp
+
+    wrapper.acp.send_request.side_effect = _send
+    wrapper.create_session()
+
+    calls = _set_option_calls(wrapper)
+    assert [c.args[1]["configId"] for c in calls] == ["model", "effort"]
+    assert calls[1].args[1]["value"] == "high"
+    last = _patched_session_configs(vc)[-1]
+    assert last["thinking_effort"] == "high"
+    current = next(
+        m for m in last["available_models"] if m["id"] == last["current_model"]
+    )
+    # `default` means "no variant": not an effort to pick.
+    assert current["efforts"] == ["low", "high", "max"]
+
+
+def test_spawn_effort_the_model_does_not_offer_is_skipped() -> None:
+    wrapper = _build_wrapper()
+    wrapper.config.thinking_effort = "ultra"
+    wrapper.session_config_options = [_effort_option()]
+    wrapper._apply_initial_effort()
+    assert _set_option_calls(wrapper) == []
+
+
+def test_effort_control_sets_the_option_and_patches() -> None:
+    vc = MagicMock()
+    wrapper = _build_wrapper(vicoa_client=vc)
+    wrapper.acp = _acp_ok()
+    wrapper.acp.send_request.return_value.result = {}
+    wrapper.session_config_options = [_effort_option()]
+
+    wrapper._apply_control_command({"setting": "effort", "value": "max"})
+
+    (call,) = _set_option_calls(wrapper)
+    assert call.args[1] == {
+        "sessionId": _SESSION_ID,
+        "configId": "effort",
+        "value": "max",
+    }
+    assert any(p.get("thinking_effort") == "max" for p in _patched_session_configs(vc))
+
+
+def test_effort_control_refuses_what_the_agent_does_not_offer() -> None:
+    vc = MagicMock()
+    wrapper = _build_wrapper(vicoa_client=vc)
+    wrapper.session_config_options = [_effort_option()]
+    wrapper._apply_control_command({"setting": "effort", "value": "ultra"})
+    assert _set_option_calls(wrapper) == []
+    assert not any("thinking_effort" in p for p in _patched_session_configs(vc))
+
+
+def test_effort_control_without_an_effort_option() -> None:
+    wrapper = _build_wrapper()
+    wrapper.session_config_options = [_model_option()]
+    wrapper._apply_control_command({"setting": "effort", "value": "high"})
+    assert _set_option_calls(wrapper) == []
+
+
+def test_thinking_effort_flag_reaches_the_config() -> None:
+    from integrations.headless.opencode_acp import build_arg_parser
+
+    args = build_arg_parser().parse_args(["--thinking-effort", "max"])
+    assert args.thinking_effort == "max"
+    import pytest
+
+    with pytest.raises(SystemExit):
+        build_arg_parser().parse_args(["--thinking-effort", "max model=x"])

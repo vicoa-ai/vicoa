@@ -1427,7 +1427,7 @@ async def test_discover_and_report_models_patches_available_models():
         await session.aclose()
 
     assert session.available_models == [
-        {"id": "gpt-5.6-terra", "label": "GPT-5.6-Terra"},
+        {"id": "gpt-5.6-terra", "label": "GPT-5.6-Terra", "is_default": True},
         {"id": "gpt-5.6-luna", "label": "GPT-5.6-Luna"},
         {"id": "gpt-5.5", "label": "GPT-5.5"},
     ]

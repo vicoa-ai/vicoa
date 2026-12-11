@@ -106,7 +106,15 @@ import {
   findLatestEffort,
 } from '@/lib/session-control-messages';
 import { messageSortKey, groupMessagesByDate } from '@/lib/message-grouping';
-import { AGENT_CATALOG_FALLBACK, agentById } from '@/lib/agent-catalog';
+import {
+  AGENT_CATALOG_FALLBACK,
+  agentById,
+  catalogWithCachedModels,
+  effortChoices,
+  familyEffortChoices,
+  pickerModels,
+  type CatalogAgent,
+} from '@/lib/agent-catalog';
 import { buildModelControlMessage, buildEffortControlMessage, extractSessionConfigFromInstance, extractAcpControlsFromInstance } from '@/lib/session-config-utils';
 
 // Git diff functionality moved to separate component
@@ -2145,7 +2153,6 @@ export function ChatView({
   const canShowSessionConfig = isClaudeCodeAgent || isCodexAgent || isOpencodeAgent;
 
   const sessionCatalogAgent = agentById(AGENT_CATALOG_FALLBACK, agentType);
-  const sessionModels = sessionCatalogAgent?.models?.map((m) => ({ id: m.id, label: m.label })) ?? undefined;
   // Both native agents advertise their machine's real models onto
   // session_config — codex from its `model/list` RPC (account/version
   // filtered), claude from the catalog merged with the machine's own slugs
@@ -2155,17 +2162,8 @@ export function ChatView({
   // a CLI too old to report. Note the opt-in gates below still resolve against
   // the *static* catalog entry, so a machine-only slug correctly gets the
   // common set of efforts/permission modes and nothing model-specific.
-  const nativeLive = (isClaudeCodeAgent || isCodexAgent) ? extractAcpControlsFromInstance(instance) : null;
-  const nativeHasLiveModels = !!nativeLive && nativeLive.models.length > 0;
+  const nativeLive = canShowSessionConfig ? extractAcpControlsFromInstance(instance) : null;
   const sessionEffortLabel = 'Effort';
-  const sessionEfforts = (() => {
-    const entries = isCodexAgent ? sessionCatalogAgent?.reasoning_efforts : sessionCatalogAgent?.thinking_efforts;
-    if (!entries?.length) return undefined;
-    if (isCodexAgent) return entries.map((e) => ({ id: e.id, label: e.label }));
-    const activeModel = sessionCatalogAgent?.models?.find((m) => m.id === sessionConfigSnapshot.model);
-    const optIns = new Set(activeModel?.thinking_efforts ?? []);
-    return entries.filter((e) => !e.opt_in || optIns.has(e.id)).map((e) => ({ id: e.id, label: e.label }));
-  })();
 
   const sessionPermissionModes = (() => {
     const modes = sessionCatalogAgent?.permission_modes;
@@ -2224,9 +2222,23 @@ export function ChatView({
   const acpLive = isAcpAgent ? extractAcpControlsFromInstance(instance) : null;
   const acpCatalogAgent = isAcpAgent ? agentById(AGENT_CATALOG_FALLBACK, rawAgentId) : undefined;
   const acpStaticModes = acpCatalogAgent?.permission_modes ?? acpCatalogAgent?.modes ?? [];
-  const acpModels = (acpLive && acpLive.models.length > 0)
-    ? acpLive.models
-    : (acpCatalogAgent?.models?.map((m) => ({ id: m.id, label: m.label })) ?? []);
+  // The gear's model list: what the running session reported, with what its
+  // agent said about each model (efforts, a Gemini id's effort), else the
+  // static catalog's. Only the reported ids: the catalog's "let the agent
+  // pick" sentinel means nothing mid-session.
+  const gearAgentId = isAcpAgent ? rawAgentId : agentType;
+  const gearLiveEntries = (isAcpAgent ? acpLive?.models : nativeLive?.models) ?? [];
+  const gearAgentDef: CatalogAgent | undefined = (() => {
+    if (gearLiveEntries.length === 0) return agentById(AGENT_CATALOG_FALLBACK, gearAgentId);
+    const merged = agentById(
+      catalogWithCachedModels(AGENT_CATALOG_FALLBACK, { [gearAgentId]: gearLiveEntries }),
+      gearAgentId,
+    );
+    if (!merged) return undefined;
+    const liveIds = new Set(gearLiveEntries.map((m) => m.id));
+    return { ...merged, models: (merged.models ?? []).filter((m) => liveIds.has(m.id)) };
+  })();
+  const acpModels: { id: string; label: string }[] = isAcpAgent ? (gearAgentDef?.models ?? []) : [];
   const acpModes = (acpLive && acpLive.modes.length > 0)
     ? acpLive.modes
     : acpStaticModes.map((m) => ({ value: m.id, label: m.label }));
@@ -2244,14 +2256,31 @@ export function ChatView({
   // Resolved config-dropdown inputs. ACP agents apply changes optimistically
   // (handleAcp*) and show no pending spinner — their raw ids never echo back
   // through the claude/codex confirm path. Big-3 keep the echo-driven pending.
-  const gearModels = canShowSessionConfig
-    ? (nativeHasLiveModels ? nativeLive!.models : sessionModels)
-    : (acpModels.length > 0 ? acpModels : undefined);
   const gearCurrentModel = canShowSessionConfig
     ? (confirmedModel ?? sessionConfigSnapshot.model ?? nativeLive?.currentModel ?? undefined)
     : (acpModel ?? acpLive?.currentModel ?? acpDefaultModel);
+  const gearModels = (canShowSessionConfig || isAcpAgent) && gearAgentDef?.models?.length
+    ? pickerModels(gearAgentDef, gearCurrentModel ?? undefined)
+    : undefined;
   const gearPendingModel = isAcpAgent ? null : pendingModel;
   const gearOnModelChange = isAcpAgent ? handleAcpModelChange : (canShowSessionConfig ? handleModelChange : undefined);
+
+  // Effort: the running model's own efforts when the session reported them,
+  // else the catalog's list for the agent. Where the effort is part of the
+  // model id (Antigravity), the chip switches between the model's ids instead.
+  const gearModelDef = gearAgentDef?.models?.find((m) => m.id === gearCurrentModel);
+  const gearFamilyEfforts = gearAgentDef ? familyEffortChoices(gearAgentDef, gearCurrentModel ?? undefined) : [];
+  const gearEffortsFromModelIds = gearFamilyEfforts.length > 0;
+  const gearEfforts = gearEffortsFromModelIds
+    ? gearFamilyEfforts.map((e) => ({ id: e.modelId, label: e.label }))
+    : (gearAgentDef ? effortChoices(gearAgentDef, gearModelDef) : []).map((e) => ({ id: e.id, label: e.label }));
+  const gearCurrentEffort = gearEffortsFromModelIds
+    ? (gearCurrentModel ?? null)
+    : (confirmedEffort ?? sessionConfigSnapshot.effort);
+  const gearPendingEffort = gearEffortsFromModelIds ? gearPendingModel : pendingEffort;
+  const gearOnEffortChange = gearEfforts.length === 0
+    ? undefined
+    : gearEffortsFromModelIds ? gearOnModelChange : handleEffortChange;
 
   const gearPermissionModes = canShowSessionConfig ? sessionPermissionModes : (acpModes.length > 0 ? acpModes : undefined);
   // Same fallback shape as gearCurrentModel: the message scan is authoritative
@@ -2782,11 +2811,11 @@ export function ChatView({
                 currentModel={gearCurrentModel}
                 pendingModel={gearPendingModel}
                 onModelChange={isOwner ? gearOnModelChange : undefined}
-                sessionEfforts={canShowSessionConfig ? sessionEfforts : undefined}
+                sessionEfforts={gearEfforts.length > 0 ? gearEfforts : undefined}
                 sessionEffortLabel={sessionEffortLabel}
-                currentEffort={confirmedEffort ?? sessionConfigSnapshot.effort}
-                pendingEffort={pendingEffort}
-                onEffortChange={isOwner && canShowSessionConfig ? handleEffortChange : undefined}
+                currentEffort={gearCurrentEffort}
+                pendingEffort={gearPendingEffort}
+                onEffortChange={isOwner ? gearOnEffortChange : undefined}
                 singleColumnModels={singleColumnModels}
                 usage={instance.instance_metadata?.usage ?? null}
                 queuedItems={queuedItems}
