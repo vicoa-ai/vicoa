@@ -27,8 +27,13 @@ function win(id: string, used_pct: number, resets_at: string | null = '2026-12-1
   return { id, label: id === 'five_hour' ? 'Session' : 'Weekly', used_pct, resets_at };
 }
 
-function reading(machineId: string, provider: string, windows: SessionUsageWindow[] | null): UsageReading {
-  return { machineId, machineName: machineId, provider, windows };
+function reading(
+  machineId: string,
+  provider: string,
+  windows: SessionUsageWindow[] | null,
+  machineName: string = machineId,
+): UsageReading {
+  return { machineId, machineName, provider, windows };
 }
 
 describe('usageTargets', () => {
@@ -83,12 +88,13 @@ describe('groupUsage', () => {
   test('two machines on the same account merge into one reading with both names', () => {
     const groups = groupUsage([
       reading('alpha', 'claude', [win('five_hour', 40.2), win('seven_day', 72)]),
-      // A few seconds later on the other machine: the same whole percent and reset minute.
+      // A few seconds later on the other machine: within the margin on every window.
       reading('beta', 'claude', [win('seven_day', 71.9), win('five_hour', 39.8, '2026-12-11T13:00:20Z')]),
     ]);
     expect(groups).toHaveLength(1);
     expect(groups[0].accounts).toHaveLength(1);
     expect(groups[0].accounts[0].machineNames).toEqual(['alpha', 'beta']);
+    expect(groups[0].accounts[0].machineIds).toEqual(['alpha', 'beta']);
   });
 
   test('one account read a little apart (usage moved between the two fetches) stays one, at the higher reading', () => {
@@ -140,6 +146,15 @@ describe('groupUsage', () => {
     ]);
     expect(groups[0].accounts.map((a) => a.machineNames)).toEqual([['beta'], ['alpha']]);
     expect(groups[0].tightest).toBe(90);
+  });
+
+  test('two machines with the same name on different accounts stay two accounts, told apart by machine id', () => {
+    const groups = groupUsage([
+      reading('m-1', 'codex', [win('session', 10, '2026-12-11T12:00:00Z')], 'MacBook-Pro'),
+      reading('m-2', 'codex', [win('session', 90, '2026-12-11T14:30:00Z')], 'MacBook-Pro'),
+    ]);
+    expect(groups[0].accounts.map((a) => a.machineIds)).toEqual([['m-2'], ['m-1']]);
+    expect(groups[0].accounts.map((a) => a.machineNames)).toEqual([['MacBook-Pro'], ['MacBook-Pro']]);
   });
 
   test('nothing to show is an empty list', () => {

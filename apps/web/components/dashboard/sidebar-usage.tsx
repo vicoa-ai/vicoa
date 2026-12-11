@@ -100,7 +100,7 @@ function ProviderDetail({ group }: { group: ProviderUsageGroup }) {
         <span>{usageProviderLabel(group.provider)}</span>
       </div>
       {group.accounts.map((account) => (
-        <div key={account.machineNames.join('\n')} className="space-y-2">
+        <div key={account.machineIds.join('\n')} className="space-y-2">
           {several && (
             <div className="truncate text-muted-foreground/60" title={account.machineNames.join(', ')}>
               {account.machineNames.join(', ')}

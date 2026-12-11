@@ -32,9 +32,11 @@ export interface UsageReading extends UsageTarget {
 
 /**
  * One account as its machines report it: each window at the highest percent
- * any of them reported, and the names of those machines.
+ * any of them reported, and those machines. Two machines can share a name, so
+ * `machineIds` is what identifies the account in a list.
  */
 export interface UsageAccount {
+  machineIds: string[];
   machineNames: string[];
   windows: SessionUsageWindow[];
   /** Highest `used_pct` across `windows`. */
@@ -158,12 +160,18 @@ export function groupUsage(readings: readonly UsageReading[]): ProviderUsageGrou
       if (reading.provider !== provider || !windows || windows.length === 0) continue;
       const existing = found.find((account) => sameAccount(account.windows, windows));
       if (existing) {
+        existing.machineIds.push(reading.machineId);
         if (!existing.machineNames.includes(reading.machineName)) existing.machineNames.push(reading.machineName);
         existing.windows = higherPerWindow(existing.windows, windows);
         existing.tightest = tightestOf(existing.windows);
         continue;
       }
-      found.push({ machineNames: [reading.machineName], windows, tightest: tightestOf(windows) });
+      found.push({
+        machineIds: [reading.machineId],
+        machineNames: [reading.machineName],
+        windows,
+        tightest: tightestOf(windows),
+      });
     }
     if (found.length === 0) continue;
     const accounts = found.sort((a, b) => b.tightest - a.tightest);
