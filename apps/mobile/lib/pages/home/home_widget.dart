@@ -238,6 +238,11 @@ class _HomeWidgetState extends State<HomeWidget>
   /// Opens the New Session flow (shared by the app-bar + button, the
   /// getting-started checklist's "Start a session" step, and the row of a
   /// project with no session, which passes [projectId] to start there).
+  ///
+  /// The future ends only when the pages it opens are popped. A notification
+  /// tap resets the stack with a `go`, and go_router drops pushed pages
+  /// without completing their futures, so this one then never ends: a button
+  /// must not wait on it (see the app-bar + button).
   Future<void> _startNewSessionFlow({String? projectId}) async {
     logFirebaseEvent('HOME_PAGE_add_button_ON_TAP');
     HapticFeedback.mediumImpact();
@@ -610,7 +615,9 @@ class _HomeWidgetState extends State<HomeWidget>
                       onPressed: () async {
                         logFirebaseEvent('HOME_PAGE_search_ICN_ON_TAP');
                         HapticFeedback.lightImpact();
-                        await context.pushNamed(
+                        // Not awaited, like + below: a notification tap that
+                        // drops Search would leave this button dead.
+                        unawaited(context.pushNamed(
                           SearchWidget.routeName,
                           extra: <String, dynamic>{
                             // Seed the empty-query "Recent" list + 404 fallback
@@ -622,7 +629,7 @@ class _HomeWidgetState extends State<HomeWidget>
                               duration: Duration(milliseconds: 200),
                             ),
                           },
-                        );
+                        ));
                       },
                     ),
                     if (FFAppState().setting.showHomeFilterIcon)
@@ -720,7 +727,11 @@ class _HomeWidgetState extends State<HomeWidget>
                         color: FlutterFlowTheme.of(context).primaryText,
                         size: 24.0,
                       ),
-                      onPressed: _startNewSessionFlow,
+                      // Not awaited: this button ignores taps until its
+                      // handler returns, and the flow can outlive the pages
+                      // it opened (see _startNewSessionFlow), which left +
+                      // dead after a notification tap until a restart.
+                      onPressed: () => unawaited(_startNewSessionFlow()),
                     ),
                   ],
                 ),
