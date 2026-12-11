@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { FIRST_DESKTOP_MESSAGE_KEY } from './desktop-onboarding';
 
 // One stable mock object across `vi.resetModules()` — the tests below re-import
 // the module to exercise its compile-time SURFACE branch and its module-level
@@ -192,12 +193,19 @@ describe('step events', () => {
     expect(onlyCapture()).toEqual(['desktop_onboarding_scan_continued', { skipped: true }]);
   });
 
-  it('onboarding_completed carries the final count and the paywall outcome', () => {
-    t.trackOnboardingCompleted(2, false);
-    expect(onlyCapture()).toEqual([
-      'desktop_onboarding_completed',
-      { installed_count: 2, paywall_skipped: false },
-    ]);
+  it('mobile_viewed carries no payload', () => {
+    t.trackMobileViewed();
+    expect(onlyCapture()).toEqual(['desktop_onboarding_mobile_viewed', undefined]);
+  });
+
+  it('mobile_continued records whether a store link was opened first', () => {
+    t.trackMobileContinued(true);
+    expect(onlyCapture()).toEqual(['desktop_onboarding_mobile_continued', { opened_store: true }]);
+  });
+
+  it('onboarding_completed carries the final count', () => {
+    t.trackOnboardingCompleted(2);
+    expect(onlyCapture()).toEqual(['desktop_onboarding_completed', { installed_count: 2 }]);
   });
 });
 
@@ -359,6 +367,8 @@ describe('trackFirstMessageSent', () => {
 
     expect(onlyCapture()).toEqual(['first_desktop_message_sent', undefined]);
     expect(store['vicoa:first_desktop_message_sent']).toBe('1');
+    // The deferred paywall reads the key through this constant.
+    expect(store[FIRST_DESKTOP_MESSAGE_KEY]).toBe('1');
   });
 
   it('fires the web event on web, under the pre-existing guard key', async () => {

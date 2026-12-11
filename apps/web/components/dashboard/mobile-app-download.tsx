@@ -1,5 +1,6 @@
 import Image from 'next/image';
 import Link from 'next/link';
+import { cn } from '@/lib/utils';
 
 const IOS_APP_URL = 'http://apps.apple.com/sg/app/id6751626168';
 const ANDROID_APP_URL = 'https://play.google.com/store/apps/details?id=ai.vicoa';
@@ -35,23 +36,38 @@ const MOBILE_PLATFORMS: MobilePlatform[] = [
   },
 ];
 
-export function MobileAppDownload() {
+export function MobileAppDownload({
+  showHeading = true,
+  onStoreOpen,
+}: {
+  /** Off for a caller with its own heading. */
+  showHeading?: boolean;
+  onStoreOpen?: () => void;
+} = {}) {
   return (
     <div className="mx-auto max-w-3xl">
-      <div className="text-center">
-        <h2 className="text-2xl font-medium tracking-tight">Get the mobile app</h2>
-        <p className="mx-auto mt-2 max-w-xl text-sm text-muted-foreground sm:text-base">
-          Put your coding agents in your pocket. Monitor, steer, and ship from anywhere.
-        </p>
-      </div>
+      {showHeading && (
+        <div className="text-center">
+          <h2 className="text-2xl font-medium tracking-tight">Get the mobile app</h2>
+          <p className="mx-auto mt-2 max-w-xl text-sm text-muted-foreground sm:text-base">
+            Put your coding agents in your pocket. Monitor, steer, and ship from anywhere.
+          </p>
+        </div>
+      )}
 
-      <div className="mt-6 flex flex-wrap justify-center gap-x-20 gap-y-6">
+      <div
+        className={cn(
+          'flex flex-wrap justify-center gap-x-20 gap-y-6',
+          showHeading && 'mt-6'
+        )}
+      >
         {MOBILE_PLATFORMS.map((platform) => (
           <div key={platform.name} className="flex flex-col items-center gap-3">
             <Link
               href={platform.href}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={onStoreOpen}
               className="rounded-lg bg-white p-1.5"
             >
               <Image
@@ -66,6 +82,7 @@ export function MobileAppDownload() {
               href={platform.href}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={onStoreOpen}
               className="transition-opacity hover:opacity-80"
             >
               <Image

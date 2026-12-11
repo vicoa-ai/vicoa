@@ -14,7 +14,8 @@ export type UpgradeEntry =
   | 'billing_settings'
   | 'teams_settings'
   | 'machine_limit'
-  | 'automation_limit';
+  | 'automation_limit'
+  | 'first_return';
 
 export const BILLING_PLAN_LABELS: Record<string, string> = {
   free: 'Free',

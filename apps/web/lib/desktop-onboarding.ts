@@ -1,12 +1,16 @@
 /**
  * Desktop onboarding progress flags.
  *
- * Two independent milestones, both per-install:
+ * Three independent milestones, all per-install:
  *
- *  - INTRO  — the pre-auth welcome/value slides. Seen once, then the app rests
- *             on /desktop-welcome (sign-in) on every later signed-out launch.
- *  - SETUP  — the post-auth agent scan + paywall. Done once, then the app goes
- *             straight to /dashboard.
+ *  - INTRO   — the pre-auth welcome/value slides. Seen once, then the app rests
+ *              on /desktop-welcome (sign-in) on every later signed-out launch.
+ *  - SETUP   — the post-auth agent scan and phone app. Done once, then the app
+ *              goes straight to /dashboard.
+ *  - PAYWALL — the plan offer, which setup only arms. Shown once, as the upgrade
+ *              dialog, on the first launch after a message was sent. An install
+ *              that finished setup before this existed was never armed, so it
+ *              is never asked.
  *
  * Per-install (localStorage) rather than per-user (backend) is deliberate: the
  * scan half of setup is inherently about *this machine*, and keeping the flags
@@ -19,6 +23,10 @@
 
 export const DESKTOP_INTRO_KEY = 'vicoa_desktop_intro_v1_seen';
 export const DESKTOP_SETUP_KEY = 'vicoa_desktop_setup_v1_done';
+/** Armed when setup finishes; cleared the moment the offer is shown or no longer applies. */
+export const DESKTOP_PAYWALL_PENDING_KEY = 'vicoa_desktop_paywall_v1_pending';
+/** Set by `trackFirstMessageSent` (lib/desktop-telemetry.ts) on the first message sent from this install. */
+export const FIRST_DESKTOP_MESSAGE_KEY = 'vicoa:first_desktop_message_sent';
 
 function readFlag(key: string): boolean {
   try {
@@ -39,6 +47,14 @@ function writeFlag(key: string): void {
   }
 }
 
+function removeFlag(key: string): void {
+  try {
+    window.localStorage.removeItem(key);
+  } catch {
+    // Non-fatal: a flag that can't be cleared is read again next launch.
+  }
+}
+
 export function hasSeenDesktopIntro(): boolean {
   return readFlag(DESKTOP_INTRO_KEY);
 }
@@ -53,4 +69,30 @@ export function hasCompletedDesktopSetup(): boolean {
 
 export function markDesktopSetupDone(): void {
   writeFlag(DESKTOP_SETUP_KEY);
+}
+
+export function isDesktopPaywallPending(): boolean {
+  return readFlag(DESKTOP_PAYWALL_PENDING_KEY);
+}
+
+export function markDesktopPaywallPending(): void {
+  writeFlag(DESKTOP_PAYWALL_PENDING_KEY);
+}
+
+export function clearDesktopPaywallPending(): void {
+  removeFlag(DESKTOP_PAYWALL_PENDING_KEY);
+}
+
+export function hasSentFirstDesktopMessage(): boolean {
+  try {
+    return !!window.localStorage.getItem(FIRST_DESKTOP_MESSAGE_KEY);
+  } catch {
+    // Unreadable storage: "not sent", so the offer never shows on a guess.
+    return false;
+  }
+}
+
+/** Armed at setup, and a message has been sent from this install. Local reads only. */
+export function isDeferredPaywallDue(): boolean {
+  return isDesktopPaywallPending() && hasSentFirstDesktopMessage();
 }
