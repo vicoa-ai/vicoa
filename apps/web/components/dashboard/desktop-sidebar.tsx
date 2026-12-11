@@ -340,19 +340,15 @@ export function DesktopSidebar({
           nothing on web/SSR or in non-actionable states. */}
       <SidebarUpdateCallout />
 
-      {/* Onboarding guide — floats above the usage line and the account row.
-          Hides itself in local (signed-out) mode. */}
+      {/* Onboarding guide — floats just above the account row. Hides itself in
+          local (signed-out) mode. */}
       <div className="shrink-0 px-2 pb-2 pt-1">
         <SetupChecklist />
       </div>
 
-      {/* Plan usage across machines, right above the account row. Hides
-          itself until a provider reports limits, and in local mode (no
-          machine list to ask). */}
-      <SidebarUsage className="px-2 pb-1" />
-
       {/* Account area */}
       <div className="border-t border-border p-2">
+        <SidebarUsage />
         {!mounted ? null : config?.mode === 'cloud' ? (
           <CloudAccountArea />
         ) : (

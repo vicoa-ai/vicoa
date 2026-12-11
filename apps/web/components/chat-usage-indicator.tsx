@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { UsageRing } from '@/components/usage/usage-ring';
 import type { SessionUsage, SessionUsageWindow } from '@/lib/backend-api';
 import {
   deriveUsageView,
@@ -38,45 +39,12 @@ const FETCH_INTERVAL_MS = 30_000;
 // neutral tone regardless of fill, so a high context/limit reading never turns
 // the composer amber or red.
 //
-// `pct === null` draws the track alone: the agent reported a token count but
-// no window size, so there is nothing honest to fill. An empty ring still
+// A null ring percent draws the track alone: the agent reported a token count
+// but no window size, so there is nothing honest to fill. An empty ring still
 // reads as "usage lives here" and opens the popover with the count; a bare
 // "16k" in the icon slot read as a mystery number.
-function Ring({ pct, size = 14 }: { pct: number | null; size?: number }) {
-  const r = size / 2 - 1.5;
-  const c = 2 * Math.PI * r;
-  const clamped = pct === null ? null : Math.max(0, Math.min(100, pct));
-  return (
-    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="shrink-0">
-      <circle
-        cx={size / 2}
-        cy={size / 2}
-        r={r}
-        fill="none"
-        strokeWidth={1.5}
-        className="stroke-foreground/15"
-      />
-      {clamped !== null && (
-        <circle
-          cx={size / 2}
-          cy={size / 2}
-          r={r}
-          fill="none"
-          strokeWidth={1.5}
-          strokeLinecap="round"
-          className="stroke-muted-foreground"
-          strokeDasharray={c}
-          strokeDashoffset={c * (1 - clamped / 100)}
-          transform={`rotate(-90 ${size / 2} ${size / 2})`}
-        />
-      )}
-    </svg>
-  );
-}
 
-/** One rate-limit window: label, percent, reset time and a bar. Shared with
- *  the sidebar's account-wide usage popover so both read the same. */
-export function WindowBar({ window }: { window: SessionUsageWindow }) {
+function WindowBar({ window }: { window: SessionUsageWindow }) {
   const pct = Math.max(0, Math.min(100, window.used_pct));
   const reset = formatReset(window.resets_at);
   return (
@@ -172,7 +140,7 @@ export function ChatUsageIndicator({
           // the neighbouring interrupt / send icon buttons.
           className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted-foreground/10 hover:text-foreground"
         >
-          <Ring pct={triggerPct} size={18} />
+          <UsageRing pct={triggerPct} size={18} />
         </button>
       </PopoverTrigger>
       <PopoverContent

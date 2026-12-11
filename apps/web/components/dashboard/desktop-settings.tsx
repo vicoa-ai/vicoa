@@ -80,6 +80,7 @@ import {
 import { activeSettingsTab } from './desktop-settings-sidebar';
 import { ProvidersSettingsSection } from './providers-settings-section';
 import { MachinesSettingsSection } from './machines-settings-section';
+import { UsageSettingsSection } from '@/components/usage/usage-settings-section';
 import { PluginsSettingsSection } from './plugins-settings-section';
 import { TasksSettingsSection } from './tasks-settings-section';
 import { TeamsSettingsSection } from './teams-settings-section';
@@ -119,6 +120,8 @@ export function DesktopSettings() {
             <ProvidersSettingsSection />
           ) : tab === 'machines' ? (
             <MachinesSettingsSection />
+          ) : tab === 'usage' ? (
+            <UsageSettingsSection />
           ) : tab === 'plugins' ? (
             <PluginsSettingsSection />
           ) : tab === 'tasks' ? (

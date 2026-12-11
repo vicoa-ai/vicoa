@@ -20,8 +20,11 @@ One registry, three providers:
 Every fetcher returns the same shape the wrappers stamp on
 ``instance_metadata.usage`` — ``{limits: {windows: [{id,label,used_pct,
 resets_at}]}}`` — or ``{error: <reason>}``, so the clients' usage indicator
-renders any of them unchanged. Tokens are only ever read; the CLIs own their
-own refresh.
+renders any of them unchanged. Beside ``limits`` sits the signed-in
+``account``: ``{key, label?, plan?}``, where ``key`` is a hash of the
+provider's own account ids (the same on every machine signed in to that
+account, so clients can show one account once) and ``label`` is its email or
+login. Tokens are only ever read; the CLIs own their own refresh.
 
 The HTTP GET is synchronous ``requests`` (already a daemon dependency)
 because RPC handlers run in worker threads, not an event loop.
@@ -36,6 +39,8 @@ mobile build that predates `fetch-provider-usage` keeps working.
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import os
 import re
@@ -88,10 +93,14 @@ _cache: Dict[str, tuple[Dict[str, Any], float]] = {}
 
 
 def _get_json(
-    url: str, headers: Dict[str, str], parse: Callable[[Any], Optional[dict]]
+    url: str,
+    headers: Dict[str, str],
+    parse: Callable[[Any], Optional[dict]],
+    account: Callable[[Any], Optional[dict]],
 ) -> Dict[str, Any]:
-    """GET → parse → ``{limits}``; every failure mode is an ``{error}`` with a
-    stable reason string the client can log (never an exception)."""
+    """GET → parse → ``{limits, account?}``; every failure mode is an
+    ``{error}`` with a stable reason string the client can log (never an
+    exception). ``account`` names the signed-in account, given the payload."""
     try:
         response = requests.get(url, headers=headers, timeout=_TIMEOUT_SECONDS)
     except requests.RequestException:
@@ -111,7 +120,45 @@ def _get_json(
     limits = parse(payload)
     if not limits:
         return {"error": "no_windows"}
-    return {"limits": limits}
+    result: Dict[str, Any] = {"limits": limits}
+    named = account(payload)
+    if named:
+        result["account"] = named
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Accounts
+# ---------------------------------------------------------------------------
+
+
+def _plan_label(value: Any) -> Optional[str]:
+    """``"max"`` → ``"Max"``, ``"individual_pro"`` → ``"Individual Pro"``."""
+    if not isinstance(value, str):
+        return None
+    words = [w for w in re.split(r"[_\s-]+", value.strip()) if w]
+    return " ".join(w.capitalize() for w in words) or None
+
+
+def _account(
+    provider: str, ids: list[Optional[str]], label: Optional[str], plan: Optional[str]
+) -> Optional[Dict[str, Any]]:
+    """The ``account`` entry, or ``None`` without an id to key it on. The key
+    hashes the ids so the provider's own ids never leave the machine."""
+    parts = [part for part in ids if part]
+    if not parts:
+        return None
+    digest = hashlib.sha256("\n".join([provider, *parts]).encode()).hexdigest()
+    named: Dict[str, Any] = {"key": digest[:16]}
+    if label:
+        named["label"] = label
+    if plan:
+        named["plan"] = plan
+    return named
+
+
+def _str(value: Any) -> Optional[str]:
+    return value if isinstance(value, str) and value else None
 
 
 # ---------------------------------------------------------------------------
@@ -119,17 +166,38 @@ def _get_json(
 # ---------------------------------------------------------------------------
 
 
+def _claude_plan(oauth: Dict[str, Any]) -> Optional[str]:
+    """``Max 5x`` from a ``default_claude_max_5x`` rate-limit tier, else the
+    subscription type (``Pro``, ``Max``, ``Team``)."""
+    tier = oauth.get("rateLimitTier")
+    match = re.search(r"max_(\d+x)", tier) if isinstance(tier, str) else None
+    if match:
+        return f"Max {match.group(1)}"
+    return _plan_label(oauth.get("subscriptionType"))
+
+
 def _fetch_claude() -> Dict[str, Any]:
     # Lazy imports keep daemon startup unchanged; ``usage`` is pure stdlib and
     # ``claude_usage_fetcher`` only costs its own module imports here.
-    from integrations.headless.claude_usage_fetcher import read_claude_oauth_token
+    from integrations.headless.claude_usage_fetcher import (
+        read_claude_account_email,
+        read_claude_oauth_credentials,
+    )
     from integrations.headless.usage import claude_limits_from_oauth
 
-    token = read_claude_oauth_token()
-    if not token:
+    oauth = read_claude_oauth_credentials()
+    if not oauth:
         # Covers API-key setups (no windows to show) and unreadable
         # credentials (missing file, denied Keychain access).
         return {"error": "no_oauth_token"}
+    token = oauth["accessToken"]
+    account_uuid = _str(oauth.get("accountUuid"))
+    account = _account(
+        "claude",
+        [account_uuid, _str(oauth.get("organizationUuid"))],
+        read_claude_account_email(account_uuid) if account_uuid else None,
+        _claude_plan(oauth),
+    )
     return _get_json(
         _CLAUDE_USAGE_URL,
         {
@@ -138,6 +206,7 @@ def _fetch_claude() -> Dict[str, Any]:
             "anthropic-beta": _CLAUDE_OAUTH_BETA_HEADER,
         },
         claude_limits_from_oauth,
+        lambda _payload: account,
     )
 
 
@@ -156,32 +225,63 @@ def _codex_auth_paths() -> list[Path]:
     return paths
 
 
-def read_codex_credentials() -> Optional[tuple[str, Optional[str]]]:
-    """``(access_token, account_id)`` from the Codex CLI's ``auth.json``, or
-    ``None`` when there is no ChatGPT login (API-key setups have no
-    ``tokens`` block and no windows to show)."""
+def read_codex_tokens() -> Optional[Dict[str, Any]]:
+    """The ``tokens`` block of the Codex CLI's ``auth.json`` when it holds an
+    access token, or ``None`` when there is no ChatGPT login (API-key setups
+    have no ``tokens`` block and no windows to show)."""
     for path in _codex_auth_paths():
         try:
             data = json.loads(path.read_text())
         except (OSError, ValueError, TypeError):
             continue
         tokens = data.get("tokens") if isinstance(data, dict) else None
-        if not isinstance(tokens, dict):
-            continue
-        token = tokens.get("access_token")
-        if isinstance(token, str) and token:
-            account = tokens.get("account_id")
-            return token, account if isinstance(account, str) and account else None
+        if isinstance(tokens, dict) and _str(tokens.get("access_token")):
+            return tokens
     return None
+
+
+def _jwt_claims(token: Any) -> Dict[str, Any]:
+    """A JWT's claims, unverified: read only to name the account."""
+    if not isinstance(token, str) or token.count(".") < 2:
+        return {}
+    segment = token.split(".")[1]
+    try:
+        claims = json.loads(
+            base64.urlsafe_b64decode(segment + "=" * (-len(segment) % 4))
+        )
+    except (ValueError, TypeError):
+        return {}
+    return claims if isinstance(claims, dict) else {}
+
+
+# The id_token's claim holding the ChatGPT user and plan.
+_OPENAI_AUTH_CLAIM = "https://api.openai.com/auth"
 
 
 def _fetch_codex() -> Dict[str, Any]:
     from integrations.headless.usage import codex_limits_from_wham
 
-    creds = read_codex_credentials()
-    if creds is None:
+    tokens = read_codex_tokens()
+    if tokens is None:
         return {"error": "no_oauth_token"}
-    token, account_id = creds
+    token = tokens["access_token"]
+    account_id = _str(tokens.get("account_id"))
+    claims = _jwt_claims(tokens.get("id_token"))
+    auth = claims.get(_OPENAI_AUTH_CLAIM)
+    auth = auth if isinstance(auth, dict) else {}
+    # Limits belong to the user within a workspace: a Team workspace's members
+    # share its account id.
+    ids = [_str(auth.get("chatgpt_user_id")) or _str(claims.get("sub")), account_id]
+
+    def account(payload: Any) -> Optional[dict]:
+        plan = payload.get("plan_type") if isinstance(payload, dict) else None
+        return _account(
+            "codex",
+            ids,
+            _str(claims.get("email")),
+            _plan_label(plan) or _plan_label(auth.get("chatgpt_plan_type")),
+        )
+
     headers = {
         "Authorization": f"Bearer {token}",
         "Accept": "application/json",
@@ -189,7 +289,7 @@ def _fetch_codex() -> Dict[str, Any]:
     }
     if account_id:
         headers["ChatGPT-Account-Id"] = account_id
-    return _get_json(_CODEX_USAGE_URL, headers, codex_limits_from_wham)
+    return _get_json(_CODEX_USAGE_URL, headers, codex_limits_from_wham, account)
 
 
 # ---------------------------------------------------------------------------
@@ -258,6 +358,19 @@ def read_copilot_token() -> Optional[str]:
     return _gh_auth_token() or _gh_hosts_token()
 
 
+def _copilot_account(payload: Any) -> Optional[dict]:
+    if not isinstance(payload, dict):
+        return None
+    user_id = payload.get("id")
+    login = _str(payload.get("login"))
+    return _account(
+        "copilot",
+        [str(user_id) if isinstance(user_id, int) else login],
+        login,
+        _plan_label(payload.get("copilot_plan")),
+    )
+
+
 def _fetch_copilot() -> Dict[str, Any]:
     from integrations.headless.usage import copilot_limits
 
@@ -268,6 +381,7 @@ def _fetch_copilot() -> Dict[str, Any]:
         _COPILOT_USAGE_URL,
         {"Authorization": f"token {token}", **_COPILOT_HEADERS},
         copilot_limits,
+        _copilot_account,
     )
 
 
@@ -323,6 +437,6 @@ __all__ = [
     "clear_cache",
     "fetch_claude_usage",
     "fetch_provider_usage",
-    "read_codex_credentials",
+    "read_codex_tokens",
     "read_copilot_token",
 ]

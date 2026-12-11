@@ -1,21 +1,26 @@
 import type { MachineSummary, SessionUsageWindow } from '@/lib/backend-api';
 import { readAvailableAgents } from '@/lib/desktop-agent-scan';
 import { machineDisplayName } from '@/lib/machine-display';
-import { machineSupportsProviderUsage, USAGE_PROVIDERS } from '@/lib/provider-usage';
+import {
+  machineSupportsProviderUsage,
+  USAGE_PROVIDERS,
+  type ProviderUsageAccount,
+} from '@/lib/provider-usage';
 import { isMachineOnline } from '@/lib/session-liveness';
 
 /**
  * Pure logic behind the sidebar's account-wide usage indicator: which
  * (machine, provider) pairs to ask about, and how the answers fold into one
- * row per provider. The hook (`lib/hooks/use-global-usage.ts`) does the
+ * row per provider. `lib/contexts/global-usage-context.tsx` does the
  * fetching; this module is kept free of React and RPC so it can be tested in
  * the node vitest environment.
  *
  * A provider's limits belong to the account its CLI is signed in to, not to
  * the machine, but each machine holds its own credential: two machines on the
  * same account report that account's windows, two on different accounts
- * don't. Readings that look like one account are therefore merged, and the
- * rest are kept apart, each with its machine names.
+ * don't. A daemon names the account it read (`account.key`), and readings
+ * with the same key are one account. A daemon too old to name it is matched
+ * by its numbers instead (see `sameAccount`).
  */
 
 /** Who to ask: one online machine and one provider installed on it. */
@@ -25,9 +30,13 @@ export interface UsageTarget {
   provider: string;
 }
 
-/** What one target answered: its windows, or null when it had none to give. */
+/**
+ * What one target answered: its windows (null when it had none to give) and
+ * the account they belong to, when the daemon names it.
+ */
 export interface UsageReading extends UsageTarget {
   windows: SessionUsageWindow[] | null;
+  account?: ProviderUsageAccount | null;
 }
 
 /**
@@ -38,6 +47,11 @@ export interface UsageReading extends UsageTarget {
 export interface UsageAccount {
   machineIds: string[];
   machineNames: string[];
+  /** `account.key` from the daemons; null when none reporting this account sent one. */
+  key: string | null;
+  /** Email or login of the account. */
+  label: string | null;
+  plan: string | null;
   windows: SessionUsageWindow[];
   /** Highest `used_pct` across `windows`. */
   tightest: number;
@@ -145,6 +159,11 @@ function higherPerWindow(
   });
 }
 
+function belongsTo(account: UsageAccount, key: string | null, windows: readonly SessionUsageWindow[]): boolean {
+  if (account.key !== null && key !== null) return account.key === key;
+  return sameAccount(account.windows, windows);
+}
+
 /**
  * Fold readings into one group per provider, in `USAGE_PROVIDERS` order.
  * Readings with no windows are dropped, and a provider with none left is
@@ -158,10 +177,14 @@ export function groupUsage(readings: readonly UsageReading[]): ProviderUsageGrou
     for (const reading of readings) {
       const windows = reading.windows;
       if (reading.provider !== provider || !windows || windows.length === 0) continue;
-      const existing = found.find((account) => sameAccount(account.windows, windows));
+      const key = reading.account?.key ?? null;
+      const existing = found.find((account) => belongsTo(account, key, windows));
       if (existing) {
         existing.machineIds.push(reading.machineId);
         if (!existing.machineNames.includes(reading.machineName)) existing.machineNames.push(reading.machineName);
+        existing.key ??= key;
+        existing.label ??= reading.account?.label ?? null;
+        existing.plan ??= reading.account?.plan ?? null;
         existing.windows = higherPerWindow(existing.windows, windows);
         existing.tightest = tightestOf(existing.windows);
         continue;
@@ -169,6 +192,9 @@ export function groupUsage(readings: readonly UsageReading[]): ProviderUsageGrou
       found.push({
         machineIds: [reading.machineId],
         machineNames: [reading.machineName],
+        key,
+        label: reading.account?.label ?? null,
+        plan: reading.account?.plan ?? null,
         windows,
         tightest: tightestOf(windows),
       });
@@ -178,4 +204,115 @@ export function groupUsage(readings: readonly UsageReading[]): ProviderUsageGrou
     groups.push({ provider, accounts, tightest: accounts[0].tightest });
   }
   return groups;
+}
+
+// ---------------------------------------------------------------------------
+// Presentation: what the sidebar line shows
+// ---------------------------------------------------------------------------
+
+/** One key for the window on every account of the provider. */
+export function usageWindowKey(provider: string, windowId: string): string {
+  return `${provider}:${windowId}`;
+}
+
+function windowIdsOf(group: ProviderUsageGroup): string[] {
+  const ids: string[] = [];
+  for (const account of group.accounts) {
+    for (const w of account.windows) if (!ids.includes(w.id)) ids.push(w.id);
+  }
+  return ids;
+}
+
+function highestWindow(group: ProviderUsageGroup, windowId: string): SessionUsageWindow | null {
+  let found: SessionUsageWindow | null = null;
+  for (const account of group.accounts) {
+    for (const w of account.windows) {
+      if (w.id === windowId && (!found || w.used_pct > found.used_pct)) found = w;
+    }
+  }
+  return found;
+}
+
+/**
+ * `chosen` is the user's ticks from Settings → Usage; null (none yet) gives
+ * each provider its tightest window, so the line works without any setup.
+ */
+export function sidebarWindowKeys(
+  chosen: readonly string[] | null,
+  groups: readonly ProviderUsageGroup[],
+): Set<string> {
+  if (chosen !== null) return new Set(chosen);
+  const keys = new Set<string>();
+  for (const group of groups) {
+    let tightest: SessionUsageWindow | null = null;
+    for (const id of windowIdsOf(group)) {
+      const w = highestWindow(group, id);
+      if (w && (!tightest || w.used_pct > tightest.used_pct)) tightest = w;
+    }
+    if (tightest) keys.add(usageWindowKey(group.provider, tightest.id));
+  }
+  return keys;
+}
+
+export function toggleSidebarWindow(
+  chosen: readonly string[] | null,
+  groups: readonly ProviderUsageGroup[],
+  key: string,
+): string[] {
+  const current = [...sidebarWindowKeys(chosen, groups)];
+  return current.includes(key) ? current.filter((k) => k !== key) : [...current, key];
+}
+
+export interface SidebarLineWindow {
+  key: string;
+  label: string;
+  short: string;
+  /** The highest `used_pct` any account of the provider reports for it. */
+  usedPct: number;
+}
+
+export interface SidebarLineProvider {
+  provider: string;
+  windows: SidebarLineWindow[];
+}
+
+/** A provider on two accounts shows the higher of the two; the popover has each account. */
+export function sidebarLine(
+  groups: readonly ProviderUsageGroup[],
+  keys: ReadonlySet<string>,
+): SidebarLineProvider[] {
+  const line: SidebarLineProvider[] = [];
+  for (const group of groups) {
+    const windows: SidebarLineWindow[] = [];
+    for (const id of windowIdsOf(group)) {
+      const key = usageWindowKey(group.provider, id);
+      const w = highestWindow(group, id);
+      if (!w || !keys.has(key)) continue;
+      windows.push({ key, label: w.label, short: shortWindowLabel(w), usedPct: w.used_pct });
+    }
+    if (windows.length > 0) line.push({ provider: group.provider, windows });
+  }
+  return line;
+}
+
+const SHORT_LABELS: Readonly<Record<string, string>> = {
+  Session: '5h',
+  Weekly: 'wk',
+  Monthly: 'mo',
+  'Premium requests': 'prem',
+  Chat: 'chat',
+};
+
+export function shortWindowLabel(window: Pick<SessionUsageWindow, 'label'>): string {
+  const known = SHORT_LABELS[window.label];
+  if (known) return known;
+  if (window.label.endsWith(' weekly')) return window.label.slice(0, -' weekly'.length);
+  return window.label;
+}
+
+export type UsagePercentMode = 'used' | 'left';
+
+export function percentFor(usedPct: number, mode: UsagePercentMode): number {
+  const used = Math.max(0, Math.min(100, usedPct));
+  return mode === 'left' ? 100 - used : used;
 }

@@ -1,7 +1,18 @@
 import { describe, expect, test } from 'vitest';
 
 import type { MachineSummary, SessionUsageWindow } from '@/lib/backend-api';
-import { groupUsage, usageTargetKey, usageTargets, type UsageReading } from './global-usage';
+import {
+  groupUsage,
+  percentFor,
+  shortWindowLabel,
+  sidebarLine,
+  sidebarWindowKeys,
+  toggleSidebarWindow,
+  usageTargetKey,
+  usageTargets,
+  type UsageReading,
+} from './global-usage';
+import { parseAccount, type ProviderUsageAccount } from './provider-usage';
 
 const NOW = Date.parse('2026-12-11T10:00:00Z');
 const FRESH = new Date(NOW - 10_000).toISOString();
@@ -32,8 +43,13 @@ function reading(
   provider: string,
   windows: SessionUsageWindow[] | null,
   machineName: string = machineId,
+  account: ProviderUsageAccount | null = null,
 ): UsageReading {
-  return { machineId, machineName, provider, windows };
+  return { machineId, machineName, provider, windows, account };
+}
+
+function named(key: string, label: string | null = null, plan: string | null = null): ProviderUsageAccount {
+  return { key, label, plan };
 }
 
 describe('usageTargets', () => {
@@ -160,5 +176,116 @@ describe('groupUsage', () => {
   test('nothing to show is an empty list', () => {
     expect(groupUsage([])).toEqual([]);
     expect(groupUsage([reading('alpha', 'claude', [])])).toEqual([]);
+  });
+});
+
+describe('groupUsage with named accounts', () => {
+  test('one key is one account, however far apart its readings are', () => {
+    const groups = groupUsage([
+      reading('a', 'claude', [win('five_hour', 40)], 'a', named('k1', 'ada@example.com', 'Max 5x')),
+      reading('b', 'claude', [win('five_hour', 55, '2026-12-11T14:00:00Z')], 'b', named('k1')),
+    ]);
+    expect(groups[0].accounts).toHaveLength(1);
+    expect(groups[0].accounts[0]).toMatchObject({
+      machineIds: ['a', 'b'],
+      key: 'k1',
+      label: 'ada@example.com',
+      plan: 'Max 5x',
+      tightest: 55,
+    });
+  });
+
+  test('two keys are two accounts, even when their numbers match', () => {
+    const groups = groupUsage([
+      reading('a', 'copilot', [win('premium', 20)], 'a', named('k1')),
+      reading('b', 'copilot', [win('premium', 20)], 'b', named('k2')),
+    ]);
+    expect(groups[0].accounts.map((a) => a.key)).toEqual(['k1', 'k2']);
+  });
+
+  test('an older daemon with no key joins the account its numbers match', () => {
+    const groups = groupUsage([
+      reading('old', 'codex', [win('five_hour', 30)]),
+      reading('new', 'codex', [win('five_hour', 31)], 'new', named('k1', 'ada@example.com')),
+      reading('other', 'codex', [win('five_hour', 31)], 'other', named('k2')),
+    ]);
+    const accounts = groups[0].accounts;
+    expect(accounts).toHaveLength(2);
+    expect(accounts.find((a) => a.key === 'k1')).toMatchObject({ machineIds: ['old', 'new'], label: 'ada@example.com' });
+    expect(accounts.find((a) => a.key === 'k2')?.machineIds).toEqual(['other']);
+  });
+});
+
+describe('parseAccount', () => {
+  test('reads the account beside the limits', () => {
+    expect(parseAccount({ account: { key: 'k', label: 'ada@example.com', plan: 'Max 5x' }, limits: {} })).toEqual({
+      key: 'k',
+      label: 'ada@example.com',
+      plan: 'Max 5x',
+    });
+  });
+
+  test("an older daemon's plan in limits still names the plan", () => {
+    expect(parseAccount({ limits: { plan: 'individual_pro', windows: [] } })).toEqual({
+      key: null,
+      label: null,
+      plan: 'Individual Pro',
+    });
+    expect(parseAccount({ limits: { windows: [] } })).toBeNull();
+  });
+});
+
+describe('what the sidebar line shows', () => {
+  const claude = (session: number, weekly: number) => [
+    { id: 'five_hour', label: 'Session', used_pct: session, resets_at: null },
+    { id: 'seven_day', label: 'Weekly', used_pct: weekly, resets_at: null },
+  ];
+  const groups = groupUsage([
+    reading('a', 'claude', claude(20, 70), 'a', named('k1')),
+    reading('b', 'claude', claude(60, 10), 'b', named('k2')),
+    reading('a', 'codex', [{ id: 'session', label: 'Monthly', used_pct: 5, resets_at: null }]),
+  ]);
+
+  test("by default each provider shows its tightest window across its accounts", () => {
+    expect([...sidebarWindowKeys(null, groups)]).toEqual(['claude:seven_day', 'codex:session']);
+  });
+
+  test('the first tick starts from what the line shows, so it adds a window', () => {
+    const next = toggleSidebarWindow(null, groups, 'claude:five_hour');
+    expect(next).toEqual(['claude:seven_day', 'codex:session', 'claude:five_hour']);
+    expect(toggleSidebarWindow(next, groups, 'codex:session')).toEqual(['claude:seven_day', 'claude:five_hour']);
+  });
+
+  test('the line shows ticked windows in report order, each at its highest account', () => {
+    const line = sidebarLine(groups, new Set(['claude:seven_day', 'claude:five_hour']));
+    expect(line).toEqual([
+      {
+        provider: 'claude',
+        windows: [
+          { key: 'claude:five_hour', label: 'Session', short: '5h', usedPct: 60 },
+          { key: 'claude:seven_day', label: 'Weekly', short: 'wk', usedPct: 70 },
+        ],
+      },
+    ]);
+  });
+
+  test('nothing ticked is an empty line', () => {
+    expect(sidebarLine(groups, new Set())).toEqual([]);
+  });
+});
+
+describe('labels and percents', () => {
+  test('short window names', () => {
+    expect(shortWindowLabel({ label: 'Session' })).toBe('5h');
+    expect(shortWindowLabel({ label: 'Weekly' })).toBe('wk');
+    expect(shortWindowLabel({ label: 'Monthly' })).toBe('mo');
+    expect(shortWindowLabel({ label: 'Fable weekly' })).toBe('Fable');
+    expect(shortWindowLabel({ label: 'Something else' })).toBe('Something else');
+  });
+
+  test('used or left', () => {
+    expect(percentFor(30, 'used')).toBe(30);
+    expect(percentFor(30, 'left')).toBe(70);
+    expect(percentFor(130, 'left')).toBe(0);
   });
 });

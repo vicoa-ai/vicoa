@@ -14,6 +14,7 @@ import {
   Settings,
   User,
   Users,
+  Gauge,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { DRAG_REGION, NO_DRAG } from '@/lib/app-region';
@@ -40,6 +41,7 @@ export const DESKTOP_SETTINGS_TABS = [
   { id: 'profile', label: 'Profile', Icon: User },
   { id: 'providers', label: 'Providers', Icon: Bot },
   { id: 'machines', label: 'Machines', Icon: Monitor },
+  { id: 'usage', label: 'Usage', Icon: Gauge },
   { id: 'tasks', label: 'Tasks', Icon: ListTodo },
   { id: 'teams', label: 'Teams', Icon: Users },
   { id: 'plugins', label: 'Plugins', Icon: Puzzle },

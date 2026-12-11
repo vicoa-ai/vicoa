@@ -8,6 +8,7 @@ tests under integrations/headless/tests.
 
 from __future__ import annotations
 
+import base64
 import json
 from pathlib import Path
 from typing import Any
@@ -105,7 +106,10 @@ def test_codex_credentials_prefer_codex_home_then_config_then_dotcodex(
     )
     monkeypatch.setattr(Path, "home", staticmethod(lambda: home))
     monkeypatch.delenv("CODEX_HOME", raising=False)
-    assert provider_usage.read_codex_credentials() == ("dot", "acct-dot")
+    assert provider_usage.read_codex_tokens() == {
+        "access_token": "dot",
+        "account_id": "acct-dot",
+    }
 
     codex_home = tmp_path / "ch"
     codex_home.mkdir()
@@ -113,7 +117,7 @@ def test_codex_credentials_prefer_codex_home_then_config_then_dotcodex(
         json.dumps({"tokens": {"access_token": "ch"}})
     )
     monkeypatch.setenv("CODEX_HOME", str(codex_home))
-    assert provider_usage.read_codex_credentials() == ("ch", None)
+    assert provider_usage.read_codex_tokens() == {"access_token": "ch"}
 
 
 def test_codex_credentials_none_for_api_key_setups(tmp_path: Path, monkeypatch):
@@ -124,13 +128,15 @@ def test_codex_credentials_none_for_api_key_setups(tmp_path: Path, monkeypatch):
     )
     monkeypatch.setattr(Path, "home", staticmethod(lambda: home))
     monkeypatch.delenv("CODEX_HOME", raising=False)
-    assert provider_usage.read_codex_credentials() is None
+    assert provider_usage.read_codex_tokens() is None
     assert provider_usage.fetch_provider_usage("codex") == {"error": "no_oauth_token"}
 
 
 def test_codex_fetch_sends_account_header_and_maps_windows(monkeypatch):
     monkeypatch.setattr(
-        provider_usage, "read_codex_credentials", lambda: ("tok", "acct-1")
+        provider_usage,
+        "read_codex_tokens",
+        lambda: {"access_token": "tok", "account_id": "acct-1"},
     )
     seen: dict[str, Any] = {}
 
@@ -158,6 +164,10 @@ def test_codex_fetch_sends_account_header_and_maps_windows(monkeypatch):
     assert seen["headers"]["Authorization"] == "Bearer tok"
     assert seen["headers"]["ChatGPT-Account-Id"] == "acct-1"
     assert "Mozilla" in seen["headers"]["User-Agent"]
+    assert result.pop("account") == {
+        "key": provider_usage._account("codex", ["acct-1"], None, None)["key"],
+        "plan": "Plus",
+    }
     assert result == {
         "limits": {
             "plan": "plus",
@@ -183,13 +193,17 @@ def test_codex_fetch_sends_account_header_and_maps_windows(monkeypatch):
     ],
 )
 def test_codex_fetch_failure_reasons(monkeypatch, status, payload, expected):
-    monkeypatch.setattr(provider_usage, "read_codex_credentials", lambda: ("tok", None))
+    monkeypatch.setattr(
+        provider_usage, "read_codex_tokens", lambda: {"access_token": "tok"}
+    )
     monkeypatch.setattr(requests, "get", lambda *a, **k: _response(status, payload))
     assert provider_usage.fetch_provider_usage("codex") == {"error": expected}
 
 
 def test_network_error_is_fetch_failed(monkeypatch):
-    monkeypatch.setattr(provider_usage, "read_codex_credentials", lambda: ("tok", None))
+    monkeypatch.setattr(
+        provider_usage, "read_codex_tokens", lambda: {"access_token": "tok"}
+    )
 
     def boom(*_a, **_k):
         raise requests.ConnectionError("offline")
@@ -265,6 +279,8 @@ def test_copilot_fetch_sends_editor_headers_and_maps_premium_window(monkeypatch)
     assert seen["headers"]["Authorization"] == "token gho_x"
     assert seen["headers"]["Editor-Version"].startswith("vscode/")
     assert seen["headers"]["X-Github-Api-Version"] == "2025-04-01"
+    # No user in the payload: nothing to key an account on.
+    assert "account" not in result
     assert result == {
         "limits": {
             "plan": "individual_pro",
@@ -280,3 +296,135 @@ def test_copilot_fetch_sends_editor_headers_and_maps_premium_window(monkeypatch)
             ],
         }
     }
+
+
+# ---------------------------------------------------------------------------
+# The signed-in account
+# ---------------------------------------------------------------------------
+
+
+def _id_token(claims: dict[str, Any]) -> str:
+    def part(data: dict[str, Any]) -> str:
+        return base64.urlsafe_b64encode(json.dumps(data).encode()).decode().rstrip("=")
+
+    return f"{part({'alg': 'none'})}.{part(claims)}.sig"
+
+
+def _codex_account(monkeypatch, user: str, workspace: str) -> dict[str, Any]:
+    provider_usage.clear_cache()
+    claims = {
+        "sub": "auth0|x",
+        "email": f"{user}@example.com",
+        "https://api.openai.com/auth": {
+            "chatgpt_user_id": user,
+            "chatgpt_plan_type": "team",
+        },
+    }
+    monkeypatch.setattr(
+        provider_usage,
+        "read_codex_tokens",
+        lambda: {
+            "access_token": "tok",
+            "account_id": workspace,
+            "id_token": _id_token(claims),
+        },
+    )
+    payload = {"rate_limit": {"primary_window": {"used_percent": 5}}}
+    monkeypatch.setattr(requests, "get", lambda *a, **k: _response(200, payload))
+    return provider_usage.fetch_provider_usage("codex")["account"]
+
+
+def test_codex_account_names_the_user_within_the_workspace(monkeypatch):
+    ada = _codex_account(monkeypatch, "user-ada", "ws-1")
+    assert ada["label"] == "user-ada@example.com"
+    # The payload has no plan_type, so the id_token's plan names it.
+    assert ada["plan"] == "Team"
+    # The same user on another machine is the same account...
+    assert _codex_account(monkeypatch, "user-ada", "ws-1")["key"] == ada["key"]
+    # ...but a teammate in the same workspace has limits of their own.
+    assert _codex_account(monkeypatch, "user-bob", "ws-1")["key"] != ada["key"]
+    assert "user-ada" not in ada["key"] and "ws-1" not in ada["key"]
+
+
+def test_copilot_account_is_the_github_user(monkeypatch):
+    monkeypatch.setattr(provider_usage, "read_copilot_token", lambda: "gho_x")
+    payload = {
+        "id": 4242,
+        "login": "octo",
+        "copilot_plan": "individual_pro",
+        "quota_snapshots": {"chat": {"entitlement": 50, "percent_remaining": 90.0}},
+    }
+    monkeypatch.setattr(requests, "get", lambda *a, **k: _response(200, payload))
+    account = provider_usage.fetch_provider_usage("copilot")["account"]
+    assert account == {
+        "key": provider_usage._account("copilot", ["4242"], None, None)["key"],
+        "label": "octo",
+        "plan": "Individual Pro",
+    }
+
+
+def test_claude_account_reads_the_login_and_the_matching_email(
+    monkeypatch, tmp_path: Path
+):
+    from integrations.headless import claude_usage_fetcher
+
+    oauth = {
+        "accessToken": "tok",
+        "accountUuid": "acct-uuid",
+        "organizationUuid": "org-uuid",
+        "subscriptionType": "max",
+        "rateLimitTier": "default_claude_max_20x",
+    }
+    monkeypatch.setattr(
+        claude_usage_fetcher, "read_claude_oauth_credentials", lambda: oauth
+    )
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
+    (tmp_path / ".claude.json").write_text(
+        json.dumps(
+            {
+                "oauthAccount": {
+                    "accountUuid": "acct-uuid",
+                    "emailAddress": "ada@example.com",
+                }
+            }
+        )
+    )
+    seen: dict[str, Any] = {}
+
+    def fake_get(url, headers=None, timeout=None):
+        seen.update(headers=headers)
+        return _response(200, {"five_hour": {"utilization": 10, "resets_at": None}})
+
+    monkeypatch.setattr(requests, "get", fake_get)
+    result = provider_usage.fetch_provider_usage("claude")
+    assert seen["headers"]["Authorization"] == "Bearer tok"
+    assert result["account"] == {
+        "key": provider_usage._account("claude", ["acct-uuid", "org-uuid"], None, None)[
+            "key"
+        ],
+        "label": "ada@example.com",
+        "plan": "Max 20x",
+    }
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [("max", "Max"), ("individual_pro", "Individual Pro"), ("", None), (None, None)],
+)
+def test_plan_label(value, expected):
+    assert provider_usage._plan_label(value) == expected
+
+
+def test_claude_plan_prefers_the_tier_multiplier():
+    assert (
+        provider_usage._claude_plan(
+            {"subscriptionType": "max", "rateLimitTier": "default_claude_max_5x"}
+        )
+        == "Max 5x"
+    )
+    assert (
+        provider_usage._claude_plan(
+            {"subscriptionType": "pro", "rateLimitTier": "default_claude_ai"}
+        )
+        == "Pro"
+    )
