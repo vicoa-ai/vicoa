@@ -458,3 +458,21 @@ class TestRunHistory:
 
         listed = authenticated_client.get("/api/v1/agents").json()
         assert listed[0]["last_active_at"].startswith("2026-03-01")
+
+    def test_last_active_at_is_utc_with_z(
+        self, authenticated_client, test_db, test_user, test_agent_type
+    ):
+        """Browsers read an ISO time with no offset as local time, so without
+        the "Z" a viewer east of UTC sees a session from a minute ago as hours
+        old."""
+        profile = _create(authenticated_client).json()
+        instance = self._instance(test_db, test_user, test_agent_type, profile["id"])
+        active = datetime(2026, 3, 1, 12, 30, tzinfo=timezone.utc)
+        instance.updated_at = active
+        test_db.commit()
+
+        listed = authenticated_client.get("/api/v1/agents").json()
+        single = authenticated_client.get(f"/api/v1/agents/{profile['id']}").json()
+        for value in (listed[0]["last_active_at"], single["last_active_at"]):
+            assert value.endswith("Z")
+            assert datetime.fromisoformat(value) == active
