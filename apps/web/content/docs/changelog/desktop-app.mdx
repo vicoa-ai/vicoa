@@ -5,6 +5,18 @@ description: Release notes for the Vicoa desktop app (macOS, Windows) — new fe
 
 # Desktop App
 
+### v0.2.9
+11 December, 2026
+- Bundle Vicoa CLI daemon [v1.10.8](/docs/changelog/vicoa-cli#v1108)
+- The new-session picker shows the models each computer's agent CLIs actually offer, with each model's own efforts and the CLI's default model and effort. Claude models are grouped by family with the newest first, Antigravity's models are one row with an effort picker, and OpenCode and the ACP agents get an effort picker where the agent has one
+- A model or effort you picked is no longer reset to the default while a computer's lists load, or because another computer lacks it. The automation editor uses the selected computer's lists too, and the in-session gear offers the running model's efforts
+- `Shift+Cmd+N` opens a new chat tab and `Shift+Cmd+O` opens Tasks beside the chat, like the + menu's other keys (`Ctrl` instead of `Cmd` on Windows and Linux). Both can be rebound in Settings
+- Switching to a terminal tab, with `Ctrl+Tab` or a click, puts the cursor in its shell. `Cmd+J` goes to the terminal you last typed in and `Cmd+L` takes you back to the chat. `Cmd+T` is gone; `Shift+Cmd+T` still opens a new terminal
+- Enter confirms a dialog and Esc cancels it, and a key pressed while a dialog is open no longer sends a message in the chat behind it
+- Right-click a chat tab to close it, or to archive the session without bringing it to the front
+- A collapsed workspace row shows how many sessions it holds. When it has the blue dot, clicking its name opens the newest session waiting for you
+- Shortcuts are drawn as one chip per key combination everywhere they appear, and the shortcuts page in Settings writes them as `Ctrl+Tab` on Windows and Linux instead of the macOS symbols
+
 ### v0.2.8
 10 December, 2026
 - Bundle Vicoa CLI daemon [v1.10.7](/docs/changelog/vicoa-cli#v1107)
