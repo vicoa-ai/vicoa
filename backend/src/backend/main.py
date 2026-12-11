@@ -14,7 +14,7 @@ from shared.config import settings
 from shared.database.errors import is_db_disconnect
 from shared.telemetry import (
     VersionTelemetryMiddleware,
-    drop_known_uvicorn_noise,
+    sentry_before_send,
     version_telemetry,
 )
 from shared.pg_listener import start_hub, stop_hub
@@ -59,7 +59,7 @@ if settings.sentry_dsn and settings.environment == "production":
         dsn=settings.sentry_dsn,
         send_default_pii=True,
         environment=settings.environment,
-        before_send=drop_known_uvicorn_noise,
+        before_send=sentry_before_send,
     )
     logger.info(f"Sentry initialized for {settings.environment} environment")
 else:
