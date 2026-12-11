@@ -132,7 +132,6 @@ def test_print_machine_models(capsys: pytest.CaptureFixture[str]) -> None:
     assert "  gpt-6-luna*  (GPT-6 Luna)  efforts: low, medium, high, max" in out
     assert "  gpt-5.6-terra  (GPT-5.6 Terra)  efforts: low, high, ultra  [more]" in out
     assert "  claude-haiku-4-5  (Haiku 4.5)  efforts: none  [more]" in out
-    # Efforts unknown: nothing printed for them.
     assert "  claude-x  (X)\n" in out
     assert out.index("\nclaude\n") < out.index("\ncodex\n")
 

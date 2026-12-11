@@ -415,7 +415,6 @@ class CodexAppServerSession:
             )
             return
 
-        # Each model with the efforts it takes, as the daemon's probe reports it.
         models = codex_entries(raw_models)
         default_id = next((m["id"] for m in models if m.get("is_default")), None)
         self.available_models = models

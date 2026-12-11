@@ -60,9 +60,6 @@ _CONFIG_FILES: dict[str, tuple[str, ...]] = {
     ),
 }
 
-#: How long a failed probe is not retried while nothing changed. Long enough
-#: that opening the new-session screen repeatedly doesn't re-run a CLI that
-#: can't answer (signed out, broken install), short enough to pick up a fix.
 FAILURE_BACKOFF_SECONDS = 300.0
 
 #: Where probes run. A fixed folder rather than a fresh temp dir: an agent that

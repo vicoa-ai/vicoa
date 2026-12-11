@@ -99,8 +99,6 @@ class TestExtractThinkingEffort:
     def test_effort_the_daemon_was_not_built_with_passes_through(
         self, daemon: MachineDaemon
     ):
-        # A CLI release adds efforts faster than Vicoa ships; the model's own
-        # list (from the probe) is what clients offer, so any plain token goes.
         assert daemon._extract_thinking_effort({"thinking_effort": "ultra"}) == "ultra"
 
     @pytest.mark.parametrize("value", ["high; rm -rf ~", "--yolo", "High", 3])

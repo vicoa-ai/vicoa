@@ -72,8 +72,6 @@ MAX_MESSAGE_CHARS = 32_000
 MAX_LOOKUP_IDS = 500
 MAX_NAME_CHARS = 255
 
-#: Statuses of a session whose agent is working in Vicoa right now. Its history
-#: is left alone until it stops (``_agent_is_running``).
 RUNNING_STATUSES = frozenset({AgentStatus.ACTIVE, AgentStatus.STARTING})
 #: Statuses with no agent by design (ended, archived). Ending a session stamps
 #: one last heartbeat, which must not read as an agent still attached.
@@ -93,7 +91,6 @@ CLOSED_STATUSES = frozenset(
 #: little off from Vicoa's: the prompt later (the agent gets it after Vicoa
 #: stores it, much later if it waited in the queue), the replies a bit earlier.
 RECENT_WINDOW = timedelta(minutes=30)
-#: At most this many of those messages are read.
 MAX_RECENT_MESSAGES = 500
 #: A transcript entry stands for a message Vicoa stored at most this long after
 #: the entry's own time (an agent reply is stored once it reaches the server).

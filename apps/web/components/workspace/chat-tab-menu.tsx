@@ -14,12 +14,6 @@ import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
 import { useMessageStoreEntry } from '@/lib/hooks/use-message-store-entry';
 import { useSessionOperations } from '@/lib/hooks/use-session-operations';
 
-/**
- * A chat tab's right-click menu. Closing the tab only takes the chat off
- * screen; Archive puts the session away, and with it the tab, without
- * bringing the chat to the front first. Archive asks as the sidebar row's
- * does: no confirmation, only the question about a task still under way.
- */
 export function ChatTabMenu({
   instanceId,
   onClose,
@@ -36,7 +30,6 @@ export function ChatTabMenu({
   const loaded = entry?.instance ?? null;
   const row = listed ?? loaded;
   const status = row?.status ?? null;
-  // Someone else's session is theirs to archive.
   const foreign = !!listed?.owner || loaded?.is_owner === false;
   const canArchive = !!row && !foreign && status !== 'COMPLETED' && status !== 'DELETED';
   const taskId = row?.task_id ?? null;

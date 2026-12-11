@@ -617,7 +617,6 @@ class AntigravitySession:
         current = self._effective_model()
         delta: Dict[str, Any] = {}
         if models:
-            # Each id with the effort it carries, as the daemon's probe reports it.
             models = antigravity_entries(
                 models,
                 default_id=self._configured_default_model,

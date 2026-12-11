@@ -20,7 +20,6 @@ export interface RollupSession extends LivenessInstanceFields {
 }
 
 export interface WorkspaceRollup<T extends RollupSession> {
-  /** How many sessions it holds: the rows it shows once expanded. */
   count: number;
   /** Some session is working (ACTIVE, and its agent is reachable). */
   working: boolean;

@@ -318,7 +318,6 @@ def test_probe_put_keeps_rich_fields_and_filters_on_read(
         assert row.probe == _PROBE
         assert row.models == _CODEX_PROBE_MODELS  # stored whole
 
-    # A build that predates `hidden` gets neither hidden nor excluded models.
     legacy = _read_hidden(machine_id, user_id, include_hidden=False)
     assert [m.id for m in legacy.agent_models["codex"]] == ["gpt-6-luna"]
     luna = legacy.agent_models["codex"][0]
@@ -326,7 +325,6 @@ def test_probe_put_keeps_rich_fields_and_filters_on_read(
     assert luna.default_effort == "medium"
     assert luna.is_default is True
 
-    # A current build asks for hidden ones; the internal model never comes.
     current = _read_hidden(machine_id, user_id, include_hidden=True)
     assert [m.id for m in current.agent_models["codex"]] == [
         "gpt-6-luna",
@@ -342,7 +340,6 @@ def test_session_report_does_not_shrink_a_probed_list(
     report must not drop them, nor the efforts the probe learned."""
     user_id, machine_id, _ = user_machine_instance
     _put(machine_id, user_id, "codex", {"models": _CODEX_PROBE_MODELS, "probe": _PROBE})
-    # Same route a session-side reporter takes, without a probe marker.
     _put(
         machine_id,
         user_id,

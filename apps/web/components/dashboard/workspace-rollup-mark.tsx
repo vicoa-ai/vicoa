@@ -4,22 +4,11 @@ import { WorkingSpinner } from '@/components/dashboard/working-spinner';
 import type { RollupSession, WorkspaceRollup } from '@/lib/workspace/rollup';
 
 /**
- * The right end of a collapsed workspace row in the sidebar: the working
- * spinner and the blue "awaiting input" dot, drawn as a session row draws
- * them, then how many sessions the row holds (the rows it shows expanded), so
- * chats closed out of view are not forgotten.
- *
- * Two columns: the count sits flush right, where a session row's time is,
- * and the status keeps a slot of its own to its left even when empty, set
- * apart so a number never reads as the dot's unread count. Both columns then
- * line up from row to row, dot or no dot.
- *
- * It sits over the row's "+" and ⋯ (`absolute`, so the row's header keeps its
- * layout) and fades out while the row is hovered or a key has moved focus into
- * it, so those take its place. Focus left by a click (on the arrow, say) does
- * not count: the "+" and ⋯ only show on hover or their own keyboard focus, so
- * hiding the mark then left the row's end blank. The row header must be
- * `relative` and the `group/label` it fades with.
+ * The count keeps a column apart from the dot, so it never reads as an unread
+ * count. Fades on hover and keyboard focus only (`focus-visible`), the two cases
+ * where the "+" and ⋯ under it show: fading on a click's focus left the row's
+ * end blank. The row header must be `relative` and the `group/label` it fades
+ * with.
  */
 export function WorkspaceRollupMark({ rollup }: { rollup: WorkspaceRollup<RollupSession> }) {
   const { count, working, unread } = rollup;

@@ -1016,8 +1016,6 @@ class MachineDaemon:
         # The `available_agents` the machine row last got from us, so a spawn
         # that finds an agent gone can tell whether the pickers still offer it.
         self._published_agents: dict[str, bool] = {}
-        # Each installed agent's model list, re-read from its CLI only when the
-        # CLI or its config changed (see vicoa/rpc/agent_models.py).
         self._agent_models = AgentModelsRefresher(
             binary_for=self._model_listing_binary,
             env_for=self._model_listing_env,
@@ -3081,8 +3079,6 @@ class MachineDaemon:
         """
         agents = self._detect_available_agents()
         self.push_available_agents(agents)
-        # A Rescan is also how a user says "I changed something": re-read the
-        # model lists of the CLIs that changed (unchanged ones cost a stat).
         self._agent_models.refresh_in_background(
             agent for agent, installed in agents.items() if installed
         )
@@ -4511,8 +4507,6 @@ class MachineDaemon:
             logger.warning("tidying managed agents failed", exc_info=True)
         try:
             self.register_machine()
-            # Read each installed agent's model list once per start, off the
-            # main thread: the pickers show it before any session has run.
             self._agent_models.refresh_in_background(
                 agent
                 for agent, installed in self._published_agents.items()

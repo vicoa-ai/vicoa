@@ -181,7 +181,6 @@ def test_refresh_many_serves_hidden_but_never_excluded(
         "gpt-6-luna",
         "gpt-5.6-terra",
     ]
-    # The published row keeps everything; the endpoint filters on read.
     assert [m["id"] for m in h.published[0][1]] == [m["id"] for m in _MODELS]
 
 
@@ -224,7 +223,6 @@ def test_fingerprint_tracks_the_agents_config_files(tmp_path: Path) -> None:
     after = fingerprint("codex", str(binary), home=tmp_path)
     assert before != after
     assert after == fingerprint("codex", str(binary), home=tmp_path)
-    # Another agent's files don't count.
     (tmp_path / ".claude").mkdir()
     (tmp_path / ".claude" / "settings.json").write_text("{}")
     assert after == fingerprint("codex", str(binary), home=tmp_path)

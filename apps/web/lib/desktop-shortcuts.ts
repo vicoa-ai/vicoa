@@ -85,8 +85,6 @@ export const SHORTCUT_DEFS: ShortcutDef[] = [
   {
     id: 'chat-new',
     section: 'Sessions',
-    // ⌘N's tab form, one of the + menu's ⇧⌘ keys: a new chat in the
-    // workspace in view, where its chats go, instead of the new-session page.
     label: 'New chat tab',
     defaultCombo: { code: 'KeyN', meta: true, shift: true, alt: false },
   },
@@ -388,8 +386,6 @@ export function comboInline(combo: ShortcutCombo): string {
   return joinKeycaps(comboKeycaps(combo));
 }
 
-/** Keycaps as one chord, the way `comboInline` writes it: run together on
- *  macOS ('⌃⇥'), joined with '+' elsewhere ('Ctrl+Tab'). */
 export function joinKeycaps(keys: string[]): string {
   return isMacPlatform() ? keys.join('') : keys.join('+');
 }

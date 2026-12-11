@@ -926,7 +926,6 @@ def test_refresh_agent_models_dispatched_and_advertised(daemon: MachineDaemon):
     daemon._handle_rpc_request(
         {"method": "refresh-agent-models", "params": {"agent": "claude", "force": True}}
     )
-    # `force` must be a real boolean, not any truthy value.
     daemon._handle_rpc_request(
         {"method": "refresh-agent-models", "params": {"force": "yes"}}
     )

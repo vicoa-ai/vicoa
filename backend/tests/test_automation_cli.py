@@ -149,7 +149,6 @@ class TestSessionConfig:
         assert cfg == {"agent": "opencode", "thinking_effort": "high"}
 
     def test_effort_on_antigravity_errors(self):
-        # Its model id carries the effort (gemini-3.8-flash-high).
         with pytest.raises(ValueError):
             A._session_config(_args(agent="antigravity", effort="high"), required=True)
 

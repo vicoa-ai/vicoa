@@ -143,7 +143,6 @@ def test_claude_efforts_come_from_each_model() -> None:
         "max",
         "off",
     ]
-    # A model the CLI lists without effort support has no effort setting.
     assert by_id["claude-haiku-4-5"]["efforts"] == []
     assert "default_effort" not in by_id["claude-opus-5-5"]
 
@@ -207,7 +206,6 @@ def test_codex_model_list() -> None:
     assert luna["is_default"] is True
     assert luna["efforts"] == ["low", "medium", "high", "xhigh", "max"]
     assert luna["default_effort"] == "medium"
-    # Hidden models are kept (and flagged); the endpoint decides who sees them.
     terra = by_id["gpt-5.6-terra"]
     assert terra["hidden"] is True and terra["more"] is True
     assert terra["efforts"][-1] == "ultra"
@@ -231,7 +229,6 @@ def test_codex_keeps_its_order_with_hidden_models_last() -> None:
 
 def test_pi_efforts_follow_the_thinking_level_map() -> None:
     by_id = _by_id(md.pi_family_entries(_load("pi_get_available_models.json")))
-    # Ids are provider-qualified; the label is the model's name alone.
     assert by_id["anthropic/claude-opus-5-5"]["label"] == "Claude Opus 5.5"
     # `off` and `minimal` mapped to null: unsupported.
     assert by_id["anthropic/claude-opus-5-5"]["efforts"] == [
@@ -306,7 +303,6 @@ def test_antigravity_ids_carry_their_effort() -> None:
     }
     assert entries[1]["family"] == "gemini-4-hydrogen"
     assert "is_default" not in entries[1]
-    # No effort suffix: left as it is.
     assert entries[2] == {"id": "claude-sonnet-5", "label": "Claude Sonnet 5"}
 
 
