@@ -1,37 +1,52 @@
 'use client';
 
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import Link from 'next/link';
+import { RotateCw, Settings2 } from 'lucide-react';
 
-import { WindowBar } from '@/components/chat-usage-indicator';
 import { AgentTypeIcon } from '@/components/dashboard/agent-type-icon';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { usageProviderLabel, type ProviderUsageGroup } from '@/lib/global-usage';
-import { useGlobalUsage } from '@/lib/hooks/use-global-usage';
+import { UsageAccounts } from '@/components/usage/usage-cards';
+import { UsageRing } from '@/components/usage/usage-ring';
+import { useGlobalUsage } from '@/lib/contexts/global-usage-context';
+import {
+  percentFor,
+  sidebarLine,
+  sidebarWindowKeys,
+  usageProviderLabel,
+  type SidebarLineProvider,
+  type UsagePercentMode,
+} from '@/lib/global-usage';
+import { useNow } from '@/lib/hooks/use-session-liveness';
 import { useSidebarNavItemShown } from '@/lib/sidebar-nav-pref';
+import { useUsagePrefs } from '@/lib/usage-prefs';
 import { cn } from '@/lib/utils';
 
+export const USAGE_SETTINGS_HREF = '/dashboard/settings?tab=usage';
+
 /**
- * The sidebar's account-wide plan usage: one line above the account row with
- * each provider's tightest window (icon, meter, percent), and a popover with
- * every window and when it resets. It covers every online machine, so it
- * answers "how much Claude do I have left" without opening a session.
+ * The sidebar's plan usage: the windows ticked in Settings → Usage, across
+ * every online machine, so it answers "how much Claude do I have left"
+ * without opening a session.
  *
- * Renders nothing until a provider reports limits (no machine online, no
- * agent signed in, an API-key setup with no plan), and nothing at all when
- * the row is switched off in Settings → Sidebar, in which case nothing is
- * fetched either. Meters and text are monochrome like the composer's usage
- * indicator; only the provider marks carry their own colours.
+ * Renders nothing until a window on the line has data (no machine online, no
+ * agent signed in, an API-key setup with no plan, every window unticked), and
+ * nothing when switched off in Settings, in which case nothing is fetched
+ * either.
  */
 export function SidebarUsage({ className }: { className?: string }) {
   const shown = useSidebarNavItemShown('usage');
   const { groups, fetching, refresh } = useGlobalUsage(shown === true);
+  const { sidebarWindows, percentMode } = useUsagePrefs();
   const [open, setOpen] = useState(false);
+  const now = useNow();
 
-  if (!shown || groups.length === 0) return null;
+  const line = sidebarLine(groups, sidebarWindowKeys(sidebarWindows, groups));
+  if (!shown || line.length === 0) return null;
 
-  const summary = groups
-    .map((g) => `${usageProviderLabel(g.provider)} ${Math.round(g.tightest)}%`)
-    .join(', ');
+  const described = line
+    .map((p) => `${usageProviderLabel(p.provider)} ${p.windows.map((w) => `${w.label} ${Math.round(percentFor(w.usedPct, percentMode))}% ${percentMode}`).join(', ')}`)
+    .join('; ');
 
   return (
     <div className={cn('shrink-0', className)}>
@@ -45,72 +60,134 @@ export function SidebarUsage({ className }: { className?: string }) {
         <PopoverTrigger asChild>
           <button
             type="button"
-            title={`Usage: ${summary}`}
-            aria-label={`Plan usage: ${summary}`}
-            className="flex w-full min-w-0 cursor-pointer items-center gap-3 rounded-md px-2 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-foreground/10"
+            title={`Usage: ${described}`}
+            aria-label={`Plan usage: ${described}`}
+            className="flex w-full min-w-0 cursor-pointer items-center rounded-md px-2 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-foreground/10"
           >
-            {groups.map((group) => (
-              <ProviderSummary key={group.provider} group={group} />
-            ))}
+            <AdaptiveLine line={line} percentMode={percentMode} />
           </button>
         </PopoverTrigger>
         <PopoverContent
           align="start"
           side="top"
-          className="w-72 space-y-3 rounded-xl border-foreground/15 bg-menu p-3 font-mono text-xs shadow-xl"
+          sideOffset={6}
+          className="w-[360px] max-w-[calc(100vw-1rem)] overflow-hidden rounded-xl border-foreground/15 bg-menu p-0 font-mono shadow-xl"
         >
-          <div className="flex items-baseline justify-between gap-2 text-muted-foreground/60">
-            <span>Usage</span>
-            {fetching && <span>Refreshing…</span>}
+          <div className="flex items-center gap-2 border-b border-foreground/10 py-2 pl-4 pr-2">
+            <span className="flex-1 text-xs text-foreground">Usage</span>
+            <button
+              type="button"
+              onClick={refresh}
+              disabled={fetching}
+              aria-label="Refresh usage"
+              title="Refresh"
+              className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-foreground/10 hover:text-foreground disabled:cursor-not-allowed"
+            >
+              <RotateCw className={cn('h-3.5 w-3.5', fetching && 'animate-spin')} />
+            </button>
+            <Link
+              href={USAGE_SETTINGS_HREF}
+              onClick={() => setOpen(false)}
+              aria-label="Usage settings"
+              title="Usage settings: choose what the sidebar shows"
+              className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
+            >
+              <Settings2 className="h-3.5 w-3.5" />
+            </Link>
           </div>
-          {groups.map((group) => (
-            <ProviderDetail key={group.provider} group={group} />
-          ))}
+          <div className="custom-scrollbar max-h-[min(70vh,560px)] overflow-y-auto">
+            <UsageAccounts groups={groups} now={now} percentMode={percentMode} variant="popover" />
+          </div>
         </PopoverContent>
       </Popover>
     </div>
   );
 }
 
-/** Collapsed form: the provider's mark, a meter of its tightest window, the percent. */
-function ProviderSummary({ group }: { group: ProviderUsageGroup }) {
-  const pct = Math.max(0, Math.min(100, group.tightest));
+/**
+ * How much the line has room for, richest first: every window with a ring, a
+ * percent and its name; without the names; percents alone; and last, each
+ * provider's highest window only, so no provider is cut off.
+ */
+const LAYOUTS = ['full', 'rings', 'numbers', 'highest'] as const;
+type LineLayout = (typeof LAYOUTS)[number];
+
+function AdaptiveLine({ line, percentMode }: { line: SidebarLineProvider[]; percentMode: UsagePercentMode }) {
+  const boxRef = useRef<HTMLSpanElement>(null);
+  const measureRef = useRef<HTMLSpanElement>(null);
+  const layout = useFittingLayout(boxRef, measureRef);
   return (
-    <span className="flex min-w-0 flex-1 items-center gap-1.5">
-      <AgentTypeIcon agentTypeName={group.provider} size={12} whiteForOpenAI />
-      <span className="h-1 min-w-2 max-w-12 flex-1 overflow-hidden rounded-full bg-foreground/10">
-        <span className="block h-full rounded-full bg-muted-foreground" style={{ width: `${pct}%` }} />
+    <span ref={boxRef} className="relative flex min-w-0 flex-1 overflow-hidden">
+      <LineItems line={line} percentMode={percentMode} layout={layout} />
+      <span ref={measureRef} aria-hidden className="pointer-events-none invisible absolute left-0 top-0 flex flex-col">
+        {LAYOUTS.map((candidate) => (
+          <span key={candidate} className="w-max">
+            <LineItems line={line} percentMode={percentMode} layout={candidate} />
+          </span>
+        ))}
       </span>
-      <span className="shrink-0 tabular-nums">{Math.round(pct)}%</span>
     </span>
   );
 }
 
-/**
- * A provider's windows. When its machines are signed in to different
- * accounts, each account's windows are listed under the machines that report
- * them; one account needs no machine names.
- */
-function ProviderDetail({ group }: { group: ProviderUsageGroup }) {
-  const several = group.accounts.length > 1;
+function useFittingLayout(
+  boxRef: RefObject<HTMLSpanElement | null>,
+  measureRef: RefObject<HTMLSpanElement | null>,
+): LineLayout {
+  const [layout, setLayout] = useState<LineLayout>('full');
+  useLayoutEffect(() => {
+    const box = boxRef.current;
+    const copies = measureRef.current;
+    if (!box || !copies) return;
+    const measure = () => {
+      const room = box.clientWidth;
+      const widths = Array.from(copies.children, (copy) => (copy as HTMLElement).offsetWidth);
+      const fits = LAYOUTS.findIndex((_, i) => (widths[i] ?? Infinity) <= room);
+      setLayout(LAYOUTS[fits === -1 ? LAYOUTS.length - 1 : fits]);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    for (const copy of Array.from(copies.children)) observer.observe(copy);
+    return () => observer.disconnect();
+  }, [boxRef, measureRef]);
+  return layout;
+}
+
+function highestOnly(windows: SidebarLineProvider['windows']): SidebarLineProvider['windows'] {
+  return windows.reduce<SidebarLineProvider['windows']>(
+    (kept, w) => (kept.length === 0 || w.usedPct > kept[0].usedPct ? [w] : kept),
+    [],
+  );
+}
+
+function LineItems({
+  line,
+  percentMode,
+  layout,
+}: {
+  line: SidebarLineProvider[];
+  percentMode: UsagePercentMode;
+  layout: LineLayout;
+}) {
+  const compact = layout === 'numbers' || layout === 'highest';
   return (
-    <div className="space-y-2 border-t border-foreground/10 pt-3">
-      <div className="flex items-center gap-1.5 text-foreground">
-        <AgentTypeIcon agentTypeName={group.provider} size={12} whiteForOpenAI />
-        <span>{usageProviderLabel(group.provider)}</span>
-      </div>
-      {group.accounts.map((account) => (
-        <div key={account.machineIds.join('\n')} className="space-y-2">
-          {several && (
-            <div className="truncate text-muted-foreground/60" title={account.machineNames.join(', ')}>
-              {account.machineNames.join(', ')}
-            </div>
-          )}
-          {account.windows.map((w) => (
-            <WindowBar key={w.id} window={w} />
-          ))}
-        </div>
+    <span className={cn('flex items-center whitespace-nowrap', compact ? 'gap-2' : 'gap-3')}>
+      {line.map((provider) => (
+        <span key={provider.provider} className={cn('flex items-center', compact ? 'gap-1' : 'gap-1.5')}>
+          <AgentTypeIcon agentTypeName={provider.provider} size={12} whiteForOpenAI />
+          {(layout === 'highest' ? highestOnly(provider.windows) : provider.windows).map((w) => {
+            const pct = percentFor(w.usedPct, percentMode);
+            return (
+              <span key={w.key} className="flex items-center gap-1">
+                {!compact && <UsageRing pct={pct} size={12} />}
+                <span className="tabular-nums">{Math.round(pct)}%</span>
+                {layout === 'full' && <span className="text-muted-foreground/60">{w.short}</span>}
+              </span>
+            );
+          })}
+        </span>
       ))}
-    </div>
+    </span>
   );
 }

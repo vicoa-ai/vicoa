@@ -253,6 +253,87 @@ def test_claude_limits_from_oauth_maps_session_and_weekly():
     assert "credits" not in limits
 
 
+def test_claude_limits_from_oauth_reads_the_limits_list_with_model_weeklies():
+    limits = claude_limits_from_oauth(
+        {
+            "limits": [
+                {
+                    "kind": "session",
+                    "percent": 12,
+                    "percent_precise": 12.4,
+                    "resets_at": "2026-12-11T13:30:00+00:00",
+                },
+                {
+                    "kind": "weekly_all",
+                    "percent": 40,
+                    "resets_at": "2026-12-16T15:00:00+00:00",
+                },
+                {
+                    "kind": "weekly_scoped",
+                    "percent": 3,
+                    "resets_at": "2026-12-16T15:00:00+00:00",
+                    "scope": {
+                        "model": {"id": None, "display_name": "Opus 4"},
+                        "surface": None,
+                    },
+                },
+                {"kind": "weekly_scoped", "percent": 1, "scope": None},
+                {"kind": "something_new", "percent": 50},
+            ],
+        }
+    )
+    assert limits == {
+        "windows": [
+            {
+                "id": "five_hour",
+                "label": "Session",
+                "used_pct": 12.4,
+                "resets_at": "2026-12-11T13:30:00+00:00",
+            },
+            {
+                "id": "seven_day",
+                "label": "Weekly",
+                "used_pct": 40.0,
+                "resets_at": "2026-12-16T15:00:00+00:00",
+            },
+            {
+                "id": "seven_day_opus_4",
+                "label": "Opus 4 weekly",
+                "used_pct": 3.0,
+                "resets_at": "2026-12-16T15:00:00+00:00",
+            },
+        ]
+    }
+
+
+def test_claude_limits_from_oauth_ignores_older_keys_when_the_list_has_windows():
+    limits = claude_limits_from_oauth(
+        {
+            "five_hour": {"utilization": 99.0, "resets_at": None},
+            "limits": [{"kind": "session", "percent": 12, "resets_at": None}],
+        }
+    )
+    assert limits == {
+        "windows": [
+            {"id": "five_hour", "label": "Session", "used_pct": 12.0, "resets_at": None}
+        ]
+    }
+
+
+def test_claude_limits_from_oauth_falls_back_when_the_list_has_nothing_known():
+    limits = claude_limits_from_oauth(
+        {
+            "limits": [{"kind": "something_new", "percent": 5}],
+            "seven_day": {"utilization": 7.0},
+        }
+    )
+    assert limits == {
+        "windows": [
+            {"id": "seven_day", "label": "Weekly", "used_pct": 7.0, "resets_at": None}
+        ]
+    }
+
+
 def test_claude_limits_from_oauth_none_when_empty_or_garbage():
     assert claude_limits_from_oauth(None) is None
     assert claude_limits_from_oauth({}) is None

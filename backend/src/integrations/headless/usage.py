@@ -35,6 +35,7 @@ Shape (see plans/todos/usage-indicators.md for the canonical contract)::
 
 from __future__ import annotations
 
+import re
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -428,12 +429,19 @@ def codex_limits(rate_limits: Optional[Dict[str, Any]]) -> Optional[dict]:
     return limits
 
 
-# Anthropic ``/api/oauth/usage`` window keys -> display label, in display order.
-# Only the two headline windows; per-model breakdowns are intentionally omitted.
+# Anthropic ``/api/oauth/usage`` window keys -> display label, in display order
+# (the response's older shape).
 _CLAUDE_OAUTH_WINDOWS = (
     ("five_hour", "Session"),
     ("seven_day", "Weekly"),
 )
+
+# ``limits[].kind`` -> (window id, label). The ids are the older shape's keys,
+# so a window keeps its id whichever shape the response has.
+_CLAUDE_LIMIT_KINDS = {
+    "session": ("five_hour", "Session"),
+    "weekly_all": ("seven_day", "Weekly"),
+}
 
 
 def _oauth_reset(value: Any) -> Optional[str]:
@@ -444,16 +452,69 @@ def _oauth_reset(value: Any) -> Optional[str]:
     return _iso_from_epoch(value)
 
 
+def _claude_scope_name(scope: Any) -> Optional[str]:
+    if not isinstance(scope, dict):
+        return None
+    for key in ("model", "surface"):
+        part = scope.get(key)
+        name = part.get("display_name") if isinstance(part, dict) else None
+        if isinstance(name, str) and name.strip():
+            return name.strip()
+    return None
+
+
+def _claude_limits_list(entries: List[Any]) -> List[dict]:
+    """Windows from the response's ``limits`` list; a weekly limit of one model
+    becomes ``Fable weekly``, id ``seven_day_fable``."""
+    windows: List[dict] = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        kind = entry.get("kind")
+        if kind == "weekly_scoped":
+            name = _claude_scope_name(entry.get("scope"))
+            if name is None:
+                continue
+            slug = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
+            window_id, label = f"seven_day_{slug}", f"{name} weekly"
+        elif isinstance(kind, str) and kind in _CLAUDE_LIMIT_KINDS:
+            window_id, label = _CLAUDE_LIMIT_KINDS[kind]
+        else:
+            continue
+        pct = _coerce_float(entry.get("percent_precise"))
+        if pct is None:
+            pct = _coerce_float(entry.get("percent"))
+        if pct is None or any(w["id"] == window_id for w in windows):
+            continue
+        windows.append(
+            {
+                "id": window_id,
+                "label": label,
+                "used_pct": round(pct, 1),
+                "resets_at": _oauth_reset(entry.get("resets_at")),
+            }
+        )
+    return windows
+
+
 def claude_limits_from_oauth(response: Optional[Dict[str, Any]]) -> Optional[dict]:
     """Build ``limits`` from Anthropic's ``GET /api/oauth/usage`` response.
 
     Unlike the SDK's ``RateLimitEvent`` (fraction 0-1, epoch reset), this API
     returns ``utilization`` already as a 0-100 percent and ``resets_at`` as an
-    ISO string. Only windows the account actually has are present. Returns
-    ``None`` when there's nothing usable so callers can leave the section hidden.
+    ISO string. Only windows the account actually has are present. The
+    ``limits`` list is read first, since it also carries the weekly limits of
+    single models; when it gives no windows, the ``five_hour`` / ``seven_day``
+    keys are read instead. Returns ``None`` when there's nothing usable so
+    callers can leave the section hidden.
     """
     if not isinstance(response, dict):
         return None
+    listed = response.get("limits")
+    if isinstance(listed, list):
+        windows = _claude_limits_list(listed)
+        if windows:
+            return {"windows": windows}
     windows: List[dict] = []
     for key, label in _CLAUDE_OAUTH_WINDOWS:
         entry = response.get(key)

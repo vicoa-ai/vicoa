@@ -137,3 +137,36 @@ def test_keychain_account_uses_login_name_without_user_env(monkeypatch):
     monkeypatch.delenv("USER", raising=False)
     expected = pwd.getpwuid(fetcher.os.getuid()).pw_name
     assert fetcher._keychain_account() == expected
+
+
+def test_credentials_carry_the_account_beside_the_token(tmp_path):
+    (tmp_path / ".credentials.json").write_text(
+        json.dumps(
+            {
+                "claudeAiOauth": {
+                    "accessToken": "tok",
+                    "accountUuid": "u-1",
+                    "subscriptionType": "pro",
+                }
+            }
+        )
+    )
+    oauth = fetcher.read_claude_oauth_credentials()
+    assert oauth is not None and oauth["accountUuid"] == "u-1"
+    assert fetcher.read_claude_oauth_token() == "tok"
+
+
+def test_account_email_only_for_the_signed_in_account(tmp_path, monkeypatch):
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
+    (tmp_path / ".claude.json").write_text(
+        json.dumps(
+            {"oauthAccount": {"accountUuid": "u-1", "emailAddress": "ada@example.com"}}
+        )
+    )
+    assert fetcher.read_claude_account_email("u-1") == "ada@example.com"
+    assert fetcher.read_claude_account_email("u-2") is None
+
+
+def test_account_email_none_without_the_file(tmp_path, monkeypatch):
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "missing"))
+    assert fetcher.read_claude_account_email("u-1") is None

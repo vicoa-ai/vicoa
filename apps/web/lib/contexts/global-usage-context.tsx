@@ -1,6 +1,15 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 
 import {
   groupUsage,
@@ -11,7 +20,7 @@ import {
   type UsageTarget,
 } from '@/lib/global-usage';
 import { useNow } from '@/lib/hooks/use-session-liveness';
-import { fetchProviderUsageWindows } from '@/lib/provider-usage';
+import { fetchProviderUsage } from '@/lib/provider-usage';
 import { useMachines } from '@/lib/use-machines';
 
 const POLL_MS = 5 * 60_000;
@@ -29,9 +38,9 @@ export interface GlobalUsage {
 }
 
 /**
- * Plan usage for every provider on every online machine, for the sidebar's
- * usage indicator. The daemons do the fetching (`fetch-provider-usage`, which
- * caches each answer for 30 s); this hook decides when to ask:
+ * Plan usage for every provider on every online machine. The daemons do the
+ * fetching (`fetch-provider-usage`, which caches each answer for 30 s); this
+ * hook decides when to ask:
  *
  *  - a target it has not asked yet (first load, a machine came online, an
  *    agent was installed) right away;
@@ -43,7 +52,7 @@ export interface GlobalUsage {
  * refused) keeps the last good reading: a reading a few minutes old is more
  * use than a row that blinks out.
  */
-export function useGlobalUsage(enabled: boolean = true): GlobalUsage {
+function useGlobalUsageSource(enabled: boolean): GlobalUsage {
   const { machines } = useMachines(enabled);
   // No frame says a machine went offline: its heartbeat just ages out, so the
   // targets are re-read on a clock, which drops a machine that stopped
@@ -63,11 +72,14 @@ export function useGlobalUsage(enabled: boolean = true): GlobalUsage {
   const fetchTargets = useCallback(async (list: readonly UsageTarget[]) => {
     await Promise.all(
       list.map(async (target) => {
-        const windows = await fetchProviderUsageWindows(target.machineId, target.provider);
+        const report = await fetchProviderUsage(target.machineId, target.provider);
         const key = usageTargetKey(target);
         setReadings((prev) => {
-          if (!windows && prev[key]) return prev;
-          return { ...prev, [key]: { ...target, windows } };
+          if (!report && prev[key]) return prev;
+          return {
+            ...prev,
+            [key]: { ...target, windows: report?.windows ?? null, account: report?.account ?? null },
+          };
         });
       }),
     );
@@ -137,4 +149,37 @@ export function useGlobalUsage(enabled: boolean = true): GlobalUsage {
   const refresh = useCallback(() => refreshAll(OPEN_MS), [refreshAll]);
 
   return { groups, fetching, refresh };
+}
+
+interface GlobalUsageContextValue {
+  usage: GlobalUsage;
+  /** Count one more reader on screen; the returned function takes it back. */
+  addReader: () => () => void;
+}
+
+const GlobalUsageContext = createContext<GlobalUsageContextValue | null>(null);
+
+/**
+ * One plan-usage fetcher for the whole dashboard, so every view shows the
+ * same numbers and each machine is asked once. It asks only while a reader is
+ * active.
+ */
+export function GlobalUsageProvider({ children }: { children: ReactNode }) {
+  const [readers, setReaders] = useState(0);
+  const usage = useGlobalUsageSource(readers > 0);
+  const addReader = useCallback(() => {
+    setReaders((n) => n + 1);
+    return () => setReaders((n) => n - 1);
+  }, []);
+  const value = useMemo(() => ({ usage, addReader }), [usage, addReader]);
+  return <GlobalUsageContext.Provider value={value}>{children}</GlobalUsageContext.Provider>;
+}
+
+/** `active` false reads the shared usage without keeping the fetcher running. */
+export function useGlobalUsage(active: boolean): GlobalUsage {
+  const context = useContext(GlobalUsageContext);
+  if (!context) throw new Error('useGlobalUsage must be used inside GlobalUsageProvider');
+  const { addReader } = context;
+  useEffect(() => (active ? addReader() : undefined), [active, addReader]);
+  return context.usage;
 }

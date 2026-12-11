@@ -40,6 +40,46 @@ export function machineSupportsProviderUsage(machine: MachineLike): boolean {
   return Array.isArray(caps) && caps.some((c) => String(c) === PROVIDER_USAGE_CAPABILITY);
 }
 
+/**
+ * The account a daemon read usage for (`account` beside `limits` in the
+ * `fetch-provider-usage` answer). `key` is the same on every machine signed in
+ * to the account and null from a daemon that predates it; `label` is its
+ * email or login; `plan` its plan ("Max 5x", "Plus").
+ */
+export interface ProviderUsageAccount {
+  key: string | null;
+  label: string | null;
+  plan: string | null;
+}
+
+function optionalString(value: unknown): string | null {
+  return typeof value === 'string' && value !== '' ? value : null;
+}
+
+// "plus" → "Plus", as a daemon that names the account writes it.
+function planLabel(value: unknown): string | null {
+  const raw = optionalString(value);
+  if (!raw) return null;
+  return raw
+    .split(/[_\s-]+/)
+    .filter(Boolean)
+    .map((word) => word[0].toUpperCase() + word.slice(1))
+    .join(' ');
+}
+
+export function parseAccount(result: Record<string, unknown>): ProviderUsageAccount | null {
+  const raw = result.account;
+  const account = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const limits = result.limits && typeof result.limits === 'object' ? (result.limits as Record<string, unknown>) : {};
+  const parsed: ProviderUsageAccount = {
+    key: optionalString(account.key),
+    label: optionalString(account.label),
+    // An older daemon has no account but sends Codex's and Copilot's plan in `limits`.
+    plan: optionalString(account.plan) ?? planLabel(limits.plan),
+  };
+  return parsed.key || parsed.label || parsed.plan ? parsed : null;
+}
+
 function parseWindows(result: Record<string, unknown>): SessionUsageWindow[] | null {
   const limits = result.limits as { windows?: unknown } | undefined;
   if (!limits || !Array.isArray(limits.windows)) return null;
@@ -51,6 +91,21 @@ function parseWindows(result: Record<string, unknown>): SessionUsageWindow[] | n
       typeof (w as SessionUsageWindow).used_pct === 'number',
   );
   return windows.length > 0 ? windows : null;
+}
+
+export interface ProviderUsageReport {
+  windows: SessionUsageWindow[];
+  account: ProviderUsageAccount | null;
+}
+
+/** `fetchProviderUsageWindows` plus the account the windows belong to; null on the same failures. */
+export async function fetchProviderUsage(
+  machineId: string,
+  provider: string,
+): Promise<ProviderUsageReport | null> {
+  const result = await callProviderUsage(machineId, provider);
+  const windows = result ? parseWindows(result) : null;
+  return result && windows ? { windows, account: parseAccount(result) } : null;
 }
 
 /**
@@ -70,22 +125,25 @@ export async function fetchProviderUsageWindows(
   machineId: string,
   provider: string,
 ): Promise<SessionUsageWindow[] | null> {
+  const result = await callProviderUsage(machineId, provider);
+  return result ? parseWindows(result) : null;
+}
+
+async function callProviderUsage(machineId: string, provider: string): Promise<Record<string, unknown> | null> {
   if (!providerHasUsageFetcher(provider)) return null;
   const client = getRpcClient(machineId);
   try {
     const result = await client.callRpc(machineId, 'fetch-provider-usage', { provider });
-    const windows = parseWindows(result);
-    if (!windows) {
+    if (!parseWindows(result)) {
       // A daemon that routed the call but had no usable data reports why
       // (`no_oauth_token`, `http_401`, ...) — keep that visible for debugging.
       console.debug(`fetch-provider-usage(${provider}): no windows`, result.error ?? result);
     }
-    return windows;
+    return result;
   } catch (err) {
     if (provider === 'claude' && err instanceof RpcError && err.code === 'no_handler') {
       try {
-        const legacy = await client.callRpc(machineId, 'fetch-claude-usage', {});
-        return parseWindows(legacy);
+        return await client.callRpc(machineId, 'fetch-claude-usage', {});
       } catch (legacyErr) {
         console.debug('fetch-claude-usage failed', legacyErr);
         return null;

@@ -81,8 +81,9 @@ def _read_keychain(account: Optional[str]) -> Optional[str]:
     return None
 
 
-def _token_from_credentials(raw: Optional[str]) -> Optional[str]:
-    """``claudeAiOauth.accessToken`` out of a credentials JSON blob."""
+def _oauth_from_credentials(raw: Optional[str]) -> Optional[Dict[str, Any]]:
+    """The ``claudeAiOauth`` block of a credentials JSON blob, when it holds an
+    access token."""
     if not raw:
         return None
     try:
@@ -93,12 +94,13 @@ def _token_from_credentials(raw: Optional[str]) -> Optional[str]:
     if isinstance(oauth, dict):
         token = oauth.get("accessToken")
         if isinstance(token, str) and token:
-            return token
+            return oauth
     return None
 
 
-def read_claude_oauth_token() -> Optional[str]:
-    """Return the Claude Code OAuth access token, or ``None`` when unavailable.
+def read_claude_oauth_credentials() -> Optional[Dict[str, Any]]:
+    """Return the Claude Code login (``claudeAiOauth``: the access token, plus
+    ``accountUuid``, ``subscriptionType``, ``rateLimitTier``), or ``None``.
 
     ``None`` covers the API-key case too: a pay-as-you-go setup has no
     ``claudeAiOauth`` block (and no rate-limit windows to show).
@@ -110,14 +112,44 @@ def read_claude_oauth_token() -> Optional[str]:
     The service-only lookup stays as a fallback for an item filed under an
     account name this process does not derive.
     """
-    token = _token_from_credentials(_read_credentials_file())
-    if token or sys.platform != "darwin":
-        return token
+    oauth = _oauth_from_credentials(_read_credentials_file())
+    if oauth or sys.platform != "darwin":
+        return oauth
     for account in (_keychain_account(), None):
-        token = _token_from_credentials(_read_keychain(account))
-        if token:
-            return token
+        oauth = _oauth_from_credentials(_read_keychain(account))
+        if oauth:
+            return oauth
     return None
+
+
+def read_claude_oauth_token() -> Optional[str]:
+    """Return the Claude Code OAuth access token, or ``None`` when unavailable
+    (see :func:`read_claude_oauth_credentials`)."""
+    oauth = read_claude_oauth_credentials()
+    if oauth is None:
+        return None
+    token = oauth.get("accessToken")
+    return token if isinstance(token, str) else None
+
+
+def _claude_config_path() -> Path:
+    base = os.environ.get("CLAUDE_CONFIG_DIR")
+    return (Path(base) if base else Path.home()) / ".claude.json"
+
+
+def read_claude_account_email(account_uuid: str) -> Optional[str]:
+    """The email of the signed-in Claude account, from ``.claude.json``'s
+    ``oauthAccount``. Only when that entry is the same account as the login
+    (``accountUuid`` matches): the file can lag a switch of account."""
+    try:
+        data = json.loads(_claude_config_path().read_text())
+    except (OSError, ValueError, TypeError):
+        return None
+    account = data.get("oauthAccount") if isinstance(data, dict) else None
+    if not isinstance(account, dict) or account.get("accountUuid") != account_uuid:
+        return None
+    email = account.get("emailAddress")
+    return email if isinstance(email, str) and email else None
 
 
 async def fetch_claude_usage(
