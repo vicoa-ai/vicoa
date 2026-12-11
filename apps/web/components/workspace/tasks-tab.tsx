@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import useSWR from 'swr';
-import { ExternalLink, Loader2, Plus } from 'lucide-react';
+import { Check, ExternalLink, Folders, Loader2, Plus } from 'lucide-react';
 import { StartSessionDialog } from '@/app/dashboard/tasks/start-session-dialog';
 import { TaskBoard } from '@/app/dashboard/tasks/task-board';
 import { newTaskRequest } from '@/app/dashboard/tasks/task-create';
@@ -30,10 +30,18 @@ import { PANEL_BG } from '@/components/files-git-panel/styles';
 import { inlineLabelColor, ProjectIcon, projectLabel } from '@/components/dashboard/task-ui';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import {
   projectRoleAtLeast,
   refusalReason,
+  type ProjectResponse,
   type TaskLabelResponse,
   type TaskResponse,
   type TaskStatus,
@@ -53,7 +61,7 @@ import { useGroupId, useWorkspace } from './workspace-context';
 const VIEW_PREF = 'workspace:tasksView';
 
 /** A list (a side panel is usually too narrow for the board's columns) without
- *  the project chip, since the tab shows one project. */
+ *  the project chip, since the tab opens on one project. */
 function defaultTabView(): TaskView {
   return { ...defaultView(), mode: 'list', properties: { ...DEFAULT_TASK_PROPERTIES, project: false } };
 }
@@ -62,21 +70,69 @@ function loadTabView(): TaskView {
   return normalizeView(getPref<Partial<TaskView>>(VIEW_PREF)) ?? defaultTabView();
 }
 
+/** One project or every one, the tab's single pick; the Tasks page's
+ *  project menu ticks several. */
+function TasksTabProjectMenu({
+  projects,
+  project,
+  onSelect,
+}: {
+  projects: ProjectResponse[];
+  project: ProjectResponse | null;
+  onSelect: (projectId: string | null) => void;
+}) {
+  const label = project ? projectLabel(project) : 'All projects';
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="subtle" size="sm" className="h-7 min-w-0 gap-1.5 text-xs" title={label}>
+          {project ? (
+            <ProjectIcon project={project} className="size-3.5 shrink-0" />
+          ) : (
+            <Folders className="size-3.5 shrink-0 text-muted-foreground" />
+          )}
+          <span className="max-w-40 truncate">{label}</span>
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-56 text-xs">
+        <DropdownMenuItem className="cursor-pointer text-xs" onSelect={() => onSelect(null)}>
+          <Folders className="size-3.5 text-muted-foreground" />
+          All projects
+          {!project && <Check className="ml-auto h-3 w-3" />}
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        {projects.map((p) => (
+          <DropdownMenuItem key={p.id} className="cursor-pointer text-xs" onSelect={() => onSelect(p.id)}>
+            <ProjectIcon project={p} className="size-3.5 shrink-0" />
+            <span className="min-w-0 truncate">{projectLabel(p)}</span>
+            {project?.id === p.id && <Check className="ml-auto h-3 w-3 shrink-0" />}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 /**
- * The project's tasks, drawn as the Tasks page draws them (a list or a board
- * by status, with its Filter, Display and New task), for the workspace's
- * project; every task when it has none. A task opens as a tab beside the
- * list, and "Start session" starts a chat with the task picked. Picking
- * projects and saved views stay on the Tasks page, one click away.
+ * The Tasks page's list or board, opening on the workspace's project (every
+ * task when it has none). Saved views stay on the Tasks page, one click away.
  */
 export function TasksTabBody() {
   const ws = useWorkspace();
   const groupId = useGroupId();
   const openFromTool = useOpenFromTool();
   const { api } = useAgentDashboard();
-  const projectId = ws.projectId;
+  const [picked, setPicked] = useState<{ workspaceProjectId: string | null; projectId: string | null } | null>(
+    null,
+  );
+  const projectId = picked && picked.workspaceProjectId === ws.projectId ? picked.projectId : ws.projectId;
+  const pickProject = useCallback(
+    (id: string | null) => setPicked({ workspaceProjectId: ws.projectId, projectId: id }),
+    [ws.projectId],
+  );
   const projects = useProjects().projects ?? [];
   const project = projectId ? (projects.find((p) => p.id === projectId) ?? null) : null;
+  const pickableProjects = projects.filter((p) => !p.is_archived || p.id === projectId);
 
   const [view, setView] = useState<TaskView>(defaultTabView);
   useEffect(() => setView(loadTabView()), []);
@@ -288,23 +344,17 @@ export function TasksTabBody() {
   );
 
   const pageHref = projectId ? `/dashboard/tasks?project=${encodeURIComponent(projectId)}` : '/dashboard/tasks';
-  const openCount = tasks.filter((t) => t.status !== 'done' && t.status !== 'cancelled').length;
   const onCreate = canCreate ? openCreate : undefined;
 
   return (
     <TooltipProvider delayDuration={300}>
       <div className="flex h-full min-h-0 flex-col" style={{ backgroundColor: PANEL_BG }}>
-        {/* The Tasks page's header, less what the tab fixes: the project is
-            this workspace's, and there is one view. */}
+        {/* Bare buttons, like the other side-panel tabs' tool rows. */}
         <ToolRow>
-          <div className="ml-1 mr-1 flex min-w-0 items-center gap-1.5 font-mono text-xs text-muted-foreground">
-            {project && <ProjectIcon project={project} className="size-3.5 shrink-0" />}
-            <span className="truncate text-foreground">{project ? projectLabel(project) : 'All tasks'}</span>
-            {data && <span className="shrink-0">{openCount} open</span>}
-          </div>
-          <TaskFilterMenu state={filterState} onClear={clearFilters} />
+          <TasksTabProjectMenu projects={pickableProjects} project={project} onSelect={pickProject} />
+          <TaskFilterMenu state={filterState} onClear={clearFilters} variant="subtle" />
           <div className="min-w-0 flex-1" />
-          <TaskViewModeMenu mode={view.mode} onChange={(mode) => updateView({ mode })} />
+          <TaskViewModeMenu mode={view.mode} onChange={(mode) => updateView({ mode })} variant="subtle" />
           <TaskDisplayMenu
             showSubTasks={view.showSubTasks}
             properties={view.properties}
@@ -314,9 +364,16 @@ export function TasksTabBody() {
             onPropertyChange={(key, value) => updateView({ properties: { ...view.properties, [key]: value } })}
             onSortByChange={(sortBy) => updateView({ sortBy })}
             onSortDirectionChange={(sortDirection) => updateView({ sortDirection })}
+            variant="subtle"
           />
           {canCreate && (
-            <Button size="sm" className="h-7 gap-1 text-xs" onClick={() => openCreate()} disabled={!api}>
+            <Button
+              variant="subtle"
+              size="sm"
+              className="h-7 gap-1 text-xs"
+              onClick={() => openCreate()}
+              disabled={!api}
+            >
               <Plus className="size-3.5" />
               New task
             </Button>

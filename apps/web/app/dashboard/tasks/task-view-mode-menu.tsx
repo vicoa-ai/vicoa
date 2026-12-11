@@ -15,14 +15,16 @@ import type { TaskViewMode } from './task-views';
 export function TaskViewModeMenu({
   mode,
   onChange,
+  variant = 'outline',
 }: {
   mode: TaskViewMode;
   onChange: (mode: TaskViewMode) => void;
+  variant?: 'outline' | 'subtle';
 }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="outline" size="sm" className="h-7 gap-1.5 text-xs">
+        <Button variant={variant} size="sm" className="h-7 gap-1.5 text-xs">
           {mode === 'board' ? <Columns3 className="size-3.5" /> : <List className="size-3.5" />}
           <span className="hidden md:inline">{mode === 'board' ? 'Board' : 'List'}</span>
         </Button>
