@@ -40,7 +40,6 @@ export type ShortcutId =
   | 'open-tasks'
   | 'focus-mode'
   | 'split-right'
-  | 'terminal-new-focused'
   | 'terminal-new'
   | 'terminal-close'
   | 'terminal-focus';
@@ -86,8 +85,8 @@ export const SHORTCUT_DEFS: ShortcutDef[] = [
   {
     id: 'chat-new',
     section: 'Sessions',
-    // ⌘N's tab form, as ⇧⌘T is ⌘T's: a new chat in the workspace in view,
-    // where its chats go, instead of the new-session page.
+    // ⌘N's tab form, one of the + menu's ⇧⌘ keys: a new chat in the
+    // workspace in view, where its chats go, instead of the new-session page.
     label: 'New chat tab',
     defaultCombo: { code: 'KeyN', meta: true, shift: true, alt: false },
   },
@@ -170,12 +169,6 @@ export const SHORTCUT_DEFS: ShortcutDef[] = [
     // being copied).
     label: 'Move tab to a new split on the right',
     defaultCombo: { code: 'Backslash', meta: true, shift: false, alt: false },
-  },
-  {
-    id: 'terminal-new-focused',
-    section: 'Terminal',
-    label: 'Open terminal (new tab when terminal focused)',
-    defaultCombo: { code: 'KeyT', meta: true, shift: false, alt: false },
   },
   {
     id: 'terminal-new',
