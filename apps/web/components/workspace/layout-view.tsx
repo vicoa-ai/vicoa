@@ -489,7 +489,11 @@ function TabButton({
     >
       <button
         type="button"
-        onClick={() => ws.update((l) => activateTab(l, tab.id))}
+        onClick={() => {
+          ws.update((l) => activateTab(l, tab.id));
+          // A terminal's tab is clicked to type in it, like Ctrl+Tab to it.
+          if (tab.ref.kind === 'terminal') ws.focusTerminal(tab.ref.terminalId);
+        }}
         onDoubleClick={() => ws.update((l) => pinTab(l, tab.id))}
         className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 py-1 pl-2.5 pr-1 [&>img]:shrink-0 [&>svg]:shrink-0"
       >

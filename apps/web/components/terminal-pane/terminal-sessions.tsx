@@ -412,6 +412,7 @@ function TerminalKeepAlive({
   return (
     <div
       data-terminal-pane
+      data-terminal-id={info.id}
       ref={registerEl}
       style={
         visible

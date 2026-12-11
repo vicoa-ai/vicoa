@@ -31,12 +31,12 @@ function isTyping(target: EventTarget | null): boolean {
 
 /**
  * The workspace's keyboard shortcuts. The ones the files panel had keep their
- * keys and now act on tabs: ⇧⌘D / ⇧⌘F / ⇧⌘O open Changes / Files / Tasks
- * beside the chat, ⇧⌘N a new chat where the chats go, ⌘T / ⇧⌘T a terminal,
+ * keys and now act on tabs: ⇧⌘D / ⇧⌘F / ⇧⌘O / ⇧⌘T open Changes / Files /
+ * Tasks / a new terminal beside the chat, ⇧⌘N a new chat where the chats go,
  * ⌘W closes the focused tab, Ctrl+Tab cycles the focused group's tabs, ⌘J goes
- * to a terminal (desktop only, as before: these are the browser's own on the
- * web). ⌘P opens the file finder and ⌘E maximizes the
- * focused group (Esc or ⌘E again restores it) everywhere.
+ * to the terminal last used (desktop only, as before: these are the browser's
+ * own on the web). ⌘P opens the file finder and ⌘E maximizes the focused group
+ * (Esc or ⌘E again restores it) everywhere.
  *
  * Capture phase, like every other app chord, so the editor and the terminal
  * don't swallow them first.
@@ -57,18 +57,34 @@ export function useWorkspaceShortcuts(api: WorkspaceApi): void {
     const terminalTabs = () =>
       allGroups(apiRef.current.layout.root).flatMap((g) => g.tabs.filter((t) => t.ref.kind === 'terminal'));
 
+    // The terminal the caret was last in, so ⌘J goes back to the shell you were
+    // using, not to whichever terminal tab sits last in the strip (new tabs open
+    // beside the active one, so that is rarely the newest either).
+    let lastTerminalId: string | null = null;
+    const onFocusIn = (event: FocusEvent) => {
+      const pane = event.target instanceof HTMLElement ? event.target.closest('[data-terminal-pane]') : null;
+      const id = pane instanceof HTMLElement ? pane.dataset.terminalId : undefined;
+      if (id) lastTerminalId = id;
+    };
+
     const goToTerminal = () => {
       const ws = apiRef.current;
       const existing = terminalTabs();
-      const last = existing[existing.length - 1];
-      if (last && last.ref.kind === 'terminal') {
-        const terminalId = last.ref.terminalId;
-        ws.update((l) => activateTab(l, last.id));
-        // The pane is revealed on the next paint; the provider retries until then.
-        ws.focusTerminal(terminalId);
-      } else {
+      if (existing.length === 0) {
         ws.newTerminal(fromGroupId());
+        return;
       }
+      // The last one used, else one on screen, else the strip's last.
+      const shown = new Set(allGroups(ws.layout.root).map((g) => g.activeTabId));
+      const target =
+        existing.find((t) => t.ref.kind === 'terminal' && t.ref.terminalId === lastTerminalId) ??
+        existing.find((t) => shown.has(t.id)) ??
+        existing[existing.length - 1];
+      if (target.ref.kind !== 'terminal') return;
+      const terminalId = target.ref.terminalId;
+      ws.update((l) => activateTab(l, target.id));
+      // The pane is revealed on the next paint; the provider retries until then.
+      ws.focusTerminal(terminalId);
     };
 
     const onKeyDown = (event: KeyboardEvent) => {
@@ -126,21 +142,16 @@ export function useWorkspaceShortcuts(api: WorkspaceApi): void {
         ws.update((l) => openNewChat(l, from));
         return;
       }
-      const inTerminal = event.target instanceof HTMLElement && event.target.closest('[data-terminal-pane]') !== null;
       if (ws.canUseTerminal && matchesShortcut(event, 'terminal-new')) {
         event.preventDefault();
         ws.newTerminal(fromGroupId());
         return;
       }
-      if (ws.canUseTerminal && matchesShortcut(event, 'terminal-new-focused')) {
-        event.preventDefault();
-        if (inTerminal) ws.newTerminal(fromGroupId());
-        else goToTerminal();
-        return;
-      }
       if (ws.canUseTerminal && matchesShortcut(event, 'terminal-focus')) {
         event.preventDefault();
-        goToTerminal();
+        // Already in a terminal: stay there (⌘L is the way back to the chat).
+        const inTerminal = event.target instanceof HTMLElement && event.target.closest('[data-terminal-pane]') !== null;
+        if (!inTerminal) goToTerminal();
         return;
       }
       if (matchesShortcut(event, 'terminal-close')) {
@@ -162,6 +173,9 @@ export function useWorkspaceShortcuts(api: WorkspaceApi): void {
         const step = event.shiftKey ? -1 : 1;
         const next = group.tabs[(index + step + group.tabs.length) % group.tabs.length];
         ws.update((l) => activateTab(l, next.id));
+        // The outgoing tab's body is hidden, taking the caret with it: a
+        // terminal shown in its place gets it, so typing goes on there.
+        if (next.ref.kind === 'terminal') ws.focusTerminal(next.ref.terminalId);
       }
     };
 
@@ -177,9 +191,11 @@ export function useWorkspaceShortcuts(api: WorkspaceApi): void {
 
     window.addEventListener('keydown', onKeyDown, true);
     window.addEventListener('keydown', onEscape);
+    window.addEventListener('focusin', onFocusIn);
     return () => {
       window.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('keydown', onEscape);
+      window.removeEventListener('focusin', onFocusIn);
     };
   }, []);
 }
