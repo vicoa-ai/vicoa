@@ -131,7 +131,23 @@ export default async ({ page, go, shot }) => {
 };
 ```
 
-Assert on text and locators and return the values.
+Assert on text and locators and return the values. The function also gets
+`sleep(ms)`, `sh(command)` (bash with the preview's `PREVIEW_*` variables;
+returns stdout, throws on failure), `frames` (every websocket frame) and
+`rpcCalls(method)` (each rpc-call paired with its answer and how long it took);
+the header of `scripts/check.mjs` lists their shapes. Requests to any host but
+the preview's are blocked and listed at the end. `--theme light|dark` sets the
+theme before the first page.
+
+**The desktop app's renderer.** `up --mode desktop`, or `restart web --mode
+desktop` on a running preview, serves the web build the desktop app loads
+(`NEXT_PUBLIC_VICOA_DESKTOP=1`). `check` then signs in and sets the page up the
+way the desktop shell does: its injected config, `--platform darwin|win32`, a
+desktop sign-in session, the first-run screens marked seen; flows start at
+`/dashboard/sessions/new`. The shell's config points at the desktop's own
+daemon, so start one first: `/verify-vicoa`'s `scripts/fake-machine.sh up NAME
+--local`. Builtin auth only; the Electron shell itself never runs. `restart web
+--mode web` switches back.
 
 **No screenshots unless the user asks.** `shot()` does nothing and path runs
 save nothing until you pass `--shot` (`--viewport 390x844` for a phone); crop with
@@ -147,7 +163,7 @@ until they say they're done.
 
 While it runs: web edits hot-reload by themselves. After backend changes, run
 `stack-preview.sh restart` (default: server and backend; or
-`restart backend|server|web`). `restart` keeps the tunnel, so the link stays
+`restart backend|server|web`; `restart web` keeps the web's mode). `restart` keeps the tunnel, so the link stays
 valid. `down` then `up` gives a **new** URL; the data survives it only in the
 main checkout or with `down --keep-db`.
 
