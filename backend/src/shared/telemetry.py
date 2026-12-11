@@ -15,7 +15,15 @@ the `PRE_TELEMETRY` bucket, never dropped — otherwise the retirement gates
 would read optimistically while old clients are still live.
 """
 
-from collections import defaultdict
+import logging
+import os
+import sysconfig
+import threading
+import time
+from collections import OrderedDict, defaultdict
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
 
 from sentry_sdk.types import Event, Hint
 from starlette.types import ASGIApp, Receive, Scope, Send
@@ -56,6 +64,132 @@ def drop_known_uvicorn_noise(event: Event, hint: Hint) -> Event | None:
         if isinstance(message, str) and _ASGI_INCOMPLETE_RESPONSE in message:
             return None
     return event
+
+
+RepeatKey = tuple[str, ...]
+
+_LIBRARY_DIRS = tuple(
+    os.path.join(path, "")
+    for path in {
+        sysconfig.get_path(name)
+        for name in ("stdlib", "platstdlib", "purelib", "platlib")
+    }
+    if path
+)
+
+
+def _innermost_own_frame(frames: list[dict[str, Any]]) -> dict[str, Any]:
+    # sentry_sdk marks in-app by project-root prefix (the cwd by default): a
+    # symlinked or different cwd leaves our frames unmarked, and exec-generated
+    # `<string>` code (SQLAlchemy's session methods) is marked, so skip `<...>`
+    # files and count unmarked frames outside the library dirs.
+    for frame in reversed(frames):
+        if str(frame.get("filename") or "").startswith("<"):
+            continue
+        in_app = frame.get("in_app")
+        if in_app is True:
+            return frame
+        path = str(frame.get("abs_path") or "")
+        if in_app is None and not path.startswith(_LIBRARY_DIRS):
+            return frame
+    return frames[-1] if frames else {}
+
+
+def repeat_key(event: Event, hint: Hint) -> RepeatKey | None:
+    """What makes two Sentry events "the same error" for `RepeatCap`: an
+    exception's type and innermost frame of our own code, a logged error's
+    call site and `%s` template. Never the message text, which carries ids.
+    """
+    values = (event.get("exception") or {}).get("values") or []
+    if values:
+        raised = values[-1]
+        frame = _innermost_own_frame(
+            (raised.get("stacktrace") or {}).get("frames") or []
+        )
+        return (
+            "exception",
+            str(raised.get("module") or ""),
+            str(raised.get("type") or ""),
+            str(frame.get("abs_path") or frame.get("filename") or ""),
+            str(frame.get("function") or ""),
+            str(frame.get("lineno") or ""),
+        )
+    record = hint.get("log_record")
+    if isinstance(record, logging.LogRecord):
+        template = str(record.msg) if record.args else ""
+        return ("log", record.name, record.pathname, str(record.lineno), template)
+    logentry = event.get("logentry") or {}
+    message = logentry.get("message") or event.get("message")
+    if message:
+        return ("message", str(event.get("logger") or ""), str(message))
+    return None
+
+
+@dataclass
+class _Window:
+    start: float
+    sent: int
+
+
+class RepeatCap:
+    """Sends the first `max_events` of each error per window and drops the
+    rest, so one error in a loop cannot use up the project's event quota.
+
+    Counts are per process and bounded to `max_keys` errors; the oldest is
+    forgotten first.
+    """
+
+    # Five an hour keeps a repeating error's last-seen time current while one
+    # error sends at most 120 events a day from a process.
+    MAX_EVENTS = 5
+    WINDOW_SECONDS = 3600.0
+    MAX_KEYS = 1000
+
+    def __init__(
+        self,
+        max_events: int = MAX_EVENTS,
+        window_seconds: float = WINDOW_SECONDS,
+        max_keys: int = MAX_KEYS,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self.max_events = max_events
+        self.window_seconds = window_seconds
+        self.max_keys = max_keys
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._windows: OrderedDict[RepeatKey, _Window] = OrderedDict()
+
+    def __call__(self, event: Event, hint: Hint) -> Event | None:
+        # sentry_sdk drops an event whose before_send raises, so an event this
+        # can't key is sent rather than lost.
+        try:
+            key = repeat_key(event, hint)
+        except Exception:
+            return event
+        if key is None:
+            return event
+        now = self._clock()
+        with self._lock:
+            window = self._windows.get(key)
+            if window is None or now - window.start >= self.window_seconds:
+                self._windows[key] = _Window(start=now, sent=1)
+                self._windows.move_to_end(key)
+                while len(self._windows) > self.max_keys:
+                    self._windows.popitem(last=False)
+                return event
+            if window.sent >= self.max_events:
+                return None
+            window.sent += 1
+            return event
+
+
+repeat_cap = RepeatCap()
+
+
+def sentry_before_send(event: Event, hint: Hint) -> Event | None:
+    if drop_known_uvicorn_noise(event, hint) is None:
+        return None
+    return repeat_cap(event, hint)
 
 
 class VersionTelemetry:

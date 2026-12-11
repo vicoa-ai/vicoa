@@ -26,7 +26,7 @@ from shared.database.models import User
 from shared.database.session import SessionLocal
 from shared.telemetry import (
     VersionTelemetryMiddleware,
-    drop_known_uvicorn_noise,
+    sentry_before_send,
     version_telemetry,
 )
 from shared.validation_errors import install_validation_error_handler
@@ -157,7 +157,7 @@ if settings.sentry_dsn and settings.environment == "production":
         dsn=settings.sentry_dsn,
         send_default_pii=True,
         environment=settings.environment,
-        before_send=drop_known_uvicorn_noise,
+        before_send=sentry_before_send,
     )
     logger.info(f"Sentry initialized for {settings.environment} environment")
 else:
