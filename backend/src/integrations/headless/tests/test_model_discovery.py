@@ -48,17 +48,78 @@ def test_claude_aliases_become_the_models_they_resolve_to() -> None:
     ids = [e["id"] for e in entries]
     assert "default" not in ids
     assert not {"opus", "sonnet", "haiku", "fable"} & set(ids)
-    assert ids[:4] == [
+    assert {
         "claude-opus-5-5",
         "claude-fable-5-2",
         "claude-sonnet-5-5",
         "claude-haiku-5-5",
-    ]
+    } <= set(ids)
     assert len(ids) == len(set(ids))
     by_id = _by_id(entries)
     # `default` only marks which model is the CLI's own default.
     assert [e["id"] for e in entries if e.get("is_default")] == ["claude-opus-5-5"]
     assert by_id["claude-opus-5-5"]["label"] == "Opus 5.5"
+
+
+def test_claude_lists_each_family_together_newest_first() -> None:
+    """The CLI lists the newest of every family, then all the older ones;
+    families keep its order, each with its older models after its newest."""
+    entries = md.claude_entries(
+        _load("claude_list_models.json"), catalog_models=_CLAUDE_CATALOG
+    )
+    assert [e["id"] for e in entries] == [
+        "claude-opus-5-5",
+        "claude-opus-5",
+        "claude-opus-4-8",
+        "claude-opus-4-7",
+        "claude-opus-4-6",
+        "claude-opus-4-6[1m]",
+        "claude-fable-5-2",
+        "claude-fable-5-1",
+        "claude-fable-5",
+        "claude-sonnet-5-5",
+        "claude-sonnet-5",
+        "claude-sonnet-4-6",
+        "claude-haiku-5-5",
+        "claude-haiku-4-5",
+    ]
+
+
+def test_claude_families_come_from_the_cli_aliases() -> None:
+    """A family the code has never heard of groups itself; its newest model
+    leads even when the CLI lists an older one first; a model of no family
+    keeps its place."""
+    raw = [
+        {
+            "value": "claude-nova-1",
+            "resolvedModel": "claude-nova-1",
+            "displayName": "Nova 1",
+            "overflow": True,
+        },
+        {"value": "nova", "resolvedModel": "claude-nova-2", "displayName": "Nova 2"},
+        {"value": "my-proxy", "resolvedModel": "my-proxy", "displayName": "Proxy"},
+        {"value": "opus", "resolvedModel": "claude-opus-5-5", "displayName": "Opus"},
+        {
+            "value": "claude-opus-5",
+            "resolvedModel": "claude-opus-5",
+            "displayName": "Opus 5",
+            "overflow": True,
+        },
+        {
+            "value": "claude-nova-1-5",
+            "resolvedModel": "claude-nova-1-5",
+            "displayName": "Nova 1.5",
+            "overflow": True,
+        },
+    ]
+    assert [e["id"] for e in md.claude_entries(raw)] == [
+        "claude-nova-2",
+        "claude-nova-1",
+        "claude-nova-1-5",
+        "my-proxy",
+        "claude-opus-5-5",
+        "claude-opus-5",
+    ]
 
 
 def test_claude_efforts_come_from_each_model() -> None:
@@ -152,6 +213,17 @@ def test_codex_model_list() -> None:
     assert terra["efforts"][-1] == "ultra"
     assert {"gpt-reserve", "codex-auto-review"} <= set(by_id)
     assert entries == normalize_model_entries(entries)
+
+
+def test_codex_keeps_its_order_with_hidden_models_last() -> None:
+    entries = md.codex_entries(_load("codex_model_list.json"))
+    assert [e["id"] for e in entries] == [
+        "gpt-6-luna",
+        "gpt-5.6-luna",
+        "gpt-reserve",
+        "gpt-5.6-terra",
+        "codex-auto-review",
+    ]
 
 
 # --- pi / omp ----------------------------------------------------------------

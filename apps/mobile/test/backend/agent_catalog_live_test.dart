@@ -1,6 +1,6 @@
 // Pickers driven by a machine's own model lists (backend
 // `protocol/agent_models.py`): each model's efforts, the CLI's default model
-// and effort, "More models", and Antigravity's ids that carry their effort.
+// and effort, the model order, and Antigravity's ids that carry their effort.
 // Mirrors apps/web/lib/agent-catalog-live.test.ts.
 import 'package:flutter_test/flutter_test.dart';
 
@@ -244,12 +244,12 @@ void main() {
     });
   });
 
-  group('More models', () {
-    test('hidden and older models are marked for the second section', () {
+  group('model order', () {
+    test("the picker lists every model in the machine's order, older and hidden ones included", () {
       final codex = _withMachine({'codex': _codexLive}).agentById('codex')!;
-      expect(pickerModels(codex, 'gpt-6-luna').where((m) => m.more).map((m) => m.id), ['gpt-5.6-terra']);
+      expect(pickerModels(codex, 'gpt-6-luna').map((m) => m.id), [for (final e in _codexLive) e.id]);
       final claude = _withMachine({'claude': _claudeLive}).agentById('claude')!;
-      expect(pickerModels(claude, null).where((m) => m.more).map((m) => m.id), ['claude-opus-4-6']);
+      expect(pickerModels(claude, null).map((m) => m.id), [for (final e in _claudeLive) e.id]);
     });
   });
 

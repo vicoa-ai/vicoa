@@ -2223,9 +2223,9 @@ export function ChatView({
   const acpCatalogAgent = isAcpAgent ? agentById(AGENT_CATALOG_FALLBACK, rawAgentId) : undefined;
   const acpStaticModes = acpCatalogAgent?.permission_modes ?? acpCatalogAgent?.modes ?? [];
   // The gear's model list: what the running session reported, with what its
-  // agent said about each model (efforts, "More models", a Gemini id's
-  // effort), else the static catalog's. Only the reported ids: the catalog's
-  // "let the agent pick" sentinel means nothing mid-session.
+  // agent said about each model (efforts, a Gemini id's effort), else the
+  // static catalog's. Only the reported ids: the catalog's "let the agent
+  // pick" sentinel means nothing mid-session.
   const gearAgentId = isAcpAgent ? rawAgentId : agentType;
   const gearLiveEntries = (isAcpAgent ? acpLive?.models : nativeLive?.models) ?? [];
   const gearAgentDef: CatalogAgent | undefined = (() => {

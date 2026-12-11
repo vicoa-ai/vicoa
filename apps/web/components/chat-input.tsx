@@ -131,8 +131,7 @@ interface ChatInputProps {
   placeholder?: string;
   disabled?: boolean;
   // Model (all agents)
-  /** `more` ones are listed under "More models". */
-  sessionModels?: { id: string; label: string; more?: boolean }[];
+  sessionModels?: { id: string; label: string }[];
   currentModel?: string | null;
   pendingModel?: string | null;
   onModelChange?: (id: string) => void;

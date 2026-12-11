@@ -830,12 +830,6 @@ abstract class AppLocalizations {
   /// **'Model'**
   String get agentConfigModel;
 
-  /// No description provided for @agentConfigMoreModels.
-  ///
-  /// In en, this message translates to:
-  /// **'More models'**
-  String get agentConfigMoreModels;
-
   /// No description provided for @agentConfigMyAgents.
   ///
   /// In en, this message translates to:

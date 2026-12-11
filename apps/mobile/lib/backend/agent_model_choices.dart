@@ -155,28 +155,25 @@ List<FamilyEffortChoice> familyEffortChoices(CatalogAgent agent, String? modelId
 
 /// One row of a model picker.
 class PickerModel {
-  const PickerModel({required this.id, required this.label, this.more = false});
+  const PickerModel({required this.id, required this.label});
   final String id;
   final String label;
 
-  /// Listed under "More models".
-  final bool more;
+  @override
+  bool operator ==(Object other) => other is PickerModel && other.id == id && other.label == label;
 
   @override
-  bool operator ==(Object other) => other is PickerModel && other.id == id && other.label == label && other.more == more;
+  int get hashCode => Object.hash(id, label);
 
   @override
-  int get hashCode => Object.hash(id, label, more);
-
-  @override
-  String toString() => 'PickerModel($id, $label${more ? ', more' : ''})';
+  String toString() => 'PickerModel($id, $label)';
 }
 
 /// The rows a model picker shows: one per model, except that a family of ids
 /// differing only in their effort is one row (labelled without the effort,
 /// which gets its own picker, see [familyEffortChoices]). A family row stands
 /// for the selected member when it holds it, else the member at the current
-/// effort, the agent's default or the first.
+/// effort, the agent's default or the first. Rows keep the list's order.
 List<PickerModel> pickerModels(CatalogAgent? agent, String? currentModelId) {
   final models = agent?.models ?? const <CatalogModel>[];
   final currentEffort = models.firstWhereOrNull((m) => m.id == currentModelId)?.effort;
@@ -185,7 +182,7 @@ List<PickerModel> pickerModels(CatalogAgent? agent, String? currentModelId) {
   for (final m in models) {
     final family = m.family;
     if (family == null) {
-      out.add(PickerModel(id: m.id, label: m.label, more: m.more || m.hidden));
+      out.add(PickerModel(id: m.id, label: m.label));
       continue;
     }
     if (!seenFamilies.add(family)) continue;
@@ -194,7 +191,7 @@ List<PickerModel> pickerModels(CatalogAgent? agent, String? currentModelId) {
         (currentEffort == null ? null : members.firstWhereOrNull((x) => x.effort == currentEffort)) ??
         members.firstWhereOrNull((x) => x.isDefault) ??
         members.first;
-    out.add(PickerModel(id: pick.id, label: m.familyLabel ?? family, more: members.every((x) => x.more || x.hidden)));
+    out.add(PickerModel(id: pick.id, label: m.familyLabel ?? family));
   }
   return out;
 }

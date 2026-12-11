@@ -563,41 +563,33 @@ class _AgentConfigSheetState extends State<_AgentConfigSheet> {
     if (models.isNotEmpty) {
       widgets.add(_sectionLabel(context, l10n.agentConfigModel));
       widgets.add(const SizedBox(height: 8));
-      // One row per model (a family of ids that differ only in their effort
-      // is one row, with its own effort picker below); older and hidden
-      // models under "More models".
+      // One row per model, in the list's order (each family together, newest
+      // first; the models an agent hides from its own picker last). A family
+      // of ids that differ only in their effort is one row, with its own
+      // effort picker below.
       final rows = pickerModels(agent, view.model);
-      DropdownMenuItem<String> item(PickerModel row) {
-        final def = models.firstWhereOrNull((m) => m.id == row.id);
-        return DropdownMenuItem<String>(
-          value: row.id,
-          // Fall back to the raw id as the second line for multi-provider
-          // agents, where the display name alone can't be picked from.
-          child: _OptionRow(label: row.label, description: def?.description ?? modelSublabel(row.id, row.label)),
-        );
-      }
-
-      var main = [for (final r in rows) if (!r.more) item(r)];
-      var more = [for (final r in rows) if (r.more) item(r)];
-      if (main.isEmpty) {
-        main = more;
-        more = [];
-      }
+      final items = [
+        for (final row in rows)
+          DropdownMenuItem<String>(
+            value: row.id,
+            // Fall back to the raw id as the second line for multi-provider
+            // agents, where the display name alone can't be picked from.
+            child: _OptionRow(label: row.label, description: models.firstWhereOrNull((m) => m.id == row.id)?.description ?? modelSublabel(row.id, row.label)),
+          ),
+      ];
       // A model no list names (the session runs one this build's catalog
       // predates, or the machine's lists are still loading): prepend it so
       // the dropdown shows the truth about it instead of rendering blank or
       // silently swapping to a default the session isn't using.
       if (view.model != null && !rows.any((r) => r.id == view.model)) {
-        main.insert(0, DropdownMenuItem<String>(
+        items.insert(0, DropdownMenuItem<String>(
           value: view.model,
           child: _OptionRow(label: view.model!),
         ));
       }
       widgets.add(_freeze(_StyledDropdown<String>(
         value: view.model,
-        items: main,
-        moreItems: more,
-        moreLabel: l10n.agentConfigMoreModels,
+        items: items,
         onChanged: (v) => _update(model: v),
       ), widget.freezeModelAndEffort));
       widgets.add(const SizedBox(height: 16));
@@ -830,24 +822,17 @@ class _OptionRow extends StatelessWidget {
 
 /// Dropdown matching the machine-card style on the new-session screen:
 /// primaryBackground card, 16-radius corners, source-sans 16pt items.
-///
-/// [moreItems] are listed after [items] under a [moreLabel] row that opens
-/// them in place (a model list's "More models"); it starts open when the
-/// selected value is one of them, so its row is never out of sight.
 class _StyledDropdown<T> extends StatelessWidget {
-  const _StyledDropdown({required this.value, required this.items, required this.onChanged, this.moreItems = const [], this.moreLabel});
+  const _StyledDropdown({required this.value, required this.items, required this.onChanged});
   final T? value;
   final List<DropdownMenuItem<T>> items;
   final ValueChanged<T?> onChanged;
-  final List<DropdownMenuItem<T>> moreItems;
-  final String? moreLabel;
 
   // Fixed item height + known menu top padding lets us compute the offset that
   // lands the selected item directly on top of the trigger (spinner behavior).
   static const double _itemHeight = 48.0; // kMinInteractiveDimension
   static const double _headerHeight = 32.0;
   static const double _dividerHeight = 16.0;
-  static const double _moreRowHeight = 40.0;
   static const double _menuPaddingTop = 8.0; // kMaterialListPadding.top
   static const AnimationStyle _menuAnimation = AnimationStyle(
     duration: Duration(milliseconds: 240),
@@ -861,9 +846,7 @@ class _StyledDropdown<T> extends StatelessWidget {
     final theme = FlutterFlowTheme.of(context);
     final itemStyle = theme.bodyMedium.override(font: GoogleFonts.sourceSans3(), fontSize: 16.0);
     final selectedIndex = items.indexWhere((i) => i.value == value);
-    final moreIndex = selectedIndex >= 0 ? -1 : moreItems.indexWhere((i) => i.value == value);
-    final selected = selectedIndex >= 0 ? items[selectedIndex] : (moreIndex >= 0 ? moreItems[moreIndex] : null);
-    final hasMore = moreItems.isNotEmpty && moreLabel != null;
+    final selected = selectedIndex >= 0 ? items[selectedIndex] : null;
     // A disabled item is a group header (the saved-agent sections), or a
     // divider when its child is empty; both are shorter than an option row.
     bool isDivider(DropdownMenuItem<T> item) =>
@@ -874,10 +857,9 @@ class _StyledDropdown<T> extends StatelessWidget {
     // Anchor over the trigger and shift up by (the rows above the selected one + menu top padding)
     // so the selected row replaces the trigger in place — no "appear-then-reposition" jump.
     // Flutter's _fitInsideScreen still nudges the menu if it would clip; that's an acceptable fallback.
-    final double rowsAbove = selectedIndex >= 0
-        ? items.take(selectedIndex).fold<double>(0, (sum, i) => sum + heightOf(i))
-        : (moreIndex >= 0 && hasMore ? items.fold<double>(0, (sum, i) => sum + heightOf(i)) + _moreRowHeight + moreIndex * _itemHeight : -_menuPaddingTop);
-    final selectedOffset = -(rowsAbove + _menuPaddingTop);
+    final selectedOffset = selectedIndex >= 0
+        ? -(items.take(selectedIndex).fold<double>(0, (sum, i) => sum + heightOf(i)) + _menuPaddingTop)
+        : 0.0;
     final headerStyle = theme.labelSmall.override(
       font: GoogleFonts.sourceSans3(),
       fontSize: 13.0,
@@ -898,29 +880,18 @@ class _StyledDropdown<T> extends StatelessWidget {
         position: PopupMenuPosition.over,
         offset: Offset(0, selectedOffset),
         popUpAnimationStyle: _menuAnimation,
-        itemBuilder: (context) => [
-          ...items.map<PopupMenuEntry<T>>((item) {
-            if (isDivider(item)) return const PopupMenuDivider(height: _dividerHeight);
-            return PopupMenuItem<T>(
-              value: item.value,
-              enabled: item.enabled,
-              height: heightOf(item),
-              child: DefaultTextStyle(
-                style: item.enabled ? itemStyle : headerStyle,
-                child: item.child,
-              ),
-            );
-          }),
-          if (hasMore)
-            _MoreItemsEntry<T>(
-              label: moreLabel!,
-              items: moreItems,
-              selected: value,
-              initiallyOpen: moreIndex >= 0,
-              itemStyle: itemStyle,
-              labelStyle: headerStyle,
+        itemBuilder: (context) => items.map<PopupMenuEntry<T>>((item) {
+          if (isDivider(item)) return const PopupMenuDivider(height: _dividerHeight);
+          return PopupMenuItem<T>(
+            value: item.value,
+            enabled: item.enabled,
+            height: heightOf(item),
+            child: DefaultTextStyle(
+              style: item.enabled ? itemStyle : headerStyle,
+              child: item.child,
             ),
-        ],
+          );
+        }).toList(),
         onSelected: onChanged,
         child: Container(
           decoration: BoxDecoration(
@@ -938,73 +909,5 @@ class _StyledDropdown<T> extends StatelessWidget {
         ),
       );
     });
-  }
-}
-
-/// The "More models" row of a model menu and the models under it. Tapping
-/// the row opens or closes them in place, keeping the menu open (it reveals
-/// rows, it doesn't pick one); tapping a model picks it like any menu item.
-class _MoreItemsEntry<T> extends PopupMenuEntry<T> {
-  const _MoreItemsEntry({
-    required this.label,
-    required this.items,
-    required this.selected,
-    required this.initiallyOpen,
-    required this.itemStyle,
-    required this.labelStyle,
-  });
-  final String label;
-  final List<DropdownMenuItem<T>> items;
-  final T? selected;
-  final bool initiallyOpen;
-  final TextStyle itemStyle;
-  final TextStyle labelStyle;
-
-  @override
-  double get height => _StyledDropdown._moreRowHeight + (initiallyOpen ? items.length * _StyledDropdown._itemHeight : 0.0);
-
-  // The selected row inside is highlighted here, not the whole group.
-  @override
-  bool represents(T? value) => false;
-
-  @override
-  State<_MoreItemsEntry<T>> createState() => _MoreItemsEntryState<T>();
-}
-
-class _MoreItemsEntryState<T> extends State<_MoreItemsEntry<T>> {
-  late bool _open = widget.initiallyOpen;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = FlutterFlowTheme.of(context);
-    // Same inset as a PopupMenuItem in the ambient Material version.
-    final padding = EdgeInsets.symmetric(horizontal: Theme.of(context).useMaterial3 ? 12.0 : 16.0);
-    return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      InkWell(
-        onTap: () => setState(() => _open = !_open),
-        child: Container(
-          height: _StyledDropdown._moreRowHeight,
-          padding: padding,
-          child: Row(children: [
-            Expanded(child: Text(widget.label, style: widget.labelStyle)),
-            Icon(_open ? Icons.keyboard_arrow_down_rounded : Icons.chevron_right_rounded, size: 18.0, color: theme.secondaryText),
-          ]),
-        ),
-      ),
-      if (_open)
-        for (final item in widget.items)
-          ColoredBox(
-            color: item.value == widget.selected ? Theme.of(context).highlightColor : Colors.transparent,
-            child: InkWell(
-              onTap: () => Navigator.of(context).pop<T>(item.value),
-              child: Container(
-                height: _StyledDropdown._itemHeight,
-                alignment: AlignmentDirectional.centerStart,
-                padding: padding,
-                child: DefaultTextStyle(style: widget.itemStyle, child: item.child),
-              ),
-            ),
-          ),
-    ]);
   }
 }

@@ -415,9 +415,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get agentConfigModel => 'Model';
 
   @override
-  String get agentConfigMoreModels => 'More models';
-
-  @override
   String get agentConfigMyAgents => 'My agents';
 
   @override

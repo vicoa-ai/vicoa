@@ -1,4 +1,4 @@
-// The new-session sheet on a machine's own model lists: "More models", each
+// The new-session sheet on a machine's own model lists: their order, each
 // model's efforts, and lists that arrive while the sheet is open.
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -46,38 +46,23 @@ Future<void> _confirm(WidgetTester tester) async {
 }
 
 void main() {
-  testWidgets('older and hidden models sit under "More models", which opens in place', (tester) async {
+  testWidgets("every model is listed in the machine's order, the hidden ones last", (tester) async {
     final result = await _openSheet(tester, catalog: _codexMachine(), initial: SessionConfig(agent: 'codex', model: 'gpt-6-luna'));
 
     await tester.tap(find.text('GPT-6-Luna').last);
     await tester.pumpAndSettle();
-    expect(find.text('GPT-5.6-Luna'), findsOneWidget);
-    expect(find.text('More models'), findsOneWidget);
-    expect(find.text('GPT-5.6-Terra'), findsNothing);
-
-    await tester.tap(find.text('More models'));
-    await tester.pumpAndSettle();
-    expect(find.text('GPT-5.6-Terra'), findsOneWidget);
+    expect(find.text('More models'), findsNothing);
+    final tops = [for (final label in ['GPT-6-Luna', 'GPT-5.6-Luna', 'GPT-5.6-Terra']) tester.getTopLeft(find.text(label).last).dy];
+    expect(tops, orderedEquals([...tops]..sort()));
 
     await tester.tap(find.text('GPT-5.6-Terra'));
     await tester.pumpAndSettle();
-    expect(find.text('More models'), findsNothing);
     expect(find.text('GPT-5.6-Terra'), findsOneWidget);
     // The model's own default effort shows.
     expect(find.text('Medium'), findsOneWidget);
 
     await _confirm(tester);
     expect(result()!.model, 'gpt-5.6-terra');
-  });
-
-  testWidgets('the group starts open when the selected model is in it', (tester) async {
-    await _openSheet(tester, catalog: _codexMachine(), initial: SessionConfig(agent: 'codex', model: 'gpt-5.6-terra'));
-
-    await tester.tap(find.text('GPT-5.6-Terra').last);
-    await tester.pumpAndSettle();
-    // The trigger and the highlighted row in the open group.
-    expect(find.text('GPT-5.6-Terra'), findsNWidgets(2));
-    expect(find.text('More models'), findsOneWidget);
   });
 
   testWidgets("the effort list is the selected model's own, and a remembered effort survives a model that lacks it", (tester) async {

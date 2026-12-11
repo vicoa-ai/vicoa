@@ -1373,7 +1373,9 @@ def _print_machine_models(
             if entry.get("more"):
                 line += "  [more]"
             print(line)
-    print("\n(* = default; [more] = listed under More models)")
+    print(
+        "\n(* = default; [more] = an older version, or one the agent's own picker hides)"
+    )
     return 0
 
 

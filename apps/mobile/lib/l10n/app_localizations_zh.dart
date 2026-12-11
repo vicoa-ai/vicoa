@@ -402,9 +402,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get agentConfigModel => '模型';
 
   @override
-  String get agentConfigMoreModels => '更多模型';
-
-  @override
   String get agentConfigMyAgents => '我的 Agent';
 
   @override

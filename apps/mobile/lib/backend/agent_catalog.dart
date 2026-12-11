@@ -97,9 +97,10 @@ class CatalogModel {
   final List<String>? efforts;
   /// The effort the agent itself starts this model on.
   final String? defaultEffort;
-  /// Listed under "More models": an older version, or one the agent hides.
+  /// An older version, or one the agent hides (the daemon lists these after
+  /// the rest of their kind).
   final bool more;
-  /// The agent hides it from its own picker (always [more] too).
+  /// The agent hides it from its own picker (always [more] too; listed last).
   final bool hidden;
   /// For ids that carry their effort (`gemini-3.8-flash-high`): the model
   /// without it, and that model's label.

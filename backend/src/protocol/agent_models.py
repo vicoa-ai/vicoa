@@ -15,8 +15,10 @@ An entry is ``{"id", "label"}`` plus optional facts the agent told us:
                     effort setting at all.
 ``default_effort``  the effort the agent itself starts this model on.
 ``is_default``      the model the agent picks when none is given.
-``more``            listed below the main ones ("More models"): an older
-                    version, or one the agent hides from its own picker.
+``more``            an older version, or one the agent hides from its own
+                    picker. The apps list it with the rest: the daemon puts a
+                    family's older versions after its newest model, and hidden
+                    models last.
 ``hidden``          the agent hides it from its own picker. Builds that predate
                     this contract show every entry flat, so the endpoint leaves
                     these out for them.

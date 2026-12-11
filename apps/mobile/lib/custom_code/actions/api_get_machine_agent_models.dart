@@ -8,7 +8,7 @@ import '/backend/agent_catalog.dart' show CachedAgentEntry;
 
 /// A machine's per-agent lists from GET /machines/{id}/agent-models: the
 /// models each agent CLI offers there, each with what the CLI said about it
-/// (efforts, default, "More models", an Antigravity id's effort; see
+/// (efforts, default, older or hidden, an Antigravity id's effort; see
 /// [CachedAgentEntry]), and, for agents whose source reported them, ACP
 /// session modes (`{agentId: [{id,label}]}`). A daemon lists the agents it can
 /// ask without a session itself; an ACP agent's list lands once one of its
@@ -53,7 +53,7 @@ Map<String, List<Map<String, String>>> _parseModeLists(dynamic raw) {
 /// new-session picker show real models (and modes) before a session starts.
 ///
 /// `include_hidden`: this client lists the models an agent hides from its own
-/// picker under "More models"; a build that can't is served without them.
+/// picker (after the rest); a build that can't is served without them.
 Future<MachineAgentModelsCache> apiGetMachineAgentModels(String machineId) async {
   try {
     final result = await vicoaApiRequest(

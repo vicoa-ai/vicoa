@@ -202,12 +202,12 @@ describe('model ids that carry their effort (Antigravity)', () => {
   });
 });
 
-describe('More models', () => {
-  test('hidden and older models are marked for the second section', () => {
+describe('model order', () => {
+  test("the picker lists every model in the machine's order, older and hidden ones included", () => {
     const codex = agentById(withMachine({ codex: CODEX_LIVE }), 'codex')!;
-    expect(pickerModels(codex, 'gpt-6-luna').filter((m) => m.more).map((m) => m.id)).toEqual(['gpt-5.6-terra']);
+    expect(pickerModels(codex, 'gpt-6-luna').map((m) => m.id)).toEqual(CODEX_LIVE.map((e) => e.id));
     const claude = agentById(withMachine({ claude: CLAUDE_LIVE }), 'claude')!;
-    expect(pickerModels(claude, undefined).filter((m) => m.more).map((m) => m.id)).toEqual(['claude-opus-4-6']);
+    expect(pickerModels(claude, undefined).map((m) => m.id)).toEqual(CLAUDE_LIVE.map((e) => e.id));
   });
 });
 

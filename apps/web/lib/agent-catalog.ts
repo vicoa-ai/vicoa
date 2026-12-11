@@ -39,9 +39,9 @@ export interface CatalogModel {
   efforts?: string[];
   /** The effort the agent itself starts this model on. */
   default_effort?: string;
-  /** Listed under "More models": an older version, or one the agent hides. */
+  /** An older version, or one the agent hides (the daemon lists these after the rest of their kind). */
   more?: boolean;
-  /** The agent hides it from its own picker (always `more` too). */
+  /** The agent hides it from its own picker (always `more` too; listed last). */
   hidden?: boolean;
   /** For ids that carry their effort (`gemini-3.8-flash-high`): the model without it. */
   family?: string;
@@ -460,8 +460,6 @@ export function familyEffortChoices(
 export interface PickerModel {
   id: string;
   label: string;
-  /** Under "More models". */
-  more?: boolean;
 }
 
 /**
@@ -469,7 +467,7 @@ export interface PickerModel {
  * differing only in their effort is one row (labelled without the effort,
  * which gets its own picker). A family row stands for the selected member when
  * it holds it, else the member at the current effort, the agent's default or
- * the first.
+ * the first. Rows keep the list's order.
  */
 export function pickerModels(agent: CatalogAgent | undefined, currentModelId: string | undefined): PickerModel[] {
   const models = agent?.models ?? [];
@@ -477,9 +475,8 @@ export function pickerModels(agent: CatalogAgent | undefined, currentModelId: st
   const out: PickerModel[] = [];
   const seenFamilies = new Set<string>();
   for (const m of models) {
-    const more = m.more === true || m.hidden === true;
     if (!m.family) {
-      out.push(more ? { id: m.id, label: m.label, more } : { id: m.id, label: m.label });
+      out.push({ id: m.id, label: m.label });
       continue;
     }
     if (seenFamilies.has(m.family)) continue;
@@ -490,9 +487,7 @@ export function pickerModels(agent: CatalogAgent | undefined, currentModelId: st
       members.find((x) => currentEffort !== undefined && x.effort === currentEffort) ??
       members.find((x) => x.is_default) ??
       members[0];
-    const row: PickerModel = { id: pick.id, label: m.family_label ?? m.family };
-    if (members.every((x) => x.more === true || x.hidden === true)) row.more = true;
-    out.push(row);
+    out.push({ id: pick.id, label: m.family_label ?? m.family });
   }
   return out;
 }

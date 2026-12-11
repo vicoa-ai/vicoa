@@ -2134,7 +2134,7 @@ class BackendAPI {
    */
   async getMachineAgentModels(machineId: string): Promise<MachineAgentModelsCache> {
     // `include_hidden`: this client lists the models an agent hides from its
-    // own picker under "More models"; a build that can't is served without.
+    // own picker (after the rest); a build that can't is served without.
     const resp = await this.request<{
       agent_models?: Record<string, CachedAgentEntry[]>;
       agent_modes?: Record<string, { id: string; label: string }[]>;

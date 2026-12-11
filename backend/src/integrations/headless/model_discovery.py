@@ -43,10 +43,56 @@ _EXIT_GRACE_SECONDS = 3.0
 
 _DATED_ID = re.compile(r"^(?P<base>.+)-\d{8}$")
 
+#: A family alias the CLI lists (``opus``, ``sonnet``...): one plain word.
+_FAMILY_ALIAS = re.compile(r"^[a-z]+$")
+_ID_TOKEN_SPLIT = re.compile(r"[^a-z0-9]+")
+
 
 # ---------------------------------------------------------------------------
 # Claude
 # ---------------------------------------------------------------------------
+
+
+def _group_by_family(
+    entries: list[dict[str, Any]], aliases: Mapping[str, str]
+) -> list[dict[str, Any]]:
+    """``entries`` with each family's models together, newest first.
+
+    The families are the CLI's own aliases (``opus`` -> ``claude-opus-5-5``),
+    so a new family groups itself with nothing to update here. A model belongs
+    to the first family whose name is a word of its id (``claude-opus-4-8``);
+    the family's newest model, the one its alias resolves to, leads, and the
+    older ones follow in the CLI's order. Families keep the order the CLI
+    lists them in, and a model of no family keeps its place.
+    """
+    families = [
+        name
+        for name, model_id in aliases.items()
+        if name != "default" and name != model_id and _FAMILY_ALIAS.match(name)
+    ]
+    if not families:
+        return entries
+
+    def family_of(entry: Mapping[str, Any]) -> Optional[str]:
+        words = set(_ID_TOKEN_SPLIT.split(str(entry["id"]).lower()))
+        for name in families:
+            if aliases[name] == entry["id"] or name in words:
+                return name
+        return None
+
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for entry in entries:
+        name = family_of(entry)
+        groups.setdefault(
+            f"family:{name}" if name else f"model:{entry['id']}", []
+        ).append(entry)
+    ordered: list[dict[str, Any]] = []
+    for key, members in groups.items():
+        if key.startswith("family:"):
+            newest = aliases[key.removeprefix("family:")]
+            members = sorted(members, key=lambda e: e["id"] != newest)
+        ordered.extend(members)
+    return ordered
 
 
 def claude_entries(
@@ -63,7 +109,9 @@ def claude_entries(
     resolves to, under the alias's display name; ``default`` only marks which
     model is the CLI's own default. A dated id the catalog knows undated
     (``claude-haiku-4-5-20251001``) keeps the catalog's id, so saved
-    selections still match.
+    selections still match. Each family's models are listed together, newest
+    first (``_group_by_family``), rather than the newest of every family and
+    then all the older ones.
 
     ``catalog_models`` supplies what the CLI does not report: the ``[1m]``
     variants of the models that run at 200k by default. ``custom_ids`` are the
@@ -125,6 +173,7 @@ def claude_entries(
         entries.append(entry)
     if default_id and default_id in by_id:
         by_id[default_id]["is_default"] = True
+    entries = _group_by_family(entries, aliases)
 
     # `[1m]` variants, each right after its base model.
     with_variants: list[dict[str, Any]] = []
@@ -155,7 +204,8 @@ def claude_entries(
 
 
 def codex_entries(raw_models: object) -> list[dict[str, Any]]:
-    """Codex's ``model/list`` data as model entries (hidden ones flagged)."""
+    """Codex's ``model/list`` data as model entries, in the CLI's order with
+    the models its own picker hides flagged and moved to the end."""
     if not isinstance(raw_models, list):
         return []
     entries: list[dict[str, Any]] = []
@@ -184,7 +234,7 @@ def codex_entries(raw_models: object) -> list[dict[str, Any]]:
             entry["hidden"] = True
             entry["more"] = True
         entries.append(entry)
-    return entries
+    return sorted(entries, key=lambda e: bool(e.get("hidden")))
 
 
 # ---------------------------------------------------------------------------
