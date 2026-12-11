@@ -448,7 +448,6 @@ function TabButton({
   useEffect(() => {
     if (active) elRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [active]);
-  // A chat's tab, right-clicked, offers Archive beside Close.
   const withMenu = (el: React.ReactElement) =>
     tab.ref.kind === 'chat' ? (
       <ChatTabMenu instanceId={tab.ref.instanceId} onClose={() => ws.closeTab(tab.id)}>
@@ -501,7 +500,6 @@ function TabButton({
         type="button"
         onClick={() => {
           ws.update((l) => activateTab(l, tab.id));
-          // A terminal's tab is clicked to type in it, like Ctrl+Tab to it.
           if (tab.ref.kind === 'terminal') ws.focusTerminal(tab.ref.terminalId);
         }}
         onDoubleClick={() => ws.update((l) => pinTab(l, tab.id))}

@@ -27,7 +27,6 @@ describe('dialogKeyAction', () => {
 
   it('lets a focused field, button or link keep its own Enter', () => {
     expect(dialogKeyAction(press({ ownsEnter: true }))).toBe('pass');
-    // Escape still closes from a field.
     expect(dialogKeyAction(press({ key: 'Escape', ownsEnter: true }))).toBe('cancel');
   });
 
@@ -53,11 +52,8 @@ describe('dialogKeyAction', () => {
   });
 
   it('takes keys aimed at the page behind the dialog', () => {
-    // Focus left on the opener or the chat box: the dialog acts on them, even
-    // though that element would otherwise own Enter.
     expect(dialogKeyAction(press({ inside: false, ownsEnter: true }))).toBe('confirm');
     expect(dialogKeyAction(press({ key: 'Escape', inside: false }))).toBe('cancel');
-    // Not a confirm, but the page must not get it either (no message sent).
     expect(dialogKeyAction(press({ inside: false, modified: true }))).toBe('block');
     expect(dialogKeyAction(press({ inside: false, repeat: true }))).toBe('block');
   });

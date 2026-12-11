@@ -32,7 +32,6 @@ Future<void> _openResetAndTapAgain(WidgetTester tester, GoRouter router) async {
   await tester.pumpAndSettle();
   expect(find.text('page'), findsOneWidget);
 
-  // What a notification tap does: back to Home, the same page as before.
   router.go('/home');
   await tester.pumpAndSettle();
   expect(find.text('page'), findsNothing);

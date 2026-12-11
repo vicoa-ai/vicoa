@@ -1229,9 +1229,6 @@ class ACPWrapperBase(ABC):
         models: list[Dict[str, Any]] = list(self._live_available_models())
         efforts = self._effort_choices()
         if efforts and self.current_model_id:
-            # The agent's effort option describes the model it is on now; the
-            # machine's cached list learns each model's efforts as sessions
-            # run them (a report only adds fields, see upsert_machine_agent_models).
             models = [
                 {**m, "efforts": efforts} if m.get("id") == self.current_model_id else m
                 for m in models

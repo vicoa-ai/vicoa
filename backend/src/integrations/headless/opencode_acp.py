@@ -319,7 +319,6 @@ class OpenCodeACPWrapper(ACPWrapperBase):
         updates: Dict[str, Any] = {"available_models": models}
         if self.current_model_id:
             updates["current_model"] = self.current_model_id
-        # The variant it runs at now (its effort option), for the gear.
         if live.get("thinking_effort"):
             updates["thinking_effort"] = live["thinking_effort"]
         self._patch_session_config(updates)

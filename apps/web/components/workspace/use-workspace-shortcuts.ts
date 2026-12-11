@@ -30,16 +30,9 @@ function isTyping(target: EventTarget | null): boolean {
 }
 
 /**
- * The workspace's keyboard shortcuts. The ones the files panel had keep their
- * keys and now act on tabs: ⇧⌘D / ⇧⌘F / ⇧⌘O / ⇧⌘T open Changes / Files /
- * Tasks / a new terminal beside the chat, ⇧⌘N a new chat where the chats go,
- * ⌘W closes the focused tab, Ctrl+Tab cycles the focused group's tabs, ⌘J goes
- * to the terminal last used (desktop only, as before: these are the browser's
- * own on the web). ⌘P opens the file finder and ⌘E maximizes the focused group
- * (Esc or ⌘E again restores it) everywhere.
- *
  * Capture phase, like every other app chord, so the editor and the terminal
- * don't swallow them first.
+ * don't swallow them first. Desktop only, except ⌘P and ⌘E: on the web these
+ * keys are the browser's own.
  */
 export function useWorkspaceShortcuts(api: WorkspaceApi): void {
   const apiRef = useRef(api);
@@ -57,9 +50,8 @@ export function useWorkspaceShortcuts(api: WorkspaceApi): void {
     const terminalTabs = () =>
       allGroups(apiRef.current.layout.root).flatMap((g) => g.tabs.filter((t) => t.ref.kind === 'terminal'));
 
-    // The terminal the caret was last in, so ⌘J goes back to the shell you were
-    // using, not to whichever terminal tab sits last in the strip (new tabs open
-    // beside the active one, so that is rarely the newest either).
+    // ⌘J returns to the terminal the caret was last in, not the strip's last tab:
+    // new tabs open beside the active one, so that is rarely the newest.
     let lastTerminalId: string | null = null;
     const onFocusIn = (event: FocusEvent) => {
       const pane = event.target instanceof HTMLElement ? event.target.closest('[data-terminal-pane]') : null;
@@ -74,7 +66,6 @@ export function useWorkspaceShortcuts(api: WorkspaceApi): void {
         ws.newTerminal(fromGroupId());
         return;
       }
-      // The last one used, else one on screen, else the strip's last.
       const shown = new Set(allGroups(ws.layout.root).map((g) => g.activeTabId));
       const target =
         existing.find((t) => t.ref.kind === 'terminal' && t.ref.terminalId === lastTerminalId) ??
@@ -130,7 +121,6 @@ export function useWorkspaceShortcuts(api: WorkspaceApi): void {
         ws.openBeside({ kind: 'files' }, fromGroupId());
         return;
       }
-      // The + menu's other two, offered as it offers them.
       if (ws.isOwner && matchesShortcut(event, 'open-tasks')) {
         event.preventDefault();
         ws.openBeside({ kind: 'tasks' }, fromGroupId());
@@ -149,7 +139,7 @@ export function useWorkspaceShortcuts(api: WorkspaceApi): void {
       }
       if (ws.canUseTerminal && matchesShortcut(event, 'terminal-focus')) {
         event.preventDefault();
-        // Already in a terminal: stay there (⌘L is the way back to the chat).
+        // Not a toggle: ⌘L is the way back to the chat.
         const inTerminal = event.target instanceof HTMLElement && event.target.closest('[data-terminal-pane]') !== null;
         if (!inTerminal) goToTerminal();
         return;

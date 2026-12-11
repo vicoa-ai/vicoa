@@ -119,5 +119,4 @@ def test_visible_entries_drop_excluded_and_hidden() -> None:
         "gpt-6-luna",
         "gpt-5.6-terra",
     ]
-    # The exclusion list is per agent.
     assert len(visible_entries("opencode", models, include_hidden=True)) == 4

@@ -33,17 +33,13 @@ from typing import Any, Callable, Iterable, Mapping, Optional, Sequence
 
 logger = logging.getLogger(__name__)
 
-#: How long a probe may take before it is abandoned. The listings answer in well
-#: under a second; omp starts on Bun and takes about two.
+#: The listings answer in well under a second; omp starts on Bun and takes about two.
 DEFAULT_PROBE_TIMEOUT_SECONDS = 20.0
 
-#: How long a probed CLI gets to exit after its input closes (and again after
-#: SIGTERM) before the next, harder stop.
 _EXIT_GRACE_SECONDS = 3.0
 
 _DATED_ID = re.compile(r"^(?P<base>.+)-\d{8}$")
 
-#: A family alias the CLI lists (``opus``, ``sonnet``...): one plain word.
 _FAMILY_ALIAS = re.compile(r"^[a-z]+$")
 _ID_TOKEN_SPLIT = re.compile(r"[^a-z0-9]+")
 
@@ -175,7 +171,6 @@ def claude_entries(
         by_id[default_id]["is_default"] = True
     entries = _group_by_family(entries, aliases)
 
-    # `[1m]` variants, each right after its base model.
     with_variants: list[dict[str, Any]] = []
     for entry in entries:
         with_variants.append(entry)

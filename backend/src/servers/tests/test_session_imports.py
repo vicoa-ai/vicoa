@@ -480,8 +480,6 @@ class TestImportAgain:
         instance = test_db.get(AgentInstance, instance_id)
         assert instance.last_read_message_id == rows[-1].id
 
-        # Shown to the app, never sent to the agent: no prompt in the session
-        # room, none pending, none in the catch-up a resumed agent reads.
         appended = [
             (sent["body"]["sender_type"], rooms)
             for sent, rooms in sockets.broadcasts

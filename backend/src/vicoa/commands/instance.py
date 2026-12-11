@@ -1598,8 +1598,6 @@ def _cmd_start(args, api_key: str) -> int:
         catalog, _ = _load_agent_catalog()
         agent_filter = getattr(args, "agent", None)
         if getattr(args, "machine", None):
-            # The machine's own lists: what its CLIs offer, with each model's
-            # efforts. Without --machine, the static catalog below.
             machine = _select_machine(args, api_key, args.machine)
             lists = _fetch_machine_models(args, api_key, str(machine["machine_id"]))
             if lists is None:

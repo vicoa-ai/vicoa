@@ -60,7 +60,6 @@ const Dialog = ({ open, onOpenChange, children }: DialogProps) => {
           return
         }
       }
-      // Not acted on: still keep it from the page behind.
       if (!inside) e.preventDefault()
     }
     const onWayDown = (e: KeyboardEvent) => handle(e, false)
