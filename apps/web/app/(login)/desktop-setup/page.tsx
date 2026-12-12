@@ -1,15 +1,14 @@
 'use client';
 
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { AgentScanStep } from '@/components/desktop/agent-scan-step';
-import { MobileAppStep } from '@/components/desktop/mobile-app-step';
 import { markDesktopPaywallPending, markDesktopSetupDone } from '@/lib/desktop-onboarding';
 import { trackOnboardingCompleted, trackScanContinued } from '@/lib/desktop-telemetry';
 import { DRAG_REGION } from '@/lib/app-region';
 
 /**
- * Post-sign-in setup: the agent scan, then the phone app.
+ * Post-sign-in setup: the agent scan.
  *
  * Deliberately NOT in DesktopAuthGate's AUTH_ROUTES — it needs cloud mode and
  * a session, which is exactly how the gate already treats a non-auth route.
@@ -26,37 +25,27 @@ import { DRAG_REGION } from '@/lib/app-region';
  */
 export default function DesktopSetupPage() {
   const router = useRouter();
-  const [step, setStep] = useState<'scan' | 'mobile'>('scan');
-  // Carried from the scan step so the terminal event can report what this
-  // install actually ended up with.
-  const installedCount = useRef(0);
   const done = useRef(false);
 
-  const finish = useCallback(() => {
-    if (done.current) return;
-    done.current = true;
-    markDesktopSetupDone();
-    markDesktopPaywallPending();
-    trackOnboardingCompleted(installedCount.current);
-    router.replace('/dashboard');
-  }, [router]);
-
-  const onScanContinue = useCallback((skipped: boolean, count: number) => {
-    installedCount.current = count;
-    trackScanContinued(skipped);
-    setStep('mobile');
-  }, []);
+  const onScanContinue = useCallback(
+    (skipped: boolean, installedCount: number) => {
+      if (done.current) return;
+      done.current = true;
+      trackScanContinued(skipped);
+      markDesktopSetupDone();
+      markDesktopPaywallPending();
+      trackOnboardingCompleted(installedCount);
+      router.replace('/dashboard');
+    },
+    [router]
+  );
 
   return (
     <div className="flex h-screen flex-col bg-background">
       {/* Frameless-window drag strip (traffic lights float over it). */}
       <div style={DRAG_REGION} className="h-11 shrink-0" />
       <div className="custom-scrollbar flex flex-1 flex-col overflow-y-auto">
-        {step === 'scan' ? (
-          <AgentScanStep onContinue={onScanContinue} />
-        ) : (
-          <MobileAppStep onContinue={finish} />
-        )}
+        <AgentScanStep onContinue={onScanContinue} />
       </div>
     </div>
   );

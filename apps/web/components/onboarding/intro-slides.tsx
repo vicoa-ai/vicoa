@@ -82,10 +82,10 @@ export const INTRO_SLIDES: Slide[] = [
   },
   {
     id: 'desktop-mobile-sync',
-    title: 'Install Vicoa on your Phone and Tablet',
+    title: 'Get Vicoa on your phone and tablet',
     subtitle: 'Agent team on any device',
     description:
-      'Orchestrate Claude Code, Codex, and 40+ more coding agents side by side on your own machine, then start a task on your desktop and pick it up on your phone. Every message and file change synced in real time.',
+      'Run Claude Code, Codex, and 40+ more agents on your machine, start a task here and pick it up on your phone or tablet. Vicoa Mobile is on the App Store and Google Play.',
     hasImage: true,
     imageSrc: '/images/hero.webp',
     imageWidth: 4116,
