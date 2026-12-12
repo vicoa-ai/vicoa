@@ -5,6 +5,7 @@ reload, logs, link)."""
 import hashlib
 import json
 import os
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -280,6 +281,141 @@ def test_reinstall_onto_itself_refused(home: Path, tmp_path: Path):
     result = plugin_ops.install_plugin(source=str(dest), overwrite=True)
     assert result["error"] == "plugin_exists"
     assert (dest / "plugin.json").is_file()
+
+
+# --------------------------------------------------------------------------- #
+# install: links in the source
+# --------------------------------------------------------------------------- #
+def _bare_repo(work: Path, links: dict[str, str] | None = None) -> str:
+    """Commit ``work`` plus ``links`` (path -> target) into a bare repo; its URL."""
+    for rel, target in (links or {}).items():
+        link = work / rel
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to(target)
+    env = {
+        "GIT_AUTHOR_NAME": "t",
+        "GIT_AUTHOR_EMAIL": "t@t",
+        "GIT_COMMITTER_NAME": "t",
+        "GIT_COMMITTER_EMAIL": "t@t",
+        "PATH": os.environ.get("PATH", ""),
+    }
+    for cmd in (
+        ["git", "init", "-q"],
+        ["git", "add", "-A"],
+        ["git", "commit", "-qm", "x"],
+    ):
+        subprocess.run(cmd, cwd=work, check=True, env=env)
+    bare = work.parent / f"{work.name}.git"
+    subprocess.run(
+        ["git", "clone", "-q", "--bare", str(work), str(bare)], check=True, env=env
+    )
+    return f"file://{bare}"
+
+
+def _installed(home: Path) -> list[str]:
+    root = home / ".vicoa" / "plugins"
+    return sorted(p.name for p in root.iterdir()) if root.exists() else []
+
+
+def test_install_refuses_a_subdir_linked_outside_the_clone(home: Path, tmp_path: Path):
+    outside = _page_plugin_dir(tmp_path / "outside", "elsewhere")
+    work = tmp_path / "repo"
+    work.mkdir()
+    (work / "README.md").write_text("monorepo\n", encoding="utf-8")
+    url = _bare_repo(work, {"plugins/evil": str(outside)})
+
+    assert plugin_ops.install_plugin(source=url, subdir="plugins/evil") == {
+        "error": "invalid_subdir"
+    }
+    assert _installed(home) == []
+
+
+def test_install_refuses_a_subdir_under_a_folder_linked_outside(
+    home: Path, tmp_path: Path
+):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    _page_plugin_dir(outside, "elsewhere").rename(outside / "b")
+    work = tmp_path / "repo"
+    work.mkdir()
+    (work / "README.md").write_text("monorepo\n", encoding="utf-8")
+    url = _bare_repo(work, {"a": str(outside)})
+
+    assert plugin_ops.install_plugin(source=url, subdir="a/b") == {
+        "error": "invalid_subdir"
+    }
+    assert _installed(home) == []
+
+
+def test_install_refuses_a_plugin_json_linked_outside(home: Path, tmp_path: Path):
+    borrowed = tmp_path / "borrowed.json"
+    borrowed.write_text(
+        json.dumps({"id": "borrowed", "apiVersion": 1, "name": "Borrowed"}),
+        encoding="utf-8",
+    )
+    work = tmp_path / "repo"
+    work.mkdir()
+    (work / "README.md").write_text("x\n", encoding="utf-8")
+    url = _bare_repo(work, {"plugin.json": str(borrowed)})
+
+    result = plugin_ops.install_plugin(source=url)
+
+    assert result.get("error") == "invalid_manifest"
+    assert _installed(home) == []
+
+
+def test_install_keeps_a_link_inside_the_plugin_as_a_link(home: Path, tmp_path: Path):
+    work = _page_plugin_dir(tmp_path, "pager")
+    url = _bare_repo(work, {"pages/alias.html": "index.html"})
+
+    assert plugin_ops.install_plugin(source=url).get("id") == "pager"
+    plugin_ops.grant_plugin_trust("pager")
+    alias = home / ".vicoa" / "plugins" / "pager" / "pages" / "alias.html"
+    assert alias.is_symlink()
+    assert os.readlink(alias) == "index.html"
+    assert plugin_ops.plugin_file("pager", "pages/alias.html")["content"] == (
+        "<h1>hi</h1>"
+    )
+
+
+def test_install_accepts_a_plugin_json_linked_inside_the_plugin(
+    home: Path, tmp_path: Path
+):
+    work = _page_plugin_dir(tmp_path, "pager")
+    (work / "plugin.json").rename(work / "manifest.json")
+    url = _bare_repo(work, {"plugin.json": "manifest.json"})
+
+    assert plugin_ops.install_plugin(source=url).get("id") == "pager"
+    assert (home / ".vicoa" / "plugins" / "pager" / "plugin.json").is_symlink()
+
+
+def test_install_from_a_real_subdir(home: Path, tmp_path: Path):
+    work = tmp_path / "repo"
+    work.mkdir()
+    (work / "README.md").write_text("monorepo\n", encoding="utf-8")
+    _page_plugin_dir(work / "plugins", "pager")
+    url = _bare_repo(work)
+
+    result = plugin_ops.install_plugin(source=url, subdir="plugins/src-pager")
+
+    assert result.get("id") == "pager"
+    dest = home / ".vicoa" / "plugins" / "pager"
+    assert (dest / "pages" / "index.html").read_text(encoding="utf-8") == "<h1>hi</h1>"
+    assert not (dest / "README.md").exists()
+
+
+def test_install_refuses_a_linked_subdir_of_a_local_directory(
+    home: Path, tmp_path: Path
+):
+    outside = _page_plugin_dir(tmp_path / "outside", "elsewhere")
+    local = tmp_path / "local"
+    (local / "plugins").mkdir(parents=True)
+    os.symlink(outside, local / "plugins" / "evil")
+
+    assert plugin_ops.install_plugin(source=str(local), subdir="plugins/evil") == {
+        "error": "invalid_subdir"
+    }
+    assert _installed(home) == []
 
 
 # --------------------------------------------------------------------------- #
