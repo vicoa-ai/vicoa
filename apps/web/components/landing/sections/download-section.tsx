@@ -1,6 +1,7 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { Terminal } from '@/components/terminal';
+import { IOS_APP_URL } from '@/components/download/download-catalog';
 import { Globe } from 'lucide-react';
 
 export function DownloadSection() {
@@ -21,7 +22,7 @@ export function DownloadSection() {
               <span className="text-sm text-muted-foreground/60 whitespace-nowrap">Step 2</span>
               <div className="flex flex-col sm:flex-row items-center gap-4 rounded-2xl px-4 py-3 shadow-lg">
                 <div className="relative group">
-                  <Link href="http://apps.apple.com/sg/app/id6751626168" target="_blank" rel="noopener noreferrer">
+                  <Link href={IOS_APP_URL} target="_blank" rel="noopener noreferrer">
                     <Image
                       src="/images/appstore.webp"
                       alt="Download Vicoa on the App Store"

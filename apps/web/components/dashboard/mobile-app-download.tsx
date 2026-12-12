@@ -1,8 +1,8 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { cn } from '@/lib/utils';
+import { IOS_APP_URL } from '@/components/download/download-catalog';
 
-const IOS_APP_URL = 'http://apps.apple.com/sg/app/id6751626168';
 const ANDROID_APP_URL = 'https://play.google.com/store/apps/details?id=ai.vicoa';
 
 type MobilePlatform = {

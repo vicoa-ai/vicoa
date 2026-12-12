@@ -7,7 +7,7 @@
  * live.
  */
 
-export const IOS_APP_URL = 'http://apps.apple.com/sg/app/id6751626168';
+export const IOS_APP_URL = 'https://apps.apple.com/app/id6751626168';
 export const ANDROID_APP_URL = 'https://play.google.com/store/apps/details?id=ai.vicoa';
 export const WEB_APP_URL = '/dashboard';
 export const CHANGELOG_URL = '/docs/changelog';
