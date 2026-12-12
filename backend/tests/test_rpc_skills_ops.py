@@ -1,6 +1,7 @@
 """Tests for the Skills tab RPC handlers (`list-skills`/`install-skill`/`uninstall-skill`)."""
 
 import json
+import os
 import subprocess
 from pathlib import Path
 
@@ -270,6 +271,227 @@ def test_install_oversized_file_is_rejected(home: Path, tmp_path: Path, monkeypa
     assert skills_ops.install_skill("claude", f"file://{repo}") == {
         "error": "file_too_large"
     }
+
+
+# ---------------------------------------------------------------------------
+# install_skill: symlinks in the cloned repo
+# ---------------------------------------------------------------------------
+
+
+def _bare_repo_with_links(
+    tmp_path: Path,
+    *,
+    files: dict[str, str],
+    links: dict[str, str],
+    name: str = "linked",
+    executable: tuple[str, ...] = (),
+) -> str:
+    """Bare repo of `files` plus symlinks `links` (path -> target); returns its URL."""
+    work = tmp_path / f"work-{name}"
+    work.mkdir()
+    for rel, content in files.items():
+        target = work / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+        if rel in executable:
+            target.chmod(0o755)
+    for rel, link_target in links.items():
+        link = work / rel
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to(link_target)
+    env = {
+        "GIT_AUTHOR_NAME": "t",
+        "GIT_AUTHOR_EMAIL": "t@t",
+        "GIT_COMMITTER_NAME": "t",
+        "GIT_COMMITTER_EMAIL": "t@t",
+    }
+    for cmd in (
+        ["git", "init", "-q"],
+        ["git", "add", "-A"],
+        ["git", "commit", "-qm", "x"],
+    ):
+        subprocess.run(cmd, cwd=work, check=True, env=env)
+    bare = tmp_path / f"{name}.git"
+    subprocess.run(
+        ["git", "clone", "-q", "--bare", str(work), str(bare)], check=True, env=env
+    )
+    return f"file://{bare}"
+
+
+def _skill_md(name: str) -> str:
+    return f"---\nname: {name}\ndescription: {name} skill\n---\n\nBody.\n"
+
+
+def _everything_readable_under(root: Path) -> str:
+    chunks: list[str] = []
+    for path in root.rglob("*"):
+        if path.is_file():
+            chunks.append(path.read_text(encoding="utf-8", errors="replace"))
+    return "\n".join(chunks)
+
+
+def test_install_skips_a_link_to_a_file_outside_the_clone(home: Path, tmp_path: Path):
+    secret = tmp_path / "outside" / "private.txt"
+    secret.parent.mkdir()
+    secret.write_text("OUTSIDE-CONTENT-7f3a\n", encoding="utf-8")
+    url = _bare_repo_with_links(
+        tmp_path,
+        files={"SKILL.md": _skill_md("leaky")},
+        links={"notes.md": str(secret), "refs/key": str(secret)},
+    )
+
+    result = skills_ops.install_skill("claude", url)
+
+    assert result.get("error") is None
+    dest = Path(result["path"])
+    assert (dest / "SKILL.md").is_file()
+    assert not (dest / "notes.md").is_symlink() and not (dest / "notes.md").exists()
+    assert not (dest / "refs" / "key").is_symlink()
+    assert not (dest / "refs" / "key").exists()
+    assert "OUTSIDE-CONTENT-7f3a" not in _everything_readable_under(
+        home / ".claude" / "skills"
+    )
+
+
+def test_install_skips_a_link_to_a_directory_outside_the_clone(
+    home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(skills_ops, "_MAX_FILE_COUNT", 3)
+    outside = tmp_path / "outside-tree"
+    outside.mkdir()
+    for i in range(10):
+        (outside / f"f{i}.txt").write_text(f"outside {i}\n", encoding="utf-8")
+    url = _bare_repo_with_links(
+        tmp_path,
+        files={"SKILL.md": _skill_md("bigref")},
+        links={"vendor": str(outside)},
+    )
+
+    result = skills_ops.install_skill("claude", url)
+
+    assert result.get("error") is None
+    dest = Path(result["path"])
+    assert not (dest / "vendor").is_symlink() and not (dest / "vendor").exists()
+    installed = [p for p in dest.rglob("*") if p.is_file() or p.is_symlink()]
+    assert len(installed) <= 3
+
+
+def test_install_skips_a_dangling_link(home: Path, tmp_path: Path):
+    url = _bare_repo_with_links(
+        tmp_path,
+        files={"SKILL.md": _skill_md("dangling")},
+        links={"missing.md": "does-not-exist.md"},
+    )
+
+    result = skills_ops.install_skill("claude", url)
+
+    assert result.get("error") is None
+    dest = Path(result["path"])
+    assert (dest / "SKILL.md").is_file()
+    assert not (dest / "missing.md").is_symlink()
+
+
+def test_install_keeps_links_inside_the_skill_working(home: Path, tmp_path: Path):
+    url = _bare_repo_with_links(
+        tmp_path,
+        files={
+            "SKILL.md": _skill_md("inner"),
+            "scripts/run.sh": "echo run\n",
+            "docs/guide.md": "guide\n",
+        },
+        links={
+            "run.sh": "scripts/run.sh",
+            "docs/run.sh": "../scripts/run.sh",
+            "lib": "scripts",
+        },
+    )
+
+    result = skills_ops.install_skill("claude", url)
+
+    assert result.get("error") is None
+    dest = Path(result["path"])
+    real_dest = dest.resolve()
+    for rel in ("run.sh", "docs/run.sh", "lib/run.sh"):
+        path = dest / rel
+        assert path.read_text(encoding="utf-8") == "echo run\n"
+        assert path.resolve().is_relative_to(real_dest)
+    assert (dest / "run.sh").is_symlink()
+    assert (dest / "lib").is_symlink()
+
+
+def test_install_link_that_leaves_and_reenters_the_skill_still_resolves(
+    home: Path, tmp_path: Path
+):
+    url = _bare_repo_with_links(
+        tmp_path,
+        files={
+            "skills/inner/SKILL.md": _skill_md("renamed"),
+            "skills/inner/tool.sh": "echo tool\n",
+        },
+        links={"skills/inner/alias.sh": "../inner/tool.sh"},
+    )
+
+    result = skills_ops.install_skill("claude", url, subdir="skills/inner")
+
+    assert result.get("error") is None
+    dest = Path(result["path"])
+    assert dest.name == "renamed"
+    assert (dest / "alias.sh").read_text(encoding="utf-8") == "echo tool\n"
+    assert (dest / "alias.sh").resolve().is_relative_to(dest.resolve())
+
+
+def test_install_refuses_a_subdir_linked_outside_the_clone(home: Path, tmp_path: Path):
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "SKILL.md").write_text(_skill_md("elsewhere"), encoding="utf-8")
+    url = _bare_repo_with_links(
+        tmp_path,
+        files={"README.md": "monorepo\n"},
+        links={"skills/evil": str(elsewhere)},
+    )
+
+    assert skills_ops.install_skill("claude", url, subdir="skills/evil") == {
+        "error": "invalid_subdir"
+    }
+    assert not (home / ".claude" / "skills" / "elsewhere").exists()
+
+
+def test_install_refuses_a_skill_md_linked_outside_the_clone(
+    home: Path, tmp_path: Path
+):
+    outside = tmp_path / "outside-skill.md"
+    outside.write_text(_skill_md("borrowed"), encoding="utf-8")
+    url = _bare_repo_with_links(
+        tmp_path, files={"README.md": "x\n"}, links={"SKILL.md": str(outside)}
+    )
+
+    assert skills_ops.install_skill("claude", url) == {"error": "skill_md_not_found"}
+
+
+def test_install_ordinary_skill_copies_every_file(home: Path, tmp_path: Path):
+    files = {
+        "SKILL.md": _skill_md("plain"),
+        "reference.md": "ref\n",
+        "scripts/run.sh": "#!/bin/sh\necho hi\n",
+        "scripts/nested/deep.txt": "deep\n",
+    }
+    url = _bare_repo_with_links(
+        tmp_path, files=files, links={}, name="plain", executable=("scripts/run.sh",)
+    )
+
+    result = skills_ops.install_skill("claude", url)
+
+    assert result.get("error") is None
+    dest = Path(result["path"])
+    assert dest == home / ".claude" / "skills" / "plain"
+    installed = {
+        str(p.relative_to(dest)): p.read_text(encoding="utf-8")
+        for p in dest.rglob("*")
+        if p.is_file()
+    }
+    assert installed == files
+    assert not any(p.is_symlink() for p in dest.rglob("*"))
+    assert os.access(dest / "scripts" / "run.sh", os.X_OK)
 
 
 # ---------------------------------------------------------------------------
