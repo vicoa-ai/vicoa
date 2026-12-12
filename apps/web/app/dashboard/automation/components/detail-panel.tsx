@@ -373,8 +373,8 @@ export function DetailPanel({
           mentionsEnabled={!!directory.trim()}
           placeholder="Describe what the agent should do… @ for files, / for skills"
           className={cn(
-            'min-h-[80px] w-full resize-y rounded-lg border border-border/60 bg-card/40 px-3 py-2',
-            'text-sm outline-none placeholder:text-muted-foreground/50 focus-visible:ring-1 focus-visible:ring-ring',
+            'min-h-[80px] w-full rounded-lg border border-border/60 bg-card/40 px-3 py-2',
+            'text-sm outline-none focus-visible:ring-1 focus-visible:ring-ring',
           )}
         />
 

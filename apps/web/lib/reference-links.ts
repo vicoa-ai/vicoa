@@ -61,3 +61,31 @@ export function referenceLinkMarkdown(kind: ReferenceKind, id: string, label: st
 export function referenceMarkdown(item: Pick<ReferenceCandidate, 'kind' | 'id' | 'token'>): string {
   return referenceLinkMarkdown(item.kind, item.id, `#${item.token}`);
 }
+
+export interface ReferenceLinkMatch {
+  kind: ReferenceKind;
+  id: string;
+  /** The link text, escapes undone: `#VIC-42`. */
+  label: string;
+  start: number;
+  end: number;
+}
+
+const LINK = /\[((?:\\.|[^\]\\\n])*)\]\((\/dashboard\/[^)\s]+)\)/g;
+
+/** Every {@link referenceLinkMarkdown} link in `text`, in order. */
+export function referenceLinksIn(text: string): ReferenceLinkMatch[] {
+  const out: ReferenceLinkMatch[] = [];
+  for (const match of text.matchAll(LINK)) {
+    const target = parseReferenceHref(match[2] ?? '');
+    if (!target) continue;
+    const start = match.index ?? 0;
+    out.push({
+      ...target,
+      label: (match[1] ?? '').replace(/\\(.)/g, '$1'),
+      start,
+      end: start + match[0].length,
+    });
+  }
+  return out;
+}

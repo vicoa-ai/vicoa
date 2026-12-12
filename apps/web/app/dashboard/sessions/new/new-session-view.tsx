@@ -22,20 +22,14 @@ import {
   X,
 } from 'lucide-react';
 import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
-import type { AgentProfile, MachineSummary, ProjectResponse, ReferenceCandidate, TaskResponse, TeamSummary } from '@/lib/backend-api';
-import {
-  activeReferences,
-  addReference,
-  candidateToComposerReference,
-  composeOutgoingMessage,
-  referencedTaskIds,
-  toComposerReference,
-  type ComposerReference,
-} from '@/lib/composer-references';
+import type { AgentProfile, MachineSummary, ProjectResponse, ReferenceKind, TaskResponse, TeamSummary } from '@/lib/backend-api';
+import { composeOutgoingMessage, referencedTaskIds } from '@/lib/composer-references';
+import { useReferenceContexts } from '@/lib/hooks/use-reference-contexts';
 import { TEAMS_KEY } from '@/lib/use-team-invitations';
 import { useProjects } from '@/lib/use-projects';
 import { TaskPickerPopover } from '@/components/dashboard/task-picker-popover';
 import { MentionTextarea } from '@/components/mention-textarea';
+import type { ChipTextareaHandle } from '@/components/chip-textarea/chip-textarea';
 import { AgentTypeIcon, getAgentLogoSrc } from '@/components/dashboard/agent-type-icon';
 import { PrincipalAvatar } from '@/components/ui/principal-avatar';
 import { SavedAgentItems } from '@/components/dashboard/saved-agent-items';
@@ -454,7 +448,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
   // empty pre-hydration state.
   const hydratedRef = useRef(false);
   const { api, refreshData } = useAgentDashboard();
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const textareaRef = useRef<ChipTextareaHandle>(null);
   const promptContainerRef = useRef<HTMLDivElement>(null);
 
   const [machines, setMachines] = useState<MachineSummary[]>([]);
@@ -577,10 +571,11 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
   const [mentionSignal, setMentionSignal] = useState(0);
   // Same, for the menu's "Reference a session or task" row and "#".
   const [referenceSignal, setReferenceSignal] = useState(0);
-  // `#` picks for the first message, as in the chat input: only the ones whose
-  // token is still in the prompt attach (see `activeReferences`), and they are
-  // not persisted with the prompt draft.
-  const [pendingRefs, setPendingRefs] = useState<ComposerReference[]>([]);
+  const loadReference = useMemo(
+    () => (api ? (kind: ReferenceKind, id: string) => api.getReference(kind, id) : null),
+    [api],
+  );
+  const { remember: handleReferencePick, referencesFor } = useReferenceContexts(prompt, loadReference);
 
   // Images attached to the first message. Held locally (File + object-URL
   // preview) and uploaded only once the session exists — see `handleSubmit`.
@@ -1349,10 +1344,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
   useEffect(() => {
     if (seededPromptRef.current) return;
     const draft = loadPromptDraft(draftKey);
-    if (draft) {
-      setPrompt(draft);
-      requestAnimationFrame(autoResizeTextarea);
-    }
+    if (draft) setPrompt(draft);
     // Run once on mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -1368,13 +1360,10 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
     seededPromptRef.current = true;
     setPrompt(seed);
     savePromptDraft(seed, draftKey);
-    requestAnimationFrame(autoResizeTextarea);
     const params = new URLSearchParams(Array.from(searchParams.entries()));
     params.delete('prompt');
     const qs = params.toString();
     router.replace(`/dashboard/sessions/new${qs ? `?${qs}` : ''}`, { scroll: false });
-    // autoResizeTextarea is a stable post-mount callback; listing it would force
-    // this before its declaration below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams, router]);
 
@@ -1569,17 +1558,6 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
     });
   }, [selectedMachineId, directory, worktreeMode, selectedWorktreePath, selectedWorktreeBranch]);
 
-  const autoResizeTextarea = useCallback(() => {
-    const textarea = textareaRef.current;
-    if (textarea) {
-      textarea.style.height = 'auto';
-      const newHeight = Math.max(36, Math.min(textarea.scrollHeight, 128));
-      textarea.style.height = newHeight + 'px';
-    }
-  }, []);
-
-  useEffect(() => { autoResizeTextarea(); }, [prompt, autoResizeTextarea]);
-
   // ⌘L (Ctrl+L on Windows) focuses the prompt — same shortcut the chat page
   // uses (desktop only; rebindable in Settings → Keyboard shortcuts). Capture
   // phase so a focused terminal/mention list can't eat it. `showFocusHint`
@@ -1626,12 +1604,9 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
     };
   }, [showSlashCommands]);
 
-  // Prompt change: keep the existing resize, then run the same "/" prefix
-  // slash-command detection the chat input uses.
   const handlePromptChange = useCallback((value: string) => {
     setPrompt(value);
     savePromptDraft(value, draftKey);
-    autoResizeTextarea();
     // Caret-aware slash detection (mirrors the chat input): fires on a
     // "/command" word typed mid-draft and filters by that word alone, so an
     // existing draft or a typed argument no longer suppresses the menu.
@@ -1646,7 +1621,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
     } else {
       setShowSlashCommands(false);
     }
-  }, [autoResizeTextarea, slashCommands]);
+  }, [slashCommands]);
 
   // Add-to-chat "+" → "Mention files": insert "@" + open the mention panel.
   const handleInsertMention = useCallback(() => {
@@ -1659,26 +1634,6 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
     setShowSlashCommands(false);
     setReferenceSignal((n) => n + 1);
   }, []);
-
-  // A `#` row was picked: record the panel's one-line fallback now, upgrade it
-  // to the full block when the expansion lands (mirrors the chat input).
-  const handleReferencePick = useCallback((item: ReferenceCandidate) => {
-    setPendingRefs((prev) => addReference(prev, candidateToComposerReference(item)));
-    api
-      ?.getReference(item.kind, item.id)
-      .then((detail) => {
-        setPendingRefs((prev) =>
-          prev.map((r) =>
-            r.kind === detail.kind && r.id === detail.id
-              ? toComposerReference(detail)
-              : r,
-          ),
-        );
-      })
-      .catch(() => {
-        /* Keep the panel's own line; see candidateToComposerReference. */
-      });
-  }, [api]);
 
   // Add-to-chat "+" → "Add folder": desktop only. Native OS folder picker →
   // add the chosen folder as a chip (deduped); it becomes an @path/ reference
@@ -1739,7 +1694,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
 
   // Ctrl/⌘+V of a screenshot attaches it, under the same caps as the picker.
   // A clipboard carrying text still pastes text (see `collectComposerPaste`).
-  const handlePaste = useCallback((event: React.ClipboardEvent<HTMLTextAreaElement>) => {
+  const handlePaste = useCallback((event: ClipboardEvent) => {
     const { files, handled } = collectComposerPaste(event.clipboardData);
     if (!handled) return;
     event.preventDefault();
@@ -1757,7 +1712,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
       if (!handled) return;
       event.preventDefault();
       addPickedFiles(files);
-      textareaRef.current?.focus({ preventScroll: true });
+      textareaRef.current?.focus();
     };
     document.addEventListener('paste', onDocumentPaste);
     return () => document.removeEventListener('paste', onDocumentPaste);
@@ -1796,7 +1751,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
     requestAnimationFrame(() => {
       const el = textareaRef.current;
       if (el) {
-        el.focus({ preventScroll: true });
+        el.focus();
         el.setSelectionRange(1, 1);
       }
     });
@@ -1855,10 +1810,9 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
       const folderText = pendingFolderRefs
         .map((p) => `@${folderPathToMention(p, projectPath)}`)
         .join(' ');
-      // `#` references whose token survived editing ride below the prompt, as
-      // in the chat input. A reference to the chip's own task is dropped: the
-      // chip has already put that task on top.
-      const refs = activeReferences(pendingRefs, trimmedPrompt).filter(
+      // A reference to the task chip's own task is dropped: the chip has
+      // already put that task on top.
+      const refs = referencesFor(trimmedPrompt).filter(
         (r) => !(r.kind === 'task' && r.id === selectedTask?.id),
       );
       // Text carried over by "Continue in new session" sits under the prompt,
@@ -1936,7 +1890,6 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
       images.forEach((img) => URL.revokeObjectURL(img.previewUrl));
       setPendingImages([]);
       setPendingFolderRefs([]);
-      setPendingRefs([]);
 
       // `source` deliberately omitted: the super property registered in
       // instrumentation-client.ts supplies it, and event properties OVERRIDE
@@ -2104,7 +2057,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
       setErrorMessage(message);
       setIsSubmitting(false);
     }
-  }, [api, selectedMachineId, directory, sessionConfig, prompt, selectedTask, subtasks, pendingImages, pendingFolderRefs, pendingRefs, forkContext, handoffAnnotations, machines, isSubmitting, worktreeSpawn, worktreeMode, launchDirectory, selectedProfile, selectedProfileId, persistSelection, refreshData, router, draftKey]);
+  }, [api, selectedMachineId, directory, sessionConfig, prompt, selectedTask, subtasks, pendingImages, pendingFolderRefs, referencesFor, forkContext, handoffAnnotations, machines, isSubmitting, worktreeSpawn, worktreeMode, launchDirectory, selectedProfile, selectedProfileId, persistSelection, refreshData, router, draftKey]);
 
   // Insert the highlighted command into the prompt (vs. the chat input, which
   // sends immediately — starting a session is heavier, so we let the user
@@ -2118,11 +2071,11 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
     setShowSlashCommands(false);
     requestAnimationFrame(() => {
       const el = textareaRef.current;
-      if (el) { el.focus({ preventScroll: true }); el.setSelectionRange(cursor, cursor); }
+      if (el) { el.focus(); el.setSelectionRange(cursor, cursor); }
     });
   }, [filteredCommands, selectedCommandIndex, prompt, currentCaret]);
 
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+  const handleKeyDown = (e: KeyboardEvent) => {
     if (showSlashCommands && filteredCommands.length > 0) {
       if (e.key === 'ArrowDown') {
         e.preventDefault();
@@ -2797,7 +2750,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
                   setShowSlashCommands(false);
                   requestAnimationFrame(() => {
                     const el = textareaRef.current;
-                    if (el) { el.focus({ preventScroll: true }); el.setSelectionRange(cursor, cursor); }
+                    if (el) { el.focus(); el.setSelectionRange(cursor, cursor); }
                   });
                 }}
                 onHover={setSelectedCommandIndex}
@@ -2911,17 +2864,8 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
                   onKeyDown={handleKeyDown}
                   onPaste={handlePaste}
                   placeholder="Type messages, @files, #sessions or tasks, /skills or commands"
-                  rows={1}
                   disabled={isSubmitting}
-                  className="w-full bg-transparent border-0 py-2 px-2 text-sm resize-none focus:outline-none focus:ring-0 disabled:cursor-not-allowed disabled:opacity-50 leading-5 placeholder:text-muted-foreground/30"
-                  style={{
-                    height: '36px',
-                    minHeight: '36px',
-                    maxHeight: '128px',
-                    overflowY: prompt && textareaRef.current && textareaRef.current.scrollHeight > 128 ? 'auto' : 'hidden',
-                    scrollbarWidth: 'thin',
-                    scrollbarColor: 'hsl(var(--border)) transparent',
-                  }}
+                  className="custom-scrollbar max-h-32 min-h-9 w-full overflow-y-auto bg-transparent px-2 py-2 text-sm leading-5 [--chip-textarea-placeholder:hsl(var(--muted-foreground)/0.3)]"
                 />
               </div>
 

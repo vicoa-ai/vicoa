@@ -9,7 +9,9 @@ import { messageUrlTransform, parseMessageLink } from '@/lib/message-links';
 import { isTextSelectionClick } from '@/lib/text-selection';
 import { useFileLinks } from '@/components/dashboard/file-link-context';
 import { ReferenceChipLink } from '@/components/dashboard/reference-chip';
+import { InLink, LocalPath, useOpenLinkedPath } from '@/components/dashboard/local-path-link';
 import { parseReferenceHref } from '@/lib/reference-links';
+import { barePath, inlineCodePath, LOCAL_PATH_PROPERTY, rehypeLocalPaths } from '@/lib/message-paths';
 
 type MessageAgentType = 'claude' | 'codex' | 'opencode';
 // unified's plugin-list types, reached through react-markdown so we don't take
@@ -295,7 +297,19 @@ const MARKDOWN_COMPONENTS: Components = {
     }
 
     if (!isBlock && !text.includes('\n')) {
-      return <code className="text-sm" style={{ color: 'var(--color-inline-code)', fontFamily: CHAT_CODE_FONT_FAMILY }}>{restoredChildren}</code>;
+      const inline = (
+        <code className="text-sm" style={{ color: 'var(--color-inline-code)', fontFamily: CHAT_CODE_FONT_FAMILY }}>
+          {restoredChildren}
+        </code>
+      );
+      const path = inlineCodePath(text);
+      return path ? (
+        <LocalPath candidate={path} showParent>
+          {inline}
+        </LocalPath>
+      ) : (
+        inline
+      );
     }
 
     // For code blocks, don't add padding as <pre> already has it
@@ -405,6 +419,7 @@ const MARKDOWN_COMPONENTS: Components = {
     // Which workspace (if any) the file paths in this message refer to. Empty
     // outside a session, which makes every local path render as plain text.
     const fileLinks = useFileLinks();
+    const openLinkedPath = useOpenLinkedPath();
     // Agents cite files as markdown links; only a real web URL may leave
     // the app. See lib/message-links.ts and vicoa-ai/vicoa#46.
     const link = parseMessageLink(href, fileLinks);
@@ -423,7 +438,7 @@ const MARKDOWN_COMPONENTS: Components = {
             if (isTextSelectionClick(e)) e.preventDefault();
           }}
         >
-          {children}
+          <InLink>{children}</InLink>
         </a>
       );
     }
@@ -446,19 +461,18 @@ const MARKDOWN_COMPONENTS: Components = {
     if (target) {
       return <ReferenceChipLink kind={target.kind} id={target.id} label={flattenText(children)} />;
     }
-    if (link.kind === 'file' && fileLinks.openFile) {
-      const openFile = fileLinks.openFile;
+    if (link.kind === 'file' && openLinkedPath) {
       const file = link.file;
       return (
         <button
           type="button"
           onClick={(e) => {
-            if (!isTextSelectionClick(e)) openFile(file);
+            if (!isTextSelectionClick(e)) openLinkedPath(file);
           }}
           title={file.line ? `Open ${file.path}:${file.line}` : `Open ${file.path}`}
           className={`${LINK_CLASS} inline p-0 text-left align-baseline bg-transparent cursor-pointer`}
         >
-          {children}
+          <InLink>{children}</InLink>
         </button>
       );
     }
@@ -474,6 +488,19 @@ const MARKDOWN_COMPONENTS: Components = {
         {children}
       </span>
     );
+  },
+  span: ({ node, children, ...rest }) => {
+    // A path in prose, wrapped by rehypeLocalPaths.
+    const raw = node?.properties?.[LOCAL_PATH_PROPERTY];
+    const path = typeof raw === 'string' ? barePath(raw) : null;
+    if (path) {
+      return (
+        <LocalPath candidate={path} showParent>
+          {children}
+        </LocalPath>
+      );
+    }
+    return <span {...rest}>{children}</span>;
   },
   hr: () => <hr className="my-3 border-0 border-t border-border" />,
   blockquote: ({ children }) => <blockquote className="border-l-4 border-border pl-3 italic text-muted-foreground text-sm leading-relaxed mb-2">{children}</blockquote>,
@@ -495,6 +522,7 @@ const MARKDOWN_COMPONENTS: Components = {
 
 const REMARK_PLUGINS: PluggableList = [remarkGfm];
 const HIGHLIGHT_PLUGIN: Pluggable = [rehypeHighlight, { detect: true, ignoreMissing: true }];
+const LOCAL_PATHS_PLUGIN: Pluggable = rehypeLocalPaths;
 
 function MessageMarkdownImpl({ children, agentType, highlightQuery }: MessageMarkdownProps) {
   const transformedContent = useMemo(
@@ -504,6 +532,7 @@ function MessageMarkdownImpl({ children, agentType, highlightQuery }: MessageMar
   const rehypePlugins = useMemo<PluggableList>(
     () => [
       HIGHLIGHT_PLUGIN,
+      LOCAL_PATHS_PLUGIN,
       // Runs after syntax highlighting so prose text nodes are still whole
       // when we split them; a no-op when there's no active find query.
       ...(highlightQuery ? [makeFindHighlightPlugin(highlightQuery)] : []),

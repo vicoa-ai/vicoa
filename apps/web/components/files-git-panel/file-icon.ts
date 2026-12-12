@@ -66,6 +66,25 @@ export function isMarkdownPath(name: string): boolean {
   return MARKDOWN_EXTS.has(extOf(name));
 }
 
+const HTML_EXTS = new Set(['html', 'htm']);
+
+export function isHtmlPath(name: string): boolean {
+  return HTML_EXTS.has(extOf(name));
+}
+
+const IMAGE_MIME: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  svg: 'image/svg+xml',
+};
+
+export function imageMimeType(name: string): string | null {
+  return IMAGE_MIME[extOf(name)] ?? null;
+}
+
 export function iconKindForFile(entry: { name: string; type: 'dir' | 'file' }): IconKind {
   if (entry.type === 'dir') return 'folder';
   const ext = extOf(entry.name);

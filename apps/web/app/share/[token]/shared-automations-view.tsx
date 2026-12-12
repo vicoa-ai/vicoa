@@ -9,7 +9,8 @@
 // order of days.
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CalendarClock, Loader2, X } from 'lucide-react';
+import { Loader2, X } from 'lucide-react';
+import { AutomationIcon } from '@/components/dashboard/automation-icon';
 import { Button } from '@/components/ui/button';
 import { ProjectIcon } from '@/components/dashboard/task-ui';
 import { AGENT_CATALOG_FALLBACK, sessionConfigSummaryRows } from '@/lib/agent-catalog';
@@ -46,7 +47,7 @@ function AutomationRow({
         selected ? SHARE_ROW_SELECTED : 'hover:bg-foreground/[0.04]',
       )}
     >
-      <CalendarClock
+      <AutomationIcon
         className={cn('h-4 w-4 shrink-0', automation.enabled ? 'text-muted-foreground' : 'text-muted-foreground/50')}
       />
       <div className="min-w-0 flex-1">

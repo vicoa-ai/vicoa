@@ -2,7 +2,6 @@
 
 import type { ComponentType } from 'react';
 import {
-  CalendarClock,
   FileDiff,
   Files as FilesIcon,
   ListTodo,
@@ -10,6 +9,7 @@ import {
   Pin,
   Terminal as TerminalIcon,
 } from 'lucide-react';
+import { AutomationIcon } from '@/components/dashboard/automation-icon';
 import { AgentTypeIcon } from '@/components/dashboard/agent-type-icon';
 import { getSessionTitle } from '@/components/dashboard/session-display';
 import { WorkingSpinner } from '@/components/dashboard/working-spinner';
@@ -207,7 +207,7 @@ function AutomationLabel({ tab }: TabLabelProps) {
   const { info } = useReferenceInfo('automation', tab.ref.kind === 'automation' ? tab.ref.automationId : '');
   return (
     <>
-      <CalendarClock className={ICON} />
+      <AutomationIcon className={ICON} />
       <span className="min-w-0 truncate">{info?.title ?? 'Automation'}</span>
     </>
   );

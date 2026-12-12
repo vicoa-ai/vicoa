@@ -1,18 +1,10 @@
 /** `#` references — pointing the current session at another Vicoa thing.
  *
- * `@` mentions a file; `#` mentions a *session*, *task* or *automation*. The
- * two halves of the feature live apart on purpose:
- *
- *  * The **token** (`#VIC-42`) is what the user sees and edits. It is plain
- *    text in the message, so deleting it is just deleting text.
- *  * The **reference** (kind + id + the expanded context block) is composer
- *    state the textarea never sees, fetched once when the row is picked.
- *
- * Nothing re-parses the token to find the entity again — a title-derived slug
- * is not a stable key. `activeReferences` reconciles the two by presence
- * instead: a reference counts only while its token is still somewhere in the
- * text. That makes "select the token and hit backspace" drop the attachment,
- * which is the one interaction a user will reach for without being told.
+ * `@` mentions a file; `#` mentions a *session*, *task* or *automation*. A
+ * pick writes a link into the draft, `[#VIC-42](/dashboard/tasks/<id>)`
+ * (lib/reference-links), which the composer draws as a chip. The link is the
+ * reference: it carries the id, so a draft restored from storage, a pasted
+ * link and a picked row all count the same, and deleting the chip drops it.
  *
  * Lives outside `components/chat-input.tsx` so it can be unit-tested — the
  * vitest setup runs in the `node` environment and cannot render components.
@@ -23,6 +15,7 @@ import type {
   ReferenceDetail,
   ReferenceKind,
 } from '@/lib/backend-api';
+import { referenceLinksIn } from '@/lib/reference-links';
 
 /** A picked reference, carried alongside the draft until it is sent. */
 export interface ComposerReference {
@@ -142,29 +135,71 @@ export function replaceTokenWith(
   };
 }
 
+/** What stands in for a chip in the text trigger detection reads, so a
+ *  chip's own `@` or `#` never opens a panel. One per character of the
+ *  chip's text, so offsets match the real value. */
+export const CHIP_MASK = '\uFFFC';
+
+/** How far back from the caret a `#` still opens the panel. Titles run to a
+ *  few words; past this the `#` is something else (an issue number, a
+ *  heading) and the text after it is just the message. */
+const MAX_REFERENCE_QUERY = 64;
+
 /**
- * Add a pick, replacing any earlier reference that produced the same token.
+ * The `#` query the caret is typing, spaces included, so a title can be
+ * searched by its words (`#fix diff editor`).
  *
- * Two entities can slugify alike ("Fix the bug" twice). Keeping both would
- * make `activeReferences` attach two blocks for one visible token, so the
- * newest pick wins — which is also what the user just pointed at.
+ * Whether a query with a space is still a query is for the panel to judge:
+ * the composer stops asking once one finds nothing (see MentionTextarea).
  */
+export function detectReferenceQuery(text: string, cursor: number): TriggerToken | null {
+  const floor = Math.max(0, cursor - MAX_REFERENCE_QUERY - 1);
+  for (let i = cursor - 1; i >= floor; i--) {
+    const ch = text[i];
+    if (ch === '\n' || ch === CHIP_MASK) return null;
+    if (ch !== '#') continue;
+    if (i > 0 && !/\s/.test(text[i - 1])) return null;
+    const query = text.slice(i + 1, cursor);
+    if (/^\s/.test(query)) return null;
+    return { start: i, end: cursor, query };
+  }
+  return null;
+}
+
 export function addReference(
   refs: ComposerReference[],
   next: ComposerReference,
 ): ComposerReference[] {
-  return [...refs.filter((r) => r.token !== next.token), next];
+  return [...refs.filter((r) => !(r.kind === next.kind && r.id === next.id)), next];
 }
 
-/** The references whose token still appears in the draft. */
+/** Sent for a link nothing was fetched for: the fetch failed, or the send beat
+ *  it. */
+export function linkedReferenceContext(kind: ReferenceKind, id: string, label: string): string {
+  return `${KIND_NOUN[kind]} ${label}\nid: ${id}`;
+}
+
 export function activeReferences(
-  refs: ComposerReference[],
+  known: ComposerReference[],
   text: string,
 ): ComposerReference[] {
-  return refs.filter((ref) => text.includes(`#${ref.token}`));
+  const out: ComposerReference[] = [];
+  for (const link of referenceLinksIn(text)) {
+    if (out.some((r) => r.kind === link.kind && r.id === link.id)) continue;
+    out.push(
+      known.find((r) => r.kind === link.kind && r.id === link.id) ?? {
+        kind: link.kind,
+        id: link.id,
+        token: link.label.replace(/^#/, ''),
+        label: link.label,
+        context: linkedReferenceContext(link.kind, link.id, link.label),
+      },
+    );
+  }
+  return out;
 }
 
-const BLOCK_HEADER = 'Referenced with # in Vicoa:';
+export const REFERENCE_BLOCK_HEADER = 'Referenced with # in Vicoa:';
 
 /**
  * The context block appended to the outgoing message.
@@ -178,7 +213,7 @@ const BLOCK_HEADER = 'Referenced with # in Vicoa:';
 export function buildReferenceBlock(refs: ComposerReference[]): string {
   const blocks = refs.map((ref) => ref.context.trim()).filter(Boolean);
   if (blocks.length === 0) return '';
-  return [BLOCK_HEADER, '', blocks.join('\n\n')].join('\n');
+  return [REFERENCE_BLOCK_HEADER, '', blocks.join('\n\n')].join('\n');
 }
 
 /** Typed text + folder chips + reference blocks, in the order the agent reads. */

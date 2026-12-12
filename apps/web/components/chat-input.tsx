@@ -7,6 +7,7 @@ import { formatFileSize } from '@/components/chat-attachments';
 import { useMessageDraft } from '@/lib/hooks/use-message-draft';
 import { useSlashCommands } from '@/lib/hooks/use-slash-commands';
 import { MentionTextarea } from '@/components/mention-textarea';
+import type { ChipTextareaHandle } from '@/components/chip-textarea/chip-textarea';
 import type { SlashCommand, AgentType } from '@/lib/constants/slash-commands';
 import { SessionConfigChips } from '@/components/dashboard/session-config-dropdown';
 import { AddToChatMenu } from '@/components/dashboard/add-to-chat-menu';
@@ -22,16 +23,10 @@ import { SlashCommandSuggestions } from '@/components/dashboard/slash-command-su
 import { QueuedMessagesBar, type QueuedMessageItem } from '@/components/dashboard/queue-status';
 import { applySlashCommandSelection, commandInsertText, detectSlashCommand, slashCommandMatches } from '@/lib/slash-command-utils';
 import { shouldShowStopButton } from '@/lib/chat-composer';
-import {
-  activeReferences,
-  addReference,
-  candidateToComposerReference,
-  composeOutgoingMessage,
-  referencedTaskIds,
-  toComposerReference,
-  type ComposerReference,
-} from '@/lib/composer-references';
-import { getBackendAPI, type ReferenceCandidate } from '@/lib/backend-api';
+import { composeOutgoingMessage, referencedTaskIds } from '@/lib/composer-references';
+import { getBackendAPI, type ReferenceKind } from '@/lib/backend-api';
+import { useReferenceContexts } from '@/lib/hooks/use-reference-contexts';
+import { parseUserMessage, userMessageBody } from '@/lib/user-message-parts';
 import { getDesktopConfig } from '@/lib/runtime-config';
 import { comboInline, getShortcutCombo, matchesShortcut } from '@/lib/desktop-shortcuts';
 import { folderPathToMention } from '@/lib/chat-drop';
@@ -58,6 +53,10 @@ export interface ChatInputHandle {
    * (draft + every annotation) goes out at once, if the composer could send it.
    */
   commentAnnotation: (id: string, comment: string, options?: { send?: boolean }) => void;
+}
+
+function loadReference(kind: ReferenceKind, id: string) {
+  return getBackendAPI().getReference(kind, id);
 }
 
 /** Upload response from POST /api/attachments — doubles as the optimistic
@@ -225,7 +224,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
   // live from the daemon when available, else the CLI-synced DB copy).
   const { commands: slashCommands } = useSlashCommands({ agentType, machineId, projectPath });
 
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const textareaRef = useRef<ChipTextareaHandle>(null);
   const isOpencodeAgent = agentType === 'opencode';
   // Claude and Codex both surface skills (Claude via ~/.claude/skills, Codex
   // via ~/.agents & ~/.codex/skills) alongside commands through the slash
@@ -254,13 +253,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
   // Same, for the menu's "Reference a session or task" row and "#".
   const [referenceSignal, setReferenceSignal] = useState(0);
 
-  // `#` picks for the next message. Not persisted with the draft: the token
-  // survives a reload as plain text, the attached context does not — the same
-  // deal the folder chips make, and better than silently re-attaching context
-  // the user can no longer see.
-  const [pendingRefs, setPendingRefs] = useState<ComposerReference[]>([]);
-  const pendingRefsRef = useRef<ComposerReference[]>([]);
-  pendingRefsRef.current = pendingRefs;
+  const { remember: handleReferencePick, referencesFor } = useReferenceContexts(message, loadReference);
 
   // Image attachments for the next message — eagerly uploaded on pick so the
   // ids are ready at send time. Previews are object URLs of the picked files.
@@ -342,7 +335,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
   }, [instanceId]);
 
   const focusTextarea = useCallback(() => {
-    textareaRef.current?.focus({ preventScroll: true });
+    textareaRef.current?.focus();
   }, []);
 
   // Shared by the file picker and drag-drop: apply the count + size caps, then
@@ -384,7 +377,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
   // Ctrl/⌘+V of a screenshot attaches it, through the same caps and the same
   // eager upload as the picker. A clipboard carrying text still pastes text —
   // `collectComposerPaste` owns that call; here we only honour its verdict.
-  const handlePaste = useCallback((event: React.ClipboardEvent<HTMLTextAreaElement>) => {
+  const handlePaste = useCallback((event: ClipboardEvent) => {
     const { files, handled } = collectComposerPaste(event.clipboardData);
     if (!handled) return;
     event.preventDefault();
@@ -451,31 +444,6 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
     [],
   );
 
-  // Coalesce auto-resize work into the next animation frame. Reading
-  // `scrollHeight` after writing `height='auto'` forces a synchronous layout
-  // flush, and on a page with many DOM nodes (long message list) that flush
-  // dominates per-keystroke cost. Throttling to rAF keeps perceived height
-  // updates instant while collapsing fast bursts into one reflow per frame.
-  const autoResizeFrameRef = useRef<number | null>(null);
-  const autoResizeTextarea = useCallback(() => {
-    if (autoResizeFrameRef.current !== null) return;
-    autoResizeFrameRef.current = requestAnimationFrame(() => {
-      autoResizeFrameRef.current = null;
-      const textarea = textareaRef.current;
-      if (!textarea) return;
-      textarea.style.height = 'auto';
-      const newHeight = Math.max(44, Math.min(textarea.scrollHeight, 128));
-      textarea.style.height = newHeight + 'px';
-    });
-  }, []);
-
-  useEffect(() => () => {
-    if (autoResizeFrameRef.current !== null) {
-      cancelAnimationFrame(autoResizeFrameRef.current);
-      autoResizeFrameRef.current = null;
-    }
-  }, []);
-
   // ⌘L focuses the chat input (desktop only; rebindable in Settings →
   // Keyboard shortcuts). Capture phase so a focused terminal can't eat it.
   // `showFocusHint` gates the placeholder-side hint to desktop, set
@@ -496,7 +464,6 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
 
   const handleMessageChange = useCallback((value: string) => {
     setMessage(value);
-    autoResizeTextarea();
 
     // Slash-command menu: caret-aware so it also fires when a "/command" word is
     // typed mid-draft, and filters by that word alone (not the whole remainder),
@@ -512,7 +479,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
     } else {
       setShowSlashCommands(false);
     }
-  }, [autoResizeTextarea, setMessage, slashCommands]);
+  }, [setMessage, slashCommands]);
 
   const handleMentionOpenChange = useCallback((open: boolean) => {
     if (open) setShowSlashCommands(false);
@@ -529,28 +496,6 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
   const handleInsertReference = useCallback(() => {
     setShowSlashCommands(false);
     setReferenceSignal((n) => n + 1);
-  }, []);
-
-  // A `#` row was picked. Record it immediately from what the panel already
-  // knew, then upgrade it in place when the expansion lands — so a send in
-  // that window still carries a resolvable line, and a failed fetch degrades
-  // to one instead of dropping the reference.
-  const handleReferencePick = useCallback((item: ReferenceCandidate) => {
-    setPendingRefs((prev) => addReference(prev, candidateToComposerReference(item)));
-    getBackendAPI()
-      .getReference(item.kind, item.id)
-      .then((detail) => {
-        setPendingRefs((prev) =>
-          prev.map((r) =>
-            r.kind === detail.kind && r.id === detail.id
-              ? toComposerReference(detail)
-              : r,
-          ),
-        );
-      })
-      .catch(() => {
-        /* Keep the panel's own line; see candidateToComposerReference. */
-      });
   }, []);
 
   // Add-to-chat "+" → "Add folder": desktop only. Opens the native OS folder
@@ -583,7 +528,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
     requestAnimationFrame(() => {
       const el = textareaRef.current;
       if (el) {
-        el.focus({ preventScroll: true });
+        el.focus();
         el.setSelectionRange(1, 1);
       }
     });
@@ -605,11 +550,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
     const folderText = folderRefs
       .map((p) => `@${folderPathToMention(p, projectPath)}`)
       .join(' ');
-    // `#` references: only the ones whose token survived editing, so deleting
-    // the token is how you drop the attachment. Read from the ref, not state,
-    // so the send doesn't depend on a render having happened since the last
-    // keystroke.
-    const refs = activeReferences(pendingRefsRef.current, trimmed);
+    const refs = referencesFor(trimmed);
     const outgoing = composeOutgoingMessage(
       appendAnnotations([trimmed, folderText].filter(Boolean).join(' '), pendingAnnotations),
       refs,
@@ -623,18 +564,13 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
     // Failed picks stay in the strip for retry/removal.
     setPendingUploads(prev => prev.filter(u => !u.meta));
     setPendingFolderRefs([]);
-    setPendingRefs([]);
     clearAnnotations();
     clearDraft();
-    // Reset textarea height and refocus
-    if (textareaRef.current) {
-      textareaRef.current.style.height = '44px';
-    }
     // Use requestAnimationFrame to ensure focus happens after all DOM updates
     requestAnimationFrame(() => {
       focusTextarea();
     });
-  }, [message, projectPath, onReferenceTasks, onSendMessage, clearAnnotations, clearDraft, focusTextarea]);
+  }, [message, projectPath, referencesFor, onReferenceTasks, onSendMessage, clearAnnotations, clearDraft, focusTextarea]);
 
   const handleSendMessage = useCallback(() => sendComposer(annotationsRef.current), [sendComposer]);
 
@@ -644,8 +580,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
   // Imperative surface for parents: drag-drop and the transcript's selection
   // menu feed the composer through this.
   useImperativeHandle(ref, () => ({
-    focus: (options?: FocusOptions) =>
-      textareaRef.current?.focus(options ?? { preventScroll: true }),
+    focus: () => textareaRef.current?.focus(),
     addFiles: (files: File[]) => addFilesToPending(files),
     addFolderRefs: (paths: string[]) => addFolderRefs(paths),
     addAnnotation: (quote: string) => {
@@ -673,21 +608,10 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
   const insertAtCaret = useCallback(
     (text: string) => {
       const el = textareaRef.current;
-      const start = el?.selectionStart ?? message.length;
-      const end = el?.selectionEnd ?? start;
-      const next = message.slice(0, start) + text + message.slice(end);
-      setMessage(next);
-      autoResizeTextarea();
-      const pos = start + text.length;
-      requestAnimationFrame(() => {
-        const t = textareaRef.current;
-        if (t) {
-          t.focus({ preventScroll: true });
-          t.setSelectionRange(pos, pos);
-        }
-      });
+      if (el) el.replaceRange(el.selectionStart, el.selectionEnd, text);
+      else setMessage(`${message}${text}`);
     },
-    [message, setMessage, autoResizeTextarea],
+    [message, setMessage],
   );
 
   const openComposerPanel = useCallback(
@@ -713,7 +637,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
   );
   const pluginMenuItems = usePluginComposerMenuItems(composerCtx);
 
-  const handleKeyDown = useCallback((e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+  const handleKeyDown = useCallback((e: KeyboardEvent) => {
     // Handle slash command navigation
     if (showSlashCommands) {
       if (e.key === 'ArrowDown') {
@@ -739,7 +663,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
           setShowSlashCommands(false);
           requestAnimationFrame(() => {
             const el = textareaRef.current;
-            if (el) { el.focus({ preventScroll: true }); el.setSelectionRange(cursor, cursor); }
+            if (el) { el.focus(); el.setSelectionRange(cursor, cursor); }
           });
         }
         return;
@@ -754,10 +678,6 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
           onSendMessage(toSend);
           clearDraft();
           setShowSlashCommands(false);
-          // Reset textarea height
-          if (textareaRef.current) {
-            textareaRef.current.style.height = '44px';
-          }
         }
         return;
       }
@@ -786,10 +706,6 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
       handleSendMessage();
     }
   }, [handleSendMessage, showSlashCommands, filteredCommands, selectedCommandIndex, onSendMessage, clearDraft, message, setMessage, currentCaret]);
-
-  useEffect(() => {
-    autoResizeTextarea();
-  }, [message, autoResizeTextarea]);
 
   // Scroll selected command into view on keyboard navigation
   useEffect(() => {
@@ -838,10 +754,15 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
           items={queuedItems}
           canSteer={canSteer}
           onRetrieve={(text) => {
-            // Drop the queued text back into the composer (append below any
-            // in-progress draft so it's never clobbered), then focus so the
-            // user can edit and re-send.
-            setMessage(message ? `${message}\n${text}` : text);
+            // Append below any in-progress draft so it's never clobbered. The
+            // chips in the text bring their reference details back.
+            const body = userMessageBody(text);
+            setMessage(message && body ? `${message}\n${body}` : message || body);
+            for (const passage of parseUserMessage(text).passages) {
+              const annotation = createAnnotation(passage.quote);
+              addAnnotationItem(annotation);
+              if (passage.comment) updateAnnotationComment(annotation.id, passage.comment);
+            }
             focusTextarea();
           }}
         />
@@ -862,7 +783,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
             setShowSlashCommands(false);
             requestAnimationFrame(() => {
               const el = textareaRef.current;
-              if (el) { el.focus({ preventScroll: true }); el.setSelectionRange(cursor, cursor); }
+              if (el) { el.focus(); el.setSelectionRange(cursor, cursor); }
             });
           }}
           onHover={setSelectedCommandIndex}
@@ -975,18 +896,9 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
             disabled={disabled || !canSendMessage || isSending}
             openMentionSignal={mentionSignal}
             openReferenceSignal={referenceSignal}
-            className="w-full bg-transparent border-0 py-2 px-2 text-sm resize-none focus:outline-none focus:ring-0 disabled:cursor-not-allowed disabled:opacity-50 leading-5 placeholder:text-muted-foreground/50"
-            style={{
-              height: '36px',
-              minHeight: '36px',
-              maxHeight: '128px',
-              overflowY: message && textareaRef.current && textareaRef.current.scrollHeight > 128 ? 'auto' : 'hidden',
-              scrollbarWidth: 'thin',
-              scrollbarColor: 'hsl(var(--border)) transparent',
-            }}
+            className="custom-scrollbar max-h-32 min-h-9 w-full overflow-y-auto bg-transparent px-2 py-2 text-sm leading-5"
             onKeyDown={handleKeyDown}
             onPaste={handlePaste}
-            rows={1}
           />
         </div>
       </div>

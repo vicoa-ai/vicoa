@@ -19,7 +19,6 @@ import React, {
 } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import {
-  CalendarClock,
   ChevronDown,
   Cog,
   Kanban,
@@ -31,6 +30,7 @@ import {
   Search,
   type LucideIcon,
 } from 'lucide-react';
+import { AutomationIcon } from '@/components/dashboard/automation-icon';
 import { cn } from '@/lib/utils';
 import { isImeComposing } from '@/lib/ime';
 import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
@@ -142,7 +142,7 @@ const COMMANDS: PaletteCommand[] = [
     id: 'go-automations',
     label: 'Go to Automations',
     keywords: ['schedules', 'cron', '自动化'],
-    icon: CalendarClock,
+    icon: AutomationIcon,
     href: '/dashboard/automation',
   },
   {
@@ -687,7 +687,7 @@ export function SearchPalette({ open, onOpenChange }: SearchPaletteProps) {
                               onClick={() => openItem({ kind: 'automation', automation })}
                             >
                               <div className="flex w-full items-center gap-2.5">
-                                <CalendarClock className="h-4 w-4 shrink-0 text-muted-foreground" />
+                                <AutomationIcon className="h-4 w-4 shrink-0 text-muted-foreground" />
                                 <span className="min-w-0 flex-1 truncate">
                                   <Highlight
                                     text={automation.title}

@@ -2,7 +2,8 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { CalendarClock, Check, Folders, ListFilter, Plus, Repeat } from 'lucide-react';
+import { Check, Folders, ListFilter, Plus, Repeat } from 'lucide-react';
+import { AutomationIcon } from '@/components/dashboard/automation-icon';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -607,7 +608,7 @@ function AutomationPageInner() {
     }
     openCreate({
       id: `project-${target.project.id}`,
-      icon: CalendarClock,
+      icon: AutomationIcon,
       title: '',
       description: '',
       prompt: '',
@@ -670,7 +671,7 @@ function AutomationPageInner() {
           className="flex h-11 shrink-0 items-center gap-2 overflow-hidden border-b border-border px-4"
         >
           <DesktopCollapsedLead />
-          <CalendarClock className="h-4 w-4 shrink-0 text-muted-foreground" />
+          <AutomationIcon className="h-4 w-4 shrink-0 text-muted-foreground" />
           <h1 className="min-w-0 truncate text-sm font-medium">Automations</h1>
           {/* Projects: which automations the list shows, beside the title like
               the Tasks picker. Projects are ticked in place (the menu stays

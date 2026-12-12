@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import {
-  CalendarClock,
   Loader2,
   ListFilter,
   Archive,
@@ -19,6 +18,7 @@ import {
   Share,
   Trash2,
 } from 'lucide-react';
+import { AutomationIcon } from '@/components/dashboard/automation-icon';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -2309,7 +2309,7 @@ export function SidebarSessions({
                   className="cursor-pointer gap-2 text-xs"
                   onSelect={() => router.push(projectAutomationsHref)}
                 >
-                  <CalendarClock className="h-3.5 w-3.5" />
+                  <AutomationIcon className="h-3.5 w-3.5" />
                   Automations
                 </DropdownMenuItem>
               )}

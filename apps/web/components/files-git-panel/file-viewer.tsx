@@ -8,7 +8,8 @@ import { Button } from '@/components/ui/button';
 import type { FileViewState } from './use-files-tab';
 import type { OpenApp } from './rpc';
 import type { DiffNav } from './diff-editor';
-import { isMarkdownPath, languageForFile } from './file-icon';
+import { imageMimeType, isHtmlPath, isMarkdownPath, languageForFile } from './file-icon';
+import { HtmlPreview } from './html-preview';
 import { FileTypeIcon } from './file-type-icon';
 import { MarkdownPreview } from './markdown-preview';
 import { PANEL_BG, SCROLL_STYLE } from './styles';
@@ -231,6 +232,7 @@ export function FileViewer({
   state,
   wrap,
   markdownSource = false,
+  htmlSource = false,
   diffSideBySide = false,
   revealLine,
   onRevealed,
@@ -245,6 +247,8 @@ export function FileViewer({
   state: FileViewState;
   wrap: boolean;
   markdownSource?: boolean;
+  /** Show an HTML file as its source instead of the rendered page. */
+  htmlSource?: boolean;
   /** The session's machine and project directory — lets a file Vicoa can't
    * render offer "open with default app" / "reveal" on that machine. Either
    * `null` (no machine, or not wired) hides those. */
@@ -322,13 +326,7 @@ export function FileViewer({
   }
 
   if (result.is_binary && result.encoding === 'base64') {
-    const ext = state.path.split('.').pop()?.toLowerCase() ?? '';
-    const mime =
-      ext === 'png' ? 'image/png'
-      : ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg'
-      : ext === 'gif' ? 'image/gif'
-      : ext === 'webp' ? 'image/webp'
-      : 'application/octet-stream';
+    const mime = imageMimeType(state.path) ?? 'application/octet-stream';
     return (
       <div className={`flex flex-col items-center justify-center h-full p-4 gap-3 overflow-auto ${SCROLL_STYLE}`}>
         <img
@@ -405,6 +403,10 @@ export function FileViewer({
       );
     }
     // else fall through to the editor (editable) / read-only source below.
+  }
+
+  if (isHtmlPath(basename(state.path)) && !htmlSource && state.viewMode !== 'diff') {
+    return <HtmlPreview content={state.draft ?? result.content} path={state.path} machineId={machineId} cwd={cwd} />;
   }
 
   if (isMarkdownPath(basename(state.path)) && !markdownSource) {

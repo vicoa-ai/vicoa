@@ -4,7 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import useSWR from 'swr';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { Plus, Loader2, LogIn, LogOut, PanelLeft, ListTodo, CalendarClock, BookOpen, Bot, Settings, Smartphone, Flag, Search } from 'lucide-react';
+import { Plus, Loader2, LogIn, LogOut, PanelLeft, ListTodo, BookOpen, Bot, Settings, Smartphone, Flag, Search } from 'lucide-react';
+import { AutomationIcon } from '@/components/dashboard/automation-icon';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -262,7 +263,7 @@ export function DesktopSidebar({
             onClick={() => router.push('/dashboard/automation')}
             title="Automations"
           >
-            <CalendarClock className="h-4 w-4 mr-1.5" />
+            <AutomationIcon className="h-4 w-4 mr-1.5" />
             Automations
           </Button>
         )}

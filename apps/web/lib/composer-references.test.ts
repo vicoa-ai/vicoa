@@ -4,13 +4,19 @@ import {
   addReference,
   buildReferenceBlock,
   candidateToComposerReference,
+  CHIP_MASK,
   composeOutgoingMessage,
+  detectReferenceQuery,
   detectTriggerToken,
   referencedTaskIds,
   replaceTokenWith,
   replaceTriggerToken,
   type ComposerReference,
 } from './composer-references';
+import { referenceLinkMarkdown } from './reference-links';
+
+const TASK_ID = '0b6f5d7e-1c2a-4f3b-9d8e-7a6b5c4d3e2f';
+const SESSION_ID = '1c7a6e8f-2d3b-4a4c-8e9f-8b7c6d5e4f3a';
 
 function ref(over: Partial<ComposerReference> = {}): ComposerReference {
   return {
@@ -79,33 +85,80 @@ describe('replaceTriggerToken', () => {
 });
 
 describe('addReference', () => {
-  it('replaces an earlier pick that slugified to the same token', () => {
-    const first = ref({ id: 'a', token: 'fix-the-bug' });
-    const second = ref({ id: 'b', token: 'fix-the-bug' });
-    expect(addReference([first], second)).toEqual([second]);
+  it('replaces what was known about the same item', () => {
+    const line = ref({ context: 'Task "Fix the diff editor"' });
+    const full = ref({ context: 'Task VIC-42: Fix the diff editor\n…' });
+    expect(addReference([line], full)).toEqual([full]);
   });
 
-  it('keeps references with distinct tokens, in pick order', () => {
-    const task = ref({ token: 'VIC-42' });
-    const session = ref({ kind: 'session', id: 's', token: 'zesty-quartz' });
-    expect(addReference([task], session).map((r) => r.token)).toEqual([
-      'VIC-42',
-      'zesty-quartz',
-    ]);
+  it('keeps two items whose tokens happen to match', () => {
+    const first = ref({ id: 'a', token: 'fix-the-bug' });
+    const second = ref({ kind: 'session', id: 'b', token: 'fix-the-bug' });
+    expect(addReference([first], second)).toEqual([first, second]);
   });
 });
 
 describe('activeReferences', () => {
-  it('drops a reference whose token the user deleted', () => {
-    const kept = ref({ token: 'VIC-42' });
-    const removed = ref({ id: 'gone', token: 'zesty-quartz' });
-    expect(activeReferences([kept, removed], 'work on #VIC-42 please')).toEqual([
-      kept,
+  const task = ref({ id: TASK_ID });
+  const taskLink = referenceLinkMarkdown('task', TASK_ID, '#VIC-42');
+  const sessionLink = referenceLinkMarkdown('session', SESSION_ID, '#zesty-quartz');
+
+  it('reads each linked item once, in the order written, with what is known about it', () => {
+    expect(activeReferences([task], `${taskLink} then ${taskLink}`)).toEqual([task]);
+  });
+
+  it('names an item nothing was fetched for by its link', () => {
+    expect(activeReferences([task], `${sessionLink} and ${taskLink}`)).toEqual([
+      {
+        kind: 'session',
+        id: SESSION_ID,
+        token: 'zesty-quartz',
+        label: '#zesty-quartz',
+        context: `Session #zesty-quartz\nid: ${SESSION_ID}`,
+      },
+      task,
     ]);
   });
 
-  it('requires the "#" too, so bare prose does not resurrect a reference', () => {
-    expect(activeReferences([ref({ token: 'VIC-42' })], 'see VIC-42')).toEqual([]);
+  it('drops a reference whose chip the user deleted', () => {
+    expect(activeReferences([task], 'work on it please')).toEqual([]);
+  });
+
+  it('does not count a bare token, which names nothing', () => {
+    expect(activeReferences([task], 'see #VIC-42')).toEqual([]);
+  });
+});
+
+describe('detectReferenceQuery', () => {
+  it('reads a title by its words, up to the caret', () => {
+    const text = 'look at #fix the diff';
+    expect(detectReferenceQuery(text, text.length)).toEqual({ start: 8, end: text.length, query: 'fix the diff' });
+  });
+
+  it('stops at the caret, leaving the words after it alone', () => {
+    expect(detectReferenceQuery('#fix the diff', 4)?.query).toBe('fix');
+  });
+
+  it('opens on a bare #', () => {
+    expect(detectReferenceQuery('#', 1)).toEqual({ start: 0, end: 1, query: '' });
+  });
+
+  it('needs the # to start a word', () => {
+    expect(detectReferenceQuery('issue#42 is', 11)).toBeNull();
+  });
+
+  it('is not a heading', () => {
+    expect(detectReferenceQuery('# Heading', 9)).toBeNull();
+  });
+
+  it('never reaches across a line break or a chip', () => {
+    expect(detectReferenceQuery('#fix\nmore', 9)).toBeNull();
+    expect(detectReferenceQuery(`#fix ${CHIP_MASK.repeat(3)} more`, 13)).toBeNull();
+  });
+
+  it('gives up on a # far behind the caret', () => {
+    const text = `#${'word '.repeat(20)}`;
+    expect(detectReferenceQuery(text, text.length)).toBeNull();
   });
 });
 

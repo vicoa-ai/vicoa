@@ -54,10 +54,10 @@ import {
   Bot,
   MessageCirclePlus,
   ListTodo,
-  CalendarClock,
   X,
   type LucideIcon,
 } from 'lucide-react';
+import { AutomationIcon } from '@/components/dashboard/automation-icon';
 import { cn } from '@/lib/utils';
 import { readBrowserIdentity } from '@/lib/auth/browser-token';
 import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
@@ -279,7 +279,7 @@ export function SetupChecklist() {
       id: 'automation',
       label: 'Create an automation',
       hint: 'Schedule recurring agent runs',
-      icon: CalendarClock,
+      icon: AutomationIcon,
       done: checks.automation,
       onClick: () => go('automation', () => router.push('/dashboard/automation')),
     },

@@ -1,6 +1,7 @@
 'use client';
 
-import { CalendarClock, MessageCircle } from 'lucide-react';
+import { MessageCircle } from 'lucide-react';
+import { AutomationIcon } from '@/components/dashboard/automation-icon';
 import type { ReferenceCandidate, ReferenceKind, TaskStatus } from '@/lib/backend-api';
 import { ProjectIcon, StatusIcon } from '@/components/dashboard/task-ui';
 import { StartEllipsisText } from '@/components/ui/start-ellipsis-text';
@@ -21,7 +22,7 @@ function KindIcon({ item }: { item: ReferenceCandidate }) {
     );
   }
   if (item.kind === 'automation') {
-    return <CalendarClock className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />;
+    return <AutomationIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />;
   }
   return <MessageCircle className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />;
 }

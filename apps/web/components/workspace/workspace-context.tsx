@@ -13,6 +13,19 @@ export interface WorkspaceTree {
   expanded: ReadonlySet<string>;
   toggleDir: (path: string) => void;
   revealDir: (dirPath: string) => void;
+  /** The folder a link in the chat last pointed at: the tree scrolls to it
+   *  and marks it for a moment. `nonce` repeats it for the same folder. */
+  focused: FocusedDir | null;
+  /** Expand down to `dirPath` and point the tree at it. */
+  focusDir: (dirPath: string) => void;
+}
+
+/** A folder the tree was asked to show, and when (a Files tab opened later
+ *  doesn't scroll back to it). */
+export interface FocusedDir {
+  path: string;
+  nonce: number;
+  at: number;
 }
 
 /** Where a file opened from a link should scroll to, once. */
