@@ -223,6 +223,7 @@ class _CopyEntry(NamedTuple):
     kind: Literal["dir", "file", "link"]
     rel: str
     link_target: str = ""
+    link_is_dir: bool = False
 
 
 def _link_target_inside(path: str, dirpath: str, real_src: str) -> str | None:
@@ -251,7 +252,9 @@ def _plan_copy(real_src: str) -> tuple[list[_CopyEntry], str]:
                 link_target = _link_target_inside(path, dirpath, real_src)
                 if link_target is None:
                     continue
-                entries.append(_CopyEntry("link", rel, link_target))
+                entries.append(
+                    _CopyEntry("link", rel, link_target, os.path.isdir(path))
+                )
             elif os.path.isdir(path):
                 entries.append(_CopyEntry("dir", rel))
                 continue
@@ -278,7 +281,7 @@ def _copy_planned(real_src: str, dest: Path, entries: list[_CopyEntry]) -> None:
         if entry.kind == "dir":
             out.mkdir()
         elif entry.kind == "link":
-            os.symlink(entry.link_target, out)
+            os.symlink(entry.link_target, out, target_is_directory=entry.link_is_dir)
         else:
             shutil.copy2(os.path.join(real_src, entry.rel), out)
 

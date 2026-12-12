@@ -12,7 +12,8 @@ Lanes: cli, compat (`lanes.sh` for `vicoa/rpc/skills_ops.py`; a daemon change, d
 A machine with the agent installed: `fake-machine.sh up NAME claude=10` (the Claude tab needs `claude` among its agents). A `file://` URL of a bare repo on this Mac works: the fake has no network past loopback, but git reads local paths.
 
 ## Evidence
-`rpcCalls('install-skill')` in the flow gives each answer and its timing. What landed is in the fake's HOME: `$PREVIEW_STATE/fake/NAME/home/.claude/skills/<name>/` (Codex installs go to `.agents/skills/`). Run the released daemon beside head's with `fake-machine.sh up old --client <released checkout>` to compare the two on one stack.
+`rpcCalls('install-skill')` gives each answer and its timing within one page load. What landed is in the fake's HOME: `$PREVIEW_STATE/fake/NAME/home/.claude/skills/<name>/` (Codex installs go to `.agents/skills/`). Run the released daemon beside head's with `fake-machine.sh up old --client <released checkout>` to compare the two on one stack.
 
 ## Gotchas
 - With no skills installed there are two matches for "New Skill": the header's button and the empty state's "New skill". Take the first (2026-12-12).
+- The web numbers rpc requests `r1, r2, ...` again on every page load, and `rpcCalls` pairs calls and answers by that id across all loads, so after a `go()` a call can show the answer to another load's call with the same id (a negative `ms` gives it away). Keep one page load per flow, or pair answers from `frames` by a request id seen after the call (2026-12-12).

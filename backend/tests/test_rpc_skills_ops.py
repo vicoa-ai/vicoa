@@ -419,6 +419,27 @@ def test_install_keeps_links_inside_the_skill_working(home: Path, tmp_path: Path
     assert (dest / "lib").is_symlink()
 
 
+def test_install_creates_directory_links_as_directory_links(
+    home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    url = _bare_repo_with_links(
+        tmp_path,
+        files={"SKILL.md": _skill_md("dirlinks"), "scripts/run.sh": "echo run\n"},
+        links={"a_dir": "scripts", "a_file": "scripts/run.sh"},
+    )
+    calls: dict[str, bool] = {}
+    real_symlink = os.symlink
+
+    def recording_symlink(src, dst, target_is_directory=False, **kwargs):
+        calls[Path(dst).name] = target_is_directory
+        real_symlink(src, dst, target_is_directory=target_is_directory, **kwargs)
+
+    monkeypatch.setattr(skills_ops.os, "symlink", recording_symlink)
+
+    assert skills_ops.install_skill("claude", url).get("error") is None
+    assert calls == {"a_dir": True, "a_file": False}
+
+
 def test_install_link_that_leaves_and_reenters_the_skill_still_resolves(
     home: Path, tmp_path: Path
 ):
