@@ -29,7 +29,7 @@ import subprocess
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, NamedTuple
 
 from integrations.cli_wrappers.claude_code.command_sync import (
     _extract_command_description,
@@ -215,27 +215,75 @@ def _safe_relpath(rel: str) -> str | None:
     return normalized
 
 
-def _within_caps(src: Path) -> tuple[bool, str]:
-    """Check the cloned tree (excluding .git) fits the install size/count caps."""
+def _is_inside(path: str, root: str) -> bool:
+    return path == root or path.startswith(root + os.sep)
+
+
+class _CopyEntry(NamedTuple):
+    kind: Literal["dir", "file", "link"]
+    rel: str
+    link_target: str = ""
+    link_is_dir: bool = False
+
+
+def _link_target_inside(path: str, dirpath: str, real_src: str) -> str | None:
+    target = os.path.realpath(path)
+    if not (os.path.exists(path) and _is_inside(target, real_src)):
+        return None
+    if ".git" in Path(os.path.relpath(target, real_src)).parts:
+        return None
+    return os.path.relpath(target, dirpath)
+
+
+def _plan_copy(real_src: str) -> tuple[list[_CopyEntry], str]:
+    entries: list[_CopyEntry] = []
     total = 0
     count = 0
-    for dirpath, dirnames, filenames in os.walk(src):
-        if ".git" in dirnames:
-            dirnames.remove(".git")
-        for filename in filenames:
-            try:
-                size = (Path(dirpath) / filename).stat().st_size
-            except OSError:
+    for dirpath, dirnames, filenames in os.walk(real_src):
+        dirnames[:] = [d for d in dirnames if d != ".git"]
+        rel_dir = os.path.relpath(dirpath, real_src)
+        for name in sorted(dirnames + filenames):
+            if name == ".git":
+                continue
+            path = os.path.join(dirpath, name)
+            rel = os.path.normpath(os.path.join(rel_dir, name))
+            size = 0
+            if os.path.islink(path):
+                link_target = _link_target_inside(path, dirpath, real_src)
+                if link_target is None:
+                    continue
+                entries.append(
+                    _CopyEntry("link", rel, link_target, os.path.isdir(path))
+                )
+            elif os.path.isdir(path):
+                entries.append(_CopyEntry("dir", rel))
+                continue
+            elif os.path.isfile(path):
+                size = os.lstat(path).st_size
+                entries.append(_CopyEntry("file", rel))
+            else:
                 continue
             if size > _MAX_FILE_BYTES:
-                return False, "file_too_large"
+                return [], "file_too_large"
             total += size
             count += 1
             if count > _MAX_FILE_COUNT:
-                return False, "too_many_files"
+                return [], "too_many_files"
             if total > _MAX_TOTAL_BYTES:
-                return False, "skill_too_large"
-    return True, ""
+                return [], "skill_too_large"
+    return entries, ""
+
+
+def _copy_planned(real_src: str, dest: Path, entries: list[_CopyEntry]) -> None:
+    dest.mkdir()
+    for entry in entries:
+        out = dest / entry.rel
+        if entry.kind == "dir":
+            out.mkdir()
+        elif entry.kind == "link":
+            os.symlink(entry.link_target, out, target_is_directory=entry.link_is_dir)
+        else:
+            shutil.copy2(os.path.join(real_src, entry.rel), out)
 
 
 def _list_supporting_files(skill_dir: Path) -> list[dict[str, Any]]:
@@ -343,7 +391,8 @@ def install_skill(
 ) -> dict[str, Any]:
     """Clone a git repo and install the skill it contains for ``agent_type``.
 
-    The repo root (or ``subdir`` within it) must contain a ``SKILL.md``. Returns
+    The repo root (or ``subdir`` within it) must contain a ``SKILL.md``. A
+    symlink that leads outside the skill dir, or nowhere, is not installed. Returns
     the installed skill summary, or ``{"error": <code>}``: invalid_url /
     clone_failed / install_timeout / git_not_available / invalid_subdir /
     skill_md_not_found / invalid_skill_name / {file_too_large, too_many_files,
@@ -387,18 +436,24 @@ def install_skill(
             if safe is None:
                 return {"error": "invalid_subdir"}
             src = src / safe
+        real_src = os.path.realpath(src)
+        if not _is_inside(real_src, os.path.realpath(clone_dir)):
+            return {"error": "invalid_subdir"}
 
-        skill_md = src / "SKILL.md"
-        if not skill_md.is_file():
+        skill_md = os.path.join(real_src, "SKILL.md")
+        if not (
+            os.path.isfile(skill_md)
+            and _is_inside(os.path.realpath(skill_md), real_src)
+        ):
             return {"error": "skill_md_not_found"}
 
-        content = skill_md.read_text(encoding="utf-8", errors="replace")
+        content = Path(skill_md).read_text(encoding="utf-8", errors="replace")
         name = _sanitize_skill_name(_skill_name_from_frontmatter(content) or src.name)
         if name is None:
             return {"error": "invalid_skill_name"}
 
-        ok, cap_error = _within_caps(src)
-        if not ok:
+        entries, cap_error = _plan_copy(real_src)
+        if cap_error:
             return {"error": cap_error}
 
         root = _install_root(agent)
@@ -413,7 +468,7 @@ def install_skill(
             shutil.rmtree(dest)
 
         root.mkdir(parents=True, exist_ok=True)
-        shutil.copytree(src, dest, ignore=shutil.ignore_patterns(".git"))
+        _copy_planned(real_src, dest, entries)
 
         installed_at = _utcnow_iso()
         _write_manifest_entry(
