@@ -26,7 +26,7 @@ import {
 import { treeStorageKey } from '@/lib/workspace/persist';
 import type { WorkspaceIdentity } from '@/lib/workspace/workspace-key';
 import { useWorkspaceShortcuts } from './use-workspace-shortcuts';
-import type { OpenOptions, RevealRequest, WorkspaceApi } from './workspace-context';
+import type { FocusedDir, OpenOptions, RevealRequest, WorkspaceApi } from './workspace-context';
 
 function readExpanded(key: string): Set<string> {
   try {
@@ -136,6 +136,14 @@ export function useWorkspaceApi(input: WorkspaceApiInput): WorkspaceRuntime {
       }
     },
     [filesStore, key],
+  );
+  const [focused, setFocused] = useState<FocusedDir | null>(null);
+  const focusDir = useCallback(
+    (dirPath: string) => {
+      revealDir(dirPath);
+      setFocused((prev) => ({ path: dirPath, nonce: (prev?.nonce ?? 0) + 1, at: Date.now() }));
+    },
+    [revealDir],
   );
 
   const { changedStatus, changedDirs, stagedPaths } = useMemo(() => {
@@ -340,7 +348,7 @@ export function useWorkspaceApi(input: WorkspaceApiInput): WorkspaceRuntime {
       clearReveal,
       files: files.store,
       filesSnapshot: files.snapshot,
-      tree: { expanded, toggleDir, revealDir },
+      tree: { expanded, toggleDir, revealDir, focused, focusDir },
       git,
       commits,
       changedStatus,
@@ -377,6 +385,8 @@ export function useWorkspaceApi(input: WorkspaceApiInput): WorkspaceRuntime {
       expanded,
       toggleDir,
       revealDir,
+      focused,
+      focusDir,
       git,
       commits,
       changedStatus,

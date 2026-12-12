@@ -22,6 +22,50 @@ interface FilesTabProps {
   statuses?: ReadonlyMap<string, string>;
   /** Folders containing a git change — tinted so changes show while collapsed. */
   changedDirs?: ReadonlySet<string>;
+  /** A folder to scroll to and mark for a moment (a folder link in the chat). */
+  focused?: FocusedDir | null;
+}
+
+interface FocusedDir {
+  path: string;
+  nonce: number;
+  at: number;
+}
+
+const FOCUS_FLASH_MS = 1600;
+/** A Files tab mounted longer than this after the click doesn't act on it: it
+ *  was opened for some other reason. */
+const FOCUS_FRESH_MS = 5000;
+
+/**
+ * Scrolls the focused folder's row into view once it is drawn: its parents may
+ * still be loading when the request comes in.
+ */
+function useFocusedRow(
+  request: FocusedDir | null | undefined,
+  rowCount: number,
+): { containerRef: React.RefObject<HTMLDivElement | null>; flashPath: string | null } {
+  const containerRef = React.useRef<HTMLDivElement | null>(null);
+  const [flashPath, setFlashPath] = React.useState<string | null>(null);
+  const scrolledNonce = React.useRef<number | null>(null);
+  const [mountedAt] = React.useState(() => Date.now());
+  const focused = request && mountedAt - request.at < FOCUS_FRESH_MS ? request : null;
+  React.useEffect(() => {
+    if (!focused) return;
+    setFlashPath(focused.path);
+    const timer = setTimeout(() => setFlashPath(null), FOCUS_FLASH_MS);
+    return () => clearTimeout(timer);
+  }, [focused]);
+  React.useEffect(() => {
+    if (!focused || scrolledNonce.current === focused.nonce) return;
+    const row = containerRef.current?.querySelector<HTMLElement>(
+      `[data-tree-path="${CSS.escape(focused.path)}"]`,
+    );
+    if (!row) return;
+    scrolledNonce.current = focused.nonce;
+    row.scrollIntoView({ block: 'center' });
+  }, [focused, rowCount]);
+  return { containerRef, flashPath };
 }
 
 /** Text color for a git status letter (VSCode convention). `''` = no change. */
@@ -254,7 +298,10 @@ export function FilesTab({
   dirtyPaths,
   statuses,
   changedDirs,
+  focused,
 }: FilesTabProps) {
+  const rows = flattenTree(listings, expanded);
+  const { containerRef, flashPath } = useFocusedRow(focused, rows.length);
   const rootListing = listings.get('');
   const hasCachedRoot = Array.isArray(rootListing);
 
@@ -284,7 +331,6 @@ export function FilesTab({
     );
   }
 
-  const rows = flattenTree(listings, expanded);
   if (rows.length === 0) {
     return (
       <div className="flex items-center justify-center h-full text-sm text-muted-foreground font-mono">
@@ -294,7 +340,7 @@ export function FilesTab({
   }
 
   return (
-    <div className={`h-full overflow-auto py-2 ${SCROLL_STYLE}`}>
+    <div ref={containerRef} className={`h-full overflow-auto py-2 ${SCROLL_STYLE}`}>
       {rootError && <OfflineBanner code={rootError} />}
       {rows.map((row) => {
         // Changed files get the status color + a right-edge letter; folders that
@@ -314,7 +360,10 @@ export function FilesTab({
             onDoubleClick={
               row.type === 'file' ? () => onOpenFile(row.path, { newTab: true }) : undefined
             }
-            className="flex items-center w-full px-3 py-1 text-xs font-mono hover:bg-muted/40 text-left"
+            data-tree-path={row.path}
+            className={`flex items-center w-full px-3 py-1 text-xs font-mono hover:bg-muted/40 text-left transition-colors duration-500 ${
+              flashPath === row.path ? 'bg-accent' : ''
+            }`}
             style={{ paddingLeft: 12 + row.depth * 14 }}
           >
             {row.type === 'dir' ? (

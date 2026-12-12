@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils';
 
 import { ReferenceNode, type ReferenceAttrs } from './reference-node';
 
-function ReferenceNodeView({ node, selected }: ReactNodeViewProps) {
+export function ReferenceNodeView({ node, selected }: ReactNodeViewProps) {
   const { kind, id, label } = node.attrs as ReferenceAttrs;
   return (
     <NodeViewWrapper as="span" className={cn('rich-markdown-reference', selected && 'is-selected')}>

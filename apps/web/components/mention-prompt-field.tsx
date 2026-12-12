@@ -1,13 +1,13 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ChipTextareaHandle } from '@/components/chip-textarea/chip-textarea';
 import { MentionTextarea } from '@/components/mention-textarea';
 import { SlashCommandSuggestions } from '@/components/dashboard/slash-command-suggestions';
 import { useSlashCommands } from '@/lib/hooks/use-slash-commands';
 import { applySlashCommandSelection, commandInsertText, detectSlashCommand, slashCommandMatches } from '@/lib/slash-command-utils';
 import type { AgentType } from '@/lib/constants/slash-commands';
 import type { MentionTextareaProps } from '@/components/mention-textarea';
-import { getCaretViewportRect } from '@/lib/textarea-caret';
 
 const SLASH_PANEL_MAX_HEIGHT = 320;
 
@@ -23,19 +23,17 @@ interface MentionPromptFieldProps {
   mentionsEnabled?: boolean;
   /** Enables the `/` slash-command menu. */
   commandsEnabled?: boolean;
-  /** Enables `#` references; see MentionTextarea for these three. */
+  /** Enables `#` references; see MentionTextarea for these two. */
   referencesEnabled?: boolean;
   referenceExclude?: MentionTextareaProps['referenceExclude'];
-  referenceText?: MentionTextareaProps['referenceText'];
   placeholder?: string;
-  /** Classes for the underlying textarea. */
+  /** Classes for the editable field. */
   className?: string;
   /** Classes for the outermost wrapper (e.g. to flex-grow inside a column). */
   wrapperClassName?: string;
   /** Classes for the `MentionTextarea`'s own container div. */
   containerClassName?: string;
   autoFocus?: boolean;
-  rows?: number;
 }
 
 /**
@@ -62,13 +60,11 @@ export function MentionPromptField({
   commandsEnabled = true,
   referencesEnabled = false,
   referenceExclude,
-  referenceText,
   placeholder,
   className,
   wrapperClassName,
   containerClassName,
   autoFocus,
-  rows = 3,
 }: MentionPromptFieldProps) {
   // No `machine` here on purpose: passing it gates the live `scan-commands`
   // RPC on the daemon advertising the `command-index` capability in its stored
@@ -91,7 +87,7 @@ export function MentionPromptField({
   const [panelStyle, setPanelStyle] = useState<React.CSSProperties>();
 
   const containerRef = useRef<HTMLDivElement>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const textareaRef = useRef<ChipTextareaHandle>(null);
   const listRef = useRef<HTMLDivElement>(null);
   // Caret the slash menu is anchored to (the "/word" the query came from), so
   // selection replaces the right word even after a suggestion click blurs the
@@ -135,14 +131,14 @@ export function MentionPromptField({
     requestAnimationFrame(() => {
       const el = textareaRef.current;
       if (el) {
-        el.focus({ preventScroll: true });
+        el.focus();
         el.setSelectionRange(cursor, cursor);
       }
     });
   }, [filtered, selectedIndex, value, onChange, currentCaret]);
 
   const handleKeyDown = useCallback(
-    (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    (e: KeyboardEvent) => {
       if (!showSlash || filtered.length === 0) return;
       if (e.key === 'ArrowDown') {
         e.preventDefault();
@@ -195,9 +191,8 @@ export function MentionPromptField({
     if (!showSlash) return;
     const measure = () => {
       const rect = containerRef.current?.getBoundingClientRect();
-      const textarea = textareaRef.current;
-      if (!rect || !textarea) return;
-      const caret = getCaretViewportRect(textarea);
+      const caret = textareaRef.current?.caretRect();
+      if (!rect || !caret) return;
       const spaceAbove = caret.top;
       const openDown = spaceAbove < SLASH_PANEL_MAX_HEIGHT + 16;
       setPanelStyle({
@@ -235,7 +230,7 @@ export function MentionPromptField({
           requestAnimationFrame(() => {
             const el = textareaRef.current;
             if (el) {
-              el.focus({ preventScroll: true });
+              el.focus();
               el.setSelectionRange(cursor, cursor);
             }
           });
@@ -258,13 +253,11 @@ export function MentionPromptField({
         mentionsEnabled={mentionsEnabled}
         referencesEnabled={referencesEnabled}
         referenceExclude={referenceExclude}
-        referenceText={referenceText}
         portalMentionPanel
         containerClassName={containerClassName}
         placeholder={placeholder}
         className={className}
         autoFocus={autoFocus}
-        rows={rows}
       />
     </div>
   );

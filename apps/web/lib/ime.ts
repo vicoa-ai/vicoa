@@ -1,4 +1,4 @@
-import type { KeyboardEvent } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 
 /**
  * Whether this keydown belongs to an IME (Chinese Pinyin, Japanese, Korean…)
@@ -9,6 +9,7 @@ import type { KeyboardEvent } from 'react';
  * keyCode 229 is the legacy signal for Safari, which reports the committing
  * keydown with `isComposing` already false.
  */
-export function isImeComposing(e: KeyboardEvent): boolean {
-  return e.nativeEvent.isComposing || e.keyCode === 229;
+export function isImeComposing(e: ReactKeyboardEvent | KeyboardEvent): boolean {
+  const native = 'nativeEvent' in e ? e.nativeEvent : e;
+  return native.isComposing || e.keyCode === 229;
 }

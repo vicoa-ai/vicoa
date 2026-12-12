@@ -5,19 +5,19 @@ import {
   startTransition,
   useCallback,
   useEffect,
-  useImperativeHandle,
   useMemo,
   useRef,
   useState,
 } from 'react';
-import type { TextareaHTMLAttributes } from 'react';
 import { createPortal } from 'react-dom';
+import { ChipTextarea, type ChipTextareaHandle } from '@/components/chip-textarea/chip-textarea';
 import { useFileMentions } from '@/lib/hooks/use-file-mentions';
 import { useReferenceCandidates } from '@/lib/hooks/use-references';
 import { ReferenceSuggestions } from '@/components/dashboard/reference-suggestions';
-import { detectTriggerToken, replaceTokenWith } from '@/lib/composer-references';
+import { detectReferenceQuery, detectTriggerToken } from '@/lib/composer-references';
 import type { FileMention, ReferenceCandidate, ReferenceKind } from '@/lib/backend-api';
-import { getCaretViewportRect } from '@/lib/textarea-caret';
+import { referenceMarkdown } from '@/lib/reference-links';
+import { fileMentionText } from '@/lib/user-message-parts';
 import { isImeComposing } from '@/lib/ime';
 import { matchFileMentions, searchableFileMentions } from '@/lib/file-mention-match';
 import { FileMentionRows } from '@/components/dashboard/file-mention-suggestions';
@@ -25,8 +25,7 @@ import { FileMentionRows } from '@/components/dashboard/file-mention-suggestions
 /** Keep in sync with the panel's `max-h-[320px]` class. */
 const MENTION_PANEL_MAX_HEIGHT = 320;
 
-export interface MentionTextareaProps
-  extends Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'onChange' | 'value'> {
+export interface MentionTextareaProps {
   value: string;
   onChange: (value: string) => void;
   projectPath?: string;
@@ -49,16 +48,9 @@ export interface MentionTextareaProps
   /** Any other item to leave out of the list (the task being edited). */
   referenceExclude?: { kind: ReferenceKind; id: string };
   /**
-   * The text a `#` pick leaves in place of what was typed. Defaults to the
-   * token itself (`#VIC-42`), which a composer pairs with the reference it
-   * carries alongside; a field whose text is all that's kept (a task
-   * description) writes a link instead (`referenceMarkdown`).
-   */
-  referenceText?: (item: ReferenceCandidate) => string;
-  /**
-   * A `#` row was chosen. The token is already in the text by the time this
-   * fires — the caller's job is the *reference* (fetching its context block,
-   * linking a task), not the text.
+   * A `#` row was chosen. Its link (lib/reference-links) is already in the
+   * text, drawn as a chip, by the time this fires: the caller's job is what
+   * the reference means (its context block), not the text.
    */
   onReferencePick?: (item: ReferenceCandidate) => void;
   /** Reports either picker being open, so the caller can hide its own panel. */
@@ -74,14 +66,21 @@ export interface MentionTextareaProps
   // absolutely-positioned panel is clipped by an `overflow` ancestor. The
   // prompt boxes don't need it, so it stays opt-in.
   portalMentionPanel?: boolean;
-  // Extra classes for the wrapper <div> around the textarea. The default
+  // Extra classes for the wrapper <div> around the field. The default
   // wrapper is content-height (`relative w-full`), so a `flex-1` on the
-  // textarea alone can't grow it; pass e.g. `flex-1 min-h-0 flex flex-col`
+  // field alone can't grow it; pass e.g. `flex-1 min-h-0 flex flex-col`
   // here (and `h-full`/`flex-1` in `className`) to let it fill a flex column.
   containerClassName?: string;
+  /** Classes for the editable field itself. */
+  className?: string;
+  placeholder?: string;
+  disabled?: boolean;
+  autoFocus?: boolean;
+  onKeyDown?: (event: KeyboardEvent) => void;
+  onPaste?: (event: ClipboardEvent) => void;
 }
 
-export const MentionTextarea = forwardRef<HTMLTextAreaElement, MentionTextareaProps>(
+export const MentionTextarea = forwardRef<ChipTextareaHandle, MentionTextareaProps>(
   function MentionTextarea(
     {
       value,
@@ -93,22 +92,32 @@ export const MentionTextarea = forwardRef<HTMLTextAreaElement, MentionTextareaPr
       referencesEnabled = false,
       referenceExcludeSessionId = null,
       referenceExclude,
-      referenceText,
       onReferencePick,
       onMentionOpenChange,
       openMentionSignal,
       openReferenceSignal,
       portalMentionPanel = false,
       containerClassName = '',
+      className,
+      placeholder,
+      disabled,
+      autoFocus,
       onKeyDown,
-      ...textareaProps
+      onPaste,
     },
     ref
   ) {
-    const textareaRef = useRef<HTMLTextAreaElement>(null);
+    const fieldRef = useRef<ChipTextareaHandle | null>(null);
+    const setField = useCallback(
+      (handle: ChipTextareaHandle | null) => {
+        fieldRef.current = handle;
+        if (typeof ref === 'function') ref(handle);
+        else if (ref) ref.current = handle;
+      },
+      [ref],
+    );
     const containerRef = useRef<HTMLDivElement>(null);
     const fileListRef = useRef<HTMLDivElement>(null);
-    const pendingCursorRef = useRef<number | null>(null);
 
     const { files: fileMentions, refresh: refreshFileMentions } = useFileMentions({
       projectPath,
@@ -133,10 +142,17 @@ export const MentionTextarea = forwardRef<HTMLTextAreaElement, MentionTextareaPr
     // no local index to filter (sessions/tasks/automations live server-side),
     // so the hook debounces a request per keystroke instead.
     const [referenceQuery, setReferenceQuery] = useState<string | null>(null);
+    const referenceStartRef = useRef(0);
+    // A `#` the panel has given up on: a query with a space in it found
+    // nothing (so the words after the `#` are the message, not a title), or
+    // Escape closed it. Typing on from there keeps it shut; editing the query
+    // back to something shorter, or another `#`, opens it again.
+    const settledRef = useRef<{ start: number; query: string } | null>(null);
     const [selectedRefIndex, setSelectedRefIndex] = useState(0);
     const refListRef = useRef<HTMLDivElement>(null);
     const {
       items: referenceCandidates,
+      answeredQuery,
       isLoading: referencesLoading,
       unavailable: referencesUnavailable,
     } = useReferenceCandidates({
@@ -155,7 +171,17 @@ export const MentionTextarea = forwardRef<HTMLTextAreaElement, MentionTextareaPr
     );
     const showReferences = referenceQuery !== null;
 
-    useImperativeHandle(ref, () => textareaRef.current as HTMLTextAreaElement, []);
+    useEffect(() => {
+      if (referenceQuery === null || answeredQuery !== referenceQuery) return;
+      if (referenceItems.length > 0 || !/\s/.test(referenceQuery)) return;
+      settledRef.current = { start: referenceStartRef.current, query: referenceQuery };
+      setReferenceQuery(null);
+    }, [referenceQuery, answeredQuery, referenceItems.length]);
+
+    const closeReferences = useCallback(() => {
+      settledRef.current = { start: referenceStartRef.current, query: '' };
+      setReferenceQuery(null);
+    }, []);
 
     useEffect(() => {
       onMentionOpenChange?.(showFileMentions || showReferences);
@@ -172,31 +198,21 @@ export const MentionTextarea = forwardRef<HTMLTextAreaElement, MentionTextareaPr
       refreshFileMentions();
     }, [showFileMentions, refreshFileMentions]);
 
-    const focusTextarea = useCallback(() => {
-      textareaRef.current?.focus({ preventScroll: true });
+    const focusField = useCallback(() => {
+      fieldRef.current?.focus();
     }, []);
 
     const detectMention = useCallback(
-      (text: string, cursorIndex: number): boolean => {
+      (masked: string, cursorIndex: number): boolean => {
         if (!mentionsEnabled) return false;
-        const lastAtIndex = text.lastIndexOf('@');
-        if (lastAtIndex === -1) return false;
-
-        const afterAt = text.slice(lastAtIndex + 1);
-        const whitespaceIndex = afterAt.search(/\s/);
-        const searchText = whitespaceIndex === -1 ? afterAt : afterAt.slice(0, whitespaceIndex);
-        const tokenEndIndex =
-          whitespaceIndex === -1 ? text.length : lastAtIndex + 1 + whitespaceIndex;
-        const beforeAt = text.slice(0, lastAtIndex);
-        const isCursorWithinToken = cursorIndex >= lastAtIndex && cursorIndex <= tokenEndIndex;
-
-        if (!isCursorWithinToken) return false;
-        if (lastAtIndex !== 0 && !/\s/.test(beforeAt[beforeAt.length - 1])) return false;
+        const token = detectTriggerToken(masked, cursorIndex, '@');
+        if (!token) return false;
+        const searchText = token.query;
 
         // Skip the expensive fuzzy-match scan if the active search token hasn't
         // changed since the last keystroke (e.g., user moves the cursor inside
         // the token, or types a char that doesn't change the mention slice).
-        const searchKey = `${lastAtIndex}:${searchText}`;
+        const searchKey = `${token.start}:${searchText}`;
         if (searchKey === lastSearchKeyRef.current && showFileMentions) return true;
         lastSearchKeyRef.current = searchKey;
 
@@ -212,17 +228,20 @@ export const MentionTextarea = forwardRef<HTMLTextAreaElement, MentionTextareaPr
       [searchableFiles, mentionsEnabled, showFileMentions]
     );
 
-    /** Is the caret inside a `#` token? Opens/updates the reference panel.
+    /** Is the caret typing a `#` query? Opens/updates the reference panel.
      *
      * Cheap by construction: the panel's contents come from a debounced
      * request, so this only decides *which* query is live — there is no
      * per-keystroke scan the way `@` has over the file index.
      */
     const detectReference = useCallback(
-      (text: string, cursorIndex: number): boolean => {
+      (masked: string, cursorIndex: number): boolean => {
         if (!referencesEnabled || referencesUnavailable) return false;
-        const token = detectTriggerToken(text, cursorIndex, '#');
+        const token = detectReferenceQuery(masked, cursorIndex);
         if (!token) return false;
+        const settled = settledRef.current;
+        if (settled && settled.start === token.start && token.query.startsWith(settled.query)) return false;
+        referenceStartRef.current = token.start;
         setReferenceQuery(token.query);
         setSelectedRefIndex(0);
         return true;
@@ -231,47 +250,42 @@ export const MentionTextarea = forwardRef<HTMLTextAreaElement, MentionTextareaPr
     );
 
     const handleChange = useCallback(
-      (e: React.ChangeEvent<HTMLTextAreaElement>) => {
-        const next = e.target.value;
-        const cursorIndex = e.target.selectionStart ?? next.length;
+      (next: string) => {
+        const field = fieldRef.current;
+        const cursorIndex = field?.selectionStart ?? next.length;
+        const masked = field?.maskedValue() ?? next;
         onChange(next);
-        // `@` wins when it claims the caret: both detectors require their
-        // trigger to open the token the caret sits in, so only one can match,
-        // and asking files first keeps the existing behaviour untouched.
-        const matched = detectMention(next, cursorIndex);
+        // `@` first: a `#` query runs on past spaces, so it can also cover an
+        // `@` word being typed.
+        const matched = detectMention(masked, cursorIndex);
         if (!matched && showFileMentions) setShowFileMentions(false);
-        const matchedReference = !matched && detectReference(next, cursorIndex);
+        const matchedReference = !matched && detectReference(masked, cursorIndex);
         if (!matchedReference && showReferences) setReferenceQuery(null);
       },
       [onChange, detectMention, detectReference, showFileMentions, showReferences]
     );
 
-    // Imperative "@" insertion driven by `openMentionSignal` (incremented by
-    // the Add-to-chat "+" menu). Inserts "@" at the cursor — with a leading
-    // space when the preceding char isn't whitespace, so mention detection
-    // (which requires "@" at index 0 or after whitespace) always fires — then
-    // opens the panel via detectMention. Guarded so it runs once per new value.
+    /** Type `trigger` at the caret; handleChange then opens its panel. */
+    const insertTrigger = useCallback((trigger: '@' | '#') => {
+      const field = fieldRef.current;
+      if (!field) return;
+      const start = field.selectionStart;
+      const before = field.maskedValue().slice(0, start);
+      const needsLeadingSpace = before.length > 0 && !/\s/.test(before[before.length - 1]);
+      settledRef.current = null;
+      field.replaceRange(start, field.selectionEnd, needsLeadingSpace ? ` ${trigger}` : trigger);
+      // The menu this came from hands focus back to its button as it closes.
+      requestAnimationFrame(() => field.focus());
+    }, []);
+
     useEffect(() => {
       if (openMentionSignal === undefined || openMentionSignal === prevOpenSignalRef.current) {
         return;
       }
       prevOpenSignalRef.current = openMentionSignal;
-      const el = textareaRef.current;
-      const cursor = el?.selectionStart ?? value.length;
-      const before = value.slice(0, cursor);
-      const after = value.slice(cursor);
-      const needsLeadingSpace = before.length > 0 && !/\s/.test(before[before.length - 1]);
-      const insert = needsLeadingSpace ? ' @' : '@';
-      const next = before + insert + after;
-      const newCursor = before.length + insert.length;
-      pendingCursorRef.current = newCursor;
-      onChange(next);
-      setReferenceQuery(null);
-      detectMention(next, newCursor);
-    }, [openMentionSignal, value, onChange, detectMention]);
+      insertTrigger('@');
+    }, [openMentionSignal, insertTrigger]);
 
-    // "#" counterpart of the `openMentionSignal` effect above, driven by the
-    // Add-to-chat menu's "Reference a session or task" row.
     useEffect(() => {
       if (
         openReferenceSignal === undefined ||
@@ -280,72 +294,52 @@ export const MentionTextarea = forwardRef<HTMLTextAreaElement, MentionTextareaPr
         return;
       }
       prevReferenceSignalRef.current = openReferenceSignal;
-      const el = textareaRef.current;
-      const cursor = el?.selectionStart ?? value.length;
-      const before = value.slice(0, cursor);
-      const after = value.slice(cursor);
-      const needsLeadingSpace = before.length > 0 && !/\s/.test(before[before.length - 1]);
-      const insert = needsLeadingSpace ? ' #' : '#';
-      const next = before + insert + after;
-      const newCursor = before.length + insert.length;
-      pendingCursorRef.current = newCursor;
-      onChange(next);
-      setShowFileMentions(false);
-      detectReference(next, newCursor);
-    }, [openReferenceSignal, value, onChange, detectReference]);
+      insertTrigger('#');
+    }, [openReferenceSignal, insertTrigger]);
 
-    /** Swap the partial `#` token for the picked row's token, then hand the
-     * reference itself up. The text lands immediately; fetching what the
-     * reference *means* is the caller's async problem. */
     const pickReference = useCallback(
       (item: ReferenceCandidate) => {
-        const cursor = textareaRef.current?.selectionStart ?? value.length;
-        const token = detectTriggerToken(value, cursor, '#');
-        const inserted = referenceText ? referenceText(item) : `#${item.token}`;
-        const next = token
-          ? replaceTokenWith(value, token, inserted)
-          : {
-              text: `${value}${inserted} `,
-              cursor: value.length + inserted.length + 1,
-            };
-        pendingCursorRef.current = next.cursor;
-        onChange(next.text);
+        const inserted = referenceMarkdown(item);
+        const field = fieldRef.current;
+        if (field) {
+          const caret = field.selectionStart;
+          const masked = field.maskedValue();
+          const token = detectReferenceQuery(masked, caret);
+          const from = token ? token.start : caret;
+          field.replaceRange(from, caret, masked.slice(caret).startsWith(' ') ? inserted : `${inserted} `);
+        } else {
+          onChange(`${value}${inserted} `);
+        }
         setReferenceQuery(null);
         onReferencePick?.(item);
-        focusTextarea();
+        focusField();
       },
-      [value, onChange, onReferencePick, focusTextarea, referenceText]
+      [value, onChange, onReferencePick, focusField]
     );
 
     const insertFileMention = useCallback(
       (filePath: string) => {
-        const lastAtIndex = value.lastIndexOf('@');
-        if (lastAtIndex === -1) {
-          const next = `${value}@${filePath} `;
-          pendingCursorRef.current = next.length;
-          onChange(next);
+        const inserted = fileMentionText(filePath);
+        const field = fieldRef.current;
+        if (!field) {
+          onChange(`${value}${inserted} `);
           return;
         }
-        const afterAt = value.slice(lastAtIndex + 1);
-        const whitespaceIndex = afterAt.search(/\s/);
-        const endIndex =
-          whitespaceIndex === -1 ? value.length : lastAtIndex + 1 + whitespaceIndex;
-        const beforeAt = value.slice(0, lastAtIndex);
-        const afterToken = value.slice(endIndex);
-        const needsSpace = afterToken === '' || !afterToken.startsWith(' ');
-        const next = `${beforeAt}@${filePath}${needsSpace ? ' ' : ''}${afterToken}`;
-        pendingCursorRef.current =
-          beforeAt.length + 1 + filePath.length + (needsSpace ? 1 : 0);
-        onChange(next);
+        const caret = field.selectionStart;
+        const masked = field.maskedValue();
+        const token = detectTriggerToken(masked, caret, '@');
+        const from = token ? token.start : caret;
+        const to = token ? token.end : caret;
+        field.replaceRange(from, to, masked.slice(to).startsWith(' ') ? inserted : `${inserted} `);
       },
       [value, onChange]
     );
 
     const handleKeyDown = useCallback(
-      (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+      (e: KeyboardEvent) => {
         // While an IME is composing (e.g. Chinese Pinyin), Enter/Arrows/Escape
         // belong to the candidate window — they commit/navigate/cancel a
-        // candidate, they don't send. Hand every key back to the textarea
+        // candidate, they don't send. Hand every key back to the field
         // natively: don't intercept the mention dropdown and don't delegate to
         // the parent's onKeyDown (which would send).
         if (isImeComposing(e)) return;
@@ -370,7 +364,7 @@ export const MentionTextarea = forwardRef<HTMLTextAreaElement, MentionTextareaPr
             if (filteredFiles[selectedFileIndex]) {
               insertFileMention(filteredFiles[selectedFileIndex].path);
               setShowFileMentions(false);
-              focusTextarea();
+              focusField();
             }
             return;
           }
@@ -409,7 +403,7 @@ export const MentionTextarea = forwardRef<HTMLTextAreaElement, MentionTextareaPr
           }
           if (e.key === 'Escape') {
             e.preventDefault();
-            setReferenceQuery(null);
+            closeReferences();
             return;
           }
         }
@@ -424,20 +418,11 @@ export const MentionTextarea = forwardRef<HTMLTextAreaElement, MentionTextareaPr
         referenceItems,
         selectedRefIndex,
         pickReference,
-        focusTextarea,
+        closeReferences,
+        focusField,
         onKeyDown,
       ]
     );
-
-    useEffect(() => {
-      if (pendingCursorRef.current === null || !textareaRef.current) return;
-      const pos = pendingCursorRef.current;
-      pendingCursorRef.current = null;
-      requestAnimationFrame(() => {
-        textareaRef.current?.setSelectionRange(pos, pos);
-        focusTextarea();
-      });
-    }, [value, focusTextarea]);
 
     useEffect(() => {
       if (showFileMentions && fileListRef.current) {
@@ -462,7 +447,7 @@ export const MentionTextarea = forwardRef<HTMLTextAreaElement, MentionTextareaPr
       if (!showFileMentions && !showReferences) return;
       const closeAll = () => {
         setShowFileMentions(false);
-        setReferenceQuery(null);
+        if (showReferences) closeReferences();
       };
       const handleEscape = (e: KeyboardEvent) => {
         if (e.key === 'Escape') {
@@ -485,7 +470,7 @@ export const MentionTextarea = forwardRef<HTMLTextAreaElement, MentionTextareaPr
         document.removeEventListener('keydown', handleEscape);
         document.removeEventListener('mousedown', handleClick);
       };
-    }, [showFileMentions, showReferences]);
+    }, [showFileMentions, showReferences, closeReferences]);
 
     // Viewport coordinates for the portalled panel: sits above the textarea
     // like the inline one, flipping below when there isn't room. Measured each
@@ -498,11 +483,10 @@ export const MentionTextarea = forwardRef<HTMLTextAreaElement, MentionTextareaPr
       if (!portalMentionPanel || !panelOpen) return;
       const measure = () => {
         const rect = containerRef.current?.getBoundingClientRect();
-        const textarea = textareaRef.current;
-        if (!rect || !textarea) return;
         // Anchor vertically to the caret line, not the field edges: in a tall
         // expanded field the bottom can be far below the line being typed.
-        const caret = getCaretViewportRect(textarea);
+        const caret = fieldRef.current?.caretRect();
+        if (!rect || !caret) return;
         const spaceAbove = caret.top;
         const openDown = spaceAbove < MENTION_PANEL_MAX_HEIGHT + 16;
         setPortalPanelStyle({
@@ -557,7 +541,7 @@ export const MentionTextarea = forwardRef<HTMLTextAreaElement, MentionTextareaPr
           onSelect={(file) => {
             insertFileMention(file.path);
             setShowFileMentions(false);
-            focusTextarea();
+            focusField();
           }}
           onHover={setSelectedFileIndex}
         />
@@ -570,12 +554,16 @@ export const MentionTextarea = forwardRef<HTMLTextAreaElement, MentionTextareaPr
         {portalMentionPanel
           ? panel && createPortal(panel, document.body)
           : panel}
-        <textarea
-          ref={textareaRef}
+        <ChipTextarea
+          ref={setField}
           value={value}
           onChange={handleChange}
           onKeyDown={handleKeyDown}
-          {...textareaProps}
+          onPaste={onPaste}
+          placeholder={placeholder}
+          disabled={disabled}
+          autoFocus={autoFocus}
+          className={className}
         />
       </div>
     );

@@ -103,7 +103,7 @@ class TestSlugifyToken:
 
 
 class TestReferenceCandidates:
-    def test_empty_query_lists_live_sessions_open_tasks_and_enabled_automations(
+    def test_empty_query_lists_live_sessions_open_tasks_and_every_automation(
         self, authenticated_client, test_db, test_user, test_agent_type
     ):
         live = _make_instance(
@@ -133,7 +133,10 @@ class TestReferenceCandidates:
 
         assert [s["id"] for s in _kinds(body, "session")] == [str(live.id)]
         assert [t["label"] for t in _kinds(body, "task")] == ["Open work"]
-        assert [a["label"] for a in _kinds(body, "automation")] == ["Nightly sweep"]
+        assert [a["label"] for a in _kinds(body, "automation")] == [
+            "Nightly sweep",
+            "Paused sweep",
+        ]
 
     def test_closed_sessions_stay_out_even_when_they_match(
         self, authenticated_client, test_db, test_user, test_agent_type
@@ -166,6 +169,78 @@ class TestReferenceCandidates:
             "/api/v1/references", params={"q": "widget"}
         ).json()
         assert [t["label"] for t in _kinds(body, "task")] == ["Widget retrospective"]
+
+    def test_a_query_matches_every_word_in_any_order(
+        self, authenticated_client, test_db, test_user, test_agent_type
+    ):
+        test_db.add_all(
+            [
+                Task(
+                    user_id=test_user.id, project_id=None, title="Fix the diff editor"
+                ),
+                Task(user_id=test_user.id, project_id=None, title="Fix the sidebar"),
+            ]
+        )
+        test_db.commit()
+        _make_automation(test_db, test_user.id, title="Nightly dependency sweep")
+        _make_instance(
+            test_db, test_user.id, test_agent_type.id, name="Review the diff editor"
+        )
+
+        for q in ("fix editor", "editor fix", "fix-diff", "FIX  the   DIFF"):
+            body = authenticated_client.get(
+                "/api/v1/references", params={"q": q}
+            ).json()
+            assert [t["label"] for t in _kinds(body, "task")] == [
+                "Fix the diff editor"
+            ], q
+        body = authenticated_client.get(
+            "/api/v1/references", params={"q": "sweep nightly"}
+        ).json()
+        assert [a["label"] for a in _kinds(body, "automation")] == [
+            "Nightly dependency sweep"
+        ]
+        body = authenticated_client.get(
+            "/api/v1/references", params={"q": "diff review"}
+        ).json()
+        assert [s["label"] for s in _kinds(body, "session")] == [
+            "Review the diff editor"
+        ]
+
+    def test_a_session_word_may_match_its_folder(
+        self, authenticated_client, test_db, test_user, test_agent_type
+    ):
+        _make_instance(
+            test_db,
+            test_user.id,
+            test_agent_type.id,
+            name="Rotate the widget",
+            project="~/projects/garden",
+        )
+        body = authenticated_client.get(
+            "/api/v1/references", params={"q": "garden widget"}
+        ).json()
+        assert [s["label"] for s in _kinds(body, "session")] == ["Rotate the widget"]
+
+    def test_the_whole_phrase_ranks_above_scattered_words(
+        self, authenticated_client, test_db, test_user
+    ):
+        test_db.add_all(
+            [
+                Task(
+                    user_id=test_user.id, project_id=None, title="Editor, then fix it"
+                ),
+                Task(user_id=test_user.id, project_id=None, title="Quick fix editor"),
+            ]
+        )
+        test_db.commit()
+        body = authenticated_client.get(
+            "/api/v1/references", params={"q": "fix editor"}
+        ).json()
+        assert [t["label"] for t in _kinds(body, "task")] == [
+            "Quick fix editor",
+            "Editor, then fix it",
+        ]
 
     def test_identified_task_uses_its_identifier_as_the_token(
         self, authenticated_client

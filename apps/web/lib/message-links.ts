@@ -276,25 +276,33 @@ export function classifyWorkspacePath(
   if (rawPath === '') return { kind: 'inert' };
   // Without a working directory there is no panel to open the file in.
   if (!cwd) return { kind: 'inert' };
+  const path = toPosix(toAbsolutePath(rawPath, homeDir) ?? rawPath);
+  if (!isRooted(path) && !looksLikePath(path)) return { kind: 'inert' };
+  const relative = workspaceRelativePath(rawPath, { cwd, homeDir });
+  if (relative === null) return { kind: 'outside', path: rawPath };
+  if (relative === '') return { kind: 'inert' };
+  return { kind: 'file', file: { path: relative, ...(line ? { line } : {}) } };
+}
+
+/**
+ * `rawPath` relative to the session's working directory: `''` for that folder
+ * itself, null when the path is outside it (or there is no folder). Unlike
+ * classifyWorkspacePath it doesn't judge by shape; the caller asks the disk.
+ */
+export function workspaceRelativePath(
+  rawPath: string,
+  { cwd, homeDir }: WorkspaceContext,
+): string | null {
+  if (!cwd || rawPath === '') return null;
   // Both sides go through the same `~` expansion, so a tilde-stored project and
   // an absolute link into it still meet. With no home directory to expand
   // against they stay tilde-prefixed — which still compares correctly as long
   // as both sides are.
   const path = toPosix(toAbsolutePath(rawPath, homeDir) ?? rawPath);
   const root = toPosix(toAbsolutePath(cwd, homeDir) ?? cwd);
-  if (!isRooted(path) && !looksLikePath(path)) return { kind: 'inert' };
-
-  let relative: string | null;
-  if (isRooted(path)) {
-    relative = relativeTo(root, normalizeRooted(path));
-  } else {
-    const joined = normalizeSegments(path);
-    // `../` climbing out of the project survives normalisation as a leading
-    // `..`, which is exactly the "outside the workspace" case.
-    relative = joined.startsWith('..') ? null : joined;
-  }
-
-  if (relative === null) return { kind: 'outside', path: rawPath };
-  if (relative === '') return { kind: 'inert' }; // the project root itself
-  return { kind: 'file', file: { path: relative, ...(line ? { line } : {}) } };
+  if (isRooted(path)) return relativeTo(root, normalizeRooted(path));
+  const joined = normalizeSegments(path);
+  // `../` climbing out of the project survives normalisation as a leading
+  // `..`, which is exactly the "outside the workspace" case.
+  return joined.startsWith('..') ? null : joined;
 }

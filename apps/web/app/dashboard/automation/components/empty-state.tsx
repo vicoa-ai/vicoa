@@ -1,6 +1,7 @@
 'use client';
 
-import { CalendarClock, Plus } from 'lucide-react';
+import { Plus } from 'lucide-react';
+import { AutomationIcon } from '@/components/dashboard/automation-icon';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { AUTOMATION_TEMPLATES, type AutomationTemplate } from '../lib/templates';
@@ -22,7 +23,7 @@ export function AutomationEmptyState({
     <div className="custom-scrollbar flex h-full flex-col items-center overflow-y-auto px-6 pt-12 pb-10">
       <div className="w-full max-w-3xl">
         <div className="flex flex-col items-center text-center">
-          <CalendarClock className="h-8 w-8 text-muted-foreground/70" />
+          <AutomationIcon className="h-8 w-8 text-muted-foreground/70" />
           <h2 className="mt-4 text-base font-medium">No automations yet</h2>
           <p className="mt-1 text-sm text-muted-foreground">
             Schedule recurring tasks for your AI agents. Pick a template or start from scratch.

@@ -205,6 +205,9 @@ export interface ChatViewProps {
    *  used once the session has a machine and a folder to read it from;
    *  without it, file links render as plain text. */
   onOpenFile?: (path: string, line?: number) => void;
+  /** Shows a folder a message names in the Files tree (project-relative,
+   *  `''` for the project folder). Same conditions as `onOpenFile`. */
+  onOpenFolder?: (path: string) => void;
   /** The summary card's changed-lines count: show the session's changes. */
   onShowChanges?: () => void;
   /** The chat sits in a workspace tab, whose strip is its title row: its
@@ -221,6 +224,7 @@ export interface ChatViewProps {
 export function ChatView({
   instanceId,
   onOpenFile,
+  onOpenFolder,
   onShowChanges,
   actionsContainer = null,
   onAgentWorkingChange,
@@ -2518,7 +2522,9 @@ export function ChatView({
       <FileLinkProvider
         cwd={instance?.project ?? null}
         homeDir={instance?.home_dir ?? null}
+        machineId={instance?.machine_id ?? null}
         openFile={canOpenLinkedFiles ? handleOpenLinkedFile : null}
+        openFolder={canOpenLinkedFiles ? (onOpenFolder ?? null) : null}
       >
       <FindHighlightProvider query={findOpen ? findNeedle : ''} activeKey={findActiveKey}>
       <div className="relative flex-1 min-h-0">

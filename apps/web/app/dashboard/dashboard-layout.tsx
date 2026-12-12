@@ -17,7 +17,6 @@ import { cn } from '@/lib/utils';
 import {
   Kanban,
   ListTodo,
-  CalendarClock,
   Menu,
   LogOut,
   Key,
@@ -33,6 +32,7 @@ import {
   Search,
   Settings,
 } from 'lucide-react';
+import { AutomationIcon } from '@/components/dashboard/automation-icon';
 import { PrincipalAvatar } from '@/components/ui/principal-avatar';
 import { AccountPlanItem, SidebarPlanButton } from '@/components/billing/account-plan-item';
 import { UpgradeDialog } from '@/components/billing/upgrade-dialog';
@@ -453,7 +453,7 @@ function DashboardSidebar({
               onClick={() => handleTabClick('automation')}
               title="Automations"
             >
-              <CalendarClock className={cn("h-4 w-4", showSideBar && "mr-2")} />
+              <AutomationIcon className={cn("h-4 w-4", showSideBar && "mr-2")} />
               {showSideBar ? 'Automations' : null}
             </Button>
           )}

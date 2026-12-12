@@ -1,0 +1,25 @@
+.chip-textarea {
+  outline: none;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  cursor: text;
+}
+
+.chip-textarea[aria-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+/* A caller can set its own tint with --chip-textarea-placeholder. */
+.chip-textarea p.is-editor-empty:first-child::before,
+.chip-textarea-placeholder {
+  color: var(--chip-textarea-placeholder, hsl(var(--muted-foreground) / 0.5));
+  pointer-events: none;
+}
+
+.chip-textarea p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+}
+

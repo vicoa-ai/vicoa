@@ -34,7 +34,6 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Switch } from '@/components/ui/switch';
 import { MentionPromptField } from '@/components/mention-prompt-field';
 import { projectMentionTarget } from '@/lib/project-mention-target';
-import { referenceMarkdown } from '@/lib/reference-links';
 import { getPref, setPref } from '@/lib/desktop-prefs';
 import { agentsForProject, labelOwnerForProject, labelsForProject } from '@/lib/project-vocabulary';
 import type { Principal } from '@/lib/principals';
@@ -455,15 +454,12 @@ export function TaskDialog({
             projectPath={mentionPath}
             machineId={mentionTarget?.machineId}
             mentionsEnabled={!!mentionPath}
-            // A pick is written as a link to its page, as in the description
-            // editor on the task page: this text is all that's stored.
             referencesEnabled
-            referenceText={referenceMarkdown}
             referenceExclude={selfReference}
             // Every trigger, as the chat box lists them; `@` finds files once
             // the project has a linked folder.
             placeholder="Add description… @ for files, # for tasks or sessions, / for skills (for the agent to handle this task)"
-            // The wrapper must flex-grow for the textarea to fill the free
+            // The wrapper must flex-grow for the field to fill the free
             // space; without this the description sits at min-h-24 and leaves
             // dead space above the pills. With it, the description takes ALL
             // the room between the title and the pills when sub-tasks are off,
@@ -471,8 +467,8 @@ export function TaskDialog({
             wrapperClassName="flex min-h-0 flex-1 flex-col"
             containerClassName="flex min-h-0 flex-1 flex-col"
             className={cn(
-              'h-full w-full min-h-24 resize-none bg-transparent text-sm leading-relaxed',
-              'custom-scrollbar outline-none placeholder:text-muted-foreground/50',
+              'min-h-24 w-full flex-1 overflow-y-auto bg-transparent text-sm leading-relaxed',
+              'custom-scrollbar outline-none',
             )}
           />
 

@@ -2,7 +2,6 @@ import { Metadata } from 'next';
 import Image from 'next/image';
 import {
   ListChecks,
-  CalendarClock,
   Hash,
   Search,
   SquarePen,
@@ -16,6 +15,7 @@ import {
   Link2,
   Globe,
 } from 'lucide-react';
+import { AutomationIcon } from '@/components/dashboard/automation-icon';
 import { pageMetadata } from '@/lib/seo';
 
 export const metadata: Metadata = pageMetadata('/features', {
@@ -176,7 +176,7 @@ const cardFeatures: CardFeature[] = [
     ]
   },
   {
-    icon: <CalendarClock className="h-8 w-8" />,
+    icon: <AutomationIcon className="h-8 w-8" />,
     title: 'Automations',
     description: 'Schedule recurring agent runs so work happens without you.',
     details: [

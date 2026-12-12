@@ -32,7 +32,7 @@ import { TaskDetail } from '@/app/dashboard/tasks/[taskId]/task-detail';
 import { DetailPanel } from '@/app/dashboard/automation/components/detail-panel';
 import { SharedDetailPanel } from '@/app/dashboard/automation/components/shared-detail-panel';
 import type { DiffNav } from '@/components/files-git-panel/diff-editor';
-import { isMarkdownPath } from '@/components/files-git-panel/file-icon';
+import { isHtmlPath, isMarkdownPath } from '@/components/files-git-panel/file-icon';
 import { FileFindBar } from '@/components/files-git-panel/file-find-bar';
 import { isEditable } from '@/components/files-git-panel/file-tabs';
 import { FileViewer } from '@/components/files-git-panel/file-viewer';
@@ -140,6 +140,13 @@ export function ChatTabBody({ tab, actionsContainer }: TabBodyProps) {
     (path: string, line?: number) => wsRef.current.openFileAt(path, line, groupId),
     [wsRef, groupId],
   );
+  const onOpenFolder = useCallback(
+    (path: string) => {
+      if (path) wsRef.current.tree.focusDir(path);
+      wsRef.current.openBeside({ kind: 'files' }, groupId);
+    },
+    [wsRef, groupId],
+  );
   const onShowChanges = useCallback(
     () => wsRef.current.openBeside({ kind: 'changes' }, groupId),
     [wsRef, groupId],
@@ -160,6 +167,7 @@ export function ChatTabBody({ tab, actionsContainer }: TabBodyProps) {
         instanceId={instanceId}
         actionsContainer={actionsContainer}
         onOpenFile={hasFolder ? onOpenFile : undefined}
+        onOpenFolder={hasFolder ? onOpenFolder : undefined}
         onShowChanges={hasFolder ? onShowChanges : undefined}
         onAgentWorkingChange={onAgentWorkingChange}
         // The chat the URL names is the one in use (the last chat focused).
@@ -386,6 +394,7 @@ export function FilesTabBody() {
               dirtyPaths={ws.dirtyPaths}
               statuses={ws.changedStatus}
               changedDirs={ws.changedDirs}
+              focused={tree.focused}
             />
           </div>
         )}
@@ -444,7 +453,7 @@ export function FileTabBody({ tab }: TabBodyProps) {
     filesSnapshot.bases,
   );
 
-  const [markdownSource, setMarkdownSource] = useState(false);
+  const [sourceView, setSourceView] = useState(false);
   const [diffNav, setDiffNav] = useState<DiffNav | null>(null);
   const [diffSideBySide, setDiffSideBySide] = useState(false);
   useEffect(() => setDiffSideBySide(readFlag('vicoa:files:diff-side-by-side')), []);
@@ -493,12 +502,18 @@ export function FileTabBody({ tab }: TabBodyProps) {
   useEffect(() => setFindOpen(false), [mode]);
 
   const reveal = ws.reveal && ws.reveal.tabKey === tabKey(tab.ref) ? ws.reveal : null;
+  // A link to a line of a page means its source: the rendered page has no lines.
+  const revealsHtmlLine = !!reveal && isHtmlPath(basename(path));
+  useEffect(() => {
+    if (revealsHtmlLine) setSourceView(true);
+  }, [revealsHtmlLine, reveal?.nonce]);
 
   if (!ref) return null;
   if (!identity.hasFolder || !files) return <NoFolder />;
 
   const name = basename(path);
   const isMarkdown = isMarkdownPath(name);
+  const isHtml = isHtmlPath(name);
   const canEditHere = isEditable(state);
   const changed = ws.changedStatus.has(path);
   const staged = ws.stagedPaths.has(path);
@@ -563,13 +578,13 @@ export function FileTabBody({ tab }: TabBodyProps) {
                 </TipButton>
               </>
             )}
-            {isMarkdown && !inDiff && (
+            {(isMarkdown || isHtml) && !inDiff && (
               <TipButton
-                label={markdownSource ? 'Formatted view' : 'Source view'}
-                active={markdownSource}
-                onClick={() => setMarkdownSource((v) => !v)}
+                label={sourceView ? (isHtml ? 'Preview' : 'Formatted view') : 'Source view'}
+                active={sourceView}
+                onClick={() => setSourceView((v) => !v)}
               >
-                {markdownSource ? <Eye className="h-4 w-4" /> : <Code className="h-4 w-4" />}
+                {sourceView ? <Eye className="h-4 w-4" /> : <Code className="h-4 w-4" />}
               </TipButton>
             )}
             {ws.changedStatus.size > 0 && (
@@ -672,7 +687,8 @@ export function FileTabBody({ tab }: TabBodyProps) {
               machineId={identity.machineId}
               cwd={identity.cwd}
               onDownload={() => void download.start(path)}
-              markdownSource={markdownSource}
+              markdownSource={sourceView}
+              htmlSource={sourceView}
               diffSideBySide={diffSideBySide}
               revealLine={reveal ? { line: reveal.line, nonce: reveal.nonce } : undefined}
               onRevealed={ws.clearReveal}

@@ -11,11 +11,12 @@ import { AskUserQuestionPanel, type AskUserQuestionSubmitPayload, parseAskUserQu
 import { ChatAttachments, extractChatAttachments } from '@/components/chat-attachments';
 import { StandaloneThinkingCard, parseThinkingPayload } from '@/components/dashboard/thinking-card';
 import { CollapsibleUserMessage } from '@/components/dashboard/collapsible-user-message';
+import { UserMessageBody } from '@/components/dashboard/user-message-body';
 import { MessageActions } from '@/components/dashboard/message-actions';
 import { stripPermissionModeCommandTokens } from '@/lib/session-control-messages';
 import { isTextSelectionClick } from '@/lib/text-selection';
 import { CONTROL_COMMAND_JSON_REGEX, isControlEnvelope } from '@/lib/control-messages';
-import { HighlightedText, useFindHighlight } from '@/components/dashboard/chat-find-context';
+import { useFindHighlight } from '@/components/dashboard/chat-find-context';
 import { splitInlineReasoning } from '@/lib/inline-reasoning';
 
 export type UiAgentType = 'claude' | 'codex' | 'opencode';
@@ -224,13 +225,13 @@ export const MessageItem = memo(function MessageItem({ message, onOptionClick, o
               <div className="text-sm leading-relaxed font-mono">
                 {isUser ? (
                   <CollapsibleUserMessage>
-                    <div className="whitespace-pre-wrap break-words overflow-wrap-anywhere">
-                      {hasAnsi ? (
-                        parseAnsiToHtml(userVisibleContent)
-                      ) : (
-                        <HighlightedText text={userVisibleContent} query={findHit ? findQuery : ''} />
-                      )}
-                    </div>
+                    {hasAnsi ? (
+                      <div className="whitespace-pre-wrap break-words overflow-wrap-anywhere">
+                        {parseAnsiToHtml(userVisibleContent)}
+                      </div>
+                    ) : (
+                      <UserMessageBody text={userVisibleContent} findQuery={findHit ? findQuery : ''} />
+                    )}
                   </CollapsibleUserMessage>
                 ) : isToolUseContent(userVisibleContent) ? (
                   // Normally tool messages are grouped into 'tool-group' chat

@@ -20,13 +20,13 @@
 import { useMemo, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import {
-  CalendarClock,
   ChevronRight,
   ListTodo,
   LogOut,
   MoreHorizontal,
   PanelLeftOpen,
 } from 'lucide-react';
+import { AutomationIcon } from '@/components/dashboard/automation-icon';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -329,7 +329,7 @@ export function SidebarSharedWithMe({
                             )
                           }
                         >
-                          <CalendarClock className="h-3.5 w-3.5" />
+                          <AutomationIcon className="h-3.5 w-3.5" />
                           Automations
                         </DropdownMenuItem>
                       )}

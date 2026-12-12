@@ -21,7 +21,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { ArrowUpRight, Bot, CalendarClock, ListTodo, Menu, Plus, X } from 'lucide-react';
+import { ArrowUpRight, Bot, ListTodo, Menu, Plus, X } from 'lucide-react';
+import { AutomationIcon } from '@/components/dashboard/automation-icon';
 import type { LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -191,7 +192,7 @@ const NAV: { key?: ShareNav; label: string; icon: LucideIcon; href: string; pitc
   {
     key: 'automations',
     label: 'Automations',
-    icon: CalendarClock,
+    icon: AutomationIcon,
     href: '/dashboard/automation',
     pitch: 'Agent runs on a schedule: nightly reviews, weekly dependency bumps, whatever you would rather not babysit.',
   },

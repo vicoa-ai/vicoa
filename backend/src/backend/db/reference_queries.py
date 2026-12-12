@@ -27,8 +27,8 @@ referenced is read back from `task_activity`.
 import re
 from uuid import UUID
 
-from sqlalchemy import case, func, or_
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy import ColumnElement, and_, case, func, or_
+from sqlalchemy.orm import InstrumentedAttribute, Session, joinedload
 
 from shared import access
 from shared.database import AgentInstance, Automation, Project, Task, TaskActivity
@@ -90,6 +90,31 @@ def _short_id(value: UUID) -> str:
     return str(value)[:8]
 
 
+# `-` and `_` split words too, as a slug or a worktree name writes them.
+_TERM_SPLIT = re.compile(r"[\s_\-]+")
+
+
+def _query_terms(lowered: str) -> list[str]:
+    return [term for term in _TERM_SPLIT.split(lowered) if term]
+
+
+def _matches_every_term(
+    columns: list[InstrumentedAttribute[str | None]], terms: list[str]
+) -> ColumnElement[bool]:
+    """Each word of the query is somewhere in one of `columns`, in any order."""
+    return and_(
+        *(
+            or_(
+                *(
+                    func.lower(column).like(f"%{_escape_like(term)}%", escape="\\")
+                    for column in columns
+                )
+            )
+            for term in terms
+        )
+    )
+
+
 # ---------------------------------------------------------------------------
 # Candidates (the panel)
 # ---------------------------------------------------------------------------
@@ -120,20 +145,20 @@ def _session_candidates(
     if exclude_session_id is not None:
         query = query.filter(AgentInstance.id != exclude_session_id)
 
-    if lowered:
+    terms = _query_terms(lowered)
+    if terms:
         contains = f"%{_escape_like(lowered)}%"
         prefix = f"{_escape_like(lowered)}%"
-        name_match = func.lower(AgentInstance.name).like(contains, escape="\\")
-        project_match = func.lower(AgentInstance.project).like(contains, escape="\\")
         rank = case(
             (func.lower(AgentInstance.name) == lowered, 0),
             (func.lower(AgentInstance.name).like(prefix, escape="\\"), 1),
-            (name_match, 2),
-            else_=3,
+            (func.lower(AgentInstance.name).like(contains, escape="\\"), 2),
+            (_matches_every_term([AgentInstance.name], terms), 3),
+            else_=4,
         )
-        query = query.filter(or_(name_match, project_match)).order_by(
-            rank, AgentInstance.updated_at.desc()
-        )
+        query = query.filter(
+            _matches_every_term([AgentInstance.name, AgentInstance.project], terms)
+        ).order_by(rank, AgentInstance.updated_at.desc())
     else:
         query = query.order_by(AgentInstance.updated_at.desc())
 
@@ -170,17 +195,20 @@ def _task_candidates(
     query = db.query(Task).filter(owned_task_filter(user_id))
     closed_rank = case((Task.status.in_(CLOSED_TASK_STATUSES), 1), else_=0)
 
-    if lowered:
+    terms = _query_terms(lowered)
+    if terms:
         contains = f"%{_escape_like(lowered)}%"
         prefix = f"{_escape_like(lowered)}%"
-        title_match = func.lower(Task.title).like(contains, escape="\\")
         exact_id, partial_id = _identifier_conditions(user_id, lowered)
         rank = case(
             (func.lower(Task.title) == lowered, 0),
             (or_(func.lower(Task.title).like(prefix, escape="\\"), partial_id), 1),
-            else_=2,
+            (func.lower(Task.title).like(contains, escape="\\"), 2),
+            else_=3,
         )
-        query = query.filter(or_(title_match, partial_id)).order_by(
+        query = query.filter(
+            or_(_matches_every_term([Task.title], terms), partial_id)
+        ).order_by(
             # A full "VIC-38" names one task outright: it leads, done or not.
             case((exact_id, 0), else_=1),
             closed_rank,
@@ -218,24 +246,24 @@ def _task_candidates(
 def _automation_candidates(
     db: Session, user_id: UUID, lowered: str, limit: int
 ) -> list[dict]:
-    """Automations matched by title; an empty query lists the enabled ones."""
+    """Automations matched by title, enabled before paused. An empty query lists
+    paused ones too: a paused automation is still one you may want to discuss."""
     query = db.query(Automation).filter(Automation.user_id == user_id)
-    if lowered:
+    terms = _query_terms(lowered)
+    if terms:
         contains = f"%{_escape_like(lowered)}%"
         prefix = f"{_escape_like(lowered)}%"
-        title_match = func.lower(Automation.title).like(contains, escape="\\")
         rank = case(
             (func.lower(Automation.title) == lowered, 0),
             (func.lower(Automation.title).like(prefix, escape="\\"), 1),
-            else_=2,
+            (func.lower(Automation.title).like(contains, escape="\\"), 2),
+            else_=3,
         )
-        query = query.filter(title_match).order_by(
+        query = query.filter(_matches_every_term([Automation.title], terms)).order_by(
             Automation.enabled.desc(), rank, Automation.updated_at.desc()
         )
     else:
-        query = query.filter(Automation.enabled.is_(True)).order_by(
-            Automation.updated_at.desc()
-        )
+        query = query.order_by(Automation.enabled.desc(), Automation.updated_at.desc())
 
     rows = query.limit(limit).all()
     project_ids = resolve_automation_project_ids(db, rows)

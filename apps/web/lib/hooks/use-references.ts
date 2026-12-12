@@ -14,6 +14,8 @@ interface UseReferenceCandidatesOptions {
 
 interface UseReferenceCandidatesResult {
   items: ReferenceCandidate[];
+  /** The query `items` answer: behind `query` while a request is in flight. */
+  answeredQuery: string | null;
   isLoading: boolean;
   /** The backend has no `/references` route (older deployment, desktop-local
    * daemon). The caller hides the trigger entirely rather than showing an
@@ -38,6 +40,7 @@ export function useReferenceCandidates({
   enabled = true,
 }: UseReferenceCandidatesOptions): UseReferenceCandidatesResult {
   const [items, setItems] = useState<ReferenceCandidate[]>([]);
+  const [answeredQuery, setAnsweredQuery] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
@@ -62,11 +65,13 @@ export function useReferenceCandidates({
         });
         if (controller.signal.aborted) return;
         setItems(response.items);
+        setAnsweredQuery(query);
         setIsLoading(false);
       } catch (err) {
         if (controller.signal.aborted) return;
         if ((err as { status?: number }).status === 404) setUnavailable(true);
         setItems([]);
+        setAnsweredQuery(query);
         setIsLoading(false);
       }
     }, REFERENCE_DEBOUNCE_MS);
@@ -77,10 +82,12 @@ export function useReferenceCandidates({
   // Drop stale rows once the panel closes, so reopening `#` never flashes the
   // previous session's matches before the new request lands.
   useEffect(() => {
-    if (query === null) setItems([]);
+    if (query !== null) return;
+    setItems([]);
+    setAnsweredQuery(null);
   }, [query]);
 
   useEffect(() => () => abortRef.current?.abort(), []);
 
-  return { items, isLoading, unavailable };
+  return { items, answeredQuery, isLoading, unavailable };
 }

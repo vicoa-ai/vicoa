@@ -7,6 +7,7 @@ import { principalDisplayName, principalFromResponse } from '@/lib/principals';
 import { PrincipalAvatar } from '@/components/ui/principal-avatar';
 import { cancelQueuedMessage, steerQueuedMessage } from '@/lib/agent-instance-api';
 import { cn } from '@/lib/utils';
+import { userMessagePreview } from '@/lib/user-message-parts';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 
 /**
@@ -184,7 +185,7 @@ function QueuedMessageRow({
     <div className="group flex items-start gap-2 px-1 py-1">
       <span className="flex-1 min-w-0 text-xs leading-5 text-muted-foreground/80 whitespace-pre-wrap break-words line-clamp-2">
         {author && <QueuedAuthor person={author} />}
-        {text}
+        {userMessagePreview(text)}
       </span>
       {showSteering && (
         <span
