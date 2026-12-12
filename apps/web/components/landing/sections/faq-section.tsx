@@ -1,4 +1,5 @@
 import { FAQSection as BaseFAQSection } from '@/components/faq-section';
+import { IOS_APP_URL } from '@/components/download/download-catalog';
 
 export function FAQSection() {
   const faqs = [
@@ -48,7 +49,7 @@ export function FAQSection() {
         <span>
           Vicoa works on iOS (
           <a
-            href="http://apps.apple.com/sg/app/id6751626168"
+            href={IOS_APP_URL}
             className="text-blue-600 hover:text-blue-700 underline"
             target="_blank"
             rel="noopener noreferrer"

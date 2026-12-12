@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { Card } from '@/components/ui/card';
 import { ReportIssueDialog } from '@/components/dashboard/report-issue-dialog';
+import { IOS_APP_URL } from '@/components/download/download-catalog';
 import useSWR from 'swr';
 import type { AuthUser } from '@/lib/auth/user';
 import Image from 'next/image';
@@ -140,7 +141,7 @@ function MobileAppDownload() {
       {/* Left: store badges */}
       <div className="flex flex-col gap-6">
         <Link
-          href="http://apps.apple.com/sg/app/id6751626168"
+          href={IOS_APP_URL}
           target="_blank"
           rel="noopener noreferrer"
         >

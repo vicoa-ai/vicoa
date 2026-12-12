@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import posthog from 'posthog-js';
 import { cn } from '@/lib/utils';
+import { IOS_APP_URL } from '@/components/download/download-catalog';
 
 type PlatformAvailabilityProps = {
   className?: string;
@@ -43,7 +44,7 @@ export function PlatformAvailability({
   return (
     <div className={cn('flex items-center justify-center gap-3', className)}>
       <Link
-        href="http://apps.apple.com/sg/app/id6751626168"
+        href={IOS_APP_URL}
         target="_blank"
         rel="noopener noreferrer"
         aria-label="Open Vicoa on the App Store"

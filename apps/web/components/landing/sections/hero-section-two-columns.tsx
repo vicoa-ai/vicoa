@@ -1,5 +1,6 @@
 import { LiteYouTubeEmbed } from '@/components/ui/lite-youtube-embed';
 import { Terminal } from '@/components/terminal';
+import { IOS_APP_URL } from '@/components/download/download-catalog';
 import { ArrowRight } from 'lucide-react';
 import Image from 'next/image';
 import Link from 'next/link';
@@ -51,7 +52,7 @@ export function HeroSection({ variant = 'default' }: HeroSectionProps) {
             {/* Step 2: Download Apps */}
             <div className="flex flex-col sm:flex-row items-center lg:items-start sm:items-center gap-4 justify-center lg:justify-start">
               <div className="relative group">
-                <Link href="http://apps.apple.com/sg/app/id6751626168" target="_blank" rel="noopener noreferrer">
+                <Link href={IOS_APP_URL} target="_blank" rel="noopener noreferrer">
                   <Image
                     src="/images/appstore.webp"
                     alt="Download Vicoa on the App Store"

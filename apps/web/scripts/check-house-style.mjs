@@ -11,8 +11,11 @@
  * 3. Scrollbars: a scroll container (`overflow-auto`, `overflow-y-scroll`, …)
  *    styles its scrollbar.
  * 4. Shortcut labels: no literal ⌘ in UI text.
+ * 5. App Store links, in code and in the docs content: https on apps.apple.com,
+ *    no storefront country, and the iOS app linked only through IOS_APP_URL.
  *
- * Checks 2 to 4 read the TypeScript AST, so comments never match.
+ * Checks 2 to 4 read the TypeScript AST, so comments never match. Check 5 reads
+ * the text, since docs pages are MDX.
  *
  * Run: `node scripts/check-house-style.mjs` (part of `pnpm lint`).
  */
@@ -54,12 +57,22 @@ const THEME_EXEMPT_FILES = new Set([
 // The one module that turns a shortcut into ⌘ or Ctrl for the platform.
 const SHORTCUT_LABEL_MODULE = 'lib/desktop-shortcuts.ts';
 
+const IOS_APP_URL_MODULE = 'components/download/download-catalog.ts';
+const CONTENT_DIR = 'content';
+const CONTENT_FILE = /\.(mdx?|json|ya?ml)$/;
+// Blog and comparison article bodies are gitignored in this repo (.gitignore),
+// so a tree that has some copied in still passes.
+const CONTENT_IGNORED = /^content\/(?:blog|vs)\/[^/]+\.mdx$/;
+
 const HARDCODED_HEX =
   /\b(?:bg|text|border|ring|fill|stroke|from|via|to|shadow|decoration|outline|caret|accent|divide|placeholder)-\[#[0-9a-fA-F]{3,8}\b/;
 const SCROLL_CONTAINER = /(?<![\w-])overflow-(?:x-|y-)?(?:auto|scroll)(?![\w-])/;
 // `custom-scrollbar` (app/globals.css) is the default; the files panel's
 // SCROLL_STYLE, a hidden bar, or hand-written scrollbar CSS also count.
 const STYLED_SCROLLBAR = /custom-scrollbar|scrollbar-hidden|::-webkit-scrollbar|scrollbar-width|SCROLL_STYLE/;
+const STORE_LINK = /(?:https?:\/\/)?(?:apps|itunes)\.apple\.com\/[^\s"'`)\]>]*/g;
+const STOREFRONT = /^(?:https?:\/\/)?apps\.apple\.com\/[a-z]{2}\//;
+const TRAILING_PUNCTUATION = /[.,;:!?]+$/;
 const BROWSER_DIALOGS = new Set(['alert', 'confirm', 'prompt']);
 const GLOBAL_OBJECTS = new Set(['window', 'globalThis', 'self']);
 
@@ -76,17 +89,51 @@ const FIX = {
   shortcut:
     'Build shortcut labels with comboKeycaps/comboInline/modifierKeycaps from lib/desktop-shortcuts.ts: they ' +
     'show ⌘ on a Mac and Ctrl elsewhere. Compute them after mount, since they read navigator.',
+  appStore:
+    `In code, import IOS_APP_URL from ${IOS_APP_URL_MODULE}; in docs content, write that URL as it is. An ` +
+    'http:// store link costs a redirect, and a country path (/sg/) sends every visitor to that country\'s store.',
 };
 
-/** @param {string} abs @returns {string[]} */
-function walk(abs) {
+/** @param {string} abs @param {RegExp} [pattern] @returns {string[]} */
+function walk(abs, pattern = /\.(tsx?|jsx?)$/) {
   const out = [];
   for (const entry of readdirSync(abs)) {
     if (entry === 'node_modules' || entry === '.next') continue;
     const full = join(abs, entry);
-    if (statSync(full).isDirectory()) out.push(...walk(full));
-    else if (/\.(tsx?|jsx?)$/.test(entry)) out.push(full);
+    if (statSync(full).isDirectory()) out.push(...walk(full, pattern));
+    else if (pattern.test(entry)) out.push(full);
   }
+  return out;
+}
+
+const IOS_APP_URL = readFileSync(join(WEB_ROOT, IOS_APP_URL_MODULE), 'utf8').match(
+  /export const IOS_APP_URL = '([^']+)'/,
+)?.[1];
+if (!IOS_APP_URL) {
+  console.error(`✖ No \`export const IOS_APP_URL = '…'\` in ${IOS_APP_URL_MODULE}; check 5 needs it.`);
+  process.exit(1);
+}
+const IOS_APP_ID = IOS_APP_URL.match(/id\d+/)?.[0];
+
+function appStoreViolations(rel, text, isContent) {
+  const out = [];
+  text.split('\n').forEach((line, i) => {
+    const at = `${rel}:${i + 1}`;
+    if (!isContent && IOS_APP_ID && rel !== IOS_APP_URL_MODULE && line.includes(IOS_APP_ID)) {
+      out.push(`${at}  ${IOS_APP_ID}  (import IOS_APP_URL)`);
+      return;
+    }
+    for (const [match] of line.matchAll(STORE_LINK)) {
+      const link = match.replace(TRAILING_PUNCTUATION, '');
+      if (link.startsWith('http://') || link.includes('itunes.apple.com')) {
+        out.push(`${at}  ${link}  (use https://apps.apple.com)`);
+      } else if (STOREFRONT.test(link)) {
+        out.push(`${at}  ${link}  (drop the country)`);
+      } else if (isContent && IOS_APP_ID && link.includes(IOS_APP_ID) && link !== IOS_APP_URL) {
+        out.push(`${at}  ${link}  (write ${IOS_APP_URL})`);
+      }
+    }
+  });
   return out;
 }
 
@@ -139,7 +186,7 @@ function classExpression(node) {
   return top;
 }
 
-const violations = { theme: [], dialog: [], scrollbar: [], shortcut: [] };
+const violations = { theme: [], dialog: [], scrollbar: [], shortcut: [], appStore: [] };
 
 for (const dir of SCAN_DIRS) {
   let files;
@@ -152,6 +199,7 @@ for (const dir of SCAN_DIRS) {
     const rel = relative(WEB_ROOT, file).split(sep).join('/');
     if (isTestFile(rel)) continue;
     const text = readFileSync(file, 'utf8');
+    violations.appStore.push(...appStoreViolations(rel, text, false));
 
     if ((dir === 'components' || dir === 'app') && !isThemeExempt(rel)) {
       text.split('\n').forEach((line, i) => {
@@ -204,11 +252,18 @@ for (const dir of SCAN_DIRS) {
   }
 }
 
+for (const file of walk(join(WEB_ROOT, CONTENT_DIR), CONTENT_FILE)) {
+  const rel = relative(WEB_ROOT, file).split(sep).join('/');
+  if (CONTENT_IGNORED.test(rel)) continue;
+  violations.appStore.push(...appStoreViolations(rel, readFileSync(file, 'utf8'), true));
+}
+
 const TITLES = {
   theme: 'Hardcoded theme colours in app chrome',
   dialog: 'Browser dialogs',
   scrollbar: 'Scroll containers on the default browser scrollbar',
   shortcut: 'A literal ⌘ in UI text',
+  appStore: 'App Store links',
 };
 
 let failed = false;
@@ -220,4 +275,4 @@ for (const [key, list] of Object.entries(violations)) {
   console.error(`\n  ${FIX[key]}\n`);
 }
 if (failed) process.exit(1);
-console.log('✓ House style: theme colours, dialogs, scrollbars, shortcut labels.');
+console.log('✓ House style: theme colours, dialogs, scrollbars, shortcut labels, App Store links.');

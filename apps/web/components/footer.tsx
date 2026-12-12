@@ -4,6 +4,7 @@ import { Linkedin, Bell, Mail, Star } from 'lucide-react';
 import { DiscordIcon } from '@/components/discord-icon';
 import { GithubIcon } from '@/components/github-icon';
 import { XIcon } from '@/components/x-icon';
+import { IOS_APP_URL } from '@/components/download/download-catalog';
 import {
   CONTACT_EMAIL,
   DISCORD_INVITE_URL,
@@ -56,7 +57,7 @@ export function Footer() {
             <h3 className="text-white mb-4">Product</h3>
             <ul className="space-y-3 text-sm">
               <li><a href="/download" className="hover:text-blue-400 transition-colors">Download</a></li>
-              <li><a href="http://apps.apple.com/sg/app/id6751626168" className="hover:text-blue-400 transition-colors">iOS App</a></li>
+              <li><a href={IOS_APP_URL} className="hover:text-blue-400 transition-colors">iOS App</a></li>
               <li><a href="https://play.google.com/store/apps/details?id=ai.vicoa" className="hover:text-blue-400 transition-colors">Android App</a></li>
               <li><a href="/dashboard" className="hover:text-blue-400 transition-colors">Web App</a></li>
             </ul>
