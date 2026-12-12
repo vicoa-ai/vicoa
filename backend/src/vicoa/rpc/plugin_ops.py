@@ -578,14 +578,24 @@ def install_plugin(
         if err is not None:
             return err
         assert src is not None
+        real_root = os.path.realpath(src)
         if subdir:
             cleaned = os.path.normpath(subdir.strip().strip("/"))
             if cleaned.startswith("..") or os.path.isabs(cleaned):
                 return {"error": "invalid_subdir"}
             src = src / cleaned
+        real_src = os.path.realpath(src)
+        if real_src != real_root and not _is_inside(real_src, real_root):
+            return {"error": "invalid_subdir"}
+        src = Path(real_src)
 
         if not (src / _PLUGIN_JSON).is_file():
             return {"error": "manifest_not_found"}
+        if not _is_inside(os.path.realpath(src / _PLUGIN_JSON), real_src):
+            return {
+                "error": "invalid_manifest",
+                "detail": "plugin.json links outside the plugin",
+            }
 
         manifest, errors = _load_manifest(src)
         if manifest is None:
