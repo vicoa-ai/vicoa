@@ -5,6 +5,14 @@ description: Release notes for the Vicoa CLI and daemon — new agent support, b
 
 # Vicoa CLI
 
+### v1.10.9
+12 December, 2026
+- Usage readings now say which account they belong to, with its email or login and its plan, for Claude Code, Codex and Copilot, so two accounts of the same agent show up as two
+- Claude Code's usage now includes the weekly limit of a single model, such as Fable weekly, next to the account's own limits
+- Installing a skill from a git repository no longer copies in what a symlink points to when it is outside the skill, such as a file elsewhere on your computer. Those links are skipped, and links between the skill's own files are kept as links
+- Searching for a `#` reference matches each word in any order and splits words at `-` and `_`, so a worktree or slug is found by its parts. Paused automations are listed too, after the enabled ones
+- Fix an agent's "used Xh ago" being off by your time zone. Its last active time is now sent in UTC
+
 ### v1.10.8
 11 December, 2026
 - The daemon now asks each installed agent CLI which models it offers and which efforts each model takes, so the app's model pickers show what is actually on that computer instead of a list built into Vicoa. It reads them again at start, on Rescan, after you install an agent, and when its CLI or config changes
