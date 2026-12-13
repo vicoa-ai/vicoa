@@ -108,8 +108,6 @@ type EventMap = {
   };
   desktop_onboarding_scan_rescanned: { installed_count: number };
   desktop_onboarding_scan_continued: { skipped: boolean };
-  desktop_onboarding_mobile_viewed: Record<string, never>;
-  desktop_onboarding_mobile_continued: { opened_store: boolean };
   desktop_onboarding_completed: { installed_count: number };
 
   // ── Shared business events (existing names, split by the `source` super
@@ -335,20 +333,6 @@ export function trackScanRescanned(installedCount: number): void {
 
 export function trackScanContinued(skipped: boolean): void {
   capture('desktop_onboarding_scan_continued', { skipped });
-}
-
-// ── Get the phone app ───────────────────────────────────────────────────────
-
-export function trackMobileViewed(): void {
-  capture('desktop_onboarding_mobile_viewed');
-}
-
-/**
- * `opened_store`: a QR code or store badge was clicked first. The step can't see
- * a phone scanning the QR, so this is the nearest signal for "did they get it".
- */
-export function trackMobileContinued(openedStore: boolean): void {
-  capture('desktop_onboarding_mobile_continued', { opened_store: openedStore });
 }
 
 // ── Paywall + checkout ──────────────────────────────────────────────────────

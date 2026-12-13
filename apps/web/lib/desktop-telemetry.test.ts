@@ -193,16 +193,6 @@ describe('step events', () => {
     expect(onlyCapture()).toEqual(['desktop_onboarding_scan_continued', { skipped: true }]);
   });
 
-  it('mobile_viewed carries no payload', () => {
-    t.trackMobileViewed();
-    expect(onlyCapture()).toEqual(['desktop_onboarding_mobile_viewed', undefined]);
-  });
-
-  it('mobile_continued records whether a store link was opened first', () => {
-    t.trackMobileContinued(true);
-    expect(onlyCapture()).toEqual(['desktop_onboarding_mobile_continued', { opened_store: true }]);
-  });
-
   it('onboarding_completed carries the final count', () => {
     t.trackOnboardingCompleted(2);
     expect(onlyCapture()).toEqual(['desktop_onboarding_completed', { installed_count: 2 }]);

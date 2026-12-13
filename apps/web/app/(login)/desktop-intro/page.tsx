@@ -154,11 +154,9 @@ export default function DesktopIntroPage() {
             )}
           >
             <SlideView slide={slide} size="lg" fillHeight={false} />
-            {isWelcome && <div className="mt-8">{actions}</div>}
+            <div className="mt-8 flex shrink-0 justify-center">{actions}</div>
           </div>
         </div>
-
-        {!isWelcome && <div className="mt-6 flex shrink-0 justify-center">{actions}</div>}
       </div>
     </div>
   );
