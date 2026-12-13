@@ -122,7 +122,7 @@ class SessionCard extends StatelessWidget {
               },
             );
 
-            if (result == 'deleted' || result == 'renamed' || result == 'closed') {
+            if (result == 'deleted' || result == 'renamed' || result == 'closed' || result == 'moved') {
               if (result == 'deleted') {
                 onRemoveInstance(instance['id'] as String);
               }

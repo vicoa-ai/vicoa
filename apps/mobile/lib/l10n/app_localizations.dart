@@ -4010,6 +4010,12 @@ abstract class AppLocalizations {
   /// **'Edit title'**
   String get sessionInfoEditTitle;
 
+  /// No description provided for @sessionInfoFolder.
+  ///
+  /// In en, this message translates to:
+  /// **'Folder'**
+  String get sessionInfoFolder;
+
   /// No description provided for @sessionInfoId.
   ///
   /// In en, this message translates to:
@@ -4033,6 +4039,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Machine'**
   String get sessionInfoMachine;
+
+  /// No description provided for @sessionInfoMoveFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed to move session'**
+  String get sessionInfoMoveFailed;
 
   /// No description provided for @sessionInfoNameThisSession.
   ///
@@ -4087,6 +4099,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Started From'**
   String get sessionInfoStartedFrom;
+
+  /// No description provided for @sessionInfoUnknownProject.
+  ///
+  /// In en, this message translates to:
+  /// **'Unknown project'**
+  String get sessionInfoUnknownProject;
 
   /// No description provided for @sessionInfoViewMachine.
   ///

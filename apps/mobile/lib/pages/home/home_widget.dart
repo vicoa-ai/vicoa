@@ -1068,6 +1068,10 @@ class _HomeWidgetState extends State<HomeWidget>
         instance['name'] = newName;
         if (mounted) setState(() {});
       },
+      onProjectChanged: (projectId) {
+        instance['project_id'] = projectId;
+        if (mounted) setState(() {});
+      },
     );
     await _model.loadAgents();
     if (mounted) setState(() {});

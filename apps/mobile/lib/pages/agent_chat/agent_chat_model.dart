@@ -1,6 +1,7 @@
 import '/flutter_flow/app_locale.dart';
 import '/l10n/app_localizations.dart';
 import '/pages/common/session_actions.dart';
+import '/pages/session_info_sheet/session_project_row.dart' show isOwnSession;
 import '/flutter_flow/flutter_flow_util.dart';
 import '/custom_code/actions/index.dart' as actions;
 import '/custom_code/actions/ws_protocol.dart' as ws_protocol;
@@ -84,7 +85,7 @@ class AgentChatModel extends FlutterFlowModel<AgentChatWidget>
   // this person. Shown in place of the error state, with no Retry.
   bool sessionUnavailable = false;
   String? projectRoot; // Project root resolved from the instance record (project + home_dir)
-  String? sessionChangeType; // Track session changes: 'renamed', 'deleted', null for no changes
+  String? sessionChangeType; // Track session changes: 'renamed', 'moved', 'closed', 'deleted', null for no changes
   AgentPermissionMode permissionMode = AgentPermissionMode.defaultMode;
   AgentPermissionMode? pendingPermissionMode;
 
@@ -176,17 +177,7 @@ String? latestWebPreviewUrl;
   @override
   bool get referencesEnabled => !isWelcomeDemoInstance(instanceId) && isSessionOwner;
 
-  /// Whether the signed-in user owns this session. The details carry
-  /// `is_owner`; a row opened from Home's "Shared with me" doesn't until they
-  /// load, but carries its `owner`, which only someone else's session has.
-  /// Neither (an older backend) reads as the owner, as it always did.
-  bool get isSessionOwner {
-    final data = instanceData;
-    if (data is! Map) return true;
-    final flag = data['is_owner'];
-    if (flag is bool) return flag;
-    return data['owner'] is! Map;
-  }
+  bool get isSessionOwner => isOwnSession(instanceData);
 
   /// Whether the user may write in this session: its owner, or someone it was
   /// shared with for writing (`access_level` WRITE, from the details). Anyone
