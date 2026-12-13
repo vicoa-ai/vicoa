@@ -25,7 +25,10 @@ engine = create_engine(
     pool_pre_ping=True,
     connect_args={
         "connect_timeout": 10,
-        "options": "-c statement_timeout=30000",
+        # The time columns without a zone hold UTC, and Postgres converts an
+        # aware value into them (and compares one with them) in the session's
+        # TimeZone, so pin it whatever the server's default is.
+        "options": "-c statement_timeout=30000 -c timezone=UTC",
         # Client-side TCP keepalives (libpq). Mirrors the server-side
         # settings on vicoa-backend-db so both ends detect dead sockets
         # within ~60s instead of the kernel default 2h.
