@@ -194,6 +194,12 @@ abstract class AppLocalizations {
   /// **'Labels'**
   String get tasksLabelsButton;
 
+  /// No description provided for @tasksNoLabelsYet.
+  ///
+  /// In en, this message translates to:
+  /// **'No labels yet'**
+  String get tasksNoLabelsYet;
+
   /// No description provided for @tasksPropPriority.
   ///
   /// In en, this message translates to:

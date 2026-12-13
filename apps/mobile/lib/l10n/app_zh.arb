@@ -16,6 +16,7 @@
   "tasksDisplay": "显示",
   "tasksNoProject": "无项目",
   "tasksLabelsButton": "标签",
+  "tasksNoLabelsYet": "还没有标签",
   "tasksPropPriority": "优先级",
   "tasksPropProject": "项目",
   "tasksPropStatus": "状态",

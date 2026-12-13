@@ -58,6 +58,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get tasksLabelsButton => 'Labels';
 
   @override
+  String get tasksNoLabelsYet => 'No labels yet';
+
+  @override
   String get tasksPropPriority => 'Priority';
 
   @override

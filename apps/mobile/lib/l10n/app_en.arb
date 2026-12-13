@@ -16,6 +16,7 @@
   "tasksDisplay": "Display",
   "tasksNoProject": "No project",
   "tasksLabelsButton": "Labels",
+  "tasksNoLabelsYet": "No labels yet",
   "tasksPropPriority": "Priority",
   "tasksPropProject": "Project",
   "tasksPropStatus": "Status",

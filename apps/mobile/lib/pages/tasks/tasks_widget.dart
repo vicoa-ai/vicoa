@@ -328,10 +328,8 @@ class _TasksWidgetState extends State<TasksWidget> {
     }
   }
 
-  /// Anchored filter/display dropdown under the header icon — see
-  /// `task_filter_panel.dart` (styled like the Home agent-filters panel, with
-  /// "Project" and "Relation to me" filter sections and a multi-select
-  /// "Display" section).
+  /// Anchored filter/display dropdown under the header icon; see
+  /// `task_filter_panel.dart`.
   Future<void> _showFilterMenu() async {
     HapticFeedback.lightImpact();
     await showTaskFilterPanel(
@@ -344,12 +342,9 @@ class _TasksWidgetState extends State<TasksWidget> {
     );
   }
 
-  /// Clears every filter in the filter panel: project and Relation to me.
   void _clearFilters() {
     HapticFeedback.lightImpact();
-    _model
-      ..clearRelationFilter()
-      ..setProjectFilter(null);
+    _model.clearFilters();
   }
 
   // --- build -----------------------------------------------------------------
@@ -436,9 +431,10 @@ class _TasksWidgetState extends State<TasksWidget> {
       );
     }
     final visible = _model.filteredTasks;
-    if (visible.isEmpty && _model.relationFilter.isNotEmpty) {
+    final labelFiltered = _model.activeLabelFilter.isNotEmpty;
+    if (visible.isEmpty && (_model.relationFilter.isNotEmpty || labelFiltered)) {
       // Only when nothing else narrows the list is "nothing waits on you" true.
-      final waitingOnly = _model.projectFilter == null && _model.relationFilter.length == 1 && _model.relationFilter.contains(kTaskRelationWaiting);
+      final waitingOnly = _model.projectFilter == null && !labelFiltered && _model.relationFilter.length == 1 && _model.relationFilter.contains(kTaskRelationWaiting);
       return _MessageState(
         icon: Icons.checklist_rounded,
         title: waitingOnly ? l10n.tasksNothingWaitingOnYou : l10n.tasksNoMatchingTasks,
