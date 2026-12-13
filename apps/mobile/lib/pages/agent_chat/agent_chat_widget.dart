@@ -2800,6 +2800,13 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
         _model.sessionChangeType = 'renamed';
         if (mounted) safeSetState(() {});
       },
+      onProjectChanged: (projectId) {
+        _model.instanceData?['project_id'] = projectId;
+        if (widget.instanceData is Map) {
+          widget.instanceData['project_id'] = projectId;
+        }
+        _model.sessionChangeType ??= 'moved';
+      },
     );
   }
 

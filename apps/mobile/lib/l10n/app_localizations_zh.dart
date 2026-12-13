@@ -2109,6 +2109,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sessionInfoEditTitle => '编辑标题';
 
   @override
+  String get sessionInfoFolder => '文件夹';
+
+  @override
   String get sessionInfoId => 'ID';
 
   @override
@@ -2119,6 +2122,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sessionInfoMachine => '机器';
+
+  @override
+  String get sessionInfoMoveFailed => '移动任务失败';
 
   @override
   String get sessionInfoNameThisSession => '为此任务命名';
@@ -2146,6 +2152,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sessionInfoStartedFrom => '启动';
+
+  @override
+  String get sessionInfoUnknownProject => '未知项目';
 
   @override
   String get sessionInfoViewMachine => '查看机器';

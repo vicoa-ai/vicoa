@@ -172,6 +172,7 @@ class SessionActions {
     required dynamic instanceData,
     required String firebaseEventName,
     ValueChanged<String>? onTitleChanged,
+    ValueChanged<String?>? onProjectChanged,
   }) async {
     logFirebaseEvent(firebaseEventName);
     await showModalBottomSheet(
@@ -184,6 +185,7 @@ class SessionActions {
         instanceId: instanceId,
         instanceData: instanceData,
         onTitleChanged: onTitleChanged,
+        onProjectChanged: onProjectChanged,
       ),
     );
   }

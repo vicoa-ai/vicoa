@@ -3,6 +3,7 @@ import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import '/l10n/app_localizations.dart';
 import '/components/agent_type_icon/agent_type_icon_widget.dart';
+import '/pages/common/session_actions.dart';
 import '/pages/snack_bar/snack_bar_widget.dart';
 import '/pages/machine_detail/machine_detail_widget.dart';
 import '/pages/worktrees/worktrees_widget.dart';
@@ -14,6 +15,7 @@ import 'package:flutter/services.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'session_info_sheet_model.dart';
+import 'session_project_row.dart';
 export 'session_info_sheet_model.dart';
 
 class SessionInfoSheetWidget extends StatefulWidget {
@@ -22,11 +24,13 @@ class SessionInfoSheetWidget extends StatefulWidget {
     required this.instanceId,
     required this.instanceData,
     this.onTitleChanged,
+    this.onProjectChanged,
   });
 
   final String instanceId;
   final dynamic instanceData;
   final ValueChanged<String>? onTitleChanged;
+  final ValueChanged<String?>? onProjectChanged;
 
   @override
   State<SessionInfoSheetWidget> createState() => _SessionInfoSheetWidgetState();
@@ -37,6 +41,7 @@ class _SessionInfoSheetWidgetState extends State<SessionInfoSheetWidget>
   late SessionInfoSheetModel _model;
   bool _isTitleFocused = false;
   bool _isDisposed = false;
+  List<dynamic> _projects = FFAppState().cachedProjects;
 
   @override
   void setState(VoidCallback callback) {
@@ -57,6 +62,27 @@ class _SessionInfoSheetWidgetState extends State<SessionInfoSheetWidget>
 
     _loadMachineIfNeeded();
     _loadWorktreeBranchIfNeeded();
+    _loadProjects();
+  }
+
+  Future<void> _loadProjects() async {
+    final fetched = await actions.apiGetProjects(includeArchived: true);
+    // [] is also what a failed fetch answers: keep the stored list then.
+    if (fetched.isEmpty || !mounted || _isDisposed) return;
+    safeSetState(() => _projects = fetched);
+  }
+
+  Future<bool> _moveToProject(String? projectId) async {
+    final result = await actions.apiUpdateAgentInstance(widget.instanceId, {'project_id': projectId});
+    return result is Map;
+  }
+
+  void _onProjectMoved(String? projectId) {
+    if (widget.instanceData is Map) {
+      (widget.instanceData as Map)['project_id'] = projectId;
+    }
+    patchCachedInstance(widget.instanceId, {'project_id': projectId});
+    widget.onProjectChanged?.call(projectId);
   }
 
   void _onTitleFocusChange() {
@@ -374,11 +400,23 @@ class _SessionInfoSheetWidgetState extends State<SessionInfoSheetWidget>
                       ]),
                       const SizedBox(height: 16.0),
                       _buildGroup(theme, [
+                        if (canMoveSessionToProject(id, widget.instanceData, _projects))
+                          SessionProjectRow(
+                            projects: _projects,
+                            currentProjectId: _readField('project_id')?.toString(),
+                            move: _moveToProject,
+                            showMessage: (message) => SessionActions.showSnack(
+                              context,
+                              message,
+                              waitTime: SessionActions.errorSnackMs,
+                            ),
+                            onMoved: _onProjectMoved,
+                          ),
                         if (_machineId() != null) _buildMachineRow(theme),
                         if (project != null)
                           _buildInfoRow(
                             theme,
-                            label: AppLocalizations.of(context).sessionInfoProject,
+                            label: AppLocalizations.of(context).sessionInfoFolder,
                             value: project,
                             icon: Icons.folder_outlined,
                           ),

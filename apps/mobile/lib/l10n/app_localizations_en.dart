@@ -2203,6 +2203,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sessionInfoEditTitle => 'Edit title';
 
   @override
+  String get sessionInfoFolder => 'Folder';
+
+  @override
   String get sessionInfoId => 'ID';
 
   @override
@@ -2213,6 +2216,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sessionInfoMachine => 'Machine';
+
+  @override
+  String get sessionInfoMoveFailed => 'Failed to move session';
 
   @override
   String get sessionInfoNameThisSession => 'Name this session';
@@ -2240,6 +2246,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sessionInfoStartedFrom => 'Started From';
+
+  @override
+  String get sessionInfoUnknownProject => 'Unknown project';
 
   @override
   String get sessionInfoViewMachine => 'View machine';
