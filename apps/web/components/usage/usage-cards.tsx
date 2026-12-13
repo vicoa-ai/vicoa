@@ -1,6 +1,7 @@
 'use client';
 
 import { AgentTypeIcon } from '@/components/dashboard/agent-type-icon';
+import { UsageBar } from '@/components/usage/usage-bar';
 import type { SessionUsageWindow } from '@/lib/backend-api';
 import {
   percentFor,
@@ -150,9 +151,7 @@ function UsageWindowRow({
             {Math.round(pct)}% {percentMode}
           </span>
         </div>
-        <div className="h-1.5 w-full overflow-hidden rounded-full bg-foreground/10">
-          <div className="h-full rounded-full bg-muted-foreground" style={{ width: `${pct}%` }} />
-        </div>
+        <UsageBar pct={pct} className="h-1.5 w-full" />
         {reset && <div className="truncate text-[11px] text-muted-foreground/70">{reset}</div>}
       </div>
     </div>

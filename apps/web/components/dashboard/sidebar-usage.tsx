@@ -1,11 +1,12 @@
 'use client';
 
-import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { Fragment, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import Link from 'next/link';
 import { RotateCw, Settings2 } from 'lucide-react';
 
 import { AgentTypeIcon } from '@/components/dashboard/agent-type-icon';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { UsageBar } from '@/components/usage/usage-bar';
 import { UsageAccounts } from '@/components/usage/usage-cards';
 import { UsageRing } from '@/components/usage/usage-ring';
 import { useGlobalUsage } from '@/lib/contexts/global-usage-context';
@@ -105,11 +106,10 @@ export function SidebarUsage({ className }: { className?: string }) {
 }
 
 /**
- * How much the line has room for, richest first: every window with a ring, a
- * percent and its name; without the names; percents alone; and last, each
+ * How much the line has room for, richest first; `highest` keeps each
  * provider's highest window only, so no provider is cut off.
  */
-const LAYOUTS = ['full', 'rings', 'numbers', 'highest'] as const;
+const LAYOUTS = ['named-bars', 'bars', 'named-rings', 'rings', 'numbers', 'highest'] as const;
 type LineLayout = (typeof LAYOUTS)[number];
 
 function AdaptiveLine({ line, percentMode }: { line: SidebarLineProvider[]; percentMode: UsagePercentMode }) {
@@ -122,7 +122,7 @@ function AdaptiveLine({ line, percentMode }: { line: SidebarLineProvider[]; perc
       <span ref={measureRef} aria-hidden className="pointer-events-none invisible absolute left-0 top-0 flex flex-col">
         {LAYOUTS.map((candidate) => (
           <span key={candidate} className="w-max">
-            <LineItems line={line} percentMode={percentMode} layout={candidate} />
+            <LineItems line={line} percentMode={percentMode} layout={candidate} measuring />
           </span>
         ))}
       </span>
@@ -134,7 +134,7 @@ function useFittingLayout(
   boxRef: RefObject<HTMLSpanElement | null>,
   measureRef: RefObject<HTMLSpanElement | null>,
 ): LineLayout {
-  const [layout, setLayout] = useState<LineLayout>('full');
+  const [layout, setLayout] = useState<LineLayout>('named-rings');
   useLayoutEffect(() => {
     const box = boxRef.current;
     const copies = measureRef.current;
@@ -165,11 +165,16 @@ function LineItems({
   line,
   percentMode,
   layout,
+  measuring = false,
 }: {
   line: SidebarLineProvider[];
   percentMode: UsagePercentMode;
   layout: LineLayout;
+  measuring?: boolean;
 }) {
+  if (layout === 'named-bars' || layout === 'bars') {
+    return <BarItems line={line} percentMode={percentMode} named={layout === 'named-bars'} measuring={measuring} />;
+  }
   const compact = layout === 'numbers' || layout === 'highest';
   return (
     <span className={cn('flex items-center whitespace-nowrap', compact ? 'gap-2' : 'gap-3')}>
@@ -182,11 +187,55 @@ function LineItems({
               <span key={w.key} className="flex items-center gap-1">
                 {!compact && <UsageRing pct={pct} size={12} />}
                 <span className="tabular-nums">{Math.round(pct)}%</span>
-                {layout === 'full' && <span className="text-muted-foreground/60">{w.short}</span>}
+                {layout === 'named-rings' && <span className="text-muted-foreground/60">{w.short}</span>}
               </span>
             );
           })}
         </span>
+      ))}
+    </span>
+  );
+}
+
+/**
+ * Siblings in one row, not grouped per provider, so every bar takes an equal
+ * share of the room the text leaves.
+ */
+function BarItems({
+  line,
+  percentMode,
+  named,
+  measuring,
+}: {
+  line: SidebarLineProvider[];
+  percentMode: UsagePercentMode;
+  named: boolean;
+  measuring: boolean;
+}) {
+  return (
+    <span className="flex min-w-0 flex-1 items-center gap-1.5 whitespace-nowrap">
+      {line.map((provider, p) => (
+        <Fragment key={provider.provider}>
+          <AgentTypeIcon
+            agentTypeName={provider.provider}
+            size={12}
+            whiteForOpenAI
+            className={cn(p > 0 && 'ml-1.5')}
+          />
+          {provider.windows.map((w, i) => {
+            const pct = percentFor(w.usedPct, percentMode);
+            return (
+              <Fragment key={w.key}>
+                {named && <span className={cn('text-muted-foreground/60', i > 0 && 'ml-1')}>{w.short}</span>}
+                <UsageBar
+                  pct={pct}
+                  className={cn('h-1', measuring ? 'w-8' : 'min-w-8 flex-1', !named && i > 0 && 'ml-1')}
+                />
+                <span className="tabular-nums">{Math.round(pct)}%</span>
+              </Fragment>
+            );
+          })}
+        </Fragment>
       ))}
     </span>
   );
