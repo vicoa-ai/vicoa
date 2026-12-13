@@ -3,6 +3,7 @@ import 'dart:async' show unawaited;
 import 'package:flutter/material.dart';
 
 import '/custom_code/actions/index.dart' as actions;
+import '/custom_code/utils/task_label_filter.dart';
 import '/custom_code/utils/task_relation.dart';
 import '/custom_code/utils/task_utils.dart' as tutils;
 import '/flutter_flow/flutter_flow_util.dart';
@@ -10,8 +11,8 @@ import '/pages/common/filter_panel.dart' show filterByProject;
 import 'tasks_widget.dart' show TasksWidget;
 
 /// State for the Tasks list. Fetches tasks + projects + labels over REST, holds
-/// the local project and Relation to me filters, card display options and
-/// per-status collapse state (all remembered across launches in
+/// the local project, Relation to me and Labels filters, card display options
+/// and per-status collapse state (all remembered across launches in
 /// `UserPreferences`), and owns the CRUD calls. Tasks/projects/labels are
 /// dynamic maps (see `task_utils.dart`).
 class TasksModel extends FlutterFlowModel<TasksWidget> {
@@ -27,6 +28,8 @@ class TasksModel extends FlutterFlowModel<TasksWidget> {
   /// Relation to me values ticked (`kTaskRelations`); a task shows when it
   /// relates to the viewer in any of them. Empty → no relation filter.
   final Set<String> relationFilter = {};
+
+  final Set<String> savedLabelFilter = {};
 
   /// The signed-in user's backend id, what the relation filter compares
   /// against; null until `GET /auth/me` answers.
@@ -57,6 +60,9 @@ class TasksModel extends FlutterFlowModel<TasksWidget> {
     relationFilter
       ..clear()
       ..addAll(knownTaskRelations(prefs.tasksRelationFilter));
+    savedLabelFilter
+      ..clear()
+      ..addAll(prefs.tasksLabelFilter);
     showStatus = prefs.tasksShowStatus;
     showPriority = prefs.tasksShowPriority;
     showProject = prefs.tasksShowProject;
@@ -112,12 +118,19 @@ class TasksModel extends FlutterFlowModel<TasksWidget> {
 
   List<dynamic> get filteredTasks {
     final inProject = filterByProject(tasks, projectFilter, tutils.taskProjectId);
-    if (relationFilter.isEmpty) return inProject;
-    return inProject.where((t) => taskMatchesRelation(t, relationFilter, viewerId)).toList();
+    final labels = activeLabelFilter;
+    if (relationFilter.isEmpty && labels.isEmpty) return inProject;
+    return inProject
+        .where((t) => taskMatchesRelation(t, relationFilter, viewerId) && taskMatchesLabels(t, labels))
+        .toList();
   }
 
+  List<dynamic> get labelOptions => taskLabelFilterOptions(labels, tasks);
+
+  Set<String> get activeLabelFilter => activeTaskLabelFilter(savedLabelFilter, labelOptions);
+
   /// Whether a filter narrows the list (what tints the header's filter icon).
-  bool get isFiltered => projectFilter != null || relationFilter.isNotEmpty;
+  bool get isFiltered => projectFilter != null || relationFilter.isNotEmpty || activeLabelFilter.isNotEmpty;
 
   dynamic projectById(String? id) {
     if (id == null) return null;
@@ -214,6 +227,31 @@ class TasksModel extends FlutterFlowModel<TasksWidget> {
   void _saveRelationFilter() {
     FFAppState().updateUserPreferences((p) => p..tasksRelationFilter = knownTaskRelations(relationFilter));
     _bump();
+  }
+
+  void toggleLabel(String id) {
+    final next = activeLabelFilter;
+    if (!next.remove(id)) next.add(id);
+    _saveLabelFilter(next);
+  }
+
+  void clearLabelFilter() {
+    if (savedLabelFilter.isEmpty) return;
+    _saveLabelFilter(const {});
+  }
+
+  void _saveLabelFilter(Set<String> ids) {
+    savedLabelFilter
+      ..clear()
+      ..addAll(ids);
+    FFAppState().updateUserPreferences((p) => p..tasksLabelFilter = savedLabelFilter.toList());
+    _bump();
+  }
+
+  void clearFilters() {
+    clearRelationFilter();
+    clearLabelFilter();
+    setProjectFilter(null);
   }
 
   void setDisplay({bool? status, bool? priority, bool? project, bool? labels}) {

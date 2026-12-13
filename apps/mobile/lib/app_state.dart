@@ -991,6 +991,7 @@ class UserPreferences {
     this.tasksCollapsedStatuses = const [],
     this.tasksProjectFilter,
     this.tasksRelationFilter = const [],
+    this.tasksLabelFilter = const [],
     this.tasksShowStatus = false,
     this.tasksShowPriority = true,
     this.tasksShowProject = true,
@@ -1021,10 +1022,12 @@ class UserPreferences {
   String? homeFilterCustomEnd;
   // Tasks list: the status sections folded, the project filtered on (a project
   // id, `kNoProjectFilter`, or null for all), the Relation to me values ticked
-  // (`kTaskRelations`; empty for no filter) and the card properties shown.
+  // (`kTaskRelations`; empty for no filter), the label ids picked (empty for no
+  // filter) and the card properties shown.
   List<String> tasksCollapsedStatuses;
   String? tasksProjectFilter;
   List<String> tasksRelationFilter;
+  List<String> tasksLabelFilter;
   bool tasksShowStatus;
   bool tasksShowPriority;
   bool tasksShowProject;
@@ -1046,6 +1049,7 @@ class UserPreferences {
         tasksCollapsedStatuses: (json['tasksCollapsedStatuses'] as List?)?.whereType<String>().toList() ?? const [],
         tasksProjectFilter: json['tasksProjectFilter'] as String?,
         tasksRelationFilter: (json['tasksRelationFilter'] as List?)?.whereType<String>().toList() ?? const [],
+        tasksLabelFilter: (json['tasksLabelFilter'] as List?)?.whereType<String>().toList() ?? const [],
         tasksShowStatus: json['tasksShowStatus'] as bool? ?? false,
         tasksShowPriority: json['tasksShowPriority'] as bool? ?? true,
         tasksShowProject: json['tasksShowProject'] as bool? ?? true,
@@ -1068,6 +1072,7 @@ class UserPreferences {
         if (tasksCollapsedStatuses.isNotEmpty) 'tasksCollapsedStatuses': tasksCollapsedStatuses,
         if (tasksProjectFilter != null) 'tasksProjectFilter': tasksProjectFilter,
         if (tasksRelationFilter.isNotEmpty) 'tasksRelationFilter': tasksRelationFilter,
+        if (tasksLabelFilter.isNotEmpty) 'tasksLabelFilter': tasksLabelFilter,
         'tasksShowStatus': tasksShowStatus,
         'tasksShowPriority': tasksShowPriority,
         'tasksShowProject': tasksShowProject,

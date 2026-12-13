@@ -57,6 +57,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get tasksLabelsButton => '标签';
 
   @override
+  String get tasksNoLabelsYet => '还没有标签';
+
+  @override
   String get tasksPropPriority => '优先级';
 
   @override
