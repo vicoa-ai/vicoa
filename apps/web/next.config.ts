@@ -20,6 +20,12 @@ const nextConfig: NextConfig = {
   // run stable Next instead of canary (PPR is canary-only). The desktop build
   // already ran with these off (they were the prime suspect for a Windows
   // "blank main page" hang). Do not re-add PPR without re-checking Netlify usage.
+  experimental: {
+    // Off: with it on, the React that Next 15.5 bundles loses useId positions when
+    // hydration replays a layout, so the sidebar's Radix ids miss the server's in dev.
+    // Fixed in React 19.3.0: https://github.com/facebook/react/pull/35518
+    devtoolSegmentExplorer: false,
+  },
   async redirects() {
     return [
       // Sessions moved out from under the agent-presets prefix:
