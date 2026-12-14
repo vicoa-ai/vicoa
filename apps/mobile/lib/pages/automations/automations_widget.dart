@@ -16,6 +16,7 @@ import '/custom_code/utils/plan_limit.dart';
 import '/pages/common/session_actions.dart';
 import '/pages/confirm_dialog/confirm_dialog_widget.dart';
 import '/pages/main_tabs/main_tabs_controller.dart';
+import 'automation_actions_sheet.dart';
 import 'automation_card.dart';
 import 'automation_edit_sheet.dart';
 import 'automation_filter_panel.dart';
@@ -23,10 +24,9 @@ import 'automations_model.dart';
 export 'automations_model.dart';
 
 /// Scheduled agent runs, ported from the web dashboard's Automation tab. A
-/// list filterable by status (All / Active / Paused) and project, with
-/// pause/resume, run-now, and a bottom-sheet editor. The server computes all
-/// fire times; this page only edits the stored schedule. Rendered as a tab
-/// inside the main shell.
+/// list filterable by status and project, with pause/resume, run-now, and a
+/// bottom-sheet editor. The server computes all fire times; this page only
+/// edits the stored schedule. Rendered as a tab inside the main shell.
 class AutomationsWidget extends StatefulWidget {
   const AutomationsWidget({super.key});
 
@@ -136,7 +136,8 @@ class _AutomationsWidgetState extends State<AutomationsWidget> {
     );
     if (!mounted || body == null) return;
     final updated = await _model.updateAutomation(
-        autils.automationId(automation), body);
+        autils.automationId(automation),
+        autils.automationEditBody(automation, body));
     if (updated == null && mounted) {
       await SessionActions.showSnack(
           context, AppLocalizations.of(context).automationsSaveFailed);
@@ -192,8 +193,7 @@ class _AutomationsWidgetState extends State<AutomationsWidget> {
     }
   }
 
-  /// Anchored filter dropdown under the header icon (the Tasks filter's
-  /// panel): status (All / Active / Paused) and project.
+  /// Anchored filter dropdown under the header icon (the Tasks filter's panel).
   Future<void> _showFilterMenu() async {
     HapticFeedback.lightImpact();
     await showAutomationFilterPanel(
@@ -203,96 +203,20 @@ class _AutomationsWidgetState extends State<AutomationsWidget> {
     );
   }
 
-  /// ⋯ action sheet: Run now / Pause·Resume / Delete.
   Future<void> _showActions(dynamic automation) async {
-    final theme = FlutterFlowTheme.of(context);
-    final l10n = AppLocalizations.of(context);
-    final enabled = autils.automationEnabled(automation);
-    final action = await showModalBottomSheet<String>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => Container(
-        decoration: BoxDecoration(
-          color: theme.secondaryBackground,
-          borderRadius:
-              const BorderRadius.vertical(top: Radius.circular(24.0)),
-        ),
-        child: SafeArea(
-          top: false,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                margin: const EdgeInsets.only(top: 12.0, bottom: 8.0),
-                width: 40.0,
-                height: 4.0,
-                decoration: BoxDecoration(
-                  color: theme.alternate,
-                  borderRadius: BorderRadius.circular(2.0),
-                ),
-              ),
-              _actionRow(ctx, Icons.play_arrow_rounded,
-                  l10n.automationsRunNow, 'run'),
-              _actionRow(
-                ctx,
-                enabled
-                    ? Icons.pause_rounded
-                    : Icons.play_circle_outline_rounded,
-                enabled ? l10n.automationsPause : l10n.automationsResume,
-                'toggle',
-              ),
-              _actionRow(ctx, Icons.delete_outline_rounded,
-                  l10n.automationsDelete, 'delete',
-                  color: theme.error),
-              const SizedBox(height: 8.0),
-            ],
-          ),
-        ),
-      ),
-    );
+    final action = await showAutomationActionsSheet(
+        context: context, automation: automation);
     if (!mounted || action == null) return;
     switch (action) {
-      case 'run':
+      case AutomationAction.run:
         await _runNow(automation);
-        break;
-      case 'toggle':
+      case AutomationAction.toggle:
         await _model.toggleEnabled(automation);
-        break;
-      case 'delete':
+      case AutomationAction.reschedule:
+        await _edit(automation);
+      case AutomationAction.delete:
         await _confirmDelete(automation);
-        break;
     }
-  }
-
-  Widget _actionRow(
-      BuildContext sheetContext, IconData icon, String label, String value,
-      {Color? color}) {
-    final theme = FlutterFlowTheme.of(sheetContext);
-    return InkWell(
-      onTap: () {
-        HapticFeedback.lightImpact();
-        Navigator.pop(sheetContext, value);
-      },
-      child: Padding(
-        padding:
-            const EdgeInsets.symmetric(horizontal: 24.0, vertical: 14.0),
-        child: Row(
-          children: [
-            Icon(icon, size: 22.0, color: color ?? theme.primaryText),
-            const SizedBox(width: 14.0),
-            Text(
-              label,
-              style: theme.bodyLarge.override(
-                font: GoogleFonts.sourceSans3(),
-                fontSize: 16.0,
-                letterSpacing: 0.0,
-                color: color ?? theme.primaryText,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
   }
 
   // --- build -----------------------------------------------------------------

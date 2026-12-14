@@ -3125,6 +3125,39 @@ class AppLocalizationsEn extends AppLocalizations {
   String get automationsChooseFolder => 'Choose folder';
 
   @override
+  String get automationsCompletedDone => 'Once · completed';
+
+  @override
+  String get automationsCompletedFailed => 'Once · failed';
+
+  @override
+  String automationsCompletedFailedAt(String when) {
+    return 'Once · failed $when';
+  }
+
+  @override
+  String get automationsCompletedMissedOffline =>
+      'Once · missed, machine offline';
+
+  @override
+  String automationsCompletedMissedOfflineAt(String when) {
+    return 'Once · missed, machine offline $when';
+  }
+
+  @override
+  String automationsCompletedRanAt(String when) {
+    return 'Once · ran $when';
+  }
+
+  @override
+  String get automationsCompletedSkipped => 'Once · skipped';
+
+  @override
+  String automationsCompletedSkippedAt(String when) {
+    return 'Once · skipped $when';
+  }
+
+  @override
   String get automationsConnectMachineFirst =>
       'Connect a machine first to create an automation.';
 
@@ -3222,6 +3255,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get automationsFilterAll => 'All';
 
   @override
+  String get automationsFilterCompleted => 'Completed';
+
+  @override
   String get automationsFilterPaused => 'Paused';
 
   @override
@@ -3299,6 +3335,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get automationsRepeats => 'Repeats';
+
+  @override
+  String get automationsReschedule => 'Reschedule';
 
   @override
   String get automationsResume => 'Resume';

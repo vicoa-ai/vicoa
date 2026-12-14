@@ -20,7 +20,7 @@ class AutomationsModel extends FlutterFlowModel<AutomationsWidget> {
   bool isLoading = true;
   bool hasError = false;
 
-  /// 'all' | 'active' | 'paused'
+  /// 'all' | 'active' | 'paused' | 'completed' (see `automationState`)
   String filter = 'all';
 
   /// null → all projects; [tutils.kNoProjectFilter] → filed nowhere; otherwise
@@ -45,13 +45,10 @@ class AutomationsModel extends FlutterFlowModel<AutomationsWidget> {
   List<dynamic> get filteredAutomations {
     final inProject =
         filterByProject(automations, projectFilter, autils.automationProjectId);
-    if (filter == 'active') {
-      return inProject.where(autils.automationEnabled).toList();
-    }
-    if (filter == 'paused') {
-      return inProject.where((a) => !autils.automationEnabled(a)).toList();
-    }
-    return inProject;
+    final inState = filter == 'all'
+        ? inProject
+        : inProject.where((a) => autils.automationState(a) == filter).toList();
+    return autils.completedAutomationsLast(inState);
   }
 
   bool get isFiltered => filter != 'all' || projectFilter != null;
@@ -102,8 +99,9 @@ class AutomationsModel extends FlutterFlowModel<AutomationsWidget> {
 
   /// Optimistic pause/resume. Toggling `enabled` alone deliberately does not
   /// recompute the schedule server-side, so a paused one-time automation keeps
-  /// its fire time.
+  /// its fire time, and a completed one has none to resume from.
   Future<bool> toggleEnabled(dynamic automation) async {
+    if (autils.isAutomationCompleted(automation)) return false;
     final id = autils.automationId(automation);
     final next = !autils.automationEnabled(automation);
     automations = [

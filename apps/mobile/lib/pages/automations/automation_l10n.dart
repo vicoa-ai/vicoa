@@ -182,6 +182,29 @@ String summarizeAutomationSchedule(BuildContext context, dynamic automation) {
       context, autils.automationFrequency(automation));
 }
 
+/// "Once · ran Dec 14, 9:00 AM", or "Once · completed" when no run time is
+/// known. Port of the web's `summarizeCompleted`.
+String summarizeCompletedAutomation(BuildContext context, dynamic automation) {
+  final l10n = AppLocalizations.of(context);
+  final outcome = autils.automationCompletedOutcome(automation);
+  final at = autils.automationLastRunAt(automation);
+  if (at == null) {
+    return switch (outcome) {
+      'failed' => l10n.automationsCompletedFailed,
+      'missed_offline' => l10n.automationsCompletedMissedOffline,
+      'skipped' => l10n.automationsCompletedSkipped,
+      _ => l10n.automationsCompletedDone,
+    };
+  }
+  final when = _formatWhen(context, at);
+  return switch (outcome) {
+    'failed' => l10n.automationsCompletedFailedAt(when),
+    'missed_offline' => l10n.automationsCompletedMissedOfflineAt(when),
+    'skipped' => l10n.automationsCompletedSkippedAt(when),
+    _ => l10n.automationsCompletedRanAt(when),
+  };
+}
+
 /// "Next · Aug 10, 9:00 AM" line for enabled automations with a future run.
 String? nextRunLabel(BuildContext context, dynamic automation) {
   if (!autils.automationEnabled(automation)) return null;

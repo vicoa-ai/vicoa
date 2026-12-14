@@ -1412,6 +1412,26 @@
   "automationsAgent": "Agent",
   "automationsAtMinute": "At minute",
   "automationsChooseFolder": "Choose folder",
+  "automationsCompletedDone": "Once · completed",
+  "automationsCompletedFailed": "Once · failed",
+  "automationsCompletedFailedAt": "Once · failed {when}",
+  "@automationsCompletedFailedAt": {
+    "placeholders": { "when": { "type": "String" } }
+  },
+  "automationsCompletedMissedOffline": "Once · missed, machine offline",
+  "automationsCompletedMissedOfflineAt": "Once · missed, machine offline {when}",
+  "@automationsCompletedMissedOfflineAt": {
+    "placeholders": { "when": { "type": "String" } }
+  },
+  "automationsCompletedRanAt": "Once · ran {when}",
+  "@automationsCompletedRanAt": {
+    "placeholders": { "when": { "type": "String" } }
+  },
+  "automationsCompletedSkipped": "Once · skipped",
+  "automationsCompletedSkippedAt": "Once · skipped {when}",
+  "@automationsCompletedSkippedAt": {
+    "placeholders": { "when": { "type": "String" } }
+  },
   "automationsConnectMachineFirst": "Connect a machine first to create an automation.",
   "automationsCouldNotLoad": "Couldn't load automations",
   "automationsDate": "Date",
@@ -1445,6 +1465,7 @@
   },
   "automationsFilterActive": "Active",
   "automationsFilterAll": "All",
+  "automationsFilterCompleted": "Completed",
   "automationsFilterPaused": "Paused",
   "automationsMachineOffline": "Machine is offline — run could not start.",
   "automationsNew": "New Automation",
@@ -1473,6 +1494,7 @@
   "automationsRepeatWeekdays": "Weekdays",
   "automationsRepeatWeekly": "Weekly",
   "automationsRepeats": "Repeats",
+  "automationsReschedule": "Reschedule",
   "automationsResume": "Resume",
   "automationsRunFailed": "Run failed",
   "automationsRunNow": "Run now",

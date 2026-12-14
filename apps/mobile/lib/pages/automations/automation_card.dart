@@ -8,7 +8,9 @@ import '/l10n/app_localizations.dart';
 import 'automation_l10n.dart';
 
 /// One automation list row: pause/resume toggle, title + schedule summary +
-/// next-run line, and a ⋯ button for Run now / Pause / Delete.
+/// next-run line, and a ⋯ button for Run now / Pause / Delete. A completed
+/// one-time automation shows a check (an alert if its run didn't go through)
+/// in place of the toggle.
 class AutomationCard extends StatelessWidget {
   const AutomationCard({
     super.key,
@@ -30,6 +32,7 @@ class AutomationCard extends StatelessWidget {
     final theme = FlutterFlowTheme.of(context);
     final l10n = AppLocalizations.of(context);
     final enabled = autils.automationEnabled(automation);
+    final completed = autils.isAutomationCompleted(automation);
     final next = nextRunLabel(context, automation);
     final lastStatus = autils.automationLastRunStatus(automation);
 
@@ -54,19 +57,32 @@ class AutomationCard extends StatelessWidget {
               // Status glyph — shows the STATE (like the web list and the
               // Tasks status icons): plain circle = active, pause-in-circle =
               // paused. Neutral colors; tapping toggles.
-              IconButton(
-                onPressed: () {
-                  HapticFeedback.selectionClick();
-                  onToggleEnabled();
-                },
-                icon: Icon(
-                  enabled
-                      ? Icons.circle_outlined
-                      : Icons.pause_circle_outline_rounded,
-                  size: 24.0,
-                  color: theme.secondaryText,
+              if (completed)
+                SizedBox(
+                  width: 48.0,
+                  height: 48.0,
+                  child: Icon(
+                    autils.automationCompletedDidNotRun(automation)
+                        ? Icons.error_outline_rounded
+                        : Icons.check_circle_outline_rounded,
+                    size: 24.0,
+                    color: theme.secondaryText,
+                  ),
+                )
+              else
+                IconButton(
+                  onPressed: () {
+                    HapticFeedback.selectionClick();
+                    onToggleEnabled();
+                  },
+                  icon: Icon(
+                    enabled
+                        ? Icons.circle_outlined
+                        : Icons.pause_circle_outline_rounded,
+                    size: 24.0,
+                    color: theme.secondaryText,
+                  ),
                 ),
-              ),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -80,13 +96,16 @@ class AutomationCard extends StatelessWidget {
                         fontSize: 16.0,
                         letterSpacing: 0.0,
                         fontWeight: FontWeight.w600,
-                        color:
-                            enabled ? theme.primaryText : theme.secondaryText,
+                        color: enabled && !completed
+                            ? theme.primaryText
+                            : theme.secondaryText,
                       ),
                     ),
                     const SizedBox(height: 2.0),
                     Text(
-                      summarizeAutomationSchedule(context, automation),
+                      completed
+                          ? summarizeCompletedAutomation(context, automation)
+                          : summarizeAutomationSchedule(context, automation),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: theme.bodySmall.override(
@@ -121,7 +140,7 @@ class AutomationCard extends StatelessWidget {
                           ),
                         ],
                       ),
-                    ] else if (!enabled) ...[
+                    ] else if (!enabled && !completed) ...[
                       const SizedBox(height: 2.0),
                       Text(
                         l10n.automationsStatusPaused,

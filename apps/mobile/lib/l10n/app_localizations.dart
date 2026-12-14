@@ -5618,6 +5618,54 @@ abstract class AppLocalizations {
   /// **'Choose folder'**
   String get automationsChooseFolder;
 
+  /// No description provided for @automationsCompletedDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Once · completed'**
+  String get automationsCompletedDone;
+
+  /// No description provided for @automationsCompletedFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Once · failed'**
+  String get automationsCompletedFailed;
+
+  /// No description provided for @automationsCompletedFailedAt.
+  ///
+  /// In en, this message translates to:
+  /// **'Once · failed {when}'**
+  String automationsCompletedFailedAt(String when);
+
+  /// No description provided for @automationsCompletedMissedOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'Once · missed, machine offline'**
+  String get automationsCompletedMissedOffline;
+
+  /// No description provided for @automationsCompletedMissedOfflineAt.
+  ///
+  /// In en, this message translates to:
+  /// **'Once · missed, machine offline {when}'**
+  String automationsCompletedMissedOfflineAt(String when);
+
+  /// No description provided for @automationsCompletedRanAt.
+  ///
+  /// In en, this message translates to:
+  /// **'Once · ran {when}'**
+  String automationsCompletedRanAt(String when);
+
+  /// No description provided for @automationsCompletedSkipped.
+  ///
+  /// In en, this message translates to:
+  /// **'Once · skipped'**
+  String get automationsCompletedSkipped;
+
+  /// No description provided for @automationsCompletedSkippedAt.
+  ///
+  /// In en, this message translates to:
+  /// **'Once · skipped {when}'**
+  String automationsCompletedSkippedAt(String when);
+
   /// No description provided for @automationsConnectMachineFirst.
   ///
   /// In en, this message translates to:
@@ -5725,6 +5773,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'All'**
   String get automationsFilterAll;
+
+  /// No description provided for @automationsFilterCompleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Completed'**
+  String get automationsFilterCompleted;
 
   /// No description provided for @automationsFilterPaused.
   ///
@@ -5875,6 +5929,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Repeats'**
   String get automationsRepeats;
+
+  /// No description provided for @automationsReschedule.
+  ///
+  /// In en, this message translates to:
+  /// **'Reschedule'**
+  String get automationsReschedule;
 
   /// No description provided for @automationsResume.
   ///

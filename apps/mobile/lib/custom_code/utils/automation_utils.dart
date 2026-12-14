@@ -88,6 +88,47 @@ String? automationLastRunStatus(dynamic a) {
   return s is String && s.isNotEmpty ? s : null;
 }
 
+// --- state -------------------------------------------------------------------
+
+/// 'active' | 'paused' | 'completed': a Dart port of the web's
+/// `automationState`. A fired one-time automation has no `next_run_at` (the
+/// scheduler clears it), so "completed" is derived. `enabled` is ignored
+/// because one that an older app resumed still never fires.
+String automationState(dynamic a) {
+  if (automationScheduleKind(a) == 'once' && automationNextRunAt(a) == null) {
+    return 'completed';
+  }
+  return automationEnabled(a) ? 'active' : 'paused';
+}
+
+bool isAutomationCompleted(dynamic a) => automationState(a) == 'completed';
+
+/// 'failed' | 'missed_offline' | 'skipped' | 'ran': the outcome half of the
+/// web's `summarizeCompleted`.
+String automationCompletedOutcome(dynamic a) {
+  final status = automationLastRunStatus(a);
+  return switch (status) {
+    'failed' || 'missed_offline' || 'skipped' => status!,
+    _ => 'ran',
+  };
+}
+
+bool automationCompletedDidNotRun(dynamic a) {
+  final status = automationLastRunStatus(a);
+  return status == 'failed' || status == 'missed_offline';
+}
+
+List<dynamic> completedAutomationsLast(List<dynamic> automations) => [
+      ...automations.where((a) => !isAutomationCompleted(a)),
+      ...automations.where(isAutomationCompleted),
+    ];
+
+/// A completed automation was disabled when it fired, so a save from the
+/// editor turns it back on.
+Map<String, dynamic> automationEditBody(
+        dynamic automation, Map<String, dynamic> body) =>
+    isAutomationCompleted(automation) ? {...body, 'enabled': true} : body;
+
 // Run-history rows (GET /automations/{id}/runs).
 String automationRunStatus(dynamic r) =>
     (r is Map ? r['status'] : null)?.toString() ?? 'fired';
