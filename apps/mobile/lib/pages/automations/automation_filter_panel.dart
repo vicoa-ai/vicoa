@@ -8,7 +8,8 @@ import 'automations_model.dart';
 
 /// Anchored filter dropdown for the Automations page, the same panel as the
 /// Tasks filter: a single-select "Project" section first, matched against each
-/// automation's derived project, then "Status" (All / Active / Paused).
+/// automation's derived project, then "Status" (All / Active / Paused /
+/// Completed).
 Future<void> showAutomationFilterPanel({
   required BuildContext context,
   required AutomationsModel model,
@@ -75,6 +76,8 @@ class _AutomationFilterPanelState extends State<_AutomationFilterPanel> {
                 l10n.automationsFilterActive),
             statusRow('paused', Icons.pause_circle_outline_rounded,
                 l10n.automationsFilterPaused),
+            statusRow('completed', Icons.check_circle_outline_rounded,
+                l10n.automationsFilterCompleted),
             const SizedBox(height: 8.0),
           ],
         ),

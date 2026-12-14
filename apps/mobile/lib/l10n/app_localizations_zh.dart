@@ -3002,6 +3002,38 @@ class AppLocalizationsZh extends AppLocalizations {
   String get automationsChooseFolder => '选择文件夹';
 
   @override
+  String get automationsCompletedDone => '一次 · 已完成';
+
+  @override
+  String get automationsCompletedFailed => '一次 · 运行失败';
+
+  @override
+  String automationsCompletedFailedAt(String when) {
+    return '一次 · $when 运行失败';
+  }
+
+  @override
+  String get automationsCompletedMissedOffline => '一次 · 未运行，机器离线';
+
+  @override
+  String automationsCompletedMissedOfflineAt(String when) {
+    return '一次 · $when 未运行，机器离线';
+  }
+
+  @override
+  String automationsCompletedRanAt(String when) {
+    return '一次 · $when 已运行';
+  }
+
+  @override
+  String get automationsCompletedSkipped => '一次 · 已跳过';
+
+  @override
+  String automationsCompletedSkippedAt(String when) {
+    return '一次 · $when 已跳过';
+  }
+
+  @override
   String get automationsConnectMachineFirst => '请先连接一台机器再创建自动化。';
 
   @override
@@ -3091,6 +3123,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get automationsFilterAll => '全部';
 
   @override
+  String get automationsFilterCompleted => '已完成';
+
+  @override
   String get automationsFilterPaused => '已暂停';
 
   @override
@@ -3166,6 +3201,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get automationsRepeats => '重复单位';
+
+  @override
+  String get automationsReschedule => '重新安排';
 
   @override
   String get automationsResume => '恢复';
