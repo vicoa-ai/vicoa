@@ -86,8 +86,13 @@ def test_message_counts_are_answered_from_the_user_message_index(
     On a large account, reading the table row behind each index entry is the
     difference between milliseconds and a statement timeout, and it takes one
     innocent edit to bring it back (`count(Message.id)` instead of
-    `count(*)`, or any column the index lacks). Sequential and bitmap scans are
-    switched off so the tiny test table can't make the planner pick them.
+    `count(*)`, or any column the index lacks).
+
+    The other indexes on `messages` are dropped because, given a choice, the
+    planner prices plans from whatever statistics earlier tests and autovacuum
+    left, and some of those favour `idx_messages_instance_created`.
+    `enable_indexscan = off` can't replace the drop: it turns off index-only
+    scans too.
     """
     _seed(test_db, test_agent_type, test_agent_instance)
     message_queries: list[tuple[str, object]] = []
@@ -106,12 +111,29 @@ def test_message_counts_are_answered_from_the_user_message_index(
     connection = test_db.connection()
     connection.exec_driver_sql("SET LOCAL enable_seqscan = off")
     connection.exec_driver_sql("SET LOCAL enable_bitmapscan = off")
-    for statement, parameters in message_queries:
-        plan = "\n".join(
-            row[0]
-            for row in connection.exec_driver_sql(
-                f"EXPLAIN {statement}",
-                parameters,
+    savepoint = connection.begin_nested()
+    try:
+        other_indexes = connection.exec_driver_sql(
+            "SELECT indexrelid::regclass::text FROM pg_index"
+            " WHERE indrelid = 'messages'::regclass"
+            " AND indexrelid <> 'ix_messages_user_instance_created'::regclass"
+            " AND NOT EXISTS"
+            " (SELECT 1 FROM pg_constraint WHERE conindid = indexrelid)"
+        ).scalars()
+        for index in list(other_indexes):
+            connection.exec_driver_sql(f"DROP INDEX {index}")
+        plans = [
+            "\n".join(
+                row[0]
+                for row in connection.exec_driver_sql(
+                    f"EXPLAIN {statement}",
+                    parameters,
+                )
             )
-        )
+            for statement, parameters in message_queries
+        ]
+    finally:
+        savepoint.rollback()
+
+    for plan in plans:
         assert "Index Only Scan using ix_messages_user_instance_created" in plan, plan
