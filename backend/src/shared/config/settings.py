@@ -315,7 +315,11 @@ class Settings(BaseSettings):
             setattr(self, key_attr, Path(path).read_text(encoding="utf-8").strip())
         return self
 
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        hide_input_in_errors=True,
+    )
 
 
 settings = Settings()
