@@ -13,9 +13,11 @@ import '/flutter_flow/flutter_flow_util.dart';
 import '/custom_code/utils/ansi_text.dart';
 import '/custom_code/utils/edited_files.dart';
 import '/custom_code/utils/markdown_diff_utils.dart';
+import '/custom_code/utils/reference_links.dart';
 import '/custom_code/widgets/syntax_highlighted_code_block.dart';
 import '/custom_code/widgets/tool_icon.dart';
 import '/custom_code/widgets/transcript_selection.dart';
+import '/pages/common/open_reference.dart';
 
 
 Widget buildMarkdownText(
@@ -576,6 +578,8 @@ bool _shouldOpenInWebPreview(String url) {
 }
 
 Future<void> _openMarkdownLink(BuildContext context, String url) async {
+  final reference = parseReferenceHref(url);
+  if (reference != null) return followReferenceLink(context, reference);
   if (_shouldOpenInWebPreview(url)) {
     context.pushNamed(
       WebPreviewWidget.routeName,

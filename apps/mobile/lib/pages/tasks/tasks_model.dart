@@ -132,6 +132,15 @@ class TasksModel extends FlutterFlowModel<TasksWidget> {
   /// Whether a filter narrows the list (what tints the header's filter icon).
   bool get isFiltered => projectFilter != null || relationFilter.isNotEmpty || activeLabelFilter.isNotEmpty;
 
+  dynamic taskById(String id) => tasks.firstWhere((t) => tutils.taskId(t) == id, orElse: () => null);
+
+  Future<dynamic> findTask(String id) async {
+    final loaded = taskById(id);
+    if (loaded != null) return loaded;
+    await load();
+    return taskById(id);
+  }
+
   dynamic projectById(String? id) {
     if (id == null) return null;
     for (final p in projects) {

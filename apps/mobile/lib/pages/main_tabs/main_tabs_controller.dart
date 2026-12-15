@@ -42,8 +42,13 @@ class MainTabsController {
   /// restored) waits for this before it opens its target.
   final ValueNotifier<int> shellMounts = ValueNotifier<int>(0);
 
+  /// Bumped by [showTask] and [showAutomation], so a tab can tell that a chat
+  /// it opened was left for another item.
+  int itemRequests = 0;
+
   /// Switch to the Tasks tab and open [taskId]'s detail sheet.
   void showTask(String taskId) {
+    itemRequests++;
     openTaskId.value = taskId;
     requestedTab.value = tasksTab;
   }
@@ -57,6 +62,7 @@ class MainTabsController {
 
   /// Switch to the Automations tab and open [automationId]'s editor.
   void showAutomation(String automationId) {
+    itemRequests++;
     openAutomationId.value = automationId;
     requestedTab.value = automationsTab;
   }

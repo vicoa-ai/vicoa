@@ -86,36 +86,28 @@ class _TasksWidgetState extends State<TasksWidget> {
 
   void _onOpenTaskRequested() => _consumePendingOpenTask();
 
-  bool _openingPendingTask = false;
+  int _openRequest = 0;
 
-  /// Opens the task the search page routed to, loading the list first if this
-  /// tab hasn't fetched yet. Clears the request up front so it fires once.
   Future<void> _consumePendingOpenTask() async {
     final id = MainTabsController.instance.openTaskId.value;
-    if (id == null || id.isEmpty || _openingPendingTask || !mounted) return;
-    _openingPendingTask = true;
+    if (id == null || id.isEmpty || !mounted) return;
     MainTabsController.instance.openTaskId.value = null;
-    try {
-      if (_model.tasks.isEmpty) await _model.load();
-      if (!mounted) return;
-      final task = _model.tasks.firstWhere(
-        (t) => tutils.taskId(t) == id,
-        orElse: () => null,
-      );
-      if (task != null) await _openTask(task);
-    } finally {
-      _openingPendingTask = false;
-    }
+    final request = ++_openRequest;
+    final task = await _model.findTask(id);
+    if (!mounted || request != _openRequest) return;
+    if (task == null) return _showTaskNotFound();
+    await _openTask(task);
   }
+
+  Future<void> _showTaskNotFound() => SessionActions.showSnack(context, AppLocalizations.of(context).tasksNotFound);
 
   // --- actions ---------------------------------------------------------------
 
-  /// Opens a task's detail sheet. Tapping the parent breadcrumb or a sub-task
-  /// row navigates to that task — handled as a flat loop (each sheet is popped
-  /// before the next opens) rather than recursion, so no re-entrant sheet
-  /// presentation can build up regardless of how deep you drill.
+  /// A flat loop, not recursion: each sheet is popped before the next opens, so
+  /// sheets never stack up however deep you drill.
   Future<void> _openTask(dynamic task) async {
     var current = task;
+    var targetMissing = false;
     while (true) {
       if (!mounted) return;
       final id = tutils.taskId(current);
@@ -128,21 +120,28 @@ class _TasksWidgetState extends State<TasksWidget> {
             );
       final subtasks =
           _model.tasks.where((t) => tutils.taskParentId(t) == id).toList();
-      final action = await showTaskDetailSheet(
+      final closed = showTaskDetailSheet(
         context: context,
         task: current,
         project: _model.projectById(tutils.taskProjectId(current)),
         parentTask: parentTask,
         subtasks: subtasks,
       );
+      if (targetMissing) unawaited(_showTaskNotFound());
+      targetMissing = false;
+      final action = await closed;
       if (!mounted) return;
       // The sheet may have answered a question or moved the task: bring the
       // cards up to date behind it.
       unawaited(_model.load());
       if (action == null) return;
       if (action.startsWith('session:')) {
+        final requests = MainTabsController.instance.itemRequests;
         await _openSessionChat(action.substring(8));
-        if (!mounted) return;
+        // A link that closes the chat makes its request only at the end of this
+        // frame.
+        await WidgetsBinding.instance.endOfFrame;
+        if (!mounted || MainTabsController.instance.itemRequests != requests) return;
         // Back from the chat: the same task again, as it now stands.
         current = _model.tasks.firstWhere(
           (t) => tutils.taskId(t) == id,
@@ -151,12 +150,9 @@ class _TasksWidgetState extends State<TasksWidget> {
         continue;
       }
       if (action.startsWith('open:')) {
-        final target = _model.tasks.firstWhere(
-          (t) => tutils.taskId(t) == action.substring(5),
-          orElse: () => null,
-        );
-        if (target == null) return;
-        current = target;
+        final target = await _model.findTask(action.substring(5));
+        targetMissing = target == null;
+        current = target ?? current;
         continue;
       }
       switch (action) {
