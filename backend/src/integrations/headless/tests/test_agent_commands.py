@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Callable
+from typing import Callable
 from unittest.mock import MagicMock
 
 import pytest
@@ -95,7 +95,9 @@ def _pi_session(agent_id: str, project: Path) -> PiRuntimeSession:
     )
 
 
-async def _announce_pi(session: PiRuntimeSession, commands: Any) -> None:
+async def _announce_pi(
+    session: PiRuntimeSession, commands: list[dict[str, str]] | None
+) -> None:
     await session._dispatch_event(
         {"type": "available_commands_update", "commands": commands}
     )

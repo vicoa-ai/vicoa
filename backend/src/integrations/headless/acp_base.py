@@ -714,9 +714,9 @@ class ACPWrapperBase(ABC):
         their own session history and an unused prewarm must leave nothing in
         it. An agent whose session/new is known to leave nothing there
         (``standby_creates_session``) creates it now too, with its writes to the
-        row skipped until it registers (``_standby_offline``). Nothing the user
-        can see happens here: no registration, no server write, no WS. A discard
-        raises ``StandbyDiscarded`` before any session row exists.
+        row skipped until it registers (``_standby_offline``). There is no
+        registration, server write or WS here. A discard raises
+        ``StandbyDiscarded`` before any session row exists.
         """
         self.log("[INFO] Standby: starting the agent before registering")
         self._start_acp_client()

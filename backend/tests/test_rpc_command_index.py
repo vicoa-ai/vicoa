@@ -356,6 +356,18 @@ def test_a_damaged_saved_list_scans_empty(home: Path, damaged: bytes):
     assert _scan_names("copilot", home) == []
 
 
+def test_half_an_emoji_in_a_saved_list_becomes_a_replacement_character(home: Path):
+    cut = "\ud83d"
+    save_agent_commands("pi", str(home), {f"go{cut}": {"description": f"Ship 🚀{cut}"}})
+
+    result = command_index.scan_commands("pi", str(home))
+
+    assert result["commands"] == [
+        {"name": "go\ufffd", "description": "Ship 🚀\ufffd", "kind": "command"}
+    ]
+    json.dumps(result, ensure_ascii=False).encode("utf-8")
+
+
 def test_no_agent_or_command_name_writes_outside_the_folder(home: Path):
     project = home / "alpha"
     project.mkdir()

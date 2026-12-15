@@ -25,6 +25,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import tempfile
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -37,6 +38,11 @@ from vicoa.utils import get_git_identity
 #: real lists run to a few dozen; an operator with many skills was measured at
 #: 76. This is a sanity ceiling, not a product limit.
 MAX_COMMANDS = 500
+
+
+#: Agents cut long descriptions by UTF-16 units, which can split an emoji and
+#: leave half of it: text that can't be sent as UTF-8.
+_HALF_CHARACTER = re.compile("[\ud800-\udfff]")
 
 
 def _as_dict(value: Any) -> Dict[str, Any]:
@@ -117,6 +123,10 @@ def save_agent_commands(
         raise
 
 
+def _sendable(text: str) -> str:
+    return _HALF_CHARACTER.sub("\ufffd", text)
+
+
 def load_agent_commands(agent_id: str, folder: str) -> Dict[str, Dict[str, str]]:
     """Shaped like ``scan_agent_commands``'s result; empty when no readable list is
     saved."""
@@ -127,8 +137,8 @@ def load_agent_commands(agent_id: str, folder: str) -> Dict[str, Dict[str, str]]
         return {}
     commands = _as_dict(_as_dict(saved).get("commands"))
     return {
-        name: {
-            "description": _as_str(_as_dict(details).get("description")),
+        _sendable(name): {
+            "description": _sendable(_as_str(_as_dict(details).get("description"))),
             "kind": "command",
         }
         for name, details in commands.items()
