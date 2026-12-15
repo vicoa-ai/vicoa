@@ -29,7 +29,14 @@ import pytest
 from integrations.headless.inline_reasoning import InlineReasoningSplitter
 from integrations.headless.acp_base import ACPWrapperBase, ACPWrapperConfig
 from integrations.headless.acp_client import ACPError, ACPMethodNotFound
+from integrations.headless.generic_acp import (
+    GENERIC_ACP_AGENTS,
+    GenericACPConfig,
+    GenericAgentSpec,
+    build_effective_acp_agents,
+)
 from integrations.headless.usage import UsageState
+from vicoa.sdk.exceptions import APIError
 
 
 _INSTANCE_ID = "acp-inst-001"
@@ -1870,6 +1877,79 @@ def test_available_commands_update_syncs_the_slash_menu() -> None:
             "compact": {"description": "Compact the context"},
         },
     )
+
+
+def _announce_commands(wrapper: ACPWrapperBase, *names: str) -> None:
+    wrapper._handle_session_update(
+        {
+            "update": {
+                "sessionUpdate": "available_commands_update",
+                "availableCommands": [
+                    {"name": name, "description": f"Run {name}"} for name in names
+                ],
+            }
+        }
+    )
+
+
+def _provider_config(provider_id: str, label: str) -> GenericACPConfig:
+    spec = build_effective_acp_agents(
+        {provider_id: {"extends": "acp", "label": label, "command": ["agent", "acp"]}}
+    )[provider_id]
+    return _generic_config(spec)
+
+
+def _generic_config(spec: GenericAgentSpec) -> GenericACPConfig:
+    return GenericACPConfig(
+        spec,
+        api_key="test-key",
+        base_url="http://localhost:8080",
+        agent_instance_id=_INSTANCE_ID,
+        project_path="/tmp/test-project",
+    )
+
+
+@pytest.mark.parametrize(
+    ("config", "agent_type"),
+    [
+        (_generic_config(GENERIC_ACP_AGENTS["copilot"]), "copilot"),
+        (_provider_config("my-agent", "My Agent"), "my-agent"),
+    ],
+)
+def test_commands_are_published_under_the_catalog_id(
+    config: GenericACPConfig, agent_type: str
+) -> None:
+    vc = MagicMock()
+    _announce_commands(_build_wrapper(config=config, vicoa_client=vc), "review")
+
+    vc.sync_commands.assert_called_once_with(
+        agent_type=agent_type, commands={"review": {"description": "Run review"}}
+    )
+
+
+@pytest.mark.parametrize("provider_id", ["claude", "codex"])
+def test_a_provider_with_a_folder_scanned_agents_id_publishes_nothing(
+    provider_id: str,
+) -> None:
+    vc = MagicMock()
+    wrapper = _build_wrapper(
+        config=_provider_config(provider_id, "Mine"), vicoa_client=vc
+    )
+    _announce_commands(wrapper, "review")
+
+    vc.sync_commands.assert_not_called()
+
+
+def test_a_refused_command_list_is_published_again() -> None:
+    vc = MagicMock()
+    vc.sync_commands.side_effect = [APIError(422, "refused"), None]
+    wrapper = _build_wrapper(vicoa_client=vc)
+
+    _announce_commands(wrapper, "review")
+    _announce_commands(wrapper, "review")
+    _announce_commands(wrapper, "review")
+
+    assert vc.sync_commands.call_count == 2
 
 
 def test_control_updates_survive_session_load_replay() -> None:

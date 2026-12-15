@@ -791,7 +791,7 @@ class VicoaClient:
         """Sync slash commands from CLI to the backend.
 
         Args:
-            agent_type: Agent type ('claude', 'codex', or 'opencode')
+            agent_type: The agent's catalog id, or its name if it has none
             commands: Dict of commands {command_name: {description: ...}}
 
         Returns:

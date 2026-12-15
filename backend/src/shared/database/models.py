@@ -769,9 +769,7 @@ class SlashCommands(Base):
         type_=PostgresUUID(as_uuid=True),
         primary_key=True,
     )
-    agent_type: Mapped[str] = mapped_column(
-        String(50), primary_key=True
-    )  # 'claude' or 'codex'
+    agent_type: Mapped[str] = mapped_column(String(50), primary_key=True)
     commands: Mapped[dict] = mapped_column(
         JSONB
     )  # {"cmd-name": {"description": "..."}}

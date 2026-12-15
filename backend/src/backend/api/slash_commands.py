@@ -10,6 +10,7 @@ from typing import List
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
+from protocol.command_agents import command_agent_key
 from pydantic import BaseModel, Field
 from shared.database import SlashCommands
 from shared.database.session import get_db
@@ -41,7 +42,10 @@ class CommandDetail(BaseModel):
 class SlashCommandsResponse(BaseModel):
     """Response model for listing slash commands."""
 
-    agent_type: str = Field(..., description="Agent type (claude, codex, or opencode)")
+    agent_type: str = Field(
+        ...,
+        description="The agent's catalog id, or another agent's name in lower case",
+    )
     commands: List[CommandDetail] = Field(
         default_factory=list, description="List of commands"
     )
@@ -57,7 +61,7 @@ def list_slash_commands(
     Get all slash commands for the current user.
 
     Query parameters:
-    - agent_type: Optional filter for specific agent type ('claude', 'codex', or 'opencode')
+    - agent_type: Optional filter for one agent, by catalog id or display name
 
     Returns all slash commands synced from CLI, organized by agent type.
     """
@@ -67,7 +71,9 @@ def list_slash_commands(
         query = db.query(SlashCommands).filter(SlashCommands.user_id == user_uuid)
 
         if agent_type:
-            query = query.filter(SlashCommands.agent_type == agent_type)
+            query = query.filter(
+                SlashCommands.agent_type == command_agent_key(agent_type)
+            )
 
         slash_commands_records = query.all()
 
@@ -106,10 +112,11 @@ def get_commands_for_agent(
     Get slash commands for a specific agent type.
 
     Path parameters:
-    - agent_type: Agent type ('claude', 'codex', or 'opencode')
+    - agent_type: The agent's catalog id or display name
 
     Returns slash commands for the specified agent type.
     """
+    agent_key = command_agent_key(agent_type)
     try:
         user_uuid = UUID(str(current_user.id))
 
@@ -117,13 +124,13 @@ def get_commands_for_agent(
             db.query(SlashCommands)
             .filter(
                 SlashCommands.user_id == user_uuid,
-                SlashCommands.agent_type == agent_type,
+                SlashCommands.agent_type == agent_key,
             )
             .first()
         )
 
         if not slash_commands:
-            return SlashCommandsResponse(agent_type=agent_type, commands=[])
+            return SlashCommandsResponse(agent_type=agent_key, commands=[])
 
         commands_list = [
             CommandDetail(
@@ -135,7 +142,7 @@ def get_commands_for_agent(
             for name, details in slash_commands.commands.items()
         ]
 
-        return SlashCommandsResponse(agent_type=agent_type, commands=commands_list)
+        return SlashCommandsResponse(agent_type=agent_key, commands=commands_list)
 
     except Exception as e:
         raise HTTPException(

@@ -4,6 +4,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
+from protocol.command_agents import command_agent_key_for_sync
 from pydantic import BaseModel, Field, field_validator
 from shared.stored_text import StoredText
 
@@ -611,8 +612,14 @@ class VerifyAuthResponse(BaseModel):
 class SyncCommandsRequest(BaseModel):
     """Request model for syncing slash commands from CLI."""
 
-    agent_type: Literal["claude", "codex", "opencode"] = Field(
-        ..., description="Agent type: 'claude', 'codex', or 'opencode'"
+    agent_type: StoredText = Field(
+        ...,
+        description=(
+            "Agent whose commands these are: a catalog id ('copilot'), the "
+            "display name of a built-in agent ('Copilot CLI'), or the name of "
+            "any other agent. 'claude' and 'codex' are accepted only as "
+            "written here."
+        ),
     )
     commands: dict[str, dict[str, str]] = Field(
         ...,
@@ -621,6 +628,11 @@ class SyncCommandsRequest(BaseModel):
             "insert?: ...}}. kind/insert are optional for old CLIs."
         ),
     )
+
+    @field_validator("agent_type")
+    @classmethod
+    def resolve_agent_type(cls, value: str) -> str:
+        return command_agent_key_for_sync(value)
 
 
 class SyncCommandsResponse(BaseModel):

@@ -68,6 +68,7 @@ from vicoa.attachments import (
     save_attachment,
     unavailable_note,
 )
+from protocol.command_agents import FOLDER_SCANNED_AGENTS
 from protocol.system_prompt import format_prompt_prefix
 from vicoa.sdk.client import VicoaClient
 from vicoa.sdk.exceptions import AuthenticationError
@@ -3055,11 +3056,12 @@ class ACPWrapperBase(ABC):
         index = build_command_index(self.available_commands)
         if not index or index == self._last_synced_commands:
             return
-        self._last_synced_commands = index
+        agent = self.config.catalog_agent_id or self.config.agent_type
+        if agent in FOLDER_SCANNED_AGENTS:
+            return
         try:
-            self.vicoa_client.sync_commands(
-                agent_type=self.config.agent_type, commands=index
-            )
+            self.vicoa_client.sync_commands(agent_type=agent, commands=index)
+            self._last_synced_commands = index
             self.log(f"[ACP] Synced {len(index)} slash commands")
         except Exception as exc:
             self.log(f"[WARNING] slash command sync failed: {exc}")
