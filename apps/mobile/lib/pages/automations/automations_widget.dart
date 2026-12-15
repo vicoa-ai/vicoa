@@ -69,28 +69,19 @@ class _AutomationsWidgetState extends State<AutomationsWidget> {
 
   void _onOpenAutomationRequested() => _consumePendingOpenAutomation();
 
-  bool _openingPendingAutomation = false;
+  int _openRequest = 0;
 
-  /// Opens the automation the search page routed to, loading the list first if
-  /// this tab hasn't fetched yet. Clears the request up front so it fires once.
   Future<void> _consumePendingOpenAutomation() async {
     final id = MainTabsController.instance.openAutomationId.value;
-    if (id == null || id.isEmpty || _openingPendingAutomation || !mounted) {
-      return;
-    }
-    _openingPendingAutomation = true;
+    if (id == null || id.isEmpty || !mounted) return;
     MainTabsController.instance.openAutomationId.value = null;
-    try {
-      if (_model.automations.isEmpty) await _model.load();
-      if (!mounted) return;
-      final automation = _model.automations.firstWhere(
-        (a) => autils.automationId(a) == id,
-        orElse: () => null,
-      );
-      if (automation != null) await _edit(automation);
-    } finally {
-      _openingPendingAutomation = false;
+    final request = ++_openRequest;
+    final automation = await _model.findAutomation(id);
+    if (!mounted || request != _openRequest) return;
+    if (automation == null) {
+      return SessionActions.showSnack(context, AppLocalizations.of(context).automationsNotFound);
     }
+    await _edit(automation);
   }
 
   // --- actions ---------------------------------------------------------------

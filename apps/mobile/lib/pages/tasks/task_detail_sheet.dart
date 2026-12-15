@@ -4,11 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '/custom_code/utils/reference_links.dart';
 import '/custom_code/utils/task_questions.dart';
 import '/custom_code/utils/task_timeline.dart';
 import '/custom_code/utils/task_utils.dart' as tutils;
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/l10n/app_localizations.dart';
+import '/pages/common/open_reference.dart';
 import '/pages/common/session_actions.dart';
 import '/pages/confirm_dialog/confirm_dialog_widget.dart';
 import 'task_chips.dart';
@@ -36,7 +38,7 @@ import 'task_timeline_view.dart';
 /// every [kTaskDetailPollInterval] while open. No WebSocket channel for tasks.
 ///
 /// Returns the chosen action, or null if dismissed: `start`, `edit`,
-/// `delete`, `open:<task id>` (the parent or a sub-task), or
+/// `delete`, `open:<task id>` (the parent, a sub-task or a linked task), or
 /// `session:<instance id>` (a session to open; the caller brings the sheet
 /// back when the chat closes).
 Future<String?> showTaskDetailSheet({
@@ -134,6 +136,17 @@ class _TaskDetailSheetState extends State<TaskDetailSheet> with WidgetsBindingOb
   void _openSession(String id) {
     if (id.isEmpty) return;
     Navigator.pop(context, 'session:$id');
+  }
+
+  void _openReference(ReferenceTarget target) {
+    switch (target.kind) {
+      case ReferenceKind.session:
+        _openSession(target.id);
+      case ReferenceKind.task:
+        if (target.id != _model.taskId) Navigator.pop(context, 'open:${target.id}');
+      case ReferenceKind.automation:
+        openReference(context, target);
+    }
   }
 
   void _snack(String message) => unawaited(SessionActions.showSnack(context, message));
@@ -249,7 +262,9 @@ class _TaskDetailSheetState extends State<TaskDetailSheet> with WidgetsBindingOb
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ReferenceLinkScope(onOpen: _openReference, child: _sheet(context));
+
+  Widget _sheet(BuildContext context) {
     final theme = FlutterFlowTheme.of(context);
     final l10n = AppLocalizations.of(context);
     final media = MediaQuery.of(context);

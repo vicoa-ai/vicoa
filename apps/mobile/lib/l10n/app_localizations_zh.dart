@@ -102,6 +102,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get tasksSave => '保存';
 
   @override
+  String get tasksNotFound => '找不到这个待办';
+
+  @override
   String get tasksSaveFailed => '无法保存待办，请重试。';
 
   @override
@@ -3237,6 +3240,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get automationsUnnamedSession => '未命名会话';
+
+  @override
+  String get automationsNotFound => '找不到这个自动化';
 
   @override
   String get automationsSaveFailed => '保存自动化失败';

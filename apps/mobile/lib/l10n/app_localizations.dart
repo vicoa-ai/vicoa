@@ -284,6 +284,12 @@ abstract class AppLocalizations {
   /// **'Save'**
   String get tasksSave;
 
+  /// No description provided for @tasksNotFound.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t find this task'**
+  String get tasksNotFound;
+
   /// No description provided for @tasksSaveFailed.
   ///
   /// In en, this message translates to:
@@ -6001,6 +6007,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Unnamed session'**
   String get automationsUnnamedSession;
+
+  /// No description provided for @automationsNotFound.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t find this automation'**
+  String get automationsNotFound;
 
   /// No description provided for @automationsSaveFailed.
   ///

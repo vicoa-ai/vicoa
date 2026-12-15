@@ -104,6 +104,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get tasksSave => 'Save';
 
   @override
+  String get tasksNotFound => 'Couldn\'t find this task';
+
+  @override
   String get tasksSaveFailed => 'Couldn\'t save task. Please try again.';
 
   @override
@@ -3371,6 +3374,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get automationsUnnamedSession => 'Unnamed session';
+
+  @override
+  String get automationsNotFound => 'Couldn\'t find this automation';
 
   @override
   String get automationsSaveFailed => 'Couldn\'t save automation';

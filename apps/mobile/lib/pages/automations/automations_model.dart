@@ -63,6 +63,15 @@ class AutomationsModel extends FlutterFlowModel<AutomationsWidget> {
     _bump();
   }
 
+  dynamic automationById(String id) => automations.firstWhere((a) => autils.automationId(a) == id, orElse: () => null);
+
+  Future<dynamic> findAutomation(String id) async {
+    final loaded = automationById(id);
+    if (loaded != null) return loaded;
+    await load();
+    return automationById(id);
+  }
+
   dynamic machineById(String id) => machines.firstWhere(
         (m) => machineId(m) == id,
         orElse: () => null,
