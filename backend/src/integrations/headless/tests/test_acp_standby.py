@@ -161,9 +161,6 @@ class _FakeVicoa:
         del instance_id
         self.events.append("end_session")
 
-    def sync_commands(self, **_kwargs: Any) -> None:
-        self.events.append("sync_commands")
-
     def close(self) -> None:
         pass
 

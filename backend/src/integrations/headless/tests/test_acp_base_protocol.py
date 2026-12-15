@@ -26,9 +26,11 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from integrations.headless import acp_base
 from integrations.headless.inline_reasoning import InlineReasoningSplitter
 from integrations.headless.acp_base import ACPWrapperBase, ACPWrapperConfig
 from integrations.headless.acp_client import ACPError, ACPMethodNotFound
+from integrations.headless.command_index import load_agent_commands
 from integrations.headless.usage import UsageState
 
 
@@ -135,7 +137,7 @@ def _build_wrapper(
     wrapper._announced_tool_calls = {}
     wrapper._tool_call_facts = {}
     wrapper._last_plan_signature = None
-    wrapper._last_synced_commands = {}
+    wrapper._last_saved_commands = None
     wrapper._usage = UsageState()
     wrapper._usage_last_core = None
     wrapper._tool_output_max_lines = 80
@@ -1847,11 +1849,12 @@ def test_usage_update_patches_the_context_meter() -> None:
     assert blob["context"]["max_tokens"] == 200_000
 
 
-def test_available_commands_update_syncs_the_slash_menu() -> None:
-    """The agent's own commands must reach Vicoa's command index — the '/'
-    menu otherwise only ever shows Claude's filesystem-scanned commands."""
-    vc = MagicMock()
-    wrapper = _build_wrapper(vicoa_client=vc)
+def test_available_commands_update_saves_the_slash_menu(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    save = MagicMock()
+    monkeypatch.setattr(acp_base, "save_agent_commands", save)
+    wrapper = _build_wrapper()
 
     update = {
         "sessionUpdate": "available_commands_update",
@@ -1861,11 +1864,12 @@ def test_available_commands_update_syncs_the_slash_menu() -> None:
         ],
     }
     wrapper._handle_session_update({"update": update})
-    wrapper._handle_session_update({"update": update})  # unchanged → no resync
+    wrapper._handle_session_update({"update": update})
 
-    vc.sync_commands.assert_called_once_with(
-        agent_type="testagent",
-        commands={
+    save.assert_called_once_with(
+        "testagent",
+        "/tmp/test-project",
+        {
             "review": {"description": "Review a PR <n>"},
             "compact": {"description": "Compact the context"},
         },
@@ -1874,9 +1878,8 @@ def test_available_commands_update_syncs_the_slash_menu() -> None:
 
 def test_control_updates_survive_session_load_replay() -> None:
     """Replay must not swallow the agent's modes/commands: a resumed session
-    otherwise comes back with no slash menu and a stale mode."""
-    vc = MagicMock()
-    wrapper = _build_wrapper(vicoa_client=vc)
+    otherwise comes back with a stale slash menu and mode."""
+    wrapper = _build_wrapper()
     wrapper._replaying_session = True
 
     wrapper._handle_session_update(
@@ -1897,7 +1900,7 @@ def test_control_updates_survive_session_load_replay() -> None:
         }
     )
 
-    vc.sync_commands.assert_called_once()
+    assert list(load_agent_commands("testagent", "/tmp/test-project")) == ["plan"]
     assert wrapper._assistant_chunk_buffer == ""
 
 

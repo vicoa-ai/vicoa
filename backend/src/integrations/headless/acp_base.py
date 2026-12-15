@@ -41,7 +41,10 @@ from integrations.headless.acp_handshake import (
     thought_level_efforts,
 )
 from integrations.headless.acp_terminal import TerminalManager
-from integrations.headless.command_index import build_command_index
+from integrations.headless.command_index import (
+    build_command_index,
+    save_agent_commands,
+)
 from integrations.headless.inline_reasoning import (
     InlineReasoningSplitter,
     PieceKind,
@@ -379,8 +382,7 @@ class ACPWrapperBase(ABC):
         # Last rendered plan checklist; agents re-send the whole plan on every
         # step change, so an unchanged one is dropped.
         self._last_plan_signature: Optional[str] = None
-        # Last command index published to /api/v1/commands/sync.
-        self._last_synced_commands: Dict[str, Dict[str, str]] = {}
+        self._last_saved_commands: Optional[Dict[str, Dict[str, str]]] = None
         # Context/token meter, fed by the session/prompt response and by
         # ``usage_update`` on the agents that send it.
         self._usage = UsageState()
@@ -1185,7 +1187,7 @@ class ACPWrapperBase(ABC):
             self.available_commands = [
                 c for c in available_commands if isinstance(c, dict)
             ]
-            self._sync_available_commands()
+            self._save_available_commands()
 
     def _current_model_config_value(self) -> Optional[str]:
         """currentValue of the model config option, if the agent exposes one."""
@@ -2641,10 +2643,7 @@ class ACPWrapperBase(ABC):
                 for c in (update.get("availableCommands") or [])
                 if isinstance(c, dict)
             ]
-            # The agent just told us its real slash commands over the protocol.
-            # Publish them so the composer's "/" menu is this agent's, instead
-            # of the filesystem scan of Claude's ~/.claude/commands.
-            self._sync_available_commands()
+            self._save_available_commands()
             return
 
         if update_type == "config_option_update":
@@ -3048,21 +3047,19 @@ class ACPWrapperBase(ABC):
     # Slash commands
     # ------------------------------------------------------------------
 
-    def _sync_available_commands(self) -> None:
-        """Publish the agent's own slash commands to Vicoa's command index."""
-        if not self.vicoa_client:
-            return
+    def _save_available_commands(self) -> None:
         index = build_command_index(self.available_commands)
-        if not index or index == self._last_synced_commands:
+        if index == self._last_saved_commands:
             return
-        self._last_synced_commands = index
         try:
-            self.vicoa_client.sync_commands(
-                agent_type=self.config.agent_type, commands=index
+            save_agent_commands(
+                self._session_config_agent_id(), self.config.project_path, index
             )
-            self.log(f"[ACP] Synced {len(index)} slash commands")
-        except Exception as exc:
-            self.log(f"[WARNING] slash command sync failed: {exc}")
+        except OSError as exc:
+            self.log(f"[WARNING] saving the slash commands failed: {exc}")
+            return
+        self._last_saved_commands = index
+        self.log(f"[ACP] Saved {len(index)} slash commands")
 
     def _extract_tool_update_text(self, update: Dict[str, Any]) -> str:
         """Extract raw text payloads from tool_call_update structures."""
