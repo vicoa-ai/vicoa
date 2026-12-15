@@ -1,7 +1,7 @@
 """Data models for the Vicoa SDK."""
 
-from typing import List
-from dataclasses import dataclass
+from typing import Any, List, Mapping
+from dataclasses import dataclass, fields
 
 
 @dataclass
@@ -55,6 +55,14 @@ class Message:
     sender_type: str  # 'agent' or 'user'
     created_at: str
     requires_user_input: bool
+    message_metadata: dict | None = None
+
+    @classmethod
+    def from_api(cls, row: Mapping[str, Any]) -> "Message":
+        """Build from an API message row, dropping keys this SDK doesn't know:
+        a released CLI keeps talking to newer servers."""
+        known = {f.name for f in fields(cls)}
+        return cls(**{key: value for key, value in row.items() if key in known})
 
 
 @dataclass

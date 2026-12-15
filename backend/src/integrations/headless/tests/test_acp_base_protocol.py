@@ -1245,6 +1245,76 @@ def test_permission_request_while_interrupted_is_cancelled() -> None:
     assert result == {"outcome": {"outcome": "cancelled"}}
 
 
+@pytest.mark.parametrize(
+    "message_metadata",
+    [None, {"attachments": [{"id": "att-1", "type": "image", "name": "a.png"}]}],
+    ids=["plain-reply", "reply-with-attachment"],
+)
+def test_permission_answer_read_through_the_real_sdk_client_is_applied(
+    monkeypatch: pytest.MonkeyPatch, message_metadata: Optional[Dict[str, Any]]
+) -> None:
+    """Real VicoaClient with only HTTP faked: a MagicMock client can't catch a
+    reply the SDK fails to parse, which the wrapper turns into a deny."""
+    from servers.api.models import GetMessagesResponse, MessageResponse
+    from vicoa.sdk.client import VicoaClient
+
+    instance_id = "00000000-0000-0000-0000-0000000000a2"
+    prompt_id = "00000000-0000-0000-0000-0000000000b2"
+    pending = GetMessagesResponse(
+        agent_instance_id=instance_id,
+        messages=[
+            MessageResponse(
+                id="00000000-0000-0000-0000-0000000000c2",
+                content="Allow once",
+                sender_type="USER",
+                created_at="2026-12-15T02:00:00+00:00",
+                requires_user_input=False,
+                message_metadata=message_metadata,
+            )
+        ],
+    ).model_dump(mode="json")
+    requests: list[tuple[str, str, Any]] = []
+
+    def fake_request(method: str, path: str, **kwargs: Any) -> Dict[str, Any]:
+        requests.append((method, path, kwargs.get("json")))
+        if method == "POST" and path == "/api/v1/messages/agent":
+            return {
+                "success": True,
+                "agent_instance_id": instance_id,
+                "message_id": prompt_id,
+                "queued_user_messages": [],
+            }
+        if method == "GET" and path == "/api/v1/messages/pending":
+            return pending
+        if method == "PUT" and path.endswith("/status"):
+            return {}
+        raise AssertionError(f"unexpected request {method} {path}")
+
+    client = VicoaClient(api_key="t", base_url="http://example.invalid")
+    monkeypatch.setattr(client, "_make_request", fake_request)
+    wrapper = _build_wrapper(
+        config=_TestConfig(agent_instance_id=instance_id), vicoa_client=client
+    )
+    wrapper.session_id = _SESSION_ID
+    wrapper._permission_wait_poll_interval_seconds = 0
+
+    selected = wrapper._handle_permission_request(
+        {
+            "sessionId": _SESSION_ID,
+            "toolCall": {"toolCallId": "tc-1", "title": "Run ls", "kind": "execute"},
+            "options": [
+                {"optionId": "allow-once", "name": "Allow once", "kind": "allow_once"},
+                {"optionId": "reject-once", "name": "Reject", "kind": "reject_once"},
+            ],
+        }
+    )
+
+    assert selected == "allow-once"
+    assert wrapper.last_message_id == prompt_id
+    statuses = [body["status"] for method, _, body in requests if method == "PUT"]
+    assert statuses == ["AWAITING_INPUT", "ACTIVE"]
+
+
 # ---------------------------------------------------------------------------
 # unknown agent→client requests
 # ---------------------------------------------------------------------------

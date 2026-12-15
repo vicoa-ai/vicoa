@@ -518,7 +518,7 @@ class VicoaClient:
 
         return PendingMessagesResponse(
             agent_instance_id=response["agent_instance_id"],
-            messages=[Message(**msg) for msg in response["messages"]],
+            messages=[Message.from_api(msg) for msg in response["messages"]],
             status=response["status"],
         )
 

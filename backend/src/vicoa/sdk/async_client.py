@@ -555,7 +555,7 @@ class AsyncVicoaClient:
 
         return PendingMessagesResponse(
             agent_instance_id=response["agent_instance_id"],
-            messages=[Message(**msg) for msg in response["messages"]],
+            messages=[Message.from_api(msg) for msg in response["messages"]],
             status=response["status"],
         )
 
@@ -565,13 +565,9 @@ class AsyncVicoaClient:
     ) -> tuple[list[dict], str]:
         """Fetch pending user messages as raw dicts (metadata preserved).
 
-        ``get_pending_messages`` coerces each row into the ``Message``
-        dataclass, which has no ``message_metadata`` field — so it drops
-        attachments (and would ``TypeError`` on today's response, which does
-        include ``message_metadata``). Callers that need to route a recovered
-        message through the same path as a websocket ``new-message`` — e.g. the
-        headless reconcile backstop resolving a stranded AskUserQuestion reply
-        when the realtime broadcast was dropped — need the full row.
+        Unlike ``get_pending_messages``, each row keeps every key the server
+        sent, for callers that replay a message through the websocket
+        ``new-message`` path.
 
         Returns ``(messages, status)`` where each message is the server's raw
         ``MessageResponse`` dict (``id``/``content``/``sender_type``/
