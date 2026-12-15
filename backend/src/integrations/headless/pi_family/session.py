@@ -189,8 +189,7 @@ class PiRuntimeSession:
         #: to fall back to naming the first model in the list, or nothing.
         self.current_model: Optional[str] = None
         self.host_tools: Optional[HostToolRouter] = None
-        #: Command index last synced, so an unchanged push is a no-op.
-        self._last_commands: Optional[Dict[str, Dict[str, str]]] = None
+        self._last_saved_commands: Optional[Dict[str, Dict[str, str]]] = None
 
         self.transport.on_event = self._handle_event
         self.transport.on_close = self._on_transport_closed
@@ -235,9 +234,9 @@ class PiRuntimeSession:
         """Send the start-up writes, and for a prewarmed session the held ones.
 
         The model list and the command index only feed the UI (gear, slash
-        menu), so they go out in the background instead of as two server round
-        trips in front of the first prompt. Later writes of the same kind wait
-        for them (``_after_startup_reports``) so they keep their order. A
+        menu), so they go out in the background instead of in front of the first
+        prompt. Later writes of the same kind wait for them
+        (``_after_startup_reports``) so they keep their order. A
         prewarmed session's session id goes out with them, and its held agent
         events are replayed after.
 
@@ -391,21 +390,27 @@ class PiRuntimeSession:
         data = await self._try_request(self.spec.commands_rpc)
         if data is None:
             return
-        await self._sync_commands(data.get("commands"))
+        await self._save_commands(data.get("commands"))
 
-    async def _sync_commands(self, commands: Any) -> None:
+    async def _save_commands(self, commands: Any) -> None:
         await self._after_startup_reports()
-        index = commands_mod.build_command_index(commands)
-        if not index or index == self._last_commands:
+        if not isinstance(commands, list):
             return
-        self._last_commands = index
+        index = commands_mod.build_command_index(commands)
+        if index == self._last_saved_commands:
+            return
         try:
-            await self.vicoa_client.sync_commands(
-                agent_type=self.spec.catalog_id, commands=index
+            await asyncio.to_thread(
+                commands_mod.save_agent_commands,
+                self.spec.catalog_id,
+                self.cwd,
+                index,
             )
-            logger.info("pi_family: synced %d slash commands", len(index))
-        except Exception:
-            logger.debug("pi_family: command sync failed", exc_info=True)
+        except OSError as exc:
+            logger.warning("pi_family: saving the slash commands failed: %s", exc)
+            return
+        self._last_saved_commands = index
+        logger.info("pi_family: saved %d slash commands", len(index))
 
     # ------------------------------------------------------------------
     # Turns
@@ -597,7 +602,7 @@ class PiRuntimeSession:
                 self.host_tools.handle_cancel(frame)
             return
         if frame_type == "available_commands_update":
-            await self._sync_commands(frame.get("commands"))
+            await self._save_commands(frame.get("commands"))
             return
         if frame_type == "model_changed":
             await self._report_current_model()

@@ -14,6 +14,7 @@ from typing import Any, Optional
 import pytest
 
 from integrations.headless import pi_native
+from integrations.headless.command_index import load_agent_commands
 from integrations.headless.pi_family import runner as runner_mod
 from integrations.headless.pi_family.protocol import ReadyGate
 from integrations.headless.pi_family.runner import PiFamilyRunner
@@ -85,9 +86,6 @@ class FakeClient:
 
     async def patch_agent_instance(self, _instance_id, **kwargs):
         self.calls.append(("patch", kwargs))
-
-    async def sync_commands(self, **kwargs):
-        self.calls.append(("sync_commands", kwargs))
 
     async def send_message(self, **kwargs):
         self.calls.append(("agent_message", kwargs.get("content")))
@@ -336,12 +334,13 @@ async def test_events_held_while_prewarmed_are_replayed_after_adoption(monkeypat
         {"type": "available_commands_update", "commands": commands}
     )
     assert harness.client.calls == []
+    assert load_agent_commands("pi", "/work/repo") == {}
 
     harness.go.set_result({"prompt": None})
-    await harness.wait_for(lambda: "sync_commands" in harness.client.names())
-    assert harness.client.names().index("sync_commands") > harness.client.names().index(
-        "register"
+    await harness.wait_for(
+        lambda: list(load_agent_commands("pi", "/work/repo")) == ["review"]
     )
+    assert "register" in harness.client.names()
     await harness.stop(task)
 
 

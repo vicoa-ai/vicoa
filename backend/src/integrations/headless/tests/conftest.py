@@ -12,11 +12,12 @@ import asyncio
 import logging
 import time
 from collections import deque
+from pathlib import Path
 from typing import Any, Dict, Optional
 
 import pytest
 
-from integrations.headless import auq, permission as permission_module
+from integrations.headless import auq, command_index, permission as permission_module
 from integrations.headless.claude_code import HeadlessClaudeRunner
 from integrations.headless.subagent import SubAgentTracker
 from integrations.headless.usage import UsageState
@@ -24,6 +25,14 @@ from integrations.headless.usage import UsageState
 # Re-exported here so tests can ``from conftest import FakeAsyncVicoaClient``
 # (pytest adds this directory to sys.path automatically).
 from _fakes import FakeAsyncVicoaClient  # noqa: F401  (re-export)
+
+
+@pytest.fixture(autouse=True)
+def _saved_commands_in_tmp(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder: Path = tmp_path_factory.mktemp("agent_commands")
+    monkeypatch.setattr(command_index, "saved_commands_dir", lambda: folder)
 
 
 def _build_runner(

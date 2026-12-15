@@ -5,6 +5,11 @@ read the machine's current command and skill set mid-session instead of the
 copy the CLI synced into the `slash_commands` table at session start (that DB
 copy stays as the fallback for offline/old daemons).
 
+Claude's and Codex's commands are scanned from their folders. Every other
+agent's are read from the list its wrapper last saved
+(`integrations.headless.command_index`), so they are empty until the agent has
+announced one in the project.
+
 No TTL cache, unlike the file index: a scan reads a few hundred small
 markdown files under `~/.claude`, `~/.codex`, and `~/.agents`, not a whole
 project tree, and clients fetch once per panel-open rather than per
@@ -22,11 +27,20 @@ from pathlib import Path
 from typing import Any
 
 from integrations.cli_wrappers.claude_code.command_sync import scan_agent_commands
+from integrations.headless.command_index import load_agent_commands
+from integrations.headless.generic_acp import effective_acp_agents
 
 
 def _commands_hash(commands: list[dict[str, str]]) -> str:
     payload = json.dumps(commands, sort_keys=True).encode("utf-8")
     return hashlib.sha256(payload).hexdigest()[:16]
+
+
+def _is_claude_or_codex(agent_id: str) -> bool:
+    if agent_id in ("claude", "codex"):
+        return True
+    named_like_one = "claude" in agent_id or "codex" in agent_id
+    return named_like_one and agent_id not in effective_acp_agents()
 
 
 def scan_commands(
@@ -36,10 +50,11 @@ def scan_commands(
 ) -> dict[str, Any]:
     """Return the slash command/skill index for ``agent_type`` on this machine.
 
-    ``cwd`` scopes the project-local sources (`./.claude`, `./.agents/skills`);
-    when it is missing or not a directory only the global sources are scanned —
-    an empty result is a valid answer, not an error, so unlike `scan-files`
-    there are no authoritative path error codes for clients to honor.
+    ``cwd`` scopes the project-local sources (`./.claude`, `./.agents/skills`)
+    and picks the project whose saved list is read; when it is missing or not a
+    directory, no saved list is. An empty result is a valid answer, not an error,
+    so unlike `scan-files` there are no authoritative path error codes for
+    clients to honor.
     """
     if not agent_type or not isinstance(agent_type, str):
         return {"error": "invalid_agent_type"}
@@ -50,7 +65,13 @@ def scan_commands(
         if os.path.isdir(normalized):
             project_root = Path(normalized)
 
-    scanned = scan_agent_commands(agent_type, project_root=project_root)
+    agent_id = agent_type.lower()
+    if _is_claude_or_codex(agent_id):
+        scanned = scan_agent_commands(agent_id, project_root=project_root)
+    elif project_root is not None:
+        scanned = load_agent_commands(agent_id, str(project_root))
+    else:
+        scanned = {}
     commands = [{"name": name, **details} for name, details in sorted(scanned.items())]
 
     index_hash = _commands_hash(commands)

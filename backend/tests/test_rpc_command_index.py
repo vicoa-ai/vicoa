@@ -1,6 +1,9 @@
 """Tests for the `scan-commands` RPC and the multi-agent command/skill scanner."""
 
+import json
+import subprocess
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -10,6 +13,11 @@ from integrations.cli_wrappers.claude_code.command_sync import (
     scan_claude_commands,
     scan_codex_commands,
 )
+from integrations.headless.command_index import (
+    save_agent_commands,
+    saved_commands_dir,
+)
+from integrations.headless.generic_acp import effective_acp_agents
 from vicoa.rpc import command_index
 
 
@@ -228,6 +236,192 @@ def test_scan_commands_missing_cwd_still_scans_globals(home: Path):
 
 def test_scan_commands_rejects_bad_agent_type(home: Path):
     assert command_index.scan_commands("") == {"error": "invalid_agent_type"}
+
+
+# ---------------------------------------------------------------------------
+# Saved command lists
+# ---------------------------------------------------------------------------
+
+
+def _git(folder: Path, *args: str) -> None:
+    identity = ["-c", "user.name=Alpha", "-c", "user.email=alpha@example.com"]
+    subprocess.run(
+        ["git", "-C", str(folder), *identity, *args], check=True, capture_output=True
+    )
+
+
+def _repo(folder: Path) -> Path:
+    folder.mkdir()
+    _git(folder, "init", "-q")
+    _git(folder, "commit", "-q", "--allow-empty", "-m", "start")
+    return folder
+
+
+def _save(agent_id: str, folder: Path, *names: str) -> None:
+    save_agent_commands(
+        agent_id, str(folder), {name: {"description": f"Run {name}"} for name in names}
+    )
+
+
+def _scan_names(agent_type: str, folder: Path | None = None) -> list[str]:
+    cwd = None if folder is None else str(folder)
+    return [c["name"] for c in command_index.scan_commands(agent_type, cwd)["commands"]]
+
+
+def _add_providers(config_path: Path, providers: dict[str, Any]) -> None:
+    config_path.write_text(
+        json.dumps({"agents": {"providers": providers}}), encoding="utf-8"
+    )
+    assert providers.keys() <= effective_acp_agents(refresh=True).keys()
+
+
+def test_scan_commands_returns_the_saved_list_sorted_with_a_hash(home: Path):
+    project = _repo(home / "alpha")
+    _save("copilot", project, "review", "compact")
+
+    result = command_index.scan_commands("copilot", str(project))
+
+    assert result["commands"] == [
+        {"name": "compact", "description": "Run compact", "kind": "command"},
+        {"name": "review", "description": "Run review", "kind": "command"},
+    ]
+    assert result["command_count"] == 2
+    again = command_index.scan_commands("copilot", str(project), result["hash"])
+    assert again == {"unchanged": True, "hash": result["hash"]}
+
+    _save("copilot", project, "plan")
+    assert _scan_names("copilot", project) == ["plan"]
+
+
+def test_a_saved_list_belongs_to_one_agent_and_one_project(home: Path):
+    alpha, beta = _repo(home / "alpha"), _repo(home / "beta")
+    _save("copilot", alpha, "review")
+
+    assert _scan_names("copilot", alpha) == ["review"]
+    assert _scan_names("copilot", beta) == []
+    assert _scan_names("copilot", home) == []
+    assert _scan_names("copilot") == []
+    assert _scan_names("cursor", alpha) == []
+
+
+def test_worktrees_and_subfolders_share_the_repo_list(home: Path):
+    project = _repo(home / "alpha")
+    worktree = home / "elsewhere"
+    _git(project, "worktree", "add", "-q", str(worktree), "-b", "topic")
+    (project / "src").mkdir()
+    (worktree / "src").mkdir()
+    everywhere = (project, project / "src", worktree, worktree / "src")
+
+    for saved_from in everywhere:
+        name = f"from-{saved_from.relative_to(home).as_posix()}"
+        _save("copilot", saved_from, name)
+        for folder in everywhere:
+            assert _scan_names("copilot", folder) == [name]
+
+
+def test_outside_git_the_project_is_the_folder(home: Path):
+    (home / "notes" / "drafts").mkdir(parents=True)
+    _save("copilot", home / "notes", "review")
+
+    assert _scan_names("copilot", home / "notes") == ["review"]
+    assert _scan_names("copilot", home / "notes" / "drafts") == []
+
+
+def test_a_deleted_worktree_scans_empty(home: Path):
+    project = _repo(home / "alpha")
+    worktree = home / "elsewhere"
+    _git(project, "worktree", "add", "-q", str(worktree), "-b", "topic")
+    _save("copilot", worktree, "review")
+    _git(project, "worktree", "remove", str(worktree))
+
+    assert _scan_names("copilot", worktree) == []
+    assert _scan_names("copilot", project) == ["review"]
+
+
+@pytest.mark.parametrize(
+    "damaged",
+    [
+        b"",
+        b'{"commands": {"review": {"descr',
+        b"\xff\xfe\x00",
+        b"[]",
+        b'{"commands": ["review"]}',
+    ],
+)
+def test_a_damaged_saved_list_scans_empty(home: Path, damaged: bytes):
+    _save("copilot", home, "review")
+    (saved,) = saved_commands_dir().iterdir()
+    saved.write_bytes(damaged)
+
+    assert _scan_names("copilot", home) == []
+
+
+def test_half_an_emoji_in_a_saved_list_becomes_a_replacement_character(home: Path):
+    cut = "\ud83d"
+    save_agent_commands("pi", str(home), {f"go{cut}": {"description": f"Ship 🚀{cut}"}})
+
+    result = command_index.scan_commands("pi", str(home))
+
+    assert result["commands"] == [
+        {"name": "go\ufffd", "description": "Ship 🚀\ufffd", "kind": "command"}
+    ]
+    json.dumps(result, ensure_ascii=False).encode("utf-8")
+
+
+def test_no_agent_or_command_name_writes_outside_the_folder(home: Path):
+    project = home / "alpha"
+    project.mkdir()
+    for agent_id in ("../../escape", "a/b", "..", "/tmp/escape"):
+        _save(agent_id, project, "../../up", "/abs", "a/b")
+        assert _scan_names(agent_id, project) == ["../../up", "/abs", "a/b"]
+
+    written = {p for p in home.rglob("*") if p.is_file()}
+    assert len(written) == 4
+    assert {p.parent for p in written} == {saved_commands_dir()}
+
+
+def test_claude_and_codex_still_scan_their_folders(
+    home: Path, isolate_user_config: Path
+):
+    project = home / "alpha"
+    project.mkdir()
+    _write_skill(home / ".claude" / "skills", "claude-skill", "From Claude")
+    _write_skill(home / ".codex" / "skills", "codex-skill", "From Codex")
+    _add_providers(
+        isolate_user_config,
+        {
+            "claude": {"extends": "acp", "label": "Mine", "command": ["alpha"]},
+            "codex": {"extends": "acp", "label": "Mine too", "command": ["alpha"]},
+        },
+    )
+    for agent_id in ("claude", "codex", "claude code"):
+        _save(agent_id, project, "announced")
+
+    for spelling in ("claude", "Claude", "Claude Code", "claude-code"):
+        assert _scan_names(spelling, project) == ["claude-skill"]
+    for spelling in ("codex", "Codex", "Codex CLI"):
+        assert _scan_names(spelling, project) == ["codex-skill"]
+
+
+def test_a_user_provider_named_like_claude_or_codex_has_its_own_list(
+    home: Path, isolate_user_config: Path
+):
+    project = home / "alpha"
+    project.mkdir()
+    _write_skill(home / ".claude" / "skills", "claude-skill", "From Claude")
+    _write_skill(home / ".codex" / "skills", "codex-skill", "From Codex")
+    provider = {"extends": "acp", "label": "Claude", "command": ["alpha", "acp"]}
+    _add_providers(
+        isolate_user_config, {"my-claude": provider, "codex-nightly": provider}
+    )
+
+    assert _scan_names("my-claude", project) == []
+    _save("my-claude", project, "review")
+    _save("codex-nightly", project, "plan")
+
+    assert _scan_names("my-claude", project) == ["review"]
+    assert _scan_names("codex-nightly", project) == ["plan"]
+    assert _scan_names("claude", project) == ["claude-skill"]
 
 
 # ---------------------------------------------------------------------------

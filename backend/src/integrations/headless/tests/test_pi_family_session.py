@@ -11,6 +11,7 @@ import dataclasses
 
 import pytest
 
+from integrations.headless.command_index import load_agent_commands
 from integrations.headless.pi_family.protocol import ReadyGate
 from integrations.headless.pi_family.session import PiRuntimeSession
 from integrations.headless.pi_family.spec import PI_FAMILY_AGENTS
@@ -52,7 +53,6 @@ class FakeClient:
         self.rows: list[tuple[str, dict]] = []
         self.statuses: list[str] = []
         self.patches: list[dict] = []
-        self.commands: list[dict] = []
 
     async def send_message(self, **kwargs):
         self.rows.append(
@@ -65,9 +65,6 @@ class FakeClient:
 
     async def patch_agent_instance(self, _instance_id, **kwargs):
         self.patches.append(kwargs)
-
-    async def sync_commands(self, **kwargs):
-        self.commands.append(kwargs)
 
 
 #: Sessions created by ``make_session``, closed after each test. ``start``
@@ -368,14 +365,13 @@ async def test_bring_up_captures_the_session_id_and_reports_live_models():
     assert {"pi_session_id": "01a0-xyz"} in [
         p.get("instance_metadata") for p in client.patches
     ]
-    assert client.commands[0]["agent_type"] == "omp"
+    assert list(load_agent_commands("omp", "/tmp")) == ["compact"]
     assert client.statuses[-1] == "AWAITING_INPUT"
 
 
 async def test_bring_up_does_not_wait_for_the_ui_only_reports():
-    """The model list and command index are two server round trips that only
-    the gear and the slash menu read; the first prompt must not queue behind
-    them."""
+    """Only the gear and the slash menu read the model list and command index;
+    the first prompt must not queue behind them."""
     session, _transport, client = make_session(
         "omp",
         responses={
