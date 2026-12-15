@@ -61,7 +61,8 @@ def list_slash_commands(
     Get all slash commands for the current user.
 
     Query parameters:
-    - agent_type: Optional filter for one agent, by catalog id or display name
+    - agent_type: Optional filter for one agent: a catalog agent's id or display
+      name, or the name another agent's commands were synced under
 
     Returns all slash commands synced from CLI, organized by agent type.
     """
@@ -112,7 +113,8 @@ def get_commands_for_agent(
     Get slash commands for a specific agent type.
 
     Path parameters:
-    - agent_type: The agent's catalog id or display name
+    - agent_type: A catalog agent's id or display name, or the name another
+      agent's commands were synced under
 
     Returns slash commands for the specified agent type.
     """

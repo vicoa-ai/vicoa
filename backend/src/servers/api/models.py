@@ -616,7 +616,7 @@ class SyncCommandsRequest(BaseModel):
         ...,
         description=(
             "Agent whose commands these are: a catalog id ('copilot'), the "
-            "display name of a built-in agent ('Copilot CLI'), or the name of "
+            "display name of a catalog agent ('Copilot CLI'), or the name of "
             "any other agent. 'claude' and 'codex' are accepted only as "
             "written here."
         ),

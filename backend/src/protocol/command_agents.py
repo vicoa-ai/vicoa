@@ -27,18 +27,20 @@ def _squash(name: str) -> str:
     return "".join(char for char in name.lower() if char.isalnum())
 
 
+_CATALOG_AGENTS = (*AGENT_CATALOG["agents"], *AGENT_CATALOG["acp_catalog"])
+
 _AGENT_BY_SQUASHED_NAME: dict[str, str] = {
     _squash(name): agent_id
     for name, agent_id in (
-        *((agent["id"], agent["id"]) for agent in AGENT_CATALOG["agents"]),
-        *((agent["label"], agent["id"]) for agent in AGENT_CATALOG["agents"]),
+        *((agent["id"], agent["id"]) for agent in _CATALOG_AGENTS),
+        *((agent["label"], agent["id"]) for agent in _CATALOG_AGENTS),
         *CLI_DISPLAY_NAMES.items(),
     )
 }
 
 
 def command_agent_key(name: str) -> str:
-    """The catalog id for any spelling of a built-in agent, else ``name`` trimmed
+    """The catalog id for any spelling of a catalog agent, else ``name`` trimmed
     and lower-cased.
     """
     return _AGENT_BY_SQUASHED_NAME.get(_squash(name)) or name.strip().lower()

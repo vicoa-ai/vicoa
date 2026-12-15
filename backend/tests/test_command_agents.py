@@ -14,9 +14,10 @@ from protocol.command_agents import (
 )
 from shared.database.models import SlashCommands
 
-BUILT_IN_NAMES = sorted(
-    {(agent["id"], agent["id"]) for agent in AGENT_CATALOG["agents"]}
-    | {(agent["label"], agent["id"]) for agent in AGENT_CATALOG["agents"]}
+CATALOG_AGENTS = AGENT_CATALOG["agents"] + AGENT_CATALOG["acp_catalog"]
+CATALOG_NAMES = sorted(
+    {(agent["id"], agent["id"]) for agent in CATALOG_AGENTS}
+    | {(agent["label"], agent["id"]) for agent in CATALOG_AGENTS}
     | {(s.display_name, s.catalog_id) for s in GENERIC_ACP_AGENTS.values()}
     | {(s.display_name, s.catalog_id) for s in PI_FAMILY_AGENTS.values()}
     | {(antigravity_spec.DISPLAY_NAME, antigravity_spec.CATALOG_ID)}
@@ -27,8 +28,8 @@ def _as_clients_squash_it(name: str) -> str:
     return re.sub(r"[^a-z0-9]", "", name.lower())
 
 
-@pytest.mark.parametrize(("name", "agent_id"), BUILT_IN_NAMES)
-def test_every_built_in_name_resolves_to_its_own_id(name: str, agent_id: str) -> None:
+@pytest.mark.parametrize(("name", "agent_id"), CATALOG_NAMES)
+def test_every_catalog_name_resolves_to_its_own_id(name: str, agent_id: str) -> None:
     for spelling in (
         name,
         name.upper(),
@@ -39,9 +40,9 @@ def test_every_built_in_name_resolves_to_its_own_id(name: str, agent_id: str) ->
         assert command_agent_key(spelling) == agent_id
 
 
-def test_no_two_built_in_agents_share_a_name() -> None:
+def test_no_two_catalog_agents_share_a_name() -> None:
     ids_by_name: dict[str, set[str]] = {}
-    for name, agent_id in BUILT_IN_NAMES:
+    for name, agent_id in CATALOG_NAMES:
         ids_by_name.setdefault(_as_clients_squash_it(name), set()).add(agent_id)
 
     assert {name: ids for name, ids in ids_by_name.items() if len(ids) > 1} == {}
@@ -67,7 +68,7 @@ def test_another_agent_keeps_its_own_name(name: str, key: str) -> None:
 def test_only_the_exact_id_may_replace_a_folder_scanned_list(agent_id: str) -> None:
     assert command_agent_key_for_sync(agent_id) == agent_id
 
-    other_names = {name for name, id_ in BUILT_IN_NAMES if id_ == agent_id}
+    other_names = {name for name, id_ in CATALOG_NAMES if id_ == agent_id}
     for name in (other_names | {agent_id.upper(), f" {agent_id}"}) - {agent_id}:
         with pytest.raises(ValueError, match=f"exact agent type '{agent_id}'"):
             command_agent_key_for_sync(name)

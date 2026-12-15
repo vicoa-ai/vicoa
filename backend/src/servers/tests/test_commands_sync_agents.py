@@ -85,6 +85,7 @@ def clients(test_db: Session) -> Clients:
         ("OpenCode", "opencode", "opencode"),
         ("pi", "pi", "pi"),
         ("omp", "omp", "ohmypi"),
+        ("Auggie CLI", "auggie", "auggiecli"),
     ],
 )
 def test_an_agents_commands_are_stored_under_its_catalog_id(
