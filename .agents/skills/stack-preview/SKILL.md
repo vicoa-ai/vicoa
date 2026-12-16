@@ -133,8 +133,9 @@ export default async ({ page, go, shot }) => {
 
 Assert on text and locators and return the values. The function also gets
 `sleep(ms)`, `sh(command)` (bash with the preview's `PREVIEW_*` variables;
-returns stdout, throws on failure), `frames` (every websocket frame) and
-`rpcCalls(method)` (each rpc-call paired with its answer and how long it took);
+returns stdout, throws on failure), `frames` (every websocket frame, each with
+the number of the socket it came on) and `rpcCalls(method)` (each rpc-call with
+the answer its own socket received and how long it took, `ms: null` if none);
 the header of `scripts/check.mjs` lists their shapes. Requests to any host but
 the preview's are blocked and listed at the end. `--theme light|dark` sets the
 theme before the first page.

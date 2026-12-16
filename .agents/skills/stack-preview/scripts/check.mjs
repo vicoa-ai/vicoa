@@ -24,7 +24,8 @@
 //   sleep(ms)
 //   sh(command)        run a bash command (fake-machine.sh, curl) with the preview's
 //                      PREVIEW_* variables; returns stdout, throws on a non-zero exit
-//   frames             every websocket frame so far: { t, dir: 'sent'|'received', data }
+//   frames             every websocket frame so far: { t, socket, dir: 'sent'|'received', data };
+//                      socket numbers the page's websockets in the order they opened
 //   rpcCalls(method)   the page's rpc-calls (all, or one method), each with its answer:
 //                      { t, method, machine_id, params, ms, result, error }
 //   desktop, platform  whether this is a desktop preview, and the platform it poses as
@@ -48,6 +49,8 @@ import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+
+import { pairRpcCalls } from './rpc-calls.mjs';
 
 const env = process.env;
 const base = (env.PREVIEW_URL ?? '').replace(/\/$/, '');
@@ -119,6 +122,7 @@ const reachableHosts = new Set([previewHost, '127.0.0.1', 'localhost', '[::1]'])
 const blockedHosts = new Set();
 const frames = [];
 const MAX_FRAMES = 20_000;
+let socketCount = 0;
 
 let current = '(sign-in)';
 let collecting = false;
@@ -159,6 +163,7 @@ try {
   page.setDefaultTimeout(15_000); // a wrong selector should fail in seconds, not 30 s
 
   page.on('websocket', (ws) => {
+    const socket = (socketCount += 1);
     const record = (dir) => (frame) => {
       if (frames.length >= MAX_FRAMES || typeof frame.payload !== 'string') return;
       let data = null;
@@ -167,7 +172,7 @@ try {
       } catch {
         data = frame.payload.slice(0, 500);
       }
-      frames.push({ t: Date.now(), dir, data });
+      frames.push({ t: Date.now(), socket, dir, data });
     };
     ws.on('framesent', record('sent'));
     ws.on('framereceived', record('received'));
@@ -294,32 +299,7 @@ try {
     });
   }
 
-  function rpcCalls(method) {
-    const answers = new Map();
-    for (const frame of frames) {
-      const data = frame.data;
-      if (frame.dir === 'received' && (data?.type === 'rpc-result' || data?.type === 'rpc-error')) {
-        answers.set(String(data.request_id), frame);
-      }
-    }
-    return frames
-      .filter(
-        (frame) =>
-          frame.dir === 'sent' && frame.data?.type === 'rpc-call' && (!method || frame.data.method === method),
-      )
-      .map(({ t, data }) => {
-        const answer = answers.get(String(data.request_id));
-        return {
-          t,
-          method: data.method,
-          machine_id: data.machine_id,
-          params: data.params,
-          ms: answer ? answer.t - t : null,
-          result: answer?.data.type === 'rpc-result' ? answer.data.result : undefined,
-          error: answer?.data.type === 'rpc-error' ? String(answer.data.code ?? 'rpc_failed') : undefined,
-        };
-      });
-  }
+  const rpcCalls = (method) => pairRpcCalls(frames, method);
 
   async function shot(name, options = {}) {
     if (!shotsDir) {
