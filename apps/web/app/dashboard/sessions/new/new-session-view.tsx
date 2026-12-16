@@ -111,6 +111,7 @@ import {
   machineSupportsWorktree,
   machineSupportsWorktreeName,
   resolveWorktreeSpawn,
+  worktreeSourceRepo,
   type WorktreeMode,
 } from '@/lib/worktree-selection';
 import {
@@ -1933,7 +1934,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
           ? result.teardown_commands.filter((c): c is string => typeof c === 'string')
           : null,
         trusted: result.setup_trusted === true,
-        sourceRepo: spawn.directory,
+        sourceRepo: worktreeSourceRepo(result, spawn.directory, startMachine?.home_dir),
         // VICOA_* hook env resolved by the daemon; the session view exports it
         // before typing setup into the terminal (that shell doesn't inherit it).
         env:

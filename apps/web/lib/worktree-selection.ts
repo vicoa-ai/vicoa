@@ -8,6 +8,7 @@
  */
 
 import { joinSubpath } from '@/lib/project-paths';
+import { toAbsolutePath } from '@/lib/utils';
 
 /** How a new session relates to a git worktree. */
 export type WorktreeMode = 'none' | 'new' | 'existing';
@@ -126,6 +127,23 @@ export function resolveWorktreeSpawn({
     default:
       return { directory: baseDirectory, worktree: undefined };
   }
+}
+
+/**
+ * The repo root a new worktree's setup commands were read from (`repo_root` in
+ * the `spawn-session` result), which is what the daemon keys an approval on.
+ * Falls back to `directory`, where the session started, for a daemon that
+ * sends none.
+ */
+export function worktreeSourceRepo(
+  result: Record<string, unknown>,
+  directory: string,
+  homeDir: string | null | undefined,
+): string {
+  const repoRoot = typeof result.repo_root === 'string' ? result.repo_root : null;
+  // Expanded here: the daemon shortens by prefix, so `/home/ada-work/app` can
+  // arrive as `~-work/app`, which it can't expand itself.
+  return toAbsolutePath(repoRoot, homeDir) ?? directory;
 }
 
 /**
