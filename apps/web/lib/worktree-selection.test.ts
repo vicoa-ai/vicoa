@@ -5,6 +5,7 @@ import {
   machineSupportsWorktreeName,
   resolveWorktreeSpawn,
   validateWorktreeName,
+  worktreeSourceRepo,
 } from '@/lib/worktree-selection';
 
 describe('machineSupportsWorktree', () => {
@@ -173,6 +174,33 @@ describe('resolveWorktreeSpawn', () => {
       directory: '~/app',
       worktree: undefined,
     });
+  });
+});
+
+describe('worktreeSourceRepo', () => {
+  it('is the repo root the daemon reports, not the subfolder the session started in', () => {
+    expect(
+      worktreeSourceRepo({ repo_root: '/srv/mono' }, '/srv/mono/apps/web', '/home/ada'),
+    ).toBe('/srv/mono');
+    expect(worktreeSourceRepo({ repo_root: '~/mono' }, '~/mono/apps/web', '/home/ada')).toBe(
+      '/home/ada/mono',
+    );
+  });
+
+  it('is the folder the session started in when the daemon sends no root', () => {
+    for (const result of [{}, { repo_root: null }, { repo_root: '' }]) {
+      expect(worktreeSourceRepo(result, '~/mono/apps/web', '/home/ada')).toBe('~/mono/apps/web');
+    }
+  });
+
+  it('reads a root in a folder whose name only begins with the home', () => {
+    expect(
+      worktreeSourceRepo({ repo_root: '~-work/app' }, '/home/ada-work/app', '/home/ada'),
+    ).toBe('/home/ada-work/app');
+  });
+
+  it('hands the root on as it came when the home is unknown', () => {
+    expect(worktreeSourceRepo({ repo_root: '~/mono' }, '~/mono/apps/web', null)).toBe('~/mono');
   });
 });
 
