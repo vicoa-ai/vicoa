@@ -15,6 +15,7 @@ import 'project_groups.dart';
 import 'saved_date_filter.dart';
 import 'session_status.dart';
 import 'shared_with_me.dart';
+import '/pages/usage/global_usage_source.dart';
 import 'session_card_text.dart' show sessionWorktreeBranch;
 import '/custom_code/actions/rpc_github.dart' show PrInfo, kPrCacheTtl;
 import 'dart:async';
@@ -64,6 +65,7 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
   set machines(List<dynamic> value) {
     _machines = value;
     SessionLiveness.instance.rememberMachines(value);
+    GlobalUsageSource.instance.setMachines(value);
   }
   DateTimeRange? customDateRange;
   Timer? _refreshTimer;

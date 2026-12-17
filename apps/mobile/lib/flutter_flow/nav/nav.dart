@@ -284,6 +284,11 @@ GoRouter createRouter(AppStateNotifier appStateNotifier) => GoRouter(
           builder: (context, params) => AppearanceWidget(),
         ),
         FFRoute(
+          name: UsageSettingsWidget.routeName,
+          path: UsageSettingsWidget.routePath,
+          builder: (context, params) => const UsageSettingsWidget(),
+        ),
+        FFRoute(
           name: VoiceAssistanceWidget.routeName,
           path: VoiceAssistanceWidget.routePath,
           builder: (context, params) => VoiceAssistanceWidget(),

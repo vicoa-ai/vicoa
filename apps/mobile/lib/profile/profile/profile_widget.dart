@@ -275,6 +275,25 @@ class _ProfileWidgetState extends State<ProfileWidget>
           ),
         ],
       ),
+      'containerOnPageLoadAnimationUsage': AnimationInfo(
+        trigger: AnimationTrigger.onPageLoad,
+        effectsBuilder: () => [
+          FadeEffect(
+            curve: Curves.easeInOut,
+            delay: 0.0.ms,
+            duration: 600.0.ms,
+            begin: 0.0,
+            end: 1.0,
+          ),
+          MoveEffect(
+            curve: Curves.easeInOut,
+            delay: 0.0.ms,
+            duration: 600.0.ms,
+            begin: const Offset(0.0, 100.0),
+            end: const Offset(0.0, 0.0),
+          ),
+        ],
+      ),
       'containerOnPageLoadAnimation7': AnimationInfo(
         trigger: AnimationTrigger.onPageLoad,
         effectsBuilder: () => [
@@ -1431,6 +1450,15 @@ class _ProfileWidgetState extends State<ProfileWidget>
                                 'PROFILE_PAGE_Container_appearance_ON_TAP');
                             context.pushNamed(AppearanceWidget.routeName);
                           },
+                        ),
+                        _settingsRow(
+                          icon: Icons.data_usage_rounded,
+                          iconSize: 22.0,
+                          label: AppLocalizations.of(context).usageTitle,
+                          animationKey: 'containerOnPageLoadAnimationUsage',
+                          isFirst: false,
+                          isLast: false,
+                          onTap: () => context.pushNamed(UsageSettingsWidget.routeName),
                         ),
                         _settingsRow(
                           icon: Icons.notifications_none_rounded,

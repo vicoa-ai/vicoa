@@ -3865,4 +3865,47 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get tasksTimelineLoadFailed => 'Couldn\'t load the activity';
+
+  @override
+  String get usageTitle => 'Agent Usage';
+
+  @override
+  String get usageSettings => 'Usage settings';
+
+  @override
+  String get usageRefresh => 'Refresh usage';
+
+  @override
+  String get usageShowOnHome => 'Show Above Sessions';
+
+  @override
+  String get usageShowOnHomeHint =>
+      'A line above your sessions with the limits you ticked.';
+
+  @override
+  String get usageShowLeft => 'Show What\'s Left';
+
+  @override
+  String get usageShowLeftHint =>
+      'Percentages count down to each limit instead of up.';
+
+  @override
+  String get usageLimits => 'Tick a limit to show it above your sessions';
+
+  @override
+  String get usageChecking => 'Checking your machines…';
+
+  @override
+  String get usageEmpty =>
+      'No plan limits to show. They appear once a machine signed in to Claude Code, Codex or Copilot is online.';
+
+  @override
+  String usagePercentUsed(int pct) {
+    return '$pct% used';
+  }
+
+  @override
+  String usagePercentLeft(int pct) {
+    return '$pct% left';
+  }
 }

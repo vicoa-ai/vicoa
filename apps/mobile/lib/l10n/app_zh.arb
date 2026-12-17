@@ -1136,5 +1136,17 @@
   "tasksDispatchFailedReason": "{agent} 无法启动：{reason}",
   "tasksDispatchFailedNoReason": "{agent} 无法启动",
   "tasksReplyPlaceholder": "回复…",
-  "tasksTimelineLoadFailed": "无法加载动态"
+  "tasksTimelineLoadFailed": "无法加载动态",
+  "usageTitle": "Agent 用量",
+  "usageSettings": "用量设置",
+  "usageRefresh": "刷新用量",
+  "usageShowOnHome": "显示在会话列表上方",
+  "usageShowOnHomeHint": "会话列表上方的一行，显示你勾选的额度。",
+  "usageShowLeft": "显示剩余",
+  "usageShowLeftHint": "百分比表示还剩多少，而不是已用多少。",
+  "usageLimits": "勾选要显示在会话列表上方的额度",
+  "usageChecking": "正在查询你的机器…",
+  "usageEmpty": "暂无额度可显示。登录了 Claude Code、Codex 或 Copilot 的机器上线后会显示在这里。",
+  "usagePercentUsed": "已用 {pct}%",
+  "usagePercentLeft": "剩余 {pct}%"
 }

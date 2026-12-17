@@ -166,6 +166,14 @@ bool machineSupportsProviderConfig(dynamic machine) {
   return raw is List && raw.any((c) => c?.toString() == 'provider-config');
 }
 
+/// Whether the machine's daemon routes `fetch-provider-usage` (`metadata.capabilities`
+/// includes `provider-usage`). An older daemon answers only the Claude one,
+/// under its old name.
+bool machineSupportsProviderUsage(dynamic machine) {
+  final raw = machineMetadata(machine)?['capabilities'];
+  return raw is List && raw.any((c) => c?.toString() == 'provider-usage');
+}
+
 /// Normalize a machine map (REST or WS-envelope shape) into the canonical REST
 /// shape (`machine_id`, `metadata`). Merging a raw WS update (`id`,
 /// `machine_metadata`) into a REST-fetched row would otherwise leave the stale

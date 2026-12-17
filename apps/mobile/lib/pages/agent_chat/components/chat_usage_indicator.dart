@@ -112,7 +112,7 @@ typedef UsageRpcCaller = Future<Map<String, dynamic>> Function(
 /// CLI's `auth.json`, Copilot via the `gh` token. Anything else has no
 /// on-demand source, so the indicator stays on whatever the wrapper stamped
 /// in-band (or hidden). Keep in sync with the backend registry and the web's
-/// `lib/provider-usage.ts`.
+/// `lib/provider-usage.ts`. The order is the order Home lists them in.
 const Set<String> providersWithUsageFetcher = {'claude', 'codex', 'copilot'};
 
 bool providerHasUsageFetcher(String? provider) =>
@@ -132,6 +132,38 @@ List<UsageWindow>? _windowsFrom(Map<String, dynamic> result) {
   return windows.isEmpty ? null : windows;
 }
 
+ProviderUsageReport? _reportFrom(Map<String, dynamic> result) {
+  final windows = _windowsFrom(result);
+  return windows == null ? null : ProviderUsageReport(windows: windows, account: ProviderUsageAccount.fromResult(result));
+}
+
+/// The account a daemon read usage for (`account` beside `limits` in the
+/// `fetch-provider-usage` answer). [key] is the same on every machine signed in
+/// to the account and null from a daemon that predates it; [label] is its email
+/// or login; [plan] its plan ("Max 5x", "Plus").
+class ProviderUsageAccount {
+  const ProviderUsageAccount({this.key, this.label, this.plan});
+  final String? key;
+  final String? label;
+  final String? plan;
+
+  static ProviderUsageAccount fromResult(Map<String, dynamic> result) {
+    final account = _asMap(result['account']);
+    return ProviderUsageAccount(
+      key: _asText(account?['key']),
+      label: _asText(account?['label']),
+      // An older daemon has no account but sends Codex's and Copilot's plan in `limits`.
+      plan: _asText(account?['plan']) ?? _planLabel(_asMap(result['limits'])?['plan']),
+    );
+  }
+}
+
+class ProviderUsageReport {
+  const ProviderUsageReport({required this.windows, this.account = const ProviderUsageAccount()});
+  final List<UsageWindow> windows;
+  final ProviderUsageAccount account;
+}
+
 /// Fetch a provider account's live rate-limit windows from the machine's
 /// daemon. Works with no turn having completed yet and returns fresher data
 /// than the last end-of-turn stamp on `instance_metadata.usage`.
@@ -147,11 +179,20 @@ Future<List<UsageWindow>?> fetchProviderUsageWindows({
   required UsageRpcCaller call,
   required String machineId,
   required String provider,
+}) async =>
+    (await fetchProviderUsage(call: call, machineId: machineId, provider: provider))?.windows;
+
+/// [fetchProviderUsageWindows] plus the account the windows belong to; null on
+/// the same failures.
+Future<ProviderUsageReport?> fetchProviderUsage({
+  required UsageRpcCaller call,
+  required String machineId,
+  required String provider,
 }) async {
   if (!providerHasUsageFetcher(provider)) return null;
   try {
     final result = await call(machineId, 'fetch-provider-usage', <String, dynamic>{'provider': provider});
-    return _windowsFrom(result);
+    return _reportFrom(result);
   } catch (e) {
     // `no_handler` means the daemon predates the RPC (CLI update pending);
     // `target_disconnected`/`timeout` mean the machine is unreachable. All
@@ -160,7 +201,7 @@ Future<List<UsageWindow>?> fetchProviderUsageWindows({
     if (provider == 'claude' && e.toString().contains('no_handler')) {
       try {
         final legacy = await call(machineId, 'fetch-claude-usage', const <String, dynamic>{});
-        return _windowsFrom(legacy);
+        return _reportFrom(legacy);
       } catch (_) {
         return null;
       }
@@ -194,6 +235,14 @@ double? _asDouble(dynamic v) {
   if (v is num) return v.toDouble();
   if (v is String) return double.tryParse(v);
   return null;
+}
+
+String? _asText(dynamic v) => v is String && v.isNotEmpty ? v : null;
+
+// "plus" → "Plus", as a daemon that names the account writes it.
+String? _planLabel(dynamic v) {
+  final words = _asText(v)?.split(RegExp(r'[_\s-]+')).where((w) => w.isNotEmpty) ?? const <String>[];
+  return words.isEmpty ? null : words.map((w) => w[0].toUpperCase() + w.substring(1)).join(' ');
 }
 
 DateTime? _asDate(dynamic v) => v is String ? DateTime.tryParse(v) : null;
@@ -264,8 +313,8 @@ String? formatUsageReset(BuildContext context, DateTime? resetsAt,
 /// fill — the empty ring still says "usage lives here" and opens the sheet
 /// with the count, where a bare "16k" in the icon slot read as a mystery
 /// number. Mirrors the web's `Ring`.
-class _UsageRingPainter extends CustomPainter {
-  _UsageRingPainter(
+class UsageRingPainter extends CustomPainter {
+  UsageRingPainter(
       {required this.pct, required this.color, required this.trackColor});
   final double? pct;
   final Color color;
@@ -296,7 +345,7 @@ class _UsageRingPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_UsageRingPainter old) =>
+  bool shouldRepaint(UsageRingPainter old) =>
       old.pct != pct || old.color != color || old.trackColor != trackColor;
 }
 
@@ -439,7 +488,7 @@ class _ChatUsageIndicatorState extends State<ChatUsageIndicator> {
             width: 18.0,
             height: 18.0,
             child: CustomPaint(
-              painter: _UsageRingPainter(
+              painter: UsageRingPainter(
                 pct: triggerPct,
                 color: color,
                 trackColor: theme.secondaryText.withValues(alpha: 0.2),

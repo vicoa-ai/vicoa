@@ -35,6 +35,8 @@ import 'project_groups.dart' show SessionGroup;
 import 'shared_with_me.dart' show SharedGroup;
 import '/components/principal_avatar/principal_avatar.dart';
 import '/pages/main_tabs/main_tabs_controller.dart';
+import '/pages/usage/global_usage_source.dart';
+import '/pages/usage/home_usage_line.dart';
 export 'home_model.dart';
 import '/auth/supabase_auth/auth_util.dart';
 
@@ -742,6 +744,7 @@ class _HomeWidgetState extends State<HomeWidget>
           ),
           body: RefreshIndicator(
             onRefresh: () async {
+              GlobalUsageSource.instance.refresh();
               await _model.loadAgents(forceRefresh: true);
               await _maybePromptForSessionReview();
             },
@@ -759,6 +762,8 @@ class _HomeWidgetState extends State<HomeWidget>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     SizedBox(height: 8.0),
+
+                    if (isLoggedIn) const HomeUsageLine(),
 
                     // Suppress the reconnecting banner when the louder
                     // ErrorBannerWidget below is already on screen — they'd

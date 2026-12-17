@@ -996,6 +996,9 @@ class UserPreferences {
     this.tasksShowPriority = true,
     this.tasksShowProject = true,
     this.tasksShowLabels = true,
+    this.usageOnHome = true,
+    this.usageHomeWindows,
+    this.usageShowLeft = false,
   });
 
   String? newSessionMachineId;
@@ -1032,6 +1035,12 @@ class UserPreferences {
   bool tasksShowPriority;
   bool tasksShowProject;
   bool tasksShowLabels;
+  // Agent usage: whether Home shows the line, the windows ticked for it (as
+  // `usageWindowKey` names them; null until the first tick) and whether
+  // percentages read as what's left instead of what's used.
+  bool usageOnHome;
+  List<String>? usageHomeWindows;
+  bool usageShowLeft;
 
   factory UserPreferences.fromJson(Map<String, dynamic> json) => UserPreferences(
         newSessionMachineId: json['newSessionMachineId'] as String?,
@@ -1054,6 +1063,9 @@ class UserPreferences {
         tasksShowPriority: json['tasksShowPriority'] as bool? ?? true,
         tasksShowProject: json['tasksShowProject'] as bool? ?? true,
         tasksShowLabels: json['tasksShowLabels'] as bool? ?? true,
+        usageOnHome: json['usageOnHome'] as bool? ?? true,
+        usageHomeWindows: (json['usageHomeWindows'] as List?)?.whereType<String>().toList(),
+        usageShowLeft: json['usageShowLeft'] as bool? ?? false,
       );
 
   Map<String, dynamic> toJson() => {
@@ -1077,6 +1089,9 @@ class UserPreferences {
         'tasksShowPriority': tasksShowPriority,
         'tasksShowProject': tasksShowProject,
         'tasksShowLabels': tasksShowLabels,
+        'usageOnHome': usageOnHome,
+        if (usageHomeWindows != null) 'usageHomeWindows': usageHomeWindows,
+        'usageShowLeft': usageShowLeft,
       };
 }
 
