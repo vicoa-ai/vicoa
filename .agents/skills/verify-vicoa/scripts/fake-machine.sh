@@ -9,6 +9,7 @@
 #   fake-machine.sh usage NAME SPEC...        # replace what NAME's vendors answer
 #   fake-machine.sh usage NAME --file FILE    # raw answers, see below
 #   fake-machine.sh calls NAME                # the vendor calls NAME made, one JSON line each
+#   fake-machine.sh requests NAME             # the usage requests NAME got from clients, the same way
 #   fake-machine.sh stop NAME                 # SIGTERM
 #   fake-machine.sh kill NAME                 # SIGKILL, a crash
 #   fake-machine.sh ls
@@ -33,7 +34,12 @@
 #   --client DIR  run the daemon from another checkout (a release, for compat)
 #               against that preview; default: the preview's own checkout
 #
-# The daemon caches usage for 30 seconds, so a `usage` change shows within 30s.
+# On a preview started with `--auth supabase` the machines belong to the
+# verification account: run account.sh once before the first `up`, with the same
+# VERIFY_SUPABASE_EMAIL and VERIFY_SUPABASE_PASSWORD in the environment.
+#
+# The daemon caches usage for 30 seconds, so a `usage` change shows within 30s,
+# and `calls` misses what the cache answered: count what clients ask in `requests`.
 # After `stop` or `kill`, the app shows the machine offline once its last
 # heartbeat is 90 seconds old.
 set -euo pipefail
@@ -66,7 +72,7 @@ while [ $# -gt 0 ]; do
     *) ARGS+=("$1"); shift ;;
   esac
 done
-case $CMD in up | usage | calls | stop | kill | ls | down) ;; -h | --help | help) usage ;; *) usage 2 ;; esac
+case $CMD in up | usage | calls | requests | stop | kill | ls | down) ;; -h | --help | help) usage ;; *) usage 2 ;; esac
 
 if [ -z "$REPO" ]; then
   REPO=$(git rev-parse --show-toplevel 2>/dev/null) || die "not inside a git checkout; pass --repo"
@@ -105,13 +111,26 @@ write_usage() {
   fi
 }
 
+user_token() {
+  if grep -q supabase "$PREVIEW_STATE/auth" 2>/dev/null; then
+    "$SCRIPT_DIR/account.sh" token --repo "$REPO"
+  else
+    "$PREVIEW" token owner --repo "$REPO"
+  fi
+}
+
 new_api_key() {
-  local token
-  token=$("$PREVIEW" token owner --repo "$REPO")
-  curl -sf -X POST "$PREVIEW_BACKEND/api/v1/auth/api-keys" \
+  local token answer code
+  token=$(user_token) || return 1
+  answer=$(curl -s -w '\n%{http_code}' -X POST "$PREVIEW_BACKEND/api/v1/auth/api-keys" \
     -H "Authorization: Bearer $token" -H 'content-type: application/json' \
-    -d "{\"name\": \"fake machine $NAME\"}" |
-    "$PREVIEW_PYTHON" -c 'import json, sys; print(json.load(sys.stdin)["api_key"])'
+    -d "{\"name\": \"fake machine $NAME\"}") || true
+  code=${answer##*$'\n'}
+  if [ "$code" != 200 ]; then
+    echo "fake-machine: the preview's backend answered HTTP $code: ${answer%$'\n'*}" >&2
+    return 1
+  fi
+  printf '%s' "${answer%$'\n'*}" | "$PREVIEW_PYTHON" -c 'import json, sys; print(json.load(sys.stdin)["api_key"])'
 }
 
 signal_fake() { # NAME SIGNAL
@@ -153,6 +172,7 @@ cmd_up() {
   done
   write_usage
   : >"$DIR/vendor.log"
+  : >"$DIR/requests.log"
   (umask 077 && new_api_key >"$DIR/key") || die "could not create an API key for $NAME"
   local local_env=() port="" nonce=""
   if [ "$LOCAL" = 1 ]; then
@@ -204,6 +224,7 @@ case $CMD in
     echo "fake-machine: $NAME usage replaced; the app shows it within 30s"
     ;;
   calls) need_name; cat "$DIR/vendor.log" ;;
+  requests) need_name; cat "$DIR/requests.log" ;;
   stop) need_name; signal_fake "$NAME" TERM ;;
   kill) need_name; signal_fake "$NAME" KILL ;;
   ls) cmd_ls ;;

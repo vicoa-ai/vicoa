@@ -41,13 +41,11 @@ eval "$("$SP" env --repo "$REPO")"
 [ -n "${VERIFY_SUPABASE_EMAIL:-}" ] && [ -n "${VERIFY_SUPABASE_PASSWORD:-}" ] ||
   die "set VERIFY_SUPABASE_EMAIL and VERIFY_SUPABASE_PASSWORD (the verification account)"
 
-DIR="$PREVIEW_STATE/verify-account"
-mkdir -p "$DIR"
-chmod 700 "$DIR"
+DIR=$(mktemp -d "$PREVIEW_STATE/verify-account.XXXXXX")
 # The session holds a live token: never left behind.
-trap 'rm -f "$DIR/session.json" "$DIR/seed_user.py"' EXIT
+trap 'rm -rf "$DIR"' EXIT
 
-# Writes $DIR/session.json (mode 600, removed on exit): the account's id and email and an access token.
+# Writes $DIR/session.json: the account's id and email and an access token.
 sign_in() {
   (
     umask 077

@@ -16,8 +16,11 @@ import sys
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, Callable
 from uuid import NAMESPACE_URL, uuid5
+
+if TYPE_CHECKING:
+    from vicoa.machine_daemon import MachineDaemon
 
 PROVIDERS = ("claude", "codex", "copilot")
 VENDOR_URLS = {
@@ -317,6 +320,22 @@ def answer_vendors(directory: Path) -> None:
     requests.get = get
 
 
+def log_usage_requests(directory: Path, daemon: type[MachineDaemon]) -> None:
+    real_handle = daemon._handle_rpc_request
+    log = directory / "requests.log"
+
+    def handle(self: MachineDaemon, frame: dict[str, Any]) -> dict[str, Any]:
+        method = str(frame.get("method"))
+        if "usage" in method:
+            provider = (frame.get("params") or {}).get("provider")
+            entry = {"t": time.time(), "method": method, "provider": provider}
+            with log.open("a") as out:
+                out.write(json.dumps(entry) + "\n")
+        return real_handle(self, frame)
+
+    replace(daemon, "_handle_rpc_request", handle)
+
+
 def cmd_daemon() -> None:
     directory = Path(os.environ["FAKE_DIR"])
     name = directory.name
@@ -355,6 +374,7 @@ def cmd_daemon() -> None:
         if agent in agents
         else f"{agent} is not installed on fake machine {name}",
     )
+    log_usage_requests(directory, MachineDaemon)
     if dropped:
         real_capabilities: Callable[[MachineDaemon], list[str]] = (
             MachineDaemon._capabilities
