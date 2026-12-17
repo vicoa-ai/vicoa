@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { getSessionTitle } from '@/components/dashboard/session-display';
 import type { getBackendAPI } from '@/lib/backend-api';
+import { commandAgentId } from '@/lib/command-agent';
 
 type Api = ReturnType<typeof getBackendAPI>;
 
@@ -15,7 +16,7 @@ export interface SessionTarget {
   title: string;
   machine_id: string;
   project: string;
-  /** Catalog agent id, when the row carries the session's config. */
+  /** Catalog agent id, from the session's config or (a search hit has none) its name. */
   agent?: string | null;
 }
 
@@ -45,7 +46,6 @@ interface SessionLike {
  *  to resume it in. Terminal sessions without either are left out. */
 function toRow(s: SessionLike): Row | null {
   if (!s.machine_id || !s.project || s.status === 'DELETED') return null;
-  const agent = s.session_config?.agent;
   return {
     id: s.id,
     // Never "New session" here: next to "New session each run" it would read
@@ -53,7 +53,7 @@ function toRow(s: SessionLike): Row | null {
     title: getSessionTitle({ ...s, latest_message_at: undefined }),
     machine_id: s.machine_id,
     project: s.project,
-    agent: typeof agent === 'string' ? agent : null,
+    agent: commandAgentId(s.session_config?.agent, s.agent_type_name) || null,
     at: s.latest_message_at ?? s.started_at ?? null,
   };
 }

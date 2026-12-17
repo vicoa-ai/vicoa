@@ -104,8 +104,8 @@ import {
 } from '@/lib/provider-usage';
 import { SlashCommandSuggestions } from '@/components/dashboard/slash-command-suggestions';
 import { useSlashCommands } from '@/lib/hooks/use-slash-commands';
-import type { SlashCommand, AgentType } from '@/lib/constants/slash-commands';
-import { applySlashCommandSelection, commandInsertText, detectSlashCommand, slashCommandMatches } from '@/lib/slash-command-utils';
+import { useSlashMenu } from '@/lib/hooks/use-slash-menu';
+import { applySlashCommandSelection, commandInsertText } from '@/lib/slash-command-utils';
 import { WorktreePickerPopover } from '@/components/dashboard/worktree-picker-popover';
 import {
   machineSupportsWorktree,
@@ -555,9 +555,6 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
   const [agentModelsRefreshingFor, setAgentModelsRefreshingFor] = useState<string | null>(null);
 
   // Slash-command + mention state for the prompt box (mirrors the chat input).
-  const [showSlashCommands, setShowSlashCommands] = useState(false);
-  const [filteredCommands, setFilteredCommands] = useState<SlashCommand[]>([]);
-  const [selectedCommandIndex, setSelectedCommandIndex] = useState(0);
   const commandListRef = useRef<HTMLDivElement>(null);
   // Caret the slash menu is anchored to (the "/word" the query came from),
   // captured on the last change so selection replaces the right word even after
@@ -709,9 +706,6 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
     () => agentProfiles.find((p) => p.id === selectedProfileId) ?? null,
     [agentProfiles, selectedProfileId],
   );
-  // Map the (possibly ACP) selected agent onto the three command-bearing types.
-  const slashAgentType: AgentType =
-    sessionConfig.agent === 'codex' ? 'codex' : sessionConfig.agent === 'opencode' ? 'opencode' : 'claude';
   // Read the machine's live command/skill set the same way the chat composer
   // does: an unconditional `scan-commands` RPC for the selected directory.
   //
@@ -723,16 +717,18 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
   // demotes to the CLI-synced DB copy, a single per-(user, agent) row that is
   // NOT scoped to the selected repo — so the current repo's project-local skills
   // (e.g. `<repo>/.claude/skills`) vanish, while the chat page (no gate) shows
-  // them. The store still falls back to that DB copy on `no_handler`, so dropping
-  // the gate only costs the one-time 3s grace window against a genuinely old daemon.
+  // them. Dropping the gate only costs the 3s grace window, at most once a minute,
+  // against a genuinely old daemon.
   const slashMachine = machines.find((m) => m.machine_id === selectedMachineId) || null;
   const slashOnline = slashMachine ? isMachineOnlineShared(slashMachine) : false;
-  const { commands: slashCommands } = useSlashCommands({
-    agentType: slashAgentType,
+  const { commands: slashCommands, refetch: refetchSlashCommands } = useSlashCommands({
+    agentType: sessionConfig.agent,
     machineId: slashOnline ? (slashMachine?.machine_id ?? null) : null,
     projectPath: toAbsolutePath(launchDirectory || undefined, slashMachine?.home_dir),
   });
-  const hasSkills = slashAgentType === 'claude' || slashAgentType === 'opencode' || slashAgentType === 'codex';
+  const slashMenu = useSlashMenu({ value: prompt, commands: slashCommands, refetch: refetchSlashCommands });
+  const { track: trackSlashWord, close: closeSlashMenu } = slashMenu;
+  const hasSkills = sessionConfig.agent === 'claude' || sessionConfig.agent === 'opencode' || sessionConfig.agent === 'codex';
   const activeAgentDef = useMemo(() => agentById(effectiveCatalog, sessionConfig.agent), [effectiveCatalog, sessionConfig.agent]);
   const activeModelDef = useMemo<CatalogModel | undefined>(
     () => activeAgentDef?.models?.find((m) => m.id === sessionConfig.model),
@@ -1580,22 +1576,22 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
 
   // Scroll the highlighted slash command into view on keyboard navigation.
   useEffect(() => {
-    if (showSlashCommands && commandListRef.current) {
-      const el = commandListRef.current.children[selectedCommandIndex] as HTMLElement | undefined;
+    if (slashMenu.open && commandListRef.current) {
+      const el = commandListRef.current.children[slashMenu.selectedIndex] as HTMLElement | undefined;
       el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     }
-  }, [selectedCommandIndex, showSlashCommands]);
+  }, [slashMenu.selectedIndex, slashMenu.open]);
 
   // Close the slash dropdown on outside click / Escape.
   useEffect(() => {
-    if (!showSlashCommands) return;
+    if (!slashMenu.wordOpen) return;
     const onClick = (e: MouseEvent) => {
       if (promptContainerRef.current && !promptContainerRef.current.contains(e.target as Node)) {
-        setShowSlashCommands(false);
+        closeSlashMenu();
       }
     };
     const onEscape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setShowSlashCommands(false);
+      if (e.key === 'Escape') closeSlashMenu();
     };
     document.addEventListener('mousedown', onClick);
     document.addEventListener('keydown', onEscape);
@@ -1603,7 +1599,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
       document.removeEventListener('mousedown', onClick);
       document.removeEventListener('keydown', onEscape);
     };
-  }, [showSlashCommands]);
+  }, [slashMenu.wordOpen, closeSlashMenu]);
 
   const handlePromptChange = useCallback((value: string) => {
     setPrompt(value);
@@ -1612,29 +1608,21 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
     // "/command" word typed mid-draft and filters by that word alone, so an
     // existing draft or a typed argument no longer suppresses the menu.
     const caret = textareaRef.current?.selectionStart ?? value.length;
-    const { active, query } = detectSlashCommand(value, caret);
-    if (active) {
-      slashCaretRef.current = caret;
-      const matches = slashCommands.filter((cmd) => slashCommandMatches(cmd, query));
-      setFilteredCommands(matches);
-      setShowSlashCommands(matches.length > 0);
-      setSelectedCommandIndex(0);
-    } else {
-      setShowSlashCommands(false);
-    }
-  }, [slashCommands]);
+    slashCaretRef.current = caret;
+    trackSlashWord(value, caret);
+  }, [draftKey, trackSlashWord]);
 
   // Add-to-chat "+" → "Mention files": insert "@" + open the mention panel.
   const handleInsertMention = useCallback(() => {
-    setShowSlashCommands(false);
+    closeSlashMenu();
     setMentionSignal((n) => n + 1);
-  }, []);
+  }, [closeSlashMenu]);
 
   // Add-to-chat "+" → "Reference a session or task": the same trick with "#".
   const handleInsertReference = useCallback(() => {
-    setShowSlashCommands(false);
+    closeSlashMenu();
     setReferenceSignal((n) => n + 1);
-  }, []);
+  }, [closeSlashMenu]);
 
   // Add-to-chat "+" → "Add folder": desktop only. Native OS folder picker →
   // add the chosen folder as a chip (deduped); it becomes an @path/ reference
@@ -1642,12 +1630,12 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
   const handleInsertFolder = useCallback(() => {
     const bridge = getDesktopShellBridge();
     if (!bridge) return;
-    setShowSlashCommands(false);
+    closeSlashMenu();
     void bridge.pickFolder().then((path) => {
       if (!path) return;
       setPendingFolderRefs((prev) => (prev.includes(path) ? prev : [...prev, path]));
     });
-  }, []);
+  }, [closeSlashMenu]);
 
   const removeFolderRef = useCallback((path: string) => {
     setPendingFolderRefs((prev) => prev.filter((p) => p !== path));
@@ -1743,12 +1731,10 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
     const next = prompt.trim().length === 0 ? '/' : `/ ${prompt}`;
     setPrompt(next);
     savePromptDraft(next, draftKey);
-    setFilteredCommands(slashCommands);
-    setShowSlashCommands(slashCommands.length > 0);
-    setSelectedCommandIndex(0);
     // Caret parks right after the "/" (before any preserved draft) so the next
     // keystroke filters the command word — where the menu is anchored.
     slashCaretRef.current = 1;
+    trackSlashWord(next, 1);
     requestAnimationFrame(() => {
       const el = textareaRef.current;
       if (el) {
@@ -1756,7 +1742,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
         el.setSelectionRange(1, 1);
       }
     });
-  }, [prompt, slashCommands]);
+  }, [prompt, draftKey, trackSlashWord]);
 
   const handleSubmit = useCallback(async () => {
     if (isSubmitting) return;
@@ -2064,28 +2050,28 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
   // sends immediately — starting a session is heavier, so we let the user
   // review before submitting).
   const insertSelectedCommand = useCallback(() => {
-    const cmd = filteredCommands[selectedCommandIndex];
+    const cmd = slashMenu.matches[slashMenu.selectedIndex];
     if (!cmd) return;
     const { value: next, cursor } = applySlashCommandSelection(prompt, commandInsertText(cmd), currentCaret());
     setPrompt(next);
     savePromptDraft(next, draftKey);
-    setShowSlashCommands(false);
+    closeSlashMenu();
     requestAnimationFrame(() => {
       const el = textareaRef.current;
       if (el) { el.focus(); el.setSelectionRange(cursor, cursor); }
     });
-  }, [filteredCommands, selectedCommandIndex, prompt, currentCaret]);
+  }, [slashMenu.matches, slashMenu.selectedIndex, prompt, draftKey, currentCaret, closeSlashMenu]);
 
   const handleKeyDown = (e: KeyboardEvent) => {
-    if (showSlashCommands && filteredCommands.length > 0) {
+    if (slashMenu.open) {
       if (e.key === 'ArrowDown') {
         e.preventDefault();
-        setSelectedCommandIndex((p) => (p < filteredCommands.length - 1 ? p + 1 : 0));
+        slashMenu.move(1);
         return;
       }
       if (e.key === 'ArrowUp') {
         e.preventDefault();
-        setSelectedCommandIndex((p) => (p > 0 ? p - 1 : filteredCommands.length - 1));
+        slashMenu.move(-1);
         return;
       }
       if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
@@ -2095,7 +2081,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
       }
       if (e.key === 'Escape') {
         e.preventDefault();
-        setShowSlashCommands(false);
+        closeSlashMenu();
         return;
       }
     }
@@ -2739,22 +2725,22 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
 
           <div ref={promptContainerRef} className="w-full bg-composer border border-border/50 rounded-3xl px-4 py-3 relative font-mono flex gap-3 shadow-sm">
             {/* Slash command suggestions */}
-            {showSlashCommands && (
+            {slashMenu.open && (
               <SlashCommandSuggestions
-                commands={filteredCommands}
-                selectedIndex={selectedCommandIndex}
+                commands={slashMenu.matches}
+                selectedIndex={slashMenu.selectedIndex}
                 listRef={commandListRef}
                 onSelect={(cmd) => {
                   const { value: next, cursor } = applySlashCommandSelection(prompt, commandInsertText(cmd), currentCaret());
                   setPrompt(next);
                   savePromptDraft(next, draftKey);
-                  setShowSlashCommands(false);
+                  closeSlashMenu();
                   requestAnimationFrame(() => {
                     const el = textareaRef.current;
                     if (el) { el.focus(); el.setSelectionRange(cursor, cursor); }
                   });
                 }}
-                onHover={setSelectedCommandIndex}
+                onHover={slashMenu.select}
               />
             )}
             <div className="flex-1 min-w-0">
@@ -2861,7 +2847,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
                   referencesEnabled={!!api}
                   onReferencePick={handleReferencePick}
                   openReferenceSignal={referenceSignal}
-                  onMentionOpenChange={(open) => { if (open) setShowSlashCommands(false); }}
+                  onMentionOpenChange={(open) => { if (open) closeSlashMenu(); }}
                   onKeyDown={handleKeyDown}
                   onPaste={handlePaste}
                   placeholder="Type messages, @files, #sessions or tasks, /skills or commands"

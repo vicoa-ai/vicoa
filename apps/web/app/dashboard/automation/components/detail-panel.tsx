@@ -10,7 +10,6 @@ import { openUpgradeDialog } from '@/components/billing/upgrade-dialog';
 import { toast } from '@/lib/toast';
 import { Button } from '@/components/ui/button';
 import { MentionPromptField } from '@/components/mention-prompt-field';
-import type { AgentType } from '@/lib/constants/slash-commands';
 import {
   AGENT_CATALOG_FALLBACK,
   catalogWithCachedModels,
@@ -62,7 +61,7 @@ function initialDirectory(m: MachineSummary | undefined): string {
 interface TargetDraft {
   id: string;
   title: string;
-  /** Known when picked from a list that carries the session's config. */
+  /** Catalog agent id, for the prompt's `/` menu. */
   agent?: string | null;
 }
 
@@ -256,8 +255,6 @@ export function DetailPanel({
   const machineOnline = selectedMachine ? isMachineOnline(selectedMachine) : false;
   const promptProjectPath = toAbsolutePath(directory.trim() || undefined, selectedMachine?.home_dir);
   const promptAgent = targetSession?.agent ?? sessionConfig.agent;
-  const promptAgentType: AgentType =
-    promptAgent === 'codex' ? 'codex' : promptAgent === 'opencode' ? 'opencode' : 'claude';
 
   const completed = automation ? isCompleted(automation) : false;
 
@@ -366,7 +363,7 @@ export function DetailPanel({
             setPrompt(value);
             setDirty(true);
           }}
-          agentType={promptAgentType}
+          agentType={promptAgent}
           projectPath={promptProjectPath}
           machineId={machineOnline ? machineId : null}
           machine={selectedMachine}

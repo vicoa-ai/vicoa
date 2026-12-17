@@ -5,8 +5,8 @@ import type { ChipTextareaHandle } from '@/components/chip-textarea/chip-textare
 import { MentionTextarea } from '@/components/mention-textarea';
 import { SlashCommandSuggestions } from '@/components/dashboard/slash-command-suggestions';
 import { useSlashCommands } from '@/lib/hooks/use-slash-commands';
-import { applySlashCommandSelection, commandInsertText, detectSlashCommand, slashCommandMatches } from '@/lib/slash-command-utils';
-import type { AgentType } from '@/lib/constants/slash-commands';
+import { useSlashMenu } from '@/lib/hooks/use-slash-menu';
+import { applySlashCommandSelection, commandInsertText } from '@/lib/slash-command-utils';
 import type { MentionTextareaProps } from '@/components/mention-textarea';
 
 const SLASH_PANEL_MAX_HEIGHT = 320;
@@ -14,8 +14,8 @@ const SLASH_PANEL_MAX_HEIGHT = 320;
 interface MentionPromptFieldProps {
   value: string;
   onChange: (value: string) => void;
-  /** Which agent's command/skill set to offer. Defaults to Claude. */
-  agentType?: AgentType;
+  /** Catalog id of the agent whose command/skill set to offer. Defaults to Claude. */
+  agentType?: string;
   machineId?: string | null;
   projectPath?: string;
   machine?: { metadata?: Record<string, unknown> | null } | null;
@@ -72,18 +72,17 @@ export function MentionPromptField({
   // heartbeat drops the write). A false-negative silently demotes to the REST
   // DB copy, a per-(user, agent) row that isn't scoped to `projectPath`, so the
   // repo's project-local skills go missing. Mirrors the chat composer, which
-  // skips the gate; the store still falls back to REST on `no_handler`. (The
+  // skips the gate; a daemon too old to answer is the store's to handle. (The
   // `machine` prop is still used below for the `@`-mention capability gate.)
-  const { commands } = useSlashCommands({
+  const { commands, refetch } = useSlashCommands({
     agentType,
     machineId,
     projectPath,
     enabled: commandsEnabled,
   });
 
-  const [showSlash, setShowSlash] = useState(false);
-  const [filtered, setFiltered] = useState(commands);
-  const [selectedIndex, setSelectedIndex] = useState(0);
+  const slashMenu = useSlashMenu({ value, commands, refetch });
+  const { track: trackSlashWord, close: closeSlashMenu } = slashMenu;
   const [panelStyle, setPanelStyle] = useState<React.CSSProperties>();
 
   const containerRef = useRef<HTMLDivElement>(null);
@@ -105,29 +104,20 @@ export function MentionPromptField({
   const handleChange = useCallback(
     (next: string) => {
       onChange(next);
+      if (!commandsEnabled) return;
       const caret = textareaRef.current?.selectionStart ?? next.length;
-      const { active, query } = commandsEnabled
-        ? detectSlashCommand(next, caret)
-        : { active: false, query: '' };
-      if (active) {
-        slashCaretRef.current = caret;
-        const matches = commands.filter((cmd) => slashCommandMatches(cmd, query));
-        setFiltered(matches);
-        setShowSlash(matches.length > 0);
-        setSelectedIndex(0);
-      } else {
-        setShowSlash(false);
-      }
+      slashCaretRef.current = caret;
+      trackSlashWord(next, caret);
     },
-    [commands, commandsEnabled, onChange],
+    [commandsEnabled, onChange, trackSlashWord],
   );
 
   const insertSelected = useCallback(() => {
-    const cmd = filtered[selectedIndex];
+    const cmd = slashMenu.matches[slashMenu.selectedIndex];
     if (!cmd) return;
     const { value: next, cursor } = applySlashCommandSelection(value, commandInsertText(cmd), currentCaret());
     onChange(next);
-    setShowSlash(false);
+    closeSlashMenu();
     requestAnimationFrame(() => {
       const el = textareaRef.current;
       if (el) {
@@ -135,47 +125,47 @@ export function MentionPromptField({
         el.setSelectionRange(cursor, cursor);
       }
     });
-  }, [filtered, selectedIndex, value, onChange, currentCaret]);
+  }, [slashMenu.matches, slashMenu.selectedIndex, value, onChange, currentCaret, closeSlashMenu]);
 
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
-      if (!showSlash || filtered.length === 0) return;
+      if (!slashMenu.open) return;
       if (e.key === 'ArrowDown') {
         e.preventDefault();
-        setSelectedIndex((p) => (p < filtered.length - 1 ? p + 1 : 0));
+        slashMenu.move(1);
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
-        setSelectedIndex((p) => (p > 0 ? p - 1 : filtered.length - 1));
+        slashMenu.move(-1);
       } else if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
         e.preventDefault();
         insertSelected();
       } else if (e.key === 'Escape') {
         e.preventDefault();
-        setShowSlash(false);
+        closeSlashMenu();
       }
     },
-    [showSlash, filtered, insertSelected],
+    [slashMenu, insertSelected, closeSlashMenu],
   );
 
   // Keep the highlighted row in view during keyboard nav.
   useEffect(() => {
-    if (!showSlash || !listRef.current) return;
-    const el = listRef.current.children[selectedIndex] as HTMLElement | undefined;
+    if (!slashMenu.open || !listRef.current) return;
+    const el = listRef.current.children[slashMenu.selectedIndex] as HTMLElement | undefined;
     el?.scrollIntoView({ block: 'nearest' });
-  }, [selectedIndex, showSlash]);
+  }, [slashMenu.selectedIndex, slashMenu.open]);
 
   // Close on outside click / Escape (the portalled panel is a body sibling, so
   // check it as well as the field).
   useEffect(() => {
-    if (!showSlash) return;
+    if (!slashMenu.wordOpen) return;
     const onDown = (e: MouseEvent) => {
       const target = e.target as Node;
       const inside =
         containerRef.current?.contains(target) || listRef.current?.contains(target);
-      if (!inside) setShowSlash(false);
+      if (!inside) closeSlashMenu();
     };
     const onEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setShowSlash(false);
+      if (e.key === 'Escape') closeSlashMenu();
     };
     document.addEventListener('mousedown', onDown);
     document.addEventListener('keydown', onEsc);
@@ -183,12 +173,12 @@ export function MentionPromptField({
       document.removeEventListener('mousedown', onDown);
       document.removeEventListener('keydown', onEsc);
     };
-  }, [showSlash]);
+  }, [slashMenu.wordOpen, closeSlashMenu]);
 
   // Position the portalled slash panel next to the caret line, flipping below
   // when there isn't room above — mirrors `MentionTextarea`'s portal placement.
   useEffect(() => {
-    if (!showSlash) return;
+    if (!slashMenu.open) return;
     const measure = () => {
       const rect = containerRef.current?.getBoundingClientRect();
       const caret = textareaRef.current?.caretRect();
@@ -215,18 +205,18 @@ export function MentionPromptField({
       window.removeEventListener('resize', measure);
       window.removeEventListener('scroll', measure, true);
     };
-  }, [showSlash, filtered.length, value]);
+  }, [slashMenu.open, slashMenu.matches.length, value]);
 
   return (
     <div ref={containerRef} className={`relative w-full ${wrapperClassName ?? ''}`}>
       <SlashCommandSuggestions
-        commands={showSlash ? filtered : []}
-        selectedIndex={selectedIndex}
+        commands={slashMenu.matches}
+        selectedIndex={slashMenu.selectedIndex}
         listRef={listRef}
         onSelect={(cmd) => {
           const { value: next, cursor } = applySlashCommandSelection(value, commandInsertText(cmd), currentCaret());
           onChange(next);
-          setShowSlash(false);
+          closeSlashMenu();
           requestAnimationFrame(() => {
             const el = textareaRef.current;
             if (el) {
@@ -235,7 +225,7 @@ export function MentionPromptField({
             }
           });
         }}
-        onHover={setSelectedIndex}
+        onHover={slashMenu.select}
         portal
         panelStyle={panelStyle}
       />
@@ -245,7 +235,7 @@ export function MentionPromptField({
         onChange={handleChange}
         onKeyDown={handleKeyDown}
         onMentionOpenChange={(open) => {
-          if (open) setShowSlash(false);
+          if (open) closeSlashMenu();
         }}
         projectPath={projectPath}
         machineId={machineId}

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Both sources are mocked so these tests pin down the *selection* logic —
 // which source is consulted, in what order, and what happens when one fails.
@@ -15,13 +15,17 @@ vi.mock('@/lib/backend-api', () => ({
 }));
 
 import { RpcError } from '@/lib/ws-client';
+import { CLAUDE_CODE_COMMANDS, getDefaultCommands, mergeCommands } from '@/lib/constants/slash-commands';
 import {
+  COMMAND_INDEX_RETRY_MS,
   clearCustomCommandsCache,
   fetchCustomCommands,
   getCachedCustomCommands,
   getCachedCommandsOnly,
+  getCachedIndex,
   getCachedSkills,
   machineSupportsCommandIndex,
+  subscribeCustomCommands,
 } from './slash-commands-store';
 
 const RPC_INDEX = {
@@ -104,7 +108,87 @@ describe('source selection', () => {
   });
 });
 
+describe('asking by agent', () => {
+  it.each(['copilot', 'opencode', 'claude', 'codex'])('asks scan-commands for %s by that id', async (agentType) => {
+    rpcScanCommands.mockResolvedValue(RPC_INDEX);
+
+    await fetchCustomCommands({ agentType, machineId: 'm1', projectPath: '/p' });
+
+    expect(rpcScanCommands).toHaveBeenCalledExactlyOnceWith('m1', agentType, '/p', undefined);
+  });
+
+  it("lists only what the agent announced for one we keep no built-in list for", async () => {
+    rpcScanCommands.mockResolvedValue({
+      ...RPC_INDEX,
+      commands: [{ name: 'fleet', description: 'Run a fleet', kind: 'command' }],
+    });
+
+    const { commands, skills } = await fetchCustomCommands({
+      agentType: 'copilot',
+      machineId: 'm1',
+      projectPath: '/p',
+    });
+    const menu = mergeCommands(getDefaultCommands('copilot'), [...commands, ...skills]).map((c) => c.command);
+
+    expect(menu).toEqual(['/fleet']);
+    expect(menu.filter((name) => CLAUDE_CODE_COMMANDS.some((c) => c.command === name))).toEqual([]);
+  });
+});
+
+describe('requests that overlap', () => {
+  it("never files one agent's late answer under another", async () => {
+    let answerClaude: (index: typeof RPC_INDEX) => void = () => {};
+    rpcScanCommands.mockImplementation((_machine: string, agentType: string) =>
+      agentType === 'claude'
+        ? new Promise((resolve) => {
+            answerClaude = resolve;
+          })
+        : Promise.resolve({ ...RPC_INDEX, commands: [{ name: 'fleet' }], hash: 'h2' }),
+    );
+
+    const first = fetchCustomCommands({ agentType: 'claude', machineId: 'm1', projectPath: '/p' });
+    await fetchCustomCommands({ agentType: 'copilot', machineId: 'm1', projectPath: '/p' });
+    answerClaude(RPC_INDEX);
+    await first;
+
+    expect(getCachedCustomCommands('copilot', 'm1', '/p')?.map((c) => c.command)).toEqual(['/fleet']);
+    expect(getCachedCustomCommands('claude', 'm1', '/p')?.map((c) => c.command)).toEqual(['/gstack:ship', '/review']);
+  });
+
+  it('joins a request for the same list that is still on its way', async () => {
+    rpcScanCommands.mockResolvedValue(RPC_INDEX);
+    const claude = { agentType: 'claude', machineId: 'm1', projectPath: '/p' };
+    await Promise.all([fetchCustomCommands(claude), fetchCustomCommands(claude)]);
+    expect(rpcScanCommands).toHaveBeenCalledTimes(1);
+    await fetchCustomCommands(claude);
+    expect(rpcScanCommands).toHaveBeenCalledTimes(2);
+  });
+
+  it('tells subscribers about a changed list, and not about an unchanged one', async () => {
+    const listener = vi.fn();
+    const unsubscribe = subscribeCustomCommands(listener);
+    rpcScanCommands.mockResolvedValueOnce(RPC_INDEX);
+    await fetchCustomCommands({ agentType: 'copilot', machineId: 'm1', projectPath: '/p' });
+    const index = getCachedIndex('copilot', 'm1', '/p');
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    rpcScanCommands.mockResolvedValueOnce({ unchanged: true, hash: 'h1' });
+    await fetchCustomCommands({ agentType: 'copilot', machineId: 'm1', projectPath: '/p' });
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(getCachedIndex('copilot', 'm1', '/p')).toBe(index);
+
+    unsubscribe();
+    rpcScanCommands.mockResolvedValueOnce({ ...RPC_INDEX, hash: 'h2' });
+    await fetchCustomCommands({ agentType: 'copilot', machineId: 'm1', projectPath: '/p' });
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('fallback + negative cache', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('falls back to the DB copy on a transport error', async () => {
     rpcScanCommands.mockRejectedValue(new RpcError('timeout'));
 
@@ -113,14 +197,32 @@ describe('fallback + negative cache', () => {
     expect(result.source).toBe('rest');
   });
 
-  it('stops attempting the RPC after a no_handler for that machine', async () => {
-    rpcScanCommands.mockRejectedValue(new RpcError('no_handler'));
+  it('leaves a machine that answered no_handler alone for a while, then asks again', async () => {
+    vi.useFakeTimers();
+    rpcScanCommands.mockRejectedValueOnce(new RpcError('no_handler'));
+    rpcScanCommands.mockResolvedValue(RPC_INDEX);
 
-    await fetchCustomCommands({ agentType: 'claude', machineId: 'old', projectPath: '/p' });
-    await fetchCustomCommands({ agentType: 'claude', machineId: 'old', projectPath: '/p' });
+    await fetchCustomCommands({ agentType: 'copilot', machineId: 'asleep', projectPath: '/p' });
+    await fetchCustomCommands({ agentType: 'copilot', machineId: 'asleep', projectPath: '/p' });
 
     // Second call must not pay the grace window again.
     expect(rpcScanCommands).toHaveBeenCalledTimes(1);
+
+    vi.advanceTimersByTime(COMMAND_INDEX_RETRY_MS);
+    const result = await fetchCustomCommands({ agentType: 'copilot', machineId: 'asleep', projectPath: '/p' });
+    expect(result.source).toBe('rpc');
+  });
+
+  it("keeps the daemon's last list over the DB copy when the machine stops answering", async () => {
+    rpcScanCommands.mockResolvedValueOnce(RPC_INDEX);
+    await fetchCustomCommands({ agentType: 'copilot', machineId: 'm1', projectPath: '/p' });
+
+    rpcScanCommands.mockRejectedValueOnce(new RpcError('timeout'));
+    const result = await fetchCustomCommands({ agentType: 'copilot', machineId: 'm1', projectPath: '/p' });
+
+    expect(result.source).toBe('cache');
+    expect(getSlashCommandsByAgentType).not.toHaveBeenCalled();
+    expect(getCachedCustomCommands('copilot', 'm1', '/p')?.map((c) => c.command)).toEqual(['/gstack:ship', '/review']);
   });
 
   it('serves the cached list when both sources fail', async () => {
