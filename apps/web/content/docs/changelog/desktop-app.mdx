@@ -5,6 +5,18 @@ description: Release notes for the Vicoa desktop app (macOS, Windows) — new fe
 
 # Desktop App
 
+### v0.2.11
+17 December, 2026
+- Bundle Vicoa CLI daemon [v1.10.10](/docs/changelog/vicoa-cli#v11010)
+- The `/` menu lists the commands of the agent the session runs, in a chat, on the New Session page and in the automation editor. Copilot, Cursor, Pi and other sessions used to list Claude Code's
+- `Shift+R` renames and `Shift+A` archives the session you are looking at, while you aren't typing. The session's menu shows both keys, and you can rebind them in Settings
+- Dialogs open with the cursor in their text field, and Rename Session selects the name
+- Archiving from a session's menu no longer asks you to confirm. It only asks what to do with a linked task that is still under way
+- On a wide sidebar the plan usage line stretches into a bar for each limit, with the limit names once they fit
+- Fix a repository's worktree setup not running when you start the session from one of its subfolders, and asking for approval again the next time
+- First-run setup ends after the agent scan, without the phone app step. The phone app's QR codes are still under Vicoa Mobile in the sidebar
+- Fix approving a permission request from OpenCode or another ACP agent being treated as a denial
+
 ### v0.2.10
 12 December, 2026
 - Bundle Vicoa CLI daemon [v1.10.9](/docs/changelog/vicoa-cli#v1109)
