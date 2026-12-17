@@ -58,6 +58,14 @@ void main() {
       expect(account.info.plan, 'Max 5x');
     });
 
+    test('a window only one machine of the account reports is kept, whichever machine is read first', () {
+      final older = reading('alpha', {'session': 20, 'weekly': 60}, key: 'a');
+      final newer = reading('beta', {'session': 45, 'weekly': 60, 'fable_weekly': 100}, key: 'a');
+      for (final readings in [[older, newer], [newer, older]]) {
+        expect(percents(groupUsage(readings).single.accounts.single.windows), {'session': 45, 'weekly': 60, 'fable_weekly': 100});
+      }
+    });
+
     test('two accounts stay apart even with the same numbers, tightest first', () {
       final same = groupUsage([
         reading('alpha', {'session': 20}, key: 'a'),

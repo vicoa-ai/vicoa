@@ -59,6 +59,15 @@ bool _readAlike(List<UsageWindow> a, List<UsageWindow> b) {
   });
 }
 
+List<UsageWindow> _highestById(Iterable<UsageWindow> windows) {
+  final byId = <String, UsageWindow>{};
+  for (final w in windows) {
+    final found = byId[w.id];
+    if (found == null || w.usedPct > found.usedPct) byId[w.id] = w;
+  }
+  return byId.values.toList();
+}
+
 class UsageAccount {
   const UsageAccount({required this.machineIds, required this.machineNames, required this.info, required this.windows});
 
@@ -82,15 +91,11 @@ class UsageAccount {
 
   UsageAccount _with(UsageReading reading) {
     final other = reading.report.account;
-    final reported = {for (final w in reading.report.windows) w.id: w};
     return UsageAccount(
       machineIds: [...machineIds, reading.target.machineId],
       machineNames: {...machineNames, reading.target.machineName}.toList(),
       info: ProviderUsageAccount(key: info.key ?? other.key, label: info.label ?? other.label, plan: info.plan ?? other.plan),
-      windows: [
-        for (final w in windows)
-          if (reported[w.id] case final r? when r.usedPct > w.usedPct) r else w,
-      ],
+      windows: _highestById([...windows, ...reading.report.windows]),
     );
   }
 }
@@ -101,14 +106,7 @@ class ProviderUsageGroup {
   final String provider;
   final List<UsageAccount> accounts;
 
-  List<UsageWindow> get highestWindows {
-    final byId = <String, UsageWindow>{};
-    for (final w in accounts.expand((a) => a.windows)) {
-      final found = byId[w.id];
-      if (found == null || w.usedPct > found.usedPct) byId[w.id] = w;
-    }
-    return byId.values.toList();
-  }
+  List<UsageWindow> get highestWindows => _highestById(accounts.expand((a) => a.windows));
 }
 
 List<ProviderUsageGroup> groupUsage(Iterable<UsageReading> readings) {
