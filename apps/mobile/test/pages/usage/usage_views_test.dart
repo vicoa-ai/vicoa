@@ -204,7 +204,7 @@ void main() {
       for (final id in ['alpha', 'beta']) {
         for (final agent in agents) {
           daemons.answers['$id:$agent'] =
-              answer(windows, key: '$id-$agent', label: 'a.rather.long.address.for.$id@subdomain.example.com', plan: 'Business Premium Plus');
+              answer(windows, key: '$id-$agent', label: 'a.rather.long.address.that.has.to.wrap.for.$id@example.com', plan: 'Business Premium Plus');
         }
       }
       usage.setMachines([for (final id in ['alpha', 'beta']) machine(id, name: 'a machine with a long name $id', agents: agents)]);
