@@ -13,13 +13,9 @@ import 'usage_cards.dart';
 import 'usage_reader.dart';
 import 'usage_sheet.dart';
 
-/// Home's line with the plan limits the user ticked, across every online
-/// machine. Nothing until one of them has data, and nothing, with nothing
-/// fetched, when switched off in the settings.
 class HomeUsageLine extends StatelessWidget {
   const HomeUsageLine({super.key, this.source});
 
-  /// Null for the app's own.
   final GlobalUsageSource? source;
 
   @override

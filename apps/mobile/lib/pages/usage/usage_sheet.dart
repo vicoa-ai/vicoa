@@ -11,7 +11,6 @@ import 'usage_cards.dart';
 import 'usage_reader.dart';
 import 'usage_settings_widget.dart';
 
-/// Every account's plan limits, opened from Home's line.
 void showUsageSheet(BuildContext context, {GlobalUsageSource? source}) {
   unawaited(showModalBottomSheet<void>(
     context: context,

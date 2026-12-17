@@ -166,9 +166,8 @@ bool machineSupportsProviderConfig(dynamic machine) {
   return raw is List && raw.any((c) => c?.toString() == 'provider-config');
 }
 
-/// Whether the machine's daemon routes `fetch-provider-usage` (`metadata.capabilities`
-/// includes `provider-usage`). An older daemon answers only the Claude one,
-/// under its old name.
+/// Whether the daemon routes `fetch-provider-usage`; an older one answers only
+/// `fetch-claude-usage`.
 bool machineSupportsProviderUsage(dynamic machine) {
   final raw = machineMetadata(machine)?['capabilities'];
   return raw is List && raw.any((c) => c?.toString() == 'provider-usage');

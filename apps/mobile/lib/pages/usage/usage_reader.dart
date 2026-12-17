@@ -4,13 +4,9 @@ import 'package:flutter/material.dart';
 
 import 'global_usage_source.dart';
 
-/// Rebuilds [builder] with the shared plan usage, and keeps it fetched while
-/// mounted. It polls only while its route is the top one, its tab is the one
-/// showing and the app is in the foreground.
 class UsageReader extends StatefulWidget {
   const UsageReader({super.key, this.source, required this.builder});
 
-  /// Null for the app's own.
   final GlobalUsageSource? source;
   final Widget Function(BuildContext context, GlobalUsageSource usage) builder;
 
@@ -43,7 +39,9 @@ class _UsageReaderState extends State<UsageReader> with WidgetsBindingObserver {
   void didChangeDependencies() {
     super.didChangeDependencies();
     final wasOnScreen = _onScreen;
-    _onScreen = (ModalRoute.isCurrentOf(context) ?? true) && Visibility.of(context);
+    final routeOnTop = ModalRoute.isCurrentOf(context) ?? true;
+    final tabShowing = Visibility.of(context);
+    _onScreen = routeOnTop && tabShowing;
     if (_onScreen && !wasOnScreen && _inForeground) _source.onReturn();
   }
 

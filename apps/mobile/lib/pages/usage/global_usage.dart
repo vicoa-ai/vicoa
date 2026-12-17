@@ -1,14 +1,10 @@
-/// Plan usage across every online machine: which (machine, provider) pairs to
-/// ask, how the answers fold into one entry per account, and what Home's line
-/// shows. The Dart twin of the web's `apps/web/lib/global-usage.ts`; keep the
-/// two in step. `global_usage_source.dart` does the fetching.
+/// Dart twin of the web's `apps/web/lib/global-usage.ts`; keep the two in step.
 library;
 
 import '/custom_code/utils/machine_utils.dart' as machine_utils;
 import '/custom_code/utils/session_liveness.dart' show isHeartbeatFresh;
 import '/pages/agent_chat/components/chat_usage_indicator.dart';
 
-/// Who to ask: one online machine and one provider installed on it.
 class UsageTarget {
   const UsageTarget({required this.machineId, required this.machineName, required this.provider});
   final String machineId;
@@ -20,9 +16,6 @@ class UsageTarget {
 
 typedef UsageReading = ({UsageTarget target, ProviderUsageReport report});
 
-/// Each online machine with each provider that has a fetcher and that its
-/// daemon reports as installed. A daemon without the `provider-usage`
-/// capability answers for Claude only.
 List<UsageTarget> usageTargets(List<dynamic> machines, {DateTime? now}) {
   final targets = <UsageTarget>[];
   for (final machine in machines) {
@@ -48,10 +41,9 @@ String usageProviderLabel(String provider) => _providerLabels[provider] ?? provi
 
 double _tightestOf(Iterable<UsageWindow> windows) => windows.fold(0.0, (max, w) => w.usedPct > max ? w.usedPct : max);
 
-// A daemon too old to name its account is matched by its numbers: the same
-// windows, each within these margins. Two daemons on one account can read a
-// little apart because each caches its answer for 30 s on its own clock. Reset
-// times alone won't do: every Copilot plan resets at the start of the month.
+// For a daemon too old to name its account. Two daemons on one account can read
+// a little apart, each caching its answer for 30 s; reset times alone won't do,
+// as every Copilot plan resets at the start of the month.
 const double _pctTolerance = 3;
 const Duration _resetTolerance = Duration(minutes: 2);
 
@@ -67,9 +59,6 @@ bool _readAlike(List<UsageWindow> a, List<UsageWindow> b) {
   });
 }
 
-/// One account as its machines report it: each window at the highest percent
-/// any of them reported. Two machines can share a name, so [machineIds] is what
-/// identifies the account in a list.
 class UsageAccount {
   const UsageAccount({required this.machineIds, required this.machineNames, required this.info, required this.windows});
 
@@ -106,13 +95,12 @@ class UsageAccount {
   }
 }
 
-/// One provider's accounts, tightest first. Never empty.
+/// [accounts] is tightest first and never empty.
 class ProviderUsageGroup {
   const ProviderUsageGroup({required this.provider, required this.accounts});
   final String provider;
   final List<UsageAccount> accounts;
 
-  /// Every window of the provider at the highest percent any account reports.
   List<UsageWindow> get highestWindows {
     final byId = <String, UsageWindow>{};
     for (final w in accounts.expand((a) => a.windows)) {
@@ -123,8 +111,6 @@ class ProviderUsageGroup {
   }
 }
 
-/// Fold readings into one group per provider; a provider nobody reported is
-/// absent.
 List<ProviderUsageGroup> groupUsage(Iterable<UsageReading> readings) {
   final groups = <ProviderUsageGroup>[];
   for (final provider in providersWithUsageFetcher) {
@@ -147,11 +133,10 @@ List<ProviderUsageGroup> groupUsage(Iterable<UsageReading> readings) {
 
 // --- what Home's line shows ------------------------------------------------
 
-/// One key for the window on every account of the provider.
 String usageWindowKey(String provider, String windowId) => '$provider:$windowId';
 
-/// [chosen] is the user's ticks; null (none yet) gives each provider its
-/// tightest window, so the line works without any setup.
+/// Null [chosen] (no tick yet) gives each provider its tightest window, so the
+/// line works without setup.
 Set<String> homeWindowKeys(List<String>? chosen, List<ProviderUsageGroup> groups) {
   if (chosen != null) return chosen.toSet();
   return {
@@ -168,8 +153,6 @@ List<String> toggleHomeWindow(List<String>? chosen, List<ProviderUsageGroup> gro
 
 typedef UsageLineItem = ({String provider, List<UsageWindow> windows});
 
-/// A provider on two accounts shows the higher of the two; the sheet has each
-/// account.
 List<UsageLineItem> usageLine(List<ProviderUsageGroup> groups, Set<String> keys) => [
       for (final group in groups)
         if (group.highestWindows.where((w) => keys.contains(usageWindowKey(group.provider, w.id))).toList() case final windows

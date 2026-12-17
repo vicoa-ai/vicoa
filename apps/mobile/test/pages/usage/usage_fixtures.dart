@@ -27,8 +27,6 @@ Map<String, dynamic> answer(Map<String, double> windows, {String? key, String? l
       if (key != null || label != null || plan != null) 'account': {'key': key, 'label': label, 'plan': plan},
     };
 
-/// Daemons that answer from [answers], `machine:provider` to the RPC result; a
-/// machine with no entry is unreachable.
 class FakeDaemons {
   final Map<String, Map<String, dynamic>> answers = {};
   final List<String> asked = [];

@@ -6,20 +6,9 @@ import '/custom_code/actions/index.dart' as actions;
 import '/pages/agent_chat/components/chat_usage_indicator.dart';
 import 'global_usage.dart';
 
-/// Plan usage for every provider on every online machine, shared by Home's
-/// line, the usage sheet and the settings page so each machine is asked once.
-/// It asks only while a reader is mounted (see `UsageReader`):
-///
-///  - a target it has not asked yet (first load, a machine came online, an
-///    agent was installed) right away;
-///  - every target every 5 minutes while a reader is on screen ([poll]), and
-///    once 2 minutes have passed on coming back to one ([onReturn]);
-///  - once 30 seconds have passed on opening the sheet or the settings page and
-///    on pull to refresh ([refresh]).
-///
-/// A fetch that comes back empty (machine unreachable, the provider's API
-/// refused) keeps the last reading: one a few minutes old is more use than a
-/// line that blinks out.
+/// Plan usage shared by Home's line, the usage sheet and the settings page, so
+/// each machine is asked once. A failed fetch keeps the last reading: one a few
+/// minutes old is more use than a line that blinks out.
 class GlobalUsageSource extends ChangeNotifier {
   GlobalUsageSource({required UsageRpcCaller call, DateTime Function() now = DateTime.now})
       : _call = call,
@@ -48,13 +37,11 @@ class GlobalUsageSource extends ChangeNotifier {
   List<ProviderUsageGroup> get groups => _groups;
   bool get fetching => _fetches > 0;
 
-  /// The user's machines, as Home last fetched or merged them.
   void setMachines(List<dynamic> machines) {
     _machines = machines;
     _sync();
   }
 
-  /// Counts one more reader; the returned function takes it back.
   VoidCallback addReader() {
     _readers += 1;
     _sync();
@@ -68,8 +55,8 @@ class GlobalUsageSource extends ChangeNotifier {
   void onReturn() => _refreshAll(_returnAfter);
   void refresh() => _refreshAll(_refreshAfter);
 
-  /// The refresh button. A daemon answers from its own 30 s cache, so repeated
-  /// taps don't reach the provider.
+  /// No minimum age: a daemon answers from its own 30 s cache, so repeated taps
+  /// don't reach the provider.
   void refreshNow() => _refreshAll(Duration.zero);
 
   void _refreshAll(Duration minAge) {
@@ -79,8 +66,8 @@ class GlobalUsageSource extends ChangeNotifier {
     unawaited(_fetch(_targets.values.toList()));
   }
 
-  // No frame says a machine went offline: its heartbeat just ages out. Callers
-  // come by at least every 15 s while a reader is on screen, which drops it.
+  // No frame says a machine went offline (its heartbeat just ages out), so every
+  // call checks again.
   void _sync() {
     if (_readers == 0) return;
     final asked = _targets;

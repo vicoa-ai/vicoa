@@ -24,16 +24,13 @@ String usagePercentText(AppLocalizations l10n, double usedPct, {required bool le
   return left ? l10n.usagePercentLeft(pct) : l10n.usagePercentUsed(pct);
 }
 
-/// Ticking windows for Home's line.
 class HomeWindowChoice {
-  const HomeWindowChoice({required this.keys, required this.onToggle});
+  const HomeWindowChoice({required this.usageWindowKeys, required this.onToggle});
 
-  /// The windows on the line, as [usageWindowKey]s.
-  final Set<String> keys;
+  final Set<String> usageWindowKeys;
   final ValueChanged<String> onToggle;
 }
 
-/// Every provider's accounts, one entry each, for the caller to lay out.
 List<Widget> usageAccountCards(List<ProviderUsageGroup> groups, {required bool showLeft, HomeWindowChoice? choice}) => [
       for (final group in groups)
         for (final account in group.accounts)
@@ -41,7 +38,6 @@ List<Widget> usageAccountCards(List<ProviderUsageGroup> groups, {required bool s
             key: ValueKey('${group.provider}:${account.machineIds.join(',')}'),
             provider: group.provider,
             account: account,
-            // Machines say which account is which only when there are several.
             showMachines: group.accounts.length > 1,
             showLeft: showLeft,
             choice: choice,
@@ -103,7 +99,7 @@ class UsageAccountCard extends StatelessWidget {
           _WindowRow(
             window: window,
             showLeft: showLeft,
-            ticked: choice?.keys.contains(usageWindowKey(provider, window.id)),
+            ticked: choice?.usageWindowKeys.contains(usageWindowKey(provider, window.id)),
             onToggle: choice == null ? null : () => choice.onToggle(usageWindowKey(provider, window.id)),
           ),
         ],
@@ -112,7 +108,6 @@ class UsageAccountCard extends StatelessWidget {
   }
 }
 
-/// [ticked] null draws no checkbox.
 class _WindowRow extends StatelessWidget {
   const _WindowRow({required this.window, required this.showLeft, this.ticked, this.onToggle});
 

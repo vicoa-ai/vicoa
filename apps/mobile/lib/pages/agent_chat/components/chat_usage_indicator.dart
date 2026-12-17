@@ -112,7 +112,7 @@ typedef UsageRpcCaller = Future<Map<String, dynamic>> Function(
 /// CLI's `auth.json`, Copilot via the `gh` token. Anything else has no
 /// on-demand source, so the indicator stays on whatever the wrapper stamped
 /// in-band (or hidden). Keep in sync with the backend registry and the web's
-/// `lib/provider-usage.ts`. The order is the order Home lists them in.
+/// `lib/provider-usage.ts`.
 const Set<String> providersWithUsageFetcher = {'claude', 'codex', 'copilot'};
 
 bool providerHasUsageFetcher(String? provider) =>
@@ -137,10 +137,9 @@ ProviderUsageReport? _reportFrom(Map<String, dynamic> result) {
   return windows == null ? null : ProviderUsageReport(windows: windows, account: ProviderUsageAccount.fromResult(result));
 }
 
-/// The account a daemon read usage for (`account` beside `limits` in the
-/// `fetch-provider-usage` answer). [key] is the same on every machine signed in
-/// to the account and null from a daemon that predates it; [label] is its email
-/// or login; [plan] its plan ("Max 5x", "Plus").
+/// `account` in the `fetch-provider-usage` answer. [key] is the same on every
+/// machine signed in to the account, null from an older daemon; [label] is its
+/// email or login.
 class ProviderUsageAccount {
   const ProviderUsageAccount({this.key, this.label, this.plan});
   final String? key;
@@ -182,8 +181,6 @@ Future<List<UsageWindow>?> fetchProviderUsageWindows({
 }) async =>
     (await fetchProviderUsage(call: call, machineId: machineId, provider: provider))?.windows;
 
-/// [fetchProviderUsageWindows] plus the account the windows belong to; null on
-/// the same failures.
 Future<ProviderUsageReport?> fetchProviderUsage({
   required UsageRpcCaller call,
   required String machineId,
@@ -239,7 +236,7 @@ double? _asDouble(dynamic v) {
 
 String? _asText(dynamic v) => v is String && v.isNotEmpty ? v : null;
 
-// "plus" → "Plus", as a daemon that names the account writes it.
+// Same format as `_plan_label` in the daemon's `provider_usage.py`.
 String? _planLabel(dynamic v) {
   final words = _asText(v)?.split(RegExp(r'[_\s-]+')).where((w) => w.isNotEmpty) ?? const <String>[];
   return words.isEmpty ? null : words.map((w) => w[0].toUpperCase() + w.substring(1)).join(' ');

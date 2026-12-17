@@ -1035,9 +1035,8 @@ class UserPreferences {
   bool tasksShowPriority;
   bool tasksShowProject;
   bool tasksShowLabels;
-  // Agent usage: whether Home shows the line, the windows ticked for it (as
-  // `usageWindowKey` names them; null until the first tick) and whether
-  // percentages read as what's left instead of what's used.
+  // Agent usage. `usageHomeWindows` holds `usageWindowKey`s, null until the
+  // first tick; `usageShowLeft` means percent remaining.
   bool usageOnHome;
   List<String>? usageHomeWindows;
   bool usageShowLeft;

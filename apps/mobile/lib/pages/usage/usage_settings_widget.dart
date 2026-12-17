@@ -12,15 +12,12 @@ import 'global_usage_source.dart';
 import 'usage_cards.dart';
 import 'usage_reader.dart';
 
-/// The one place to choose what Home's usage line shows. It reads usage even
-/// while the line is off, so there are limits to tick.
 class UsageSettingsWidget extends StatelessWidget {
   const UsageSettingsWidget({super.key, this.source});
 
   static String routeName = 'UsageSettings';
   static String routePath = '/usageSettings';
 
-  /// Null for the app's own.
   final GlobalUsageSource? source;
 
   void _save(void Function(UserPreferences prefs) change) {
@@ -90,7 +87,7 @@ class UsageSettingsWidget extends StatelessWidget {
                   usage.groups,
                   showLeft: prefs.usageShowLeft,
                   choice: HomeWindowChoice(
-                    keys: homeWindowKeys(prefs.usageHomeWindows, usage.groups),
+                    usageWindowKeys: homeWindowKeys(prefs.usageHomeWindows, usage.groups),
                     onToggle: (key) => _save((p) => p.usageHomeWindows = toggleHomeWindow(p.usageHomeWindows, usage.groups, key)),
                   ),
                 ))
