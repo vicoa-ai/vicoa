@@ -29,6 +29,12 @@ per line, from the changed paths. Nothing printed (docs, tests, CI, a release's 
 bump) means there is nothing to drive. The task's contract may add a lane, for
 example a backend field the web renders; say why. Nothing else adds one.
 
+**Mobile runs on iOS.** To a change `lanes.sh` prints without `android`, add it
+only for behaviour that can be checked nowhere else (the system back button, a
+notification channel), and name that behaviour; "on both platforms" is not a
+reason. When the iOS lane can't run (disk, a broken toolchain), it is
+INCONCLUSIVE: an Android run does not stand in for it.
+
 ## 2. Check out the exact commits
 
 Never verify in the author's working tree. Give each commit its own detached
