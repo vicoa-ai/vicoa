@@ -55,23 +55,15 @@ export interface ArchiveTarget {
 
 interface PendingArchive {
   target: ArchiveTarget;
-  /** Set when the dialog asks about the task; null for a plain confirmation. */
-  ask: ArchiveTaskContext | null;
-  /** The standing answer's change, applied after a plain confirmation. */
-  standing: { task: TaskResponse; status: TaskStatus } | null;
+  context: ArchiveTaskContext;
 }
 
 /**
  * `archive(id)` does the archive, owns its own failure toast, and resolves to
  * whether it succeeded: the task is only changed for a session that really
- * was archived. `confirm` is for surfaces that always confirm an archive (the
- * session page); the others archive on one click and only open the dialog to
- * ask about a task.
+ * was archived.
  */
-export function useArchiveSession(
-  archive: (id: string) => Promise<boolean>,
-  { confirm = false }: { confirm?: boolean } = {},
-) {
+export function useArchiveSession(archive: (id: string) => Promise<boolean>) {
   const [pending, setPending] = useState<PendingArchive | null>(null);
   const checking = useRef(false);
 
@@ -106,29 +98,26 @@ export function useArchiveSession(
           checking.current = false;
         }
       }
-      const ask = action === 'ask' ? context : null;
-      const standingStatus = standingTaskStatus(action, context);
-      const standing = context && standingStatus ? { task: context.task, status: standingStatus } : null;
-      if (ask || confirm) {
-        setPending({ target, ask, standing });
+      if (context && action === 'ask') {
+        setPending({ target, context });
         return;
       }
-      await archiveThenMoveTask(target.id, standing);
+      const status = standingTaskStatus(action, context);
+      await archiveThenMoveTask(target.id, context && status ? { task: context.task, status } : null);
     },
-    [confirm, archiveThenMoveTask],
+    [archiveThenMoveTask],
   );
 
   const archiveDialog = pending ? (
     <ArchiveSessionDialog
       key={pending.target.id}
-      context={pending.ask}
-      confirm={confirm}
+      context={pending.context}
       onCancel={() => setPending(null)}
       onArchive={(choice) => {
-        const { target, ask, standing } = pending;
+        const { target, context } = pending;
         setPending(null);
-        const status = ask && choice ? archiveChoiceStatus(choice) : null;
-        void archiveThenMoveTask(target.id, ask ? (status ? { task: ask.task, status } : null) : standing);
+        const status = archiveChoiceStatus(choice);
+        void archiveThenMoveTask(target.id, status ? { task: context.task, status } : null);
       }}
     />
   ) : null;
@@ -138,32 +127,21 @@ export function useArchiveSession(
 
 function ArchiveSessionDialog({
   context,
-  confirm,
   onCancel,
   onArchive,
 }: {
-  context: ArchiveTaskContext | null;
-  confirm: boolean;
+  context: ArchiveTaskContext;
   onCancel: () => void;
-  onArchive: (choice?: ArchiveTaskChoice) => void;
+  onArchive: (choice: ArchiveTaskChoice) => void;
 }) {
-  const [choice, setChoice] = useState<ArchiveTaskChoice>(
-    context ? defaultArchiveChoice(context) : 'no_change',
-  );
+  const [choice, setChoice] = useState<ArchiveTaskChoice>(() => defaultArchiveChoice(context));
   const contentRef = useRef<HTMLDivElement>(null);
 
-  // Land on the preselected choice (arrow keys move it) or, with nothing to
-  // choose, on the Archive button, so Enter archives either way.
   useEffect(() => {
-    const root = contentRef.current;
-    if (!root) return;
-    const target =
-      root.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]') ??
-      root.querySelector<HTMLElement>('[data-autofocus]');
-    target?.focus();
+    contentRef.current?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')?.focus();
   }, []);
 
-  const submit = () => onArchive(context ? choice : undefined);
+  const submit = () => onArchive(choice);
 
   // Enter archives from anywhere in the dialog. Buttons and links keep their
   // own Enter; a radio does not (Radix swallows it), which is why this exists.
@@ -176,14 +154,13 @@ function ArchiveSessionDialog({
     submit();
   };
 
-  const task = context?.task ?? null;
-  const others = context?.otherOpenSessions ?? 0;
-  const preview = descriptionPreview(task?.description);
-  const taskName = task ? `${task.identifier ? `${task.identifier} ` : ''}${task.title}` : '';
+  const { task, otherOpenSessions: others } = context;
+  const preview = descriptionPreview(task.description);
+  const taskName = `${task.identifier ? `${task.identifier} ` : ''}${task.title}`;
 
   // The task, as a way into it. Following the link leaves this page, so the
   // dialog closes without archiving, as the Settings link below does.
-  const taskLink = task && (
+  const taskLink = (
     <Link
       href={`/dashboard/tasks/${task.id}`}
       onClick={onCancel}
@@ -205,86 +182,80 @@ function ArchiveSessionDialog({
         <DialogHeader>
           <DialogTitle>Archive Session</DialogTitle>
           <DialogDescription>
-            {confirm
-              ? 'Are you sure you want to archive this session? No further messages can be sent after it is archived.'
-              : 'Choose what happens to the task this session is working on.'}
+            Choose what happens to the task this session is working on.
           </DialogDescription>
         </DialogHeader>
-        {task && (
-          <div className="min-w-0 space-y-3">
-            {preview ? (
-              <HoverCard openDelay={300} closeDelay={150}>
-                <HoverCardTrigger asChild>{taskLink}</HoverCardTrigger>
-                {/* A peek, not the task: the title in full (the row cuts it
-                    off) and the first lines of the description. Clamped
-                    rather than scrolled, since the card closes when the
-                    pointer leaves it; the link is the way to read the rest. */}
-                <HoverCardContent side="top" align="start" className="w-80 space-y-1.5 p-3">
-                  <div className="break-words text-sm font-medium">{taskName}</div>
-                  <p className="line-clamp-6 whitespace-pre-line break-words text-xs text-muted-foreground">
-                    {preview}
-                  </p>
-                </HoverCardContent>
-              </HoverCard>
-            ) : (
-              taskLink
-            )}
-            <RadioGroup
-              value={choice}
-              onValueChange={(value) => setChoice(value as ArchiveTaskChoice)}
-              aria-label="Task status after archiving"
-              className="gap-1"
-            >
-              {ARCHIVE_TASK_CHOICES.map((value) => {
-                const status = archiveChoiceStatus(value);
-                return (
-                  <label
-                    key={value}
-                    htmlFor={`archive-task-${value}`}
-                    className="-mx-2 flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-accent/50"
-                  >
-                    <RadioGroupItem
-                      id={`archive-task-${value}`}
-                      value={value}
-                      className="cursor-pointer border-muted-foreground/50"
-                    />
-                    {status ? (
-                      <StatusIcon status={status} className="h-4 w-4 shrink-0" />
-                    ) : (
-                      <CircleMinus className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
-                    )}
-                    {status ? STATUS_CONFIG[status].label : 'No change'}
-                  </label>
-                );
-              })}
-            </RadioGroup>
-            {others > 0 && (
-              <p className="text-xs text-muted-foreground">
-                {others === 1
-                  ? '1 other session on this task is still open.'
-                  : `${others} other sessions on this task are still open.`}
-              </p>
-            )}
-          </div>
-        )}
-        {task && (
-          <p className="text-xs text-muted-foreground">
-            You can turn this question off in{' '}
-            <Link
-              href="/dashboard/settings?tab=tasks"
-              onClick={onCancel}
-              className="cursor-pointer underline underline-offset-2 hover:text-foreground"
-            >
-              Settings → Tasks
-            </Link>
-            .
-          </p>
-        )}
+        <div className="min-w-0 space-y-3">
+          {preview ? (
+            <HoverCard openDelay={300} closeDelay={150}>
+              <HoverCardTrigger asChild>{taskLink}</HoverCardTrigger>
+              {/* A peek, not the task: the title in full (the row cuts it
+                  off) and the first lines of the description. Clamped
+                  rather than scrolled, since the card closes when the
+                  pointer leaves it; the link is the way to read the rest. */}
+              <HoverCardContent side="top" align="start" className="w-80 space-y-1.5 p-3">
+                <div className="break-words text-sm font-medium">{taskName}</div>
+                <p className="line-clamp-6 whitespace-pre-line break-words text-xs text-muted-foreground">
+                  {preview}
+                </p>
+              </HoverCardContent>
+            </HoverCard>
+          ) : (
+            taskLink
+          )}
+          <RadioGroup
+            value={choice}
+            onValueChange={(value) => setChoice(value as ArchiveTaskChoice)}
+            aria-label="Task status after archiving"
+            className="gap-1"
+          >
+            {ARCHIVE_TASK_CHOICES.map((value) => {
+              const status = archiveChoiceStatus(value);
+              return (
+                <label
+                  key={value}
+                  htmlFor={`archive-task-${value}`}
+                  className="-mx-2 flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-accent/50"
+                >
+                  <RadioGroupItem
+                    id={`archive-task-${value}`}
+                    value={value}
+                    className="cursor-pointer border-muted-foreground/50"
+                  />
+                  {status ? (
+                    <StatusIcon status={status} className="h-4 w-4 shrink-0" />
+                  ) : (
+                    <CircleMinus className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+                  )}
+                  {status ? STATUS_CONFIG[status].label : 'No change'}
+                </label>
+              );
+            })}
+          </RadioGroup>
+          {others > 0 && (
+            <p className="text-xs text-muted-foreground">
+              {others === 1
+                ? '1 other session on this task is still open.'
+                : `${others} other sessions on this task are still open.`}
+            </p>
+          )}
+        </div>
+        <p className="text-xs text-muted-foreground">
+          You can turn this question off in{' '}
+          <Link
+            href="/dashboard/settings?tab=tasks"
+            onClick={onCancel}
+            className="cursor-pointer underline underline-offset-2 hover:text-foreground"
+          >
+            Settings → Tasks
+          </Link>
+          .
+        </p>
         <DialogFooter>
           <Button variant="outline" onClick={onCancel}>
             Cancel
           </Button>
-          <Button data-autofocus data-dialog-confirm onClick={submit}>
+          <Button data-dialog-confirm onClick={submit}>
             Archive Session
           </Button>
         </DialogFooter>

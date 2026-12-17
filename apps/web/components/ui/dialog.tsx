@@ -8,13 +8,25 @@ import { dialogKeyAction, ENTER_OWNER_SELECTOR } from "@/lib/dialog-keys"
 interface DialogProps {
   open?: boolean
   onOpenChange?: (open: boolean) => void
+  /** Focus the first text field on open. Turn off for a dialog that is mainly
+      for reading. */
+  focusField?: boolean
   children: React.ReactNode
 }
+
+const TEXT_FIELD_SELECTOR = [
+  "input:not([type])",
+  ...["text", "search", "email", "url", "tel", "password", "number"].map((type) => `input[type="${type}"]`),
+  "textarea",
+  '[contenteditable="true"]',
+]
+  .map((field) => `${field}:not(:disabled, [readonly])`)
+  .join(", ")
 
 /** Open dialogs, oldest first: only the last one answers the keyboard. */
 const openDialogs: object[] = []
 
-const Dialog = ({ open, onOpenChange, children }: DialogProps) => {
+const Dialog = ({ open, onOpenChange, focusField = true, children }: DialogProps) => {
   const layerRef = React.useRef<HTMLDivElement>(null)
   const onOpenChangeRef = React.useRef(onOpenChange)
   onOpenChangeRef.current = onOpenChange
@@ -73,6 +85,18 @@ const Dialog = ({ open, onOpenChange, children }: DialogProps) => {
       if (index >= 0) openDialogs.splice(index, 1)
     }
   }, [open])
+
+  // Next frame: a Radix menu runs the chosen item while it still traps the
+  // focus, and would take it back.
+  React.useEffect(() => {
+    if (!open || !focusField) return
+    const frame = requestAnimationFrame(() => {
+      const layer = layerRef.current
+      if (!layer || layer.contains(document.activeElement)) return
+      layer.querySelector<HTMLElement>(TEXT_FIELD_SELECTOR)?.focus()
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [open, focusField])
 
   if (!open) return null
 

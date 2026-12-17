@@ -14,6 +14,7 @@
  */
 
 import { getPref, setPref } from '@/lib/desktop-prefs';
+import { isEditableTarget } from '@/lib/editable-target';
 import { getDesktopPlatform } from '@/lib/runtime-config';
 
 export interface ShortcutCombo {
@@ -32,7 +33,9 @@ export type ShortcutId =
   | 'session-prev'
   | 'session-new'
   | 'chat-new'
+  | 'session-rename'
   | 'session-archive'
+  | 'session-archive-plain'
   | 'focus-chat'
   | 'find-in-page'
   | 'open-diff'
@@ -89,10 +92,23 @@ export const SHORTCUT_DEFS: ShortcutDef[] = [
     defaultCombo: { code: 'KeyN', meta: true, shift: true, alt: false },
   },
   {
+    id: 'session-rename',
+    section: 'Sessions',
+    // No ⇧⌘R twin: that is Force Reload in the browser and the desktop menu.
+    label: 'Rename current session (when not typing)',
+    defaultCombo: { code: 'KeyR', meta: false, shift: true, alt: false },
+  },
+  {
     id: 'session-archive',
     section: 'Sessions',
     label: 'Archive current session',
     defaultCombo: { code: 'KeyA', meta: true, shift: true, alt: false },
+  },
+  {
+    id: 'session-archive-plain',
+    section: 'Sessions',
+    label: 'Archive current session (when not typing)',
+    defaultCombo: { code: 'KeyA', meta: false, shift: true, alt: false },
   },
   {
     id: 'focus-chat',
@@ -275,7 +291,31 @@ export function isMacPlatform(): boolean {
   return false;
 }
 
-/** Does this key event exactly match the shortcut's current binding? */
+function isPlainCombo(combo: ShortcutCombo): boolean {
+  return !combo.meta && !combo.alt;
+}
+
+function pageTakesKeys(event: KeyboardEvent): boolean {
+  return (
+    isEditableTarget(event.target) ||
+    document.querySelector('[role="dialog"], [role="menu"], [role="listbox"]') !== null
+  );
+}
+
+/**
+ * Without ⌘/Ctrl or Alt only a letter will do: Enter and Space press the
+ * focused button, Space and the arrows scroll the page.
+ */
+export function canBindShortcut(id: ShortcutId, combo: ShortcutCombo): boolean {
+  if (!isPlainCombo(combo)) return true;
+  const def = SHORTCUT_DEFS.find((d) => d.id === id);
+  return !!def && isPlainCombo(def.defaultCombo) && /^Key[A-Z]$/.test(combo.code);
+}
+
+/**
+ * Does this key event exactly match the shortcut's current binding? A plain
+ * combo (no ⌘/Ctrl or Alt) matches only while nothing else takes keys.
+ */
 export function matchesShortcut(event: KeyboardEvent, id: ShortcutId): boolean {
   const combo = getShortcutCombo(id);
   const mac = isMacPlatform();
@@ -289,7 +329,8 @@ export function matchesShortcut(event: KeyboardEvent, id: ShortcutId): boolean {
     primaryPressed === combo.meta &&
     !secondaryPressed &&
     event.shiftKey === combo.shift &&
-    event.altKey === combo.alt
+    event.altKey === combo.alt &&
+    !(isPlainCombo(combo) && pageTakesKeys(event))
   );
 }
 

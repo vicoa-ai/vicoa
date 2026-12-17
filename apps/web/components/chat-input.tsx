@@ -30,12 +30,13 @@ import { parseUserMessage, userMessageBody } from '@/lib/user-message-parts';
 import { getDesktopConfig } from '@/lib/runtime-config';
 import { comboInline, getShortcutCombo, matchesShortcut } from '@/lib/desktop-shortcuts';
 import { folderPathToMention } from '@/lib/chat-drop';
-import { collectComposerPaste, pasteTargetIsEditable } from '@/lib/chat-paste';
+import { collectComposerPaste } from '@/lib/chat-paste';
 import { FolderRefChip } from '@/components/folder-ref-chip';
 import { AnnotationsChip } from '@/components/dashboard/annotations-chip';
 import { useChatAnnotations } from '@/lib/hooks/use-chat-annotations';
 import { appendAnnotations, createAnnotation, type ChatAnnotation } from '@/lib/chat-annotations';
 import { getDesktopShellBridge } from '@/lib/desktop-shell';
+import { isEditableTarget } from '@/lib/editable-target';
 
 /** Imperative surface a parent drives via `ref` — focus, the drag-drop entry
  * points (the mid-panel owns the drop zone; the composer owns the attachment +
@@ -393,7 +394,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
   useEffect(() => {
     if (!pasteAcceptEnabled) return;
     const onDocumentPaste = (event: ClipboardEvent) => {
-      if (event.defaultPrevented || pasteTargetIsEditable(event.target)) return;
+      if (event.defaultPrevented || isEditableTarget(event.target)) return;
       const { files, handled } = collectComposerPaste(event.clipboardData);
       if (!handled) return;
       event.preventDefault();

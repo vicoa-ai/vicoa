@@ -137,8 +137,9 @@ import { DRAG_REGION, NO_DRAG } from '@/lib/app-region';
 import { DesktopCollapsedLead, DesktopWindowControlsSpacer } from '@/components/desktop/window-chrome';
 import { comboInline, getShortcutCombo, matchesShortcut } from '@/lib/desktop-shortcuts';
 import { getDesktopShellBridge } from '@/lib/desktop-shell';
+import { isEditableTarget } from '@/lib/editable-target';
 import { collectComposerDrop, folderPathToMention } from '@/lib/chat-drop';
-import { collectComposerPaste, pasteTargetIsEditable } from '@/lib/chat-paste';
+import { collectComposerPaste } from '@/lib/chat-paste';
 import { FolderRefChip } from '@/components/folder-ref-chip';
 import { ForkContextChip } from '@/components/dashboard/fork-context-chip';
 import { AnnotationsChip } from '@/components/dashboard/annotations-chip';
@@ -1708,7 +1709,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
   useEffect(() => {
     if (isSubmitting || !windowInputs) return;
     const onDocumentPaste = (event: ClipboardEvent) => {
-      if (event.defaultPrevented || pasteTargetIsEditable(event.target)) return;
+      if (event.defaultPrevented || isEditableTarget(event.target)) return;
       const { files, handled } = collectComposerPaste(event.clipboardData);
       if (!handled) return;
       event.preventDefault();

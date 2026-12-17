@@ -112,22 +112,3 @@ export function collectComposerPaste(
 
   return { files, handled: files.length > 0 };
 }
-
-const EDITABLE_TAGS = new Set(['INPUT', 'TEXTAREA', 'SELECT']);
-
-/**
- * Does this paste already belong to something that takes typing?
- *
- * Used by the composer's document-level fallback, which exists because a
- * screenshot is taken in *another* app: the user comes back to a window where
- * nothing is focused and presses Ctrl/⌘+V. That fallback must not steal a paste
- * from the terminal (xterm types into a helper `<textarea>`), a search box, or
- * any other field — those own their own clipboard behaviour.
- */
-export function pasteTargetIsEditable(target: EventTarget | null): boolean {
-  const el = target as (Element & { isContentEditable?: boolean }) | null;
-  if (!el || typeof el.tagName !== 'string') return false;
-  if (EDITABLE_TAGS.has(el.tagName.toUpperCase())) return true;
-  if (el.isContentEditable) return true;
-  return typeof el.closest === 'function' && el.closest('[contenteditable="true"]') !== null;
-}

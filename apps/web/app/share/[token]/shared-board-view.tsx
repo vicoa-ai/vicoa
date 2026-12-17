@@ -150,7 +150,7 @@ function TaskSheet({
   const promptSignIn = share.comments_available && !share.viewer;
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={onOpenChange} focusField={false}>
       <DialogContent className="custom-scrollbar max-h-[90vh] overflow-y-auto sm:max-w-2xl">
         {task && (
           <>

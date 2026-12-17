@@ -1299,13 +1299,11 @@ export function ChatView({
     return archived;
   }, [markComplete, updateInstanceStatus, fetchInstanceDetail]);
 
-  // Archive always confirms here; a session on a task folds "what should the
-  // task become?" into that same dialog instead of adding a second one.
-  const { requestArchive, archiveDialog } = useArchiveSession(performComplete, { confirm: true });
+  const { requestArchive, archiveDialog } = useArchiveSession(performComplete);
   const taskId = instance?.task_id ?? null;
-  const handleMarkSessionComplete = useCallback((sessionId: string) => {
-    void requestArchive({ id: sessionId, task_id: taskId });
-  }, [requestArchive, taskId]);
+  const archiveSession = useCallback(() => {
+    void requestArchive({ id: instanceId, task_id: taskId });
+  }, [requestArchive, instanceId, taskId]);
 
   const handleMarkSessionUnread = useCallback(async (sessionId: string) => {
     updateInstanceStatus(sessionId, 'AWAITING_INPUT');
@@ -1853,20 +1851,25 @@ export function ChatView({
   );
   const canOpenLinkedFiles = !!onOpenFile && !!instance?.machine_id && !!instance?.project;
 
-  // Shift+⌘A archives the session in view — the same action (and confirm
-  // dialog) as the header's Archive control, so a stray keystroke can't discard
-  // a session outright. No-op once it's already archived.
   useEffect(() => {
-    if (!focused) return;
+    if (!focused || !instance || instance.is_owner === false) return;
+    const archivable = instance.status !== 'COMPLETED';
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.repeat || !matchesShortcut(e, 'session-archive')) return;
-      if (!instance || instance.status === 'COMPLETED' || instance.is_owner === false) return;
-      e.preventDefault();
-      handleMarkSessionComplete(instanceId);
+      if (e.repeat) return;
+      if (matchesShortcut(e, 'session-rename')) {
+        e.preventDefault();
+        handleOpenRenameDialog();
+      } else if (
+        archivable &&
+        (matchesShortcut(e, 'session-archive') || matchesShortcut(e, 'session-archive-plain'))
+      ) {
+        e.preventDefault();
+        archiveSession();
+      }
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [instance, instanceId, handleMarkSessionComplete, focused]);
+  }, [instance, handleOpenRenameDialog, archiveSession, focused]);
 
   useEffect(() => {
     // Cold session: this fetch fills the store before first paint (skeleton
@@ -2365,6 +2368,7 @@ export function ChatView({
         />
       ) : (
         <SessionActionsMenu
+          isSessionInView
           trailingItems={
             <OpenInSubMenu
               machineId={instance.machine_id ?? null}
@@ -2407,7 +2411,7 @@ export function ChatView({
           }}
           copied={copiedSessionId === (instance?.id || instanceId)}
           onMarkDone={
-            instance.status !== 'COMPLETED' ? () => handleMarkSessionComplete(instanceId) : undefined
+            instance.status !== 'COMPLETED' ? archiveSession : undefined
           }
           showMarkDone={instance.status !== 'COMPLETED'}
           onUnread={

@@ -5,7 +5,7 @@
 // status/priority vocabulary. Used by the tasks page (list + board), the
 // task dialog, and the new-session task picker.
 
-import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useContext, useMemo, useState } from 'react';
 import {
   CalendarClock,
   CalendarDays,
@@ -1541,17 +1541,4 @@ export function ParentChip({ parent }: { parent: TaskResponse | undefined }) {
       <span className="truncate">{parent.title}</span>
     </span>
   );
-}
-
-/** Debounce-free ESC/typing guard used by the dialog title input. */
-export function useAutoFocus<T extends HTMLElement>(enabled: boolean) {
-  const [node, setNode] = useState<T | null>(null);
-  useEffect(() => {
-    if (enabled && node) {
-      const frame = requestAnimationFrame(() => node.focus());
-      return () => cancelAnimationFrame(frame);
-    }
-    return undefined;
-  }, [enabled, node]);
-  return setNode;
 }
