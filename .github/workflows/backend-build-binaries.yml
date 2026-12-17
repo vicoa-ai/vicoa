@@ -179,6 +179,10 @@ jobs:
           # 48.0.1 still ships universal2 and resolves cleanly. Remove the pin
           # once upstream ships x86_64 macOS wheels again.
           arch -x86_64 "$PY" -m pip install 'cryptography<49'
+          # Same for caio: 1.0.0, which aiofile 3.14 requires, ships no x86_64
+          # macOS wheel and the runner has no Rust target to build it. <3.13
+          # keeps the caio 0.12 line, which ships universal2.
+          arch -x86_64 "$PY" -m pip install 'aiofile<3.13'
           arch -x86_64 "$PY" -m pip install -e .
           arch -x86_64 "$PY" -m pip install pyinstaller
 
