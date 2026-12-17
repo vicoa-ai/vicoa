@@ -5,6 +5,15 @@ description: Release notes for the Vicoa CLI and daemon — new agent support, b
 
 # Vicoa CLI
 
+### v1.10.10
+17 December, 2026
+- The daemon now lists the slash commands that OpenCode, Copilot, Cursor and the other ACP agents, Pi and Oh My Pi announce for themselves. Their lists were empty before. A list appears once the agent has run in a project, and that project's worktrees and subfolders share it
+- Fix approving a permission request from OpenCode or another ACP agent being read as a denial. Reading your reply crashed, which also broke `send_message(requires_user_input=True)` and `request_user_input` in the Python SDK
+- Installing a plugin now refuses a `subdir` or `plugin.json` that is a link to somewhere outside the plugin's source, such as a folder elsewhere on your computer
+- Fix a one-time automation that had already run staying off after you gave it a new time, so it showed the time and never ran. `vicoa automation update --at` no longer needs `--enable` for that
+- Self-hosting: fix times being stored and compared off by the offset when the database's default time zone isn't UTC, which could make a stopped session look alive
+- Self-hosting: a startup error about a rejected `.env` key now names the key without printing its value
+
 ### v1.10.9
 12 December, 2026
 - Usage readings now say which account they belong to, with its email or login and its plan, for Claude Code, Codex and Copilot, so two accounts of the same agent show up as two
