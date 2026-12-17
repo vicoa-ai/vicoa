@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '/custom_code/actions/index.dart' as actions;
+import '/custom_code/utils/session_liveness.dart' show SessionLiveness;
 import '/pages/agent_chat/components/chat_usage_indicator.dart';
 import 'global_usage.dart';
 
@@ -10,12 +11,15 @@ import 'global_usage.dart';
 /// each machine is asked once. A failed fetch keeps the last reading: one a few
 /// minutes old is more use than a line that blinks out.
 class GlobalUsageSource extends ChangeNotifier {
-  GlobalUsageSource({required UsageRpcCaller call, DateTime Function() now = DateTime.now})
+  GlobalUsageSource({required UsageRpcCaller call, DateTime Function() now = DateTime.now, DateTime Function() asOf = _listsAsOf})
       : _call = call,
-        _now = now;
+        _now = now,
+        _asOf = asOf;
 
   static final GlobalUsageSource instance =
       GlobalUsageSource(call: (machineId, method, params) => actions.VicoaWsClient.instance.callRpc(machineId, method, params));
+
+  static DateTime _listsAsOf() => SessionLiveness.instance.asOf;
 
   static const Duration _pollEvery = Duration(minutes: 5);
   static const Duration _returnAfter = Duration(minutes: 2);
@@ -23,6 +27,7 @@ class GlobalUsageSource extends ChangeNotifier {
 
   final UsageRpcCaller _call;
   final DateTime Function() _now;
+  final DateTime Function() _asOf;
 
   List<dynamic> _machines = const [];
   Map<String, UsageTarget> _targets = const {};
@@ -71,7 +76,7 @@ class GlobalUsageSource extends ChangeNotifier {
   void _sync() {
     if (_readers == 0) return;
     final asked = _targets;
-    _targets = {for (final t in usageTargets(_machines, now: _now())) t.key: t};
+    _targets = {for (final t in usageTargets(_machines, now: _asOf())) t.key: t};
     _reports.removeWhere((key, _) => !_targets.containsKey(key));
     _regroup();
     final unasked = [for (final t in _targets.values) if (!asked.containsKey(t.key)) t];

@@ -152,7 +152,7 @@ void main() {
       expect([named.key, named.label, named.plan], ['k1', 'ada@example.com', 'Max 5x']);
 
       final older = await accountOf({
-        'limits': {...windows['limits'] as Map, 'plan': 'business_plus'},
+        'limits': {...windows['limits'] as Map, 'plan': 'business_PLUS'},
       });
       expect([older.key, older.label, older.plan], [null, null, 'Business Plus']);
 

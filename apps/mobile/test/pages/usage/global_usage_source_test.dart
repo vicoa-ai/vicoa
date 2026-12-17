@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:vicoa/custom_code/utils/session_liveness.dart';
 import 'package:vicoa/pages/usage/global_usage_source.dart';
 
 import 'usage_fixtures.dart';
@@ -6,12 +7,14 @@ import 'usage_fixtures.dart';
 void main() {
   late FakeDaemons daemons;
   late DateTime now;
+  DateTime? listsFrozenAt;
   late GlobalUsageSource usage;
 
   setUp(() {
     daemons = FakeDaemons()..answers['alpha:claude'] = answer({'session': 20});
     now = DateTime.utc(2026, 8, 1, 12);
-    usage = GlobalUsageSource(call: daemons.call, now: () => now);
+    listsFrozenAt = null;
+    usage = GlobalUsageSource(call: daemons.call, now: () => now, asOf: () => listsFrozenAt ?? now);
   });
   tearDown(() => usage.dispose());
 
@@ -120,6 +123,51 @@ void main() {
     await pumpEventQueue();
     expect(daemons.asked, hasLength(2));
     expect(session(), 20);
+  });
+
+  group('back in the app after 100 seconds, with the machine list from before', () {
+    setUp(() async {
+      usage.setMachines([online('alpha')]);
+      usage.addReader();
+      await pumpEventQueue();
+      daemons.answers.clear();
+      listsFrozenAt = now;
+      now = now.add(const Duration(seconds: 100));
+      usage.onReturn();
+      await pumpEventQueue();
+    });
+
+    test('keeps the numbers and asks nobody, before and after the list is refetched', () async {
+      expect(session(), 20);
+      listsFrozenAt = null;
+      usage.setMachines([online('alpha')]);
+      await pumpEventQueue();
+      expect(session(), 20);
+      expect(daemons.asked, hasLength(1));
+    });
+
+    test('drops a machine the refetched list shows as gone', () async {
+      listsFrozenAt = null;
+      usage.poll();
+      expect(usage.groups, isEmpty);
+    });
+  });
+
+  test('judges a heartbeat at the moment the lists were last current', () async {
+    SessionLiveness.instance
+      ..reset()
+      ..seedFromCache(DateTime.now().subtract(const Duration(minutes: 10)));
+    addTearDown(SessionLiveness.instance.reset);
+    final live = GlobalUsageSource(call: daemons.call);
+    addTearDown(live.dispose);
+    live.setMachines([machine('alpha', heartbeat: DateTime.now().subtract(const Duration(minutes: 10, seconds: 20)))]);
+    live.addReader();
+    await pumpEventQueue();
+    expect(daemons.asked, ['alpha:claude']);
+
+    SessionLiveness.instance.listSynced();
+    live.poll();
+    expect(live.groups, isEmpty);
   });
 
   test('a late answer for a machine that left is dropped', () async {

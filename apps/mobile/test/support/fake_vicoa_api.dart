@@ -14,7 +14,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:vicoa/app_state.dart';
 import 'package:vicoa/flutter_flow/debug_util.dart';
 
-/// Answers `GET`s from [responses], path to JSON body; anything else is a 404.
+/// Answers `GET`s from [responses], path to JSON body (or a Future of one, for a
+/// late answer); anything else is a 404.
 class FakeVicoaApi {
   final Map<String, Object?> responses = {};
   final List<String> gets = [];
@@ -28,7 +29,7 @@ class FakeVicoaApi {
     if (request.method == 'GET') gets.add(path);
     final found = request.method == 'GET' && responses.containsKey(path);
     return http.Response.bytes(
-      utf8.encode(jsonEncode(found ? responses[path] : {'detail': 'Not found'})),
+      utf8.encode(jsonEncode(found ? await Future.value(responses[path]) : {'detail': 'Not found'})),
       found ? 200 : 404,
     );
   }

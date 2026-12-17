@@ -592,7 +592,7 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
       final sharedFuture = actions.apiGetSharedAgentInstances();
       // The Machines view names its sections and marks the offline ones, and
       // every view tells a session on an offline machine by its heartbeat.
-      unawaited(refreshMachines());
+      final machinesFuture = refreshMachines();
       final response = await actions.apiGetAllAgentInstances(
         page: 1,
         pageSize: refreshFetchSize,
@@ -605,6 +605,7 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
       }
       final refreshedShared = await sharedFuture;
       if (refreshedShared != null) sharedInstances = refreshedShared;
+      await machinesFuture;
       // The rows were read before this response landed; what the socket
       // delivered meanwhile is newer and won't be sent again.
       final newInstances = reconcileRows(

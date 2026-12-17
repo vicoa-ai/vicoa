@@ -239,7 +239,7 @@ String? _asText(dynamic v) => v is String && v.isNotEmpty ? v : null;
 // Same format as `_plan_label` in the daemon's `provider_usage.py`.
 String? _planLabel(dynamic v) {
   final words = _asText(v)?.split(RegExp(r'[_\s-]+')).where((w) => w.isNotEmpty) ?? const <String>[];
-  return words.isEmpty ? null : words.map((w) => w[0].toUpperCase() + w.substring(1)).join(' ');
+  return words.isEmpty ? null : words.map((w) => w[0].toUpperCase() + w.substring(1).toLowerCase()).join(' ');
 }
 
 DateTime? _asDate(dynamic v) => v is String ? DateTime.tryParse(v) : null;
