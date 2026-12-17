@@ -418,7 +418,7 @@ class FFAppState extends ChangeNotifier {
         'ff_surveys', _surveys.map((x) => x.serialize()).toList());
   }
 
-  String _appVersion = "1.8.2";
+  String _appVersion = "1.8.3";
   String get appVersion => _appVersion;
   set appVersion(String value) {
     _appVersion = value;
