@@ -15,10 +15,14 @@ import '/pages/common/filter_panel.dart' show filterByProject;
 import 'automations_widget.dart' show AutomationsWidget;
 
 class AutomationsModel extends FlutterFlowModel<AutomationsWidget> {
+  /// Set while the Automations tab exists, so an automation edited from a link
+  /// changes that tab's list.
+  static AutomationsModel? ofTab;
+
   List<dynamic> automations = [];
   List<dynamic> machines = [];
   List<dynamic> projects = [];
-  AgentCatalog? agentCatalog;
+  AgentCatalog agentCatalog = agentCatalogFallback();
   bool isLoading = true;
   bool hasError = false;
 
@@ -41,10 +45,7 @@ class AutomationsModel extends FlutterFlowModel<AutomationsWidget> {
   void _bump() => _notify?.call();
 
   @override
-  void initState(BuildContext context) {
-    agentCatalog = agentCatalogFallback();
-    restoreSavedSort();
-  }
+  void initState(BuildContext context) => restoreSavedSort();
 
   void restoreSavedSort() {
     sort = AutomationSort.fromJson(FFAppState().userPreferences.automationsSort);
@@ -132,13 +133,12 @@ class AutomationsModel extends FlutterFlowModel<AutomationsWidget> {
     isLoading = false;
     _bump();
     // SWR catalog refresh — the baked-in fallback keeps the editor renderable.
-    unawaited(actions
-        .apiGetAgentCatalog()
-        .then((fresh) {
-          agentCatalog = fresh;
-          _bump();
-        })
-        .catchError((_) {}));
+    unawaited(loadCatalog());
+  }
+
+  Future<void> loadCatalog() async {
+    agentCatalog = await actions.apiGetAgentCatalog();
+    _bump();
   }
 
   /// Optimistic pause/resume. Toggling `enabled` alone deliberately does not

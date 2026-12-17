@@ -24,6 +24,7 @@ import 'task_reactions.dart';
 import 'task_session_list.dart';
 import 'task_timeline_text.dart';
 import 'task_timeline_view.dart';
+import 'tasks_model.dart';
 
 /// The task detail sheet: an optional parent breadcrumb, the "VIC-42"
 /// identifier, title, "Created in <session>", description, reactions on the
@@ -41,23 +42,27 @@ import 'task_timeline_view.dart';
 /// `delete`, `open:<task id>` (the parent, a sub-task or a linked task), or
 /// `session:<instance id>` (a session to open; the caller brings the sheet
 /// back when the chat closes).
+///
+/// [board] supplies the project, parent and sub-tasks, and may still be loading.
 Future<String?> showTaskDetailSheet({
   required BuildContext context,
   required dynamic task,
-  required dynamic project,
-  dynamic parentTask,
-  List<dynamic> subtasks = const [],
+  required TasksModel board,
 }) {
+  final parentId = tutils.taskParentId(task);
   return showModalBottomSheet<String>(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
     enableDrag: true,
-    builder: (ctx) => TaskDetailSheet(
-      task: task,
-      project: project,
-      parentTask: parentTask,
-      subtasks: subtasks,
+    builder: (ctx) => ListenableBuilder(
+      listenable: board.changes,
+      builder: (ctx, _) => TaskDetailSheet(
+        task: task,
+        project: board.projectById(tutils.taskProjectId(task)),
+        parentTask: parentId == null ? null : board.taskById(parentId),
+        subtasks: board.subtasksOf(tutils.taskId(task)),
+      ),
     ),
   );
 }
@@ -113,6 +118,12 @@ class _TaskDetailSheetState extends State<TaskDetailSheet> with WidgetsBindingOb
   }
 
   @override
+  void didUpdateWidget(TaskDetailSheet oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _model.project = widget.project;
+  }
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _foreground = state == AppLifecycleState.resumed;
     // Back from another app (or the lock screen): the comment an agent wrote
@@ -145,7 +156,7 @@ class _TaskDetailSheetState extends State<TaskDetailSheet> with WidgetsBindingOb
       case ReferenceKind.task:
         if (target.id != _model.taskId) Navigator.pop(context, 'open:${target.id}');
       case ReferenceKind.automation:
-        openReference(context, target);
+        unawaited(openReference(context, target));
     }
   }
 

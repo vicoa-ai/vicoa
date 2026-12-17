@@ -22,6 +22,18 @@ Future<List<dynamic>?> apiGetAutomations() async {
   }
 }
 
+/// GET /api/v1/automations/{id} → one automation, or null on failure. Answers for
+/// a collaborator's too, read-only and stripped, with its author in `owner`.
+Future<Map<String, dynamic>?> apiGetAutomation(String automationId) async {
+  try {
+    final result = await vicoaApiRequest('get', '/api/v1/automations/$automationId', null);
+    return result is Map ? Map<String, dynamic>.from(result) : null;
+  } catch (e) {
+    debugPrint('Error getting automation: $e');
+    return null;
+  }
+}
+
 /// POST /api/v1/automations. [body] is a CreateAutomationRequest map.
 /// Returns the created automation, or null on failure.
 ///

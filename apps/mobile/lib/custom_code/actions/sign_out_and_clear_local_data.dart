@@ -1,6 +1,7 @@
 // Automatic FlutterFlow imports
 import '/flutter_flow/flutter_flow_util.dart';
 import '/auth/supabase_auth/auth_util.dart';
+import '/custom_code/utils/reference_items.dart';
 import 'index.dart'; // Imports other custom actions
 import 'package:flutter/material.dart';
 // Begin custom action code
@@ -27,6 +28,7 @@ Future<void> signOutAndClearLocalData() async {
   // next account on this device never reads the previous user's data.
   await FilesCache.wipeStatic();
   await ChatMessagesCache.instance.wipeAll();
+  ReferenceItems.instance.clear();
   FFAppState().clearAllUserData();
   // Drop the launcher badge — it counts the signed-out user's awaiting
   // sessions and would otherwise linger on the icon after logout.

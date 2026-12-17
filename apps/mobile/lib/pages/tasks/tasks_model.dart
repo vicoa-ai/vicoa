@@ -16,6 +16,10 @@ import 'tasks_widget.dart' show TasksWidget;
 /// `UserPreferences`), and owns the CRUD calls. Tasks/projects/labels are
 /// dynamic maps (see `task_utils.dart`).
 class TasksModel extends FlutterFlowModel<TasksWidget> {
+  /// Set while the Tasks tab exists, so a task opened from a link changes that
+  /// tab's list.
+  static TasksModel? ofTab;
+
   List<dynamic> tasks = [];
   List<dynamic> projects = [];
   List<dynamic> labels = [];
@@ -47,7 +51,14 @@ class TasksModel extends FlutterFlowModel<TasksWidget> {
 
   VoidCallback? _notify;
   void setNotify(VoidCallback cb) => _notify = cb;
-  void _bump() => _notify?.call();
+  void _bump() {
+    _revision.value++;
+    _notify?.call();
+  }
+
+  final ValueNotifier<int> _revision = ValueNotifier(0);
+
+  Listenable get changes => _revision;
 
   @override
   void initState(BuildContext context) => restoreSavedView();
@@ -79,7 +90,17 @@ class TasksModel extends FlutterFlowModel<TasksWidget> {
   @override
   void dispose() {}
 
-  Future<void> load() async {
+  Future<void>? _firstLoad;
+
+  Future<void> get firstLoad => _firstLoad ?? load();
+
+  Future<void> load() {
+    final run = _load();
+    _firstLoad ??= run;
+    return run;
+  }
+
+  Future<void> _load() async {
     isLoading = tasks.isEmpty; // spinner only on first load
     hasError = false;
     _bump();
@@ -140,6 +161,8 @@ class TasksModel extends FlutterFlowModel<TasksWidget> {
     await load();
     return taskById(id);
   }
+
+  List<dynamic> subtasksOf(String id) => tasks.where((t) => tutils.taskParentId(t) == id).toList();
 
   dynamic projectById(String? id) {
     if (id == null) return null;

@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:vicoa/app_state.dart';
 import 'package:vicoa/custom_code/widgets/markdown_text_builder.dart';
+import 'package:vicoa/custom_code/widgets/reference_chip.dart';
 import 'package:vicoa/flutter_flow/nav/nav.dart';
 import 'package:vicoa/index.dart';
 import 'package:vicoa/l10n/app_localizations.dart';
@@ -97,7 +98,10 @@ Future<void> settle(WidgetTester tester) async {
   }
 }
 
+Finder chip(String title) => find.ancestor(of: find.textContaining(title), matching: find.byType(ReferenceChip));
+
 Future<void> tapLink(WidgetTester tester, String text) async {
-  await tester.tapOnText(find.textRange.ofSubstring(text));
+  final inApp = chip(text).hitTestable();
+  inApp.evaluate().isEmpty ? await tester.tapOnText(find.textRange.ofSubstring(text)) : await tester.tap(inApp);
   await settle(tester);
 }

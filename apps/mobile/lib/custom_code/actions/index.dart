@@ -69,6 +69,7 @@ export 'api_get_current_user_profile.dart' show apiGetCurrentUserProfile;
 export 'api_shares.dart' show apiListShareLinks, apiCreateSessionShareLink, apiUpdateShareLink, apiRevokeShareLink, shareLinkUrl, getVicoaWebBaseUrl;
 export 'api_automations.dart'
     show
+        apiGetAutomation,
         apiGetAutomations,
         apiCreateAutomation,
         apiUpdateAutomation,

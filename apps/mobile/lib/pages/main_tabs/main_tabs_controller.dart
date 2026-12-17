@@ -42,13 +42,13 @@ class MainTabsController {
   /// restored) waits for this before it opens its target.
   final ValueNotifier<int> shellMounts = ValueNotifier<int>(0);
 
-  /// Bumped by [showTask] and [showAutomation], so a tab can tell that a chat
-  /// it opened was left for another item.
-  int itemRequests = 0;
+  /// Bumped when the app itself leaves the open chats, so whoever opened one can
+  /// tell that from the user coming Back.
+  int jumps = 0;
 
   /// Switch to the Tasks tab and open [taskId]'s detail sheet.
   void showTask(String taskId) {
-    itemRequests++;
+    jumps++;
     openTaskId.value = taskId;
     requestedTab.value = tasksTab;
   }
@@ -62,7 +62,7 @@ class MainTabsController {
 
   /// Switch to the Automations tab and open [automationId]'s editor.
   void showAutomation(String automationId) {
-    itemRequests++;
+    jumps++;
     openAutomationId.value = automationId;
     requestedTab.value = automationsTab;
   }

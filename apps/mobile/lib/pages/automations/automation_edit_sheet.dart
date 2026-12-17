@@ -169,8 +169,18 @@ class _AutomationEditSheetState extends State<_AutomationEditSheet> {
       _draft = autils.AutomationScheduleDraft();
     }
     _startMachineRealtime();
+    if (_machines.isEmpty) _loadMachines();
     _loadAgentProfiles();
     _loadMachineLists();
+  }
+
+  Future<void> _loadMachines() async {
+    try {
+      final machines = sortMachinesByStatus(await actions.apiGetMachines());
+      if (mounted) setState(() => _machines = machines);
+    } catch (e) {
+      debugPrint('Error loading machines: $e');
+    }
   }
 
   bool get _machineListsLoaded => _machineId != null && _machineListsFor == _machineId;
