@@ -13,6 +13,11 @@ server and web, its CLI, its mobile build.
   a server, simulator or emulator you did not start. Stop only what you started.
 - **Verify only what the change touches** (step 1). Name every lane you skip, and why.
 - **A check that could not run is INCONCLUSIVE**, never PASS.
+- **Never wait more than 4 minutes in one call** (a `sleep`, a loop, a build or a
+  script in the foreground). An agent's prompt cache can expire after 5 minutes
+  without a call, and the next call then pays for the whole context again. Run
+  anything longer in the background with its output in a file, and look at the
+  file every few minutes. Nothing is cut off at 4 minutes.
 
 Before you drive a feature, read its note in [features/](features/README.md) if
 there is one.
@@ -280,19 +285,29 @@ $I build --repo "$T/released" --url "$PREVIEW_URL" --env-json <file>   # then in
 VERDICT: PASS | PASS+NOTES | FAIL | INCONCLUSIVE
 head: <sha>    base: <sha> | skipped: <why>
 lanes: <run>; skipped: <lane>: <why>
-1. <Done-when line>: PASS | FAIL | INCONCLUSIVE: <what you did> -> <what you saw> (<evidence>)
+1. <Done-when line>: PASS | PASS (test <name>) | PASS (author: <evidence>) | MINOR | FAIL | INCONCLUSIVE: <what you did> -> <what you saw> (<evidence>)
 2. ...
+scenario: <what you did> -> <what you saw>: PASS | MINOR | FAIL | not run (time)
 compat: <client>@<release>: PASS | FAIL | INCONCLUSIVE | NOT VERIFIED: <what it did against head> | none: no compat lane
 base: <the flow on base: failed as the report says | skipped: why>
 author's claims: <each claim in the author's evidence>: confirmed | not reproduced | not checked (why)
 notes: <what does not block, a feature note that was wrong or missing included>
 ```
 
-- **FAIL only on what you can show at head:** a run that fails, a bug a user
-  would hit, a doc the change made wrong. A problem base already has is a note,
-  unless the change copies it or newly reaches it.
-- **PASS** needs every line to pass, every lane it names run live, and every
-  claim of the author's checked.
+- **FAIL** is for what you can show at head and what hurts: what the change is for
+  doesn't work, a wrong number or state is shown, data is lost, a crash, or an
+  access or privacy hole. Judge the cause, not how long it shows: a line that
+  blinks because its numbers were dropped is lost data.
+- **MINOR** is anything smaller, also when it breaks a Done-when line: a flash
+  that recovers by itself, one request too many, a layout flaw, an untrue
+  comment. Say what a user would notice and how often. It doesn't block: the
+  verdict is PASS+NOTES.
+- A problem base already has is a note, unless the change copies it or newly
+  reaches it.
+- **PASS** needs every Done-when line proven and every lane it names run live, by
+  you or by the author. A line can pass on a test you read (it would fail
+  without the change) or on the author's run, when the evidence shows it; say
+  which, as above.
 
 ## 5. As an independent verifier
 
@@ -300,12 +315,23 @@ You get the repo, the head SHA, the contract (Done when and Probe) and the
 author's evidence. You did not write the code.
 
 1. Your own worktrees (step 2), never the author's.
-2. Drive the lanes from the contract first, then check each claim in the
-   author's evidence against what you saw.
-3. Report; don't fix. Write nothing outside your worktrees, state dirs and
+2. Don't run the author's list again. Read the diff, then settle each Done-when
+   line from the test or the evidence that proves it. A line neither proves is
+   your first scenario.
+3. Pick the 2 or 3 scenarios most likely to break the change that the author did
+   not try, riskiest first, and run them live. For a mobile change one of them is
+   leaving the app for about 100 seconds and coming back while the backend
+   answers 0.2 to 1 second late: a machine counts as offline after 90 seconds,
+   and a local backend is fast enough to hide what a phone would show.
+4. Take 30 minutes, not counting a build or a stack start you can't avoid, or the
+   clean-up. When they are over, write the verdict from what you have. A scenario
+   that didn't run is `not run (time)`; if none ran, the verdict is INCONCLUSIVE.
+5. A verdict covers one SHA. After a rebase, an equal `git patch-id` at both SHAs
+   keeps it. After new commits, take 15 minutes: read the diff since, run what
+   failed again, and try the likeliest other way to the same failure, since a
+   first fix often closes only one.
+6. Report; don't fix. Write nothing outside your worktrees, state dirs and
    evidence dir.
-4. A verdict covers one SHA. After a rebase, an equal `git patch-id` at both
-   SHAs keeps it; otherwise re-run the lines the new commits reach.
 
 ## 6. Clean up
 
