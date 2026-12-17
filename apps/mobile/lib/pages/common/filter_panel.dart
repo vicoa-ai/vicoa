@@ -44,12 +44,16 @@ Future<void> showAnchoredFilterPanel({
           Positioned(
             top: top,
             right: clampedRight,
+            bottom: MediaQuery.paddingOf(dialogContext).bottom + 8.0,
             width: dropdownWidth,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(16.0),
-              child: Material(
-                type: MaterialType.transparency,
-                child: builder(dialogContext),
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(16.0),
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: builder(dialogContext),
+                ),
               ),
             ),
           ),
@@ -208,7 +212,6 @@ class FilterPanelDivider extends StatelessWidget {
   }
 }
 
-/// One option: a check when selected, an optional [leading] glyph, the label.
 class FilterOptionRow extends StatelessWidget {
   const FilterOptionRow({
     super.key,
@@ -216,12 +219,14 @@ class FilterOptionRow extends StatelessWidget {
     required this.isSelected,
     required this.onTap,
     this.leading,
+    this.trailing,
   });
 
   final String label;
   final bool isSelected;
   final VoidCallback onTap;
   final Widget? leading;
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -260,6 +265,7 @@ class FilterOptionRow extends StatelessWidget {
                 ),
               ),
             ),
+            if (trailing != null) trailing!,
           ],
         ),
       ),
