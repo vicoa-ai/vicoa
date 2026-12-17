@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '/app_state.dart';
-import '/components/agent_type_icon/agent_type_icon_widget.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/l10n/app_localizations.dart';
 import '/pages/agent_chat/components/chat_usage_indicator.dart';
@@ -81,15 +80,13 @@ class _UsageRing extends StatelessWidget {
           dimension: 40.0,
           child: Center(
             child: CustomPaint(
+              size: const Size.square(21.0),
               painter: UsageRingPainter(
                 pct: window == null ? null : usagePercent(window.usedPct, left: showLeft).toDouble(),
                 color: color,
-                // Tinted too: with "what's left" on, a spent limit draws no arc.
-                trackColor: color.withValues(alpha: runningOut ? 0.35 : 0.18),
-              ),
-              child: SizedBox.square(
-                dimension: 26.0,
-                child: Center(child: AgentTypeIconWidget(agentTypeName: provider, size: 13.0, muted: window == null)),
+                // Tinted when running out: with "what's left" on, a spent limit
+                // draws no arc. Fainter with no data, so it doesn't pass for 0%.
+                trackColor: color.withValues(alpha: runningOut ? 0.35 : (window == null ? 0.1 : 0.18)),
               ),
             ),
           ),

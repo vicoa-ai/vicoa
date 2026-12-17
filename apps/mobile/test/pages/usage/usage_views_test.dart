@@ -6,7 +6,6 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:vicoa/app_state.dart';
-import 'package:vicoa/components/agent_type_icon/agent_type_icon_widget.dart';
 import 'package:vicoa/flutter_flow/debug_util.dart';
 import 'package:vicoa/flutter_flow/flutter_flow_theme.dart';
 import 'package:vicoa/l10n/app_localizations.dart';
@@ -74,7 +73,6 @@ void main() {
   final button = find.byType(HomeUsageButton);
   final ring = find.descendant(of: button, matching: find.byWidgetPredicate((w) => w is CustomPaint && w.painter is UsageRingPainter));
   UsageRingPainter painted(WidgetTester tester) => tester.widget<CustomPaint>(ring).painter! as UsageRingPainter;
-  AgentTypeIconWidget logo(WidgetTester tester) => tester.widget(find.descendant(of: button, matching: find.byType(AgentTypeIconWidget)));
   String? stored() => FFAppState().userPreferences.usageHomeWindow;
 
   Future<void> openSettings(WidgetTester tester) async {
@@ -90,7 +88,6 @@ void main() {
   testWidgets('the ring shows the Claude 5-hour limit, stores that choice and opens a card per account', (tester) async {
     await pumpHome(tester);
     expect(painted(tester).pct, 45);
-    expect(logo(tester).agentTypeName, 'claude');
     expect(stored(), 'claude:session');
 
     await tester.tap(button);
@@ -148,8 +145,7 @@ void main() {
     FFAppState().updateUserPreferences((p) => p..usageHomeWindow = 'codex:weekly');
     await pumpHome(tester);
     expect(painted(tester).pct, isNull);
-    expect(logo(tester).agentTypeName, 'codex');
-    expect(logo(tester).muted, isTrue);
+    expect(painted(tester).trackColor.a, closeTo(0.1, 0.01));
     expect(stored(), 'codex:weekly');
 
     await openSettings(tester);
