@@ -15,6 +15,7 @@ import 'project_groups.dart';
 import 'saved_date_filter.dart';
 import 'session_status.dart';
 import 'shared_with_me.dart';
+import '/pages/usage/global_usage_source.dart';
 import 'session_card_text.dart' show sessionWorktreeBranch;
 import '/custom_code/actions/rpc_github.dart' show PrInfo, kPrCacheTtl;
 import 'dart:async';
@@ -64,6 +65,7 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
   set machines(List<dynamic> value) {
     _machines = value;
     SessionLiveness.instance.rememberMachines(value);
+    GlobalUsageSource.instance.setMachines(value);
   }
   DateTimeRange? customDateRange;
   Timer? _refreshTimer;
@@ -351,6 +353,7 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
   void _startPeriodicRefresh() {
     _refreshTimer = Timer.periodic(Duration(seconds: 60), (timer) {
       if (_isRefreshing || _isRealtimeConnected) return;
+      if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
       _fetchAllData(showLoading: false, notifyUI: true);
     });
   }
@@ -590,7 +593,7 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
       final sharedFuture = actions.apiGetSharedAgentInstances();
       // The Machines view names its sections and marks the offline ones, and
       // every view tells a session on an offline machine by its heartbeat.
-      unawaited(refreshMachines());
+      final machinesFuture = refreshMachines();
       final response = await actions.apiGetAllAgentInstances(
         page: 1,
         pageSize: refreshFetchSize,
@@ -603,6 +606,7 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
       }
       final refreshedShared = await sharedFuture;
       if (refreshedShared != null) sharedInstances = refreshedShared;
+      await machinesFuture;
       // The rows were read before this response landed; what the socket
       // delivered meanwhile is newer and won't be sent again.
       final newInstances = reconcileRows(

@@ -144,6 +144,22 @@ void main() {
       expect(await fetchProviderUsageWindows(call: call, machineId: 'm1', provider: 'copilot'), isNull);
     });
 
+    test('fetchProviderUsage carries the account the daemon names', () async {
+      Future<ProviderUsageAccount> accountOf(Map<String, dynamic> result) async =>
+          (await fetchProviderUsage(call: (_, __, ___) async => result, machineId: 'm1', provider: 'codex'))!.account;
+
+      final named = await accountOf({...windows, 'account': {'key': 'k1', 'label': 'ada@example.com', 'plan': 'Max 5x'}});
+      expect([named.key, named.label, named.plan], ['k1', 'ada@example.com', 'Max 5x']);
+
+      final older = await accountOf({
+        'limits': {...windows['limits'] as Map, 'plan': 'business_PLUS'},
+      });
+      expect([older.key, older.label, older.plan], [null, null, 'Business Plus']);
+
+      final oldest = await accountOf(windows);
+      expect([oldest.key, oldest.label, oldest.plan], [null, null, null]);
+    });
+
     test('claude falls back to the legacy fetch-claude-usage on an old daemon', () async {
       final methods = <String>[];
       Future<Map<String, dynamic>> call(String m, String method, Map<String, dynamic> params) async {

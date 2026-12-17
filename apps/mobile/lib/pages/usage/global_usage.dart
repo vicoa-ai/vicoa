@@ -1,0 +1,160 @@
+/// Targets and grouping mirror the web's `apps/web/lib/global-usage.ts`; keep
+/// the two in step.
+library;
+
+import '/custom_code/utils/machine_utils.dart' as machine_utils;
+import '/custom_code/utils/session_liveness.dart' show isHeartbeatFresh;
+import '/pages/agent_chat/components/chat_usage_indicator.dart';
+
+class UsageTarget {
+  const UsageTarget({required this.machineId, required this.machineName, required this.provider});
+  final String machineId;
+  final String machineName;
+  final String provider;
+
+  String get key => '$machineId:$provider';
+}
+
+typedef UsageReading = ({UsageTarget target, ProviderUsageReport report});
+
+List<UsageTarget> usageTargets(List<dynamic> machines, {DateTime? now}) {
+  final targets = <UsageTarget>[];
+  for (final machine in machines) {
+    final id = machine_utils.machineId(machine);
+    if (id == null || machine is! Map || !isHeartbeatFresh(machine['last_heartbeat_at'], now: now)) continue;
+    final installed = machine_utils.parseAvailableAgents(machine);
+    if (installed == null) continue;
+    final asksEveryProvider = machine_utils.machineSupportsProviderUsage(machine);
+    for (final provider in providersWithUsageFetcher) {
+      if (installed[provider] != true) continue;
+      if (provider != 'claude' && !asksEveryProvider) continue;
+      targets.add(UsageTarget(machineId: id, machineName: machine_utils.machineDisplayName(machine), provider: provider));
+    }
+  }
+  return targets;
+}
+
+// Short names ("Claude", not "Claude Code"): the limits belong to the
+// account's plan, not to one CLI.
+const Map<String, String> _providerLabels = {'claude': 'Claude', 'codex': 'Codex', 'copilot': 'Copilot'};
+
+String usageProviderLabel(String provider) => _providerLabels[provider] ?? provider;
+
+double _tightestOf(Iterable<UsageWindow> windows) => windows.fold(0.0, (max, w) => w.usedPct > max ? w.usedPct : max);
+
+// For daemons that name no account. Their 30 s caches let percents differ a
+// little, and reset times alone would merge all Copilot accounts, which reset
+// together monthly.
+const double _pctTolerance = 3;
+const Duration _resetTolerance = Duration(minutes: 2);
+
+bool _readAlike(List<UsageWindow> a, List<UsageWindow> b) {
+  if (a.length != b.length) return false;
+  final byId = {for (final w in b) w.id: w};
+  return a.every((w) {
+    final other = byId[w.id];
+    if (other == null || (w.usedPct - other.usedPct).abs() > _pctTolerance) return false;
+    final resetA = w.resetsAt, resetB = other.resetsAt;
+    if (resetA == null || resetB == null) return resetA == resetB;
+    return resetA.difference(resetB).abs() <= _resetTolerance;
+  });
+}
+
+List<UsageWindow> _highestById(Iterable<UsageWindow> windows) {
+  final byId = <String, UsageWindow>{};
+  for (final w in windows) {
+    final found = byId[w.id];
+    if (found == null || w.usedPct > found.usedPct) byId[w.id] = w;
+  }
+  return byId.values.toList();
+}
+
+class UsageAccount {
+  const UsageAccount({required this.machineIds, required this.machineNames, required this.info, required this.windows});
+
+  UsageAccount._of(UsageReading reading)
+      : machineIds = [reading.target.machineId],
+        machineNames = [reading.target.machineName],
+        info = reading.report.account,
+        windows = reading.report.windows;
+
+  final List<String> machineIds;
+  final List<String> machineNames;
+  final ProviderUsageAccount info;
+  final List<UsageWindow> windows;
+
+  double get tightest => _tightestOf(windows);
+
+  bool _owns(ProviderUsageReport report) {
+    final key = info.key, reported = report.account.key;
+    return key != null && reported != null ? key == reported : _readAlike(windows, report.windows);
+  }
+
+  UsageAccount _with(UsageReading reading) {
+    final other = reading.report.account;
+    return UsageAccount(
+      machineIds: [...machineIds, reading.target.machineId],
+      machineNames: {...machineNames, reading.target.machineName}.toList(),
+      info: ProviderUsageAccount(key: info.key ?? other.key, label: info.label ?? other.label, plan: info.plan ?? other.plan),
+      windows: _highestById([...windows, ...reading.report.windows]),
+    );
+  }
+}
+
+/// [accounts] is tightest first and never empty.
+class ProviderUsageGroup {
+  const ProviderUsageGroup({required this.provider, required this.accounts});
+  final String provider;
+  final List<UsageAccount> accounts;
+
+  List<UsageWindow> get highestWindows => _highestById(accounts.expand((a) => a.windows));
+}
+
+List<ProviderUsageGroup> groupUsage(Iterable<UsageReading> readings) {
+  final groups = <ProviderUsageGroup>[];
+  for (final provider in providersWithUsageFetcher) {
+    final accounts = <UsageAccount>[];
+    for (final reading in readings) {
+      if (reading.target.provider != provider || reading.report.windows.isEmpty) continue;
+      final at = accounts.indexWhere((a) => a._owns(reading.report));
+      if (at == -1) {
+        accounts.add(UsageAccount._of(reading));
+      } else {
+        accounts[at] = accounts[at]._with(reading);
+      }
+    }
+    if (accounts.isEmpty) continue;
+    accounts.sort((a, b) => b.tightest.compareTo(a.tightest));
+    groups.add(ProviderUsageGroup(provider: provider, accounts: accounts));
+  }
+  return groups;
+}
+
+// --- what Home's icon shows ------------------------------------------------
+
+String usageWindowKey(String provider, String windowId) => '$provider:$windowId';
+
+String usageKeyProvider(String key) => key.split(':').first;
+
+/// Prefers the 5-hour (`Session`) window. Null while an earlier provider may
+/// still answer, because the result is stored.
+String? defaultHomeWindow(List<ProviderUsageGroup> groups, {required bool firstFetchDone}) {
+  if (groups.isEmpty) return null;
+  final group = groups.first;
+  if (!firstFetchDone && group.provider != providersWithUsageFetcher.first) return null;
+  final windows = group.highestWindows;
+  return usageWindowKey(group.provider, windows.firstWhere((w) => w.label == 'Session', orElse: () => windows.first).id);
+}
+
+UsageWindow? usageWindowFor(List<ProviderUsageGroup> groups, String key) {
+  for (final group in groups) {
+    for (final window in group.highestWindows) {
+      if (usageWindowKey(group.provider, window.id) == key) return window;
+    }
+  }
+  return null;
+}
+
+bool usageRunningOut(double usedPct) => 100 - usedPct < 20;
+
+int usagePercent(double usedPct, {required bool left}) => (left ? 100 - usedPct : usedPct).round();

@@ -996,6 +996,9 @@ class UserPreferences {
     this.tasksShowPriority = true,
     this.tasksShowProject = true,
     this.tasksShowLabels = true,
+    this.usageOnHome = true,
+    this.usageHomeWindow,
+    this.usageShowLeft = false,
     this.automationsSort,
   });
 
@@ -1033,6 +1036,10 @@ class UserPreferences {
   bool tasksShowPriority;
   bool tasksShowProject;
   bool tasksShowLabels;
+  // Agent usage. `usageHomeWindow` is a `usageWindowKey`, null until first known.
+  bool usageOnHome;
+  String? usageHomeWindow;
+  bool usageShowLeft;
   // In the shape of `AutomationSort.toJson`.
   Map<String, dynamic>? automationsSort;
 
@@ -1057,6 +1064,9 @@ class UserPreferences {
         tasksShowPriority: json['tasksShowPriority'] as bool? ?? true,
         tasksShowProject: json['tasksShowProject'] as bool? ?? true,
         tasksShowLabels: json['tasksShowLabels'] as bool? ?? true,
+        usageOnHome: json['usageOnHome'] as bool? ?? true,
+        usageHomeWindow: json['usageHomeWindow'] as String?,
+        usageShowLeft: json['usageShowLeft'] as bool? ?? false,
         automationsSort: switch (json['automationsSort']) { final Map<String, dynamic> saved => saved, _ => null },
       );
 
@@ -1081,6 +1091,9 @@ class UserPreferences {
         'tasksShowPriority': tasksShowPriority,
         'tasksShowProject': tasksShowProject,
         'tasksShowLabels': tasksShowLabels,
+        'usageOnHome': usageOnHome,
+        if (usageHomeWindow != null) 'usageHomeWindow': usageHomeWindow,
+        'usageShowLeft': usageShowLeft,
         if (automationsSort != null) 'automationsSort': automationsSort,
       };
 }

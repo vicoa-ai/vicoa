@@ -92,6 +92,10 @@ class VicoaWsClient with WidgetsBindingObserver {
   final StreamController<Map<String, dynamic>> _events =
       StreamController<Map<String, dynamic>>.broadcast();
 
+  @visibleForTesting
+  WebSocketChannel Function(Uri url, List<String> protocols) openSocket =
+      (url, protocols) => WebSocketChannel.connect(url, protocols: protocols);
+
   WebSocketChannel? _channel;
   StreamSubscription<dynamic>? _channelSub;
   bool _connected = false;
@@ -294,8 +298,17 @@ class VicoaWsClient with WidgetsBindingObserver {
 
   // --- connection lifecycle -------------------------------------------------
 
+  /// iOS runs the app for a few seconds after `paused`; a socket opened then
+  /// would count as live until the app is back.
+  bool get _inBackground => switch (WidgetsBinding.instance.lifecycleState) {
+        AppLifecycleState.hidden || AppLifecycleState.paused => true,
+        _ => false,
+      };
+
+  bool get _mayConnect => _channel == null && _retainCount > 0 && !_destroyed && !_inBackground;
+
   Future<void> _connect() async {
-    if (_channel != null || _retainCount == 0 || _destroyed) return;
+    if (!_mayConnect) return;
 
     String? token;
     try {
@@ -303,16 +316,13 @@ class VicoaWsClient with WidgetsBindingObserver {
     } catch (e) {
       debugPrint('[ws] failed to read auth token: $e');
     }
-    if (_channel != null || _retainCount == 0 || _destroyed) return;
+    if (!_mayConnect) return;
     if (token == null) {
       _scheduleReconnect();
       return;
     }
 
-    final channel = WebSocketChannel.connect(
-      Uri.parse(getVicoaWsUrl()),
-      protocols: ['vicoa-ws', 'vicoa-supabase.$token'],
-    );
+    final channel = openSocket(Uri.parse(getVicoaWsUrl()), ['vicoa-ws', 'vicoa-supabase.$token']);
     _channel = channel;
 
     try {

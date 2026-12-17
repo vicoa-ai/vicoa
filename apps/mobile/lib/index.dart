@@ -28,6 +28,7 @@ export '/pages/worktrees/worktrees_widget.dart' show WorktreesWidget;
 export '/pages/start_session/start_session_widget.dart' show StartSessionWidget;
 export '/pages/new_session/new_session_widget.dart' show NewSessionWidget;
 export '/profile/appearance/appearance_widget.dart' show AppearanceWidget;
+export '/pages/usage/usage_settings_widget.dart' show UsageSettingsWidget;
 export '/profile/voice_assistance/voice_assistance_widget.dart'
     show VoiceAssistanceWidget;
 export '/profile/voice_language/voice_language_widget.dart'

@@ -3735,4 +3735,51 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get tasksTimelineLoadFailed => '无法加载动态';
+
+  @override
+  String get usageTitle => 'Agent 用量';
+
+  @override
+  String get usageSettings => '用量设置';
+
+  @override
+  String get usageRefresh => '刷新用量';
+
+  @override
+  String get usageShowOnHome => '在主页显示';
+
+  @override
+  String get usageShowOnHomeHint => '主页右上角的圆环，显示你选的额度。';
+
+  @override
+  String get usageShowLeft => '显示剩余';
+
+  @override
+  String get usageShowLeftHint => '百分比表示还剩多少，而不是已用多少。';
+
+  @override
+  String get usageLimits => '选择圆环显示哪个额度';
+
+  @override
+  String get usageLimitNoData => '选中的额度暂时拿不到数据。';
+
+  @override
+  String get usageMostUsed => '同一家有多个账号时，圆环显示用得最多的那个。';
+
+  @override
+  String get usageChecking => '正在查询你的机器…';
+
+  @override
+  String get usageEmpty =>
+      '暂无额度可显示。登录了 Claude Code、Codex 或 Copilot 的机器上线后会显示在这里。';
+
+  @override
+  String usagePercentUsed(int pct) {
+    return '已用 $pct%';
+  }
+
+  @override
+  String usagePercentLeft(int pct) {
+    return '剩余 $pct%';
+  }
 }

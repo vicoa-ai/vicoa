@@ -6859,6 +6859,90 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Couldn\'t load the activity'**
   String get tasksTimelineLoadFailed;
+
+  /// No description provided for @usageTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Agent Usage'**
+  String get usageTitle;
+
+  /// No description provided for @usageSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'Usage settings'**
+  String get usageSettings;
+
+  /// No description provided for @usageRefresh.
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh usage'**
+  String get usageRefresh;
+
+  /// No description provided for @usageShowOnHome.
+  ///
+  /// In en, this message translates to:
+  /// **'Show on Home'**
+  String get usageShowOnHome;
+
+  /// No description provided for @usageShowOnHomeHint.
+  ///
+  /// In en, this message translates to:
+  /// **'A ring at the top of Home for the limit you choose.'**
+  String get usageShowOnHomeHint;
+
+  /// No description provided for @usageShowLeft.
+  ///
+  /// In en, this message translates to:
+  /// **'Show What\'s Left'**
+  String get usageShowLeft;
+
+  /// No description provided for @usageShowLeftHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Percentages count down to each limit instead of up.'**
+  String get usageShowLeftHint;
+
+  /// No description provided for @usageLimits.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose the limit the ring shows'**
+  String get usageLimits;
+
+  /// No description provided for @usageLimitNoData.
+  ///
+  /// In en, this message translates to:
+  /// **'The limit you chose has no data right now.'**
+  String get usageLimitNoData;
+
+  /// No description provided for @usageMostUsed.
+  ///
+  /// In en, this message translates to:
+  /// **'With more than one account, the ring shows the one used most.'**
+  String get usageMostUsed;
+
+  /// No description provided for @usageChecking.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking your machines…'**
+  String get usageChecking;
+
+  /// No description provided for @usageEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No plan limits to show. They appear once a machine signed in to Claude Code, Codex or Copilot is online.'**
+  String get usageEmpty;
+
+  /// No description provided for @usagePercentUsed.
+  ///
+  /// In en, this message translates to:
+  /// **'{pct}% used'**
+  String usagePercentUsed(int pct);
+
+  /// No description provided for @usagePercentLeft.
+  ///
+  /// In en, this message translates to:
+  /// **'{pct}% left'**
+  String usagePercentLeft(int pct);
 }
 
 class _AppLocalizationsDelegate

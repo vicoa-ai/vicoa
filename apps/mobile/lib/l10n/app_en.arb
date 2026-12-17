@@ -1761,5 +1761,25 @@
     "placeholders": { "agent": { "type": "Object" } }
   },
   "tasksReplyPlaceholder": "Leave a reply…",
-  "tasksTimelineLoadFailed": "Couldn't load the activity"
+  "tasksTimelineLoadFailed": "Couldn't load the activity",
+  "usageTitle": "Agent Usage",
+  "usageSettings": "Usage settings",
+  "usageRefresh": "Refresh usage",
+  "usageShowOnHome": "Show on Home",
+  "usageShowOnHomeHint": "A ring at the top of Home for the limit you choose.",
+  "usageShowLeft": "Show What's Left",
+  "usageShowLeftHint": "Percentages count down to each limit instead of up.",
+  "usageLimits": "Choose the limit the ring shows",
+  "usageLimitNoData": "The limit you chose has no data right now.",
+  "usageMostUsed": "With more than one account, the ring shows the one used most.",
+  "usageChecking": "Checking your machines…",
+  "usageEmpty": "No plan limits to show. They appear once a machine signed in to Claude Code, Codex or Copilot is online.",
+  "usagePercentUsed": "{pct}% used",
+  "@usagePercentUsed": {
+    "placeholders": { "pct": { "type": "int" } }
+  },
+  "usagePercentLeft": "{pct}% left",
+  "@usagePercentLeft": {
+    "placeholders": { "pct": { "type": "int" } }
+  }
 }
