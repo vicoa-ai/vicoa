@@ -129,9 +129,12 @@ $F up alpha --repo "$T/head" claude=64/30 codex=86 copilot=23  # % used: session
 $F up beta --repo "$T/head" claude=40@alpha       # the same Claude account as alpha
 $F usage alpha --repo "$T/head" claude=off        # the vendor now answers 401
 $F calls alpha --repo "$T/head"                   # what the daemon asked the vendors
+$F requests alpha --repo "$T/head"                # what clients asked the daemon about usage
 $F kill beta --repo "$T/head"                     # a crash
 ```
 
+- Under `--auth supabase` the machines belong to the verification account: run
+  `account.sh` first (see ios below), with its two variables still set for `up`.
 - The app asks a machine for usage only of the agents it has installed;
   `--agents` defaults to the providers you gave usage for.
 - The daemon caches usage for 30 s, and a screen may poll less often: after
