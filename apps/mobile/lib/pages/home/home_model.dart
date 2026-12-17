@@ -353,6 +353,7 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
   void _startPeriodicRefresh() {
     _refreshTimer = Timer.periodic(Duration(seconds: 60), (timer) {
       if (_isRefreshing || _isRealtimeConnected) return;
+      if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
       _fetchAllData(showLoading: false, notifyUI: true);
     });
   }
