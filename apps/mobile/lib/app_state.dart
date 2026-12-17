@@ -999,6 +999,7 @@ class UserPreferences {
     this.usageOnHome = true,
     this.usageHomeWindow,
     this.usageShowLeft = false,
+    this.automationsSort,
   });
 
   String? newSessionMachineId;
@@ -1039,6 +1040,8 @@ class UserPreferences {
   bool usageOnHome;
   String? usageHomeWindow;
   bool usageShowLeft;
+  // In the shape of `AutomationSort.toJson`.
+  Map<String, dynamic>? automationsSort;
 
   factory UserPreferences.fromJson(Map<String, dynamic> json) => UserPreferences(
         newSessionMachineId: json['newSessionMachineId'] as String?,
@@ -1064,6 +1067,7 @@ class UserPreferences {
         usageOnHome: json['usageOnHome'] as bool? ?? true,
         usageHomeWindow: json['usageHomeWindow'] as String?,
         usageShowLeft: json['usageShowLeft'] as bool? ?? false,
+        automationsSort: switch (json['automationsSort']) { final Map<String, dynamic> saved => saved, _ => null },
       );
 
   Map<String, dynamic> toJson() => {
@@ -1090,6 +1094,7 @@ class UserPreferences {
         'usageOnHome': usageOnHome,
         if (usageHomeWindow != null) 'usageHomeWindow': usageHomeWindow,
         'usageShowLeft': usageShowLeft,
+        if (automationsSort != null) 'automationsSort': automationsSort,
       };
 }
 

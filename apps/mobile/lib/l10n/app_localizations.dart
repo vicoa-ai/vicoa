@@ -5792,6 +5792,12 @@ abstract class AppLocalizations {
   /// **'Paused'**
   String get automationsFilterPaused;
 
+  /// No description provided for @automationsFilterSchedule.
+  ///
+  /// In en, this message translates to:
+  /// **'Schedule'**
+  String get automationsFilterSchedule;
+
   /// No description provided for @automationsMachineOffline.
   ///
   /// In en, this message translates to:
@@ -6049,6 +6055,42 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Run history'**
   String get automationsSectionRunHistory;
+
+  /// No description provided for @automationsSort.
+  ///
+  /// In en, this message translates to:
+  /// **'Sort'**
+  String get automationsSort;
+
+  /// No description provided for @automationsSortAscending.
+  ///
+  /// In en, this message translates to:
+  /// **'Ascending'**
+  String get automationsSortAscending;
+
+  /// No description provided for @automationsSortCreatedDate.
+  ///
+  /// In en, this message translates to:
+  /// **'Created date'**
+  String get automationsSortCreatedDate;
+
+  /// No description provided for @automationsSortDescending.
+  ///
+  /// In en, this message translates to:
+  /// **'Descending'**
+  String get automationsSortDescending;
+
+  /// No description provided for @automationsSortManual.
+  ///
+  /// In en, this message translates to:
+  /// **'Manual'**
+  String get automationsSortManual;
+
+  /// No description provided for @automationsSortNextRun.
+  ///
+  /// In en, this message translates to:
+  /// **'Next run'**
+  String get automationsSortNextRun;
 
   /// No description provided for @automationsStatusPaused.
   ///

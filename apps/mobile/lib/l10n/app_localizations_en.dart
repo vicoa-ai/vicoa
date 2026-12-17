@@ -3264,6 +3264,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get automationsFilterPaused => 'Paused';
 
   @override
+  String get automationsFilterSchedule => 'Schedule';
+
+  @override
   String get automationsMachineOffline =>
       'Machine is offline — run could not start.';
 
@@ -3397,6 +3400,24 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get automationsSectionRunHistory => 'Run history';
+
+  @override
+  String get automationsSort => 'Sort';
+
+  @override
+  String get automationsSortAscending => 'Ascending';
+
+  @override
+  String get automationsSortCreatedDate => 'Created date';
+
+  @override
+  String get automationsSortDescending => 'Descending';
+
+  @override
+  String get automationsSortManual => 'Manual';
+
+  @override
+  String get automationsSortNextRun => 'Next run';
 
   @override
   String get automationsStatusPaused => 'Paused';

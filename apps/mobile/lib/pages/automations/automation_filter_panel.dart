@@ -1,15 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '/custom_code/utils/automation_schedule_filter.dart';
+import '/custom_code/utils/automation_sort.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/l10n/app_localizations.dart';
 import '/pages/common/filter_panel.dart';
+import 'automation_l10n.dart';
 import 'automations_model.dart';
 
 /// Anchored filter dropdown for the Automations page, the same panel as the
-/// Tasks filter: a single-select "Project" section first, matched against each
-/// automation's derived project, then "Status" (All / Active / Paused /
-/// Completed).
+/// Tasks filter, with every section single-select.
 Future<void> showAutomationFilterPanel({
   required BuildContext context,
   required AutomationsModel model,
@@ -42,6 +43,16 @@ class _AutomationFilterPanelState extends State<_AutomationFilterPanel> {
     setState(() => widget.model.setProjectFilter(id));
   }
 
+  void _selectSchedule(ScheduleFilter value) {
+    HapticFeedback.lightImpact();
+    setState(() => widget.model.setScheduleFilter(value));
+  }
+
+  void _pickSort(AutomationSortField field) {
+    HapticFeedback.lightImpact();
+    setState(() => widget.model.pickSort(field));
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = FlutterFlowTheme.of(context);
@@ -54,6 +65,33 @@ class _AutomationFilterPanelState extends State<_AutomationFilterPanel> {
           onTap: () => _selectStatus(value),
           leading: Icon(icon, size: 16.0, color: theme.secondaryText),
         );
+    Widget scheduleRow(ScheduleFilter value, String label, {Widget? leading}) =>
+        FilterOptionRow(
+          label: label,
+          isSelected: m.scheduleFilter == value,
+          onTap: () => _selectSchedule(value),
+          leading: leading,
+        );
+    Widget sortRow(AutomationSortField field, String label) {
+      final picked = m.sort.field == field;
+      return FilterOptionRow(
+        label: label,
+        isSelected: picked,
+        onTap: () => _pickSort(field),
+        trailing: picked && field != AutomationSortField.manual
+            ? Icon(
+                m.sort.descending
+                    ? Icons.arrow_downward_rounded
+                    : Icons.arrow_upward_rounded,
+                size: 16.0,
+                color: theme.secondaryText,
+                semanticLabel: m.sort.descending
+                    ? l10n.automationsSortDescending
+                    : l10n.automationsSortAscending,
+              )
+            : null,
+      );
+    }
 
     return FilterPanelCard(
       children: [
@@ -78,6 +116,29 @@ class _AutomationFilterPanelState extends State<_AutomationFilterPanel> {
                 l10n.automationsFilterPaused),
             statusRow('completed', Icons.check_circle_outline_rounded,
                 l10n.automationsFilterCompleted),
+          ],
+        ),
+        const FilterPanelDivider(),
+        FilterPanelSection(
+          title: l10n.automationsFilterSchedule,
+          children: [
+            scheduleRow(ScheduleFilter.all, l10n.automationsFilterAll),
+            scheduleRow(ScheduleFilter.once, l10n.automationsRepeatOnce),
+            scheduleRow(
+                ScheduleFilter.recurring, l10n.automationsSummaryRecurring),
+            for (final option in m.recurringFilterOptions)
+              scheduleRow(option, automationRepeatLabel(l10n, option.name),
+                  leading: const SizedBox(width: 9.0)),
+          ],
+        ),
+        const FilterPanelDivider(),
+        FilterPanelSection(
+          title: l10n.automationsSort,
+          children: [
+            sortRow(AutomationSortField.manual, l10n.automationsSortManual),
+            sortRow(AutomationSortField.nextRun, l10n.automationsSortNextRun),
+            sortRow(AutomationSortField.createdDate,
+                l10n.automationsSortCreatedDate),
             const SizedBox(height: 8.0),
           ],
         ),

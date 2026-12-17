@@ -82,6 +82,9 @@ DateTime? automationNextRunAt(dynamic a) =>
 DateTime? automationLastRunAt(dynamic a) =>
     _parseDate(a is Map ? a['last_run_at'] : null);
 
+DateTime? automationCreatedAt(dynamic a) =>
+    _parseDate(a is Map ? a['created_at'] : null);
+
 /// 'fired' | 'missed_offline' | 'failed' | 'skipped' | null
 String? automationLastRunStatus(dynamic a) {
   final s = a is Map ? a['last_run_status'] : null;
@@ -117,11 +120,6 @@ bool automationCompletedDidNotRun(dynamic a) {
   final status = automationLastRunStatus(a);
   return status == 'failed' || status == 'missed_offline';
 }
-
-List<dynamic> completedAutomationsLast(List<dynamic> automations) => [
-      ...automations.where((a) => !isAutomationCompleted(a)),
-      ...automations.where(isAutomationCompleted),
-    ];
 
 /// A completed automation was disabled when it fired, so a save from the
 /// editor turns it back on.

@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 
 import '/backend/agent_catalog.dart';
 import '/custom_code/actions/index.dart' as actions;
+import '/custom_code/utils/automation_schedule_filter.dart';
+import '/custom_code/utils/automation_sort.dart';
 import '/custom_code/utils/automation_utils.dart' as autils;
 import '/custom_code/utils/machine_utils.dart';
 import '/custom_code/utils/worktree_selection.dart';
@@ -27,6 +29,10 @@ class AutomationsModel extends FlutterFlowModel<AutomationsWidget> {
   /// a project id, matched against the automation's derived `project_id`.
   String? projectFilter;
 
+  ScheduleFilter scheduleFilter = ScheduleFilter.all;
+
+  AutomationSort sort = const AutomationSort();
+
   /// Automation id with an in-flight run-now/toggle/delete, for row spinners.
   String? busyId;
 
@@ -37,21 +43,34 @@ class AutomationsModel extends FlutterFlowModel<AutomationsWidget> {
   @override
   void initState(BuildContext context) {
     agentCatalog = agentCatalogFallback();
+    restoreSavedSort();
+  }
+
+  void restoreSavedSort() {
+    sort = AutomationSort.fromJson(FFAppState().userPreferences.automationsSort);
   }
 
   @override
   void dispose() {}
 
-  List<dynamic> get filteredAutomations {
-    final inProject =
-        filterByProject(automations, projectFilter, autils.automationProjectId);
-    final inState = filter == 'all'
-        ? inProject
-        : inProject.where((a) => autils.automationState(a) == filter).toList();
-    return autils.completedAutomationsLast(inState);
-  }
+  List<dynamic> get _inProject =>
+      filterByProject(automations, projectFilter, autils.automationProjectId);
 
-  bool get isFiltered => filter != 'all' || projectFilter != null;
+  List<dynamic> get filteredAutomations => sortAutomations(
+        _inProject
+            .where((a) => filter == 'all' || autils.automationState(a) == filter)
+            .where((a) => matchesScheduleFilter(a, scheduleFilter))
+            .toList(),
+        sort,
+      );
+
+  List<ScheduleFilter> get recurringFilterOptions =>
+      recurringOptions(_inProject, scheduleFilter);
+
+  bool get isFiltered =>
+      filter != 'all' ||
+      projectFilter != null ||
+      scheduleFilter != ScheduleFilter.all;
 
   void setFilter(String value) {
     filter = value;
@@ -60,6 +79,22 @@ class AutomationsModel extends FlutterFlowModel<AutomationsWidget> {
 
   void setProjectFilter(String? projectId) {
     projectFilter = projectId;
+    _bump();
+  }
+
+  void setScheduleFilter(ScheduleFilter value) {
+    scheduleFilter = value;
+    _bump();
+  }
+
+  void pickSort(AutomationSortField field) {
+    sort = AutomationSort(
+      field: field,
+      descending: field == sort.field && field != AutomationSortField.manual
+          ? !sort.descending
+          : sort.descending,
+    );
+    FFAppState().updateUserPreferences((p) => p..automationsSort = sort.toJson());
     _bump();
   }
 

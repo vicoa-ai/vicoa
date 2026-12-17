@@ -3132,6 +3132,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get automationsFilterPaused => '已暂停';
 
   @override
+  String get automationsFilterSchedule => '频率';
+
+  @override
   String get automationsMachineOffline => '机器离线，无法启动运行。';
 
   @override
@@ -3263,6 +3266,24 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get automationsSectionRunHistory => '运行记录';
+
+  @override
+  String get automationsSort => '排序';
+
+  @override
+  String get automationsSortAscending => '升序';
+
+  @override
+  String get automationsSortCreatedDate => '创建日期';
+
+  @override
+  String get automationsSortDescending => '降序';
+
+  @override
+  String get automationsSortManual => '手动';
+
+  @override
+  String get automationsSortNextRun => '下次运行';
 
   @override
   String get automationsStatusPaused => '已暂停';
