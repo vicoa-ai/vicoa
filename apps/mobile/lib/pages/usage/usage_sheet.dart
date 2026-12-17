@@ -45,6 +45,7 @@ class _UsageSheet extends StatelessWidget {
       ),
       child: SafeArea(
         top: false,
+        bottom: false,
         child: UsageReader(
           source: source,
           builder: (context, usage) {
@@ -80,7 +81,7 @@ class _UsageSheet extends StatelessWidget {
                 ),
                 Flexible(
                   child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(20.0, 8.0, 20.0, 20.0),
+                    padding: EdgeInsets.fromLTRB(20.0, 8.0, 20.0, 20.0 + MediaQuery.paddingOf(context).bottom),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: cards.isEmpty
