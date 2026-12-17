@@ -7,13 +7,13 @@ import '/l10n/app_localizations.dart';
 import '/pages/automations/automations_widget.dart';
 import '/pages/home/home_widget.dart';
 import '/pages/tasks/tasks_widget.dart';
+import '/profile/profile/profile_widget.dart';
 import 'main_tabs_controller.dart';
 
-/// The signed-in shell: Agents / Tasks / Automations as tabs behind a floating
-/// Apple-style bottom tab bar. Tabs build lazily on first visit and then stay
-/// alive in an IndexedStack so each keeps its scroll position, filters, and
-/// streams when switching. Profile now lives in the Home header (top-left), not
-/// as a tab.
+/// The signed-in shell: Agents / Tasks / Automations / Profile as tabs behind a
+/// floating Apple-style bottom tab bar. Tabs build lazily on first visit and
+/// then stay alive in an IndexedStack so each keeps its scroll position,
+/// filters, and streams when switching.
 class MainTabsWidget extends StatefulWidget {
   const MainTabsWidget({super.key, this.initialTab = 0});
 
@@ -27,7 +27,7 @@ class MainTabsWidget extends StatefulWidget {
 }
 
 class _MainTabsWidgetState extends State<MainTabsWidget> {
-  late int _index = widget.initialTab.clamp(0, 2);
+  late int _index = widget.initialTab.clamp(0, 3);
   final Set<int> _built = {};
 
   @override
@@ -55,7 +55,7 @@ class _MainTabsWidgetState extends State<MainTabsWidget> {
   /// build-on-first-visit behavior intact.
   void _onTabRequested() {
     final requested = MainTabsController.instance.requestedTab.value;
-    if (!mounted || requested < 0 || requested > 2) return;
+    if (!mounted || requested < 0 || requested > 3) return;
     // Consumed: a later rebuild of the shell must not replay an old request.
     MainTabsController.instance.requestedTab.value = -1;
     if (requested == _index) return;
@@ -72,8 +72,10 @@ class _MainTabsWidgetState extends State<MainTabsWidget> {
         return const HomeWidget();
       case 1:
         return const TasksWidget();
-      default:
+      case 2:
         return const AutomationsWidget();
+      default:
+        return const ProfileWidget(asTab: true);
     }
   }
 
@@ -89,7 +91,7 @@ class _MainTabsWidgetState extends State<MainTabsWidget> {
         children: [
           IndexedStack(
             index: _index,
-            children: [for (var i = 0; i < 3; i++) _tab(i)],
+            children: [for (var i = 0; i < 4; i++) _tab(i)],
           ),
           Align(
             alignment: Alignment.bottomCenter,
@@ -114,6 +116,11 @@ class _MainTabsWidgetState extends State<MainTabsWidget> {
                   icon: Icons.schedule_outlined,
                   selectedIcon: Icons.schedule_rounded,
                   label: l10n.tabAutomations,
+                ),
+                FloatingTabItem(
+                  icon: Icons.person_outline_rounded,
+                  selectedIcon: Icons.person_rounded,
+                  label: l10n.tabProfile,
                 ),
               ],
             ),

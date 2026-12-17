@@ -1,4 +1,5 @@
 import '/backend/schema/structs/index.dart';
+import '/components/floating_tab_bar.dart';
 import '/flutter_flow/flutter_flow_animations.dart';
 import '/flutter_flow/flutter_flow_icon_button.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
@@ -25,7 +26,11 @@ import 'profile_model.dart';
 export 'profile_model.dart';
 
 class ProfileWidget extends StatefulWidget {
-  const ProfileWidget({super.key});
+  const ProfileWidget({super.key, this.asTab = false});
+
+  /// As a tab there is nothing to close, and the floating tab bar covers the
+  /// bottom of the page.
+  final bool asTab;
 
   static String routeName = 'Profile';
   static String routePath = '/profile';
@@ -521,9 +526,14 @@ class _ProfileWidgetState extends State<ProfileWidget>
     _model.widget = widget;
   }
 
+  bool _showing = true;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final showing = Visibility.of(context);
+    if (showing && !_showing) _refreshSubscriptionStatus();
+    _showing = showing;
     final route = DebugModalRoute.of(context);
     if (route != null) {
       routeObserver.subscribe(this, route);
@@ -668,7 +678,7 @@ class _ProfileWidgetState extends State<ProfileWidget>
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
           Padding(
-            padding: EdgeInsetsDirectional.fromSTEB(24.0, 16.0, 16.0, 16.0),
+            padding: EdgeInsetsDirectional.fromSTEB(24.0, 16.0 + MediaQuery.paddingOf(context).top, 16.0, 16.0),
             child: Row(
               mainAxisSize: MainAxisSize.max,
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -716,7 +726,7 @@ class _ProfileWidgetState extends State<ProfileWidget>
                         ),
                   ),
                 ).animateOnPageLoad(animationsMap['textOnPageLoadAnimation']!),
-                FlutterFlowIconButton(
+                if (!widget.asTab) FlutterFlowIconButton(
                   borderColor: FlutterFlowTheme.of(context).alternate,
                   borderRadius: 10.0,
                   borderWidth: 1.0,
@@ -738,6 +748,7 @@ class _ProfileWidgetState extends State<ProfileWidget>
           ),
           Expanded(
             child: SingleChildScrollView(
+              padding: EdgeInsets.only(bottom: widget.asTab ? floatingTabBarBottomInset(context) : 0.0),
               child: Column(
                 mainAxisSize: MainAxisSize.max,
                 children: [

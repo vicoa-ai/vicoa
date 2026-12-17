@@ -3876,11 +3876,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get usageRefresh => 'Refresh usage';
 
   @override
-  String get usageShowOnHome => 'Show Above Sessions';
+  String get usageShowOnHome => 'Show on Home';
 
   @override
   String get usageShowOnHomeHint =>
-      'A line above your sessions with the limits you ticked.';
+      'A ring at the top of Home for the limit you choose.';
 
   @override
   String get usageShowLeft => 'Show What\'s Left';
@@ -3890,7 +3890,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'Percentages count down to each limit instead of up.';
 
   @override
-  String get usageLimits => 'Tick a limit to show it above your sessions';
+  String get usageLimits => 'Choose the limit the ring shows';
+
+  @override
+  String get usageLimitNoData => 'The limit you chose has no data right now.';
+
+  @override
+  String get usageMostUsed =>
+      'With more than one account, the ring shows the one used most.';
 
   @override
   String get usageChecking => 'Checking your machines…';

@@ -129,46 +129,34 @@ List<ProviderUsageGroup> groupUsage(Iterable<UsageReading> readings) {
   return groups;
 }
 
-// --- what Home's line shows ------------------------------------------------
+// --- what Home's icon shows ------------------------------------------------
 
 String usageWindowKey(String provider, String windowId) => '$provider:$windowId';
 
-/// Null [chosen] (no tick yet) gives each provider its tightest window, so the
-/// line works without setup.
-Set<String> homeWindowKeys(List<String>? chosen, List<ProviderUsageGroup> groups) {
-  if (chosen != null) return chosen.toSet();
-  return {
-    for (final group in groups)
-      usageWindowKey(group.provider, group.highestWindows.reduce((a, b) => b.usedPct > a.usedPct ? b : a).id),
-  };
+String usageKeyProvider(String key) => key.split(':').first;
+
+/// The limit Home's icon shows until one is chosen: the 5-hour window of the
+/// first provider, else its first window. Null while a provider ahead of it may
+/// still answer, as the result is stored.
+String? defaultHomeWindow(List<ProviderUsageGroup> groups, {required bool settled}) {
+  if (groups.isEmpty) return null;
+  final group = groups.first;
+  if (!settled && group.provider != providersWithUsageFetcher.first) return null;
+  final windows = group.highestWindows;
+  return usageWindowKey(group.provider, windows.firstWhere((w) => w.label == 'Session', orElse: () => windows.first).id);
 }
 
-List<String> toggleHomeWindow(List<String>? chosen, List<ProviderUsageGroup> groups, String key) {
-  final keys = homeWindowKeys(chosen, groups);
-  if (!keys.remove(key)) keys.add(key);
-  return keys.toList();
+/// The window [key] names, from the account that has used most of it; null when
+/// none reports it.
+UsageWindow? usageWindowFor(List<ProviderUsageGroup> groups, String key) {
+  for (final group in groups) {
+    for (final window in group.highestWindows) {
+      if (usageWindowKey(group.provider, window.id) == key) return window;
+    }
+  }
+  return null;
 }
 
-typedef UsageLineItem = ({String provider, List<UsageWindow> windows});
-
-List<UsageLineItem> usageLine(List<ProviderUsageGroup> groups, Set<String> keys) => [
-      for (final group in groups)
-        if (group.highestWindows.where((w) => keys.contains(usageWindowKey(group.provider, w.id))).toList() case final windows
-            when windows.isNotEmpty)
-          (provider: group.provider, windows: windows),
-    ];
-
-const Map<String, String> _shortLabels = {
-  'Session': '5h',
-  'Weekly': 'wk',
-  'Monthly': 'mo',
-  'Premium requests': 'prem',
-  'Chat': 'chat',
-};
-
-String shortWindowLabel(String label) {
-  const weekly = ' weekly';
-  return _shortLabels[label] ?? (label.endsWith(weekly) ? label.substring(0, label.length - weekly.length) : label);
-}
+bool usageRunningOut(double usedPct) => 100 - usedPct < 20;
 
 int usagePercent(double usedPct, {required bool left}) => (left ? 100 - usedPct : usedPct).round();

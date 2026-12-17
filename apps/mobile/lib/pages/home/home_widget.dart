@@ -36,7 +36,7 @@ import 'shared_with_me.dart' show SharedGroup;
 import '/components/principal_avatar/principal_avatar.dart';
 import '/pages/main_tabs/main_tabs_controller.dart';
 import '/pages/usage/global_usage_source.dart';
-import '/pages/usage/home_usage_line.dart';
+import '/pages/usage/home_usage_button.dart';
 export 'home_model.dart';
 import '/auth/supabase_auth/auth_util.dart';
 
@@ -686,39 +686,7 @@ class _HomeWidgetState extends State<HomeWidget>
                           );
                         },
                       ),
-                                          FlutterFlowIconButton(
-                      borderRadius: 10.0,
-                      borderWidth: 0,
-                      buttonSize: 40.0,
-                      fillColor: Colors.transparent,
-                      icon: Icon(
-                        Icons.person_rounded,
-                        color: FlutterFlowTheme.of(context).primaryText,
-                        size: 24.0,
-                      ),
-                      onPressed: () async {
-                        logFirebaseEvent('HOME_PAGE_person_rounded_ICN_ON_TAP');
-                        HapticFeedback.lightImpact();
-
-                        await showModalBottomSheet(
-                          isScrollControlled: true,
-                          backgroundColor: Colors.transparent,
-                          enableDrag: true,
-                          context: context,
-                          builder: (context) {
-                            return FractionallySizedBox(
-                              heightFactor: 0.92,
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.vertical(
-                                  top: Radius.circular(24.0),
-                                ),
-                                child: ProfileWidget(),
-                              ),
-                            );
-                          },
-                        ).then((value) => safeSetState(() {}));
-                      },
-                    ),
+                    if (isLoggedIn) const HomeUsageButton(),
                     FlutterFlowIconButton(
                       borderRadius: 10.0,
                       borderWidth: 0,
@@ -762,8 +730,6 @@ class _HomeWidgetState extends State<HomeWidget>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     SizedBox(height: 8.0),
-
-                    if (isLoggedIn) const HomeUsageLine(),
 
                     // Suppress the reconnecting banner when the louder
                     // ErrorBannerWidget below is already on screen — they'd

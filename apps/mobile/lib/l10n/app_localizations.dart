@@ -6839,13 +6839,13 @@ abstract class AppLocalizations {
   /// No description provided for @usageShowOnHome.
   ///
   /// In en, this message translates to:
-  /// **'Show Above Sessions'**
+  /// **'Show on Home'**
   String get usageShowOnHome;
 
   /// No description provided for @usageShowOnHomeHint.
   ///
   /// In en, this message translates to:
-  /// **'A line above your sessions with the limits you ticked.'**
+  /// **'A ring at the top of Home for the limit you choose.'**
   String get usageShowOnHomeHint;
 
   /// No description provided for @usageShowLeft.
@@ -6863,8 +6863,20 @@ abstract class AppLocalizations {
   /// No description provided for @usageLimits.
   ///
   /// In en, this message translates to:
-  /// **'Tick a limit to show it above your sessions'**
+  /// **'Choose the limit the ring shows'**
   String get usageLimits;
+
+  /// No description provided for @usageLimitNoData.
+  ///
+  /// In en, this message translates to:
+  /// **'The limit you chose has no data right now.'**
+  String get usageLimitNoData;
+
+  /// No description provided for @usageMostUsed.
+  ///
+  /// In en, this message translates to:
+  /// **'With more than one account, the ring shows the one used most.'**
+  String get usageMostUsed;
 
   /// No description provided for @usageChecking.
   ///

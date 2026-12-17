@@ -997,7 +997,7 @@ class UserPreferences {
     this.tasksShowProject = true,
     this.tasksShowLabels = true,
     this.usageOnHome = true,
-    this.usageHomeWindows,
+    this.usageHomeWindow,
     this.usageShowLeft = false,
   });
 
@@ -1035,10 +1035,10 @@ class UserPreferences {
   bool tasksShowPriority;
   bool tasksShowProject;
   bool tasksShowLabels;
-  // Agent usage. `usageHomeWindows` holds `usageWindowKey`s, null until the
-  // first tick; `usageShowLeft` means percent remaining.
+  // Agent usage. `usageHomeWindow` is the `usageWindowKey` Home's icon shows,
+  // null until first known; `usageShowLeft` means percent remaining.
   bool usageOnHome;
-  List<String>? usageHomeWindows;
+  String? usageHomeWindow;
   bool usageShowLeft;
 
   factory UserPreferences.fromJson(Map<String, dynamic> json) => UserPreferences(
@@ -1063,7 +1063,7 @@ class UserPreferences {
         tasksShowProject: json['tasksShowProject'] as bool? ?? true,
         tasksShowLabels: json['tasksShowLabels'] as bool? ?? true,
         usageOnHome: json['usageOnHome'] as bool? ?? true,
-        usageHomeWindows: (json['usageHomeWindows'] as List?)?.whereType<String>().toList(),
+        usageHomeWindow: json['usageHomeWindow'] as String?,
         usageShowLeft: json['usageShowLeft'] as bool? ?? false,
       );
 
@@ -1089,7 +1089,7 @@ class UserPreferences {
         'tasksShowProject': tasksShowProject,
         'tasksShowLabels': tasksShowLabels,
         'usageOnHome': usageOnHome,
-        if (usageHomeWindows != null) 'usageHomeWindows': usageHomeWindows,
+        if (usageHomeWindow != null) 'usageHomeWindow': usageHomeWindow,
         'usageShowLeft': usageShowLeft,
       };
 }

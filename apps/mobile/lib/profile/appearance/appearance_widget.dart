@@ -147,10 +147,10 @@ class _AppearanceWidgetState extends State<AppearanceWidget>
   }
 
   void _updateSetting(void Function(dynamic e) updateFn) {
-    FFAppState().updateSettingStruct((e) {
-      updateFn(e);
-      e.lastUpdatedAt = getCurrentTimestamp;
-    });
+    FFAppState().update(() => FFAppState().updateSettingStruct((e) {
+          updateFn(e);
+          e.lastUpdatedAt = getCurrentTimestamp;
+        }));
     setState(() {});
   }
 

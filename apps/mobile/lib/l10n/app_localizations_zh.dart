@@ -3725,10 +3725,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get usageRefresh => '刷新用量';
 
   @override
-  String get usageShowOnHome => '显示在会话列表上方';
+  String get usageShowOnHome => '在主页显示';
 
   @override
-  String get usageShowOnHomeHint => '会话列表上方的一行，显示你勾选的额度。';
+  String get usageShowOnHomeHint => '主页右上角的圆环，显示你选的额度。';
 
   @override
   String get usageShowLeft => '显示剩余';
@@ -3737,7 +3737,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get usageShowLeftHint => '百分比表示还剩多少，而不是已用多少。';
 
   @override
-  String get usageLimits => '勾选要显示在会话列表上方的额度';
+  String get usageLimits => '选择圆环显示哪个额度';
+
+  @override
+  String get usageLimitNoData => '选中的额度暂时拿不到数据。';
+
+  @override
+  String get usageMostUsed => '同一家有多个账号时，圆环显示用得最多的那个。';
 
   @override
   String get usageChecking => '正在查询你的机器…';

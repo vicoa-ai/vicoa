@@ -126,40 +126,34 @@ void main() {
     });
   });
 
-  group('the line', () {
+  group('the icon', () {
     final groups = groupUsage([
       reading('alpha', {'session': 20, 'weekly': 60}, key: 'a'),
       reading('beta', {'session': 45, 'weekly': 10}, key: 'b'),
       reading('alpha', {'session': 5, 'weekly': 3}, provider: 'codex'),
     ]);
-    Map<String, Map<String, double>> line(List<String>? chosen) => {
-          for (final item in usageLine(groups, homeWindowKeys(chosen, groups))) item.provider: percents(item.windows),
-        };
 
-    test('shows the tightest window of each provider until something is ticked', () {
-      expect(line(null), {
-        'claude': {'weekly': 60.0},
-        'codex': {'session': 5.0},
-      });
+    test('defaults to the 5-hour window of the first provider, not the fullest one', () {
+      expect(defaultHomeWindow(groups, settled: true), 'claude:session');
+      expect(defaultHomeWindow(groups, settled: false), 'claude:session');
+      expect(defaultHomeWindow([], settled: true), isNull);
     });
 
-    test('shows the ticked windows at the higher of two accounts', () {
-      expect(line(['claude:session', 'claude:weekly']), {
-        'claude': {'session': 45.0, 'weekly': 60.0},
-      });
-      expect(line([]), isEmpty);
+    test('waits for Claude before settling on another provider', () {
+      final codex = groupUsage([reading('alpha', {'weekly': 3}, provider: 'codex')]);
+      expect(defaultHomeWindow(codex, settled: false), isNull);
+      expect(defaultHomeWindow(codex, settled: true), 'codex:weekly');
     });
 
-    test('the first tick starts from what the line showed', () {
-      expect(toggleHomeWindow(null, groups, 'claude:session'), ['claude:weekly', 'codex:session', 'claude:session']);
-      expect(toggleHomeWindow(null, groups, 'codex:session'), ['claude:weekly']);
-      expect(toggleHomeWindow(['claude:weekly'], groups, 'claude:weekly'), isEmpty);
+    test('reads the chosen window at the higher of two accounts', () {
+      expect(usageWindowFor(groups, 'claude:session')!.usedPct, 45.0);
+      expect(usageWindowFor(groups, 'claude:weekly')!.usedPct, 60.0);
+      expect(usageWindowFor(groups, 'copilot:premium'), isNull);
     });
-  });
 
-  test('shortWindowLabel', () {
-    expect([for (final l in ['Session', 'Weekly', 'Opus weekly', 'Premium requests', 'Other']) shortWindowLabel(l)],
-        ['5h', 'wk', 'Opus', 'prem', 'Other']);
+    test('is running out under 20% left', () {
+      expect([usageRunningOut(80), usageRunningOut(80.5)], [false, true]);
+    });
   });
 
   test('usagePercent counts up or down', () {

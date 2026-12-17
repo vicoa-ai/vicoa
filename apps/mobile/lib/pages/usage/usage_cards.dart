@@ -24,14 +24,7 @@ String usagePercentText(AppLocalizations l10n, double usedPct, {required bool le
   return left ? l10n.usagePercentLeft(pct) : l10n.usagePercentUsed(pct);
 }
 
-class HomeWindowChoice {
-  const HomeWindowChoice({required this.usageWindowKeys, required this.onToggle});
-
-  final Set<String> usageWindowKeys;
-  final ValueChanged<String> onToggle;
-}
-
-List<Widget> usageAccountCards(List<ProviderUsageGroup> groups, {required bool showLeft, HomeWindowChoice? choice}) => [
+List<Widget> usageAccountCards(List<ProviderUsageGroup> groups, {required bool showLeft}) => [
       for (final group in groups)
         for (final account in group.accounts)
           UsageAccountCard(
@@ -40,7 +33,6 @@ List<Widget> usageAccountCards(List<ProviderUsageGroup> groups, {required bool s
             account: account,
             showMachines: group.accounts.length > 1,
             showLeft: showLeft,
-            choice: choice,
           ),
     ];
 
@@ -51,19 +43,16 @@ class UsageAccountCard extends StatelessWidget {
     required this.account,
     required this.showMachines,
     required this.showLeft,
-    this.choice,
   });
 
   final String provider;
   final UsageAccount account;
   final bool showMachines;
   final bool showLeft;
-  final HomeWindowChoice? choice;
 
   @override
   Widget build(BuildContext context) {
     final theme = FlutterFlowTheme.of(context);
-    final choice = this.choice;
     final plan = account.info.plan;
     final detail = [
       if (account.info.label case final label?) label,
@@ -96,12 +85,7 @@ class UsageAccountCard extends StatelessWidget {
         ],
         for (final window in account.windows) ...[
           const SizedBox(height: 12.0),
-          _WindowRow(
-            window: window,
-            showLeft: showLeft,
-            ticked: choice?.usageWindowKeys.contains(usageWindowKey(provider, window.id)),
-            onToggle: choice == null ? null : () => choice.onToggle(usageWindowKey(provider, window.id)),
-          ),
+          _WindowRow(window: window, showLeft: showLeft),
         ],
       ],
     );
@@ -109,71 +93,45 @@ class UsageAccountCard extends StatelessWidget {
 }
 
 class _WindowRow extends StatelessWidget {
-  const _WindowRow({required this.window, required this.showLeft, this.ticked, this.onToggle});
+  const _WindowRow({required this.window, required this.showLeft});
 
   final UsageWindow window;
   final bool showLeft;
-  final bool? ticked;
-  final VoidCallback? onToggle;
 
   @override
   Widget build(BuildContext context) {
     final theme = FlutterFlowTheme.of(context);
-    final ticked = this.ticked;
     final reset = formatUsageReset(context, window.resetsAt);
-    final row = Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (ticked != null) ...[
-          SizedBox(
-            width: 24.0,
-            height: 24.0,
-            child: Checkbox(
-              value: ticked,
-              onChanged: (_) => onToggle?.call(),
-              activeColor: theme.primary,
-              side: BorderSide(color: theme.secondaryText, width: 1.5),
-              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: Text(window.label, style: usageTextStyle(context))),
+            const SizedBox(width: 8.0),
+            Text(
+              usagePercentText(AppLocalizations.of(context), window.usedPct, left: showLeft),
+              style: usageTextStyle(context, color: theme.secondaryText),
             ),
-          ),
-          const SizedBox(width: 10.0),
-        ],
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(child: Text(window.label, style: usageTextStyle(context))),
-                  const SizedBox(width: 8.0),
-                  Text(
-                    usagePercentText(AppLocalizations.of(context), window.usedPct, left: showLeft),
-                    style: usageTextStyle(context, color: theme.secondaryText),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6.0),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(3.0),
-                child: LinearProgressIndicator(
-                  value: usagePercent(window.usedPct, left: showLeft) / 100,
-                  minHeight: 5.0,
-                  backgroundColor: theme.secondaryText.withValues(alpha: 0.15),
-                  valueColor: AlwaysStoppedAnimation<Color>(theme.secondaryText),
-                ),
-              ),
-              if (reset != null) ...[
-                const SizedBox(height: 4.0),
-                Text(reset, style: usageTextStyle(context, size: 12.0, color: theme.secondaryText.withValues(alpha: 0.7))),
-              ],
-            ],
+          ],
+        ),
+        const SizedBox(height: 6.0),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(3.0),
+          child: LinearProgressIndicator(
+            value: usagePercent(window.usedPct, left: showLeft) / 100,
+            minHeight: 5.0,
+            backgroundColor: theme.secondaryText.withValues(alpha: 0.15),
+            valueColor: AlwaysStoppedAnimation<Color>(theme.secondaryText),
           ),
         ),
+        if (reset != null) ...[
+          const SizedBox(height: 4.0),
+          Text(reset, style: usageTextStyle(context, size: 12.0, color: theme.secondaryText.withValues(alpha: 0.7))),
+        ],
       ],
     );
-    if (onToggle == null) return row;
-    return MergeSemantics(child: InkWell(onTap: onToggle, borderRadius: BorderRadius.circular(8.0), child: row));
   }
 }
 
