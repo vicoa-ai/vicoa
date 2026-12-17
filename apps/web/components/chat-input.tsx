@@ -6,9 +6,10 @@ import { RefreshCw, ArrowUp, Square, X, File as FileIcon } from 'lucide-react';
 import { formatFileSize } from '@/components/chat-attachments';
 import { useMessageDraft } from '@/lib/hooks/use-message-draft';
 import { useSlashCommands } from '@/lib/hooks/use-slash-commands';
+import { useSlashMenu } from '@/lib/hooks/use-slash-menu';
 import { MentionTextarea } from '@/components/mention-textarea';
 import type { ChipTextareaHandle } from '@/components/chip-textarea/chip-textarea';
-import type { SlashCommand, AgentType } from '@/lib/constants/slash-commands';
+import type { AgentType } from '@/lib/constants/slash-commands';
 import { SessionConfigChips } from '@/components/dashboard/session-config-dropdown';
 import { AddToChatMenu } from '@/components/dashboard/add-to-chat-menu';
 import {
@@ -21,7 +22,7 @@ import { fetchProviderUsageWindows, providerHasUsageFetcher } from '@/lib/provid
 import type { SessionUsage } from '@/lib/backend-api';
 import { SlashCommandSuggestions } from '@/components/dashboard/slash-command-suggestions';
 import { QueuedMessagesBar, type QueuedMessageItem } from '@/components/dashboard/queue-status';
-import { applySlashCommandSelection, commandInsertText, detectSlashCommand, slashCommandMatches } from '@/lib/slash-command-utils';
+import { applySlashCommandSelection, commandInsertText } from '@/lib/slash-command-utils';
 import { shouldShowStopButton } from '@/lib/chat-composer';
 import { composeOutgoingMessage, referencedTaskIds } from '@/lib/composer-references';
 import { getBackendAPI, type ReferenceKind } from '@/lib/backend-api';
@@ -111,6 +112,9 @@ interface ChatInputProps {
   agentActive?: boolean;
   instanceId?: string | null;
   agentType?: AgentType;
+  // The agent whose `/` commands to offer (`commandAgentId`). `agentType` would
+  // offer Claude's to every agent it collapses.
+  commandAgent: string;
   // Raw agent id (e.g. 'kimi', 'cursor') for the config-chip logo. `agentType`
   // is narrowed to the big-3 for behavior gating, which collapses ACP agents to
   // the Claude logo; this keeps the chip showing the real agent's mark.
@@ -187,6 +191,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
   agentActive = false,
   instanceId = null,
   agentType = 'claude',
+  commandAgent,
   agentLogoName,
   usageProviderId = null,
   projectPath,
@@ -223,14 +228,18 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
 
   // Fetch slash commands + skills (defaults + the machine's installed set,
   // live from the daemon when available, else the CLI-synced DB copy).
-  const { commands: slashCommands } = useSlashCommands({ agentType, machineId, projectPath });
+  const { commands: slashCommands, refetch: refetchSlashCommands } = useSlashCommands({
+    agentType: commandAgent,
+    machineId,
+    projectPath,
+  });
 
   const textareaRef = useRef<ChipTextareaHandle>(null);
   const isOpencodeAgent = agentType === 'opencode';
   // Claude and Codex both surface skills (Claude via ~/.claude/skills, Codex
   // via ~/.agents & ~/.codex/skills) alongside commands through the slash
   // trigger. Drives the Add-to-chat menu's label.
-  const hasSkills = agentType === 'claude' || agentType === 'opencode' || agentType === 'codex';
+  const hasSkills = commandAgent === 'claude' || commandAgent === 'opencode' || commandAgent === 'codex';
   // Live rate-limit refresh for the providers the daemon can read a credential
   // for (Claude, Codex, Copilot — see lib/provider-usage.ts). Others keep the
   // in-band windows their wrapper stamps, if any.
@@ -430,9 +439,8 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
   }, []);
 
   // Slash command state
-  const [showSlashCommands, setShowSlashCommands] = useState(false);
-  const [filteredCommands, setFilteredCommands] = useState<SlashCommand[]>([]);
-  const [selectedCommandIndex, setSelectedCommandIndex] = useState(0);
+  const slashMenu = useSlashMenu({ value: message, commands: slashCommands, refetch: refetchSlashCommands });
+  const { track: trackSlashWord, close: closeSlashMenu } = slashMenu;
   const commandListRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   // Caret at which the slash menu is anchored (the "/word" the query came from),
@@ -470,34 +478,26 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
     // typed mid-draft, and filters by that word alone (not the whole remainder),
     // so an existing draft or a typed argument no longer suppresses it.
     const caret = textareaRef.current?.selectionStart ?? value.length;
-    const { active, query } = detectSlashCommand(value, caret);
-    if (active) {
-      slashCaretRef.current = caret;
-      const allMatches = slashCommands.filter(cmd => slashCommandMatches(cmd, query));
-      setFilteredCommands(allMatches);
-      setShowSlashCommands(allMatches.length > 0);
-      setSelectedCommandIndex(0);
-    } else {
-      setShowSlashCommands(false);
-    }
-  }, [setMessage, slashCommands]);
+    slashCaretRef.current = caret;
+    trackSlashWord(value, caret);
+  }, [setMessage, trackSlashWord]);
 
   const handleMentionOpenChange = useCallback((open: boolean) => {
-    if (open) setShowSlashCommands(false);
-  }, []);
+    if (open) closeSlashMenu();
+  }, [closeSlashMenu]);
 
   // Add-to-chat "+" → "Mention files": let MentionTextarea insert "@" and open
   // the file panel. Hide the slash panel first so the two never overlap.
   const handleInsertMention = useCallback(() => {
-    setShowSlashCommands(false);
+    closeSlashMenu();
     setMentionSignal((n) => n + 1);
-  }, []);
+  }, [closeSlashMenu]);
 
   // Add-to-chat "+" → "Reference a session or task": the same trick with "#".
   const handleInsertReference = useCallback(() => {
-    setShowSlashCommands(false);
+    closeSlashMenu();
     setReferenceSignal((n) => n + 1);
-  }, []);
+  }, [closeSlashMenu]);
 
   // Add-to-chat "+" → "Add folder": desktop only. Opens the native OS folder
   // picker and inserts the chosen folder as an @path/ reference (project-
@@ -506,11 +506,11 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
   const handleInsertFolder = useCallback(() => {
     const bridge = getDesktopShellBridge();
     if (!bridge) return;
-    setShowSlashCommands(false);
+    closeSlashMenu();
     void bridge.pickFolder().then((path) => {
       if (path) addFolderRefs([path]);
     });
-  }, [addFolderRefs]);
+  }, [addFolderRefs, closeSlashMenu]);
 
   // Add-to-chat "+" → "Skills or Commands": insert "/" and surface the full
   // command list (mirrors the mobile sheet). Empty draft → "/"; an existing
@@ -520,12 +520,10 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
     const existing = message;
     const next = existing.trim().length === 0 ? '/' : `/ ${existing}`;
     setMessage(next);
-    setFilteredCommands(slashCommands);
-    setShowSlashCommands(slashCommands.length > 0);
-    setSelectedCommandIndex(0);
     // Caret parks right after the "/" (before any preserved draft), so the next
     // keystroke filters the command word — matching where the menu is anchored.
     slashCaretRef.current = 1;
+    trackSlashWord(next, 1);
     requestAnimationFrame(() => {
       const el = textareaRef.current;
       if (el) {
@@ -533,7 +531,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
         el.setSelectionRange(1, 1);
       }
     });
-  }, [message, slashCommands, setMessage]);
+  }, [message, setMessage, trackSlashWord]);
 
   // `pendingAnnotations` is passed in rather than read here so a comment set in
   // the same tick as the send (the selection menu's ⌘⏎) is in the message.
@@ -640,28 +638,26 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
 
   const handleKeyDown = useCallback((e: KeyboardEvent) => {
     // Handle slash command navigation
-    if (showSlashCommands) {
+    if (slashMenu.open) {
       if (e.key === 'ArrowDown') {
         e.preventDefault();
-        setSelectedCommandIndex(prev =>
-          prev < filteredCommands.length - 1 ? prev + 1 : 0
-        );
+        slashMenu.move(1);
         return;
       }
       if (e.key === 'ArrowUp') {
         e.preventDefault();
-        setSelectedCommandIndex(prev => (prev > 0 ? prev - 1 : filteredCommands.length - 1));
+        slashMenu.move(-1);
         return;
       }
       if (e.key === 'Tab') {
         // Tab inserts the command in place of the leading "/…" token, keeping
         // any draft that followed it, and parks the caret after the command.
         e.preventDefault();
-        const cmd = filteredCommands[selectedCommandIndex];
+        const cmd = slashMenu.matches[slashMenu.selectedIndex];
         if (cmd) {
           const { value: next, cursor } = applySlashCommandSelection(message, commandInsertText(cmd), currentCaret());
           setMessage(next);
-          setShowSlashCommands(false);
+          closeSlashMenu();
           requestAnimationFrame(() => {
             const el = textareaRef.current;
             if (el) { el.focus(); el.setSelectionRange(cursor, cursor); }
@@ -673,18 +669,18 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
         // Enter sends the selected command immediately — together with any
         // preserved draft so content is never dropped.
         e.preventDefault();
-        const cmd = filteredCommands[selectedCommandIndex];
+        const cmd = slashMenu.matches[slashMenu.selectedIndex];
         if (cmd) {
           const toSend = applySlashCommandSelection(message, commandInsertText(cmd), currentCaret()).value.trim();
           onSendMessage(toSend);
           clearDraft();
-          setShowSlashCommands(false);
+          closeSlashMenu();
         }
         return;
       }
       if (e.key === 'Escape') {
         e.preventDefault();
-        setShowSlashCommands(false);
+        closeSlashMenu();
         return;
       }
     }
@@ -702,46 +698,46 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
     }
 
     // Regular enter to send (mention dropdown's Enter is handled inside MentionTextarea)
-    if (e.key === 'Enter' && !e.shiftKey && !showSlashCommands) {
+    if (e.key === 'Enter' && !e.shiftKey && !slashMenu.open) {
       e.preventDefault();
       handleSendMessage();
     }
-  }, [handleSendMessage, showSlashCommands, filteredCommands, selectedCommandIndex, onSendMessage, clearDraft, message, setMessage, currentCaret]);
+  }, [handleSendMessage, slashMenu, onSendMessage, clearDraft, message, setMessage, currentCaret]);
 
   // Scroll selected command into view on keyboard navigation
   useEffect(() => {
-    if (showSlashCommands && commandListRef.current) {
-      const selectedElement = commandListRef.current.children[selectedCommandIndex] as HTMLElement;
+    if (slashMenu.open && commandListRef.current) {
+      const selectedElement = commandListRef.current.children[slashMenu.selectedIndex] as HTMLElement;
       if (selectedElement) {
         selectedElement.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
       }
     }
-  }, [selectedCommandIndex, showSlashCommands]);
+  }, [slashMenu.selectedIndex, slashMenu.open]);
 
   // Document-level Escape key handler to close slash dropdown
   useEffect(() => {
-    if (!showSlashCommands) return;
+    if (!slashMenu.wordOpen) return;
     const handleEscapeKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        setShowSlashCommands(false);
+        closeSlashMenu();
       }
     };
     document.addEventListener('keydown', handleEscapeKey);
     return () => document.removeEventListener('keydown', handleEscapeKey);
-  }, [showSlashCommands]);
+  }, [slashMenu.wordOpen, closeSlashMenu]);
 
   // Click-outside handler to close slash dropdown
   useEffect(() => {
-    if (!showSlashCommands) return;
+    if (!slashMenu.wordOpen) return;
     const handleClickOutside = (e: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setShowSlashCommands(false);
+        closeSlashMenu();
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [showSlashCommands]);
+  }, [slashMenu.wordOpen, closeSlashMenu]);
 
   // When messages are queued they render as a stack glued to the top of the
   // input; the input then squares its top corners so the two read as one piece.
@@ -773,21 +769,21 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
         className="w-full bg-composer border border-border/50 rounded-3xl px-4 py-3 relative font-mono shadow-sm"
       >
       {/* Slash command suggestions */}
-      {showSlashCommands && (
+      {slashMenu.open && (
         <SlashCommandSuggestions
-          commands={filteredCommands}
-          selectedIndex={selectedCommandIndex}
+          commands={slashMenu.matches}
+          selectedIndex={slashMenu.selectedIndex}
           listRef={commandListRef}
           onSelect={(cmd) => {
             const { value: next, cursor } = applySlashCommandSelection(message, commandInsertText(cmd), currentCaret());
             setMessage(next);
-            setShowSlashCommands(false);
+            closeSlashMenu();
             requestAnimationFrame(() => {
               const el = textareaRef.current;
               if (el) { el.focus(); el.setSelectionRange(cursor, cursor); }
             });
           }}
-          onHover={setSelectedCommandIndex}
+          onHover={slashMenu.select}
         />
       )}
 

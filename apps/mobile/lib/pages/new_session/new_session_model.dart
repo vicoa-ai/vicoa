@@ -334,7 +334,11 @@ class NewSessionModel extends FlutterFlowModel<NewSessionWidget>
   @override
   VoidCallback? get slashCommandOnStateChanged => onStateChanged;
   @override
-  String? resolveSlashCommandRawAgentType() => _selectedAgentType;
+  String? resolveSlashCommandAgentId() => _selectedAgentType;
+  @override
+  String? resolveSlashCommandMachineId() => selectedMachineId;
+  @override
+  String? resolveSlashCommandProjectPath() => functions.toAbsolutePath(_launch.directory, _selectedMachineHomeDir);
 
   @override
   void initState(BuildContext context) {
@@ -980,12 +984,12 @@ class NewSessionModel extends FlutterFlowModel<NewSessionWidget>
     }
   }
 
-  /// Refresh everything derived from the selected machine + directory: the
-  /// file-mention index and the git-repo probe behind the worktree card.
+  /// Refresh everything derived from the selected machine + directory.
   void _reloadDirectoryDerivedState() {
     _directoryDebounceTimer?.cancel();
     _directoryDebounceTimer = Timer(const Duration(milliseconds: 500), () {
       loadFileMentions();
+      unawaited(loadSlashCommands());
       unawaited(_probeDirectoryIsGitRepo());
     });
   }
@@ -1342,6 +1346,21 @@ class NewSessionModel extends FlutterFlowModel<NewSessionWidget>
     return ids;
   }
 
+  /// The folder's part below the repo root carries into the worktree. The
+  /// daemon's main path is the authority on where the root is, a linked project
+  /// folder the fallback.
+  WorktreeSpawn get _launch {
+    final directory = directoryController.text.trim();
+    final mainPath = repoListing?.mainPath;
+    final subpath = (mainPath == null ? null : relativeSubpath(directory, mainPath, _selectedMachineHomeDir)) ?? directoryProject?.subpath ?? '';
+    return resolveWorktreeSpawn(
+      mode: worktreeMode,
+      baseDirectory: directory,
+      subpath: subpath,
+      selectedWorktreePath: selectedWorktreePath,
+    );
+  }
+
   /// Polls for instance ID via SSE stream after spawning. When
   /// [includePromptInSpawn] is false the session spawns idle (no --prompt) so
   /// the caller can send the prompt together with attachments as the first
@@ -1365,18 +1384,7 @@ class NewSessionModel extends FlutterFlowModel<NewSessionWidget>
 
       final cfg = sessionConfig;
       final extraMetadata = cfg?.toSpawnMetadata();
-      // Map the worktree selection onto the spawn directory + optional param.
-      // The folder's part below the repo root carries into the worktree; the
-      // daemon's main path is the authority on where the root is, a linked
-      // project folder the fallback.
-      final mainPath = repoListing?.mainPath;
-      final subpath = (mainPath == null ? null : relativeSubpath(directory, mainPath, _selectedMachineHomeDir)) ?? directoryProject?.subpath ?? '';
-      final spawn = resolveWorktreeSpawn(
-        mode: worktreeMode,
-        baseDirectory: directory,
-        subpath: subpath,
-        selectedWorktreePath: selectedWorktreePath,
-      );
+      final spawn = _launch;
       final result = await actions.apiSpawnSession(
         selectedMachineId!,
         spawn.directory,

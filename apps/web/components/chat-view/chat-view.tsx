@@ -24,6 +24,7 @@ import { useMessageStream, type MessageDelivery } from '@/lib/hooks/use-ws-strea
 import { getWsClient, type InstanceBody, type UpdatePayload } from '@/lib/ws-client';
 import { extractMessageOptions, formatTaskNotifications } from '@/components/ui/message-markdown-utils';
 import { WorktreeSetupBadge } from '@/components/dashboard/worktree-setup-badge';
+import { commandAgentId } from '@/lib/command-agent';
 import { resolveAgentType, vibingMessages, VibingText } from '@/components/dashboard/chat-message-item';
 import { ChatFindBar } from '@/components/dashboard/chat-find-bar';
 import { FindHighlightProvider } from '@/components/dashboard/chat-find-context';
@@ -2133,7 +2134,6 @@ export function ChatView({
 
   const isClaudeCodeAgent = (instance.agent_type_name || '').toLowerCase().includes('claude');
 
-  // Determine agent type for slash commands
   const agentType = resolveAgentType(instance.agent_type_name || undefined);
   const isOpencodeAgent = agentType === 'opencode';
   const isCodexAgent = agentType === 'codex';
@@ -2796,6 +2796,7 @@ export function ChatView({
                 agentActive={agentIsWorking}
                 instanceId={instanceId}
                 agentType={agentType}
+                commandAgent={commandAgentId(instance.session_config?.agent, instance.agent_type_name)}
                 agentLogoName={instance.agent_type_name}
                 usageProviderId={rawAgentId}
                 // `@` mentions list files on the session's machine — the owner's.

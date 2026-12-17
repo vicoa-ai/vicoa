@@ -17,7 +17,7 @@ import '/pages/agent_chat/components/slash_commands.dart';
 /// `@` reads the live daemon index (falling back to the CLI-synced DB copy)
 /// when a machine + project path are bound; `/` reads the agent's command and
 /// skill set (live RPC or DB copy). With no project path, `@` simply yields no
-/// matches while `/` still works from the DB copy.
+/// matches, and `/` lists what isn't saved per project.
 class MentionPromptController with FileMentionMixin, SlashCommandMixin {
   MentionPromptController({
     required this.controller,
@@ -45,7 +45,7 @@ class MentionPromptController with FileMentionMixin, SlashCommandMixin {
   @override
   VoidCallback? get slashCommandOnStateChanged => _onStateChanged;
   @override
-  String? resolveSlashCommandRawAgentType() => _agentType;
+  String? resolveSlashCommandAgentId() => _agentType;
   @override
   String? resolveSlashCommandMachineId() => _machineId;
   @override
@@ -92,8 +92,6 @@ class MentionPromptController with FileMentionMixin, SlashCommandMixin {
     if (agentType != _agentType) {
       _agentType = agentType;
       changed = true;
-      // Re-scope the command/skill set to the new agent.
-      unawaited(loadSlashCommands());
     }
     if (machineId != _machineId || projectPath != _projectPath) {
       _machineId = machineId;
@@ -104,7 +102,9 @@ class MentionPromptController with FileMentionMixin, SlashCommandMixin {
       fileMentions = const [];
       if (showFileMentionSuggestions) unawaited(_loadFileMentions());
     }
-    if (changed) _onStateChanged();
+    if (!changed) return;
+    unawaited(loadSlashCommands());
+    _onStateChanged();
   }
 
   void handleTextChanged(String text) {
@@ -114,8 +114,7 @@ class MentionPromptController with FileMentionMixin, SlashCommandMixin {
 
   /// Force both suggestion panels closed (e.g. the field lost focus).
   void hideSuggestions() {
-    showSlashCommandSuggestions = false;
-    filteredSlashCommands = [];
+    hideSlashCommandSuggestions();
     showFileMentionSuggestions = false;
     filteredFileMentions = [];
     _onStateChanged();
@@ -161,7 +160,8 @@ class MentionPromptField extends StatefulWidget {
   /// Absolute project path — scopes `@` search and project-local `/` commands.
   final String? projectPath;
 
-  /// Agent whose command/skill set the `/` menu offers. Defaults to Claude.
+  /// Catalog id of the agent whose command/skill set the `/` menu offers.
+  /// Defaults to Claude.
   final String agentType;
 
   final InputDecoration? decoration;

@@ -19,9 +19,8 @@ import 'ws_client.dart';
 /// Prefers the live daemon index (`scan-commands`) so a skill installed
 /// mid-session shows up without a restart, and falls back to the CLI-synced
 /// copy in Postgres when the machine is unknown, offline, or too old to serve
-/// it. Only Claude sessions write that DB copy today, so for Codex the RPC is
-/// the only source of custom commands — but the fallback is still load-bearing
-/// for the common no-machine / asleep-laptop case.
+/// it. Only Claude and Codex sessions write that DB copy; for any other agent it
+/// is empty.
 enum SlashCommandsSource { rpc, rest }
 
 class SlashCommandsFetch {
@@ -41,13 +40,25 @@ class SlashCommandsFetch {
   bool get unchanged => commands == null;
 }
 
-/// Machines whose daemon predates `scan-commands`. Skips the RPC — and the
-/// server's 3s no-handler grace window — on every later `/` for that machine.
-/// Process-lifetime only: a daemon upgrade takes effect on the next app launch.
-final Set<String> _withoutCommandIndex = <String>{};
+/// A `no_handler` answer costs the server's 3s grace window, and means a daemon
+/// predating `scan-commands` or an offline machine that may come back.
+const Duration commandIndexRetryAfter = Duration(minutes: 1);
+
+final Map<String, DateTime> _noHandlerSince = {};
+
+bool _answeredNoHandler(String machineId) {
+  final since = _noHandlerSince[machineId];
+  return since != null && commandIndexClock().difference(since) < commandIndexRetryAfter;
+}
 
 @visibleForTesting
-void resetCommandIndexSupport() => _withoutCommandIndex.clear();
+DateTime Function() commandIndexClock = DateTime.now;
+
+@visibleForTesting
+void resetCommandIndexSupport() {
+  _noHandlerSince.clear();
+  commandIndexClock = DateTime.now;
+}
 
 /// Convert the REST/DB response (a list of `{name, description, kind, insert}`
 /// maps) into [SlashCommand]s.
@@ -75,7 +86,7 @@ Future<SlashCommandsFetch> fetchSlashCommands({
   final rpcCall = call ?? VicoaWsClient.instance.callRpc;
   final canTryRpc = machineId != null &&
       machineId.isNotEmpty &&
-      !_withoutCommandIndex.contains(machineId);
+      !_answeredNoHandler(machineId);
 
   if (canTryRpc) {
     try {
@@ -97,7 +108,7 @@ Future<SlashCommandsFetch> fetchSlashCommands({
       debugPrint('scan-commands returned ${e.code}; using the DB copy');
     } on RpcException catch (e) {
       if (e.code == 'no_handler') {
-        _withoutCommandIndex.add(machineId);
+        _noHandlerSince[machineId] = commandIndexClock();
       }
       debugPrint('scan-commands unavailable (${e.code}); using the DB copy');
     } catch (e) {

@@ -163,10 +163,11 @@ export const OPENCODE_COMMANDS: SlashCommand[] = [
 ];
 
 /**
- * Get default commands for a specific agent type
+ * Empty for an agent we keep no list for: it reports its own commands once it
+ * runs.
  */
-export function getDefaultCommands(agentType: AgentType): SlashCommand[] {
-  switch (agentType) {
+export function getDefaultCommands(agentId: string): SlashCommand[] {
+  switch (agentId) {
     case 'claude':
       return CLAUDE_CODE_COMMANDS;
     case 'codex':

@@ -1,7 +1,7 @@
 // A session an automation can run in, as the "Runs in" picker lists it. Pure
 // so it can be unit-tested without pumping the sheet.
 
-import '/custom_code/actions/api_resume_session.dart' show resumeAgentSlug;
+import '/custom_code/utils/command_agent.dart';
 import '/pages/home/session_card_text.dart' show sessionCardRow1;
 
 class AutomationSessionTarget {
@@ -21,7 +21,8 @@ class AutomationSessionTarget {
   /// The session's folder, as the backend stores it (may start with `~`).
   final String project;
   /// Catalog agent id ('claude', 'codex', …), for the prompt's `/` and `@`.
-  final String agent;
+  /// Null when the row names no agent.
+  final String? agent;
   /// Latest activity, for the row's date.
   final DateTime? at;
 }
@@ -46,7 +47,7 @@ AutomationSessionTarget? automationSessionTargetFrom(dynamic session) {
     title: sessionCardRow1(s),
     machineId: machineId,
     project: project,
-    agent: resumeAgentSlug(s['agent_type_name']?.toString(), sessionConfig: config),
+    agent: commandAgentId(configuredAgent: config?['agent'], agentTypeName: s['agent_type_name']?.toString()),
     at: at == null ? null : DateTime.tryParse(at)?.toLocal(),
   );
 }

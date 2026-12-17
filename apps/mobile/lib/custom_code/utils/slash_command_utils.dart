@@ -3,152 +3,109 @@ import 'dart:async';
 
 import '/constants/slash_commands.dart';
 import '/custom_code/actions/index.dart' as actions;
+import '/custom_code/actions/rpc_file_index.dart' show RpcCaller;
 
-/// Shared slash-command state + load/filter/insert behavior used by both the
-/// agent chat page and the new-session sheet. Subclasses provide the text
-/// controller, a state-change callback, and the active agent type name.
+@immutable
+class SlashCommandScope {
+  const SlashCommandScope({required this.agentId, this.machineId, this.projectPath});
+
+  final String agentId;
+  final String? machineId;
+  final String? projectPath;
+
+  String get key => [agentId, machineId ?? '', projectPath ?? ''].join('\n');
+}
+
+/// Shared slash-command state + load/filter/insert behavior for a composer.
 mixin SlashCommandMixin {
-  List<SlashCommand> slashCommands = [];
+  List<SlashCommand> slashCommands = const [];
   List<SlashCommand> filteredSlashCommands = [];
   bool showSlashCommandSuggestions = false;
-  bool isLoadingSlashCommands = false;
-  String? _loadedSlashCommandsAgent;
+
+  String? _listedScopeKey;
+  final Set<String> _scopesBeingRead = {};
+
+  bool _slashWordOpen = false;
+
+  @visibleForTesting
+  RpcCaller? slashCommandRpc;
 
   TextEditingController get slashCommandTextController;
   VoidCallback? get slashCommandOnStateChanged;
 
-  /// Raw agent name (e.g. 'Claude Code', 'codex', 'opencode', or null when
-  /// unknown). The mixin normalizes 'claude code' → 'claude' so cache + API
-  /// keys line up across pages.
-  String? resolveSlashCommandRawAgentType();
+  /// Catalog id of the agent whose commands to list (see `commandAgentId`), or
+  /// null while it isn't known: nothing is listed then.
+  String? resolveSlashCommandAgentId();
 
-  /// Machine this session runs on, or null. With it, custom commands read the
-  /// live daemon index (`scan-commands`); without it they read the CLI-synced
-  /// DB copy. Chat overrides this; the new-session sheet leaves it null (no
-  /// bound machine yet), matching the file-mention path.
-  String? resolveSlashCommandMachineId() => null;
+  /// The machine whose daemon lists them, or null to read the CLI-synced DB
+  /// copy instead.
+  String? resolveSlashCommandMachineId();
 
-  /// Session's project path — scopes project-local `.claude/commands` and
-  /// `./.agents/skills`. Null falls back to the machine's global sources only.
-  String? resolveSlashCommandProjectPath() => null;
+  /// Absolute path of the project's folder. Without it only Claude and Codex have
+  /// commands of their own to list.
+  String? resolveSlashCommandProjectPath();
 
-  /// Fires once per call to [filterSlashCommands] when the user has typed
-  /// anything starting with `/`. Default is a no-op; AgentChatModel overrides
-  /// this for its session-first silent refresh.
-  void onSlashCommandFilterTriggered() {}
-
-  /// Normalized agent key for cache + API. Falls back to 'claude' when the
-  /// subclass doesn't know yet.
-  @protected
-  String get slashCommandAgentKey {
-    var name = resolveSlashCommandRawAgentType() ?? 'claude';
-    if (name.toLowerCase() == 'claude code') name = 'claude';
-    return name.isEmpty ? 'claude' : name;
+  SlashCommandScope? get _currentScope {
+    final agentId = resolveSlashCommandAgentId();
+    if (agentId == null || agentId.isEmpty) return null;
+    return SlashCommandScope(agentId: agentId, machineId: resolveSlashCommandMachineId(), projectPath: resolveSlashCommandProjectPath());
   }
 
-  /// Load available slash commands for the active agent.
-  ///
-  /// Resolution order: in-memory cache → disk cache → network fetch. The
-  /// session-wide memory cache means a reopen of a chat (or an agent re-pick
-  /// in the new-session sheet) with the same agent type skips even the async
-  /// hop. Only API-fetched custom commands are cached; defaults live in code
-  /// and are merged in here.
+  /// List the current agent's commands: the built-in and saved ones at once,
+  /// then what its machine answers now.
   Future<void> loadSlashCommands() async {
-    if (isLoadingSlashCommands) return;
-    final agentTypeName = slashCommandAgentKey;
-    if (_loadedSlashCommandsAgent == agentTypeName && slashCommands.isNotEmpty) {
-      return;
+    final scope = _currentScope;
+    if (scope?.key != _listedScopeKey) {
+      _listedScopeKey = scope?.key;
+      showSlashCommandSuggestions = false;
+      _list(scope == null ? const [] : _withDefaults(scope, actions.SlashCommandsCache.instance.readFromMemory(scope.key)));
     }
-    isLoadingSlashCommands = true;
+    if (scope != null) await _readAgain(scope);
+  }
 
-    final defaultCommands = getDefaultCommandsByString(agentTypeName);
+  List<SlashCommand> _withDefaults(SlashCommandScope scope, List<SlashCommand>? custom) =>
+      mergeCommands(getDefaultCommands(scope.agentId), custom ?? const []);
 
-    final memCached =
-        actions.SlashCommandsCache.instance.readFromMemory(agentTypeName);
-    if (memCached != null) {
-      slashCommands = mergeCommands(defaultCommands, memCached);
-      _loadedSlashCommandsAgent = agentTypeName;
-      filterSlashCommands(slashCommandTextController.text);
-      isLoadingSlashCommands = false;
-      slashCommandOnStateChanged?.call();
-      return;
+  /// Rows already on screen stay until the next keystroke, so they don't move
+  /// under a finger.
+  void _list(List<SlashCommand> commands) {
+    slashCommands = commands;
+    if (_slashWordOpen && !showSlashCommandSuggestions) filterSlashCommands(slashCommandTextController.text);
+  }
+
+  Future<void> _readAgain(SlashCommandScope scope) async {
+    if (!_scopesBeingRead.add(scope.key)) return;
+    final cache = actions.SlashCommandsCache.instance;
+    void list(List<SlashCommand> custom) {
+      if (scope.key == _listedScopeKey) _list(_withDefaults(scope, custom));
     }
-
-    // Show defaults immediately while we resolve the rest async.
-    slashCommands = defaultCommands;
-    _loadedSlashCommandsAgent = agentTypeName;
-    slashCommandOnStateChanged?.call();
 
     try {
-      final diskCached =
-          await actions.SlashCommandsCache.instance.read(agentTypeName);
-      if (diskCached != null) {
-        slashCommands = mergeCommands(defaultCommands, diskCached);
-        filterSlashCommands(slashCommandTextController.text);
-        return;
-      }
+      final wasInMemory = cache.readFromMemory(scope.key) != null;
+      final saved = await cache.read(scope.key);
+      if (saved != null && !wasInMemory) list(saved);
 
+      final savedHash = saved == null ? null : await cache.readHash(scope.key);
       final fetch = await actions.fetchSlashCommands(
-        agentType: agentTypeName,
-        machineId: resolveSlashCommandMachineId(),
-        projectPath: resolveSlashCommandProjectPath(),
+        agentType: scope.agentId,
+        machineId: scope.machineId,
+        projectPath: scope.projectPath,
+        knownHash: savedHash,
+        call: slashCommandRpc,
       );
-      // On a cold disk miss there is no knownHash, so the daemon never replies
-      // `unchanged` here — commands is non-null. Guard anyway.
-      final customCommands = fetch.commands ?? const <SlashCommand>[];
-      slashCommands = mergeCommands(defaultCommands, customCommands);
-      filterSlashCommands(slashCommandTextController.text);
-      if (customCommands.isNotEmpty) {
-        unawaited(actions.SlashCommandsCache.instance.write(
-            agentTypeName, customCommands,
-            hash: fetch.source == actions.SlashCommandsSource.rpc
-                ? fetch.hash
-                : null));
-      }
+      final fetched = fetch.commands;
+      if (fetched == null) return;
+      // The DB copy is one list per agent for all machines and projects, and
+      // empty when offline, so it never replaces a daemon's list.
+      final fromDaemon = fetch.source == actions.SlashCommandsSource.rpc;
+      final savedFromDaemon = savedHash != null;
+      if (!fromDaemon && (fetched.isEmpty || savedFromDaemon)) return;
+      unawaited(cache.write(scope.key, fetched, hash: fromDaemon ? fetch.hash : null));
+      list(fetched);
     } catch (e) {
       debugPrint('Error loading slash commands: $e');
-      slashCommands = defaultCommands;
-      filterSlashCommands(slashCommandTextController.text);
     } finally {
-      isLoadingSlashCommands = false;
-      slashCommandOnStateChanged?.call();
-    }
-  }
-
-  /// Background fetch that updates [slashCommands] and the disk cache without
-  /// firing the filter or onStateChanged hooks — used by chat-side staleness
-  /// refreshes so the popup doesn't re-render while the user is reading it.
-  @protected
-  Future<void> refreshSlashCommandsSilently() async {
-    final agentTypeName = slashCommandAgentKey;
-    try {
-      final knownHash =
-          await actions.SlashCommandsCache.instance.readHash(agentTypeName);
-      final fetch = await actions.fetchSlashCommands(
-        agentType: agentTypeName,
-        machineId: resolveSlashCommandMachineId(),
-        projectPath: resolveSlashCommandProjectPath(),
-        knownHash: knownHash,
-      );
-      if (fetch.unchanged) {
-        // Daemon's index still matches the cached list — just reset the
-        // staleness clock so we don't re-probe on the next open.
-        unawaited(actions.SlashCommandsCache.instance
-            .touch(agentTypeName, hash: fetch.hash));
-        return;
-      }
-      final customCommands = fetch.commands ?? const <SlashCommand>[];
-      final defaultCommands = getDefaultCommandsByString(agentTypeName);
-      slashCommands = mergeCommands(defaultCommands, customCommands);
-      if (customCommands.isNotEmpty) {
-        unawaited(actions.SlashCommandsCache.instance.write(
-            agentTypeName, customCommands,
-            hash: fetch.source == actions.SlashCommandsSource.rpc
-                ? fetch.hash
-                : null));
-      }
-    } catch (e) {
-      debugPrint('Error refreshing slash commands: $e');
+      _scopesBeingRead.remove(scope.key);
     }
   }
 
@@ -156,13 +113,15 @@ mixin SlashCommandMixin {
   void filterSlashCommands(String text) {
     final input = text.trimLeft();
     if (!input.startsWith('/')) {
-      showSlashCommandSuggestions = false;
-      filteredSlashCommands = [];
+      hideSlashCommandSuggestions();
       slashCommandOnStateChanged?.call();
       return;
     }
 
-    onSlashCommandFilterTriggered();
+    if (!_slashWordOpen) {
+      unawaited(loadSlashCommands());
+      _slashWordOpen = true;
+    }
 
     final commandPart = input.substring(1).split(' ').first.toLowerCase();
     filteredSlashCommands = slashCommands.where((cmd) {
@@ -173,6 +132,12 @@ mixin SlashCommandMixin {
     }).toList();
     showSlashCommandSuggestions = filteredSlashCommands.isNotEmpty;
     slashCommandOnStateChanged?.call();
+  }
+
+  void hideSlashCommandSuggestions() {
+    _slashWordOpen = false;
+    showSlashCommandSuggestions = false;
+    filteredSlashCommands = [];
   }
 
   /// Insert a slash command into the bound text controller, swapping just the
@@ -221,8 +186,7 @@ mixin SlashCommandMixin {
     slashCommandTextController.selection = TextSelection.fromPosition(
       TextPosition(offset: newCursorPos),
     );
-    showSlashCommandSuggestions = false;
-    filteredSlashCommands = [];
+    hideSlashCommandSuggestions();
     slashCommandOnStateChanged?.call();
   }
 }

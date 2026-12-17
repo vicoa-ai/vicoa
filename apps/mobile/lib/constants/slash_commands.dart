@@ -63,13 +63,6 @@ class SlashCommand {
   int get hashCode => command.hashCode;
 }
 
-/// Agent types that support different command sets
-enum AgentType {
-  claude,
-  codex,
-  opencode,
-}
-
 /// Default Claude Code slash commands
 /// Source: Claude Code v2.1.163
 /// Synced with vicoa-web/lib/constants/slash-commands.ts
@@ -156,31 +149,14 @@ const List<SlashCommand> _opencodeCommands = [
   SlashCommand(command: '/exit', description: 'Exit the app'),
 ];
 
-/// Get default slash commands for a specific agent type
-List<SlashCommand> getDefaultCommands(AgentType agentType) {
-  switch (agentType) {
-    case AgentType.claude:
-      return _claudeCommands;
-    case AgentType.codex:
-      return _codexCommands;
-    case AgentType.opencode:
-      return _opencodeCommands;
-  }
-}
-
-/// Get default commands for a string-based agent type identifier
-List<SlashCommand> getDefaultCommandsByString(String agentType) {
-  final type = agentType.toLowerCase();
-  if (type.contains('claude')) {
-    return getDefaultCommands(AgentType.claude);
-  } else if (type.contains('codex')) {
-    return getDefaultCommands(AgentType.codex);
-  } else if (type.contains('opencode')) {
-    return getDefaultCommands(AgentType.opencode);
-  }
-  // Default to Claude commands for unknown types
-  return getDefaultCommands(AgentType.claude);
-}
+/// Empty for an agent we keep no list for: it reports its own commands once it
+/// runs.
+List<SlashCommand> getDefaultCommands(String agentId) => switch (agentId) {
+      'claude' => _claudeCommands,
+      'codex' => _codexCommands,
+      'opencode' => _opencodeCommands,
+      _ => const [],
+    };
 
 /// Merge default and custom commands, with custom commands overriding defaults
 /// Custom commands with the same name as default commands will replace them

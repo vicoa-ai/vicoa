@@ -8,16 +8,16 @@
  *    so a skill installed mid-session (e.g. `npx skills add`) is invocable
  *    without restarting; fall back to the CLI-synced copy in Postgres when the
  *    machine is unknown, offline, or too old to serve it. The DB copy is only
- *    written for Claude sessions today and only at session start, so the
- *    fallback is load-bearing rather than a safety net.
+ *    written for Claude and Codex, at session start, as one list per agent, so
+ *    the daemon's last answer is kept ahead of it.
  *
  * 2. **Cache.** Memoized for the life of the page so route changes are free and
  *    the `/` panel opens against a warm list. In-memory only, like the file
  *    index: the payload is small and a live scan is ~0.1s.
  *
  * Unlike files, an empty result is a valid answer (an agent may have no custom
- * commands), so there are no authoritative path error codes — every RPC
- * failure falls through to REST.
+ * commands), so there are no authoritative path error codes: every RPC failure
+ * is answered from one of the fallbacks above.
  */
 
 import { getBackendAPI } from '@/lib/backend-api';
@@ -61,15 +61,15 @@ export interface CustomCommand {
   source: 'custom';
 }
 
-interface CacheEntry {
+export interface CustomCommandIndex {
   /** Plain slash commands (kind === 'command'). */
-  commands: CustomCommand[];
+  readonly commands: CustomCommand[];
   /** Installed skills (kind === 'skill'), stored apart so a future Skills tab
    *  can read them without the command list. */
-  skills: CustomCommand[];
+  readonly skills: CustomCommand[];
   /** Daemon index hash, for the `known_hash` no-op round-trip. Unset for REST. */
-  hash?: string;
-  source: SlashCommandSource;
+  readonly hash?: string;
+  readonly source: 'rpc' | 'rest';
 }
 
 /** Partition a mixed list into commands and skills by `kind`. */
@@ -94,15 +94,31 @@ function cacheKey(
   return `${agentType} ${machineId ?? '-'} ${projectPath ?? '-'}`;
 }
 
-const cache = new Map<string, CacheEntry>();
+const cache = new Map<string, CustomCommandIndex>();
+const listeners = new Set<() => void>();
+const inFlight = new Map<string, Promise<FetchResult>>();
 
-/**
- * Machines that answered `no_handler` — daemons predating `scan-commands`.
- * Skips the RPC (and its 3s server-side grace window) on every subsequent
- * open for that machine. Not persisted: a daemon upgrade takes effect next
- * page load.
- */
-const withoutCommandIndex = new Set<string>();
+function store(key: string, index: CustomCommandIndex): void {
+  cache.set(key, index);
+  listeners.forEach((listener) => listener());
+}
+
+export function subscribeCustomCommands(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+/** A `no_handler` answer costs the server's 3s grace window, and means a daemon
+ *  predating `scan-commands` or an offline machine that may come back. */
+export const COMMAND_INDEX_RETRY_MS = 60_000;
+
+const commandIndexRetryAt = new Map<string, number>();
+
+function answeredNoHandler(machineId: string): boolean {
+  return Date.now() < (commandIndexRetryAt.get(machineId) ?? 0);
+}
 
 /** Transport failures that mean "this daemon can't answer right now". */
 const FALLBACK_CODES = new Set([
@@ -132,7 +148,16 @@ interface ScanCommandLike {
   insert?: string | null;
 }
 
-/** Cached commands + skills combined — what the `/` menu shows. */
+/** Stable between changes, as `useSyncExternalStore` needs. */
+export function getCachedIndex(
+  agentType: string,
+  machineId?: string | null,
+  projectPath?: string | null,
+): CustomCommandIndex | undefined {
+  return cache.get(cacheKey(agentType, machineId, projectPath));
+}
+
+/** Cached commands + skills combined. */
 export function getCachedCustomCommands(
   agentType: string,
   machineId?: string | null,
@@ -185,54 +210,55 @@ export interface FetchResult {
  * Resolve the custom command index for an agent, preferring the live daemon.
  * Commands and skills come back as two separate lists (split by `kind`).
  *
- * Always resolves to a usable result: on any transport failure it serves the
- * DB copy, then the cached copy. Only a total failure of both paths throws.
+ * On a transport failure it serves the daemon's last answer, else the DB copy;
+ * it throws only when there is neither.
  */
-export async function fetchCustomCommands({
-  agentType,
-  machineId,
-  projectPath,
-  machine,
-}: FetchOptions): Promise<FetchResult> {
-  const key = cacheKey(agentType, machineId, projectPath);
+export function fetchCustomCommands(options: FetchOptions): Promise<FetchResult> {
+  const key = cacheKey(options.agentType, options.machineId, options.projectPath);
+  const running = inFlight.get(key);
+  if (running) return running;
+  const request = fetchIndex(key, options).finally(() => inFlight.delete(key));
+  inFlight.set(key, request);
+  return request;
+}
+
+async function fetchIndex(
+  key: string,
+  { agentType, machineId, projectPath, machine }: FetchOptions,
+): Promise<FetchResult> {
   const cached = cache.get(key);
 
   const rpcUsable =
     !!machineId &&
-    !withoutCommandIndex.has(machineId) &&
+    !answeredNoHandler(machineId) &&
     (machine === undefined || machine === null || machineSupportsCommandIndex(machine));
 
   if (rpcUsable && machineId) {
     try {
       const result = await rpcScanCommands(machineId, agentType, projectPath, cached?.hash);
       if ('unchanged' in result) {
-        // Nothing changed on disk — keep the split lists, refresh the hash.
-        const entry: CacheEntry = {
-          commands: cached?.commands ?? [],
-          skills: cached?.skills ?? [],
-          hash: result.hash,
-          source: 'rpc',
-        };
-        cache.set(key, entry);
-        return { commands: entry.commands, skills: entry.skills, source: 'rpc' };
+        return { commands: cached?.commands ?? [], skills: cached?.skills ?? [], source: 'rpc' };
       }
       const { commands, skills } = splitByKind(result.commands.map(toCommand));
-      cache.set(key, { commands, skills, hash: result.hash, source: 'rpc' });
+      store(key, { commands, skills, hash: result.hash, source: 'rpc' });
       return { commands, skills, source: 'rpc' };
     } catch (err) {
       const code = err instanceof RpcError ? err.code : 'rpc_failed';
       if (code === 'no_handler') {
-        withoutCommandIndex.add(machineId);
+        commandIndexRetryAt.set(machineId, Date.now() + COMMAND_INDEX_RETRY_MS);
       } else if (!FALLBACK_CODES.has(code)) {
-        console.warn(`command index RPC failed (${code}); falling back to the DB copy`);
+        console.warn(`command index RPC failed (${code}); falling back`);
       }
-      // Every remaining code means "ask the DB instead".
     }
+  }
+
+  if (cached?.source === 'rpc') {
+    return { commands: cached.commands, skills: cached.skills, source: 'cache' };
   }
 
   try {
     const { commands, skills } = splitByKind(await fetchFromRest(agentType));
-    cache.set(key, { commands, skills, hash: cached?.hash, source: 'rest' });
+    store(key, { commands, skills, source: 'rest' });
     return { commands, skills, source: 'rest' };
   } catch (err) {
     // Both sources are down. A stale list beats an empty menu.
@@ -244,5 +270,7 @@ export async function fetchCustomCommands({
 /** Drop every cached index. Exported for tests and debug resets. */
 export function clearCustomCommandsCache(): void {
   cache.clear();
-  withoutCommandIndex.clear();
+  inFlight.clear();
+  commandIndexRetryAt.clear();
+  listeners.forEach((listener) => listener());
 }

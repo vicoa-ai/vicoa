@@ -22,7 +22,7 @@ List<dynamic> _decodeSlashCommands(String body) {
 
 /// Fetches available slash commands for an agent type from the backend API.
 ///
-/// [agentType] The agent type name (e.g., from agent_type_name in instance details)
+/// [agentType] The agent's catalog id ('claude', 'codex', …)
 ///
 /// Returns a list of slash command objects with the following structure:
 /// ```dart
@@ -40,7 +40,7 @@ Future<List<dynamic>> apiGetSlashCommands(String agentType) async {
   try {
     return await vicoaApiRequestComputed<List<dynamic>>(
       'get',
-      '/api/v1/commands/$agentType',
+      '/api/v1/commands/${Uri.encodeComponent(agentType)}',
       null,
       _decodeSlashCommands,
     );

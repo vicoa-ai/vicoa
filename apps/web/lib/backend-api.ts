@@ -2263,7 +2263,7 @@ class BackendAPI {
   }
 
   async getSlashCommandsByAgentType(agentType: string): Promise<SlashCommandsResponse> {
-    return this.request<SlashCommandsResponse>(`/api/v1/commands/${agentType}`);
+    return this.request<SlashCommandsResponse>(`/api/v1/commands/${encodeURIComponent(agentType)}`);
   }
 
   async getFileMentions(projectPath?: string): Promise<FileMentionsResponse> {
