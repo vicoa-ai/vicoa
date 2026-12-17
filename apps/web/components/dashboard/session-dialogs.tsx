@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { GitBranch, GitCommitHorizontal, Loader2 } from 'lucide-react';
 import {
   Dialog,
@@ -13,29 +13,26 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { CheckoutRefTag } from '@/components/checkout-ref-tag';
 import { checkoutRefLabel, checkoutRefTag, type CheckoutRef } from '@/lib/checkout-ref';
+import { isImeComposing } from '@/lib/ime';
 
-export function RenameSessionDialog({
-  open,
-  onOpenChange,
-  sessionId,
-  currentName,
-  onRename
-}: {
-  open: boolean;
+interface RenameSessionProps {
   onOpenChange: (open: boolean) => void;
   sessionId: string;
   currentName: string;
   onRename: (id: string, name: string) => void;
-}) {
-  const [name, setName] = useState(currentName);
+}
 
-  // The dialog stays mounted, so useState(currentName) only captures the
-  // initial (empty) value. Re-sync to the current name each time it opens.
-  useEffect(() => {
-    if (open) {
-      setName(currentName);
-    }
-  }, [open, currentName]);
+export function RenameSessionDialog({ open, ...form }: RenameSessionProps & { open: boolean }) {
+  return (
+    <Dialog open={open} onOpenChange={form.onOpenChange}>
+      <RenameSessionForm {...form} />
+    </Dialog>
+  );
+}
+
+/** Mounted while the dialog is open, so each opening starts from the current name. */
+function RenameSessionForm({ onOpenChange, sessionId, currentName, onRename }: RenameSessionProps) {
+  const [name, setName] = useState(currentName);
 
   const handleSubmit = () => {
     if (name.trim() && name !== currentName) {
@@ -45,42 +42,41 @@ export function RenameSessionDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="font-mono">
-        <DialogHeader>
-          <DialogTitle>Rename Session</DialogTitle>
-          <DialogDescription>
-            Enter a new name for this session.
-          </DialogDescription>
-        </DialogHeader>
-        <div className="grid gap-4 py-4">
-          <div className="flex items-center gap-4">
-            <Label htmlFor="name">
-              Name
-            </Label>
-            <Input
-              id="name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="flex-1 focus:border-0"
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  handleSubmit();
-                }
-              }}
-            />
-          </div>
+    <DialogContent className="font-mono">
+      <DialogHeader>
+        <DialogTitle>Rename Session</DialogTitle>
+        <DialogDescription>
+          Enter a new name for this session.
+        </DialogDescription>
+      </DialogHeader>
+      <div className="grid gap-4 py-4">
+        <div className="flex items-center gap-4">
+          <Label htmlFor="name">
+            Name
+          </Label>
+          <Input
+            id="name"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            onFocus={(e) => e.currentTarget.select()}
+            className="flex-1 focus:border-0"
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !isImeComposing(e)) {
+                handleSubmit();
+              }
+            }}
+          />
         </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
-            Cancel
-          </Button>
-          <Button data-dialog-confirm onClick={handleSubmit} disabled={!name.trim() || name === currentName}>
-            Rename
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+      </div>
+      <DialogFooter>
+        <Button variant="outline" onClick={() => onOpenChange(false)}>
+          Cancel
+        </Button>
+        <Button data-dialog-confirm onClick={handleSubmit} disabled={!name.trim() || name === currentName}>
+          Rename
+        </Button>
+      </DialogFooter>
+    </DialogContent>
   );
 }
 

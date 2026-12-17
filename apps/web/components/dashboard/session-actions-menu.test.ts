@@ -3,6 +3,18 @@ import { buildSessionActions, type SessionActionChoice } from './session-actions
 
 const noop = () => {};
 
+describe('buildSessionActions — shortcuts', () => {
+  const config = { onRename: noop, onMarkDone: noop, showMarkDone: true };
+
+  it('names the keys only where they act on the same session', () => {
+    expect(buildSessionActions(config).map((a) => a.shortcut)).toEqual([undefined, undefined]);
+    expect(buildSessionActions({ ...config, isSessionInView: true }).map((a) => a.shortcut)).toEqual([
+      'session-rename',
+      'session-archive-plain',
+    ]);
+  });
+});
+
 describe('buildSessionActions — Project submenu', () => {
   const choices: SessionActionChoice[] = [
     { key: 'p1', label: 'alpha', checked: true, onSelect: noop },

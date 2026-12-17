@@ -3,6 +3,7 @@
 import * as React from 'react';
 import { ContextMenu as ContextMenuPrimitive } from 'radix-ui';
 
+import { keepMovedFocus } from '@/lib/menu-focus';
 import { cn } from '@/lib/utils';
 
 /** Minimal shadcn-style wrapper over Radix ContextMenu, styled to match
@@ -19,6 +20,7 @@ function ContextMenuContent({
     <ContextMenuPrimitive.Portal>
       <ContextMenuPrimitive.Content
         data-slot="context-menu-content"
+        onCloseAutoFocus={keepMovedFocus}
         className={cn(
           'bg-menu text-menu-foreground data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 z-50 min-w-[8rem] overflow-hidden rounded-md border p-1 shadow-md',
           className,

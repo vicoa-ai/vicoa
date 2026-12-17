@@ -4,7 +4,7 @@
 // description, property pill row, footer with the primary action. Also hosts
 // the small create-project dialog.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CalendarClock,
   CalendarDays,
@@ -65,7 +65,6 @@ import {
   ProjectPickerPill,
   StatusIcon,
   StatusPickerPill,
-  useAutoFocus,
 } from '@/components/dashboard/task-ui';
 import { isImeComposing } from '@/lib/ime';
 import { toast } from '@/lib/toast';
@@ -180,19 +179,7 @@ export function TaskDialog({
   const [createAnother, setCreateAnother] = useState(false);
   // Larger two-thirds-height dialog; remembered across opens per user.
   const [expanded, setExpanded] = useState(false);
-  // Autofocus the title on open; a second ref lets us re-focus it after a
-  // "Create another" reset (the open effect doesn't re-run then). The merged
-  // ref must be stable (useCallback) — an inline ref would re-run every render
-  // and keep stealing focus back to the title.
-  const autoFocusTitle = useAutoFocus<HTMLInputElement>(open);
-  const titleNodeRef = useRef<HTMLInputElement | null>(null);
-  const titleRef = useCallback(
-    (node: HTMLInputElement | null) => {
-      titleNodeRef.current = node;
-      autoFocusTitle(node);
-    },
-    [autoFocusTitle],
-  );
+  const titleRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setExpanded(getPref<boolean>(DIALOG_EXPANDED_PREF) ?? false);
@@ -336,7 +323,7 @@ export function TaskDialog({
         setPendingSubtasks([]);
         setRevealed(new Set());
         setSubtasksOpen(false);
-        requestAnimationFrame(() => titleNodeRef.current?.focus());
+        requestAnimationFrame(() => titleRef.current?.focus());
       } else {
         onClose();
       }
@@ -771,7 +758,6 @@ export function CreateProjectDialog({
   const [icon, setIcon] = useState('');
   const [iconPickerOpen, setIconPickerOpen] = useState(false);
   const [saving, setSaving] = useState(false);
-  const nameRef = useAutoFocus<HTMLInputElement>(open);
 
   useEffect(() => {
     if (open) {
@@ -851,7 +837,6 @@ export function CreateProjectDialog({
             </PopoverContent>
           </Popover>
           <input
-            ref={nameRef}
             value={name}
             onChange={(e) => setName(e.target.value)}
             onKeyDown={(e) => {

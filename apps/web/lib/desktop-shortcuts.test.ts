@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  canBindShortcut,
   comboInline,
   comboKeycaps,
   combosEqual,
@@ -52,6 +53,57 @@ describe('matchesShortcut', () => {
   it('rejects extra modifiers', () => {
     usePlatform('Macintosh');
     expect(matchesShortcut(keyEvent({ code: 'KeyW', metaKey: true, altKey: true }), 'terminal-close')).toBe(false);
+  });
+});
+
+describe('shortcuts without ⌘/Ctrl', () => {
+  const usePage = (openRole: string | null) =>
+    vi.stubGlobal('document', { querySelector: (s: string) => (openRole && s.includes(openRole) ? {} : null) });
+  const target = (tagName: string) => ({ tagName, closest: () => null }) as unknown as EventTarget;
+  const shiftR = (over: Partial<KeyboardEvent> = {}) =>
+    keyEvent({ code: 'KeyR', shiftKey: true, target: target('BODY'), ...over });
+
+  it('fire while nothing on the page takes keys', () => {
+    usePage(null);
+    expect(matchesShortcut(shiftR(), 'session-rename')).toBe(true);
+    expect(matchesShortcut(shiftR({ code: 'KeyA' }), 'session-archive-plain')).toBe(true);
+    expect(matchesShortcut(shiftR({ shiftKey: false }), 'session-rename')).toBe(false);
+    expect(matchesShortcut(shiftR({ ctrlKey: true }), 'session-rename')).toBe(false);
+  });
+
+  it('leave the key to a field being typed in', () => {
+    usePage(null);
+    expect(matchesShortcut(shiftR({ target: target('TEXTAREA') }), 'session-rename')).toBe(false);
+  });
+
+  it('leave the key to an open dialog, menu or list', () => {
+    for (const role of ['dialog', 'menu', 'listbox']) {
+      usePage(role);
+      expect(matchesShortcut(shiftR(), 'session-rename'), role).toBe(false);
+    }
+  });
+
+  it('do not hold back ⇧⌘A, which also works from the chat box', () => {
+    usePlatform('Macintosh');
+    usePage('dialog');
+    const event = shiftR({ code: 'KeyA', metaKey: true, target: target('TEXTAREA') });
+    expect(matchesShortcut(event, 'session-archive')).toBe(true);
+    expect(matchesShortcut(event, 'session-archive-plain')).toBe(false);
+  });
+});
+
+describe('canBindShortcut', () => {
+  const plain = (code: string) => ({ code, meta: false, shift: false, alt: false });
+
+  it('takes a bare letter only for a shortcut that ships without ⌘/Ctrl', () => {
+    expect(canBindShortcut('session-rename', plain('KeyR'))).toBe(true);
+    expect(canBindShortcut('session-rename', plain('Enter'))).toBe(false);
+    expect(canBindShortcut('open-search', plain('KeyR'))).toBe(false);
+  });
+
+  it('takes any combo with ⌘/Ctrl or Alt', () => {
+    expect(canBindShortcut('session-rename', { ...plain('Enter'), meta: true })).toBe(true);
+    expect(canBindShortcut('open-search', { ...plain('KeyR'), alt: true })).toBe(true);
   });
 });
 

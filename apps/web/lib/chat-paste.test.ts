@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import {
   collectComposerPaste,
   nameClipboardFile,
-  pasteTargetIsEditable,
   type ClipboardTransfer,
 } from './chat-paste';
 
@@ -132,37 +131,5 @@ describe('nameClipboardFile', () => {
     const file = new File([new Uint8Array([1, 2, 3])], 'image.png', { type: 'image/png' });
     const renamed = nameClipboardFile(file, NOW);
     expect(new Uint8Array(await renamed.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3]));
-  });
-});
-
-describe('pasteTargetIsEditable', () => {
-  const el = (tagName: string, extra: Record<string, unknown> = {}) =>
-    ({ tagName, closest: () => null, ...extra }) as unknown as EventTarget;
-
-  it('claims nothing when the paste landed on plain markup', () => {
-    expect(pasteTargetIsEditable(el('DIV'))).toBe(false);
-    expect(pasteTargetIsEditable(el('BODY'))).toBe(false);
-    expect(pasteTargetIsEditable(null)).toBe(false);
-  });
-
-  // xterm types into a helper <textarea>; taking its paste would break terminal
-  // paste outright.
-  it('defers to fields that take typing', () => {
-    expect(pasteTargetIsEditable(el('TEXTAREA'))).toBe(true);
-    expect(pasteTargetIsEditable(el('INPUT'))).toBe(true);
-    expect(pasteTargetIsEditable(el('SELECT'))).toBe(true);
-  });
-
-  it('defers to contenteditable, directly or by ancestor', () => {
-    expect(pasteTargetIsEditable(el('DIV', { isContentEditable: true }))).toBe(true);
-    expect(
-      pasteTargetIsEditable(el('SPAN', { closest: (s: string) => (s.includes('contenteditable') ? {} : null) })),
-    ).toBe(true);
-  });
-
-  it('tolerates a target that is not an element', () => {
-    // A paste can target the document itself, which has no `tagName`.
-    expect(pasteTargetIsEditable({} as EventTarget)).toBe(false);
-    expect(pasteTargetIsEditable({ nodeType: 9 } as unknown as EventTarget)).toBe(false);
   });
 });

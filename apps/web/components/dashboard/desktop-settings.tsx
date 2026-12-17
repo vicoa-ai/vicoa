@@ -66,6 +66,7 @@ import { ActivityHeatmap } from './activity-heatmap';
 import {
   SHORTCUT_DEFS,
   clearShortcutOverride,
+  canBindShortcut,
   comboKeycaps,
   findShortcutConflict,
   getShortcutCombo,
@@ -890,7 +891,7 @@ function ShortcutsSection() {
         shift: event.shiftKey,
         alt: event.altKey,
       };
-      if (!combo.meta && !combo.alt) {
+      if (!canBindShortcut(recordingId, combo)) {
         const { meta, alt } = modifierKeycaps();
         setNotice(`Include ${meta} or ${alt}`);
         return;

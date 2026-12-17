@@ -35,6 +35,8 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { Kbd } from '@/components/ui/kbd';
+import { comboKeycaps, getShortcutCombo, type ShortcutId } from '@/lib/desktop-shortcuts';
 import { cn } from '@/lib/utils';
 
 /** One entry of an action's submenu (e.g. a project under "Project ▸"). */
@@ -79,6 +81,7 @@ export interface SessionActionsConfig {
    *  projects plus No project, the current one checked. Omitted where the
    *  caller cannot move it (someone else's session, no projects API). */
   projectChoices?: SessionActionChoice[];
+  isSessionInView?: boolean;
   extraActions?: Array<{ label: string; onClick: () => void }>;
 }
 
@@ -94,6 +97,7 @@ export interface SessionActionDescriptor {
   onSelect: () => void;
   disabled?: boolean;
   title?: string;
+  shortcut?: ShortcutId;
   submenu?: SessionActionChoice[];
 }
 
@@ -117,6 +121,7 @@ export function buildSessionActions({
   isPinned = false,
   onShare,
   projectChoices,
+  isSessionInView = false,
   extraActions = [],
 }: SessionActionsConfig): SessionActionDescriptor[] {
   const actions: SessionActionDescriptor[] = [];
@@ -147,7 +152,13 @@ export function buildSessionActions({
     actions.push({ key: 'share', icon: Share, label: 'Share', onSelect: onShare });
   }
   if (onRename) {
-    actions.push({ key: 'rename', icon: Pencil, label: 'Rename', onSelect: onRename });
+    actions.push({
+      key: 'rename',
+      icon: Pencil,
+      label: 'Rename',
+      onSelect: onRename,
+      shortcut: isSessionInView ? 'session-rename' : undefined,
+    });
   }
   if (projectChoices && projectChoices.length > 0) {
     actions.push({
@@ -171,7 +182,13 @@ export function buildSessionActions({
     actions.push({ key: 'unread', icon: Mail, label: 'Unread', onSelect: onUnread });
   }
   if (showMarkDone && onMarkDone) {
-    actions.push({ key: 'archive', icon: Archive, label: 'Archive', onSelect: onMarkDone });
+    actions.push({
+      key: 'archive',
+      icon: Archive,
+      label: 'Archive',
+      onSelect: onMarkDone,
+      shortcut: isSessionInView ? 'session-archive-plain' : undefined,
+    });
   }
   if (onDelete) {
     actions.push({ key: 'delete', icon: Trash2, label: 'Delete', onSelect: onDelete });
@@ -196,6 +213,12 @@ export function SessionActionItemContent({ action }: { action: SessionActionDesc
         </span>
       ) : (
         action.label
+      )}
+      {action.shortcut && (
+        <Kbd
+          className="ml-auto pointer-coarse:hidden"
+          keys={comboKeycaps(getShortcutCombo(action.shortcut))}
+        />
       )}
     </>
   );
