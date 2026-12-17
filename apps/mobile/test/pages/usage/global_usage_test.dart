@@ -134,15 +134,15 @@ void main() {
     ]);
 
     test('defaults to the 5-hour window of the first provider, not the fullest one', () {
-      expect(defaultHomeWindow(groups, settled: true), 'claude:session');
-      expect(defaultHomeWindow(groups, settled: false), 'claude:session');
-      expect(defaultHomeWindow([], settled: true), isNull);
+      expect(defaultHomeWindow(groups, firstFetchDone: true), 'claude:session');
+      expect(defaultHomeWindow(groups, firstFetchDone: false), 'claude:session');
+      expect(defaultHomeWindow([], firstFetchDone: true), isNull);
     });
 
-    test('waits for Claude before settling on another provider', () {
+    test('waits for Claude before picking another provider', () {
       final codex = groupUsage([reading('alpha', {'weekly': 3}, provider: 'codex')]);
-      expect(defaultHomeWindow(codex, settled: false), isNull);
-      expect(defaultHomeWindow(codex, settled: true), 'codex:weekly');
+      expect(defaultHomeWindow(codex, firstFetchDone: false), isNull);
+      expect(defaultHomeWindow(codex, firstFetchDone: true), 'codex:weekly');
     });
 
     test('reads the chosen window at the higher of two accounts', () {

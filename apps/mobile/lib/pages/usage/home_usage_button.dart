@@ -12,7 +12,6 @@ import 'usage_cards.dart';
 import 'usage_reader.dart';
 import 'usage_sheet.dart';
 
-/// Home's header ring for the one limit chosen in the Agent Usage settings.
 class HomeUsageButton extends StatelessWidget {
   const HomeUsageButton({super.key, this.source});
 
@@ -31,7 +30,7 @@ class HomeUsageButton extends StatelessWidget {
       builder: (context, usage) {
         var key = prefs.usageHomeWindow;
         if (key == null) {
-          key = defaultHomeWindow(usage.groups, settled: usage.settled);
+          key = defaultHomeWindow(usage.groups, firstFetchDone: usage.firstFetchDone);
           if (key == null) return const SizedBox.shrink();
           _storeDefault(key);
         }

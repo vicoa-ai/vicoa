@@ -1,4 +1,5 @@
-/// Dart twin of the web's `apps/web/lib/global-usage.ts`; keep the two in step.
+/// Targets and grouping mirror the web's `apps/web/lib/global-usage.ts`; keep
+/// the two in step.
 library;
 
 import '/custom_code/utils/machine_utils.dart' as machine_utils;
@@ -41,9 +42,9 @@ String usageProviderLabel(String provider) => _providerLabels[provider] ?? provi
 
 double _tightestOf(Iterable<UsageWindow> windows) => windows.fold(0.0, (max, w) => w.usedPct > max ? w.usedPct : max);
 
-// For a daemon too old to name its account. Two daemons on one account can read
-// a little apart, each caching its answer for 30 s; reset times alone won't do,
-// as every Copilot plan resets at the start of the month.
+// For daemons that name no account. Their 30 s caches let percents differ a
+// little, and reset times alone would merge all Copilot accounts, which reset
+// together monthly.
 const double _pctTolerance = 3;
 const Duration _resetTolerance = Duration(minutes: 2);
 
@@ -135,19 +136,16 @@ String usageWindowKey(String provider, String windowId) => '$provider:$windowId'
 
 String usageKeyProvider(String key) => key.split(':').first;
 
-/// The limit Home's icon shows until one is chosen: the 5-hour window of the
-/// first provider, else its first window. Null while a provider ahead of it may
-/// still answer, as the result is stored.
-String? defaultHomeWindow(List<ProviderUsageGroup> groups, {required bool settled}) {
+/// Prefers the 5-hour (`Session`) window. Null while an earlier provider may
+/// still answer, because the result is stored.
+String? defaultHomeWindow(List<ProviderUsageGroup> groups, {required bool firstFetchDone}) {
   if (groups.isEmpty) return null;
   final group = groups.first;
-  if (!settled && group.provider != providersWithUsageFetcher.first) return null;
+  if (!firstFetchDone && group.provider != providersWithUsageFetcher.first) return null;
   final windows = group.highestWindows;
   return usageWindowKey(group.provider, windows.firstWhere((w) => w.label == 'Session', orElse: () => windows.first).id);
 }
 
-/// The window [key] names, from the account that has used most of it; null when
-/// none reports it.
 UsageWindow? usageWindowFor(List<ProviderUsageGroup> groups, String key) {
   for (final group in groups) {
     for (final window in group.highestWindows) {

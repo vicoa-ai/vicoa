@@ -7,9 +7,8 @@ import '/custom_code/utils/session_liveness.dart' show SessionLiveness;
 import '/pages/agent_chat/components/chat_usage_indicator.dart';
 import 'global_usage.dart';
 
-/// Plan usage shared by Home's icon, the usage sheet and the settings page, so
-/// each machine is asked once. A failed fetch keeps the last reading: one a few
-/// minutes old is more use than one that blinks out.
+/// Shared so each machine is asked once. A failed fetch keeps the last reading:
+/// a slightly old one beats one that blinks out.
 class GlobalUsageSource extends ChangeNotifier {
   GlobalUsageSource({required UsageRpcCaller call, DateTime Function() now = DateTime.now, DateTime Function() asOf = _listsAsOf})
       : _call = call,
@@ -37,14 +36,13 @@ class GlobalUsageSource extends ChangeNotifier {
   int _fetches = 0;
   int _readers = 0;
   bool _notifying = false;
-  bool _settled = false;
+  bool _firstFetchDone = false;
   bool _disposed = false;
 
   List<ProviderUsageGroup> get groups => _groups;
   bool get fetching => _fetches > 0;
 
-  /// Every machine asked so far has answered or failed, at least once.
-  bool get settled => _settled;
+  bool get firstFetchDone => _firstFetchDone;
 
   void setMachines(List<dynamic> machines) {
     _machines = machines;
@@ -98,7 +96,7 @@ class GlobalUsageSource extends ChangeNotifier {
       _regroup();
     }));
     _fetches -= 1;
-    if (_fetches == 0) _settled = true;
+    if (_fetches == 0) _firstFetchDone = true;
     _notify();
   }
 

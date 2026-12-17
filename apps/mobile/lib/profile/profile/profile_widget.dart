@@ -28,8 +28,6 @@ export 'profile_model.dart';
 class ProfileWidget extends StatefulWidget {
   const ProfileWidget({super.key, this.asTab = false});
 
-  /// As a tab there is nothing to close, and the floating tab bar covers the
-  /// bottom of the page.
   final bool asTab;
 
   static String routeName = 'Profile';

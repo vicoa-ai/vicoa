@@ -35,7 +35,7 @@ class UsageSettingsWidget extends StatelessWidget {
     final theme = FlutterFlowTheme.of(context);
     final l10n = AppLocalizations.of(context);
     final prefs = context.watch<FFAppState>().userPreferences;
-    String? chosen(GlobalUsageSource usage) => prefs.usageHomeWindow ?? defaultHomeWindow(usage.groups, settled: usage.settled);
+    String? chosen(GlobalUsageSource usage) => prefs.usageHomeWindow ?? defaultHomeWindow(usage.groups, firstFetchDone: usage.firstFetchDone);
     return UsageReader(
       source: source,
       builder: (context, usage) => Scaffold(

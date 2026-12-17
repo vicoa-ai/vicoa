@@ -10,10 +10,8 @@ import '/pages/tasks/tasks_widget.dart';
 import '/profile/profile/profile_widget.dart';
 import 'main_tabs_controller.dart';
 
-/// The signed-in shell: Agents / Tasks / Automations / Profile as tabs behind a
-/// floating Apple-style bottom tab bar. Tabs build lazily on first visit and
-/// then stay alive in an IndexedStack so each keeps its scroll position,
-/// filters, and streams when switching.
+/// The signed-in shell. Tabs build lazily and then stay alive in an
+/// IndexedStack, so each keeps its scroll position, filters and streams.
 class MainTabsWidget extends StatefulWidget {
   const MainTabsWidget({super.key, this.initialTab = 0});
 

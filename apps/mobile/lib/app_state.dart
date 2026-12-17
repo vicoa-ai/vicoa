@@ -1035,8 +1035,7 @@ class UserPreferences {
   bool tasksShowPriority;
   bool tasksShowProject;
   bool tasksShowLabels;
-  // Agent usage. `usageHomeWindow` is the `usageWindowKey` Home's icon shows,
-  // null until first known; `usageShowLeft` means percent remaining.
+  // Agent usage. `usageHomeWindow` is a `usageWindowKey`, null until first known.
   bool usageOnHome;
   String? usageHomeWindow;
   bool usageShowLeft;
