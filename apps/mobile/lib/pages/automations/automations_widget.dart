@@ -23,10 +23,9 @@ import 'automation_filter_panel.dart';
 import 'automations_model.dart';
 export 'automations_model.dart';
 
-/// Scheduled agent runs, ported from the web dashboard's Automation tab. A
-/// list filterable by status and project, with pause/resume, run-now, and a
-/// bottom-sheet editor. The server computes all fire times; this page only
-/// edits the stored schedule. Rendered as a tab inside the main shell.
+/// Scheduled agent runs, ported from the web dashboard's Automation tab. The
+/// server computes all fire times; this page only edits the stored schedule.
+/// Rendered as a tab inside the main shell.
 class AutomationsWidget extends StatefulWidget {
   const AutomationsWidget({super.key});
 

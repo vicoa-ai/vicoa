@@ -94,20 +94,6 @@ void main() {
     });
   });
 
-  group('completedAutomationsLast', () {
-    test('live rows first, then completed ones, each in the order it had', () {
-      final rows = [
-        _automation('done-1'),
-        _automation('live-1', enabled: true, nextRunAt: _future),
-        _automation('done-2', enabled: true),
-        _automation('paused-1', kind: 'recurring'),
-        _automation('live-2', kind: 'recurring', enabled: true),
-      ];
-      expect(completedAutomationsLast(rows).map(automationId),
-          ['live-1', 'paused-1', 'live-2', 'done-1', 'done-2']);
-    });
-  });
-
   group('automationEditBody', () {
     test('saving a new time on a completed automation turns it on', () {
       final completed = _automation('a', lastRunAt: '2026-12-01T09:00:00Z');

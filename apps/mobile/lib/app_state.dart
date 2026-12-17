@@ -996,6 +996,7 @@ class UserPreferences {
     this.tasksShowPriority = true,
     this.tasksShowProject = true,
     this.tasksShowLabels = true,
+    this.automationsSort,
   });
 
   String? newSessionMachineId;
@@ -1032,6 +1033,8 @@ class UserPreferences {
   bool tasksShowPriority;
   bool tasksShowProject;
   bool tasksShowLabels;
+  // In the shape of `AutomationSort.toJson`.
+  Map<String, dynamic>? automationsSort;
 
   factory UserPreferences.fromJson(Map<String, dynamic> json) => UserPreferences(
         newSessionMachineId: json['newSessionMachineId'] as String?,
@@ -1054,6 +1057,7 @@ class UserPreferences {
         tasksShowPriority: json['tasksShowPriority'] as bool? ?? true,
         tasksShowProject: json['tasksShowProject'] as bool? ?? true,
         tasksShowLabels: json['tasksShowLabels'] as bool? ?? true,
+        automationsSort: switch (json['automationsSort']) { final Map<String, dynamic> saved => saved, _ => null },
       );
 
   Map<String, dynamic> toJson() => {
@@ -1077,6 +1081,7 @@ class UserPreferences {
         'tasksShowPriority': tasksShowPriority,
         'tasksShowProject': tasksShowProject,
         'tasksShowLabels': tasksShowLabels,
+        if (automationsSort != null) 'automationsSort': automationsSort,
       };
 }
 
