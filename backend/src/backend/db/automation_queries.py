@@ -517,10 +517,18 @@ def update_automation(
     schedule-DEFINING field changes. `run_at` is transient (one-time only) — it
     feeds the recompute but isn't a stored column. Toggling `enabled` alone
     (pause/resume) deliberately does NOT recompute, so a one-time automation
-    keeps its stored fire time across a pause."""
+    keeps its stored fire time across a pause.
+
+    A client that loaded a one-time automation before it ran sends a new time
+    without `enabled`, and sends the old time back with any other edit. So for
+    one that has fired, unless `enabled` is sent, a future time switches it on
+    and a past one is dropped."""
     automation = get_automation(db, user_id, automation_id)
     if automation is None:
         return None
+    already_fired = (
+        automation.schedule_kind == "once" and automation.next_run_at is None
+    )
 
     # Pointing at a session (re)takes its snapshot; clearing the target leaves
     # the snapshot as the new-session config unless the PATCH replaces it. While
@@ -565,14 +573,21 @@ def update_automation(
 
     if schedule_touched:
         # Re-anchor interval schedules to the edit so "every N" counts from now.
-        automation.anchor_at = datetime.now(dt_timezone.utc)
-        automation.next_run_at = _resolve_next_run_at(
+        now = datetime.now(dt_timezone.utc)
+        next_run_at = _resolve_next_run_at(
             schedule_kind=automation.schedule_kind,
             frequency=automation.frequency,
             timezone_name=automation.timezone,
             run_at=run_at,
-            anchor=automation.anchor_at,
+            anchor=now,
         )
+        if already_fired and "enabled" not in fields:
+            if next_run_at is not None and next_run_at > now:
+                automation.enabled = True
+            else:
+                next_run_at = None
+        automation.anchor_at = now
+        automation.next_run_at = next_run_at
 
     db.commit()
     return automation

@@ -5,8 +5,8 @@ same CRUD works under the agent RS256-JWT auth used by the CLI, including
 schedule handling, machine scoping, and user scoping.
 """
 
-from datetime import datetime, timezone
-from uuid import uuid4
+from datetime import datetime, timedelta, timezone
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi import FastAPI
@@ -18,6 +18,7 @@ from shared.database.models import AgentInstance, AgentType, Machine, User
 from shared.database.session import get_db
 from servers.api.auth import get_current_user_id
 from servers.api.automations import automation_router
+from servers.scheduler import loop
 
 
 @pytest.fixture
@@ -342,3 +343,109 @@ class TestSessionTarget:
         assert back.json()["agent_instance_id"] is None
         assert back.json()["agent_instance_name"] is None
         assert back.json()["directory"] == "/repo"
+
+
+class TestRescheduleAfterItRan:
+    FUTURE = "2999-01-01T09:00:00Z"
+
+    @pytest.fixture(autouse=True)
+    def sweep_session(self, monkeypatch, db_session_factory):
+        monkeypatch.setattr(loop, "SessionLocal", db_session_factory)
+
+    @staticmethod
+    def _sweep(test_db) -> list[UUID]:
+        claimed = [row["id"] for row in loop._claim_due_blocking()]
+        test_db.expire_all()
+        return claimed
+
+    @staticmethod
+    def _patch(client, automation_id, **fields):
+        resp = client.patch(f"/api/v1/automations/{automation_id}", json=fields)
+        assert resp.status_code == 200, resp.text
+        return resp.json()
+
+    @pytest.fixture
+    def fired(self, client, test_db, test_machine):
+        ran_at = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
+        body = _daily_body(
+            test_machine, schedule_kind="once", frequency=None, run_at=ran_at
+        )
+        automation_id = client.post("/api/v1/automations", json=body).json()["id"]
+        assert self._sweep(test_db) == [UUID(automation_id)]
+        row = client.get(f"/api/v1/automations/{automation_id}").json()
+        assert (row["enabled"], row["next_run_at"]) == (False, None)
+        return automation_id, ran_at
+
+    def test_a_new_time_switches_it_on(self, client, fired):
+        updated = self._patch(
+            client, fired[0], schedule_kind="once", run_at=self.FUTURE
+        )
+        assert updated["enabled"] is True
+        assert updated["next_run_at"].startswith("2999-01-01T09:00:00")
+
+    def test_enabled_false_is_kept(self, client, fired):
+        updated = self._patch(client, fired[0], run_at=self.FUTURE, enabled=False)
+        assert updated["enabled"] is False
+        assert updated["next_run_at"].startswith("2999-01-01T09:00:00")
+
+    def test_turning_it_into_a_recurring_one_switches_it_on(self, client, fired):
+        updated = self._patch(
+            client,
+            fired[0],
+            schedule_kind="recurring",
+            frequency={"kind": "daily", "time": "09:00"},
+        )
+        assert updated["enabled"] is True
+        assert updated["next_run_at"] is not None
+
+    def test_a_title_edit_changes_nothing_else(self, client, fired):
+        before = client.get(f"/api/v1/automations/{fired[0]}").json()
+        updated = self._patch(client, fired[0], title="Renamed")
+        changed = {key for key in before if before[key] != updated[key]}
+        assert changed - {"updated_at"} == {"title"}
+
+    def test_a_prompt_edit_that_sends_the_old_time_back_does_not_run_it_again(
+        self, client, test_db, fired
+    ):
+        automation_id, ran_at = fired
+        updated = self._patch(
+            client, automation_id, prompt="New", schedule_kind="once", run_at=ran_at
+        )
+        assert (updated["enabled"], updated["next_run_at"]) == (False, None)
+        assert self._sweep(test_db) == []
+
+    def test_a_new_time_after_the_old_one_was_sent_back_switches_it_on(
+        self, client, fired
+    ):
+        automation_id, ran_at = fired
+        self._patch(client, automation_id, run_at=ran_at)
+        updated = self._patch(client, automation_id, run_at=self.FUTURE)
+        assert updated["enabled"] is True
+
+    def test_a_past_time_with_enabled_true_runs_now(self, client, test_db, fired):
+        automation_id, ran_at = fired
+        self._patch(client, automation_id, run_at=ran_at, enabled=True)
+        assert self._sweep(test_db) == [UUID(automation_id)]
+
+    def test_one_paused_before_its_time_stays_paused(self, client, test_machine):
+        body = _daily_body(
+            test_machine,
+            schedule_kind="once",
+            frequency=None,
+            run_at="2998-01-01T09:00:00Z",
+            enabled=False,
+        )
+        created = client.post("/api/v1/automations", json=body).json()
+        updated = self._patch(client, created["id"], run_at=self.FUTURE)
+        assert updated["enabled"] is False
+        assert updated["next_run_at"].startswith("2999-01-01T09:00:00")
+
+    def test_a_paused_recurring_one_stays_paused(self, client, test_machine):
+        created = client.post(
+            "/api/v1/automations", json=_daily_body(test_machine, enabled=False)
+        ).json()
+        updated = self._patch(
+            client, created["id"], frequency={"kind": "daily", "time": "10:00"}
+        )
+        assert updated["enabled"] is False
+        assert updated["next_run_at"] != created["next_run_at"]
