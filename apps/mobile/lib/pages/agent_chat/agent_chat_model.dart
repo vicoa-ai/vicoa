@@ -10,6 +10,7 @@ import '/backend/posthog/posthog_analytics.dart';
 import '/custom_code/utils/text_sanitizer.dart';
 import '/custom_code/utils/fetch_with_retry.dart';
 import '/custom_code/utils/chat_annotations.dart';
+import '/custom_code/utils/command_agent.dart';
 import '/custom_code/utils/composer_references.dart';
 import '/custom_code/utils/session_liveness.dart' show SessionLiveness;
 import '/custom_code/utils/file_mention_utils.dart';
@@ -196,21 +197,14 @@ String? latestWebPreviewUrl;
   @override
   VoidCallback? get slashCommandOnStateChanged => onStateChanged;
   @override
-  String? resolveSlashCommandRawAgentType() =>
-      instanceData?['agent_type_name']?.toString() ??
-      instanceData?['agent_type']?.toString();
+  String? resolveSlashCommandAgentId() => commandAgentId(
+        configuredAgent: _sessionConfigMap?['agent'],
+        agentTypeName: instanceData?['agent_type_name']?.toString() ?? instanceData?['agent_type']?.toString(),
+      );
   @override
   String? resolveSlashCommandMachineId() => _resolveMachineId();
   @override
   String? resolveSlashCommandProjectPath() => _resolveProjectAbsolutePath();
-  @override
-  void onSlashCommandFilterTriggered() {
-    // First `/` keystroke this session — kick off a silent background refresh
-    // so newly added custom commands appear on the next keystroke.
-    if (_didRefreshSlashCommands) return;
-    _didRefreshSlashCommands = true;
-    unawaited(refreshSlashCommandsSilently());
-  }
 
   void Function({bool animate})? onScrollToBottomRequested;
 
@@ -497,11 +491,10 @@ String? latestWebPreviewUrl;
     speechErrorMessage = null;
   }
 
-  // Per-chat-page-session refresh guards. The flag is set when *any* fetch
-  // path (chat-open stale check, first-`@`, first-`/`) kicks off, so the
-  // resource is refreshed at most once per chat session.
+  // Per-chat-page-session refresh guard. The flag is set when *any* fetch
+  // path (chat-open stale check, first-`@`) kicks off, so the resource is
+  // refreshed at most once per chat session.
   bool _didRefreshFileMentions = false;
-  bool _didRefreshSlashCommands = false;
   // Disk caches older than this on chat open trigger a background refresh.
   static const Duration _cacheStaleThreshold = Duration(days: 1);
 
@@ -746,15 +739,14 @@ String? latestWebPreviewUrl;
   /// chat input to fetch fresh Claude rate limits from that machine's daemon.
   String? get machineId => _resolveMachineId();
 
-  // Chat-open refresh policy. For each resource:
-  //   * No disk cache → kick off the initial load now (file mentions only —
-  //     slash commands have always-loaded defaults, so they don't need this).
+  // Chat-open refresh policy for file mentions:
+  //   * No disk cache → kick off the initial load now.
   //   * Disk cache older than [_cacheStaleThreshold] → silent background
   //     refresh. The popup isn't open yet, so a `setState` here is fine, but
   //     we still call the silent path for code reuse — the data update lands
   //     before any keystroke could fire `filter*`.
-  //   * Fresh cache → do nothing on open; let the first `@` / `/` keystroke
-  //     trigger the per-session refresh.
+  //   * Fresh cache → do nothing on open; let the first `@` keystroke trigger
+  //     the per-session refresh.
   Future<void> _maybeFreshenFileMentionsOnOpen() async {
     if (_didRefreshFileMentions) return;
     final absolutePath = _resolveProjectAbsolutePath();
@@ -771,22 +763,6 @@ String? latestWebPreviewUrl;
     if (age > _cacheStaleThreshold) {
       _didRefreshFileMentions = true;
       await _refreshFileMentionsSilently();
-    }
-  }
-
-  Future<void> _maybeFreshenSlashCommandsOnOpen() async {
-    if (_didRefreshSlashCommands) return;
-    final age =
-        await actions.SlashCommandsCache.instance.ageOnDisk(slashCommandAgentKey);
-    if (age == null) {
-      // No cache — loadSlashCommands (called separately on chat open) will
-      // fetch. Mark refreshed so first `/` doesn't fire a duplicate.
-      _didRefreshSlashCommands = true;
-      return;
-    }
-    if (age > _cacheStaleThreshold) {
-      _didRefreshSlashCommands = true;
-      await refreshSlashCommandsSilently();
     }
   }
 
@@ -899,8 +875,7 @@ String? latestWebPreviewUrl;
       // `@` of a session (typed or inserted by the Add-to-chat sheet) calls
       // filterFileMentions while fileMentions is still empty and bails with
       // show:false — the panel then can't surface until the user types
-      // another character. Mirrors loadSlashCommands which already re-filters
-      // after every load path.
+      // another character.
       filterFileMentions(fileMentionTextController.text);
       onStateChanged?.call();
     }
@@ -1024,13 +999,7 @@ String? latestWebPreviewUrl;
 
       onStateChanged?.call();
 
-      // Load slash commands in the background. loadSlashCommands sets the
-      // default commands synchronously first, so the `/` menu has fallback
-      // suggestions until the network fetch returns. If a disk cache exists
-      // it's used; if not, network. Either way we follow up with a
-      // staleness check so day-old caches are refreshed transparently.
       unawaited(loadSlashCommands());
-      unawaited(_maybeFreshenSlashCommandsOnOpen());
 
       // File mentions: if no disk cache → load eagerly so first `@` is
       // instant. If cache > 1 day → silent background refresh. Otherwise

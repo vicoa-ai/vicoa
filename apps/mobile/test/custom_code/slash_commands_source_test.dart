@@ -143,8 +143,10 @@ void main() {
       expect(result.source, SlashCommandsSource.rest);
     });
 
-    test('stops retrying a daemon that answered no_handler', () async {
+    test('leaves a machine that answered no_handler alone for a while, then asks again', () async {
       var attempts = 0;
+      var now = DateTime(2026, 12, 17, 9);
+      commandIndexClock = () => now;
       Future<Map<String, dynamic>> fakeCall(
           String _, String __, Map<String, dynamic> ___) async {
         attempts += 1;
@@ -152,13 +154,16 @@ void main() {
       }
 
       await fetchSlashCommands(
-          agentType: 'claude', machineId: 'old', call: fakeCall);
+          agentType: 'claude', machineId: 'asleep', call: fakeCall);
       await fetchSlashCommands(
-          agentType: 'codex', machineId: 'old', call: fakeCall);
+          agentType: 'copilot', machineId: 'asleep', call: fakeCall);
 
-      // One attempt total: later opens skip straight to the DB rather than
-      // burning the server's 3s no-handler grace window again.
       expect(attempts, 1);
+
+      now = now.add(commandIndexRetryAfter);
+      await fetchSlashCommands(
+          agentType: 'copilot', machineId: 'asleep', call: fakeCall);
+      expect(attempts, 2);
     });
 
     test('keeps retrying after a transient timeout', () async {
