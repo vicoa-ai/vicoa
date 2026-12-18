@@ -11,6 +11,9 @@ export default defineConfig({
       '@': fileURLToPath(new URL('.', import.meta.url)),
     },
   },
+  // tsconfig keeps JSX as-is for Next; compile it the way Next does (the
+  // automatic runtime) so .test.tsx files need no React import.
+  esbuild: { jsx: 'automatic' },
   test: {
     environment: 'node',
     include: ['**/*.test.ts', '**/*.test.tsx'],
