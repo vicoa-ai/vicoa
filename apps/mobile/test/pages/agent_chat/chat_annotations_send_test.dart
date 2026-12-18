@@ -6,11 +6,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:vicoa/app_state.dart';
+import 'package:vicoa/custom_code/widgets/reference_chip_controller.dart';
 import 'package:vicoa/pages/agent_chat/agent_chat_model.dart';
 
 AgentChatModel _model() {
   final model = AgentChatModel();
-  model.messageController = TextEditingController();
+  model.messageController = ReferenceChipController();
   model.itemScrollController = ItemScrollController();
   model.instanceId = 'session-1';
   model.instanceData = <String, dynamic>{'status': 'ACTIVE'};

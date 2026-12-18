@@ -137,7 +137,7 @@ class ChatInputArea extends StatelessWidget {
                 if (event is KeyDownEvent &&
                     event.logicalKey == LogicalKeyboardKey.enter &&
                     !HardwareKeyboard.instance.isShiftPressed) {
-                  final message = model.messageController.text;
+                  final message = model.messageController.markdown;
                   if (_canSubmit(message) && !model.isSendingMessage) {
                     FocusScope.of(context).unfocus();
                     onRequestAutoScroll();
@@ -148,8 +148,11 @@ class ChatInputArea extends StatelessWidget {
                 }
                 return KeyEventResult.ignored;
               },
-              child: TextFormField(
+              child: Actions(
+                actions: model.messageController.clipboardActions,
+                child: TextFormField(
                 controller: model.messageController,
+                contextMenuBuilder: model.messageController.buildContextMenu,
                 focusNode: model.messageFocusNode,
                 enabled: canSend,
                 minLines: 1,
@@ -185,6 +188,7 @@ class ChatInputArea extends StatelessWidget {
                 style: FlutterFlowTheme.of(context).bodyMedium.override(
                       fontSize: 17.0,
                     ),
+              ),
               ),
             ),
           ),
@@ -409,7 +413,7 @@ class ChatInputArea extends StatelessWidget {
         },
         onSend: () async {
           HapticFeedback.mediumImpact();
-          final message = model.messageController.text;
+          final message = model.messageController.markdown;
           if (_canSubmit(message)) {
             FocusScope.of(context).unfocus();
             onRequestAutoScroll();

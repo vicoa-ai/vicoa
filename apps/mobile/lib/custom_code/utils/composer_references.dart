@@ -4,21 +4,21 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '/custom_code/actions/index.dart' as actions;
+import '/custom_code/utils/reference_links.dart';
+import '/custom_code/widgets/reference_chip_controller.dart';
 
 /// `#` references: pointing a message at another Vicoa thing.
 ///
 /// `@` mentions a file; `#` mentions a *session*, *task* or *automation*. A
 /// port of the web's `apps/web/lib/composer-references.ts`, kept line-for-line
-/// where it matters so a message reads the same whichever client sent it:
+/// where it matters so a message reads the same whichever client sent it.
 ///
-///  * The **token** (`#VIC-42`) is what the user sees and edits. It is plain
-///    text in the message, so deleting it is just deleting text.
-///  * The **reference** (kind + id + the expanded context block) is composer
-///    state the text field never sees, fetched once when the row is picked.
-///
-/// Nothing re-parses the token to find the entity again (a title-derived slug
-/// is not a stable key). [activeReferences] reconciles the two by presence: a
-/// reference counts only while its token is still somewhere in the text.
+/// A pick writes a link into the draft, `[#VIC-42](/dashboard/tasks/<id>)`
+/// (reference_links.dart), which the composer draws as a chip. The link is
+/// the reference: it carries the id, so a restored draft, a pasted link and a
+/// picked row all count the same, and deleting the chip drops it. What the
+/// agent is told about each one (its context block) is fetched beside the
+/// draft and sent under the text.
 
 /// One row of the `#` panel, as `GET /api/v1/references` returns it.
 class ReferenceCandidate {
@@ -206,24 +206,62 @@ TriggerToken? detectTriggerToken(String text, int cursor, String trigger) {
   );
 }
 
-/// Add a pick, replacing any earlier reference that produced the same token.
-///
-/// Two entities can slugify alike ("Fix the bug" twice). Keeping both would
-/// attach two blocks for one visible token, so the newest pick wins.
+/// How far back from the caret a `#` still opens the panel. Titles run to a
+/// few words; past this the `#` is something else (an issue number, a
+/// heading) and the text after it is just the message.
+const int _maxReferenceQuery = 64;
+
+/// The `#` query the caret is typing, spaces included, so a title can be
+/// searched by its words (`#fix diff editor`). A chip or a line break ends
+/// the search. Whether a query with a space is still a query is for the panel
+/// to judge: it stops asking once one finds nothing.
+TriggerToken? detectReferenceQuery(String text, int cursor) {
+  final floor = math.max(0, cursor - _maxReferenceQuery - 1);
+  for (var i = cursor - 1; i >= floor; i--) {
+    final ch = text[i];
+    if (ch == '\n' || ch == kChipChar) return null;
+    if (ch != '#') continue;
+    if (i > 0 && !_whitespace.hasMatch(text[i - 1])) return null;
+    final query = text.substring(i + 1, cursor);
+    if (query.startsWith(_whitespace)) return null;
+    return TriggerToken(i, cursor, query);
+  }
+  return null;
+}
+
+/// Add [next], replacing what was known about the same item.
 List<ComposerReference> addReference(
   List<ComposerReference> refs,
   ComposerReference next,
 ) =>
-    [...refs.where((r) => r.token != next.token), next];
+    [...refs.where((r) => !(r.kind == next.kind && r.id == next.id)), next];
 
-/// The references whose token still appears in the draft.
+String fallbackLinkContext(String kind, String id, String label) => '${_kindNoun[kind] ?? 'Session'} $label\nid: $id';
+
+/// The references [text] links to, first-linked first, each once: what is
+/// known about each, else what its link says.
 List<ComposerReference> activeReferences(
-  List<ComposerReference> refs,
+  List<ComposerReference> known,
   String text,
-) =>
-    refs.where((ref) => text.contains('#${ref.token}')).toList();
+) {
+  final out = <ComposerReference>[];
+  for (final link in referenceLinksIn(text)) {
+    final kind = link.target.kind.name;
+    final id = link.target.id;
+    if (out.any((r) => r.kind == kind && r.id == id)) continue;
+    out.add(known.where((r) => r.kind == kind && r.id == id).firstOrNull ??
+        ComposerReference(
+          kind: kind,
+          id: id,
+          token: link.label.replaceFirst(RegExp('^#'), ''),
+          label: link.label,
+          context: fallbackLinkContext(kind, id, link.label),
+        ));
+  }
+  return out;
+}
 
-const String _blockHeader = 'Referenced with # in Vicoa:';
+const String referenceBlockHeader = 'Referenced with # in Vicoa:';
 
 /// The context block appended to the outgoing message.
 ///
@@ -236,7 +274,7 @@ String buildReferenceBlock(List<ComposerReference> refs) {
       .where((block) => block.isNotEmpty)
       .toList();
   if (blocks.isEmpty) return '';
-  return [_blockHeader, '', blocks.join('\n\n')].join('\n');
+  return [referenceBlockHeader, '', blocks.join('\n\n')].join('\n');
 }
 
 /// Typed text + reference blocks, in the order the agent reads.
@@ -261,7 +299,7 @@ List<String> referencedTaskIds(List<ComposerReference> refs) {
 }
 
 /// The `#` picker's state for one composer: the panel (query → candidates)
-/// and the references picked into the current draft.
+/// and what is known about the items the draft links to.
 ///
 /// The `@` panel filters a local file index; this one asks the server on
 /// every (debounced) keystroke, because sessions, tasks and automations only
@@ -279,9 +317,8 @@ mixin ComposerReferenceMixin {
   /// on it, the way it does on `fileMentionSuggestionsRevision`.
   int referenceRevision = 0;
 
-  /// `#` picks for the next message. Not persisted with the draft: the token
-  /// survives as plain text, the attached context does not, which is better
-  /// than silently re-attaching context the user can no longer see.
+  /// What is known about each item the draft links to: the picker's row until
+  /// the full block arrives.
   List<ComposerReference> pendingReferences = [];
 
   static const Duration referenceDebounce = Duration(milliseconds: 150);
@@ -290,7 +327,11 @@ mixin ComposerReferenceMixin {
   int _referenceQuerySequence = 0;
   String? _referenceQuery;
 
-  TextEditingController get referenceTextController;
+  TriggerToken? _deadEndQuery;
+
+  final Set<String> _requestedReferences = {};
+
+  ReferenceChipController get referenceTextController;
   VoidCallback? get referenceOnStateChanged;
 
   /// Whether `#` opens the picker on this composer. The chat turns it off for
@@ -298,6 +339,10 @@ mixin ComposerReferenceMixin {
   /// things, and a referenced task would be noted against someone else's
   /// session.
   bool get referencesEnabled => true;
+
+  /// The `@` panel is open. A `#` query runs on past spaces, so it can also
+  /// cover an `@` word being typed; `@` wins.
+  bool get referencesYieldToMentions => false;
 
   /// The session doing the referencing; dropped from the candidates.
   String? get referenceExcludeSessionId => null;
@@ -331,12 +376,15 @@ mixin ComposerReferenceMixin {
 
   /// Open, update or close the panel for the caret's position in [text].
   void filterReferences(String text) {
-    if (!referencesEnabled || referencesUnavailable) {
+    syncReferenceDetails();
+    if (!referencesEnabled || referencesUnavailable || referencesYieldToMentions) {
       hideReferenceSuggestions();
       return;
     }
-    final token = detectTriggerToken(text, _referenceCaret(text), '#');
-    if (token == null) {
+    final token = detectReferenceQuery(text, _referenceCaret(text));
+    final settled = _deadEndQuery;
+    if (token == null ||
+        (settled != null && settled.start == token.start && token.query.startsWith(settled.query))) {
       hideReferenceSuggestions();
       return;
     }
@@ -355,6 +403,11 @@ mixin ComposerReferenceMixin {
       try {
         final items = await fetchReferenceCandidates(token.query);
         if (sequence != _referenceQuerySequence) return;
+        if (items.isEmpty && token.query.contains(_whitespace)) {
+          _deadEndQuery = token;
+          hideReferenceSuggestions();
+          return;
+        }
         referenceCandidates = items;
       } on actions.ApiException catch (e) {
         if (sequence != _referenceQuerySequence) return;
@@ -389,49 +442,55 @@ mixin ComposerReferenceMixin {
     if (changed) _notifyReferences();
   }
 
-  /// A row was picked: swap the partial `#` token for the row's token, record
-  /// the reference from what the panel already knew, then upgrade it in place
-  /// when the full block arrives (a failed fetch keeps the one-line fallback).
+  /// A row was picked: a chip takes the place of the `#` query, the row
+  /// stands in for the item until its full block arrives (a failed fetch
+  /// keeps the one-line fallback).
   void insertReference(ReferenceCandidate item) {
-    final text = referenceTextController.text;
-    final token = detectTriggerToken(text, _referenceCaret(text), '#');
-    final next = token != null
-        ? replaceTriggerToken(text, token, '#', item.token)
-        : (
-            text: '$text#${item.token} ',
-            cursor: text.length + item.token.length + 2,
-          );
-    referenceTextController.value = TextEditingValue(
-      text: next.text,
-      selection: TextSelection.collapsed(offset: next.cursor),
-    );
-    pendingReferences = addReference(
-      pendingReferences,
-      ComposerReference.fromCandidate(item),
-    );
+    final kind = referenceKindNamed(item.kind);
+    if (kind == null) return;
+    final controller = referenceTextController;
+    final text = controller.text;
+    final caret = _referenceCaret(text);
+    final token = detectReferenceQuery(text, caret);
+    controller.replaceRangeWithChip(token?.start ?? caret, caret, ComposerChip((kind: kind, id: item.id), '#${item.token}'));
+    if (!pendingReferences.any((r) => r.kind == item.kind && r.id == item.id)) {
+      pendingReferences = addReference(pendingReferences, ComposerReference.fromCandidate(item));
+    }
+    _deadEndQuery = null;
     hideReferenceSuggestions();
     _notifyReferences();
+    _requestReference(item.kind, item.id);
+  }
 
-    unawaited(fetchReferenceDetail(item.kind, item.id).then((detail) {
-      bool same(ComposerReference ref) =>
-          detail != null && ref.kind == detail.kind && ref.id == detail.id;
-      // Gone already (the draft was sent or the pick replaced): nothing to do.
-      if (!pendingReferences.any(same)) return;
-      pendingReferences = [
-        for (final ref in pendingReferences) same(ref) ? detail! : ref,
-      ];
+  /// Ask for the block of each chip nothing has been asked for yet: a link
+  /// that came with a restored draft, a paste or a queued message put back.
+  void syncReferenceDetails() {
+    if (!referencesEnabled || referencesUnavailable) return;
+    for (final chip in referenceTextController.chips) {
+      _requestReference(chip.target.kind.name, chip.target.id);
+    }
+  }
+
+  void _requestReference(String kind, String id) {
+    if (!_requestedReferences.add('$kind:$id')) return;
+    unawaited(fetchReferenceDetail(kind, id).then((detail) {
+      if (detail == null || !_requestedReferences.contains('$kind:$id')) return;
+      pendingReferences = addReference(pendingReferences, detail);
       _notifyReferences();
     }));
   }
 
-  /// The picks whose token is still in [text]: what a send would attach.
-  List<ComposerReference> liveReferences(String text) =>
-      activeReferences(pendingReferences, text.trim());
+  /// What a send of [markdown] attaches: its links, each with what is known
+  /// about it.
+  List<ComposerReference> liveReferences(String markdown) =>
+      activeReferences(pendingReferences, markdown.trim());
 
   /// Forget the picks (after a send). The panel closes too.
   void clearPendingReferences() {
     final hadRefs = pendingReferences.isNotEmpty;
     pendingReferences = [];
+    _requestedReferences.clear();
+    _deadEndQuery = null;
     hideReferenceSuggestions();
     if (hadRefs) _notifyReferences();
   }

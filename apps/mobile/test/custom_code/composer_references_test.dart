@@ -3,10 +3,15 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:vicoa/custom_code/actions/index.dart' as actions;
 import 'package:vicoa/custom_code/utils/composer_references.dart';
+import 'package:vicoa/custom_code/widgets/reference_chip_controller.dart';
+
+const _taskId = '11111111-1111-4111-8111-111111111111';
+const _sessionId = '22222222-2222-4222-8222-222222222222';
+const _taskLink = '[#VIC-42](/dashboard/tasks/$_taskId)';
 
 ComposerReference ref({
   String kind = 'task',
-  String id = 'task-1',
+  String id = _taskId,
   String token = 'VIC-42',
   String label = 'Fix the diff editor',
   String context = 'Task VIC-42 — Fix the diff editor',
@@ -16,7 +21,7 @@ ComposerReference ref({
 
 const _task = ReferenceCandidate(
   kind: 'task',
-  id: 'task-1',
+  id: _taskId,
   label: 'Fix the diff editor',
   token: 'VIC-42',
   meta: 'Vicoa',
@@ -29,19 +34,24 @@ class _FakeComposer with ComposerReferenceMixin {
   _FakeComposer({this.enabled = true});
 
   final bool enabled;
-  final controller = TextEditingController();
+  bool mentionOpen = false;
+  final controller = ReferenceChipController();
   List<ReferenceCandidate> candidates = const [_task];
   Object? error;
   ComposerReference? detail;
   final queries = <String>[];
   int notifications = 0;
 
+  final detailRequests = <String>[];
+
   @override
-  TextEditingController get referenceTextController => controller;
+  ReferenceChipController get referenceTextController => controller;
   @override
   VoidCallback? get referenceOnStateChanged => () => notifications++;
   @override
   bool get referencesEnabled => enabled;
+  @override
+  bool get referencesYieldToMentions => mentionOpen;
 
   @override
   Future<List<ReferenceCandidate>> fetchReferenceCandidates(
@@ -53,8 +63,10 @@ class _FakeComposer with ComposerReferenceMixin {
 
   @override
   Future<ComposerReference?> fetchReferenceDetail(
-          String kind, String id) async =>
-      detail;
+      String kind, String id) async {
+    detailRequests.add('$kind:$id');
+    return detail;
+  }
 
   /// Type [text] with the caret at [caret] (end by default), as onChanged would.
   void type(String text, [int? caret]) {
@@ -62,7 +74,7 @@ class _FakeComposer with ComposerReferenceMixin {
       text: text,
       selection: TextSelection.collapsed(offset: caret ?? text.length),
     );
-    filterReferences(text);
+    filterReferences(controller.text);
   }
 }
 
@@ -122,32 +134,62 @@ void main() {
     });
   });
 
+  group('detectReferenceQuery', () {
+    test('runs on past spaces, so a title can be searched by its words', () {
+      const text = 'see #fix diff editor';
+      expect(detectReferenceQuery(text, text.length), const TriggerToken(4, 20, 'fix diff editor'));
+    });
+
+    test('ends at a chip or a line break', () {
+      const chip = 'see #VIC-42 $kChipChar more';
+      expect(detectReferenceQuery(chip, chip.length), isNull);
+      expect(detectReferenceQuery('#one\ntwo', 8), isNull);
+    });
+
+    test('ignores a # glued to a word or followed by a space', () {
+      expect(detectReferenceQuery('issue#42', 8), isNull);
+      expect(detectReferenceQuery('# heading', 9), isNull);
+    });
+
+    test('gives up on a # too far back', () {
+      final text = '#${'a' * 70}';
+      expect(detectReferenceQuery(text, text.length), isNull);
+    });
+  });
+
   group('addReference', () {
-    test('replaces an earlier pick that slugified to the same token', () {
-      final first = ref(id: 'a', token: 'fix-the-bug');
-      final second = ref(id: 'b', token: 'fix-the-bug');
+    test('replaces what was known about the same item', () {
+      final first = ref(context: 'Task "Fix"');
+      final second = ref(context: 'Task VIC-42: Fix\nstatus: todo');
       expect(addReference([first], second), [second]);
     });
 
-    test('keeps references with distinct tokens, in pick order', () {
-      final task = ref(token: 'VIC-42');
-      final session = ref(kind: 'session', id: 's', token: 'zesty-quartz');
-      expect(addReference([task], session).map((r) => r.token),
-          ['VIC-42', 'zesty-quartz']);
+    test('keeps distinct items, in pick order', () {
+      final task = ref();
+      final session = ref(kind: 'session', id: _sessionId, token: 'zesty-quartz');
+      expect(addReference([task], session).map((r) => r.token), ['VIC-42', 'zesty-quartz']);
     });
   });
 
   group('activeReferences', () {
-    test('drops a reference whose token the user deleted', () {
-      final kept = ref(token: 'VIC-42');
-      final removed = ref(id: 'gone', token: 'zesty-quartz');
-      expect(activeReferences([kept, removed], 'work on #VIC-42 please'),
-          [kept]);
+    test('pairs each link with what is known about it, each once', () {
+      final known = ref();
+      expect(activeReferences([known], 'work on $_taskLink, then $_taskLink'), [known]);
     });
 
-    test('requires the "#" too, so bare prose does not resurrect a reference',
-        () {
-      expect(activeReferences([ref(token: 'VIC-42')], 'see VIC-42'), isEmpty);
+    test('drops a reference whose link the user deleted', () {
+      expect(activeReferences([ref()], 'work on it please'), isEmpty);
+    });
+
+    test('a bare #token is just text', () {
+      expect(activeReferences([ref()], 'see #VIC-42'), isEmpty);
+    });
+
+    test('a link nothing was fetched for is sent as its link says', () {
+      final refs = activeReferences(const [], 'see [#zesty-quartz](/dashboard/sessions/$_sessionId)');
+      expect(refs.single.kind, 'session');
+      expect(refs.single.id, _sessionId);
+      expect(refs.single.context, 'Session #zesty-quartz\nid: $_sessionId');
     });
   });
 
@@ -200,9 +242,9 @@ void main() {
     test('stands in for the expansion until (or unless) it arrives', () {
       final composed = ComposerReference.fromCandidate(_task);
       expect(composed.token, 'VIC-42');
-      expect(composed.context, 'Task "Fix the diff editor"\nVicoa · id: task-1');
+      expect(composed.context, 'Task "Fix the diff editor"\nVicoa · id: $_taskId');
       // A send in the fetch window still carries something resolvable.
-      expect(buildReferenceBlock([composed]), contains('id: task-1'));
+      expect(buildReferenceBlock([composed]), contains('id: $_taskId'));
     });
 
     test('parses the API shape, including the project', () {
@@ -234,7 +276,7 @@ void main() {
       await _pastDebounce();
       expect(c.queries, ['']);
       expect(c.isLoadingReferences, isFalse);
-      expect(c.referenceCandidates.single.id, 'task-1');
+      expect(c.referenceCandidates.single.id, _taskId);
     });
 
     test('only the last of several quick keystrokes queries', () async {
@@ -246,32 +288,78 @@ void main() {
       expect(c.queries, ['VIC']);
     });
 
-    test('closes and drops the rows once the caret leaves the token',
+    test('closes and drops the rows once the caret leaves the line',
         () async {
       final c = _FakeComposer();
       c.type('#VIC');
       await _pastDebounce();
-      c.type('#VIC done');
+      c.type('#VIC\ndone');
       expect(c.showReferenceSuggestions, isFalse);
       expect(c.referenceCandidates, isEmpty);
     });
 
-    test('a pick replaces the partial token and upgrades to the full block',
+    test('searches a title by its words', () async {
+      final c = _FakeComposer();
+      c.type('see #fix diff');
+      await _pastDebounce();
+      expect(c.queries, ['fix diff']);
+      expect(c.showReferenceSuggestions, isTrue);
+    });
+
+    test('a query with a space that finds nothing is prose until edited back', () async {
+      final c = _FakeComposer()..candidates = const [];
+      c.type('#fix diff');
+      await _pastDebounce();
+      expect(c.showReferenceSuggestions, isFalse);
+
+      c.type('#fix diff editor');
+      await _pastDebounce();
+      expect(c.showReferenceSuggestions, isFalse);
+      expect(c.queries, ['fix diff']);
+
+      c.type('#fix');
+      expect(c.showReferenceSuggestions, isTrue);
+    });
+
+    test('a query without a space stays open on no rows', () async {
+      final c = _FakeComposer()..candidates = const [];
+      c.type('#zzz');
+      await _pastDebounce();
+      expect(c.showReferenceSuggestions, isTrue);
+    });
+
+    test('yields to the @ panel', () {
+      final c = _FakeComposer()..mentionOpen = true;
+      c.type('#fix @src');
+      expect(c.showReferenceSuggestions, isFalse);
+    });
+
+    test('a pick puts a chip in place of the query and upgrades to the full block',
         () async {
       final c = _FakeComposer()
         ..detail = ref(context: 'Task VIC-42: Fix the diff editor\nstatus: todo');
-      c.type('see #VI');
+      c.type('see #fix the');
       await _pastDebounce();
 
       c.insertReference(_task);
-      expect(c.controller.text, 'see #VIC-42 ');
-      expect(c.controller.selection.baseOffset, 'see #VIC-42 '.length);
+      expect(c.controller.text, 'see $kChipChar ');
+      expect(c.controller.markdown, 'see $_taskLink ');
+      expect(c.controller.selection.baseOffset, 'see $kChipChar '.length);
       expect(c.showReferenceSuggestions, isFalse);
       expect(c.pendingReferences.single.context,
-          'Task "Fix the diff editor"\nVicoa · id: task-1');
+          'Task "Fix the diff editor"\nVicoa · id: $_taskId');
 
       await Future<void>.delayed(Duration.zero);
       expect(c.pendingReferences.single.context, contains('status: todo'));
+      expect(c.liveReferences(c.controller.markdown).single.context, contains('status: todo'));
+    });
+
+    test('a pick keeps the space that follows', () async {
+      final c = _FakeComposer();
+      c.type('see #VI next', 7);
+      c.insertReference(_task);
+      expect(c.controller.markdown, 'see $_taskLink next');
+      expect(c.controller.selection.baseOffset, 5);
     });
 
     test('a failed expansion keeps the one-line fallback', () async {
@@ -279,7 +367,17 @@ void main() {
       c.type('#');
       c.insertReference(_task);
       await Future<void>.delayed(Duration.zero);
-      expect(c.pendingReferences.single.context, contains('id: task-1'));
+      expect(c.pendingReferences.single.context, contains('id: $_taskId'));
+    });
+
+    test('a link that came with a restored draft has its block fetched once', () async {
+      final c = _FakeComposer()..detail = ref(context: 'Task VIC-42: Fix\nstatus: todo');
+      c.controller.setMarkdown('continue $_taskLink');
+      c.syncReferenceDetails();
+      c.syncReferenceDetails();
+      await Future<void>.delayed(Duration.zero);
+      expect(c.detailRequests, ['task:$_taskId']);
+      expect(c.liveReferences(c.controller.markdown).single.context, contains('status: todo'));
     });
 
     test('a 404 turns the trigger off for good', () async {
@@ -316,7 +414,7 @@ void main() {
       c.insertReference(_task);
       c.clearPendingReferences();
       expect(c.pendingReferences, isEmpty);
-      expect(c.liveReferences('#VIC-42'), isEmpty);
+      expect(c.liveReferences(_taskLink).single.context, 'Task #VIC-42\nid: $_taskId');
     });
   });
 }

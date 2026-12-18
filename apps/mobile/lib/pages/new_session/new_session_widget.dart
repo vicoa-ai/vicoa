@@ -103,7 +103,7 @@ class _NewSessionWidgetState extends State<NewSessionWidget>
     // this specific task.
     if (widget.initialPrompt != null &&
         widget.initialPrompt!.trim().isNotEmpty) {
-      _model.promptController.text = widget.initialPrompt!;
+      _model.promptController.setMarkdown(widget.initialPrompt!);
     }
 
     animationsMap.addAll({
@@ -704,8 +704,11 @@ class _NewSessionWidgetState extends State<NewSessionWidget>
           // Text input
           Container(
             decoration: BoxDecoration(borderRadius: BorderRadius.circular(20.0)),
-            child: TextField(
+            child: Actions(
+              actions: _model.promptController.clipboardActions,
+              child: TextField(
               controller: _model.promptController,
+              contextMenuBuilder: _model.promptController.buildContextMenu,
               focusNode: _model.promptFocusNode,
               minLines: 1,
               maxLines: 7,
@@ -730,6 +733,7 @@ class _NewSessionWidgetState extends State<NewSessionWidget>
                 contentPadding: EdgeInsetsDirectional.all(8.0),
               ),
               style: theme.bodyMedium.override(fontSize: 17.0),
+            ),
             ),
           ),
           SizedBox(height: 4.0),

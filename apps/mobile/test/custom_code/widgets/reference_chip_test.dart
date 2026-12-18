@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:vicoa/custom_code/utils/reference_items.dart';
+import 'package:vicoa/custom_code/utils/reference_links.dart';
 import 'package:vicoa/custom_code/widgets/markdown_text_builder.dart';
 import 'package:vicoa/custom_code/widgets/reference_chip.dart';
 import 'package:vicoa/custom_code/widgets/transcript_selection.dart';
@@ -89,6 +90,16 @@ void main() {
     ]))))));
     expect(doubled, closeTo(2 * tester.getRect(find.byType(ReferenceChip)).height, 1.0));
   }, textScale: 2.0);
+
+  testWidgets('leaves a gap to the chip on the next line', (tester) => api.run(() async {
+        const line = TextStyle(fontSize: 17.0, height: 1.4);
+        await tester.pumpWidget(MaterialApp(home: Scaffold(body: Text.rich(TextSpan(style: line, children: [
+          referenceChipSpan((kind: ReferenceKind.task, id: alpha), '#VIC-42', line),
+          referenceChipSpan((kind: ReferenceKind.session, id: session), '#fix', line),
+        ])))));
+        await tester.pumpAndSettle();
+        expect(tester.getRect(find.byType(ReferenceChip).first).height, lessThan(17.0 * 1.4 - 3.0));
+      }));
 
   messageTest('is copied with the sentence around it', 'Filed [#VIC-42](/dashboard/tasks/$alpha) just now.', (tester) async {
     final gesture = await tester.startGesture(tester.getTopLeft(find.textContaining('just now', findRichText: true)) + const Offset(4.0, 10.0), kind: PointerDeviceKind.touch);

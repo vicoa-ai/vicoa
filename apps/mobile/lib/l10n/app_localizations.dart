@@ -680,6 +680,12 @@ abstract class AppLocalizations {
   /// **'Queued messages'**
   String get agentChatQueuedSheetTitle;
 
+  /// No description provided for @agentChatReferenceDetails.
+  ///
+  /// In en, this message translates to:
+  /// **'Reference details'**
+  String get agentChatReferenceDetails;
+
   /// No description provided for @agentChatRenameFailed.
   ///
   /// In en, this message translates to:
