@@ -14,6 +14,7 @@ import {
 import { RelatedPosts } from '@/components/blog/related-posts';
 import { BlogTableOfContents } from '@/components/blog/table-of-contents';
 import { MdxPre } from '@/components/blog/mdx-pre';
+import { MdxTable } from '@/components/blog/mdx-table';
 import { BlogImage } from '@/components/blog/blog-image';
 import { BlogCover } from '@/components/blog/blog-cover';
 import { pageMetadata } from '@/lib/seo';
@@ -220,7 +221,9 @@ export default async function BlogPostPage(props: BlogPostPageProps) {
           <div className="grid lg:grid-cols-[minmax(0,3fr)_minmax(16rem,1fr)] gap-12">
             <div className="min-w-0">
               <div className="prose prose-lg prose-neutral dark:prose-invert max-w-none">
-                <MDXContent components={{ pre: MdxPre, img: BlogImage }} />
+                <MDXContent
+                  components={{ pre: MdxPre, img: BlogImage, table: MdxTable }}
+                />
               </div>
 
               {/* Tags */}

@@ -11,6 +11,7 @@ import {
   type VsFrontmatter,
 } from '@/lib/vs-source';
 import { MdxPre } from '@/components/blog/mdx-pre';
+import { MdxTable } from '@/components/blog/mdx-table';
 import { BlogImage } from '@/components/blog/blog-image';
 import { Callout } from '@/components/vs/vs-callout';
 import { ChooseCards, ChooseCard } from '@/components/vs/choice-cards';
@@ -36,6 +37,7 @@ const OG_FALLBACK = '/images/hero.png';
 const mdxComponents = {
   pre: MdxPre,
   img: BlogImage,
+  table: MdxTable,
   Callout,
   ChooseCards,
   ChooseCard,

@@ -535,6 +535,25 @@
     }
   }
 
+  /* The scroll box from mdx-table.tsx starts its own formatting context, so
+     the table's margins would stop collapsing with its neighbours'; the box
+     carries them instead. 1.75em = fumadocs-ui prose's 2em table margin at
+     its .875em font size. */
+  .prose .mdx-table {
+    margin-top: 1.75em;
+    margin-bottom: 1.75em;
+  }
+  .prose > .mdx-table:first-child {
+    margin-top: 0;
+  }
+  .prose > .mdx-table:last-child {
+    margin-bottom: 0;
+  }
+  .prose .mdx-table > table {
+    margin-top: 0;
+    margin-bottom: 0;
+  }
+
   /* Comparison (/vs) tables: scroll horizontally on small screens instead of
      overflowing, emphasize the header row + the leading (row-label) column. */
   .vs-prose table {
