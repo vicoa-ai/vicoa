@@ -454,7 +454,7 @@ export function TaskDialog({
             wrapperClassName="flex min-h-0 flex-1 flex-col"
             containerClassName="flex min-h-0 flex-1 flex-col"
             className={cn(
-              'min-h-24 w-full flex-1 overflow-y-auto bg-transparent text-sm leading-relaxed',
+              'min-h-24 w-full flex-1 overflow-y-auto bg-transparent text-sm leading-6',
               'custom-scrollbar outline-none',
             )}
           />
