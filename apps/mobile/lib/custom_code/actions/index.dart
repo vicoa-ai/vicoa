@@ -21,7 +21,6 @@ export 'supabase_generate_referral_code.dart' show supabaseGenerateReferralCode;
 export 'supabase_upload_surveys.dart' show supabaseUploadSurveys;
 export 'supabase_validate_referral_code.dart' show supabaseValidateReferralCode;
 export 'supabase_get_referrer_id.dart' show supabaseGetReferrerId;
-export 'supabase_fetch_app_version.dart' show supabaseFetchAppVersion;
 export 'supabase_sync_up.dart' show supabaseSyncUp;
 export 'supabase_sync_profile.dart' show supabaseSyncProfile;
 export 'supabase_sync_down.dart' show supabaseSyncDown;

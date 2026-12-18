@@ -319,9 +319,7 @@ class _VersionUpdateDialogWidgetState extends State<VersionUpdateDialogWidget>
                           logFirebaseEvent(
                               'VERSION_UPDATE_DIALOG_UPDATE_NOW_BTN_ON_');
                           HapticFeedback.lightImpact();
-                          await launchURL(
-                              'https://apps.apple.com/app/id6751626168');
-                          Navigator.pop(context);
+                          Navigator.pop(context, true);
                         },
                         text: AppLocalizations.of(context)
                             .versionUpdateDialogUpdateNow,
@@ -368,7 +366,7 @@ class _VersionUpdateDialogWidgetState extends State<VersionUpdateDialogWidget>
                           logFirebaseEvent(
                               'VERSION_UPDATE_DIALOG_ILL_D_O_I_T_L_A_T_');
                           HapticFeedback.lightImpact();
-                          Navigator.pop(context);
+                          Navigator.pop(context, false);
                         },
                         text: AppLocalizations.of(context)
                             .versionUpdateDialogLater,

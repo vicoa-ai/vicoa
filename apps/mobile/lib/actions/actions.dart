@@ -9,7 +9,7 @@ import '/flutter_flow/flutter_flow_util.dart';
 import '/profile/version_update_dialog/version_update_dialog_widget.dart';
 import '/components/review_dialog/review_dialog_widget.dart';
 import '/custom_code/actions/index.dart' as actions;
-import '/flutter_flow/custom_functions.dart' as functions;
+import '/custom_code/utils/store_update.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:flutter/material.dart';
 import 'package:purchases_flutter/purchases_flutter.dart';
@@ -70,34 +70,34 @@ Future postAuth(
 }
 
 Future checkVersion(BuildContext context) async {
-  String? latestVersion;
-
   FFAppState().appVersion = '1.8.3';
-  if (FFAppState().appVersion == FFAppState().setting.versionNotified) {
+  final update = await findStoreUpdate();
+  if (update == null || update.notifiedKey == FFAppState().setting.versionNotified) {
     return;
   }
-  latestVersion = await actions.supabaseFetchAppVersion();
-  if (functions.isNewerVersion(FFAppState().appVersion, latestVersion!)) {
-    await showDialog(
-      context: context,
-      builder: (dialogContext) {
-        return Dialog(
-          elevation: 0,
-          insetPadding: EdgeInsets.zero,
-          backgroundColor: Colors.transparent,
-          alignment: AlignmentDirectional(0.0, 0.0)
-              .resolve(Directionality.of(context)),
-          child: Container(
-            width: MediaQuery.sizeOf(context).width * 0.8,
-            child: VersionUpdateDialogWidget(),
-          ),
-        );
-      },
-    );
+  if (!context.mounted) return;
+  final wantsUpdate = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) {
+      return Dialog(
+        elevation: 0,
+        insetPadding: EdgeInsets.zero,
+        backgroundColor: Colors.transparent,
+        alignment: AlignmentDirectional(0.0, 0.0)
+            .resolve(Directionality.of(context)),
+        child: Container(
+          width: MediaQuery.sizeOf(context).width * 0.8,
+          child: VersionUpdateDialogWidget(),
+        ),
+      );
+    },
+  );
 
-    FFAppState().updateSettingStruct(
-      (e) => e..versionNotified = FFAppState().appVersion,
-    );
+  FFAppState().updateSettingStruct(
+    (e) => e..versionNotified = update.notifiedKey,
+  );
+  if (wantsUpdate == true) {
+    await installStoreUpdate(update);
   }
 }
 
