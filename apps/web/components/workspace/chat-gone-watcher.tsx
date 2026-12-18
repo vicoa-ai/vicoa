@@ -13,13 +13,16 @@ function isGone(status: string | null | undefined): boolean {
  * Closes a chat tab when its session is archived or deleted while the tab is
  * open, from this window or anywhere else (the list and the message store
  * both take status changes off the live connection). Only the change counts:
- * an archived session opened on purpose keeps its tab.
+ * an archived session opened on purpose keeps its tab. So a stored copy's
+ * status doesn't count: the session may have been archived since the last visit.
  */
 export function ChatGoneWatcher({ instanceId, onGone }: { instanceId: string; onGone: (id: string) => void }) {
-  const { recentInstances } = useAgentDashboard();
+  const { recentInstances, isStoredList } = useAgentDashboard();
   const entry = useMessageStoreEntry(instanceId);
-  const listed = recentInstances.find((row) => row.id === instanceId)?.status ?? null;
-  const loaded = entry?.instance?.status ?? null;
+  const listed = isStoredList
+    ? null
+    : (recentInstances.find((row) => row.id === instanceId)?.status ?? null);
+  const loaded = entry?.lastFetchedAt ? (entry.instance?.status ?? null) : null;
   const gone = isGone(listed) || isGone(loaded);
   const known = listed !== null || loaded !== null;
   const wasRef = useRef<boolean | null>(null);

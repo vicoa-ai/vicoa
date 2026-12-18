@@ -17,6 +17,7 @@ import {
 import { Kbd } from '@/components/ui/kbd';
 import { cn } from '@/lib/utils';
 import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
+import { signOutBrowser } from '@/lib/auth/sign-out';
 import { createClient } from '@/lib/auth/supabase-client';
 import { getDesktopConfig, type DesktopRuntimeConfig } from '@/lib/runtime-config';
 import type { AgentInstanceResponse } from '@/lib/backend-api';
@@ -79,7 +80,7 @@ export function DesktopSidebar({
   const mobileHidden = useMobileSidebarHidden();
   // Nav rows the user has hidden in Settings → Appearance.
   const hiddenNav = useHiddenSidebarNavItems();
-  const { api, updateInstanceStatus } = useAgentDashboard();
+  const { api, isStoredList, updateInstanceStatus } = useAgentDashboard();
 
   // Archiving/completing/deleting a session tears its terminals + persisted
   // layout down. On desktop the ptys run against the LOCAL daemon, so leaving
@@ -105,13 +106,13 @@ export function DesktopSidebar({
   // first so the blue dot clears immediately, then the API call; the WS stream
   // reconciles either way). Navigation itself is handled inside the shared list.
   const handleSessionOpened = useCallback((instance: AgentInstanceResponse) => {
-    if (instance.status === 'AWAITING_INPUT' && api) {
+    if (instance.status === 'AWAITING_INPUT' && api && !isStoredList) {
       updateInstanceStatus(instance.id, 'REVIEWED');
       void api.updateAgentStatus(instance.id, { status: 'REVIEWED' }).catch((error) => {
         console.error(`Failed to mark ${instance.id} as reviewed:`, error);
       });
     }
-  }, [api, updateInstanceStatus]);
+  }, [api, isStoredList, updateInstanceStatus]);
 
   // Runtime config is client-only (preload-injected); read it after mount so the
   // SSR pass — which renders this sidebar in desktop builds — stays consistent.
@@ -487,8 +488,7 @@ function CloudAccountArea() {
       // Clear the renderer session first so the reloaded window is signed out
       // too. scope 'local' — signing out of the app must not revoke the user's
       // website/other-device sessions (the default scope is 'global').
-      const supabase = createClient();
-      await supabase.auth.signOut({ scope: 'local' });
+      await signOutBrowser();
     } catch {
       // Best-effort; the shell-side sign-out is what flips the mode. A dead
       // session that survives here is cleaned up by DesktopAuthHandoff when its

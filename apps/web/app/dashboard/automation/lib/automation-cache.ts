@@ -1,17 +1,9 @@
-// In-memory, stale-while-revalidate cache for the Automations page, mirroring
-// the session caches (`recentInstances` in agent-dashboard-context, the
-// `lib/message-store.ts` singleton): a module-level singleton that lives above
-// the route, so switching tabs and coming back paints the last-loaded list
-// instantly while the page revalidates in the background. Not persisted —
-// resets on a full reload / app restart, exactly like the session caches.
-//
-// Caveat inherited from those caches: it is not keyed by user and not cleared
-// on sign-out. In practice sign-out unmounts the dashboard and a real account
-// switch reloads the process; the page's own revalidate overwrites stale rows
-// on the next load either way.
+// Stale-while-revalidate cache for the Automations page: the module-level copy
+// survives route changes, the one on disk (lib/client-cache.ts) a reload.
 
 import type { AutomationResponse, MachineSummary } from '@/lib/backend-api';
 import type { AgentCatalog } from '@/lib/agent-catalog';
+import { cachedList, clientCache } from '@/lib/client-cache';
 
 export interface AutomationCacheData {
   automations: AutomationResponse[];
@@ -19,12 +11,22 @@ export interface AutomationCacheData {
   catalog: AgentCatalog;
 }
 
+const stored = cachedList<AutomationCacheData>('automations');
+
 let cache: AutomationCacheData | null = null;
+clientCache.onClear(() => {
+  cache = null;
+});
 
 export function getAutomationCache(): AutomationCacheData | null {
   return cache;
 }
 
+export function readStoredAutomations(): Promise<AutomationCacheData | null> {
+  return stored.read();
+}
+
 export function setAutomationCache(data: AutomationCacheData): void {
   cache = data;
+  stored.save(data);
 }

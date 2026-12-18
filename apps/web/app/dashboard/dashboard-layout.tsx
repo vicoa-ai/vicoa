@@ -123,7 +123,7 @@ function DashboardSidebar({
   sidebarWidth: number;
   onSidebarWidthChange: (width: number) => void;
 }) {
-  const { api, billingSubscription } = useAgentDashboard();
+  const { api, billingSubscription, isStoredList } = useAgentDashboard();
   const { data: user } = useSWR<AuthUser>('/api/supabase-user', fetcher);
   const showSideBar = !isCollapsed;
 
@@ -276,7 +276,7 @@ function DashboardSidebar({
   // reviewed on open UNLESS its last message is still asking the user something.
   const handleSessionOpened = useCallback((instance: AgentInstanceResponse) => {
     const instanceId = instance.id;
-    if (!api || instance.status !== 'AWAITING_INPUT' || autoReviewingSessionIdsRef.current.has(instanceId)) {
+    if (!api || isStoredList || instance.status !== 'AWAITING_INPUT' || autoReviewingSessionIdsRef.current.has(instanceId)) {
       onMobileClose();
       return;
     }
@@ -300,7 +300,7 @@ function DashboardSidebar({
         autoReviewingSessionIdsRef.current.delete(instanceId);
       });
     onMobileClose();
-  }, [api, onMobileClose]);
+  }, [api, isStoredList, onMobileClose]);
 
   return (
     <aside

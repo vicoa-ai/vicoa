@@ -17,6 +17,7 @@ import { extractMessageOptions } from '@/components/ui/message-markdown-utils';
 import { AgentInstanceDetail, AgentInstanceResponse, MessageResponse, refusalReason } from '@/lib/backend-api';
 import { useArchiveSession } from '@/components/dashboard/archive-session';
 import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
+import { forgetSession } from '@/lib/session-cache';
 import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 
@@ -351,7 +352,7 @@ function InstanceCard({
 
 export default function AgentManagerPage() {
   const router = useRouter();
-  const { api, recentInstances, isLoading, error, refreshData, updateInstanceStatus, updateInstance, removeInstance } = useAgentDashboard();
+  const { api, recentInstances, isStoredList, isLoading, error, refreshData, updateInstanceStatus, updateInstance, removeInstance } = useAgentDashboard();
   const [detailsById, setDetailsById] = useState<Record<string, AgentInstanceDetail>>({});
   const [loadingDetails, setLoadingDetails] = useState<Record<string, boolean>>({});
   const [busyInstanceId, setBusyInstanceId] = useState<string | null>(null);
@@ -382,7 +383,7 @@ export default function AgentManagerPage() {
   );
 
   useEffect(() => {
-    if (!api || awaitingInputIds.length === 0) return;
+    if (!api || isStoredList || awaitingInputIds.length === 0) return;
 
     const missingIds = awaitingInputIds.filter((instanceId) => !detailsById[instanceId] && !loadingDetails[instanceId]);
     if (missingIds.length === 0) return;
@@ -404,7 +405,7 @@ export default function AgentManagerPage() {
           });
         });
     });
-  }, [api, awaitingInputIds, detailsById, loadingDetails]);
+  }, [api, isStoredList, awaitingInputIds, detailsById, loadingDetails]);
 
   const groupedInstances = useMemo(() => {
     const groups: Record<ColumnKey, AgentInstanceResponse[]> = {
@@ -550,6 +551,7 @@ export default function AgentManagerPage() {
     setBusyInstanceId(instanceId);
     try {
       await api.deleteAgentInstance(instanceId);
+      forgetSession(instanceId);
       removeInstance(instanceId);
       setDetailsById((prev) => {
         if (!(instanceId in prev)) {
@@ -572,7 +574,7 @@ export default function AgentManagerPage() {
   const handleOpen = useCallback(async (instance: AgentInstanceResponse, columnKey: ColumnKey) => {
     if (!api) return;
 
-    if (columnKey === 'toReview' && instance.status === 'AWAITING_INPUT') {
+    if (columnKey === 'toReview' && instance.status === 'AWAITING_INPUT' && !isStoredList) {
       setBusyInstanceId(instance.id);
       try {
         await api.updateAgentStatus(instance.id, { status: 'REVIEWED' });
@@ -585,7 +587,7 @@ export default function AgentManagerPage() {
     }
 
     router.push(`/dashboard/sessions/${instance.id}`);
-  }, [api, router, updateInstanceStatus]);
+  }, [api, isStoredList, router, updateInstanceStatus]);
 
   const handleAskUserQuestionSubmit = useCallback(async (instanceId: string, payload: AskUserQuestionSubmitPayload) => {
     const summaryMessage = buildAskUserQuestionSummaryMessage(payload);

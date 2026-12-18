@@ -4,6 +4,7 @@ import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import { Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { signOutBrowser } from '@/lib/auth/sign-out';
 import { createClient } from '@/lib/auth/supabase-client';
 
 /**
@@ -135,7 +136,7 @@ function DesktopAuthContent() {
     try {
       // scope: 'local' clears this browser only — no global revoke that
       // would sign the user's other devices out.
-      await createClient().auth.signOut({ scope: 'local' });
+      await signOutBrowser();
     } catch {
       // Proceed to sign-in regardless.
     }

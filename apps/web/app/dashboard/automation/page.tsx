@@ -46,7 +46,11 @@ import { DesktopCollapsedLead } from '@/components/desktop/window-chrome';
 import { AutomationList, type AutomationFilter } from './components/automation-list';
 import { AutomationListSkeleton } from './components/automation-skeleton';
 import { AutomationEmptyState } from './components/empty-state';
-import { getAutomationCache, setAutomationCache } from './lib/automation-cache';
+import {
+  getAutomationCache,
+  readStoredAutomations,
+  setAutomationCache,
+} from './lib/automation-cache';
 import { DetailPanel } from './components/detail-panel';
 import { SortMenu } from './components/sort-menu';
 import { SharedDetailPanel } from './components/shared-detail-panel';
@@ -127,7 +131,8 @@ function AutomationPageInner() {
 
   // Seed from the in-memory cache (lib/automation-cache.ts) so revisiting the
   // tab paints the last-loaded list instantly; a cold visit starts empty +
-  // loading and shows the skeleton. Both cases revalidate on mount.
+  // loading and shows the skeleton until the copy on disk or the server
+  // answers. Every case revalidates on mount.
   const [automations, setAutomations] = useState<AutomationResponse[]>(
     () => getAutomationCache()?.automations ?? [],
   );
@@ -157,9 +162,10 @@ function AutomationPageInner() {
   );
   const [isLoading, setIsLoading] = useState(() => getAutomationCache() === null);
   const [error, setError] = useState<string | null>(null);
-  // True only when this mount started with no cache — a background revalidate
-  // over already-painted cached rows must not raise a blocking error.
+  // True while this mount has no cached rows — a background revalidate over
+  // already-painted cached rows must not raise a blocking error.
   const coldStartRef = useRef(getAutomationCache() === null);
+  const fromServerRef = useRef(getAutomationCache() !== null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [selection, setSelection] = useState<Selection>(null);
   const [historyKey, setHistoryKey] = useState(0);
@@ -212,6 +218,7 @@ function AutomationPageInner() {
       api.listAutomations({ scope: 'all' }),
       api.listMachines(),
     ]);
+    fromServerRef.current = true;
     setAutomations(automationList);
     setMachines(sortMachinesOnlineFirst(machineList));
     return automationList;
@@ -229,6 +236,23 @@ function AutomationPageInner() {
       /* ignore */
     }
   }, [api]);
+
+  useEffect(() => {
+    if (!coldStartRef.current) return;
+    let cancelled = false;
+    void readStoredAutomations().then((stored) => {
+      if (cancelled || !stored || fromServerRef.current) return;
+      coldStartRef.current = false;
+      setAutomations(stored.automations);
+      setMachines(stored.machines);
+      setCatalog(stored.catalog);
+      setError(null);
+      setIsLoading(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (!api) return;
@@ -310,11 +334,12 @@ function AutomationPageInner() {
   // "Repeat…" from a task: /dashboard/automation?automation=new&taskId={id}.
   // Fetch the task, seed the create form's title + prompt from it, and resolve
   // the machine/directory from the task's linked project (preferring an online
-  // machine). Waits for the machine list so directory resolution can pick a
-  // live one; consumed once so the stripped URL / re-render can't reopen it.
+  // machine). Waits for the server's machine list so directory resolution can
+  // pick a live one; consumed once so the stripped URL / re-render can't reopen
+  // it.
   const consumedTaskRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!api || machines.length === 0) return;
+    if (!api || !fromServerRef.current || machines.length === 0) return;
     if (searchParams?.get('automation') !== 'new') return;
     const taskId = searchParams?.get('taskId');
     if (!taskId || consumedTaskRef.current === taskId) return;
@@ -351,12 +376,8 @@ function AutomationPageInner() {
     })();
   }, [api, machines, searchParams, router, openCreate]);
 
-  // Keep the in-memory cache warm from the current rows — seeds the next visit.
-  // Gated on !isLoading so the pre-load empty state is never cached; every
-  // mutation flows through the setters below, so this stays current without
-  // touching each handler.
   useEffect(() => {
-    if (isLoading) return;
+    if (isLoading || !fromServerRef.current) return;
     setAutomationCache({ automations, machines, catalog });
   }, [isLoading, automations, machines, catalog]);
 

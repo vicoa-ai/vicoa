@@ -120,8 +120,9 @@ against `api_keys` on every request so a revoked key stops working immediately.
 → the daemon/plugin picks it up → the agent's output is posted back → the
 backend broadcasts to every connected client over WebSocket.
 
-**Source of truth** is the backend's PostgreSQL. Web caches with SWR; mobile is
-local-first with background sync.
+**Source of truth** is the backend's PostgreSQL. Web caches with SWR, and keeps
+recently loaded sessions and lists in IndexedDB to paint a reload at once
+(`apps/web/lib/client-cache.ts`); mobile is local-first with background sync.
 
 ## Working on a feature
 

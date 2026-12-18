@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { Loader2 } from 'lucide-react';
 import { createClient } from '@/lib/auth/supabase-client';
+import { clientCache } from '@/lib/client-cache';
 import { getDesktopConfig } from '@/lib/runtime-config';
 import { getDesktopAuthBridge } from '@/lib/desktop-auth';
 import { hasCompletedDesktopSetup, hasSeenDesktopIntro } from '@/lib/desktop-onboarding';
@@ -133,6 +134,7 @@ export function DesktopAuthGate({ children }: { children: React.ReactNode }) {
     // Cloud shell but no renderer session → drop the daemon to local and return
     // to the welcome screen. The reload lands back here in local mode.
     setCloudRedirecting(true);
+    await clientCache.clear();
     const bridge = getDesktopAuthBridge();
     if (bridge) {
       try {

@@ -64,7 +64,7 @@ import { useAgentProfiles } from '@/lib/use-agent-profiles';
 import { useTaskLiveRefresh } from '@/lib/use-task-live-refresh';
 import { useCurrentUserId, useCurrentUserPrincipal } from '@/lib/hooks/use-current-user-id';
 import { TaskBoardSkeleton, TaskListSkeleton } from './task-skeleton';
-import { getTasksCache, setTasksCache } from './task-cache';
+import { getTasksCache, readStoredTasks, setTasksCache } from './task-cache';
 import {
   NO_PROJECT_FILTER,
   TaskView,
@@ -110,7 +110,8 @@ function TasksPageInner() {
   const { api } = useAgentDashboard();
   // Seed from the in-memory cache (task-cache.ts) so revisiting the tab paints
   // the last-loaded board instantly; a cold visit starts empty + loading and
-  // shows the skeleton. Both cases revalidate on mount.
+  // shows the skeleton until the copy on disk or the server answers. Every case
+  // revalidates on mount.
   const [projects, setProjects] = useState<ProjectResponse[]>(
     () => getTasksCache()?.projects ?? [],
   );
@@ -120,10 +121,11 @@ function TasksPageInner() {
   const [tasks, setTasks] = useState<TaskResponse[]>(() => getTasksCache()?.tasks ?? []);
   const [isLoading, setIsLoading] = useState(() => getTasksCache() === null);
   const [error, setError] = useState<string | null>(null);
-  // True only when this mount started with no cache — a background revalidate
-  // over already-painted cached rows must not blank them with an error screen
+  // True while this mount has no cached rows — a background revalidate over
+  // already-painted cached rows must not blank them with an error screen
   // (mirrors the chat page's cached-conversation handling).
   const coldStartRef = useRef(getTasksCache() === null);
+  const fromServerRef = useRef(getTasksCache() !== null);
   // Saved views (local, per device). `views` is empty until the first
   // client-side load resolves; the active view drives mode/filter/collapse.
   const [views, setViews] = useState<TaskView[]>([]);
@@ -154,6 +156,7 @@ function TasksPageInner() {
       api.listTasks(),
       api.listTaskLabels(),
     ]);
+    fromServerRef.current = true;
     setProjects(projectList);
     setTasks(taskList);
     setLabels(labelList);
@@ -164,6 +167,23 @@ function TasksPageInner() {
   // ending reloads the board (the agent may have moved the card).
   const dispatches = useMemo(() => tasks.map((task) => task.dispatch), [tasks]);
   useTaskLiveRefresh({ dispatches, sessionIds: NO_SESSION_IDS, reload: refresh });
+
+  useEffect(() => {
+    if (!coldStartRef.current) return;
+    let cancelled = false;
+    void readStoredTasks().then((stored) => {
+      if (cancelled || !stored || fromServerRef.current) return;
+      coldStartRef.current = false;
+      setProjects(stored.projects);
+      setTasks(stored.tasks);
+      setLabels(stored.labels);
+      setError(null);
+      setIsLoading(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (!api) return;
@@ -205,12 +225,8 @@ function TasksPageInner() {
     router.replace(`/dashboard/tasks/${taskId}`, { scroll: false });
   }, [searchParams, router]);
 
-  // Keep the in-memory cache warm from the current rows — seeds the next visit.
-  // Gated on !isLoading so the pre-load empty state is never cached; every
-  // optimistic mutation flows through setProjects/setTasks/setLabels, so this
-  // stays current without touching each handler.
   useEffect(() => {
-    if (isLoading) return;
+    if (isLoading || !fromServerRef.current) return;
     setTasksCache({ projects, tasks, labels });
   }, [isLoading, projects, tasks, labels]);
 
