@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:vicoa/custom_code/utils/reference_items.dart';
 import 'package:vicoa/flutter_flow/nav/nav.dart';
 import 'package:vicoa/pages/main_tabs/main_tabs_controller.dart';
 import 'package:vicoa/pages/tasks/task_detail_sheet.dart';
@@ -34,10 +36,16 @@ void main() {
   final tabs = MainTabsController.instance;
   late FakeVicoaApi api;
 
-  void serve(List<Map<String, dynamic>> tasks) => api.responses[_tasksPath] = tasks;
+  void serve(List<Map<String, dynamic>> tasks) {
+    api.responses[_tasksPath] = tasks;
+    for (final t in tasks) {
+      api.responses['$_tasksPath/${t['id']}'] = t;
+    }
+  }
 
   setUp(() {
     api = FakeVicoaApi();
+    ReferenceItems.instance.clear();
     api.responses.addAll({'/api/v1/projects': [], '/api/v1/task-labels': []});
     tabs.openTaskId.value = null;
     tabs.openAutomationId.value = null;
@@ -51,6 +59,8 @@ void main() {
           await body(tester);
           // Closes the sheet and with it its poll timer.
           await tester.pumpWidget(const SizedBox());
+          // Outlasts the idle-close timer `VicoaWsClient` starts when an editor closes.
+          await tester.pump(const Duration(seconds: 2));
         }),
       );
 
@@ -100,7 +110,7 @@ void main() {
       [task(alpha, 'Alpha')],
       (tester) async {
         await openChat(tester, chat);
-        final link = tester.getCenter(find.text('#VIC-42', findRichText: true));
+        final link = tester.getCenter(chip('Alpha'));
         await tester.tapAt(link);
         // In frames, so the sheet has started to slide in by the second tap.
         for (var i = 0; i < 10; i++) {
@@ -129,7 +139,7 @@ void main() {
       task(beta, 'Beta'),
     ], (tester) async {
       await request(tester, alpha);
-      await tapLink(tester, 'the other one');
+      await tapLink(tester, 'Beta');
       expect(find.byType(TaskDetailSheet), findsOneWidget);
       expect(sheetOf('Beta'), findsOneWidget);
     });
@@ -137,7 +147,7 @@ void main() {
     tabTest('to the task it is in leaves the sheet alone', [task(alpha, 'Alpha', description: 'This is [this one](/dashboard/tasks/$alpha).')], (tester) async {
       await request(tester, alpha);
       final sheet = tester.state(find.byType(TaskDetailSheet));
-      await tapLink(tester, 'this one');
+      await tapLink(tester, 'Alpha');
       expect(tester.state(find.byType(TaskDetailSheet)), same(sheet));
     });
 
@@ -164,42 +174,40 @@ void main() {
       expect(sheetOf('Alpha'), findsOneWidget);
     });
 
-    tabTest('to an automation closes the sheet and asks the tabs for it',
+    tabTest('to an automation opens its editor over the sheet, keeping the comment being written',
         [task(alpha, 'Alpha', description: 'From [#nightly](/dashboard/automation?automation=$beta).')], (tester) async {
+      api.responses['/api/v1/automations/$beta'] = {'id': beta, 'title': 'Nightly', 'session_config': {'agent': 'claude'}};
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(const MethodChannel('flutter_timezone'), (_) async => {'identifier': 'UTC'});
       await request(tester, alpha);
-      await tapLink(tester, '#nightly');
-      expect(find.byType(TaskDetailSheet), findsNothing);
-      expect(tabs.openAutomationId.value, beta);
+      await tester.enterText(find.byType(TextField), 'Half a thought');
+      await tapLink(tester, 'Nightly');
+      expect(find.widgetWithText(TextField, 'Nightly'), findsOneWidget);
+      appNavigatorKey.currentContext!.pop();
+      await settle(tester);
+      expect(sheetOf('Alpha'), findsOneWidget);
+      expect(find.text('Half a thought'), findsOneWidget);
     });
   });
 
   group('a chat opened from a task sheet', () {
-    final fromAlpha = task(alpha, 'Alpha', description: 'Done in [that session](/dashboard/sessions/$chat).');
-
     tabTest(
-      'left through a link to another task shows only that task',
-      [fromAlpha, task(beta, 'Beta')],
+      'shows another linked task over itself, and Back goes through both',
+      [task(alpha, 'Alpha', description: 'Done in [that session](/dashboard/sessions/$chat).'), task(beta, 'Beta')],
       (tester) async {
         await request(tester, alpha);
         await tapLink(tester, 'that session');
-        await tapLink(tester, '#VIC-43');
-        expect(find.byType(TaskDetailSheet), findsOneWidget);
+        await tapLink(tester, 'Beta');
         expect(sheetOf('Beta'), findsOneWidget);
+        appNavigatorKey.currentContext!.pop();
+        await settle(tester);
+        expect(find.byType(TaskDetailSheet), findsNothing);
+        expect(find.text('chat $chat'), findsOneWidget);
+        appNavigatorKey.currentContext!.pop();
+        await settle(tester);
+        expect(sheetOf('Alpha'), findsOneWidget);
       },
       chatText: 'Filed [#VIC-43](/dashboard/tasks/$beta).',
-    );
-
-    tabTest(
-      'left through a link to an automation does not bring the task back',
-      [fromAlpha],
-      (tester) async {
-        await request(tester, alpha);
-        await tapLink(tester, 'that session');
-        await tapLink(tester, '#nightly');
-        expect(find.byType(TaskDetailSheet), findsNothing);
-        expect(tabs.openAutomationId.value, beta);
-      },
-      chatText: 'Runs as [#nightly](/dashboard/automation?automation=$beta).',
     );
   });
 }

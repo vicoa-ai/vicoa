@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
@@ -14,13 +12,10 @@ import '/flutter_flow/flutter_flow_icon_button.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import '/l10n/app_localizations.dart';
-import '/pages/agent_chat/agent_chat_widget.dart';
 import '/pages/common/session_actions.dart';
-import '/pages/confirm_dialog/confirm_dialog_widget.dart';
 import '/pages/main_tabs/main_tabs_controller.dart';
-import '/pages/new_session/new_session_widget.dart';
+import 'open_task.dart';
 import 'task_card.dart';
-import 'task_detail_sheet.dart';
 import 'task_edit_sheet.dart';
 import 'task_filter_panel.dart';
 import 'task_glyphs.dart';
@@ -51,7 +46,7 @@ class _TasksWidgetState extends State<TasksWidget> {
   @override
   void initState() {
     super.initState();
-    _model = createModel(context, () => TasksModel());
+    TasksModel.ofTab = _model = createModel(context, () => TasksModel());
     _model.setNotify(() {
       if (mounted) safeSetState(() {});
     });
@@ -80,6 +75,7 @@ class _TasksWidgetState extends State<TasksWidget> {
   void dispose() {
     MainTabsController.instance.openTaskId.removeListener(_onOpenTaskRequested);
     MainTabsController.instance.openTasksProjectId.removeListener(_consumePendingProject);
+    if (TasksModel.ofTab == _model) TasksModel.ofTab = null;
     _model.dispose();
     super.dispose();
   }
@@ -95,97 +91,11 @@ class _TasksWidgetState extends State<TasksWidget> {
     final request = ++_openRequest;
     final task = await _model.findTask(id);
     if (!mounted || request != _openRequest) return;
-    if (task == null) return _showTaskNotFound();
-    await _openTask(task);
+    if (task == null) return showTaskNotFound(context);
+    await openTaskSheet(context, _model, task);
   }
-
-  Future<void> _showTaskNotFound() => SessionActions.showSnack(context, AppLocalizations.of(context).tasksNotFound);
 
   // --- actions ---------------------------------------------------------------
-
-  /// A flat loop, not recursion: each sheet is popped before the next opens, so
-  /// sheets never stack up however deep you drill.
-  Future<void> _openTask(dynamic task) async {
-    var current = task;
-    var targetMissing = false;
-    while (true) {
-      if (!mounted) return;
-      final id = tutils.taskId(current);
-      final parentId = tutils.taskParentId(current);
-      final parentTask = parentId == null
-          ? null
-          : _model.tasks.firstWhere(
-              (t) => tutils.taskId(t) == parentId,
-              orElse: () => null,
-            );
-      final subtasks =
-          _model.tasks.where((t) => tutils.taskParentId(t) == id).toList();
-      final closed = showTaskDetailSheet(
-        context: context,
-        task: current,
-        project: _model.projectById(tutils.taskProjectId(current)),
-        parentTask: parentTask,
-        subtasks: subtasks,
-      );
-      if (targetMissing) unawaited(_showTaskNotFound());
-      targetMissing = false;
-      final action = await closed;
-      if (!mounted) return;
-      // The sheet may have answered a question or moved the task: bring the
-      // cards up to date behind it.
-      unawaited(_model.load());
-      if (action == null) return;
-      if (action.startsWith('session:')) {
-        final requests = MainTabsController.instance.itemRequests;
-        await _openSessionChat(action.substring(8));
-        // A link that closes the chat makes its request only at the end of this
-        // frame.
-        await WidgetsBinding.instance.endOfFrame;
-        if (!mounted || MainTabsController.instance.itemRequests != requests) return;
-        // Back from the chat: the same task again, as it now stands.
-        current = _model.tasks.firstWhere(
-          (t) => tutils.taskId(t) == id,
-          orElse: () => current,
-        );
-        continue;
-      }
-      if (action.startsWith('open:')) {
-        final target = await _model.findTask(action.substring(5));
-        targetMissing = target == null;
-        current = target ?? current;
-        continue;
-      }
-      switch (action) {
-        case 'start':
-          await _startSession(current);
-          break;
-        case 'edit':
-          await _editTask(current);
-          break;
-        case 'delete':
-          await _confirmDelete(current);
-          break;
-      }
-      return;
-    }
-  }
-
-  /// A session named on the task (a Sessions row, a session card, a "via"
-  /// line, "Created in"). Opened by id alone, as search does: the chat loads
-  /// the rest.
-  Future<void> _openSessionChat(String instanceId) async {
-    if (instanceId.isEmpty) return;
-    await context.pushNamed(
-      AgentChatWidget.routeName,
-      pathParameters: {'instanceId': instanceId},
-      extra: <String, dynamic>{
-        kTransitionInfoKey: const TransitionInfo(
-          hasTransition: true,
-          transitionType: PageTransitionType.rightToLeft,
-        ),
-      },
-    );
-  }
 
   /// Where a newly-created task lands: the project being filtered on, if any,
   /// otherwise No project.
@@ -242,86 +152,6 @@ class _TasksWidgetState extends State<TasksWidget> {
       );
     });
     SchedulerBinding.instance.ensureVisualUpdate();
-  }
-
-  Future<void> _editTask(dynamic task) async {
-    final values = await showTaskEditSheet(
-      context: context,
-      task: task,
-      projects: _model.projects,
-      labels: _model.labels,
-    );
-    if (!mounted || values == null) return;
-    final ok = await _model.updateTask(tutils.taskId(task), values);
-    if (!ok && mounted) {
-      await SessionActions.showSnack(
-          context, AppLocalizations.of(context).tasksSaveFailed);
-    }
-  }
-
-  Future<void> _confirmDelete(dynamic task) async {
-    final l10n = AppLocalizations.of(context);
-    final confirmed = await showDialog<bool>(
-          context: context,
-          barrierDismissible: false,
-          builder: (_) => Dialog(
-            backgroundColor: Colors.transparent,
-            child: ConfirmDialogWidget(
-              title: l10n.tasksDeleteConfirmTitle,
-              content: l10n.tasksDeleteConfirmBody,
-            ),
-          ),
-        ) ??
-        false;
-    if (!confirmed || !mounted) return;
-    HapticFeedback.mediumImpact();
-    await _model.deleteTask(tutils.taskId(task));
-    if (mounted) {
-      await SessionActions.showSnack(context, l10n.tasksTaskDeleted);
-    }
-  }
-
-  /// Hand the task to the existing New Session flow. The New Session page links
-  /// the spawned instance back to the task (sets `task_id` and advances the task
-  /// to in_progress) before returning its success map — mirror Home's handling
-  /// and open the chat.
-  Future<void> _startSession(dynamic task) async {
-    // Seed the first prompt with the task content plus its backlog/todo
-    // sub-tasks as a checklist, and advance those sub-tasks to in_progress on
-    // spawn — mirrors the web start-session flow.
-    final subtasks = _model.tasks
-        .where((t) =>
-            tutils.taskParentId(t) == tutils.taskId(task) &&
-            (tutils.taskStatus(t) == 'backlog' ||
-                tutils.taskStatus(t) == 'todo'))
-        .toList();
-    final result = await context.pushNamed(
-      NewSessionWidget.routeName,
-      extra: <String, dynamic>{
-        'taskContext': {
-          'taskId': tutils.taskId(task),
-          'initialPrompt': tutils.composeTaskPrompt(task, subtasks: subtasks),
-          'subtaskIds': subtasks.map((s) => tutils.taskId(s)).toList(),
-        },
-      },
-    );
-    if (!mounted) return;
-    if (result is Map && result['status'] == 'success') {
-      await _model.load(); // reflect status → in_progress
-      final instanceId = result['instanceId'];
-      final instanceData = result['instanceData'];
-      if (instanceId != null && mounted) {
-        await context.pushNamed(
-          AgentChatWidget.routeName,
-          pathParameters: {'instanceId': instanceId.toString()},
-          extra: <String, dynamic>{
-            'instanceData': instanceData,
-            'hasInitialPrompt': result['hasInitialPrompt'] == true,
-          },
-        );
-        if (mounted) await _model.load();
-      }
-    }
   }
 
   /// Anchored filter/display dropdown under the header icon; see
@@ -478,7 +308,7 @@ class _TasksWidgetState extends State<TasksWidget> {
             showProject: _model.showProject,
             showLabels: _model.showLabels,
             viewerId: _model.viewerId,
-            onTap: () => _openTask(t),
+            onTap: () => openTaskSheet(context, _model, t),
           );
         },
       ),

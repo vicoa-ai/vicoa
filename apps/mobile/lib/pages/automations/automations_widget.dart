@@ -10,9 +10,9 @@ import '/flutter_flow/flutter_flow_icon_button.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import '/l10n/app_localizations.dart';
-import '/pages/agent_chat/agent_chat_widget.dart';
 import '/custom_code/actions/index.dart' as actions;
 import '/custom_code/utils/plan_limit.dart';
+import '/pages/common/open_reference.dart';
 import '/pages/common/session_actions.dart';
 import '/pages/confirm_dialog/confirm_dialog_widget.dart';
 import '/pages/main_tabs/main_tabs_controller.dart';
@@ -21,6 +21,7 @@ import 'automation_card.dart';
 import 'automation_edit_sheet.dart';
 import 'automation_filter_panel.dart';
 import 'automations_model.dart';
+import 'open_automation.dart';
 export 'automations_model.dart';
 
 /// Scheduled agent runs, ported from the web dashboard's Automation tab. The
@@ -44,7 +45,7 @@ class _AutomationsWidgetState extends State<AutomationsWidget> {
   @override
   void initState() {
     super.initState();
-    _model = createModel(context, () => AutomationsModel());
+    AutomationsModel.ofTab = _model = createModel(context, () => AutomationsModel());
     _model.setNotify(() {
       if (mounted) safeSetState(() {});
     });
@@ -62,6 +63,7 @@ class _AutomationsWidgetState extends State<AutomationsWidget> {
   void dispose() {
     MainTabsController.instance.openAutomationId
         .removeListener(_onOpenAutomationRequested);
+    if (AutomationsModel.ofTab == _model) AutomationsModel.ofTab = null;
     _model.dispose();
     super.dispose();
   }
@@ -80,20 +82,18 @@ class _AutomationsWidgetState extends State<AutomationsWidget> {
     if (automation == null) {
       return SessionActions.showSnack(context, AppLocalizations.of(context).automationsNotFound);
     }
-    await _edit(automation);
+    await openAutomationEditor(context, _model, automation);
   }
 
   // --- actions ---------------------------------------------------------------
 
   Future<void> _create() async {
     HapticFeedback.lightImpact();
-    final catalog = _model.agentCatalog;
-    if (catalog == null) return;
     final body = await showAutomationEditSheet(
       context: context,
       automation: null,
       machines: _model.machines,
-      catalog: catalog,
+      catalog: _model.agentCatalog,
     );
     if (!mounted || body == null) return;
     try {
@@ -112,33 +112,6 @@ class _AutomationsWidgetState extends State<AutomationsWidget> {
       if (!mounted) return;
       await actions.registerSuperWallEvent(context, 'automations', '', true);
     }
-  }
-
-  Future<void> _edit(dynamic automation) async {
-    final catalog = _model.agentCatalog;
-    if (catalog == null) return;
-    final body = await showAutomationEditSheet(
-      context: context,
-      automation: automation,
-      machines: _model.machines,
-      catalog: catalog,
-      onOpenInstance: _openInstance,
-    );
-    if (!mounted || body == null) return;
-    final updated = await _model.updateAutomation(
-        autils.automationId(automation),
-        autils.automationEditBody(automation, body));
-    if (updated == null && mounted) {
-      await SessionActions.showSnack(
-          context, AppLocalizations.of(context).automationsSaveFailed);
-    }
-  }
-
-  Future<void> _openInstance(String instanceId) async {
-    await context.pushNamed(
-      AgentChatWidget.routeName,
-      pathParameters: {'instanceId': instanceId},
-    );
   }
 
   Future<void> _confirmDelete(dynamic automation) async {
@@ -173,7 +146,7 @@ class _AutomationsWidgetState extends State<AutomationsWidget> {
       case 'fired':
         await SessionActions.showSnack(context, l10n.automationsRunStarted);
         final instanceId = result['instanceId']?.toString();
-        if (instanceId != null && mounted) await _openInstance(instanceId);
+        if (instanceId != null && mounted) await openSessionChat(context, instanceId);
         break;
       case 'missed_offline':
         await SessionActions.showSnack(context, l10n.automationsMachineOffline);
@@ -203,7 +176,7 @@ class _AutomationsWidgetState extends State<AutomationsWidget> {
       case AutomationAction.toggle:
         await _model.toggleEnabled(automation);
       case AutomationAction.reschedule:
-        await _edit(automation);
+        await openAutomationEditor(context, _model, automation);
       case AutomationAction.delete:
         await _confirmDelete(automation);
     }
@@ -317,7 +290,7 @@ class _AutomationsWidgetState extends State<AutomationsWidget> {
             AutomationCard(
               automation: a,
               isBusy: _model.busyId == autils.automationId(a),
-              onTap: () => _edit(a),
+              onTap: () => openAutomationEditor(context, _model, a),
               onToggleEnabled: () => _model.toggleEnabled(a),
               onShowActions: () => _showActions(a),
             ),

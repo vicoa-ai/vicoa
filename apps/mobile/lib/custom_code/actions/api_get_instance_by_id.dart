@@ -6,9 +6,10 @@ import 'package:flutter/material.dart';
 
 /// A failure reads as null unless [throwOnError] is set; the chat page sets it
 /// to learn that a session no longer exists (404).
-Future<dynamic> apiGetInstanceById(String instanceId, {bool throwOnError = false}) async {
+Future<dynamic> apiGetInstanceById(String instanceId, {bool throwOnError = false, int? messageLimit}) async {
   try {
-    final result = await vicoaApiRequest('get', '/api/v1/agent-instances/$instanceId', null);
+    final query = messageLimit == null ? '' : '?message_limit=$messageLimit';
+    final result = await vicoaApiRequest('get', '/api/v1/agent-instances/$instanceId$query', null);
     
     if (result is Map) {
       return result;

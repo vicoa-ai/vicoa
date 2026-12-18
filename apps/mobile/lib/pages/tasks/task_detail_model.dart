@@ -31,7 +31,7 @@ class TaskDetailModel {
   dynamic task;
 
   /// The task's project from the list (its `role` is the viewer's standing).
-  final dynamic project;
+  dynamic project;
 
   List<dynamic> comments = const [];
   List<dynamic> activity = const [];

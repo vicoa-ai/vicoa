@@ -11,7 +11,7 @@ import '../../support/in_app_link_harness.dart';
 const _path = '/api/v1/automations';
 const _notFound = "Couldn't find this automation";
 
-final nightly = uuid(1), weekly = uuid(2), chat = uuid(90);
+final nightly = uuid(1), weekly = uuid(2);
 
 Map<String, dynamic> automation(String id, String title) => {
       'id': id,
@@ -54,7 +54,7 @@ void main() {
           serve([automation(nightly, 'Nightly')]);
           await pumpRouter(
             tester,
-            linkTestRouter(tabs: const AutomationsWidget(), messageBySessionId: {chat: 'Runs as [#weekly](/dashboard/automation?automation=$weekly).'}),
+            linkTestRouter(tabs: const AutomationsWidget()),
           );
           await body(tester);
           await tester.pumpWidget(const SizedBox());
@@ -75,12 +75,10 @@ void main() {
     expect(api.getsOf(_path), loads);
   });
 
-  tabTest('a link to one created after the list loaded opens it after one reload', (tester) async {
+  tabTest('one created after the list loaded opens after one reload', (tester) async {
     final loads = api.getsOf(_path);
     serve([automation(nightly, 'Nightly'), automation(weekly, 'Weekly')]);
-    await openChat(tester, chat);
-    await tapLink(tester, '#weekly');
-    expect(find.text('chat $chat'), findsNothing);
+    await request(tester, weekly);
     expect(editorOf('Weekly'), findsOneWidget);
     expect(api.getsOf(_path), loads + 1);
   });

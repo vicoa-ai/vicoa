@@ -12,6 +12,8 @@ import 'package:timezone/timezone.dart' as tz;
 
 String automationId(dynamic a) => (a is Map ? a['id'] : null)?.toString() ?? '';
 
+bool isCollaboratorsAutomation(dynamic a) => a is Map && a['owner'] != null;
+
 String automationTitle(dynamic a) =>
     (a is Map ? a['title'] : null)?.toString() ?? '';
 

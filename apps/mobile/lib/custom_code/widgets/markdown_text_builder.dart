@@ -14,10 +14,10 @@ import '/custom_code/utils/ansi_text.dart';
 import '/custom_code/utils/edited_files.dart';
 import '/custom_code/utils/markdown_diff_utils.dart';
 import '/custom_code/utils/reference_links.dart';
+import '/custom_code/widgets/reference_chip.dart';
 import '/custom_code/widgets/syntax_highlighted_code_block.dart';
 import '/custom_code/widgets/tool_icon.dart';
 import '/custom_code/widgets/transcript_selection.dart';
-import '/pages/common/open_reference.dart';
 
 
 Widget buildMarkdownText(
@@ -578,8 +578,6 @@ bool _shouldOpenInWebPreview(String url) {
 }
 
 Future<void> _openMarkdownLink(BuildContext context, String url) async {
-  final reference = parseReferenceHref(url);
-  if (reference != null) return followReferenceLink(context, reference);
   if (_shouldOpenInWebPreview(url)) {
     context.pushNamed(
       WebPreviewWidget.routeName,
@@ -1536,19 +1534,23 @@ void _parseLineFormatting(
     } else if (markerType == 'link' && activeMatch != null) {
       final linkText = activeMatch.group(1) ?? '';
       final linkUrl = activeMatch.group(2) ?? '';
-      // Render as a real TextSpan (not a WidgetSpan) so the link stays inside the
-      // enclosing SelectionArea and can be selected/copied; the recognizer keeps
-      // tap-to-open working.
-      spans.add(TextSpan(
-        text: linkText,
-        style: linkStyle,
-        mouseCursor: SystemMouseCursors.click,
-        recognizer: TapGestureRecognizer()
-          ..onTap = () async {
-            HapticFeedback.lightImpact();
-            await _openMarkdownLink(context, linkUrl);
-          },
-      ));
+      final reference = parseReferenceHref(linkUrl);
+      if (reference != null) {
+        spans.add(referenceChipSpan(reference, linkText, baseStyle));
+      } else {
+        // A TextSpan, not a WidgetSpan, so the link wraps and selects with the
+        // text around it.
+        spans.add(TextSpan(
+          text: linkText,
+          style: linkStyle,
+          mouseCursor: SystemMouseCursors.click,
+          recognizer: TapGestureRecognizer()
+            ..onTap = () async {
+              HapticFeedback.lightImpact();
+              await _openMarkdownLink(context, linkUrl);
+            },
+        ));
+      }
       index = nextMarker + activeMatch.group(0)!.length;
     } else if (markerType == 'plainUrl' && activeMatch != null) {
       final sanitizedUrl = _stripTrailingUrlPunctuation(activeMatch.group(0) ?? '');

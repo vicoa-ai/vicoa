@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import 'package:vicoa/l10n/app_localizations.dart';
 import 'package:vicoa/pages/tasks/task_detail_sheet.dart';
+import 'package:vicoa/pages/tasks/tasks_model.dart';
 
 // The sheet's requests fail in a test (there is no signed-in client), which
 // is the case worth pinning anyway: the list's copy of the task stays on
@@ -92,7 +93,7 @@ void main() {
       home: Builder(
         builder: (context) => Scaffold(
           body: TextButton(
-            onPressed: () => showTaskDetailSheet(context: context, task: task()..['description'] = List.filled(40, 'A long line.').join('\n\n'), project: null),
+            onPressed: () => showTaskDetailSheet(context: context, task: task()..['description'] = List.filled(40, 'A long line.').join('\n\n'), board: TasksModel()),
             child: const Text('open'),
           ),
         ),
