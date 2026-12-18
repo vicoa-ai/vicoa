@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import 'package:vicoa/custom_code/utils/composer_references.dart';
+import 'package:vicoa/custom_code/widgets/reference_chip_controller.dart';
 import 'package:vicoa/custom_code/widgets/reference_suggestions.dart';
 import 'package:vicoa/l10n/app_localizations.dart';
 
@@ -16,7 +17,7 @@ const _items = [
   ),
   ReferenceCandidate(
     kind: 'task',
-    id: 't-1',
+    id: '33333333-3333-4333-8333-333333333333',
     label: 'Fix flaky checkout test',
     token: 'LIG-1',
     meta: 'Lighthouse',
@@ -33,10 +34,10 @@ const _items = [
 ];
 
 class _Composer with ComposerReferenceMixin {
-  final controller = TextEditingController();
+  final controller = ReferenceChipController();
 
   @override
-  TextEditingController get referenceTextController => controller;
+  ReferenceChipController get referenceTextController => controller;
   @override
   VoidCallback? get referenceOnStateChanged => null;
   @override
@@ -74,7 +75,7 @@ void main() {
     expect(find.text('Lighthouse'), findsOneWidget);
   });
 
-  testWidgets('a tap inserts the token in place of the partial one', (tester) async {
+  testWidgets('a tap puts a chip in place of the query', (tester) async {
     final composer = _Composer()
       ..showReferenceSuggestions = true
       ..referenceCandidates = _items;
@@ -85,8 +86,9 @@ void main() {
     await _pump(tester, ReferenceSuggestions(mixin: composer));
 
     await tester.tap(find.text('Fix flaky checkout test'));
-    expect(composer.controller.text, 'look at #LIG-1 ');
-    expect(composer.pendingReferences.single.id, 't-1');
+    expect(composer.controller.text, 'look at $kChipChar ');
+    expect(composer.controller.markdown, 'look at [#LIG-1](/dashboard/tasks/33333333-3333-4333-8333-333333333333) ');
+    expect(composer.pendingReferences.single.id, '33333333-3333-4333-8333-333333333333');
   });
 
   testWidgets('says when it is searching or found nothing', (tester) async {

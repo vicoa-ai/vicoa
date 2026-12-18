@@ -12,7 +12,7 @@ import '/pages/common/open_reference.dart';
 /// An in-app link drawn as a chip: the item's icon and its current title. The
 /// web's twin is `components/dashboard/reference-chip.tsx`.
 class ReferenceChip extends StatefulWidget {
-  const ReferenceChip({super.key, required this.target, required this.label, required this.surroundingStyle});
+  const ReferenceChip({super.key, required this.target, required this.label, required this.surroundingStyle, this.interactive = true});
 
   final ReferenceTarget target;
 
@@ -20,6 +20,9 @@ class ReferenceChip extends StatefulWidget {
   final String label;
 
   final TextStyle surroundingStyle;
+
+  /// False in a text field, where a tap places the caret.
+  final bool interactive;
 
   @override
   State<ReferenceChip> createState() => _ReferenceChipState();
@@ -63,8 +66,36 @@ class _ReferenceChipState extends State<ReferenceChip> {
     final identifier = widget.target.kind == ReferenceKind.task && item != null ? tutils.taskIdentifier(item) : null;
     final title = (item == null ? null : _title(item)) ?? widget.label.replaceFirst(RegExp('^#'), '');
     final fontSize = (widget.surroundingStyle.fontSize ?? 18.0) * 0.89;
-    final muted = widget.surroundingStyle.copyWith(fontSize: fontSize, color: theme.secondaryText);
+    // A tight line keeps the chip shorter than the text's line, so chips on two
+    // lines keep the paragraph's gap between them instead of touching.
+    final muted = widget.surroundingStyle.copyWith(fontSize: fontSize, color: theme.secondaryText, height: 1.2, leadingDistribution: TextLeadingDistribution.even);
 
+    final chip = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6.0, vertical: 1.0),
+      decoration: BoxDecoration(
+        color: theme.primaryText.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(6.0),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(_icon, size: fontSize, color: theme.secondaryText),
+          const SizedBox(width: 4.0),
+          Flexible(
+            child: Text.rich(
+              TextSpan(children: [
+                if (identifier != null) TextSpan(text: '$identifier '),
+                TextSpan(text: title, style: unreadable ? null : TextStyle(color: widget.surroundingStyle.color)),
+              ]),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: muted,
+            ),
+          ),
+        ],
+      ),
+    );
+    if (!widget.interactive) return IgnorePointer(child: chip);
     return Semantics(
       link: true,
       child: GestureDetector(
@@ -73,32 +104,7 @@ class _ReferenceChipState extends State<ReferenceChip> {
           HapticFeedback.lightImpact();
           followReferenceLink(context, widget.target);
         },
-        child: Container(
-          margin: const EdgeInsets.symmetric(vertical: 1.0),
-          padding: const EdgeInsets.symmetric(horizontal: 6.0, vertical: 1.0),
-          decoration: BoxDecoration(
-            color: theme.primaryText.withValues(alpha: 0.06),
-            borderRadius: BorderRadius.circular(6.0),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(_icon, size: fontSize, color: theme.secondaryText),
-              const SizedBox(width: 4.0),
-              Flexible(
-                child: Text.rich(
-                  TextSpan(children: [
-                    if (identifier != null) TextSpan(text: '$identifier '),
-                    TextSpan(text: title, style: unreadable ? null : TextStyle(color: widget.surroundingStyle.color)),
-                  ]),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: muted,
-                ),
-              ),
-            ],
-          ),
-        ),
+        child: chip,
       ),
     );
   }
@@ -106,8 +112,10 @@ class _ReferenceChipState extends State<ReferenceChip> {
 
 /// The paragraph scales an inline widget as a whole, so the chip must not scale
 /// its own text as well.
-InlineSpan referenceChipSpan(ReferenceTarget target, String label, TextStyle surroundingStyle) => WidgetSpan(
+InlineSpan referenceChipSpan(ReferenceTarget target, String label, TextStyle surroundingStyle, {bool interactive = true}) => WidgetSpan(
       alignment: PlaceholderAlignment.middle,
       style: surroundingStyle,
-      child: MediaQuery.withNoTextScaling(child: ReferenceChip(target: target, label: label, surroundingStyle: surroundingStyle)),
+      child: MediaQuery.withNoTextScaling(
+        child: ReferenceChip(target: target, label: label, surroundingStyle: surroundingStyle, interactive: interactive),
+      ),
     );

@@ -5,6 +5,7 @@ import '/custom_code/actions/index.dart' as actions;
 import '/custom_code/actions/rpc_git.dart';
 import '/custom_code/actions/ws_client.dart' show RpcException;
 import '/custom_code/utils/composer_references.dart';
+import '/custom_code/widgets/reference_chip_controller.dart';
 import '/custom_code/utils/file_mention_utils.dart';
 import '/custom_code/utils/chat_annotations.dart';
 import '/custom_code/utils/fork_transcript.dart';
@@ -120,7 +121,7 @@ class NewSessionModel extends FlutterFlowModel<NewSessionWidget>
   // subfolder carried into a worktree at spawn.
   WorktreeListing? repoListing;
   int _gitRepoProbeToken = 0;
-  TextEditingController promptController = TextEditingController();
+  ReferenceChipController promptController = ReferenceChipController();
   FocusNode promptFocusNode = FocusNode();
   bool isSubmitting = false;
   VoidCallback? onStateChanged;
@@ -148,17 +149,15 @@ class NewSessionModel extends FlutterFlowModel<NewSessionWidget>
   static const String _draftPromptKey = '__new_session__';
 
   void saveDraftPrompt() {
-    FFAppState().setChatDraft(_draftPromptKey, promptController.text);
+    FFAppState().setChatDraft(_draftPromptKey, promptController.markdown);
   }
 
   void restoreDraftPrompt() {
     final draftText = FFAppState().getChatDraft(_draftPromptKey);
     if (draftText.isNotEmpty) {
-      promptController.text = draftText;
-      promptController.selection = TextSelection.fromPosition(
-        TextPosition(offset: draftText.length),
-      );
-      filterFileMentions(draftText);
+      promptController.setMarkdown(draftText);
+      filterFileMentions(promptController.text);
+      syncReferenceDetails();
     }
   }
 
@@ -168,16 +167,16 @@ class NewSessionModel extends FlutterFlowModel<NewSessionWidget>
   /// command, and the deferred send used when attachments are waiting on an
   /// instance id.
   String composeFirstMessage() {
-    final typed = composeOutgoingMessage(appendAnnotations(promptController.text.trim(), annotations), firstMessageReferences());
+    final typed = composeOutgoingMessage(appendAnnotations(promptController.markdown.trim(), annotations), firstMessageReferences());
     final history = forkContext?.text.trim() ?? '';
     if (history.isEmpty) return typed;
     return typed.isEmpty ? history : '$history\n\n$typed';
   }
 
-  /// The `#` references the first message carries: the picks whose token is
-  /// still in the prompt, minus one to the seeding task (already on top).
+  /// The `#` references the first message carries: the prompt's links, minus
+  /// one to the seeding task (already on top).
   List<ComposerReference> firstMessageReferences() => [
-        for (final ref in liveReferences(promptController.text))
+        for (final ref in liveReferences(promptController.markdown))
           if (!(ref.kind == 'task' && ref.id == seedTaskId)) ref,
       ];
 
@@ -321,9 +320,11 @@ class NewSessionModel extends FlutterFlowModel<NewSessionWidget>
 
   // ComposerReferenceMixin requirements
   @override
-  TextEditingController get referenceTextController => promptController;
+  ReferenceChipController get referenceTextController => promptController;
   @override
   VoidCallback? get referenceOnStateChanged => onStateChanged;
+  @override
+  bool get referencesYieldToMentions => showFileMentionSuggestions;
 
   @override
   VoidCallback? get annotationsOnStateChanged => onStateChanged;

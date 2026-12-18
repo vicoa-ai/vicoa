@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/l10n/app_localizations.dart';
+import '/custom_code/utils/user_message_parts.dart';
 
 /// One user message staged behind a busy agent, ready to surface in the queue
 /// bar. [text] is already sanitized by the caller (permission-mode tokens etc.
@@ -334,7 +335,7 @@ class _QueuedRow extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsetsDirectional.fromSTEB(0.0, 12.0, 0.0, 12.0),
             child: Text(
-              entry.text,
+              referencePreview(splitReferenceBlock(entry.text).body),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: theme.bodyMedium.override(

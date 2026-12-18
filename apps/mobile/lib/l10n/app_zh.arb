@@ -97,6 +97,7 @@
   "agentChatQueuedCount": "{count, plural, other{{count} 条排队中}}",
   "agentChatQueuedLabel": "排队中",
   "agentChatQueuedSheetTitle": "排队消息",
+  "agentChatReferenceDetails": "引用详情",
   "agentChatRenameFailed": "重命名任务失败，请重试。",
   "agentChatSendFailed": "发送失败，请检查网络后重试。",
   "agentChatNotSentTapToRetry": "未发送，点按重试。",

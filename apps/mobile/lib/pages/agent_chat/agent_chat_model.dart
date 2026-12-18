@@ -15,6 +15,7 @@ import '/custom_code/utils/composer_references.dart';
 import '/custom_code/utils/session_liveness.dart' show SessionLiveness;
 import '/custom_code/utils/file_mention_utils.dart';
 import '/custom_code/utils/slash_command_utils.dart';
+import '/custom_code/widgets/reference_chip_controller.dart';
 import '/index.dart';
 import '/constants/welcome_demo_session.dart';
 import '/pages/agent_chat/components/voice_dictation_bar.dart';
@@ -160,9 +161,11 @@ String? latestWebPreviewUrl;
 
   // ComposerReferenceMixin requirements
   @override
-  TextEditingController get referenceTextController => messageController;
+  ReferenceChipController get referenceTextController => messageController;
   @override
   VoidCallback? get referenceOnStateChanged => onStateChanged;
+  @override
+  bool get referencesYieldToMentions => showFileMentionSuggestions;
 
   @override
   VoidCallback? get annotationsOnStateChanged => onStateChanged;
@@ -211,7 +214,7 @@ String? latestWebPreviewUrl;
   // Thinking timeout management
 
   // Controllers
-  late TextEditingController messageController;
+  late ReferenceChipController messageController;
   // Bound to the chat input's TextFormField so widgets can request focus
   // programmatically — e.g. after the Add-to-chat sheet inserts "@" or "/"
   // at the cursor, we re-focus so the user can keep typing without a tap.
@@ -238,7 +241,7 @@ String? latestWebPreviewUrl;
   @override
   void initState(BuildContext context) {
     debugLogWidgetClass(this);
-    messageController = TextEditingController();
+    messageController = ReferenceChipController();
     messageFocusNode = FocusNode();
     itemScrollController = ItemScrollController();
     itemPositionsListener = ItemPositionsListener.create();
@@ -249,8 +252,7 @@ String? latestWebPreviewUrl;
   // Save the current draft message to FFAppState
   void saveDraftMessage() {
     if (instanceId != null) {
-      final draftText = messageController.text;
-      FFAppState().setChatDraft(instanceId!, draftText);
+      FFAppState().setChatDraft(instanceId!, messageController.markdown);
     }
   }
 
@@ -259,10 +261,8 @@ String? latestWebPreviewUrl;
     if (instanceId != null) {
       final draftText = FFAppState().getChatDraft(instanceId!);
       if (draftText.isNotEmpty) {
-        messageController.text = draftText;
-        messageController.selection = TextSelection.fromPosition(
-          TextPosition(offset: draftText.length),
-        );
+        messageController.setMarkdown(draftText);
+        syncReferenceDetails();
       }
     }
   }

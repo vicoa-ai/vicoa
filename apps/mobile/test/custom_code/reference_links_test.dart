@@ -32,4 +32,32 @@ void main() {
       test('is null for ${href.replaceAll('\n', r'\n')}', () => expect(parseReferenceHref(href), isNull));
     }
   });
+
+  group('referenceLinkMarkdown', () {
+    test('writes the page the web opens for each kind', () {
+      expect(referenceLinkMarkdown((kind: ReferenceKind.task, id: id), '#VIC-42'), '[#VIC-42](/dashboard/tasks/$id)');
+      expect(referenceLinkMarkdown((kind: ReferenceKind.session, id: id), '#fix'), '[#fix](/dashboard/sessions/$id)');
+      expect(referenceLinkMarkdown((kind: ReferenceKind.automation, id: id), '#nightly'), '[#nightly](/dashboard/automation?automation=$id)');
+    });
+
+    test('escapes a bracket in the label and reads it back', () {
+      final link = referenceLinkMarkdown((kind: ReferenceKind.task, id: id), r'#a]b\c');
+      expect(link, r'[#a\]b\\c](/dashboard/tasks/' '$id)');
+      expect(referenceLinksIn('see $link').single.label, r'#a]b\c');
+    });
+  });
+
+  group('referenceLinksIn', () {
+    test('finds each in-app link with where it sits', () {
+      const text = 'a [#VIC-1](/dashboard/tasks/$id) b';
+      final link = referenceLinksIn(text).single;
+      expect(link.target, (kind: ReferenceKind.task, id: id));
+      expect(link.label, '#VIC-1');
+      expect(text.substring(link.start, link.end), '[#VIC-1](/dashboard/tasks/$id)');
+    });
+
+    test('skips links to anything else', () {
+      expect(referenceLinksIn('[docs](/dashboard/settings) [x](https://vicoa.ai/dashboard/tasks/$id)'), isEmpty);
+    });
+  });
 }
