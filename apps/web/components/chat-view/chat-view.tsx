@@ -72,6 +72,7 @@ import { ShareLinkDialog } from '@/components/dashboard/share-link-dialog';
 import { useSessionOperations, useCopyToClipboard } from '@/lib/hooks/use-session-operations';
 import { useNow, useSessionLiveness } from '@/lib/hooks/use-session-liveness';
 import { toast } from '@/lib/toast';
+import { forgetSession, restoreSession } from '@/lib/session-cache';
 import { blocksSending, isClosedByDesign, liveStateHint } from '@/lib/session-liveness';
 import {
   canResumeSession,
@@ -269,7 +270,10 @@ export function ChatView({
   const [error, setError] = useState<string | null>(null);
   // Loading = nothing to paint yet and no failure to report. Derived, not
   // state: a cached session is never "loading", even before its revalidate.
-  const isLoading = !instance && !error;
+  const isLoading = !instance && !error && !accessLost;
+  // What a stored copy says about the agent (running, waiting for an answer)
+  // may be hours old, so nothing acts on it until the server has answered.
+  const isStoredCopy = !!instance && storeEntry?.lastFetchedAt === 0;
   const [isSending, setIsSending] = useState(false);
   // A resume is in flight, from the menu or from a send to a stopped session.
   const [isResuming, setIsResuming] = useState(false);
@@ -455,8 +459,7 @@ export function ChatView({
   );
   // `fetchInstanceDetail` is declared further down; read through a ref.
   const refetchDetailRef = useRef<(() => Promise<void>) | null>(null);
-  // Detail fetches still waiting on the server.
-  const detailFetchesInFlightRef = useRef(0);
+  const detailFetchRef = useRef<{ instanceId: string; done: Promise<void> } | null>(null);
   // A catch-up handed us messages we hadn't seen, so the status we hold may be
   // stale; `handleCatchUpComplete` re-reads it from the server.
   const replayedUnseenRef = useRef(false);
@@ -563,12 +566,19 @@ export function ChatView({
   // extra fetch: its mount revalidate is already on the way. A reconnect has
   // none, and the agent may have finished (or the session been read on
   // another device) while the socket was down.
+  // A stored copy whose mount fetch failed gets its refresh here too.
   const handleCatchUpComplete = useCallback(() => {
-    if (!replayedUnseenRef.current) return;
+    const neverFetched = getMessageStore().getSnapshot(instanceId)?.lastFetchedAt === 0;
+    if (!replayedUnseenRef.current && !neverFetched) return;
     replayedUnseenRef.current = false;
-    if (detailFetchesInFlightRef.current > 0) return;
+    if (detailFetchRef.current?.instanceId === instanceId) return;
     void refetchDetailRef.current?.();
-  }, []);
+  }, [instanceId]);
+
+  const loadNewestPage = useCallback(async () => {
+    const inFlight = detailFetchRef.current;
+    await (inFlight?.instanceId === instanceId ? inFlight.done : refetchDetailRef.current?.());
+  }, [instanceId]);
 
   // Handle status updates from stream
   const handleStatusUpdate = useCallback((status: string) => {
@@ -596,7 +606,7 @@ export function ChatView({
   // options block): those genuinely still need your input, so the dot stays.
   const markReviewedOnLeave = useCallback((leavingId: string) => {
     const snapshot = getMessageStore().getSnapshot(leavingId);
-    if (snapshot?.instance?.status !== 'AWAITING_INPUT') return;
+    if (snapshot?.instance?.status !== 'AWAITING_INPUT' || snapshot.lastFetchedAt === 0) return;
     // Review state is the owner's: someone the session is shared with only
     // looked, and must not clear the owner's dot for them.
     if (snapshot.instance.is_owner === false) return;
@@ -746,11 +756,9 @@ export function ChatView({
     // A shared session's frames reach this socket only through the relay's
     // watcher room; the owner's own rooms already carry theirs.
     watch: !isOwner,
-    // Catch-up starts after the store's newest non-optimistic message, so
-    // revisiting a cached session fetches a delta rather than the full page.
-    initialWatermark: storeEntry?.watermark ?? null,
     onMessage: handleNewMessage,
     onCatchUpComplete: handleCatchUpComplete,
+    loadNewestPage,
     onStatusUpdate: handleStatusUpdate,
     onInstanceMetadata: handleInstanceMetadata,
     onInstanceUpdate: handleInstanceUpdate,
@@ -921,37 +929,42 @@ export function ChatView({
     // response landing after a session switch warms that session's cache
     // instead of bleeding into the one now on screen.
     const targetId = instanceId;
-    detailFetchesInFlightRef.current += 1;
-    try {
-      setError(null);
-      const detail = await getInstanceDetail(targetId, {
-        messageLimit: INITIAL_MESSAGE_PAGE_SIZE,
-      });
+    const load = async () => {
+      try {
+        setError(null);
+        const detail = await getInstanceDetail(targetId, {
+          messageLimit: INITIAL_MESSAGE_PAGE_SIZE,
+        });
 
-      const messages: MessageResponse[] = detail.messages ?? [];
-      // Authoritative hydrate: backend wins on id conflicts; optimistic rows,
-      // paginated older history, and newer live rows survive (store rules).
-      // If we got a full page, there's almost certainly more older history —
-      // backend orders DESC + LIMIT then reverses, so a full page === N most recent.
-      getMessageStore().hydrateFromDetail(targetId, detail, {
-        hasOlder: messages.length >= INITIAL_MESSAGE_PAGE_SIZE,
-      });
-      if (currentInstanceIdRef.current !== targetId) return;
-      if (detail.status === 'STARTING' || detail.status === 'ACTIVE') {
-        setIsAgentThinking(true);
+        const messages: MessageResponse[] = detail.messages ?? [];
+        // Authoritative hydrate: backend wins on id conflicts; optimistic rows,
+        // paginated older history, and newer live rows survive (store rules).
+        // If we got a full page, there's almost certainly more older history —
+        // backend orders DESC + LIMIT then reverses, so a full page === N most recent.
+        getMessageStore().hydrateFromDetail(targetId, detail, {
+          hasOlder: messages.length >= INITIAL_MESSAGE_PAGE_SIZE,
+        });
+        if (currentInstanceIdRef.current !== targetId) return;
+        if (detail.status === 'STARTING' || detail.status === 'ACTIVE') {
+          setIsAgentThinking(true);
+        }
+      } catch (err) {
+        const isGone = (err as { status?: number }).status === 404;
+        if (isGone) forgetSession(targetId);
+        if (currentInstanceIdRef.current !== targetId) return;
+        if (isGone) {
+          // Not ours to see (any more): unshared, or deleted meanwhile.
+          setAccessLost(true);
+          return;
+        }
+        console.error('Failed to fetch instance:', err);
+        setError(err instanceof Error ? err.message : 'Failed to fetch instance');
       }
-    } catch (err) {
-      if (currentInstanceIdRef.current !== targetId) return;
-      if ((err as { status?: number }).status === 404) {
-        // Not ours to see (any more): unshared, or deleted meanwhile.
-        setAccessLost(true);
-        return;
-      }
-      console.error('Failed to fetch instance:', err);
-      setError(err instanceof Error ? err.message : 'Failed to fetch instance');
-    } finally {
-      detailFetchesInFlightRef.current -= 1;
-    }
+    };
+    const fetch = { instanceId: targetId, done: load() };
+    detailFetchRef.current = fetch;
+    await fetch.done;
+    if (detailFetchRef.current === fetch) detailFetchRef.current = null;
   }, [instanceId]);
   refetchDetailRef.current = fetchInstanceDetail;
 
@@ -993,7 +1006,7 @@ export function ChatView({
         const older: MessageResponse[] = detail.messages ?? [];
         // The store dedupes by id; a fully-duplicate page clears hasOlder even
         // when the size heuristic (full page ⇒ assume more remain) says otherwise.
-        store.prependOlder(instanceId, older, older.length >= OLDER_MESSAGE_PAGE_SIZE);
+        store.prependOlder(instanceId, oldest.id, older, older.length >= OLDER_MESSAGE_PAGE_SIZE);
       } catch (err) {
         console.error('Failed to load older messages:', err);
       } finally {
@@ -1341,9 +1354,9 @@ export function ChatView({
   // or archived session has no agent by design and already has its own
   // placeholder and disabled state — don't override either.
   const livenessNow = useNow();
-  const chatLiveState = useSessionLiveness(instance);
+  const chatLiveState = useSessionLiveness(isStoredCopy ? null : instance);
   const chatSessionClosed = isClosedByDesign(instance?.status);
-  const canResume = canResumeSession(instance, chatLiveState);
+  const canResume = !isStoredCopy && canResumeSession(instance, chatLiveState);
   const resumeBlocked = resumeBlockedReason(instance, chatLiveState);
   // A resumed session has a stale heartbeat until its relaunched agent beats
   // (up to ~30s), and liveness would keep the composer locked for that whole
@@ -1385,10 +1398,10 @@ export function ChatView({
   const openAfterResume = withinResumeGrace && isOwner;
   // Archived, and nothing will bring it back from here: the composer is off.
   const composerClosed =
-    instance?.status === 'COMPLETED' && !resumeOnSend && !openAfterResume;
+    instance?.status === 'COMPLETED' && !isStoredCopy && !resumeOnSend && !openAfterResume;
 
   const canSendMessage = useMemo(() => {
-    if (!instance) return false;
+    if (!instance || isStoredCopy) return false;
 
     const lastMsg = instance.messages[instance.messages.length - 1];
     const requiresAction = lastMsg?.requires_user_input || false;
@@ -1399,7 +1412,7 @@ export function ChatView({
       // does, rather than accepting a message that will never be read.
       && !livenessBlocksSending
     );
-  }, [instance, livenessBlocksSending, resumeOnSend, openAfterResume]);
+  }, [instance, isStoredCopy, livenessBlocksSending, resumeOnSend, openAfterResume]);
 
   // Drives the composer's Send→Stop swap. `isAgentThinking` is the optimistic
   // local mirror — it flips true the instant a message is sent, so Stop shows
@@ -1505,14 +1518,14 @@ export function ChatView({
         return {
           id: m.id,
           text,
-          pending: m.id.startsWith('optimistic-'),
+          pending: isStoredCopy || m.id.startsWith('optimistic-'),
           steering: parseQueuePayload(m)?.status === 'steer',
           // Whose it is, once several people write here (a queued message
           // never reaches the transcript's bylines until consumed).
           author: authorOf?.(m) ?? null,
         };
       });
-  }, [allMessages, isDrainedQueued, authorOf]);
+  }, [allMessages, isDrainedQueued, authorOf, isStoredCopy]);
 
   // The transcript hides messages still living in the queue: genuinely pending
   // `queued` ones (shown in the stack above) and `cancelled` ones (removing
@@ -1877,19 +1890,20 @@ export function ChatView({
     // meanwhile). Cached session: the store already painted synchronously and
     // this same fetch is the background revalidation (stale-while-revalidate).
     fetchInstanceDetail();
-  }, [fetchInstanceDetail]);
+    void restoreSession(instanceId);
+  }, [fetchInstanceDetail, instanceId]);
 
   // Auto-focus chat input once per session. Depending on the whole `instance`
   // object would re-fire this effect on every WS-driven store write (i.e.
   // every streamed message), which cancels and re-arms the 100ms timer and
   // also steals focus while the user is typing.
   useEffect(() => {
-    if (isLoading) return;
+    if (isLoading || isStoredCopy) return;
     const timer = setTimeout(() => {
       chatInputRef.current?.focus({ preventScroll: true });
     }, 100);
     return () => clearTimeout(timer);
-  }, [isLoading, instanceId]);
+  }, [isLoading, isStoredCopy, instanceId]);
 
   // Stabilization-based reveal: keep the overlay up until the list height has
   // gone N ms without changing. Virtuoso measures item heights lazily, and each
@@ -1982,8 +1996,9 @@ export function ChatView({
   // set so a streaming burst (instance.messages identity flips per WS frame)
   // doesn't re-walk N messages × 4 scans on every tick. `handleNewMessage`
   // already updates permission/agent/thinking incrementally for live arrivals;
-  // this effect just covers (a) the initial REST load and (b) older messages
-  // being prepended by `loadOlderMessages`, where the oldest id changes.
+  // this effect just covers (a) the initial REST load, which may join a stored
+  // copy without changing the oldest id, and (b) older messages being prepended
+  // by `loadOlderMessages`, where the oldest id changes.
   const oldestMessageId = instance?.messages?.[0]?.id ?? null;
   useEffect(() => {
     if (!instance?.messages?.length) return;
@@ -2021,7 +2036,7 @@ export function ChatView({
     }
     // `instance?.messages` is intentionally NOT a dep — see comment above.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [instance?.id, oldestMessageId, initialPermissionMode]);
+  }, [instance?.id, oldestMessageId, isStoredCopy, initialPermissionMode]);
 
   useEffect(() => {
     if (pendingPermissionTimer.current) {
@@ -2305,6 +2320,7 @@ export function ChatView({
   // Drag-drop is offered only while the composer can actually take input; a
   // closed session shows no overlay and ignores drops.
   const dropEnabled = !composerClosed && canSendMessage && canPrompt;
+  const canAnswer = canPrompt && !isStoredCopy;
   const isFileDrag = (e: React.DragEvent) =>
     Array.from(e.dataTransfer?.types ?? []).includes('Files');
   const handleDropDragEnter = (e: React.DragEvent) => {
@@ -2627,9 +2643,9 @@ export function ChatView({
                 expandedKeys={expandedToolItems}
                 onToggleExpanded={toggleToolItem}
                 findActiveKey={findActiveKey}
-                onOptionClick={canPrompt ? handleOptionClick : undefined}
-                onAskUserQuestionSubmit={canPrompt ? handleAskUserQuestionSubmit : undefined}
-                onAskUserQuestionCancel={canPrompt ? handleAskUserQuestionCancel : undefined}
+                onOptionClick={canAnswer ? handleOptionClick : undefined}
+                onAskUserQuestionSubmit={canAnswer ? handleAskUserQuestionSubmit : undefined}
+                onAskUserQuestionCancel={canAnswer ? handleAskUserQuestionCancel : undefined}
                 // A fork starts on the source's machine and folder — the owner's.
                 onFork={isOwner ? handleForkMessage : undefined}
                 forkingMessageId={forkingMessageId}
@@ -2758,10 +2774,22 @@ export function ChatView({
                 </button>
               </div>
             )}
+            {isStoredCopy && error && (
+              <div className="mb-2 text-xs text-yellow-600">
+                This is the copy saved on this device.{' '}
+                <button
+                  type="button"
+                  onClick={() => void fetchInstanceDetail()}
+                  className="cursor-pointer underline underline-offset-2"
+                >
+                  Refresh to continue
+                </button>
+              </div>
+            )}
             {/* Suppressed when liveness is the reason input is refused — the
                 composer placeholder already says so, more specifically. A
                 failed start keeps its reason up even while a send can retry. */}
-            {instance.status !== 'COMPLETED' && (!canSendMessage || instance.status === 'FAILED') && instance.status !== 'STARTING' && !livenessBlocksSending && (
+            {!isStoredCopy && instance.status !== 'COMPLETED' && (!canSendMessage || instance.status === 'FAILED') && instance.status !== 'STARTING' && !livenessBlocksSending && (
               <div className={`mb-2 text-xs ${instance.status === 'FAILED' ? 'text-red-600' : 'text-yellow-600'}`}>
                 {instance.status === 'FAILED'
                   ? "This session failed to start. See the message above for the reason (most often the agent CLI isn't signed in on that machine)."
@@ -2791,9 +2819,9 @@ export function ChatView({
                 // changes it. A stopped one has no agent to apply a change
                 // until a send resumes it, and the resume relaunches with the
                 // stored config.
-                controlSettingsReadOnly={!isOwner || resumeOnSend}
+                controlSettingsReadOnly={!isOwner || resumeOnSend || isStoredCopy}
                 onInterrupt={handleInterrupt}
-                agentActive={agentIsWorking}
+                agentActive={agentIsWorking && !isStoredCopy}
                 instanceId={instanceId}
                 agentType={agentType}
                 commandAgent={commandAgentId(instance.session_config?.agent, instance.agent_type_name)}

@@ -87,6 +87,7 @@ describe('MessageStore.hydrateFromDetail', () => {
     store.hydrateFromDetail('i1', detail('i1', [msg('m3', '2026-07-10T03:00:00Z')]));
     store.prependOlder(
       'i1',
+      'm3',
       [msg('m1', '2026-07-10T01:00:00Z'), msg('m2', '2026-07-10T02:00:00Z')],
       true,
     );
@@ -325,14 +326,14 @@ describe('MessageStore.patchMetadata pending (races ahead of new-message)', () =
 describe('MessageStore.prependOlder', () => {
   it('is a no-op before the first write', () => {
     const store = new MessageStore();
-    store.prependOlder('i1', [msg('m1', '2026-07-10T01:00:00Z')], true);
+    store.prependOlder('i1', 'm2', [msg('m1', '2026-07-10T01:00:00Z')], true);
     expect(store.getSnapshot('i1')).toBeNull();
   });
 
   it('prepends fresh rows and takes hasOlder from the hasMore hint', () => {
     const store = new MessageStore();
     store.hydrateFromDetail('i1', detail('i1', [msg('m3', '2026-07-10T03:00:00Z')]), { hasOlder: true });
-    store.prependOlder('i1', [msg('m1', '2026-07-10T01:00:00Z'), msg('m2', '2026-07-10T02:00:00Z')], false);
+    store.prependOlder('i1', 'm3', [msg('m1', '2026-07-10T01:00:00Z'), msg('m2', '2026-07-10T02:00:00Z')], false);
     expect(ids(store, 'i1')).toEqual(['m1', 'm2', 'm3']);
     expect(store.getSnapshot('i1')?.hasOlder).toBe(false);
   });
@@ -340,7 +341,7 @@ describe('MessageStore.prependOlder', () => {
   it('clears hasOlder when the whole page is already known, regardless of the hint', () => {
     const store = new MessageStore();
     store.hydrateFromDetail('i1', detail('i1', [msg('m1', '2026-07-10T01:00:00Z')]), { hasOlder: true });
-    store.prependOlder('i1', [msg('m1', '2026-07-10T01:00:00Z')], true);
+    store.prependOlder('i1', 'm1', [msg('m1', '2026-07-10T01:00:00Z')], true);
     expect(store.getSnapshot('i1')?.hasOlder).toBe(false);
     expect(ids(store, 'i1')).toEqual(['m1']);
   });
@@ -429,5 +430,161 @@ describe('MessageStore LRU cap', () => {
     }
     expect(store.getSnapshot('mounted')).not.toBeNull();
     expect(store.getSnapshot('i1')).toBeNull();
+  });
+});
+
+const at = (hour: number) => `2026-07-10T${String(hour).padStart(2, '0')}:00:00Z`;
+const row = (hour: number) => msg(`m${hour}`, at(hour));
+
+describe('MessageStore stored copies', () => {
+  const stored = (...hours: number[]) => ({
+    instance: detail('i1', []),
+    messages: hours.map(row),
+    hasOlder: true,
+  });
+
+  it('paints a stored copy as not yet fetched', () => {
+    const store = new MessageStore();
+    store.restore('i1', stored(1, 2));
+    expect(ids(store, 'i1')).toEqual(['m1', 'm2']);
+    expect(store.getSnapshot('i1')).toMatchObject({ lastFetchedAt: 0, hasOlder: true });
+    expect(store.resumePoint('i1')).toBe(at(2));
+  });
+
+  it('never puts a stored copy over a loaded session', () => {
+    const store = new MessageStore();
+    store.hydrateFromDetail('i1', detail('i1', [row(5)]));
+    store.restore('i1', stored(1, 2));
+    expect(ids(store, 'i1')).toEqual(['m5']);
+  });
+
+  it('joins a fetched page that overlaps the copy', () => {
+    const store = new MessageStore();
+    store.restore('i1', stored(1, 2, 3));
+    store.hydrateFromDetail('i1', detail('i1', [row(3), row(4)]), { hasOlder: false });
+    expect(ids(store, 'i1')).toEqual(['m1', 'm2', 'm3', 'm4']);
+    expect(store.getSnapshot('i1')?.hasOlder).toBe(true);
+  });
+
+  it('drops the copy when messages are missing before the fetched page', () => {
+    const store = new MessageStore();
+    store.restore('i1', stored(1, 2, 3));
+    store.hydrateFromDetail('i1', detail('i1', [row(7), row(8)]), { hasOlder: true });
+    expect(ids(store, 'i1')).toEqual(['m7', 'm8']);
+    expect(store.getSnapshot('i1')?.hasOlder).toBe(true);
+  });
+
+  it('does not take a live message past the gap for an overlap', () => {
+    const store = new MessageStore();
+    store.restore('i1', stored(1, 2));
+    store.appendOrMerge('i1', [row(8)]);
+    store.hydrateFromDetail('i1', detail('i1', [row(7), row(8)]), { hasOlder: true });
+    expect(ids(store, 'i1')).toEqual(['m7', 'm8']);
+  });
+
+  it('has nothing to store before the server has sent the session', () => {
+    const store = new MessageStore();
+    expect(store.toStored('i1')).toBeNull();
+    store.restore('i1', stored(1, 2));
+    expect(store.toStored('i1')).toBeNull();
+  });
+
+  it('leaves out pending sends and whatever comes after a gap', () => {
+    const store = new MessageStore();
+    store.hydrateFromDetail('i1', detail('i1', [row(1), row(2)]));
+    store.appendOptimistic('i1', msg('optimistic-1', at(1)));
+    store.appendOrMerge('i1', [row(4)]);
+    expect(store.toStored('i1')?.messages.map((m) => m.id)).toEqual(['m1', 'm2']);
+    store.closeGap('i1');
+    expect(store.toStored('i1')?.messages.map((m) => m.id)).toEqual(['m1', 'm2', 'm4']);
+  });
+
+  it('forgets every session on clear, and tells their views', () => {
+    const store = new MessageStore();
+    const onChange = vi.fn();
+    const onWrite = vi.fn();
+    store.hydrateFromDetail('i1', detail('i1', [row(1)]));
+    store.subscribe('i1', onChange);
+    store.onWrite(onWrite);
+    store.clear();
+    expect(store.getSnapshot('i1')).toBeNull();
+    expect(onChange).toHaveBeenCalledOnce();
+    expect(onWrite).not.toHaveBeenCalled();
+  });
+});
+
+describe('MessageStore background messages', () => {
+  /** A session loaded and caught up, with no view streaming it. */
+  function loaded(...hours: number[]): MessageStore {
+    const store = new MessageStore();
+    store.hydrateFromDetail('i1', detail('i1', hours.map(row)));
+    store.closeGap('i1');
+    return store;
+  }
+
+  it('keeps a loaded session current', () => {
+    const store = loaded(1);
+    store.appendBackground('i1', row(2));
+    expect(ids(store, 'i1')).toEqual(['m1', 'm2']);
+  });
+
+  it('ignores a session that was never loaded', () => {
+    const store = new MessageStore();
+    store.appendBackground('i1', row(2));
+    expect(store.getSnapshot('i1')).toBeNull();
+  });
+
+  it('leaves a session to the view that streams it', () => {
+    const store = loaded(1);
+    const detach = store.attach('i1');
+    store.appendBackground('i1', row(2));
+    expect(ids(store, 'i1')).toEqual(['m1']);
+    detach();
+    store.appendBackground('i1', row(2));
+    expect(ids(store, 'i1')).toEqual(['m1', 'm2']);
+  });
+
+  it('stops after a disconnect, until the session is caught up again', () => {
+    const store = loaded(1);
+    store.markBackgroundGaps();
+    store.appendBackground('i1', row(5));
+    expect(ids(store, 'i1')).toEqual(['m1']);
+    expect(store.resumePoint('i1')).toBe(at(1));
+  });
+
+  it('marks no gap for a session a view streams: its own catch-up does', () => {
+    const store = loaded(1);
+    store.attach('i1');
+    store.markBackgroundGaps();
+    expect(store.toStored('i1')?.messages).toHaveLength(1);
+    store.appendOrMerge('i1', [row(2)]);
+    expect(store.toStored('i1')?.messages).toHaveLength(2);
+  });
+
+  it('holds the newest 1000, and says older ones exist', () => {
+    const store = new MessageStore();
+    const second = (n: number) =>
+      msg(`s${n}`, new Date(Date.UTC(2026, 6, 10) + n * 1000).toISOString());
+    store.hydrateFromDetail(
+      'i1',
+      detail('i1', Array.from({ length: 1000 }, (_, n) => second(n))),
+      { hasOlder: false },
+    );
+    store.closeGap('i1');
+    store.appendBackground('i1', second(1000));
+    expect(ids(store, 'i1')).toHaveLength(1000);
+    expect(ids(store, 'i1')?.at(0)).toBe('s1');
+    expect(ids(store, 'i1')?.at(-1)).toBe('s1000');
+    expect(store.getSnapshot('i1')?.hasOlder).toBe(true);
+  });
+});
+
+describe('MessageStore.prependOlder after the list moved on', () => {
+  it('ignores a page that no longer joins the start of the list', () => {
+    const store = new MessageStore();
+    store.hydrateFromDetail('i1', detail('i1', [row(3)]), { hasOlder: true });
+    store.prependOlder('i1', 'm2', [row(1)], false);
+    expect(ids(store, 'i1')).toEqual(['m3']);
+    expect(store.getSnapshot('i1')?.hasOlder).toBe(true);
   });
 });

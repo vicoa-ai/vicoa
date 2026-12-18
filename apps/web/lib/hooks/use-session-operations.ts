@@ -3,6 +3,7 @@ import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
 import { toast } from '@/lib/toast';
 import { applyStandingAnswerToTasks } from '@/lib/archive-task';
 import { refusalReason } from '@/lib/backend-api';
+import { forgetSession } from '@/lib/session-cache';
 import { announceSessionGone } from '@/lib/workspace/session-signals';
 
 export function useSessionOperations() {
@@ -33,6 +34,7 @@ export function useSessionOperations() {
 
     try {
       await api.deleteAgentInstance(sessionId);
+      forgetSession(sessionId);
       announceSessionGone(sessionId);
       await refreshData();
     } catch (error) {

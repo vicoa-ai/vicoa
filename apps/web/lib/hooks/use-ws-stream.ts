@@ -20,11 +20,11 @@ import {
   type SessionInstanceMetadata,
 } from '@/lib/backend-api';
 import { getMessageStore } from '@/lib/message-store';
+import { catchUpSession } from '@/lib/session-catch-up';
 import {
   getWsClient,
   type InstanceBody,
   type MachineBody,
-  type MessagesAfter,
   type NewMessageBody,
   type UpdatePayload,
 } from '@/lib/ws-client';
@@ -129,8 +129,6 @@ interface UseMessageStreamOptions {
    * owner's own rooms already carry theirs, so leave this off for them.
    */
   watch?: boolean;
-  /** `created_at` of the newest message already rendered (from the REST load). */
-  initialWatermark?: string | null;
   /**
    * `replayed`: the message came from the (re)connect catch-up, not live. It
    * is history the client missed, so the session's status may have moved on
@@ -138,8 +136,13 @@ interface UseMessageStreamOptions {
    * append it, but don't derive status from it.
    */
   onMessage?: (message: MessageResponse, delivery: MessageDelivery) => void;
-  /** A (re)connect catch-up has delivered everything it fetched. */
+  /** A (re)connect catch-up has delivered everything that was missed. */
   onCatchUpComplete?: () => void;
+  /**
+   * Load the newest page into the store. Asked for when more was missed than
+   * one catch-up page holds, or the catch-up failed.
+   */
+  loadNewestPage?: () => Promise<void>;
   onStatusUpdate?: (status: string) => void;
   /** Full `instance_metadata` from an instance-update — carries the usage blob. */
   onInstanceMetadata?: (metadata: Record<string, unknown> | null) => void;
@@ -151,17 +154,17 @@ interface UseMessageStreamOptions {
 
 /**
  * Delivers one session's user/agent messages and status changes over the
- * shared WebSocket. On every (re)connect it runs a `fetch_messages_request`
- * catch-up from a `created_at` watermark; live updates that arrive mid-fetch
+ * shared WebSocket. On every (re)connect it fetches one page of what came after
+ * the last message the store can vouch for; live updates that arrive mid-fetch
  * are buffered and merged in order (§2.6).
  */
 export function useMessageStream({
   instanceId,
   enabled = true,
   watch = false,
-  initialWatermark = null,
   onMessage,
   onCatchUpComplete,
+  loadNewestPage,
   onStatusUpdate,
   onInstanceMetadata,
   onInstanceUpdate,
@@ -174,6 +177,7 @@ export function useMessageStream({
   const cb = useRef({
     onMessage,
     onCatchUpComplete,
+    loadNewestPage,
     onStatusUpdate,
     onInstanceMetadata,
     onInstanceUpdate,
@@ -183,17 +187,13 @@ export function useMessageStream({
   cb.current = {
     onMessage,
     onCatchUpComplete,
+    loadNewestPage,
     onStatusUpdate,
     onInstanceMetadata,
     onInstanceUpdate,
     onError,
     onConnectionStateChange,
   };
-
-  // Read by value at effect setup only — never an effect dep, or the stream
-  // would re-subscribe on every new message (the watermark advances per message).
-  const initialWatermarkRef = useRef(initialWatermark);
-  initialWatermarkRef.current = initialWatermark;
 
   useEffect(() => {
     if (!enabled || !instanceId) return;
@@ -203,61 +203,31 @@ export function useMessageStream({
     // socket comes up, ahead of the catch-up fetch on the same socket, so no
     // live frame falls between the two.
     const releaseWatch = watch ? client.watchInstance(instanceId) : null;
+    const store = getMessageStore();
+    const detach = store.attach(instanceId);
     const buffer = new CatchUpBuffer<NewMessageBody>(createAppendTracker());
     const statusTracker = createMutableTracker();
-    // Bumped on every (re)connect; a stale paginating catch-up checks it and bails.
+    // Bumped on every (re)connect; a stale catch-up checks it and bails.
     let cycle = 0;
-    let watermark: string | null = initialWatermarkRef.current;
 
     const deliver = (body: NewMessageBody, replayed: boolean) => {
-      watermark = latestTimestamp(watermark, [body], 'created_at');
       cb.current.onMessage?.(bodyToMessage(body), { replayed });
     };
     const deliverCatchUp = (rows: NewMessageBody[]) => {
       for (const { row, replayed } of buffer.completeFetchTagged(rows)) deliver(row, replayed);
-      cb.current.onCatchUpComplete?.();
     };
 
     const runCatchUp = async () => {
       const myCycle = cycle;
-      let after: MessagesAfter | null = watermark
-        ? { created_at: watermark, id: null }
-        : null;
-      const rows: NewMessageBody[] = [];
-      for (;;) {
-        let result;
-        try {
-          result = await client.fetchMessages(instanceId, after);
-        } catch {
-          // The previous "return; the next connect re-runs catch-up" path
-          // assumed catch-up failure == socket disconnect, but a
-          // fetch_messages_request can time out (15 s) while the socket
-          // stays OPEN — slow backend, paused worker, anything. When that
-          // happens without a reconnect, buffer.fetchComplete stays false
-          // and every subsequent live new-message piles up in buffered[]
-          // forever, never reaching onMessage. The chat looks frozen until
-          // the user hard-refreshes.
-          //
-          // Flush whatever rows we did pull plus any buffered live so the
-          // buffer returns to working state. If a real disconnect actually
-          // happened, the next reconnect's beginCatchUp() wipes this state
-          // cleanly anyway — partial delivery is strictly better than
-          // permanent stick.
-          if (myCycle === cycle) deliverCatchUp(rows);
-          return;
-        }
-        if (myCycle !== cycle) return; // superseded by a newer connect
-        if (result.resync) {
-          after = null;
-          rows.length = 0;
-          continue;
-        }
-        rows.push(...result.rows);
-        const last = result.rows.at(-1);
-        if (!result.has_more || !last) break;
-        after = { created_at: last.created_at ?? '', id: last.id };
-      }
-      deliverCatchUp(rows);
+      const isComplete = await catchUpSession({
+        store,
+        instanceId,
+        fetchMessages: (after) => client.fetchMessages(instanceId, after),
+        deliver: deliverCatchUp,
+        loadNewestPage: async () => cb.current.loadNewestPage?.(),
+        isCurrent: () => myCycle === cycle,
+      });
+      if (isComplete) cb.current.onCatchUpComplete?.();
     };
 
     const unsubscribeUpdates = client.subscribe((payload: UpdatePayload) => {
@@ -267,7 +237,7 @@ export function useMessageStream({
       } else if (body.t === 'message-update' && body.instance_id === instanceId) {
         // In-place metadata patch (queued/consumed/cancelled indicators) —
         // never appends, so it bypasses the append-ordering buffer above.
-        getMessageStore().patchMetadata(instanceId, body.id, body.message_metadata ?? null);
+        store.patchMetadata(instanceId, body.id, body.message_metadata ?? null);
       } else if (body.t === 'instance-update' && body.id === instanceId) {
         if (statusTracker.accept(body)) {
           cb.current.onStatusUpdate?.(body.status);
@@ -281,6 +251,7 @@ export function useMessageStream({
       setIsConnected(connected);
       cb.current.onConnectionStateChange?.(connected);
       if (connected) {
+        store.markGap(instanceId);
         cycle += 1;
         buffer.beginCatchUp();
         setError(null);
@@ -296,6 +267,7 @@ export function useMessageStream({
       cycle += 1;
       unsubscribeUpdates();
       unsubscribeConnection();
+      detach();
       releaseWatch?.();
     };
   }, [enabled, instanceId, watch]);
@@ -321,6 +293,9 @@ interface UseInstanceStreamOptions {
  * sessions arrive as `instance-created`, field changes as `instance-update`;
  * a `fetch_instances_request` catch-up runs on every (re)connect (§2.6). The
  * mutable tracker drops out-of-order frames by `updated_at`.
+ *
+ * It also keeps sessions loaded earlier but no longer on screen up to date in
+ * the message store, so going back to one needs no fetch to look current.
  */
 export function useInstanceStream({
   enabled = true,
@@ -335,6 +310,7 @@ export function useInstanceStream({
     if (!enabled) return;
 
     const client = getWsClient();
+    const store = getMessageStore();
     const buffer = new CatchUpBuffer<InstanceBody>(createMutableTracker());
     let cycle = 0;
     let watermark: string | null = null;
@@ -382,12 +358,16 @@ export function useInstanceStream({
         for (const ready of buffer.bufferLive(body)) deliver(ready);
       } else if (body.t === 'new-message') {
         if (client.isWatching(body.instance_id)) return;
+        store.appendBackground(body.instance_id, bodyToMessage(body));
         cb.current.onNewMessage?.(body);
+      } else if (body.t === 'message-update') {
+        store.patchMetadataBackground(body.instance_id, body.id, body.message_metadata ?? null);
       }
     });
 
     const unsubscribeConnection = client.onConnectionChange((connected) => {
       if (connected) {
+        store.markBackgroundGaps();
         cycle += 1;
         buffer.beginCatchUp();
         void runCatchUp();

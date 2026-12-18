@@ -19,7 +19,12 @@ export const FORK_HISTORY_MAX_PAGES = 40;
 
 export interface ForkHistoryStore {
   getSnapshot(instanceId: string): { messages: MessageResponse[]; hasOlder: boolean } | null;
-  prependOlder(instanceId: string, msgs: MessageResponse[], hasMore: boolean): void;
+  prependOlder(
+    instanceId: string,
+    beforeMessageId: string,
+    msgs: MessageResponse[],
+    hasMore: boolean,
+  ): void;
 }
 
 /**
@@ -49,7 +54,7 @@ export async function loadFullHistory(opts: {
     pages += 1;
     // A fully-duplicate page clears hasOlder inside the store even when the
     // size heuristic (full page ⇒ assume more remain) says otherwise.
-    opts.store.prependOlder(opts.instanceId, page, page.length >= pageSize);
+    opts.store.prependOlder(opts.instanceId, oldest.id, page, page.length >= pageSize);
     if (page.length === 0) break;
   }
   return { pages };

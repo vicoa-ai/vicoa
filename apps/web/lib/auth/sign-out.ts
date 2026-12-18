@@ -9,14 +9,20 @@
  * — so clearing the cookie is the whole operation.
  */
 
+import { clientCache } from '@/lib/client-cache';
 import { isBuiltinAuth } from './auth-provider';
 import { clearBuiltinSession } from './builtin-client';
 
 export async function signOutBrowser(): Promise<void> {
-  if (isBuiltinAuth()) {
-    clearBuiltinSession();
-    return;
+  try {
+    if (isBuiltinAuth()) {
+      clearBuiltinSession();
+      return;
+    }
+    const { createClient } = await import('./supabase-client');
+    await createClient().auth.signOut({ scope: 'local' });
+  } finally {
+    // Last, so nothing loaded during the sign-out is stored after it.
+    await clientCache.clear();
   }
-  const { createClient } = await import('./supabase-client');
-  await createClient().auth.signOut({ scope: 'local' });
 }

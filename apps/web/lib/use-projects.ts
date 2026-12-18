@@ -19,13 +19,21 @@
 import useSWR, { mutate as globalMutate, type KeyedMutator } from 'swr';
 
 import { getBackendAPI, type ProjectResponse } from '@/lib/backend-api';
+import { clientCache } from '@/lib/client-cache';
+import { useStoredUntilLoaded } from '@/lib/hooks/use-stored-until-loaded';
 import { isDesktopLocal } from '@/lib/runtime-config';
 
 export const PROJECTS_KEY = 'projects';
 
+clientCache.onClear(() => {
+  void globalMutate(PROJECTS_KEY, undefined, { revalidate: false });
+});
+
 export function useProjects(): {
-  /** undefined until the first load (or when the load failed with no cache). */
+  /** undefined until there is a list to show: the stored copy or the first load. */
   projects: ProjectResponse[] | undefined;
+  /** `projects` is the stored copy, so its order and fields may be old. */
+  isStored: boolean;
   error: unknown;
   /** A fetch is on the wire (the first load or a revalidation). */
   isValidating: boolean;
@@ -36,7 +44,9 @@ export function useProjects(): {
     () => getBackendAPI(true).listProjects(true),
     { shouldRetryOnError: false },
   );
-  return { projects: data, error, isValidating, mutate };
+  const projects = useStoredUntilLoaded('projects', data);
+  const isStored = data === undefined && projects !== undefined;
+  return { projects, isStored, error, isValidating, mutate };
 }
 
 /** Refetch the shared list (after a mutation made outside the hook). */

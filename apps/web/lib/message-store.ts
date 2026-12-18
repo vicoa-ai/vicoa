@@ -23,6 +23,10 @@
  * - Already-paginated older history (before the hydrate span) and live rows
  *   newer than it are preserved, so a background refresh of the newest page
  *   never truncates the list.
+ * - The list never has a hole in the middle. Rows that may be missing a
+ *   successor are marked (`markGap`), and a hydrate keeps the older rows only
+ *   when its page overlaps the ones known to be complete; otherwise they go,
+ *   and scrolling up loads them from the backend again.
  *
  * The append-tracker in `ws-protocol.ts` implements the same first-write-wins
  * id rule but hides its seen-set, and the store needs non-mutating `has`
@@ -48,6 +52,10 @@ function newestCreatedAt(
   return latestTimestamp(current, stamped as unknown as EntityRow[], 'created_at');
 }
 
+function laterOf(a: string, b: string): string {
+  return a > b ? a : b;
+}
+
 /** Immutable per-instance snapshot, `useSyncExternalStore`-compatible: the
  *  reference only changes when a write lands for that instance. */
 export interface MessageStoreSnapshot {
@@ -67,7 +75,8 @@ export interface MessageStoreSnapshot {
   watermark: string | null;
   /** Whether older history likely exists before `messages[0]`. */
   hasOlder: boolean;
-  /** Epoch ms of the last `hydrateFromDetail`; 0 before the first one. */
+  /** Epoch ms of the last `hydrateFromDetail`; 0 before the first one, also
+   *  for a session painted from its stored copy and not yet refreshed. */
   lastFetchedAt: number;
 }
 
@@ -86,8 +95,21 @@ interface Entry {
    * its original `queued` status).
    */
   pendingMetadata: Map<string, Record<string, unknown> | null>;
+  /**
+   * `created_at` up to which the rows are known to be complete: rows sent
+   * after it may be missing. Null when nothing is missing, empty when no row
+   * can be vouched for.
+   */
+  gapAfter: string | null;
   /** LRU clock value of the last touch (write or subscribe). */
   touch: number;
+}
+
+/** A session as it is kept outside the store: complete, server-sent rows. */
+export interface StoredSession {
+  instance: AgentInstanceDetail;
+  messages: MessageResponse[];
+  hasOlder: boolean;
 }
 
 export interface HydrateOptions {
@@ -100,6 +122,8 @@ export interface HydrateOptions {
 }
 
 const MAX_ENTRIES = 20;
+
+const MAX_BACKGROUND_MESSAGES = 1000;
 
 const EMPTY_SNAPSHOT: MessageStoreSnapshot = {
   instance: null,
@@ -114,6 +138,8 @@ export class MessageStore {
   /** Kept outside `entries` so subscribing never materializes an entry —
    *  `getSnapshot` must stay `null` (stable) until the first write. */
   private subscribers = new Map<string, Set<() => void>>();
+  private writeListeners = new Set<(instanceId: string) => void>();
+  private streamingViews = new Map<string, number>();
   private clock = 0;
 
   /** Current snapshot, or null if this instance has never been written. */
@@ -141,10 +167,138 @@ export class MessageStore {
     };
   }
 
+  onWrite(listener: (instanceId: string) => void): () => void {
+    this.writeListeners.add(listener);
+    return () => this.writeListeners.delete(listener);
+  }
+
+  /**
+   * Seed a session from its stored copy, for painting before the first fetch.
+   * Anything already loaded is newer and wins. The copy is complete up to its
+   * last row; whatever was sent since is a gap until the server answers.
+   */
+  restore(instanceId: string, stored: StoredSession): void {
+    if (this.entries.get(instanceId)) return;
+    const watermark = newestCreatedAt(null, stored.messages);
+    this.entries.set(instanceId, {
+      snapshot: {
+        instance: { ...stored.instance, messages: [] },
+        messages: stored.messages,
+        watermark,
+        hasOlder: stored.hasOlder,
+        lastFetchedAt: 0,
+      },
+      ids: new Set(stored.messages.map((m) => m.id)),
+      optimisticIds: new Set(),
+      pendingMetadata: new Map(),
+      gapAfter: watermark ?? '',
+      touch: ++this.clock,
+    });
+    this.evictIfNeeded();
+    this.notify(instanceId);
+  }
+
+  /** The session as it may be stored, or null until the server has sent it. */
+  toStored(instanceId: string): StoredSession | null {
+    const entry = this.entries.get(instanceId);
+    if (!entry?.snapshot.instance || entry.snapshot.lastFetchedAt === 0) return null;
+    return {
+      instance: entry.snapshot.instance,
+      messages: entry.snapshot.messages.filter(
+        (m) => m.created_at && !entry.optimisticIds.has(m.id) && this.isComplete(entry, m),
+      ),
+      hasOlder: entry.snapshot.hasOlder,
+    };
+  }
+
+  clear(): void {
+    const ids = [...this.entries.keys()];
+    this.entries.clear();
+    for (const id of ids) this.notifySubscribers(id);
+  }
+
+  /** A view streams this session itself until the returned function is called. */
+  attach(instanceId: string): () => void {
+    this.streamingViews.set(instanceId, (this.streamingViews.get(instanceId) ?? 0) + 1);
+    return () => {
+      const views = (this.streamingViews.get(instanceId) ?? 0) - 1;
+      if (views > 0) this.streamingViews.set(instanceId, views);
+      else this.streamingViews.delete(instanceId);
+    };
+  }
+
+  /**
+   * A live message for a session no view is streaming. Skipped when the copy
+   * has a gap, since appending past it would hide the missing rows.
+   */
+  appendBackground(instanceId: string, msg: MessageResponse): void {
+    const entry = this.entries.get(instanceId);
+    if (!entry?.snapshot.instance || this.streamingViews.has(instanceId) || entry.gapAfter !== null) {
+      return;
+    }
+    const overflow = entry.snapshot.messages.length + 1 - MAX_BACKGROUND_MESSAGES;
+    if (overflow > 0) {
+      const dropped = entry.snapshot.messages.slice(0, overflow);
+      for (const row of dropped) {
+        entry.ids.delete(row.id);
+        entry.optimisticIds.delete(row.id);
+      }
+      entry.snapshot = {
+        ...entry.snapshot,
+        messages: entry.snapshot.messages.slice(overflow),
+        hasOlder: true,
+      };
+    }
+    this.appendOrMerge(instanceId, [msg]);
+  }
+
+  patchMetadataBackground(
+    instanceId: string,
+    id: string,
+    metadata: Record<string, unknown> | null,
+  ): void {
+    if (!this.streamingViews.has(instanceId)) this.patchMetadata(instanceId, id, metadata);
+  }
+
+  /** Where a catch-up has to start: everything up to here is loaded. */
+  resumePoint(instanceId: string): string | null {
+    const entry = this.entries.get(instanceId);
+    return (entry?.gapAfter ?? entry?.snapshot.watermark) || null;
+  }
+
+  /**
+   * Rows may be missing from here on: after the newest one loaded, unless an
+   * earlier gap is still open.
+   */
+  markGap(instanceId: string): void {
+    const entry = this.entries.get(instanceId);
+    if (entry) entry.gapAfter ??= entry.snapshot.watermark ?? '';
+  }
+
+  /** Rows up to `through` were loaded; the ones after it may still be missing. */
+  advanceGap(instanceId: string, through: string): void {
+    const entry = this.entries.get(instanceId);
+    if (entry && entry.gapAfter !== null) entry.gapAfter = laterOf(entry.gapAfter, through);
+  }
+
+  /** A catch-up from `resumePoint` has delivered everything since. */
+  closeGap(instanceId: string): void {
+    const entry = this.entries.get(instanceId);
+    if (entry) entry.gapAfter = null;
+  }
+
+  /** The socket was down: sessions without a stream of their own missed rows. */
+  markBackgroundGaps(): void {
+    for (const id of this.entries.keys()) {
+      if (!this.streamingViews.has(id)) this.markGap(id);
+    }
+  }
+
   /**
    * Authoritative refresh from `GET /agent-instances/{id}` (newest page).
    * Replaces the span the fetched page covers; preserves the paginated
-   * prefix older than it, live rows newer than it, and optimistic rows.
+   * prefix older than it (when the two overlap), live rows newer than it, and
+   * optimistic rows.
    */
   hydrateFromDetail(
     instanceId: string,
@@ -159,13 +313,17 @@ export class MessageStore {
 
     const prefix: MessageResponse[] = [];
     const tail: MessageResponse[] = [];
+    const overlaps =
+      prior?.snapshot.messages.some(
+        (m) => fetchedIds.has(m.id) && this.isComplete(prior, m),
+      ) ?? false;
     if (prior) {
       for (const m of prior.snapshot.messages) {
         if (fetchedIds.has(m.id)) continue; // backend copy wins on id conflict
         if (prior.optimisticIds.has(m.id)) {
           tail.push(m); // pending send — survives until reconciled/removed
         } else if (oldestAt !== null && m.created_at < oldestAt) {
-          prefix.push(m); // already-paginated older history
+          if (overlaps && this.isComplete(prior, m)) prefix.push(m);
         } else if (newestAt !== null && m.created_at > newestAt) {
           tail.push(m); // live row that arrived during the fetch flight
         }
@@ -202,6 +360,9 @@ export class MessageStore {
       ids,
       optimisticIds,
       pendingMetadata,
+      // The page is complete up to its own last row, not up to now: only a
+      // catch-up from there can say nothing came in since it was read.
+      gapAfter: prior && prior.gapAfter === null ? null : laterOf(prior?.gapAfter ?? '', newestAt ?? ''),
       touch: ++this.clock,
     };
     this.entries.set(instanceId, entry);
@@ -257,13 +418,21 @@ export class MessageStore {
   }
 
   /**
-   * Older-history pagination: prepend rows the store hasn't seen. When the
-   * whole page was already known, history is exhausted regardless of the
-   * caller's page-size heuristic. No-op before the first hydrate.
+   * Older-history pagination: prepend the rows fetched before
+   * `beforeMessageId`. When the whole page was already known, history is
+   * exhausted regardless of the caller's page-size heuristic. No-op before the
+   * first hydrate, and when the list no longer starts at that message: the
+   * page would not join on.
    */
-  prependOlder(instanceId: string, msgs: MessageResponse[], hasMore: boolean): void {
+  prependOlder(
+    instanceId: string,
+    beforeMessageId: string,
+    msgs: MessageResponse[],
+    hasMore: boolean,
+  ): void {
     const entry = this.entries.get(instanceId);
-    if (!entry) return;
+    const oldest = entry?.snapshot.messages.find((m) => !entry.optimisticIds.has(m.id));
+    if (!entry || oldest?.id !== beforeMessageId) return;
     const fresh = msgs.filter((m) => !entry.ids.has(m.id));
     if (fresh.length === 0) {
       if (entry.snapshot.hasOlder) {
@@ -349,11 +518,16 @@ export class MessageStore {
       ids: new Set(),
       optimisticIds: new Set(),
       pendingMetadata: new Map(),
+      gapAfter: null,
       touch: ++this.clock,
     };
     this.entries.set(instanceId, entry);
     this.evictIfNeeded();
     return entry;
+  }
+
+  private isComplete(entry: Entry, msg: MessageResponse): boolean {
+    return entry.gapAfter === null || msg.created_at <= entry.gapAfter;
   }
 
   /** Sorted-insert position: after every row with `created_at` <= the new
@@ -388,6 +562,11 @@ export class MessageStore {
   }
 
   private notify(instanceId: string): void {
+    this.notifySubscribers(instanceId);
+    for (const listener of [...this.writeListeners]) listener(instanceId);
+  }
+
+  private notifySubscribers(instanceId: string): void {
     const set = this.subscribers.get(instanceId);
     if (!set) return;
     for (const callback of [...set]) callback();

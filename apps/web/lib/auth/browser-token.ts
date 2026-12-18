@@ -28,6 +28,32 @@ export async function getBrowserAccessToken(): Promise<string | null> {
   }
 }
 
+/**
+ * The id of the user whose session this browser holds, read from its cookie
+ * alone. `getSession` would first renew an expired token over the network,
+ * which is slow after a night away and fails offline. Proves nothing about the
+ * session still being valid.
+ */
+export async function readSessionUserId(): Promise<string | null> {
+  if (isBuiltinAuth()) return getBuiltinClaims()?.sub ?? null;
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  if (!url || typeof document === 'undefined') return null;
+  try {
+    const { combineChunks, parseCookieHeader, stringFromBase64URL } = await import('@supabase/ssr');
+    const cookies = new Map(parseCookieHeader(document.cookie).map((c) => [c.name, c.value]));
+    const key = `sb-${new URL(url).hostname.split('.')[0]}-auth-token`;
+    const value = await combineChunks(key, (name) => cookies.get(name));
+    if (!value) return null;
+    const session: { user?: { id?: string } } = JSON.parse(
+      value.startsWith('base64-') ? stringFromBase64URL(value.slice('base64-'.length)) : value,
+    );
+    return session.user?.id ?? null;
+  } catch (error) {
+    console.error('Error reading the session cookie:', error);
+    return null;
+  }
+}
+
 /** The signed-in user as the browser sees them, provider-agnostic. */
 export type BrowserIdentity = {
   id: string;

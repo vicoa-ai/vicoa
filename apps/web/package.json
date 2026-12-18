@@ -106,6 +106,7 @@
   ],
   "devDependencies": {
     "@types/turndown": "^5.0.6",
+    "fake-indexeddb": "^6.2.9",
     "sharp": "0.34.1",
     "tsx": "^4.21.0",
     "vitest": "^3.2.0"

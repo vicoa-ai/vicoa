@@ -11,12 +11,24 @@ import type { NewMessageBody } from '@/lib/ws-client';
 import { useCurrentUserId } from '@/lib/hooks/use-current-user-id';
 import { addsSomeoneToRow } from '@/lib/session-people';
 import { useBillingSubscription } from '@/lib/billing-subscription';
+import { cachedList } from '@/lib/client-cache';
+import { forgetSession, startSessionCache } from '@/lib/session-cache';
 
 const AGENT_INSTANCE_PAGE_SIZE = 50;
+
+const storedInstances = {
+  active: cachedList<AgentInstanceResponse[]>('sessions-active'),
+  all: cachedList<AgentInstanceResponse[]>('sessions-all'),
+};
+
+const NO_INSTANCES: AgentInstanceResponse[] = [];
 
 interface AgentDashboardContextType {
   api: ReturnType<typeof getBackendAPI> | null;
   recentInstances: AgentInstanceResponse[];
+  /** `recentInstances` is the copy from the last visit: fine to show, but its
+   *  statuses may be hours old, so don't act on them. */
+  isStoredList: boolean;
   billingSubscription: BillingSubscription | null;
   isLoading: boolean;
   isLoadingMoreInstances: boolean;
@@ -52,6 +64,10 @@ export function AgentDashboardProvider({ children }: AgentDashboardProviderProps
   // this provider (or another billing surface) doesn't fetch it again.
   const billingSubscription = useBillingSubscription(api !== null) ?? null;
   const [recentInstances, setRecentInstances] = useState<AgentInstanceResponse[]>([]);
+  const [listSource, setListSource] = useState<'none' | 'stored' | 'server'>('none');
+  const listSourceRef = useRef(listSource);
+  listSourceRef.current = listSource;
+  const isStoredList = listSource === 'stored';
   const [isLoading, setIsLoading] = useState(true);
   const [isLoadingMoreInstances, setIsLoadingMoreInstances] = useState(false);
   const [hasMoreInstances, setHasMoreInstances] = useState(false);
@@ -64,21 +80,46 @@ export function AgentDashboardProvider({ children }: AgentDashboardProviderProps
   // Desktop shell only (no-op on web): native banners on status transitions
   // + dock badge. Every status path — WS frames, chat-page patches, REST
   // refreshes — lands in recentInstances, so this diff sees all of them.
-  useDesktopSessionNotifications(recentInstances);
+  useDesktopSessionNotifications(isStoredList ? NO_INSTANCES : recentInstances);
 
   // Desktop cloud shell only (no-op on web / logged-out local): report window
   // foreground over the shared WS so the backend silences the phone push while
   // the user is looking at the desktop app (opt-in, on by default).
   useDesktopForegroundPresence();
 
+  const activeOnlyRef = useRef(activeOnly);
+  activeOnlyRef.current = activeOnly;
   const setActiveOnly = useCallback((value: boolean) => {
-    setActiveOnlyState(current => {
-      if (current !== value) {
-        setRecentInstances([]);
-      }
-      return value;
-    });
+    if (value === activeOnlyRef.current) return;
+    setActiveOnlyState(value);
+    setRecentInstances([]);
+    setListSource('none');
   }, []);
+
+  useEffect(() => startSessionCache(), []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void storedInstances[activeOnly ? 'active' : 'all'].read().then((stored) => {
+      if (cancelled || !stored || listSourceRef.current !== 'none') return;
+      setListSource('stored');
+      // A session created in the meantime has already arrived live.
+      setRecentInstances((prev) => [
+        ...prev,
+        ...stored.filter((row) => !prev.some((p) => p.id === row.id)),
+      ]);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeOnly]);
+
+  useEffect(() => {
+    if (listSource !== 'server') return;
+    storedInstances[activeOnly ? 'active' : 'all'].save(
+      recentInstances.slice(0, AGENT_INSTANCE_PAGE_SIZE),
+    );
+  }, [activeOnly, listSource, recentInstances]);
 
   useEffect(() => {
     if (typeof document === 'undefined' || recentInstances.length < AGENT_HUB_DEFAULT_THRESHOLD) {
@@ -151,11 +192,15 @@ export function AgentDashboardProvider({ children }: AgentDashboardProviderProps
         activeOnly,
       }).catch(() => null);
 
-      if (firstPage) {
-        setRecentInstances((prev) => {
-          if (prev.length === 0) return firstPage.items;
-          return mergeInstances(firstPage.items, prev.slice(firstPage.items.length));
-        });
+      if (firstPage && activeOnlyRef.current === activeOnly) {
+        // A stored copy's rows don't stay: nothing says they still belong in the list.
+        const keepsLaterPages = listSourceRef.current === 'server';
+        setListSource('server');
+        setRecentInstances((prev) =>
+          keepsLaterPages
+            ? mergeInstances(firstPage.items, prev.slice(firstPage.items.length))
+            : firstPage.items,
+        );
         setHasMoreInstances(firstPage.isPaginated ? firstPage.hasMore : false);
       }
     } catch (err) {
@@ -371,6 +416,7 @@ export function AgentDashboardProvider({ children }: AgentDashboardProviderProps
 
     }, []),
     onInstanceUpdated: useCallback((update: Partial<AgentInstanceResponse> & { id: string }) => {
+      if (update.status === 'DELETED') forgetSession(update.id);
       // Read latest list via ref — keeps the callback identity stable across
       // renders (depending on `recentInstances` would re-fire the WS hook's
       // effect chain).
@@ -424,6 +470,7 @@ export function AgentDashboardProvider({ children }: AgentDashboardProviderProps
   const value: AgentDashboardContextType = {
     api,
     recentInstances,
+    isStoredList,
     billingSubscription,
     isLoading,
     isLoadingMoreInstances,

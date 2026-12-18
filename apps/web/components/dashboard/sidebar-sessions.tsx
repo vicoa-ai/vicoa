@@ -556,6 +556,7 @@ export function SidebarSessions({
   const livenessNow = useNow();
   const {
     recentInstances,
+    isStoredList,
     isLoading,
     isLoadingMoreInstances,
     hasMoreInstances,
@@ -748,7 +749,11 @@ export function SidebarSessions({
   // auto-created project's name/icon appears and a just-archived one drops
   // out. Empty until the first load → grouping falls back to the path
   // basename (unchanged legacy behavior).
-  const { projects: loadedProjects, mutate: mutateProjects } = useProjects();
+  const {
+    projects: loadedProjects,
+    isStored: isStoredProjects,
+    mutate: mutateProjects,
+  } = useProjects();
   const projectsById = useMemo(
     () => new Map((loadedProjects ?? []).map((p) => [p.id, p])),
     [loadedProjects],
@@ -810,10 +815,13 @@ export function SidebarSessions({
   }, [applyProjectOrder, persistProjectOrder]);
 
   // Every list that arrives carries the server's order, the cached one a
-  // remount starts from included (a drop reorders the cache too, below).
+  // remount starts from included (a drop reorders the cache too, below). The
+  // copy from an earlier visit doesn't: the order may have been set since.
   useEffect(() => {
-    if (loadedProjects && syncProjectOrder) applyServerProjectOrder(loadedProjects);
-  }, [loadedProjects, syncProjectOrder, applyServerProjectOrder]);
+    if (loadedProjects && !isStoredProjects && syncProjectOrder) {
+      applyServerProjectOrder(loadedProjects);
+    }
+  }, [loadedProjects, isStoredProjects, syncProjectOrder, applyServerProjectOrder]);
 
   // Window focus (an edit in another tab or window) revalidates through SWR,
   // and Settings writes its mutations into the shared list.
@@ -1338,7 +1346,7 @@ export function SidebarSessions({
     if (didRestoreScrollRef.current) return;
     const container = scrollContainerRef.current;
     // Wait for the first page of rows so the saved offset has content to land on.
-    if (isLoading || !container || recentInstances.length === 0) return;
+    if ((isLoading && !isStoredList) || !container || recentInstances.length === 0) return;
     didRestoreScrollRef.current = true;
     try {
       const saved = sessionStorage.getItem('sidebarScrollTop');
@@ -1346,7 +1354,7 @@ export function SidebarSessions({
     } catch {
       // sessionStorage unavailable — nothing to restore.
     }
-  }, [isLoading, recentInstances]);
+  }, [isLoading, isStoredList, recentInstances]);
 
   // A project whose sessions ran on two or more machines labels its rows with
   // the machine; only then is the machine list worth fetching.
@@ -1893,7 +1901,7 @@ export function SidebarSessions({
         }
       : {
           onResume: () => void handleResumeInstance(instance),
-          showResume: canResumeSession(instance, liveState),
+          showResume: !isStoredList && canResumeSession(instance, liveState),
           resumeDisabledReason:
             resumingId === instance.id
               ? 'Resuming…'
