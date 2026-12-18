@@ -207,8 +207,10 @@ export interface SessionGroup {
 
 /** One worktree of a project, with the sessions running in it (possibly none). */
 export interface WorktreeSessionGroup {
-  /** The worktree's folder — its identity. A session's registered `project`
-   *  (home-collapsed `~/…`) when it has sessions, else git's path. */
+  /** The worktree's folder, its identity: the listed worktree holding its
+   *  sessions' `project` (in the spelling they registered), else that `project`
+   *  itself; for a worktree with no sessions, git's `display_path`, else its
+   *  path. */
   path: string;
   /** Display label: the live branch when git reported one, else the branch
    *  the sessions were started on. Empty for a detached HEAD. */
@@ -235,8 +237,9 @@ export interface ProjectWorktreeSplit {
   worktrees: WorktreeSessionGroup[];
 }
 
-/** One entry of the daemon's `git-worktree-list`, as the split consumes it.
- *  `display_path` (home-collapsed like a session's `project`), `prunable` and
+/** One entry of the daemon's `git-worktree-list`, as the split consumes it:
+ *  one linked worktree (the main checkout is reported apart and is never in the
+ *  list). `display_path` (home-collapsed like a session's `project`), `prunable` and
  *  `upstream` are absent from an older daemon; all degrade to "unknown". */
 export interface LiveWorktree {
   path: string;
@@ -487,6 +490,22 @@ export function isAgentScratchWorktree(path: string): boolean {
   return path.includes('/.claude/worktrees/');
 }
 
+/**
+ * The key of `live` for the deepest worktree holding `folder` at a path
+ * boundary. Never across a scratch worktree's folder: that is its own checkout,
+ * so a session in a gone one stays missing.
+ */
+function containingWorktreeFolder(folder: string, live: ReadonlyMap<string, LiveWorktree>): string | null {
+  let best: string | null = null;
+  for (const candidate of live.keys()) {
+    if (best !== null && candidate.length <= best.length) continue;
+    if (folder !== candidate && !folder.startsWith(`${candidate}/`)) continue;
+    if (isAgentScratchWorktree(folder.slice(candidate.length))) continue;
+    best = candidate;
+  }
+  return best;
+}
+
 /** Order worktrees by their most-recent session (empty ones last, then by name). */
 function sortWorktrees(worktrees: WorktreeSessionGroup[]): WorktreeSessionGroup[] {
   const recency = (g: WorktreeSessionGroup): number => {
@@ -504,8 +523,8 @@ function sortWorktrees(worktrees: WorktreeSessionGroup[]): WorktreeSessionGroup[
 /**
  * Split one project's sessions into its main checkout plus a group per worktree.
  *
- * A worktree's identity is its FOLDER (the session's registered `project`,
- * immutable), never its branch.
+ * A worktree's identity is its FOLDER (see `WorktreeSessionGroup.path`), never
+ * its branch; a session in a subfolder of a listed worktree joins that worktree.
  * Switching branches inside a worktree therefore keeps every session in the
  * same group and only changes the label; the old branch-keyed split turned
  * one folder into two groups as soon as a session was started after a
@@ -513,19 +532,17 @@ function sortWorktrees(worktrees: WorktreeSessionGroup[]): WorktreeSessionGroup[
  * A session always keeps its own node: a removed worktree never folds its
  * sessions into main, it is shown as `missing` instead.
  *
- * `gitWorktrees` (the live `git worktree list`) is an ENRICHMENT, not the
- * source of membership: it supplies the current branch for the label, the
- * authoritative managed flag, the `missing` verdict, and surfaces worktrees
- * that currently have no session (#4). Pass `null` on web / before it resolves
- * — grouping then runs purely off the sessions' stored fields (label =
- * `worktree_name`, the branch at session start), so the same folders render
- * with or without git.
+ * `gitWorktrees` (the live `git worktree list`) supplies the current branch for
+ * the label, the managed flag, the `missing` verdict, the worktree a subfolder
+ * session belongs to, and worktrees with no session (#4). Pass `null` on web /
+ * before it resolves: grouping then runs off the sessions' stored fields
+ * (label = `worktree_name`, the branch at session start).
  *
  * `judgeable` is the set of session folders that existed when `gitWorktrees`
- * was fetched. Only those can be called `missing`: a session that appeared
- * after the fetch (a just-started "new worktree" session) is not in it, and a
- * list older than the session has no standing to say its folder is gone — it
- * was simply fetched before the folder was created. Omit it to judge every
+ * was fetched. Only a group holding one of them can be called `missing`: a
+ * session that appeared after the fetch (a just-started "new worktree" session)
+ * is not in it, and a list older than the session has no standing to say its
+ * folder is gone — it was simply fetched before the folder was created. Omit it to judge every
  * folder (the list is known to be current).
  *
  * `instances` is expected newest-first (as `groupSessions` returns), so each
@@ -536,26 +553,24 @@ export function splitProjectByWorktree(
   gitWorktrees: ReadonlyArray<LiveWorktree> | null,
   judgeable?: ReadonlySet<string>,
 ): ProjectWorktreeSplit {
+  const live = new Map<string, LiveWorktree>();
+  for (const w of gitWorktrees ?? []) {
+    live.set(normalizeWorktreePath(w.path), w);
+    if (w.display_path) live.set(normalizeWorktreePath(w.display_path), w);
+  }
+
   const mainInstances: AgentInstanceResponse[] = [];
   const byPath = new Map<string, AgentInstanceResponse[]>();
   for (const inst of instances) {
     if (inst.worktree_name) {
-      const key = normalizeWorktreePath(inst.project ?? '');
+      const folder = normalizeWorktreePath(inst.project ?? '');
+      const key = containingWorktreeFolder(folder, live) ?? folder;
       const arr = byPath.get(key);
       if (arr) arr.push(inst);
       else byPath.set(key, [inst]);
     } else {
       mainInstances.push(inst); // main checkout
     }
-  }
-
-  // Index live worktrees under both spellings of their folder: git's absolute
-  // path, and the daemon's home-collapsed `display_path` — which is how a
-  // session registers its `project`, so the two match by plain equality.
-  const live = new Map<string, LiveWorktree>();
-  for (const w of gitWorktrees ?? []) {
-    live.set(normalizeWorktreePath(w.path), w);
-    if (w.display_path) live.set(normalizeWorktreePath(w.display_path), w);
   }
   const claimed = new Set<LiveWorktree>();
 
@@ -578,7 +593,10 @@ export function splitProjectByWorktree(
         : {}),
       managed: liveInfo ? liveInfo.managed : isManagedWorktreePath(path),
       missing:
-        gitWorktrees !== null && !present && (judgeable === undefined || judgeable.has(path)),
+        gitWorktrees !== null &&
+        !present &&
+        (judgeable === undefined ||
+          group.some((i) => judgeable.has(normalizeWorktreePath(i.project ?? '')))),
       instances: group,
     });
   }

@@ -700,6 +700,98 @@ describe('splitProjectByWorktree (git-driven)', () => {
     expect(worktrees.find((w) => w.branch === 'ext')?.managed).toBe(false);
   });
 
+  describe('a session started in a subfolder of a worktree', () => {
+    const repo = '~/vicoa/workspaces/app-worktrees';
+    const abs = '/home/u/vicoa/workspaces/app-worktrees';
+
+    it('joins its worktree’s group, under either spelling of the path, with no empty duplicate', () => {
+      const sub = make({ id: 'sub', project: `${repo}/brave/app/apps/web`, worktree_name: 'brave' });
+      const listed = [wt(`${abs}/brave/app`, 'brave', true, { display_path: `${repo}/brave/app` })];
+
+      const collapsed = splitProjectByWorktree([sub], listed);
+      expect(collapsed.worktrees).toHaveLength(1);
+      expect(collapsed.worktrees[0]).toMatchObject({ path: `${repo}/brave/app`, branch: 'brave', missing: false });
+      expect(collapsed.worktrees[0].instances.map((i) => i.id)).toEqual(['sub']);
+
+      const absolute = make({ id: 'abs', project: `${abs}/brave/app/apps/web/`, worktree_name: 'brave' });
+      const expanded = splitProjectByWorktree([absolute], listed);
+      expect(expanded.worktrees).toHaveLength(1);
+      expect(expanded.worktrees[0]).toMatchObject({ path: `${abs}/brave/app`, branch: 'brave', missing: false });
+      expect(expanded.worktrees[0].instances.map((i) => i.id)).toEqual(['abs']);
+    });
+
+    it('shares one group with a session at the worktree’s root', () => {
+      const root = make({ id: 'root', project: `${repo}/brave/app`, worktree_name: 'brave', ...at('2026-01-02T00:00:00.000Z') });
+      const sub = make({ id: 'sub', project: `${repo}/brave/app/apps/web`, worktree_name: 'brave', ...at('2026-01-03T00:00:00.000Z') });
+
+      const { worktrees } = splitProjectByWorktree(
+        [sub, root],
+        [wt(`${abs}/brave/app`, 'brave', true, { display_path: `${repo}/brave/app` })],
+      );
+
+      expect(worktrees).toHaveLength(1);
+      expect(worktrees[0].path).toBe(`${repo}/brave/app`);
+      expect(worktrees[0].instances.map((i) => i.id)).toEqual(['sub', 'root']);
+    });
+
+    it('matches at a path boundary only, and a subfolder of a gone worktree stays missing', () => {
+      const inWt = make({ id: 'in', project: '/x/wt/apps', worktree_name: 'feat', ...at('2026-01-03T00:00:00.000Z') });
+      const inWt2 = make({ id: 'gone', project: '/x/wt2/apps', worktree_name: 'feat-2', ...at('2026-01-02T00:00:00.000Z') });
+
+      const { worktrees } = splitProjectByWorktree([inWt, inWt2], [wt('/x/wt', 'feat')]);
+
+      expect(worktrees.map((w) => [w.path, w.branch, w.missing, w.instances.map((i) => i.id)])).toEqual([
+        ['/x/wt', 'feat', false, ['in']],
+        ['/x/wt2/apps', 'feat-2', true, ['gone']],
+      ]);
+    });
+
+    it('joins a worktree nested inside the main checkout’s folder', () => {
+      const main = make({ id: 'main', project: '~/app/src' });
+      const sub = make({ id: 'sub', project: '~/app/.claude/worktrees/a/src', worktree_name: 'worktree-a' });
+
+      const { mainInstances, worktrees } = splitProjectByWorktree(
+        [main, sub],
+        [wt('/home/u/app/.claude/worktrees/a', 'worktree-a', false, { display_path: '~/app/.claude/worktrees/a' })],
+      );
+
+      expect(mainInstances.map((i) => i.id)).toEqual(['main']);
+      expect(worktrees).toHaveLength(1);
+      expect(worktrees[0]).toMatchObject({ path: '~/app/.claude/worktrees/a', missing: false });
+      expect(worktrees[0].instances.map((i) => i.id)).toEqual(['sub']);
+    });
+
+    it('prefers a nested worktree over the one around it, and never folds a gone scratch worktree into it', () => {
+      const nested = make({ id: 'nested', project: '/x/wt/.claude/worktrees/b/src', worktree_name: 'worktree-b', ...at('2026-01-03T00:00:00.000Z') });
+      const goneNested = make({ id: 'goneNested', project: '/x/wt/.claude/worktrees/c', worktree_name: 'worktree-c', ...at('2026-01-02T00:00:00.000Z') });
+      const outer = make({ id: 'outer', project: '/x/wt/lib', worktree_name: 'feat', ...at('2026-01-01T00:00:00.000Z') });
+
+      const { worktrees } = splitProjectByWorktree(
+        [nested, goneNested, outer],
+        [wt('/x/wt', 'feat'), wt('/x/wt/.claude/worktrees/b', 'worktree-b', false)],
+      );
+
+      expect(worktrees.map((w) => [w.path, w.missing, w.instances.map((i) => i.id)])).toEqual([
+        ['/x/wt/.claude/worktrees/b', false, ['nested']],
+        ['/x/wt/.claude/worktrees/c', true, ['goneNested']],
+        ['/x/wt', false, ['outer']],
+      ]);
+    });
+
+    it('is judged missing by its own folder, under the worktree’s path when git still lists it as prunable', () => {
+      const sub = make({ id: 'sub', project: '~/wt/app/apps/web', worktree_name: 'featX' });
+      const listed = [wt('/home/u/wt/app', 'featX', true, { display_path: '~/wt/app', prunable: true })];
+
+      const unknown = splitProjectByWorktree([sub], listed, new Set());
+      expect(unknown.worktrees).toHaveLength(1);
+      expect(unknown.worktrees[0]).toMatchObject({ path: '~/wt/app', missing: false });
+
+      const known = splitProjectByWorktree([sub], listed, new Set(['~/wt/app/apps/web']));
+      expect(known.worktrees[0]).toMatchObject({ path: '~/wt/app', missing: true });
+      expect(known.worktrees[0].instances.map((i) => i.id)).toEqual(['sub']);
+    });
+  });
+
   describe('baseline (git list not loaded → null)', () => {
     it('groups by the sessions own folder, labelled by worktree_name; main-checkout sessions to main', () => {
       const main = make({ id: 'main', project: '~/app' });
