@@ -69,29 +69,6 @@ bool lockFeature(String subscriptionStatus) {
   return true;
 }
 
-bool isNewerVersion(
-  String version1,
-  String version2,
-) {
-  // Check whether version2 is newer than version1.
-
-  // Split the versions into their components (major, minor, patch)
-
-  List<int> v1Parts = version1.split('.').map(int.parse).toList();
-  List<int> v2Parts = version2.split('.').map(int.parse).toList();
-
-  // Compare each part (major, minor, patch)
-  for (int i = 0; i < v1Parts.length; i++) {
-    if (v2Parts[i] > v1Parts[i]) {
-      return true; // v2 is newer
-    } else if (v2Parts[i] < v1Parts[i]) {
-      return false; // v1 is newer
-    }
-  }
-
-  return false;
-}
-
 double sumAccountBalances(List accounts) {
   double sum = 0;
   for (var account in accounts) {
