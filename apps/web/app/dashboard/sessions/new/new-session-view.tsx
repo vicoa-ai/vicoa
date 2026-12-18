@@ -2853,7 +2853,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
                   onPaste={handlePaste}
                   placeholder="Type messages, @files, #sessions or tasks, /skills or commands"
                   disabled={isSubmitting}
-                  className="custom-scrollbar max-h-32 min-h-9 w-full overflow-y-auto bg-transparent px-2 py-2 text-sm leading-5 [--chip-textarea-placeholder:hsl(var(--muted-foreground)/0.3)]"
+                  className="custom-scrollbar max-h-32 min-h-9 w-full overflow-y-auto bg-transparent px-2 py-1.5 text-sm leading-6 [--chip-textarea-placeholder:hsl(var(--muted-foreground)/0.3)]"
                 />
               </div>
 

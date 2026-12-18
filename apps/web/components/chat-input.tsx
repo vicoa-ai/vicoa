@@ -893,7 +893,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
             disabled={disabled || !canSendMessage || isSending}
             openMentionSignal={mentionSignal}
             openReferenceSignal={referenceSignal}
-            className="custom-scrollbar max-h-32 min-h-9 w-full overflow-y-auto bg-transparent px-2 py-2 text-sm leading-5"
+            className="custom-scrollbar max-h-32 min-h-9 w-full overflow-y-auto bg-transparent px-2 py-1.5 text-sm leading-6"
             onKeyDown={handleKeyDown}
             onPaste={handlePaste}
           />
