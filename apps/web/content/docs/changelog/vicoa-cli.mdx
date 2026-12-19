@@ -5,6 +5,10 @@ description: Release notes for the Vicoa CLI and daemon — new agent support, b
 
 # Vicoa CLI
 
+### v1.10.11
+19 December, 2026
+- Fewer new worktrees keep a random name. The daemon now waits up to 1.5 seconds for the name generated from your first prompt, up from 1 second, so a slow answer is no longer dropped. A start that would have kept a random name can take up to half a second longer
+
 ### v1.10.10
 17 December, 2026
 - The daemon now lists the slash commands that OpenCode, Copilot, Cursor and the other ACP agents, Pi and Oh My Pi announce for themselves. Their lists were empty before. A list appears once the agent has run in a project, and that project's worktrees and subfolders share it
