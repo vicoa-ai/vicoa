@@ -9,7 +9,6 @@
 export type AcpCatalogAgent = { id: string; name: string; by?: string };
 
 export const ACP_CATALOG_AGENTS: AcpCatalogAgent[] = [
-  { id: 'agoragentic-acp', name: 'Agoragentic' },
   { id: 'amp-acp', name: 'Amp', by: 'Sourcegraph' },
   { id: 'auggie', name: 'Auggie', by: 'Augment Code' },
   { id: 'autohand', name: 'Autohand Code', by: 'Autohand AI' },

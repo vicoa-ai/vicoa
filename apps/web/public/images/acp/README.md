@@ -35,7 +35,9 @@ the generator:
   mask never enters the DOM, but the next person to use these files somewhere
   that parses them shouldn't have to re-audit them.
 - **Legible at 18 px**, which is the size nearly every surface renders.
-- A file with no matching catalog entry is an error, not a silent orphan.
+- A file with no matching catalog entry is an error, not a silent orphan,
+  unless the generator lists its id in `RETIRED` (an entry taken out of the
+  catalog whose mark stays for those who added it before).
 
 A catalog entry with no mark here is fine — it falls back to a generated
 initial-square, the same treatment a user's own provider gets. Every entry is

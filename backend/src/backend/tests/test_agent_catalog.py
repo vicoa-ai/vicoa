@@ -201,6 +201,12 @@ class TestAgentCatalogEndpoint:
         assert response.json() == AGENT_CATALOG
         assert response.headers["etag"] == AGENT_CATALOG_ETAG
 
+    def test_does_not_offer_a_withdrawn_acp_agent(self, authenticated_client):
+        response = authenticated_client.get("/api/v1/agent-catalog")
+        ids = {entry["id"] for entry in response.json()["acp_catalog"]}
+        assert "cline" in ids
+        assert "agoragentic-acp" not in ids
+
     def test_matching_if_none_match_returns_304(self, authenticated_client):
         response = authenticated_client.get(
             "/api/v1/agent-catalog",

@@ -5,7 +5,7 @@ The marks themselves are plain files (`apps/web/public/images/acp/<id>.svg`,
 `apps/mobile/assets/images/acp/<id>.svg`); this only emits the *index* the
 clients need — which ids have a mark, and what a session's display name maps
 back to. Both are derived from `protocol.acp_catalog`, so the index can never
-drift from the catalog the backend serves.
+drift from the catalog the backend serves (plus the `RETIRED` entries below).
 
 Why an index at all: a client renders an agent from whatever string it has,
 which is the provider id in the picker (`cline`) but the display *label* on a
@@ -56,6 +56,10 @@ RESERVED = {
     "oh my pi",
 }
 
+#: Entries taken out of the catalog whose marks stay, so a provider added
+#: before keeps its icon.
+RETIRED = {"agoragentic-acp": "Agoragentic"}
+
 BANNED = re.compile(
     r"<script|\son\w+\s*=|javascript:|<foreignObject|(?:xlink:)?href\s*=\s*[\"']\s*(?:https?:)?//",
     re.IGNORECASE,
@@ -79,8 +83,12 @@ def build_index() -> dict[str, str]:
             f"only mobile {sorted(mobile_available - available)}"
         )
 
+    entries = [
+        *ACP_CATALOG,
+        *({"id": icon, "label": label} for icon, label in RETIRED.items()),
+    ]
     index: dict[str, str] = {}
-    for entry in ACP_CATALOG:
+    for entry in entries:
         icon = entry["id"]
         if icon not in available:
             continue
@@ -99,7 +107,7 @@ def build_index() -> dict[str, str]:
                 )
             index[key] = icon
 
-    orphans = available - {e["id"] for e in ACP_CATALOG}
+    orphans = available - {e["id"] for e in entries}
     if orphans:
         raise SystemExit(f"icons with no catalog entry: {sorted(orphans)}")
     return dict(sorted(index.items()))

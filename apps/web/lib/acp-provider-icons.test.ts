@@ -19,6 +19,11 @@ describe('acpIconSrc', () => {
     expect(acpIconSrc('Amp')).toBe('/images/acp/amp-acp.svg');
   });
 
+  it('keeps the mark of an entry taken out of the catalog', () => {
+    expect(acpIconSrc('agoragentic-acp')).toBe('/images/acp/agoragentic-acp.svg');
+    expect(acpIconSrc('Agoragentic')).toBe('/images/acp/agoragentic-acp.svg');
+  });
+
   it('returns null for anything with no mark, rather than a broken path', () => {
     // A provider the user defined in their own config can never be in here —
     // that is the point of the feature — so the caller must get a clean miss
