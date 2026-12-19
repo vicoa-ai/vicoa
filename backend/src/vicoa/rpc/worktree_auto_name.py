@@ -21,10 +21,11 @@ from typing import Any
 # How long after the spawn request arrives the daemon will still take a name.
 # The checkout counts against it, so it is also the most a new worktree
 # session's start can slow down: about this much on a tiny repo, less on a big
-# one (vicoa's ~0.5s checkout leaves ~0.5s), nothing once a checkout outlasts
-# it. Sized to the naming call (p50 ~0.55s, p90 ~1.05s, 2026-11-01); measuring
-# from the checkout instead let a tiny repo's name miss most of the time.
-AUTO_NAME_BUDGET_SECONDS = 1.0
+# one (vicoa's ~0.5s checkout leaves ~1s), nothing once a checkout outlasts
+# it. Sized to the naming call's tail (p50 ~0.75s, p90 ~1.3s, 2026-12-18): at
+# 1.0s about one name in five came too late. Counting from the checkout
+# instead let a tiny repo's name miss most of the time.
+AUTO_NAME_BUDGET_SECONDS = 1.5
 
 # A frame no spawn claims (it arrived after its spawn gave up) is dropped after
 # this long.

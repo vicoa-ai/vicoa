@@ -75,6 +75,15 @@ _OPENROUTER_MODEL = "deepseek/deepseek-v4.1-flash"
 # benchmark, a little slower.
 _OPENROUTER_FALLBACK_MODEL = "google/gemini-3.1-flash-lite"
 _OPENROUTER_EXTRA_BODY: dict[str, Any] = {"reasoning": {"enabled": False}}
+# Spawn naming prefers hosts whose p90 time to first token over the last five
+# minutes is under 0.6s, and still runs when none is. On 2026-12-18 that cut
+# p90 from ~1.5s to ~0.8s at about twice the price (~$0.00009 a call). Naming
+# the hosts did as well but would not follow them as they slow down.
+# Background titles, which nothing waits for, keep the cheaper default.
+_OPENROUTER_SPAWN_EXTRA_BODY: dict[str, Any] = {
+    **_OPENROUTER_EXTRA_BODY,
+    "provider": {"preferred_max_latency": {"p90": 0.6}},
+}
 
 # For deployments that set only ANTHROPIC_API_KEY, and the background title's
 # last resort.
@@ -159,7 +168,10 @@ def _prompt(user_message: str) -> str:
 
 
 def _call_openrouter_names(
-    user_message: str, model: str = _OPENROUTER_MODEL
+    user_message: str,
+    model: str = _OPENROUTER_MODEL,
+    *,
+    extra_body: dict[str, Any] = _OPENROUTER_EXTRA_BODY,
 ) -> SessionNames | None:
     result = call_openrouter(
         model=model,
@@ -167,7 +179,7 @@ def _call_openrouter_names(
         max_tokens=200,
         temperature=0.3,
         json_mode=True,
-        extra_body=_OPENROUTER_EXTRA_BODY,
+        extra_body=extra_body,
         request_timeout=_REQUEST_TIMEOUT_SECONDS,
     )
     if not result.ok:
@@ -214,7 +226,9 @@ def generate_session_names(user_message: str) -> SessionNames | None:
     if not user_message.strip():
         return None
     if settings.openrouter_api_key:
-        return _call_openrouter_names(user_message)
+        return _call_openrouter_names(
+            user_message, extra_body=_OPENROUTER_SPAWN_EXTRA_BODY
+        )
     if settings.anthropic_api_key:
         return _call_anthropic_names(user_message)
     return None
