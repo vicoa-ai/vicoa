@@ -15,6 +15,7 @@ from shared.llms.session_names import (
     _OPENROUTER_EXTRA_BODY,
     _OPENROUTER_FALLBACK_MODEL,
     _OPENROUTER_MODEL,
+    _OPENROUTER_SPAWN_EXTRA_BODY,
     SessionNames,
     _call_anthropic_names,
     _call_openrouter_names,
@@ -168,8 +169,24 @@ class TestGenerateSessionNames:
             assert generate_session_names("Fix it") == SessionNames(
                 title="T", branch="b"
             )
-            mock_openrouter.assert_called_once_with("Fix it")
+            mock_openrouter.assert_called_once_with(
+                "Fix it", extra_body=_OPENROUTER_SPAWN_EXTRA_BODY
+            )
             mock_anthropic.assert_not_called()
+
+    def test_prefers_fast_hosts_without_reasoning(self):
+        with (
+            patch("shared.llms.session_names.settings") as mock_settings,
+            patch(
+                "shared.llms.session_names.call_openrouter",
+                return_value=_ok('{"title": "T", "branch": "b"}'),
+            ) as mock_call,
+        ):
+            mock_settings.openrouter_api_key = "sk-or"
+            generate_session_names("Fix it")
+        extra_body = mock_call.call_args.kwargs["extra_body"]
+        assert extra_body["provider"] == {"preferred_max_latency": {"p90": 0.6}}
+        assert extra_body["reasoning"] == {"enabled": False}
 
     def test_no_fallback_model_within_the_spawn_budget(self):
         with (
@@ -306,6 +323,7 @@ class TestGenerateConversationTitle:
         assert [c.kwargs["model"] for c in mock_call.call_args_list] == [
             _OPENROUTER_MODEL
         ]
+        assert mock_call.call_args.kwargs["extra_body"] == _OPENROUTER_EXTRA_BODY
 
     def test_falls_through_to_gemini_then_anthropic(self):
         with (

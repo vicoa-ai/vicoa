@@ -71,7 +71,7 @@ def _build_client(
 
 # One client per key, reused across calls (the client is thread-safe): a new
 # one opens a new connection to OpenRouter each call, which cost about 0.1s a
-# call, out of the 1s a new worktree waits for its name.
+# call, out of the 1.5s a new worktree waits for its name.
 @functools.lru_cache(maxsize=8)
 def _client_for(api_key: str, app_title: str) -> openai.OpenAI:
     import openai
