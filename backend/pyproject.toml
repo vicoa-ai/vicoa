@@ -45,6 +45,10 @@ dependencies = [
     "pathspec>=0.11.0",
     # Cron parsing for scheduled automations (5-field cron + IANA tz).
     "croniter>=2.0.0",
+    # Transitive (fastmcp -> aiofile). caio 1.0.0 has no wheels for glibc < 2.34
+    # or Intel macOS, so pip needs a compiler there; 0.13 has a pure-Python
+    # wheel. Drop once caio ships those wheels.
+    "caio<1",
 ]
 
 [project.urls]
