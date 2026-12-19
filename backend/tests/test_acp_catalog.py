@@ -94,3 +94,9 @@ def test_lookup_and_served_payload():
     served = json.loads(AGENT_CATALOG_JSON)
     assert served["acp_catalog"] == ACP_CATALOG
     assert {e["id"] for e in served["acp_catalog"]} == {e["id"] for e in ACP_CATALOG}
+
+
+def test_a_withdrawn_agent_is_not_offered():
+    assert catalog_entry("agoragentic-acp") is None
+    served = json.loads(AGENT_CATALOG_JSON)
+    assert "agoragentic-acp" not in {e["id"] for e in served["acp_catalog"]}

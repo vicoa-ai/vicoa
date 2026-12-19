@@ -220,6 +220,47 @@ def test_remove_and_enable(config_path: Path):
     assert "built in" in provider_ops.provider_remove("cursor")["error"]
 
 
+# A config `vicoa provider add agoragentic-acp` wrote while the catalog still
+# offered it.
+_WITHDRAWN_CONFIG = {
+    "extends": "acp",
+    "label": "Agoragentic",
+    "command": ["npx", "-y", "agoragentic-mcp", "--acp"],
+    "install_hint": "Runs through npx, so Node.js must be on PATH. Docs: https://agoragentic.com",
+    "description": "Agent marketplace",
+}
+
+
+def test_cli_add_refuses_a_withdrawn_catalog_id(config_path: Path, monkeypatch, capsys):
+    from vicoa import cli
+
+    monkeypatch.setattr(cli, "check_for_updates", lambda: None)
+    monkeypatch.setattr(sys, "argv", ["vicoa", "provider", "add", "agoragentic-acp"])
+    with pytest.raises(SystemExit) as exc:
+        cli.main()
+    assert exc.value.code == 2
+    assert "'agoragentic-acp' is not in the catalog" in capsys.readouterr().err
+    assert not config_path.exists()
+
+
+def test_a_provider_added_before_its_entry_was_withdrawn_still_loads(config_path: Path):
+    config_path.write_text(
+        json.dumps({"agents": {"providers": {"agoragentic-acp": _WITHDRAWN_CONFIG}}})
+    )
+    rows = {r["id"]: r for r in provider_ops.provider_list()["providers"]}
+    row = rows["agoragentic-acp"]
+    assert row["source"] == "config" and row["enabled"] is True
+    assert row["label"] == "Agoragentic"
+    assert row["command"] == _WITHDRAWN_CONFIG["command"]
+    assert "agoragentic-acp" in generic_acp.effective_acp_agents()
+
+    assert provider_ops.provider_remove("agoragentic-acp") == {
+        "id": "agoragentic-acp",
+        "removed": True,
+    }
+    assert "agoragentic-acp" not in _read(config_path)["agents"]["providers"]
+
+
 def test_disable_builtin_then_reenable_leaves_no_empty_override(config_path: Path):
     provider_ops.provider_set_enabled("cursor", False)
     assert _read(config_path)["agents"]["providers"]["cursor"] == {"enabled": False}

@@ -37,14 +37,6 @@ from typing import Any
 
 ACP_CATALOG: list[dict[str, Any]] = [
     {
-        "id": "agoragentic-acp",
-        "label": "Agoragentic",
-        "description": "Agent marketplace with 174+ AI capabilities. Browse, invoke, and pay for agent services settled in USDC on Base L2.",
-        "command": ["npx", "-y", "agoragentic-mcp@1.3.6", "--acp"],
-        "install_url": "https://agoragentic.com",
-        "version": "1.3.6",
-    },
-    {
         "id": "amp-acp",
         "label": "Amp",
         "description": "ACP wrapper for Amp - the frontier coding agent",

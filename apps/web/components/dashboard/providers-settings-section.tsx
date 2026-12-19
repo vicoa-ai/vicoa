@@ -453,6 +453,38 @@ function patchMachineAgents(
   });
 }
 
+export function providerRows(catalog: AgentCatalog, machines: MachineSummary[] | null) {
+  const builtinIds = new Set(catalog.agents.map((a) => a.id));
+  const byCatalogId = new Map((catalog.acp_catalog ?? []).map((e) => [e.id, e] as const));
+  const all = machines ?? [];
+  const customIds = new Set<string>();
+  const labels: Record<string, string> = {};
+  for (const m of all) {
+    Object.assign(labels, readAgentLabels(m));
+    for (const id of Object.keys(readAvailableAgents(m) ?? {})) {
+      if (!builtinIds.has(id)) customIds.add(id);
+    }
+  }
+  const rowFor = (id: string, label: string, source: AgentRow['source']): AgentRow => ({
+    id,
+    label,
+    source,
+    machines: sortMachinesOnlineFirst(all.filter((m) => readAvailableAgents(m)?.[id] === true)),
+    addedOn: sortMachinesOnlineFirst(all.filter((m) => readAvailableAgents(m)?.[id] !== undefined)),
+    entry: byCatalogId.get(id),
+  });
+  const builtin = catalog.agents.map((a) => rowFor(a.id, a.label, 'builtin'));
+  const custom = [...customIds]
+    .sort()
+    .map((id) => rowFor(id, labels[id] ?? byCatalogId.get(id)?.label ?? customAgentLabel(id), 'config'));
+  const everything = [...builtin, ...custom];
+  return {
+    connected: everything.filter((row) => row.machines.length > 0),
+    addedMissing: custom.filter((row) => row.machines.length === 0),
+    others: builtin.filter((row) => row.machines.length === 0),
+  };
+}
+
 export function ProvidersSettingsSection() {
   const router = useRouter();
   const { api } = useAgentDashboard();
@@ -555,39 +587,7 @@ export function ProvidersSettingsSection() {
 
   const acpCatalog = useMemo(() => catalog.acp_catalog ?? [], [catalog]);
 
-  const rows = useMemo(() => {
-    const builtinIds = new Set(catalog.agents.map((a) => a.id));
-    const byCatalogId = new Map(acpCatalog.map((e) => [e.id, e] as const));
-    const all = machines ?? [];
-    // Every id any machine reports, so a provider that exists only in one
-    // machine's config still gets a row.
-    const customIds = new Set<string>();
-    const labels: Record<string, string> = {};
-    for (const m of all) {
-      Object.assign(labels, readAgentLabels(m));
-      for (const id of Object.keys(readAvailableAgents(m) ?? {})) {
-        if (!builtinIds.has(id)) customIds.add(id);
-      }
-    }
-    const rowFor = (id: string, label: string, source: AgentRow['source']): AgentRow => ({
-      id,
-      label,
-      source,
-      machines: sortMachinesOnlineFirst(all.filter((m) => readAvailableAgents(m)?.[id] === true)),
-      addedOn: sortMachinesOnlineFirst(all.filter((m) => readAvailableAgents(m)?.[id] !== undefined)),
-      entry: byCatalogId.get(id),
-    });
-    const builtin = catalog.agents.map((a) => rowFor(a.id, a.label, 'builtin'));
-    const custom = [...customIds]
-      .sort()
-      .map((id) => rowFor(id, labels[id] ?? byCatalogId.get(id)?.label ?? customAgentLabel(id), 'config'));
-    const everything = [...builtin, ...custom];
-    return {
-      connected: everything.filter((row) => row.machines.length > 0),
-      addedMissing: custom.filter((row) => row.machines.length === 0),
-      others: builtin.filter((row) => row.machines.length === 0),
-    };
-  }, [acpCatalog, catalog, machines]);
+  const rows = useMemo(() => providerRows(catalog, machines), [catalog, machines]);
 
   // Catalog entries the target machine does not list yet.
   const addable = useMemo(() => {
