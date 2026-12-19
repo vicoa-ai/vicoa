@@ -28,6 +28,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from starlette.websockets import WebSocketState
 
+from protocol.ws_frames import frame_text
 from shared.auth import (
     Principal,
     TokenVerificationError,
@@ -597,8 +598,9 @@ async def _serve_connection(websocket: WebSocket, conn: Connection) -> None:
 
     async def drain_outbox() -> None:
         while True:
-            frame = await conn.outbox.get()
-            await websocket.send_json(frame)
+            text = frame_text(await conn.outbox.get())
+            if text is not None:
+                await websocket.send_text(text)
 
     async def ping_loop() -> None:
         while True:
