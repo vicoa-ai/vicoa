@@ -5,6 +5,15 @@ description: Release notes for the Vicoa desktop app (macOS, Windows) — new fe
 
 # Desktop App
 
+### v0.2.12
+19 December, 2026
+- Bundle Vicoa CLI daemon [v1.10.11](/docs/changelog/vicoa-cli#v11011)
+- The sidebar, the session you had open, Tasks and Automations appear at once when you reload or launch the app, from a copy kept on your computer, and are refreshed from the server behind it. Sending and other changes wait until the refresh lands, a failed refresh offers a retry, and signing out clears the copy
+- Fix a session that was deleted or unshared staying on its loading screen when you open it
+- Fix a session started in a worktree's subfolder showing its worktree as deleted beside an empty row. It now joins the worktree, so the + button and Delete act on the worktree
+- Chips in the message box, the task description and the automation prompt no longer touch when they sit on neighbouring lines
+- Fewer new worktrees keep a random name: the app waits up to 1.5 seconds for the name generated from your first prompt, up from 1 second
+
 ### v0.2.11
 17 December, 2026
 - Bundle Vicoa CLI daemon [v1.10.10](/docs/changelog/vicoa-cli#v11010)
