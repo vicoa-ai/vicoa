@@ -616,17 +616,23 @@ export async function rpcWorktreeTrustGrant(
   }
 }
 
+export interface WorktreeRunSetupResult {
+  started: boolean;
+  already_running: boolean;
+}
+
 /** Ask the daemon to run a worktree's setup commands now (background thread on
  *  the machine; progress readable via `rpcWorktreeSetupStatus`). The daemon runs
  *  setup itself on a trusted repo's spawn — this is for after the user confirms
  *  an untrusted one (grant trust first). `directory` is the SOURCE repo (trust key
  *  + config source); `worktreePath` is where the commands run. A run already in
- *  flight for the worktree is not duplicated (`already_running`). */
+ *  flight for the worktree is not duplicated (`already_running`); `started` is
+ *  false too when no setup commands are approved to run. */
 export async function rpcWorktreeRunSetup(
   machineId: string,
   worktreePath: string,
   directory: string,
-): Promise<void> {
+): Promise<WorktreeRunSetupResult> {
   const result = await getRpcClient(machineId).callRpc(machineId, 'worktree-run-setup', {
     worktree_path: worktreePath,
     directory,
@@ -634,6 +640,10 @@ export async function rpcWorktreeRunSetup(
   if (typeof result.error === 'string') {
     throw new RpcError(result.error);
   }
+  return {
+    started: result.started === true,
+    already_running: result.already_running === true,
+  };
 }
 
 export type WorktreeSetupStepStatus = 'pending' | 'running' | 'ok' | 'failed';

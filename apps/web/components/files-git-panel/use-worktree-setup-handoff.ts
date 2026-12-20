@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { reportSetupRun } from '@/components/dashboard/worktree-setup-watch';
 import { rpcWorktreeRunSetup, rpcWorktreeTrustGrant } from './rpc';
 import type { PendingWorktreeCommands } from './worktree-setup-confirm-dialog';
 
@@ -78,12 +79,13 @@ export function useWorktreeSetupHandoff({ instanceId, machineId, cwd, runInTermi
         return;
       }
       if (sourceRepo) {
-        void rpcWorktreeRunSetup(machineId, opts.worktreePath || cwd, sourceRepo).catch(() => {
-          /* daemon offline / untrusted — setup just doesn't run this time */
-        });
+        void reportSetupRun(
+          instanceId,
+          rpcWorktreeRunSetup(machineId, opts.worktreePath || cwd, sourceRepo),
+        );
       }
     },
-    [cwd, runInTerminal, machineId],
+    [cwd, runInTerminal, machineId, instanceId],
   );
 
   // Untrusted committed vicoa.json awaiting the user's confirm (a cloned repo

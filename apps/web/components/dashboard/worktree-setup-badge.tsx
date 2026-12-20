@@ -11,22 +11,17 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { rpcWorktreeRunSetup, rpcWorktreeSetupStatus } from '@/components/files-git-panel/rpc';
 import {
-  rpcWorktreeRunSetup,
-  rpcWorktreeSetupStatus,
-  type WorktreeSetupStatus,
-} from '@/components/files-git-panel/rpc';
+  createSetupBadgeModel,
+  EMPTY_SETUP_VIEW,
+  setupBadgeDisplay,
+  type KnownSetupStatus,
+  type SetupBadgeModel,
+} from './worktree-setup-watch';
 
-/** Poll cadence while a run is in flight. Setup is `npm ci`-scale, so 1.5s is
- *  plenty responsive without hammering the daemon's WS. */
-const POLL_MS = 1500;
 /** How long "Setup done" lingers before the chip disappears. */
 const DONE_LINGER_MS = 8000;
-/** A run that finished longer ago than this isn't news — don't resurface it on
- *  every page load; only a failure stays until the user retries or dismisses. */
-const RECENT_MS = 2 * 60 * 1000;
-
-type Known = Exclude<WorktreeSetupStatus, { status: 'none' }>;
 
 /**
  * Chat-header chip (right cluster, before Share) for the session worktree's
@@ -34,69 +29,60 @@ type Known = Exclude<WorktreeSetupStatus, { status: 'none' }>;
  * Sized like the icon buttons beside it. Reads the daemon's run record over
  * `worktree-setup-status`: spinner + "Setup 3/7" while running, a brief "Setup
  * done", or a persistent "Setup failed" — click for the per-command outcome and
- * the log tail, with a Retry. Renders nothing when the daemon has no record
- * (not a worktree session, no config, or an old daemon that left setup to the
- * terminal) or the RPC errors.
+ * the log tail, with a Retry; a refused run shows "Setup didn't start" instead.
+ * Renders nothing when the daemon has no record (see `WorktreeSetupStatus`) or
+ * the RPC errors.
  */
 export function WorktreeSetupBadge({
+  instanceId,
   machineId,
   cwd,
 }: {
+  instanceId: string | null;
   machineId: string | null;
   cwd: string | null;
 }) {
-  const [status, setStatus] = useState<Known | null>(null);
+  const [view, setView] = useState(EMPTY_SETUP_VIEW);
   const [open, setOpen] = useState(false);
   const [dismissed, setDismissed] = useState(false);
   const [retrying, setRetrying] = useState(false);
-  // Bumped after a retry so the poll effect below restarts against the fresh run.
-  const [pollKey, setPollKey] = useState(0);
-  // Tracks whether THIS mount saw the run in flight, so a completion that
-  // happens under our eyes shows "Setup done" while a stale success from a
-  // previous visit stays quiet.
-  const sawRunningRef = useRef(false);
-
-  const fetchStatus = useCallback(async (): Promise<Known | null> => {
-    if (!machineId || !cwd) return null;
-    try {
-      const s = await rpcWorktreeSetupStatus(machineId, cwd);
-      return s.status === 'none' ? null : s;
-    } catch {
-      return null;
-    }
-  }, [machineId, cwd]);
+  const modelRef = useRef<SetupBadgeModel | null>(null);
 
   useEffect(() => {
-    setStatus(null);
+    setView(EMPTY_SETUP_VIEW);
     setDismissed(false);
-    // A retry keeps the "saw it running" memory: the user asked for this run.
-    if (pollKey === 0) sawRunningRef.current = false;
     if (!machineId || !cwd) return;
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-
-    const tick = async () => {
-      timer = null;
-      const s = await fetchStatus();
-      if (cancelled) return;
-      if (s?.status === 'running') sawRunningRef.current = true;
-      setStatus(s);
-      if (s?.status === 'running') {
-        timer = setTimeout(() => void tick(), POLL_MS);
+    const fetchStatus = async (): Promise<KnownSetupStatus | null> => {
+      try {
+        const s = await rpcWorktreeSetupStatus(machineId, cwd);
+        return s.status === 'none' ? null : s;
+      } catch {
+        return null;
       }
     };
-    void tick();
+    const model = createSetupBadgeModel({
+      instanceId,
+      fetchStatus,
+      onChange: (next) => {
+        setView(next);
+        if (next.status?.status === 'running') setDismissed(false);
+      },
+    });
+    modelRef.current = model;
+    model.refresh();
     // A terminal `npm ci` finishing while the tab was hidden: refresh on return.
     const onVisibility = () => {
-      if (document.visibilityState === 'visible' && timer === null) void tick();
+      if (document.visibilityState === 'visible') model.refresh();
     };
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
-      cancelled = true;
-      if (timer !== null) clearTimeout(timer);
+      model.stop();
+      modelRef.current = null;
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [machineId, cwd, fetchStatus, pollKey]);
+  }, [instanceId, machineId, cwd]);
+
+  const status = view.status;
 
   // "Setup done" lingers briefly, then the chip goes away on its own.
   useEffect(() => {
@@ -110,9 +96,7 @@ export function WorktreeSetupBadge({
     setRetrying(true);
     try {
       await rpcWorktreeRunSetup(machineId, status.worktree_path, status.source_repo);
-      sawRunningRef.current = true;
-      // Restart the poll loop against the fresh record.
-      setPollKey((k) => k + 1);
+      modelRef.current?.expectRun();
     } catch {
       /* daemon offline / untrusted — the chip keeps showing the old outcome */
     } finally {
@@ -120,26 +104,23 @@ export function WorktreeSetupBadge({
     }
   }, [machineId, status]);
 
-  if (status === null || dismissed) return null;
-  // An old success (page reload minutes later) isn't worth a chip. A failure is,
-  // until the user looks at it.
-  if (
-    status.status === 'succeeded' &&
-    !sawRunningRef.current &&
-    status.finished_at !== null &&
-    Date.now() - status.finished_at * 1000 > RECENT_MS
-  ) {
-    return null;
+  const display = setupBadgeDisplay(view, Date.now());
+  if (display === null) return null;
+  if (display.kind === 'refused') {
+    return (
+      <span
+        role="status"
+        title={display.detail}
+        className="mr-1 inline-flex h-8 flex-shrink-0 items-center gap-1.5 px-2 text-sm text-destructive"
+      >
+        <CircleAlert className="h-3.5 w-3.5 flex-shrink-0" />
+        <span>{display.label}</span>
+        <span className="sr-only">{display.detail}</span>
+      </span>
+    );
   }
-
-  const finished = status.commands.filter((c) => c.status === 'ok').length;
-  const runningIndex = status.commands.find((c) => c.status === 'running')?.index ?? null;
-  const label =
-    status.status === 'running'
-      ? `Setup ${runningIndex ?? finished + 1}/${status.total}`
-      : status.status === 'succeeded'
-        ? 'Setup done'
-        : 'Setup failed';
+  if (status === null || dismissed) return null;
+  const label = display.label;
   const tone =
     status.status === 'failed'
       ? 'text-destructive hover:bg-destructive/10'
