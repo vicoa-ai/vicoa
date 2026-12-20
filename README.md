@@ -84,9 +84,12 @@ The one prerequisite: the machine that runs agents needs at least one
 Prefer the terminal?
 
 ```bash
-npm i -g @vicoa/cli     # Node.js 18+; on Intel Macs or old glibc, use: pip install vicoa
+npm i -g @vicoa/cli     # Node.js 18+
 vicoa                   # start a session, or `vicoa daemon` to just connect this machine
 ```
+
+On an older Linux where `vicoa` stops with a `GLIBC_… not found` error, follow
+[GLIBC version error on Linux](https://vicoa.ai/docs/troubleshooting#glibc-version-error-on-linux).
 
 ## Your first session in three minutes
 
