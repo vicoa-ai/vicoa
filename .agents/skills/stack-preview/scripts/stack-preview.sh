@@ -60,6 +60,7 @@ PG_IMAGE=postgres:16-alpine
 # `check` plants a session for this URL.
 DESKTOP_SUPABASE_URL=http://127.0.0.1:9
 SERVICES="tunnel proxy server backend web"
+WATCH_SECONDS=15
 BASE_PATH=/usr/bin:/bin:/usr/sbin:/sbin
 OWNER_EMAIL=ada@example.com
 VIEWER_EMAIL=bea@example.com
@@ -117,7 +118,7 @@ while [ $# -gt 0 ]; do
     *) ARGS+=("$1"); shift ;;
   esac
 done
-case $CMD in up | status | env | token | seed | check | run | restart | down | prune) ;; -h | --help | help) usage ;; *) usage 2 ;; esac
+case $CMD in up | status | env | token | seed | check | run | restart | down | prune | _watch) ;; -h | --help | help) usage ;; *) usage 2 ;; esac
 [ "$KEEP_DB" = 1 ] && [ "$((PURGE + DELETE_DB))" -gt 0 ] &&
   die "--keep-db keeps the database and --delete-db/--purge delete it; pick one"
 case $PROVIDER in "" | cloudflare | ngrok | local) ;; *) die "unknown --provider $PROVIDER (cloudflare, ngrok or local)" ;; esac
@@ -188,13 +189,19 @@ stop() { # NAME [DIR]
   rm -f "$dir/$name.pid" "$dir/$name.start"
 }
 
-stop_all() {
+stop_processes() {
   local f svc
   for f in "$STATE"/extra/*.pid; do
     [ -e "$f" ] && stop "$(basename "$f" .pid)" "$STATE/extra"
   done
   rm -f "$DESKTOP_DAEMON"
   for svc in web backend server proxy tunnel; do stop "$svc"; done
+}
+
+# The watcher goes first, so it never sees the database stop and races this.
+stop_all() {
+  stop watch
+  stop_processes
   if command -v docker >/dev/null 2>&1 && docker container inspect "$PG_CONTAINER" >/dev/null 2>&1; then
     docker stop "$PG_CONTAINER" >/dev/null 2>&1 || true
   fi
@@ -390,6 +397,11 @@ start_postgres() {
     sleep 1
   done
   die "postgres did not become ready (docker logs $PG_CONTAINER)"
+}
+
+start_db_watch() {
+  stop watch
+  launch watch "$STATE" "$BASH" "$SCRIPT_DIR/$(basename "${BASH_SOURCE[0]}")" _watch --repo "$REPO"
 }
 
 migrate() {
@@ -630,6 +642,7 @@ cmd_up() {
   docker container inspect "$PG_CONTAINER" >/dev/null 2>&1 && PG_EXISTS=1
   alloc_ports
   start_postgres
+  start_db_watch
   DATABASE_URL="postgresql://vicoa:vicoa@127.0.0.1:$PG_PORT/vicoa"
   printf 'PG_PORT=%s\nBACKEND_PORT=%s\nSERVER_PORT=%s\nWEB_PORT=%s\nPROXY_PORT=%s\n' \
     "$PG_PORT" "$BACKEND_PORT" "$SERVER_PORT" "$WEB_PORT" "$PROXY_PORT" >"$STATE/ports"
@@ -989,6 +1002,35 @@ cmd_prune() {
   remove_image_if_unused
 }
 
+db_status() {
+  local out
+  if out=$(docker container inspect -f '{{.State.Status}}' "$PG_CONTAINER" 2>&1); then
+    echo "$out"
+  else
+    case $out in *"No such container"* | *"No such object"*) echo gone ;; *) echo no-answer ;; esac
+  fi
+}
+
+# Two looks in a row ride out a container between states; paused or restarting
+# is someone's choice, not an abandoned stack.
+cmd_watch() {
+  local status misses=0
+  while :; do
+    sleep "$WATCH_SECONDS"
+    status=$(db_status)
+    case $status in
+      gone | exited | dead | created) misses=$((misses + 1)) ;;
+      *) misses=0 ;;
+    esac
+    [ "$misses" -ge 2 ] || continue
+    log "$(date '+%F %T') database container $PG_CONTAINER is $status; stopping this preview"
+    stop_processes
+    rm -f "$STATE/public"
+    [ "$(cat "$STATE/watch.pid" 2>/dev/null)" != "$$" ] || rm -f "$STATE/watch.pid" "$STATE/watch.start"
+    exit 0
+  done
+}
+
 case $CMD in
   up) cmd_up ;;
   status) cmd_status ;;
@@ -1000,4 +1042,5 @@ case $CMD in
   restart) cmd_restart ;;
   down) cmd_down ;;
   prune) cmd_prune ;;
+  _watch) cmd_watch ;;
 esac

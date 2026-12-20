@@ -188,6 +188,9 @@ depends on the checkout:
   account passwords, so the next `up` makes new ones.
 - `down` still finds the container when the state dir is gone (a reboot
   empties `/tmp`).
+- A preview whose database container is removed or stopped without `down` (or
+  that a Docker restart left without it) stops its own processes within about
+  30 s; `status` then shows it down, and `up` starts it again.
 - `prune` deletes stopped preview databases whose checkout no longer exists,
   e.g. a worktree that was removed without `down`. It never touches a running
   container or one whose checkout still exists.

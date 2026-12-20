@@ -7,6 +7,7 @@ Started in this order by `up`:
 | Name | Command | Binds |
 |---|---|---|
 | postgres | `docker run postgres:16-alpine`, container `vicoa-preview-<slug>`, labelled `vicoa-stack-preview=<checkout>` (how `prune` tells whose it is); `down` deletes it for a worktree, keeps it for the main checkout | `127.0.0.1:base` |
+| watch | `stack-preview.sh _watch`: asks Docker about the container every 15 s; gone or stopped on two looks in a row, it stops the processes below and `extra/`, then exits. Docker not answering counts as neither. `down` stops it first | none |
 | proxy | `node scripts/proxy.mjs` | `127.0.0.1:base+4` |
 | tunnel | `cloudflared tunnel --url http://127.0.0.1:<proxy>` (or `ngrok http`); none with `--provider local`, whose URL is the proxy's own | public |
 | server | `uvicorn servers.app:app` with `ENABLE_WEBSOCKET=true` | `127.0.0.1:base+2` |
