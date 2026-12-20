@@ -2586,9 +2586,12 @@ Examples:
             "Archives each session given, the same as Archive in the app, so it "
             "leaves the list of open sessions. A task linked to a session is "
             "left as it is. Reports every session and "
-            "exits 1 if any could not be archived. To archive a worktree's "
-            "sessions and remove the worktree in one go, use `vicoa worktree "
-            "remove`."
+            "exits 1 if any could not be archived. An agent naming its own "
+            "session ($VICOA_AGENT_INSTANCE_ID) gets it archived when its "
+            "current turn ends, so its last reply still reaches the chat; a "
+            "message from the user before then cancels that. To archive a "
+            "worktree's sessions and remove the worktree in one go, use "
+            "`vicoa worktree remove`."
         ),
     )
     session_archive.add_argument(

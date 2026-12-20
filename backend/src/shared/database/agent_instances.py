@@ -7,6 +7,8 @@ from uuid import UUID, uuid4
 
 from sqlalchemy.orm import Session
 
+from protocol.self_archive import ARCHIVE_AFTER_TURN
+
 from .enums import AgentStatus
 from .models import AgentInstance, AgentType
 
@@ -90,3 +92,16 @@ def create_agent_instance(
     db.add(instance)
     db.flush()
     return instance
+
+
+def archive_after_turn_requested(instance: AgentInstance) -> bool:
+    metadata = instance.instance_metadata
+    return isinstance(metadata, dict) and metadata.get(ARCHIVE_AFTER_TURN) is True
+
+
+def withdraw_archive_after_turn(instance: AgentInstance) -> None:
+    metadata = instance.instance_metadata
+    if not isinstance(metadata, dict) or ARCHIVE_AFTER_TURN not in metadata:
+        return
+    remaining = {k: v for k, v in metadata.items() if k != ARCHIVE_AFTER_TURN}
+    instance.instance_metadata = remaining or None

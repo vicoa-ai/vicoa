@@ -19,6 +19,7 @@ import pytest
 
 from integrations.headless import auq, command_index, permission as permission_module
 from integrations.headless.claude_code import HeadlessClaudeRunner
+from integrations.headless.session_lifecycle import ArchiveAfterTurn
 from integrations.headless.subagent import SubAgentTracker
 from integrations.headless.usage import UsageState
 
@@ -84,6 +85,9 @@ def _build_runner(
     runner.interrupt_requested = False
     runner.running = True
     runner._stopping = False
+    runner._archive_after_turn = ArchiveAfterTurn(
+        on_archived=runner._stop_from_instance_update
+    )
     runner.enable_thinking = True
     # Match __init__'s defaults; the permission_mode control handler reads both
     # (roll back on a failed change; re-assert the model on the 'auto' recovery).

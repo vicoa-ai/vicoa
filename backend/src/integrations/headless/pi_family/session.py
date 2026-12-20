@@ -52,6 +52,7 @@ from integrations.headless.pi_family.transport import (
 )
 from integrations.headless.session_lifecycle import (
     WRAPPER_STOP_STATUSES as _WRAPPER_STOP_STATUSES,
+    ArchiveAfterTurn,
 )
 from integrations.headless.usage import UsageState
 from vicoa.attachments import (
@@ -118,6 +119,7 @@ class PiRuntimeSession:
         permission_mode: Optional[str] = None,
         stderr_tail: Optional[Any] = None,
         machine_id: Optional[str] = None,
+        archive_after_turn: Optional[ArchiveAfterTurn] = None,
     ) -> None:
         self.vicoa_client = vicoa_client
         self.instance_id = instance_id
@@ -131,6 +133,7 @@ class PiRuntimeSession:
         self.machine_id = machine_id
         self._ready_gate = ready_gate
         self._stderr_tail = stderr_tail
+        self.archive_after_turn = archive_after_turn
 
         self.status = "starting"
         #: Set by the runner when the session is closed from another client, so
@@ -683,12 +686,20 @@ class PiRuntimeSession:
         if task is not None and not task.done():
             task.cancel()
 
-    async def _settle_turn(self) -> None:
+    async def _settle_turn(self, *, settled_by_watchdog: bool = False) -> None:
         self._cancel_settle()
         self._mapper.reset_message()
-        await self._set_status(_STATUS_AWAITING_INPUT)
+        if settled_by_watchdog or not await self._archive_if_requested():
+            await self._set_status(_STATUS_AWAITING_INPUT)
         await self._flush_usage()
         self._finish_turn()
+
+    async def _archive_if_requested(self) -> bool:
+        if self.archive_after_turn is None or self.stopping:
+            return False
+        return await self.archive_after_turn.archive(
+            self.vicoa_client, self.instance_id
+        )
 
     def _finish_turn(self) -> None:
         """Unpark ``prompt``'s awaiter. Safe to call more than once."""
@@ -722,7 +733,7 @@ class PiRuntimeSession:
             logger.warning(
                 "pi_family: no output for %.0fs with a turn open; settling", idle
             )
-            await self._settle_turn()
+            await self._settle_turn(settled_by_watchdog=True)
 
     def _on_transport_closed(self, reason: str) -> None:
         """The child died on its own. Unpark the turn and surface why."""

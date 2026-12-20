@@ -29,6 +29,11 @@ from typing import Any, Optional
 from uuid import UUID
 
 from protocol.agent_models import is_valid_effort_id
+from protocol.self_archive import (
+    ARCHIVE_AFTER_TURN,
+    SELF_ARCHIVE,
+    SELF_ARCHIVE_AFTER_TURN,
+)
 from vicoa.commands._api import RequestError, request, resolve_api_key
 from vicoa.utils import get_project_path
 
@@ -884,24 +889,90 @@ def archive_session(args, api_key: str, instance_id: str) -> Optional[str]:
     return None
 
 
+_CANT_ARCHIVE_SELF = (
+    "what runs this session can't wait for the end of its turn, and archiving "
+    "it now would cut the turn off. Update Vicoa, or archive it from the app."
+)
+
+
+def _own_session_id() -> Optional[str]:
+    raw = os.environ.get("VICOA_AGENT_INSTANCE_ID")
+    try:
+        return str(UUID(raw)) if raw else None
+    except ValueError:
+        return None
+
+
+def archive_own_session(
+    args, api_key: str, instance_id: str
+) -> tuple[Optional[str], bool]:
+    """Archive the session this command runs in when its agent's turn ends
+    (``protocol/self_archive.py``), or at once for a terminal session, whose
+    wrapper survives an archive.
+
+    Returns the error (``None`` on success) and whether the archive waits for
+    the turn's end.
+    """
+    try:
+        session = request(
+            args,
+            api_key,
+            "GET",
+            f"/api/v1/agent-instances/{instance_id}",
+            raise_on_error=True,
+        )
+    except RequestError as exc:
+        return exc.detail, False
+    metadata = session.get("instance_metadata") if isinstance(session, dict) else None
+    if not isinstance(metadata, dict):
+        metadata = {}
+    if metadata.get(SELF_ARCHIVE) == SELF_ARCHIVE_AFTER_TURN:
+        try:
+            request(
+                args,
+                api_key,
+                "PATCH",
+                f"/api/v1/agent-instances/{instance_id}",
+                json={"instance_metadata": {ARCHIVE_AFTER_TURN: True}},
+                raise_on_error=True,
+            )
+        except RequestError as exc:
+            return exc.detail, False
+        return None, True
+    if metadata.get("source") == "terminal":
+        return archive_session(args, api_key, instance_id), False
+    return _CANT_ARCHIVE_SELF, False
+
+
 def _cmd_archive(args, api_key: str) -> int:
     """Archive each session given; report every one, exit 1 if any failed."""
     ids = [_require_session_id(ref) for ref in args.session_ids]
+    own = _own_session_id()
     results: list[dict[str, Any]] = []
     for instance_id in ids:
-        problem = archive_session(args, api_key, instance_id)
+        if instance_id == own:
+            problem, after_turn = archive_own_session(args, api_key, instance_id)
+        else:
+            problem, after_turn = archive_session(args, api_key, instance_id), False
         results.append(
-            {"id": instance_id, "archived": problem is None, "error": problem}
+            {
+                "id": instance_id,
+                "archived": problem is None and not after_turn,
+                "after_turn": after_turn,
+                "error": problem,
+            }
         )
         if getattr(args, "json", False):
             continue
         if problem:
             print(f"Couldn't archive {instance_id}: {problem}", file=sys.stderr)
+        elif after_turn:
+            print("This session will be archived when this turn ends.")
         else:
             print(f"Archived session {instance_id}.")
     if getattr(args, "json", False):
         print(_json.dumps(results, indent=2))
-    return 0 if all(r["archived"] for r in results) else 1
+    return 0 if all(r["error"] is None for r in results) else 1
 
 
 # ---------------------------------------------------------------------------

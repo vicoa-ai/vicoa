@@ -53,7 +53,9 @@ from integrations.headless.inline_reasoning import (
 from integrations.headless.thinking import build_thinking_metadata
 from integrations.headless.usage import UsageState
 from integrations.headless.session_lifecycle import (
+    ARCHIVE_AFTER_TURN_SUPPORTED,
     WRAPPER_STOP_STATUSES,
+    ArchiveAfterTurn,
     instance_update_requests_stop,
 )
 from integrations.utils.heartbeat import SessionHeartbeat
@@ -280,6 +282,7 @@ class ACPWrapperBase(ABC):
         # Set when the session is closed from another client. Guards against a
         # racing in-flight turn re-opening the row after we were told to stop.
         self._stopping = False
+        self._archive_after_turn = ArchiveAfterTurn(on_archived=self._stop_wrapper)
         # True only while ``session/load`` streams the prior conversation back
         # at us; see _handle_session_update for why that must not be forwarded.
         self._replaying_session = False
@@ -829,6 +832,7 @@ class ACPWrapperBase(ABC):
                 base_url=self.config.base_url,
                 http_session=self.vicoa_client.session,
                 log_func=self.log,
+                instance_metadata=ARCHIVE_AFTER_TURN_SUPPORTED,
             )
             self._heartbeat.start()
         except Exception as exc:
@@ -1620,12 +1624,17 @@ class ACPWrapperBase(ABC):
         next tick (~0.1s), after which ``_cleanup`` runs and the process exits.
         """
         try:
+            self._archive_after_turn.observe(body)
             if instance_update_requests_stop(body):
                 self.log("[Vicoa] Session closed elsewhere; stopping wrapper")
                 self._stopping = True
                 self.running = False
         except Exception:
             self.log("[Vicoa] instance-update callback raised")
+
+    def _stop_wrapper(self) -> None:
+        self._stopping = True
+        self.running = False
 
     def _on_ws_message_update(self, body: Dict[str, Any]) -> None:
         """WS-thread callback for message row changes.
@@ -2181,7 +2190,8 @@ class ACPWrapperBase(ABC):
                 and not self._prompt_cancel_event.is_set()
             ):
                 self._report_empty_turn(stop_reason)
-            self._set_awaiting_input_state()
+            if not self._archive_if_requested(stop_reason):
+                self._set_awaiting_input_state()
         except Exception as e:
             interrupted = (
                 self._prompt_cancel_event.is_set() or "interrupted locally" in str(e)
@@ -3342,6 +3352,18 @@ class ACPWrapperBase(ABC):
             raise
         except Exception as e:
             self.log(f"[WARNING] Failed to update agent status to {status}: {e}")
+
+    def _archive_if_requested(self, stop_reason: str) -> bool:
+        if (
+            stop_reason != "end_turn"
+            or self._prompt_cancel_event.is_set()
+            or self._stopping
+            or not (self.vicoa_client and self.config.agent_instance_id)
+        ):
+            return False
+        return self._archive_after_turn.archive_sync(
+            self.vicoa_client, self.config.agent_instance_id
+        )
 
     def _set_awaiting_input_state(self) -> None:
         """Mark session as awaiting input and trigger user-input request."""

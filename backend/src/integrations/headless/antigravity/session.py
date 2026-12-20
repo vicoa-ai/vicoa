@@ -48,6 +48,7 @@ from integrations.headless.jsonl_stream import (
 from integrations.headless.model_discovery import antigravity_entries
 from integrations.headless.session_lifecycle import (
     WRAPPER_STOP_STATUSES as _WRAPPER_STOP_STATUSES,
+    ArchiveAfterTurn,
 )
 from integrations.headless.usage import (
     UsageState,
@@ -141,6 +142,7 @@ class AntigravitySession:
         permission_mode: Optional[str] = None,
         system_prompt: Optional[str] = None,
         conversation_id: Optional[str] = None,
+        archive_after_turn: Optional[ArchiveAfterTurn] = None,
     ) -> None:
         self.vicoa_client = vicoa_client
         self.instance_id = instance_id
@@ -150,6 +152,7 @@ class AntigravitySession:
         self.model = model
         self.permission_mode = permission_mode
         self.system_prompt = system_prompt
+        self.archive_after_turn = archive_after_turn
         #: The agent's own conversation handle. Supplied on a Vicoa resume,
         #: otherwise learned from the first ``init`` and persisted.
         self.conversation_id = conversation_id
@@ -444,6 +447,12 @@ class AntigravitySession:
             except asyncio.TimeoutError:
                 logger.warning("antigravity: interrupted process still running")
 
+        completed = (
+            result is not None
+            and not self._interrupting
+            and not result.failed
+            and not result.interrupted
+        )
         if result is None and not self._interrupting:
             code = process.returncode
             tail = self.stderr_tail()
@@ -455,7 +464,16 @@ class AntigravitySession:
             )
         self._interrupting = False
         await self._flush_usage()
+        if completed and await self._archive_if_requested():
+            return
         await self._set_status(_STATUS_AWAITING_INPUT)
+
+    async def _archive_if_requested(self) -> bool:
+        if self.archive_after_turn is None or self.stopping:
+            return False
+        return await self.archive_after_turn.archive(
+            self.vicoa_client, self.instance_id
+        )
 
     async def interrupt(self) -> None:
         """Stop the running turn — by stopping the process (see module doc).

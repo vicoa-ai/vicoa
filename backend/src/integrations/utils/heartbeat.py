@@ -24,7 +24,7 @@ import contextlib
 import logging
 import random
 import threading
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Dict, Optional
 
 DEFAULT_HEARTBEAT_INTERVAL_SECONDS = 30.0
 # Bounds on a server-suggested cadence, so a bad value can neither hammer the
@@ -69,6 +69,7 @@ class SessionHeartbeat:
         http_session: Any,
         interval: float = DEFAULT_HEARTBEAT_INTERVAL_SECONDS,
         log_func: Optional[Callable[[str], None]] = None,
+        instance_metadata: Optional[Dict[str, Any]] = None,
     ):
         """
         Args:
@@ -79,12 +80,15 @@ class SessionHeartbeat:
                 already carrying auth headers.
             interval: Seconds between heartbeats.
             log_func: Optional logger.
+            instance_metadata: Keys this running wrapper stamps onto the
+                session's ``instance_metadata``, retried each beat until it lands.
         """
         self.agent_instance_id = agent_instance_id
         self.base_url = base_url
         self.http_session = http_session
         self.interval = max(float(interval), 5.0)
         self.log = log_func or (lambda msg: None)
+        self._unsent_metadata = instance_metadata
 
         self._stop_event = threading.Event()
         self._thread: Optional[threading.Thread] = None
@@ -120,6 +124,7 @@ class SessionHeartbeat:
 
         while not self._stop_event.is_set():
             interval = self.interval
+            self._stamp_metadata()
             try:
                 resp = self.http_session.post(self.url, timeout=10)
                 # 404 is expected in the window before the instance row exists.
@@ -136,6 +141,24 @@ class SessionHeartbeat:
             # Jitter each interval so concurrent sessions stay spread out.
             delay = interval + random.uniform(-2.0, 2.0)
             self._stop_event.wait(max(delay, MIN_HEARTBEAT_INTERVAL_SECONDS))
+
+    def _stamp_metadata(self) -> None:
+        metadata = self._unsent_metadata
+        if not metadata:
+            return
+        url = (
+            self.base_url.rstrip("/")
+            + f"/api/v1/agent-instances/{self.agent_instance_id}"
+        )
+        try:
+            resp = self.http_session.patch(
+                url, json={"instance_metadata": metadata}, timeout=10
+            )
+        except Exception as exc:
+            self.log(f"[WARN] Couldn't stamp instance metadata: {exc}")
+            return
+        if resp.status_code < 400:
+            self._unsent_metadata = None
 
     def __enter__(self) -> "SessionHeartbeat":
         self.start()
@@ -158,17 +181,20 @@ class AsyncSessionHeartbeat:
         agent_instance_id: str,
         vicoa_client: Any,
         interval: float = DEFAULT_HEARTBEAT_INTERVAL_SECONDS,
+        instance_metadata: Optional[Dict[str, Any]] = None,
     ):
         """
         Args:
             agent_instance_id: Instance to heartbeat.
             vicoa_client: An ``AsyncVicoaClient`` (uses ``heartbeat_instance``).
             interval: Seconds between heartbeats.
+            instance_metadata: As for :class:`SessionHeartbeat`.
         """
         self.agent_instance_id = agent_instance_id
         self.vicoa_client = vicoa_client
         self.interval = max(float(interval), 5.0)
         self._task: Optional[asyncio.Task] = None
+        self._unsent_metadata = instance_metadata
 
     def start(self) -> None:
         """Schedule the heartbeat task on the running loop. Idempotent."""
@@ -192,6 +218,7 @@ class AsyncSessionHeartbeat:
 
         while True:
             interval = self.interval
+            await self._stamp_metadata()
             try:
                 payload = await self.vicoa_client.heartbeat_instance(
                     self.agent_instance_id
@@ -210,3 +237,19 @@ class AsyncSessionHeartbeat:
                     interval + random.uniform(-2.0, 2.0), MIN_HEARTBEAT_INTERVAL_SECONDS
                 )
             )
+
+    async def _stamp_metadata(self) -> None:
+        metadata = self._unsent_metadata
+        if not metadata:
+            return
+        try:
+            await self.vicoa_client.patch_agent_instance(
+                self.agent_instance_id, instance_metadata=metadata
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            # Retried on the next beat, like the heartbeat itself.
+            logger.debug("couldn't stamp instance metadata", exc_info=True)
+            return
+        self._unsent_metadata = None

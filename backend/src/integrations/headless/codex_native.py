@@ -39,7 +39,11 @@ from integrations.headless.codex.spawn import (
     spawn_codex_app_server,
 )
 from integrations.headless.codex_app_server import CodexAppServerSession
-from integrations.headless.session_lifecycle import instance_update_requests_stop
+from integrations.headless.session_lifecycle import (
+    ARCHIVE_AFTER_TURN_SUPPORTED,
+    ArchiveAfterTurn,
+    instance_update_requests_stop,
+)
 from integrations.utils.heartbeat import AsyncSessionHeartbeat
 from protocol.agent_models import is_valid_effort_id
 from integrations.utils.registration import (
@@ -196,6 +200,9 @@ class CodexNativeRunner:
         self.codex_subproc: Optional[CodexSubprocess] = None
         self.session: Optional[CodexAppServerSession] = None
         self._main_task: Optional[asyncio.Task[Any]] = None
+        self._archive_after_turn = ArchiveAfterTurn(
+            on_archived=self._stop_from_instance_update
+        )
         # WS client runs in its own thread (sync websocket lib); we bridge
         # its callback into the asyncio loop via run_coroutine_threadsafe.
         self._ws_client: Optional[SessionMessagesWsClient] = None
@@ -353,6 +360,7 @@ class CodexNativeRunner:
             self._heartbeat = AsyncSessionHeartbeat(
                 agent_instance_id=self.session_id,
                 vicoa_client=self.vicoa_client,
+                instance_metadata=ARCHIVE_AFTER_TURN_SUPPORTED,
             )
             self._heartbeat.start()
 
@@ -563,6 +571,7 @@ class CodexNativeRunner:
         agent doesn't keep running in the background after archiving.
         """
         try:
+            self._archive_after_turn.observe(body)
             if not instance_update_requests_stop(body):
                 return
             loop = self._loop
@@ -920,6 +929,7 @@ class CodexNativeRunner:
             effort=self.effort,
             permission_mode=self.permission_mode,
             system_prompt=self.system_prompt,
+            archive_after_turn=self._archive_after_turn,
         )
         await self.session.start(report=report)
 

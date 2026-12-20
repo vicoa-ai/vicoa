@@ -40,6 +40,7 @@ from integrations.headless.permission import PermissionReplyRegistry
 from integrations.headless.thinking import build_thinking_metadata
 from integrations.headless.session_lifecycle import (
     WRAPPER_STOP_STATUSES as _WRAPPER_STOP_STATUSES,
+    ArchiveAfterTurn,
 )
 from vicoa.attachments import (
     AttachmentRef,
@@ -198,11 +199,13 @@ class CodexAppServerSession:
         effort: Optional[str] = None,
         permission_mode: Optional[str] = None,
         system_prompt: Optional[str] = None,
+        archive_after_turn: Optional[ArchiveAfterTurn] = None,
     ) -> None:
         self.vicoa_client = vicoa_client
         self.instance_id = instance_id
         self.cwd = cwd
         self.transport = transport
+        self.archive_after_turn = archive_after_turn
         self.thread_id = thread_id
         self.agent_type = agent_type
         # Per-turn overrides forwarded to ``turn/start``. Codex's default
@@ -988,13 +991,26 @@ class CodexAppServerSession:
             # not allowed on the user's auth tier) — without this, the user
             # types a message and nothing happens, ever.
             await self._send_error_to_vicoa(error, prefix="Codex turn failed")
-        await self._set_status(_STATUS_AWAITING_INPUT)
+        if not await self._archive_if_requested(status):
+            await self._set_status(_STATUS_AWAITING_INPUT)
         # Flush the context window captured from tokenUsage notifications
         # during this turn (rate limits flush eagerly on their own event).
         await self._flush_usage()
         fut = self._turn_completed
         if fut is not None and not fut.done():
             fut.set_result(None)
+
+    async def _archive_if_requested(self, turn_status: Any) -> bool:
+        if (
+            turn_status != "completed"
+            or self.archive_after_turn is None
+            or self.stopping
+            or not (self.vicoa_client and self.instance_id)
+        ):
+            return False
+        return await self.archive_after_turn.archive(
+            self.vicoa_client, self.instance_id
+        )
 
     async def _persist_thread_id(self) -> None:
         """Record codex's thread id so the session can be resumed later.

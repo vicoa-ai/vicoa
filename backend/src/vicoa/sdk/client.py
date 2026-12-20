@@ -11,6 +11,7 @@ import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
+from protocol.self_archive import ARCHIVE_IF_REQUESTED_PARAM
 from vicoa.constants import DEFAULT_API_URL
 from vicoa.machine_state import read_machine_id, wait_for_machine_id
 from vicoa.utils import (
@@ -708,6 +709,22 @@ class VicoaClient:
         agent_instance_id_str = validate_agent_instance_id(agent_instance_id)
         endpoint = f"/api/v1/agent-instances/{agent_instance_id_str}/status"
         return self._make_request("PUT", endpoint, json={"status": status})
+
+    def archive_if_requested(self, agent_instance_id: Union[str, uuid.UUID]) -> bool:
+        """At the end of a turn, archive the session if its agent asked for that
+        and no user message has withdrawn it (``protocol/self_archive.py``).
+
+        True when the session is archived after the call.
+        """
+
+        agent_instance_id_str = validate_agent_instance_id(agent_instance_id)
+        endpoint = f"/api/v1/agent-instances/{agent_instance_id_str}/status"
+        reply = self._make_request(
+            "PUT",
+            endpoint,
+            json={"status": "COMPLETED", ARCHIVE_IF_REQUESTED_PARAM: True},
+        )
+        return reply.get("status") == "COMPLETED"
 
     def patch_agent_instance(
         self,

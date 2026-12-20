@@ -11,6 +11,7 @@ import aiohttp
 import certifi
 from aiohttp import ClientTimeout
 
+from protocol.self_archive import ARCHIVE_IF_REQUESTED_PARAM
 from vicoa.constants import DEFAULT_API_URL
 from vicoa.machine_state import read_machine_id, wait_for_machine_id
 from vicoa.utils import (
@@ -791,6 +792,20 @@ class AsyncVicoaClient:
         agent_instance_id_str = validate_agent_instance_id(agent_instance_id)
         endpoint = f"/api/v1/agent-instances/{agent_instance_id_str}/status"
         return await self._make_request("PUT", endpoint, json={"status": status})
+
+    async def archive_if_requested(
+        self, agent_instance_id: Union[str, uuid.UUID]
+    ) -> bool:
+        """See VicoaClient.archive_if_requested."""
+
+        agent_instance_id_str = validate_agent_instance_id(agent_instance_id)
+        endpoint = f"/api/v1/agent-instances/{agent_instance_id_str}/status"
+        reply = await self._make_request(
+            "PUT",
+            endpoint,
+            json={"status": "COMPLETED", ARCHIVE_IF_REQUESTED_PARAM: True},
+        )
+        return reply.get("status") == "COMPLETED"
 
     async def patch_agent_instance(
         self,

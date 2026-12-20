@@ -43,7 +43,12 @@ from shared.database import (
     FileMentions,
 )
 from protocol.agent_models import normalize_model_entries, visible_entries
-from shared.database.agent_instances import create_agent_instance
+from protocol.self_archive import ARCHIVE_IF_REQUESTED_PARAM
+from shared.database.agent_instances import (
+    archive_after_turn_requested,
+    create_agent_instance,
+    withdraw_archive_after_turn,
+)
 from shared.database.spawn_requests import queue_spawn_request
 from shared.database.project_matching import (
     resolve_or_create_project_id_for_session,
@@ -1425,6 +1430,12 @@ def update_agent_instance_status_endpoint(
 
     Currently supports updating the status field of an agent instance.
     Used for resuming sessions (setting status to ACTIVE).
+
+    With ``"if_archive_requested": true`` (only alongside ``COMPLETED``) the
+    archive happens only if the agent asked for it at the end of its turn and
+    no user message has withdrawn that since (``protocol/self_archive.py``).
+    Otherwise nothing changes, and ``status`` in the reply is the session's
+    current one.
     """
     # Imported here to avoid a circular import at module load.
     from backend.db.queries import _notify_terminate, _TERMINAL_STATUSES
@@ -1450,20 +1461,35 @@ def update_agent_instance_status_endpoint(
                 detail=f"Invalid status value: {new_status}",
             ) from e
 
-        instance = (
-            db.query(AgentInstance)
-            .filter(
-                AgentInstance.id == instance_id,
-                AgentInstance.user_id == user_uuid,
+        only_if_requested = status_data.get(ARCHIVE_IF_REQUESTED_PARAM) is True
+        if only_if_requested and status_enum != AgentStatus.COMPLETED:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"{ARCHIVE_IF_REQUESTED_PARAM} goes with COMPLETED",
             )
-            .first()
+
+        query = db.query(AgentInstance).filter(
+            AgentInstance.id == instance_id,
+            AgentInstance.user_id == user_uuid,
         )
+        if only_if_requested:
+            query = query.with_for_update()
+        instance = query.first()
         # A DELETED instance stays deleted — treated as not found.
         if instance is None or instance.status == AgentStatus.DELETED:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Agent instance not found",
             )
+
+        if only_if_requested:
+            if not archive_after_turn_requested(instance):
+                return {
+                    "success": True,
+                    "instance_id": str(instance_id),
+                    "status": instance.status.value,
+                }
+            withdraw_archive_after_turn(instance)
 
         instance.status = status_enum
         if status_enum == AgentStatus.COMPLETED:
@@ -1516,23 +1542,27 @@ def update_agent_instance_endpoint(
 
     try:
         user_uuid = UUID(user_id)
+        fields = update_data.model_fields_set
 
-        instance = (
+        query = (
             db.query(AgentInstance)
             .filter(
                 AgentInstance.id == instance_id,
                 AgentInstance.user_id == user_uuid,
             )
             .options(joinedload(AgentInstance.agent_type))
-            .first()
         )
+        if "instance_metadata" in fields:
+            # The merge below rewrites the whole column, so a wrapper's stamp and
+            # the CLI's archive_after_turn landing together would drop one of the keys.
+            query = query.with_for_update(of=AgentInstance)
+        instance = query.first()
         if not instance:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Agent instance not found",
             )
 
-        fields = update_data.model_fields_set
         if "name" in fields:
             instance.name = update_data.name
         if "session_config" in fields:

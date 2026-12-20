@@ -31,7 +31,11 @@ from integrations.headless.antigravity.session import (
     AntigravityStartupError,
     startup_failure_message,
 )
-from integrations.headless.session_lifecycle import instance_update_requests_stop
+from integrations.headless.session_lifecycle import (
+    ARCHIVE_AFTER_TURN_SUPPORTED,
+    ArchiveAfterTurn,
+    instance_update_requests_stop,
+)
 from integrations.utils.heartbeat import AsyncSessionHeartbeat
 from integrations.utils.registration import (
     REGISTRATION_ATTEMPT_TIMEOUT_SECONDS,
@@ -123,6 +127,9 @@ class AntigravityRunner:
         self.vicoa_client: Optional[AsyncVicoaClient] = None
         self.session: Optional[AntigravitySession] = None
         self._main_task: Optional["asyncio.Task[Any]"] = None
+        self._archive_after_turn = ArchiveAfterTurn(
+            on_archived=self._stop_from_instance_update
+        )
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._ws_client: Optional[SessionMessagesWsClient] = None
         self._ws_thread: Optional[threading.Thread] = None
@@ -193,6 +200,7 @@ class AntigravityRunner:
             self._heartbeat = AsyncSessionHeartbeat(
                 agent_instance_id=self.session_id,
                 vicoa_client=self.vicoa_client,
+                instance_metadata=ARCHIVE_AFTER_TURN_SUPPORTED,
             )
             self._heartbeat.start()
 
@@ -271,6 +279,7 @@ class AntigravityRunner:
             permission_mode=self.permission_mode,
             system_prompt=self.system_prompt,
             conversation_id=self.conversation_id,
+            archive_after_turn=self._archive_after_turn,
         )
         self.session = session
         await session.start()
@@ -397,6 +406,7 @@ class AntigravityRunner:
 
     def _on_ws_instance_update(self, body: Dict[str, Any]) -> None:
         try:
+            self._archive_after_turn.observe(body)
             if not instance_update_requests_stop(body):
                 return
             loop = self._loop

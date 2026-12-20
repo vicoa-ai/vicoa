@@ -45,7 +45,11 @@ from vicoa.session_markers import clear_session_registered, mark_session_registe
 from vicoa.session_ws_client import SessionMessagesWsClient
 from vicoa.standby import read_go_async, standby_requested, StandbyDiscarded
 from vicoa.utils import derive_ws_url, get_project_path
-from integrations.headless.session_lifecycle import instance_update_requests_stop
+from integrations.headless.session_lifecycle import (
+    ARCHIVE_AFTER_TURN_SUPPORTED,
+    ArchiveAfterTurn,
+    instance_update_requests_stop,
+)
 from integrations.utils.heartbeat import AsyncSessionHeartbeat
 from integrations.utils.registration import (
     REGISTRATION_ATTEMPT_TIMEOUT_SECONDS,
@@ -500,6 +504,9 @@ class HeadlessClaudeRunner:
         # Set when the session is closed from another client; suppresses the
         # turn-end AWAITING_INPUT write so a racing turn can't re-open the row.
         self._stopping = False
+        self._archive_after_turn = ArchiveAfterTurn(
+            on_archived=self._stop_from_instance_update
+        )
         self.conversation_started = False
         self.interrupt_requested = False
 
@@ -1380,6 +1387,7 @@ class HeadlessClaudeRunner:
         self._heartbeat = AsyncSessionHeartbeat(
             agent_instance_id=self.session_id,
             vicoa_client=self.vicoa_client,
+            instance_metadata=ARCHIVE_AFTER_TURN_SUPPORTED,
         )
         self._heartbeat.start()
 
@@ -1862,7 +1870,16 @@ class HeadlessClaudeRunner:
                 ", ".join(sorted(self._pending_background_tasks)),
             )
             return
+        if await self._archive_if_requested():
+            return
         await self._settle_turn_end()
+
+    async def _archive_if_requested(self) -> bool:
+        if self._stopping or not self.vicoa_client:
+            return False
+        return await self._archive_after_turn.archive(
+            self.vicoa_client, self.session_id
+        )
 
     async def _settle_turn_end(self) -> None:
         """End-of-turn bookkeeping shared by foreground and autonomous closes.
@@ -2817,6 +2834,7 @@ class HeadlessClaudeRunner:
         onto the loop thread so the cancel is issued from the right place.
         """
         try:
+            self._archive_after_turn.observe(body)
             if not instance_update_requests_stop(body):
                 return
             loop = self._loop
@@ -3670,6 +3688,8 @@ class HeadlessClaudeRunner:
                     "running; deferring the awaiting-input settle"
                 )
             else:
+                if await self._archive_if_requested():
+                    return None
                 if not self.last_message_id:
                     # Turn produced no agent content (e.g. Claude SDK returned
                     # only a ResultMessage immediately). Post a fallback prompt

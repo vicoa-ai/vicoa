@@ -1,5 +1,6 @@
 """Unit tests for ``vicoa session archive``: the status the app's Archive sets,
-one request per session, carrying on past a refusal."""
+one request per session, carrying on past a refusal; the calling session's own
+id waits for the end of the turn."""
 
 from __future__ import annotations
 
@@ -24,6 +25,7 @@ def _args(*ids: str, as_json: bool = False):
 @pytest.fixture
 def sent(monkeypatch: pytest.MonkeyPatch) -> list[tuple]:
     """A server that archives anything but ``B``."""
+    monkeypatch.delenv("VICOA_AGENT_INSTANCE_ID", raising=False)
     calls: list[tuple] = []
 
     def fake_request(args, api_key, method, endpoint, *, json=None, **_):
@@ -58,8 +60,13 @@ def test_archive_reports_a_failure_and_carries_on(sent, capsys) -> None:
 def test_archive_json_lists_every_result(sent, capsys) -> None:
     assert I._cmd_archive(_args(A, B, as_json=True), "k") == 1
     assert json.loads(capsys.readouterr().out) == [
-        {"id": A, "archived": True, "error": None},
-        {"id": B, "archived": False, "error": "Agent instance not found"},
+        {"id": A, "archived": True, "after_turn": False, "error": None},
+        {
+            "id": B,
+            "archived": False,
+            "after_turn": False,
+            "error": "Agent instance not found",
+        },
     ]
 
 
@@ -68,3 +75,84 @@ def test_archive_wants_full_ids(sent) -> None:
         I._cmd_archive(_args("1111"), "k")
     assert exc.value.code == 2
     assert sent == []
+
+
+def _own_session(monkeypatch: pytest.MonkeyPatch, metadata: dict | None) -> list[tuple]:
+    """Run as the agent in session ``A``, whose row carries ``metadata``."""
+    monkeypatch.setenv("VICOA_AGENT_INSTANCE_ID", A.upper())
+    calls: list[tuple] = []
+
+    def fake_request(args, api_key, method, endpoint, *, json=None, **_):
+        calls.append((method, endpoint, json))
+        if method == "GET":
+            return {"agent_instance_id": A, "instance_metadata": metadata}
+        return {"success": True}
+
+    monkeypatch.setattr(I, "request", fake_request)
+    return calls
+
+
+def test_own_session_is_archived_when_the_turn_ends(monkeypatch, capsys) -> None:
+    sent = _own_session(monkeypatch, {"self_archive": "after_turn"})
+
+    assert I._cmd_archive(_args(A), "k") == 0
+
+    assert sent == [
+        ("GET", f"/api/v1/agent-instances/{A}", None),
+        (
+            "PATCH",
+            f"/api/v1/agent-instances/{A}",
+            {"instance_metadata": {"archive_after_turn": True}},
+        ),
+    ]
+    assert capsys.readouterr().out.strip() == (
+        "This session will be archived when this turn ends."
+    )
+
+
+def test_own_session_json_says_after_turn(monkeypatch, capsys) -> None:
+    _own_session(monkeypatch, {"self_archive": "after_turn"})
+
+    assert I._cmd_archive(_args(A, as_json=True), "k") == 0
+
+    assert json.loads(capsys.readouterr().out) == [
+        {"id": A, "archived": False, "after_turn": True, "error": None}
+    ]
+
+
+def test_own_terminal_session_is_archived_at_once(monkeypatch, capsys) -> None:
+    sent = _own_session(monkeypatch, {"source": "terminal"})
+
+    assert I._cmd_archive(_args(A), "k") == 0
+
+    assert sent[-1] == (
+        "PUT",
+        f"/api/v1/agent-instances/{A}/status",
+        {"status": "COMPLETED"},
+    )
+    assert capsys.readouterr().out.strip() == f"Archived session {A}."
+
+
+@pytest.mark.parametrize("metadata", [None, {}, {"source": "app"}])
+def test_own_session_refused_when_its_wrapper_cant_wait(
+    monkeypatch, capsys, metadata
+) -> None:
+    sent = _own_session(monkeypatch, metadata)
+
+    assert I._cmd_archive(_args(A), "k") == 1
+
+    assert [method for method, _, _ in sent] == ["GET"]
+    assert "can't wait for the end of its turn" in capsys.readouterr().err
+
+
+def test_other_sessions_are_still_archived_at_once(monkeypatch) -> None:
+    sent = _own_session(monkeypatch, {"self_archive": "after_turn"})
+
+    assert I._cmd_archive(_args(B, A), "k") == 0
+
+    assert sent[0] == (
+        "PUT",
+        f"/api/v1/agent-instances/{B}/status",
+        {"status": "COMPLETED"},
+    )
+    assert [method for method, _, _ in sent[1:]] == ["GET", "PATCH"]

@@ -37,7 +37,11 @@ from integrations.headless.pi_family.spec import (
     PiFamilySpec,
     resolve_agent_binary,
 )
-from integrations.headless.session_lifecycle import instance_update_requests_stop
+from integrations.headless.session_lifecycle import (
+    ARCHIVE_AFTER_TURN_SUPPORTED,
+    ArchiveAfterTurn,
+    instance_update_requests_stop,
+)
 from integrations.utils.heartbeat import AsyncSessionHeartbeat
 from integrations.utils.registration import (
     REGISTRATION_ATTEMPT_TIMEOUT_SECONDS,
@@ -148,6 +152,9 @@ class PiFamilyRunner:
         self.subprocess: Optional[PiSubprocess] = None
         self.session: Optional[PiRuntimeSession] = None
         self._main_task: Optional["asyncio.Task[Any]"] = None
+        self._archive_after_turn = ArchiveAfterTurn(
+            on_archived=self._stop_from_instance_update
+        )
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._ws_client: Optional[SessionMessagesWsClient] = None
         self._ws_thread: Optional[threading.Thread] = None
@@ -284,6 +291,7 @@ class PiFamilyRunner:
             self._heartbeat = AsyncSessionHeartbeat(
                 agent_instance_id=self.session_id,
                 vicoa_client=self.vicoa_client,
+                instance_metadata=ARCHIVE_AFTER_TURN_SUPPORTED,
             )
             self._heartbeat.start()
 
@@ -404,6 +412,7 @@ class PiFamilyRunner:
             thinking_effort=self.thinking_effort,
             permission_mode=self.permission_mode,
             stderr_tail=self.subprocess.stderr_tail,
+            archive_after_turn=self._archive_after_turn,
         )
         host_tools = None
         if self.spec.supports_host_tools:
@@ -653,6 +662,7 @@ class PiFamilyRunner:
 
     def _on_ws_instance_update(self, body: Dict[str, Any]) -> None:
         try:
+            self._archive_after_turn.observe(body)
             if not instance_update_requests_stop(body):
                 return
             loop = self._loop

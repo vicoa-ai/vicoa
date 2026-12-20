@@ -30,6 +30,7 @@ from shared.database import (
     TaskActivity,
     TaskComment,
 )
+from shared.database.agent_instances import withdraw_archive_after_turn
 from shared.database.liveness import LiveState, compute_live_state, is_fresh
 from shared.database.automation_models import Automation, AutomationRun
 from shared.hooks import CAPABILITY_GRANT_WRITE, run_user_delete_hooks
@@ -2051,6 +2052,7 @@ def create_user_message_with_access(
         instance.last_heartbeat_at
     ):
         instance.status = AgentStatus.ACTIVE
+    withdraw_archive_after_turn(instance)
     if mark_as_read:
         instance.last_read_message_id = message.id
 
