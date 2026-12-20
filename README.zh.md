@@ -82,9 +82,12 @@ Vicoa 是一个开源的 **AI 编排器**，让你在任意设备上运行一支
 更习惯终端？
 
 ```bash
-npm i -g @vicoa/cli     # 需要 Node.js 18+；Intel Mac 或 glibc 较旧的系统请用：pip install vicoa
+npm i -g @vicoa/cli     # 需要 Node.js 18+
 vicoa                   # 在当前目录开一个会话 —— 或用 `vicoa daemon` 只把这台机器连上
 ```
+
+较旧的 Linux 上如果 `vicoa` 启动时报 `GLIBC_… not found`，按
+[GLIBC version error on Linux](https://vicoa.ai/docs/troubleshooting#glibc-version-error-on-linux) 一节操作。
 
 ## 三分钟跑通第一个会话
 

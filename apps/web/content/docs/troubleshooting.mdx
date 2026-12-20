@@ -88,17 +88,14 @@ pyenv global 3.11.0
 # Visit https://www.python.org/downloads/macos/
 ```
 
-**On Ubuntu/Debian**:
+**On Ubuntu/Debian**: Ubuntu 22.04 and Debian 12 already come with Python 3.10 or newer. On Ubuntu 20.04 (Python 3.8) and Debian 11 (Python 3.9), let [uv](https://docs.astral.sh/uv/) download its own Python 3.12 and install Vicoa with it, in place of Step 3:
 ```bash
-# Update package list
-sudo apt update
-
-# Install Python 3.11
-sudo apt install python3.11 python3.11-pip
-
-# Set as default (optional)
-sudo update-alternatives --install /usr/bin/python3 python3 /usr/bin/python3.11 1
+curl -LsSf https://astral.sh/uv/install.sh | sh
+export PATH="$HOME/.local/bin:$PATH"
+uv tool install --python 3.12 --with 'caio<1' vicoa
+vicoa
 ```
+Why the `--with 'caio<1'` part: see [GLIBC version error on Linux](#glibc-version-error-on-linux).
 
 **On CentOS/RHEL/Fedora**:
 ```bash
@@ -289,45 +286,21 @@ sudo rm -rf /usr/local/lib/node_modules/@vicoa/cli
 sudo npm i -g @vicoa/cli@latest
 ```
 
-### npm install fails on Mac Intel
+### Platform package is not installed
 
-**Problem**: After running `npm i -g @vicoa/cli` on an Intel Mac, you see:
+**Problem**: After installing with `npm i -g @vicoa/cli`, running `vicoa` stops at once with:
 ```bash
-Platform package for darwin-x64 is not installed.
+Platform package for darwin-arm64 is not installed.
 Try reinstalling: npm install -g @vicoa/cli
 ```
+The name after "for" is the platform of the Node.js that starts `vicoa`: `darwin-arm64`, `darwin-x64` (Intel Macs), `linux-x64` or `win32-x64`.
 
-The npm package does not yet include a pre-built binary for Intel Macs (`darwin-x64`). Use the pip installation method instead.
+npm installs the pre-built binary that matches the Node.js running the install. This error means the binary on disk is for another platform than the Node.js starting `vicoa` now: for example, it was installed with an Intel build of Node.js and is now started by an Apple Silicon one.
 
-**Solution**: Install via pip with Python 3.10+.
-
-#### Step 1: Install Python 3.12 (if not already installed)
+**Solution**: Reinstall with the Node.js you use now:
 ```bash
-brew install python@3.12
-```
-
-#### Step 2: Install Vicoa via pip
-```bash
-python3.12 -m pip install vicoa
-```
-
-#### Step 3: Verify the pip version is running
-```bash
-/usr/local/bin/vicoa --version
-```
-You should see output like `vicoa version 1.x.x`.
-
-#### Step 4: Remove the broken npm install (if present)
-If you previously installed via npm, remove it so the shell resolves to the pip version:
-```bash
-npm uninstall -g @vicoa/cli
-hash -r
-which vicoa   # should show /usr/local/bin/vicoa
-```
-
-Then run Vicoa normally:
-```bash
-vicoa
+npm i -g @vicoa/cli@latest
+vicoa --version
 ```
 
 ### GLIBC version error on Linux
