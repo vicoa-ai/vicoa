@@ -2364,7 +2364,11 @@ export function ChatView({
           shifts the ⋯ menu or the edge buttons (and this div is already
           NO_DRAG for its click). */}
       {isOwner && (
-        <WorktreeSetupBadge machineId={instance.machine_id ?? null} cwd={instance.project ?? null} />
+        <WorktreeSetupBadge
+          instanceId={instance.id}
+          machineId={instance.machine_id ?? null}
+          cwd={instance.project ?? null}
+        />
       )}
       {/* The ⋯ menu sits with the other action buttons, left of Share.
           It also hosts "Open in ▸": the project directory is a
