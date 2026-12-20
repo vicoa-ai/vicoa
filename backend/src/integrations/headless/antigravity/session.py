@@ -453,9 +453,15 @@ class AntigravitySession:
                 f"(code {code}).{detail}\n\nSend another message to continue the "
                 f"same conversation."
             )
+        completed = (
+            result is not None
+            and not self._interrupting
+            and not result.failed
+            and not result.interrupted
+        )
         self._interrupting = False
         await self._flush_usage()
-        await self._set_status(_STATUS_AWAITING_INPUT)
+        await self._set_status(_STATUS_AWAITING_INPUT, turn_end=completed)
 
     async def interrupt(self) -> None:
         """Stop the running turn — by stopping the process (see module doc).
@@ -689,13 +695,13 @@ class AntigravitySession:
                 "antigravity: send_message failed (%d chars)", len(content)
             )
 
-    async def _set_status(self, new_status: str) -> None:
+    async def _set_status(self, new_status: str, *, turn_end: bool = False) -> None:
         self.status = new_status
         if self.stopping and new_status.upper() not in _WRAPPER_STOP_STATUSES:
             return
         try:
             await self.vicoa_client.update_agent_instance_status(
-                self.instance_id, new_status
+                self.instance_id, new_status, turn_end=turn_end
             )
         except Exception:
             logger.warning("antigravity: failed to push status=%s", new_status)

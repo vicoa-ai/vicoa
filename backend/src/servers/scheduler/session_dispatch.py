@@ -24,6 +24,7 @@ from uuid import UUID
 from sqlalchemy.orm import joinedload
 
 from shared.database import AgentInstance, Message
+from shared.database.agent_instances import withdraw_archive_after_turn
 from shared.database.enums import AgentStatus, SenderType
 from shared.database.session import SessionLocal
 from shared.session_resume import (
@@ -144,6 +145,7 @@ def _post_prompt_blocking(
         # Only reached while the agent holds its socket, so something is there
         # to work on it.
         instance.status = AgentStatus.ACTIVE
+        withdraw_archive_after_turn(instance)
 
         payload = build_new_message_update(message)
         rooms = [

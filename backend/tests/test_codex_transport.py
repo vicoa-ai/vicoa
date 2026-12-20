@@ -125,7 +125,7 @@ async def test_settle_stalled_turn_resolves_future_and_settles_status() -> None:
 
     assert fut.done() and fut.result() is None
     session.vicoa_client.update_agent_instance_status.assert_awaited_with(
-        "inst-1", _STATUS_AWAITING_INPUT
+        "inst-1", _STATUS_AWAITING_INPUT, turn_end=False
     )
 
 
@@ -142,7 +142,7 @@ async def test_on_transport_closed_unparks_turn_and_reports() -> None:
     # Error surfaced to chat, then the row settled to AWAITING_INPUT.
     session.vicoa_client.send_message.assert_awaited()
     session.vicoa_client.update_agent_instance_status.assert_awaited_with(
-        "inst-1", _STATUS_AWAITING_INPUT
+        "inst-1", _STATUS_AWAITING_INPUT, turn_end=False
     )
 
 
@@ -179,5 +179,5 @@ async def test_interrupt_settles_when_no_turn() -> None:
 
     session.transport.send_request.assert_not_awaited()
     session.vicoa_client.update_agent_instance_status.assert_awaited_with(
-        "inst-1", _STATUS_AWAITING_INPUT
+        "inst-1", _STATUS_AWAITING_INPUT, turn_end=False
     )

@@ -34,6 +34,7 @@ class RecordingClient:
     def __init__(self) -> None:
         self.messages: List[str] = []
         self.statuses: List[str] = []
+        self.turn_end_statuses: List[str] = []
         self.session_config_patches: List[Dict[str, Any]] = []
         self.metadata_patches: List[Dict[str, Any]] = []
 
@@ -41,9 +42,11 @@ class RecordingClient:
         self.messages.append(content)
 
     async def update_agent_instance_status(
-        self, _instance_id: str, status: str
+        self, _instance_id: str, status: str, *, turn_end: bool = False
     ) -> None:
         self.statuses.append(status)
+        if turn_end:
+            self.turn_end_statuses.append(status)
 
     async def patch_agent_instance(
         self,
@@ -159,6 +162,7 @@ async def test_turn_posts_text_status_and_usage(fake_binary, tmp_path):
         await session.deliver_user_message("hello there")
         assert client.messages == ["echo: be terse\n\n---\n\nhello there"]
         assert client.statuses == ["AWAITING_INPUT", "ACTIVE", "AWAITING_INPUT"]
+        assert client.turn_end_statuses == ["AWAITING_INPUT"]
         usage = client.metadata("usage")
         assert usage and usage[-1]["context"] == {
             "used_tokens": 125,
@@ -239,9 +243,11 @@ async def test_interrupt_kills_process_and_next_turn_resumes_conversation(
         # No "exited during the turn" complaint for a stop we asked for.
         assert not any("exited during the turn" in m for m in client.messages)
         assert client.statuses[-1] == "AWAITING_INPUT"
+        assert client.turn_end_statuses == []
 
         await session.deliver_user_message("back")
         assert client.messages[-1] == "echo: back"
+        assert client.turn_end_statuses == ["AWAITING_INPUT"]
         assert session.conversation_id == first_conversation
         argv = _spawn_argv(session)
         assert argv[argv.index("--conversation") + 1] == first_conversation

@@ -43,7 +43,13 @@ from shared.database import (
     FileMentions,
 )
 from protocol.agent_models import normalize_model_entries, visible_entries
-from shared.database.agent_instances import create_agent_instance
+from protocol.self_archive import TURN_END_PARAM
+from shared.database.agent_instances import (
+    archive_after_turn_requested,
+    create_agent_instance,
+    request_archive_after_turn,
+    withdraw_archive_after_turn,
+)
 from shared.database.spawn_requests import queue_spawn_request
 from shared.database.project_matching import (
     resolve_or_create_project_id_for_session,
@@ -93,6 +99,7 @@ from .models import (
     EndSessionResponse,
     GetMessagesResponse,
     MarkMessageConsumedRequest,
+    RequestUserInputRequest,
     MessageResponse,
     RegisterAgentInstanceRequest,
     RegisterAgentInstanceResponse,
@@ -1414,6 +1421,55 @@ def get_agent_instance_endpoint(
         )
 
 
+def _archived_at_turn_end(db: Session, instance: AgentInstance, user_id: str) -> bool:
+    """Archive the session if its agent asked for that at turn end; return
+    whether it is archived, already or now."""
+    from backend.db.queries import _notify_terminate
+
+    if instance.status == AgentStatus.COMPLETED:
+        return True
+    if not archive_after_turn_requested(instance):
+        return False
+    withdraw_archive_after_turn(instance)
+    instance.status = AgentStatus.COMPLETED
+    instance.ended_at = datetime.now(timezone.utc)
+    _notify_terminate(db, instance.id)
+    db.flush()
+    _broadcast_instance_update(db, instance, user_id)
+    return True
+
+
+@agent_router.post("/agent-instances/{instance_id}/archive-after-turn")
+def archive_after_turn_endpoint(
+    instance_id: UUID,
+    user_id: Annotated[str, Depends(get_current_user_id)],
+    db: Session = Depends(get_db),
+) -> dict:
+    """Archive the session when its agent's current turn ends
+    (``protocol/self_archive.py``). A user message before then cancels it. An
+    archived session is left as it is; ``status`` is the session's current one.
+    """
+    instance = (
+        db.query(AgentInstance)
+        .filter(
+            AgentInstance.id == instance_id,
+            AgentInstance.user_id == UUID(user_id),
+        )
+        .with_for_update()
+        .first()
+    )
+    if instance is None or instance.status == AgentStatus.DELETED:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Agent instance not found",
+        )
+    if instance.status != AgentStatus.COMPLETED:
+        request_archive_after_turn(instance)
+    current = instance.status.value
+    db.commit()
+    return {"success": True, "instance_id": str(instance_id), "status": current}
+
+
 @agent_router.put("/agent-instances/{instance_id}/status")
 def update_agent_instance_status_endpoint(
     instance_id: UUID,
@@ -1425,6 +1481,12 @@ def update_agent_instance_status_endpoint(
 
     Currently supports updating the status field of an agent instance.
     Used for resuming sessions (setting status to ACTIVE).
+
+    ``"turn_end": true`` (only alongside ``AWAITING_INPUT``) marks the end of a
+    turn that completed normally: if the agent asked for its session to be
+    archived then, it is archived instead (``protocol/self_archive.py``), and
+    an archived session is left as it is. ``status`` in the reply is the one
+    the session ends up with.
     """
     # Imported here to avoid a circular import at module load.
     from backend.db.queries import _notify_terminate, _TERMINAL_STATUSES
@@ -1450,14 +1512,20 @@ def update_agent_instance_status_endpoint(
                 detail=f"Invalid status value: {new_status}",
             ) from e
 
-        instance = (
-            db.query(AgentInstance)
-            .filter(
-                AgentInstance.id == instance_id,
-                AgentInstance.user_id == user_uuid,
+        turn_end = status_data.get(TURN_END_PARAM) is True
+        if turn_end and status_enum != AgentStatus.AWAITING_INPUT:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"{TURN_END_PARAM} goes with AWAITING_INPUT",
             )
-            .first()
+
+        query = db.query(AgentInstance).filter(
+            AgentInstance.id == instance_id,
+            AgentInstance.user_id == user_uuid,
         )
+        if turn_end:
+            query = query.with_for_update()
+        instance = query.first()
         # A DELETED instance stays deleted — treated as not found.
         if instance is None or instance.status == AgentStatus.DELETED:
             raise HTTPException(
@@ -1465,16 +1533,19 @@ def update_agent_instance_status_endpoint(
                 detail="Agent instance not found",
             )
 
-        instance.status = status_enum
-        if status_enum == AgentStatus.COMPLETED:
-            instance.ended_at = datetime.now(timezone.utc)
-        # Legacy NOTIFY: wakes a listening headless process to exit
-        # (websocket-migration §2.7 safety net, alive through Wave B).
-        if status_enum in _TERMINAL_STATUSES:
-            _notify_terminate(db, instance_id)
+        if turn_end and _archived_at_turn_end(db, instance, user_id):
+            status_enum = AgentStatus.COMPLETED
+        else:
+            instance.status = status_enum
+            if status_enum == AgentStatus.COMPLETED:
+                instance.ended_at = datetime.now(timezone.utc)
+            # Legacy NOTIFY: wakes a listening headless process to exit
+            # (websocket-migration §2.7 safety net, alive through Wave B).
+            if status_enum in _TERMINAL_STATUSES:
+                _notify_terminate(db, instance_id)
 
-        db.flush()
-        _broadcast_instance_update(db, instance, user_id)
+            db.flush()
+            _broadcast_instance_update(db, instance, user_id)
         db.commit()
 
         return {
@@ -1516,23 +1587,27 @@ def update_agent_instance_endpoint(
 
     try:
         user_uuid = UUID(user_id)
+        fields = update_data.model_fields_set
 
-        instance = (
+        query = (
             db.query(AgentInstance)
             .filter(
                 AgentInstance.id == instance_id,
                 AgentInstance.user_id == user_uuid,
             )
             .options(joinedload(AgentInstance.agent_type))
-            .first()
         )
+        if "instance_metadata" in fields:
+            # The merge below rewrites the whole column: unlocked, a write to
+            # another key landing meanwhile (archive_after_turn) would be lost.
+            query = query.with_for_update(of=AgentInstance)
+        instance = query.first()
         if not instance:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Agent instance not found",
             )
 
-        fields = update_data.model_fields_set
         if "name" in fields:
             instance.name = update_data.name
         if "session_config" in fields:
@@ -2012,6 +2087,7 @@ async def request_user_input_endpoint(
     message_id: UUID,
     user_id: Annotated[str, Depends(get_current_user_id)],
     db: Session = Depends(get_db),
+    request: RequestUserInputRequest | None = None,
 ) -> dict:
     """Update an agent message to request user input.
 
@@ -2020,7 +2096,13 @@ async def request_user_input_endpoint(
     - Only works on agent messages that don't already require input
     - Returns any queued user messages since this message
     - Triggers a notification via the database trigger
+
+    With ``"turn_end": true`` in the body, as on the status endpoint: a
+    session whose agent asked to be archived at the end of the turn is
+    archived instead, and neither it nor an archived session is touched
+    further (the message isn't marked, nobody is notified).
     """
+    turn_end = bool(request and request.turn_end)
 
     try:
 
@@ -2049,14 +2131,31 @@ async def request_user_input_endpoint(
                     detail="Message already requires user input",
                 )
 
-            message.requires_user_input = True
             agent_instance_id = message.agent_instance_id
             notify_content = message.content
+            archived = False
+            if turn_end:
+                locked = (
+                    db.query(AgentInstance)
+                    .filter(
+                        AgentInstance.id == agent_instance_id,
+                        AgentInstance.user_id == user_id,
+                    )
+                    .with_for_update()
+                    .first()
+                )
+                archived = locked is not None and _archived_at_turn_end(
+                    db, locked, user_id
+                )
 
-            queued_messages = get_queued_user_messages(
-                db, agent_instance_id, message_id
-            )
-            should_notify = not queued_messages
+            queued_messages: list[Message] | None = []
+            should_notify = False
+            if not archived:
+                message.requires_user_input = True
+                queued_messages = get_queued_user_messages(
+                    db, agent_instance_id, message_id
+                )
+                should_notify = not queued_messages
             if should_notify:
                 agent_instance = (
                     db.query(AgentInstance)

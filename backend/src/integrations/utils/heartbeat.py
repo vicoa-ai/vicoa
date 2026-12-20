@@ -15,6 +15,10 @@ Interactive wrappers have their own equivalent implementations
 (``cli_wrappers/claude_code/monitoring/heartbeat.py`` and the inline loop in
 ``vicoa/agents/codex.py``); folding those onto this module is a worthwhile
 follow-up but is deliberately out of scope here.
+
+Once running, the heartbeat also stamps ``instance_metadata.self_archive``
+(``protocol/self_archive.py``): every wrapper that runs one marks the end of
+its turns.
 """
 
 from __future__ import annotations
@@ -26,7 +30,10 @@ import random
 import threading
 from typing import Any, Callable, Optional
 
+from protocol.self_archive import SELF_ARCHIVE, SELF_ARCHIVE_AFTER_TURN
+
 DEFAULT_HEARTBEAT_INTERVAL_SECONDS = 30.0
+SELF_ARCHIVE_STAMP = {SELF_ARCHIVE: SELF_ARCHIVE_AFTER_TURN}
 # Bounds on a server-suggested cadence, so a bad value can neither hammer the
 # server nor silence a session for longer than the liveness thresholds allow.
 MIN_HEARTBEAT_INTERVAL_SECONDS = 5.0
@@ -85,6 +92,7 @@ class SessionHeartbeat:
         self.http_session = http_session
         self.interval = max(float(interval), 5.0)
         self.log = log_func or (lambda msg: None)
+        self._stamped = False
 
         self._stop_event = threading.Event()
         self._thread: Optional[threading.Thread] = None
@@ -120,6 +128,7 @@ class SessionHeartbeat:
 
         while not self._stop_event.is_set():
             interval = self.interval
+            self._stamp()
             try:
                 resp = self.http_session.post(self.url, timeout=10)
                 # 404 is expected in the window before the instance row exists.
@@ -136,6 +145,23 @@ class SessionHeartbeat:
             # Jitter each interval so concurrent sessions stay spread out.
             delay = interval + random.uniform(-2.0, 2.0)
             self._stop_event.wait(max(delay, MIN_HEARTBEAT_INTERVAL_SECONDS))
+
+    def _stamp(self) -> None:
+        if self._stamped:
+            return
+        url = (
+            self.base_url.rstrip("/")
+            + f"/api/v1/agent-instances/{self.agent_instance_id}"
+        )
+        try:
+            resp = self.http_session.patch(
+                url, json={"instance_metadata": SELF_ARCHIVE_STAMP}, timeout=10
+            )
+        except Exception as exc:
+            self.log(f"[WARN] Couldn't stamp instance metadata: {exc}")
+            return
+        if resp.status_code < 400:
+            self._stamped = True
 
     def __enter__(self) -> "SessionHeartbeat":
         self.start()
@@ -169,6 +195,7 @@ class AsyncSessionHeartbeat:
         self.vicoa_client = vicoa_client
         self.interval = max(float(interval), 5.0)
         self._task: Optional[asyncio.Task] = None
+        self._stamped = False
 
     def start(self) -> None:
         """Schedule the heartbeat task on the running loop. Idempotent."""
@@ -192,6 +219,7 @@ class AsyncSessionHeartbeat:
 
         while True:
             interval = self.interval
+            await self._stamp()
             try:
                 payload = await self.vicoa_client.heartbeat_instance(
                     self.agent_instance_id
@@ -210,3 +238,18 @@ class AsyncSessionHeartbeat:
                     interval + random.uniform(-2.0, 2.0), MIN_HEARTBEAT_INTERVAL_SECONDS
                 )
             )
+
+    async def _stamp(self) -> None:
+        if self._stamped:
+            return
+        try:
+            await self.vicoa_client.patch_agent_instance(
+                self.agent_instance_id, instance_metadata=SELF_ARCHIVE_STAMP
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            # Retried on the next beat, like the heartbeat itself.
+            logger.debug("couldn't stamp instance metadata", exc_info=True)
+            return
+        self._stamped = True

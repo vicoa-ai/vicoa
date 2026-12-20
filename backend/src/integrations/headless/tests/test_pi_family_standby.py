@@ -81,7 +81,9 @@ class FakeClient:
         self.calls.append(("register", kwargs))
         return {"agent_instance_id": kwargs["agent_instance_id"]}
 
-    async def update_agent_instance_status(self, _instance_id, status):
+    async def update_agent_instance_status(
+        self, _instance_id, status, *, turn_end=False
+    ):
         self.calls.append(("status", status))
 
     async def patch_agent_instance(self, _instance_id, **kwargs):

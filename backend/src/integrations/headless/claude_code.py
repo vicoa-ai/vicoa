@@ -1862,9 +1862,9 @@ class HeadlessClaudeRunner:
                 ", ".join(sorted(self._pending_background_tasks)),
             )
             return
-        await self._settle_turn_end()
+        await self._settle_turn_end(turn_end=True)
 
-    async def _settle_turn_end(self) -> None:
+    async def _settle_turn_end(self, *, turn_end: bool = False) -> None:
         """End-of-turn bookkeeping shared by foreground and autonomous closes.
 
         Flip the tail agent message to requires-user-input — which drives
@@ -1881,7 +1881,7 @@ class HeadlessClaudeRunner:
             )
             try:
                 already_queued = await self.vicoa_client.mark_message_requires_input(
-                    self.last_message_id
+                    self.last_message_id, turn_end=turn_end
                 )
                 if already_queued:
                     await self._enqueue_already_queued(already_queued)
@@ -1892,7 +1892,7 @@ class HeadlessClaudeRunner:
             return
         try:
             await self.vicoa_client.update_agent_instance_status(
-                self.session_id, "AWAITING_INPUT"
+                self.session_id, "AWAITING_INPUT", turn_end=turn_end
             )
         except Exception as exc:
             self.logger.warning(
@@ -3676,7 +3676,7 @@ class HeadlessClaudeRunner:
                     # so the user has something to act on; the settle below
                     # marks it as awaiting input.
                     await self.send_to_vicoa("What would you like me to do next?")
-                await self._settle_turn_end()
+                await self._settle_turn_end(turn_end=True)
 
             return await self._wait_for_user_input()
 

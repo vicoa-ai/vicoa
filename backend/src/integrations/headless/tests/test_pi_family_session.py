@@ -60,7 +60,9 @@ class FakeClient:
         )
         return type("R", (), {"message_id": "m1"})()
 
-    async def update_agent_instance_status(self, _instance_id, status):
+    async def update_agent_instance_status(
+        self, _instance_id, status, *, turn_end=False
+    ):
         self.statuses.append(status)
 
     async def patch_agent_instance(self, _instance_id, **kwargs):

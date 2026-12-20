@@ -62,6 +62,10 @@ confirm intent before running them:
   archives the open sessions filed under it. It refuses uncommitted changes
   unless `--force`, which deletes them, so confirm before forcing. `session
   archive` archives sessions the way the app's Archive does.
+- `session archive "$VICOA_AGENT_INSTANCE_ID"` — archives **your own session**
+  when your current turn ends. Do it only when the user, or the prompt that
+  started you (an automation's, say), asks for it: your last reply then sits in
+  Archived, where nobody may look. Say what you did before you end the turn.
 - `automation create/update/delete` — an **enabled** automation *will fire on its
   schedule* and dispatch a real agent session. Create with `--disabled` if you
   only want to stage it.
@@ -136,6 +140,8 @@ vicoa session continue <SESSION_ID>  # sugar: sends the literal "continue"
 
 # Archive sessions (the app's Archive; a linked task is left as it is)
 vicoa session archive <SESSION_ID> [<SESSION_ID> ...]
+# Your own session: archived when this turn ends (only when asked to)
+vicoa session archive "$VICOA_AGENT_INSTANCE_ID"
 ```
 
 `--since` / `--until` take a date (`2026-09-20`, local midnight), a datetime, an

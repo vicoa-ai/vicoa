@@ -11,6 +11,7 @@ import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
+from protocol.self_archive import TURN_END_PARAM
 from vicoa.constants import DEFAULT_API_URL
 from vicoa.machine_state import read_machine_id, wait_for_machine_id
 from vicoa.utils import (
@@ -661,12 +662,14 @@ class VicoaClient:
         raise TimeoutError(f"No user response received after {timeout_minutes} minutes")
 
     def mark_message_requires_input(
-        self, message_id: Union[str, uuid.UUID]
+        self, message_id: Union[str, uuid.UUID], *, turn_end: bool = False
     ) -> List[Dict[str, Any]]:
         """Mark an agent message as requiring user input without polling.
 
         Args:
             message_id: The agent message ID to mark.
+            turn_end: This marks the end of a turn that completed normally
+                (``protocol/self_archive.py``).
 
         Returns:
             Any already-queued user messages returned by the API as dicts
@@ -674,7 +677,9 @@ class VicoaClient:
         """
         message_id_str = str(message_id)
         response = self._make_request(
-            "PATCH", f"/api/v1/messages/{message_id_str}/request-input"
+            "PATCH",
+            f"/api/v1/messages/{message_id_str}/request-input",
+            json={TURN_END_PARAM: True} if turn_end else None,
         )
         messages = response.get("messages", [])
         return [msg for msg in messages if isinstance(msg, dict)]
@@ -701,13 +706,24 @@ class VicoaClient:
         self._make_request("PATCH", f"/api/v1/messages/{str(message_id)}/requeue")
 
     def update_agent_instance_status(
-        self, agent_instance_id: Union[str, uuid.UUID], status: str
+        self,
+        agent_instance_id: Union[str, uuid.UUID],
+        status: str,
+        *,
+        turn_end: bool = False,
     ) -> Dict[str, Any]:
-        """Update the status of an existing agent instance."""
+        """Update the status of an existing agent instance.
+
+        ``turn_end``: this ``AWAITING_INPUT`` marks the end of a turn that
+        completed normally (``protocol/self_archive.py``).
+        """
 
         agent_instance_id_str = validate_agent_instance_id(agent_instance_id)
         endpoint = f"/api/v1/agent-instances/{agent_instance_id_str}/status"
-        return self._make_request("PUT", endpoint, json={"status": status})
+        body: Dict[str, Any] = {"status": status}
+        if turn_end:
+            body[TURN_END_PARAM] = True
+        return self._make_request("PUT", endpoint, json=body)
 
     def patch_agent_instance(
         self,

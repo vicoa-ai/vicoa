@@ -30,6 +30,7 @@ from protocol.agent_models import (
     normalize_model_entries,
 )
 from shared.agent_profile_resolution import usable_profile_filter
+from shared.database.agent_instances import withdraw_archive_after_turn
 from shared.database.agent_profile_models import AgentProfile
 from shared.database.session import SessionLocal
 from shared.database.utils import sanitize_git_diff
@@ -1058,6 +1059,7 @@ def create_user_message(
     # It is ok to reactivate COMPLETED instances
     if instance.status != AgentStatus.DELETED:
         instance.status = AgentStatus.ACTIVE
+    withdraw_archive_after_turn(instance)
 
     # Update last_read_message_id if requested
     if mark_as_read:
