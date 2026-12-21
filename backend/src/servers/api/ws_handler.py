@@ -833,6 +833,7 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
         instance_id=resolved.instance_id,
         on_overflow=_on_overflow,
         on_revoked=_on_revoked,
+        principal_kind="user" if creds.token_type == "vicoa-supabase" else "agent",
     )
     connection_manager.register(conn)
     # The socket is the liveness signal (servers/presence.py): its presence
@@ -920,6 +921,24 @@ async def internal_close_user(body: _InternalCloseUserBody, request: Request) ->
         raise HTTPException(status_code=401, detail="unauthorized")
 
     closed = connection_manager.close_user(body.user_id)
+    return {"ok": True, "closed": closed}
+
+
+@ws_router.post("/_internal/close_user_sessions", include_in_schema=False)
+async def internal_close_user_sessions(
+    body: _InternalCloseUserBody, request: Request
+) -> dict:
+    """Close the user's browser connections after a password change.
+
+    Its own route rather than a flag on `/_internal/close_user`: a relay that
+    predates the flag would ignore it and disconnect the user's daemons as well.
+    """
+    expected = settings.internal_broadcast_token
+    provided = request.headers.get("authorization", "")
+    if not expected or not hmac.compare_digest(provided, f"Bearer {expected}"):
+        raise HTTPException(status_code=401, detail="unauthorized")
+
+    closed = connection_manager.close_user_sessions(body.user_id)
     return {"ok": True, "closed": closed}
 
 

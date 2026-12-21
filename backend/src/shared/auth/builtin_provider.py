@@ -20,10 +20,11 @@ belongs — `shared` must not import `backend`.
 from __future__ import annotations
 
 import hashlib
+import hmac
 import logging
 import secrets
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import UUID, uuid4
 
 from sqlalchemy.orm import Session
@@ -39,10 +40,15 @@ from .agent_tokens import (
 from .base import AuthProviderError, Principal, ProviderUser, TokenVerificationError
 from .passwords import hash_password, needs_rehash, verify_password
 
+if TYPE_CHECKING:
+    from shared.database.auth_models import UserCredential
+    from shared.database.models import User
+
 logger = logging.getLogger(__name__)
 
 BUILTIN_ISSUER = "vicoa"
 BUILTIN_AUDIENCE = "vicoa-user"
+PASSWORD_FINGERPRINT_CLAIM = "pwd"
 
 MIN_PASSWORD_LENGTH = 8
 EMAIL_CODE_LENGTH = 6
@@ -115,6 +121,8 @@ class BuiltinAuthProvider:
         except (ValueError, TypeError) as exc:
             raise TokenVerificationError("Token missing valid subject") from exc
 
+        _assert_password_unchanged(user_id, claims)
+
         return Principal(
             user_id=user_id,
             kind="user",
@@ -157,9 +165,16 @@ def normalize_email(email: str) -> str:
 
 
 def create_session_token(
-    user_id: UUID, email: str | None = None, display_name: str | None = None
+    user_id: UUID,
+    password_hash: str,
+    email: str | None = None,
+    display_name: str | None = None,
 ) -> tuple[str, datetime]:
-    """Mint a browser session token. Returns `(token, expires_at)`."""
+    """Mint a browser session token. Returns `(token, expires_at)`.
+
+    `password_hash` is the stored hash the caller just checked or wrote, not
+    one read again: a password changed in between must end this session too.
+    """
     now = _utc_now()
     expires_at = now + timedelta(hours=settings.builtin_session_ttl_hours)
     payload: dict[str, Any] = {
@@ -167,6 +182,7 @@ def create_session_token(
         TOKEN_TYPE_CLAIM: USER_TOKEN_TYPE,
         "iss": BUILTIN_ISSUER,
         "aud": BUILTIN_AUDIENCE,
+        PASSWORD_FINGERPRINT_CLAIM: _password_fingerprint(password_hash),
         "iat": int(now.timestamp()),
         "exp": int(expires_at.timestamp()),
     }
@@ -179,8 +195,8 @@ def create_session_token(
 
 def register_user(
     db: Session, email: str, password: str, display_name: str | None = None
-):
-    """Create a local account. Raises `BuiltinAuthError` on refusal."""
+) -> tuple[User, str]:
+    """Create a local account (or raise `BuiltinAuthError`); return it and its hash."""
     from shared.database.models import User
 
     if not settings.builtin_allow_signup:
@@ -201,14 +217,15 @@ def register_user(
     )
     db.add(user)
     db.flush()
-    db.add(_new_credential(user.id, password))
+    password_hash = hash_password(password)
+    db.add(_new_credential(user.id, password_hash))
     db.commit()
     db.refresh(user)
-    return user
+    return user, password_hash
 
 
-def authenticate_user(db: Session, email: str, password: str):
-    """Check an email/password pair and return the `User`."""
+def authenticate_user(db: Session, email: str, password: str) -> tuple[User, str]:
+    """Check an email/password pair; return the `User` and the hash it matched."""
     from shared.database.models import User
     from shared.database.auth_models import UserCredential
 
@@ -227,7 +244,8 @@ def authenticate_user(db: Session, email: str, password: str):
         raise InvalidCredentials("Incorrect email or password")
 
     user, credential = row
-    if not verify_password(password, credential.password_hash):
+    password_hash = credential.password_hash
+    if not verify_password(password, password_hash):
         raise InvalidCredentials("Incorrect email or password")
 
     if (
@@ -236,32 +254,35 @@ def authenticate_user(db: Session, email: str, password: str):
     ):
         raise EmailNotVerified("Confirm your email address to sign in")
 
-    if needs_rehash(credential.password_hash):
-        credential.password_hash = hash_password(password)
+    if needs_rehash(password_hash):
+        password_hash = hash_password(password)
+        credential.password_hash = password_hash
         db.commit()
 
-    return user
+    return user, password_hash
 
 
-def set_password(db: Session, user_id: UUID, password: str) -> None:
-    """Set or replace a user's password."""
+def set_password(db: Session, user_id: UUID, password: str) -> str:
+    """Set or replace a password, ending its old sessions; return the stored hash."""
     from shared.database.auth_models import UserCredential
 
     _assert_password_strength(password)
     credential = (
         db.query(UserCredential).filter(UserCredential.user_id == user_id).first()
     )
+    password_hash = hash_password(password)
     if credential is None:
-        db.add(_new_credential(user_id, password))
+        db.add(_new_credential(user_id, password_hash))
     else:
-        credential.password_hash = hash_password(password)
+        credential.password_hash = password_hash
     db.commit()
+    return password_hash
 
 
 def change_password(
     db: Session, user_id: UUID, current_password: str, new_password: str
-) -> None:
-    """Replace a password, proving knowledge of the old one first."""
+) -> str:
+    """Replace a password after checking the old one; return the stored hash."""
     from shared.database.auth_models import UserCredential
 
     credential = (
@@ -271,7 +292,7 @@ def change_password(
         current_password, credential.password_hash
     ):
         raise InvalidCredentials("Current password is incorrect")
-    set_password(db, user_id, new_password)
+    return set_password(db, user_id, new_password)
 
 
 def issue_email_code(db: Session, user_id: UUID, purpose: str) -> str:
@@ -340,10 +361,52 @@ def hash_email_code(code: str) -> str:
     return hashlib.sha256(code.encode()).hexdigest()
 
 
-def _new_credential(user_id: UUID, password: str):
+def _password_fingerprint(password_hash: str) -> str:
+    """A digest of the stored hash, safe to carry in a token.
+
+    The hash includes its random salt, so the digest can't be used to test
+    password guesses.
+    """
+    return hashlib.sha256(password_hash.encode()).hexdigest()
+
+
+def _stored_password(user_id: UUID) -> tuple[str, datetime] | None:
+    from shared.database.auth_models import UserCredential
+    from shared.database.session import SessionLocal
+
+    with SessionLocal() as db:
+        row = (
+            db.query(UserCredential.password_hash, UserCredential.updated_at)
+            .filter(UserCredential.user_id == user_id)
+            .first()
+        )
+    return (row[0], row[1]) if row is not None else None
+
+
+def _assert_password_unchanged(user_id: UUID, claims: dict[str, Any]) -> None:
+    stored = _stored_password(user_id)
+    if stored is None:
+        raise TokenVerificationError("The account no longer exists")
+    password_hash, updated_at = stored
+
+    fingerprint = claims.get(PASSWORD_FINGERPRINT_CLAIM)
+    if fingerprint is None:
+        # Issued before tokens carried the claim, so at most
+        # BUILTIN_SESSION_TTL_HOURS old: the credential row must not have been
+        # written since.
+        current = int(claims.get("iat") or 0) >= int(updated_at.timestamp())
+    else:
+        current = hmac.compare_digest(
+            str(fingerprint), _password_fingerprint(password_hash)
+        )
+    if not current:
+        raise TokenVerificationError("The password has changed since this sign-in")
+
+
+def _new_credential(user_id: UUID, password_hash: str) -> UserCredential:
     from shared.database.auth_models import UserCredential
 
-    return UserCredential(user_id=user_id, password_hash=hash_password(password))
+    return UserCredential(user_id=user_id, password_hash=password_hash)
 
 
 def _assert_password_strength(password: str) -> None:

@@ -16,6 +16,7 @@ from shared.database.users import (
     ensure_local_user,
     find_local_user,
 )
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from shared.auth import (
@@ -77,6 +78,9 @@ async def get_current_claims(
 
     try:
         return verify_user_token(token)
+    except SQLAlchemyError:
+        # Not a verdict on the token: a 401 would sign the browser out.
+        raise
     except Exception as exc:
         raise AuthError(f"Could not validate credentials: {str(exc)}") from exc
 

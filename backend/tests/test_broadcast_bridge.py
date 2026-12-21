@@ -73,7 +73,10 @@ def test_post_broadcast_is_noop_when_unconfigured(
 # ---------------------------------------------------------------------------
 
 
-from backend.broadcast_bridge import post_close_user  # noqa: E402
+from backend.broadcast_bridge import (  # noqa: E402
+    post_close_user,
+    post_close_user_sessions,
+)
 
 
 def test_post_close_user_posts_to_close_endpoint_with_bearer(
@@ -86,6 +89,18 @@ def test_post_close_user_posts_to_close_endpoint_with_bearer(
     mock_post.assert_called_once()
     args, kwargs = mock_post.call_args
     assert args[0] == "http://vicoa-server.internal:8080/_internal/close_user"
+    assert kwargs["json"] == {"user_id": "user-1"}
+    assert kwargs["headers"]["Authorization"] == "Bearer secret-token"
+
+
+def test_post_close_user_sessions_posts_to_its_own_endpoint(
+    configured_bridge: None,
+) -> None:
+    with patch("backend.broadcast_bridge.httpx.post") as mock_post:
+        post_close_user_sessions("user-1")
+
+    args, kwargs = mock_post.call_args
+    assert args[0] == "http://vicoa-server.internal:8080/_internal/close_user_sessions"
     assert kwargs["json"] == {"user_id": "user-1"}
     assert kwargs["headers"]["Authorization"] == "Bearer secret-token"
 

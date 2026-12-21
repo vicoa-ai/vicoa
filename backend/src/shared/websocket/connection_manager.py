@@ -22,9 +22,10 @@ import asyncio
 import logging
 import time
 from collections import defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
+from ..auth.base import PrincipalKind
 from .protocol import is_watcher_room, watcher_room
 from .watchers import watcher_view
 
@@ -98,6 +99,7 @@ class Connection:
     # treating the disconnect as a transient drop and reconnecting. Same
     # FastAPI-free callback contract as ``on_overflow``.
     on_revoked: Callable[[], None] | None = None
+    principal_kind: PrincipalKind = "agent"
     # Idempotent guard: once a connection has overflowed and been shed, further
     # broadcasts to it are silent no-ops until the socket closes and
     # ConnectionManager.unregister drops it from the room index.
@@ -419,9 +421,26 @@ class ConnectionManager:
         connection unregisters itself from the manager via the existing
         finally-block in the WS endpoint after the close fires.
         """
-        peers = self._connections.get(user_id, ())
+        return self._revoke(self._connections.get(user_id, ()))
+
+    def close_user_sessions(self, user_id: str) -> int:
+        """`close_user`, but only for connections opened with a person's session.
+
+        A password change does not revoke API keys, and a 4401 would stop a
+        daemon for good.
+        """
+        return self._revoke(
+            [
+                c
+                for c in self._connections.get(user_id, ())
+                if c.principal_kind == "user"
+            ]
+        )
+
+    @staticmethod
+    def _revoke(connections: Iterable[Connection]) -> int:
         count = 0
-        for conn in peers:
+        for conn in connections:
             cb = conn.on_revoked
             count += 1
             if cb is None:

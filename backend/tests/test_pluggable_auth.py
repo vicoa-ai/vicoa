@@ -1,7 +1,7 @@
 """The auth seam: agent keys, provider selection, and the two providers.
 
-Deliberately database-free — the one DB touch (the API-key revocation lookup)
-is injected so every branch is reachable without a container.
+Deliberately database-free: the DB touches are injected so every branch is
+reachable without a container.
 """
 
 from __future__ import annotations
@@ -96,7 +96,7 @@ def test_a_key_minted_before_the_typ_claim_is_still_accepted() -> None:
 
 
 def test_a_user_session_is_not_usable_as_an_agent_key() -> None:
-    token, _ = builtin_provider.create_session_token(uuid4())
+    token, _ = builtin_provider.create_session_token(uuid4(), "stored-hash")
 
     with pytest.raises(TokenVerificationError, match="not an agent key"):
         agent_tokens.verify_agent_jwt(token)
@@ -188,17 +188,22 @@ def test_revoking_a_key_drops_the_cached_answer(
 # --- built-in provider -------------------------------------------------------
 
 
-def test_a_builtin_session_carries_identity() -> None:
+def test_a_builtin_session_carries_identity(monkeypatch: pytest.MonkeyPatch) -> None:
     user_id = uuid4()
+    monkeypatch.setattr(
+        builtin_provider,
+        "_stored_password",
+        lambda _user_id: ("stored-hash", builtin_provider._utc_now()),
+    )
     token, expires_at = builtin_provider.create_session_token(
-        user_id, "self@host.local", "Self Hoster"
+        user_id, "stored-hash", "self@example.com", "Self Hoster"
     )
 
     result = BuiltinAuthProvider().verify_user_token(token)
 
     assert result.user_id == user_id
     assert result.kind == "user"
-    assert result.email == "self@host.local"
+    assert result.email == "self@example.com"
     assert result.display_name == "Self Hoster"
     assert expires_at > builtin_provider._utc_now()
 

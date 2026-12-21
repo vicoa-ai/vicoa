@@ -4,7 +4,8 @@ import { useEffect, useState, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { createClient } from '@/lib/auth/supabase-client';
 import { isBuiltinAuth } from '@/lib/auth/auth-provider';
-import { getBuiltinClaims } from '@/lib/auth/builtin-client';
+import { getBuiltinClaims, getBuiltinToken } from '@/lib/auth/builtin-client';
+import { leaveRejectedSession } from '@/lib/auth/rejected-session';
 import { Button } from '@/components/ui/button';
 import posthog from 'posthog-js';
 import { CheckCircle, ExternalLink, Copy, Eye, EyeOff } from 'lucide-react';
@@ -131,6 +132,7 @@ function CliAuthContent() {
       });
 
       if (!response.ok) {
+        if (response.status === 401) await leaveRejectedSession(getBuiltinToken());
         throw new Error('Failed to generate API key');
       }
 
@@ -167,6 +169,7 @@ function CliAuthContent() {
       });
 
       if (!response.ok) {
+        if (response.status === 401) await leaveRejectedSession(getBuiltinToken());
         throw new Error('Failed to generate API key');
       }
 
