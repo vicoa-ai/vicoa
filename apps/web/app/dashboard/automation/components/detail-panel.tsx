@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { X } from 'lucide-react';
 import { cn, toAbsolutePath } from '@/lib/utils';
 import { isMachineOnline } from '@/lib/session-liveness';
+import { defaultDirectoryOf } from '@/lib/start-directory';
 import { notifyOnboardingProgress } from '@/lib/onboarding-progress';
 import { planLimitFromError } from '@/lib/backend-api';
 import { openUpgradeDialog } from '@/components/billing/upgrade-dialog';
@@ -48,14 +49,6 @@ import { FrequencySection } from './frequency-section';
 import { RunHistorySection } from './run-history-section';
 
 type Api = ReturnType<typeof getBackendAPI>;
-
-function recentDirsFor(m: MachineSummary | undefined): string[] {
-  return m && Array.isArray(m.recent_directories) ? m.recent_directories : [];
-}
-
-function initialDirectory(m: MachineSummary | undefined): string {
-  return recentDirsFor(m)[0] ?? m?.home_dir ?? '~/';
-}
 
 /** The session an automation runs in, as the editor holds it. */
 interface TargetDraft {
@@ -193,7 +186,7 @@ export function DetailPanel({
       setPrompt(template?.prompt ?? '');
       setMachineId(m?.machine_id ?? '');
       setDirectory(
-        templateMachine && template?.directory ? template.directory : initialDirectory(m),
+        templateMachine && template?.directory ? template.directory : defaultDirectoryOf(m),
       );
       setWorktree({ mode: 'none', path: null });
       setSessionConfig(defaultsFor(catalog, 'claude'));
@@ -243,7 +236,7 @@ export function DetailPanel({
 
   const onMachineChange = (id: string) => {
     setMachineId(id);
-    setDirectory(initialDirectory(machines.find((m) => m.machine_id === id)));
+    setDirectory(defaultDirectoryOf(machines.find((m) => m.machine_id === id)));
     setWorktree({ mode: 'none', path: null });
     setDirty(true);
   };

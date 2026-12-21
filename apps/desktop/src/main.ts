@@ -44,7 +44,12 @@ import {
   saveWriteKey,
   type DesktopConfig,
 } from './config';
-import { DaemonManager, daemonCommandAvailable, type DaemonState } from './daemon-manager';
+import {
+  DaemonManager,
+  daemonCommandAvailable,
+  type DaemonState,
+  type DaemonStatus,
+} from './daemon-manager';
 import { resolveDaemonEnv } from './resolve-path';
 import { startRendererServer, type RendererServer } from './renderer-server';
 import { createMainWindow, windowChrome } from './window';
@@ -140,12 +145,13 @@ let localNonce = '';
 let isQuitting = false;
 let quitCleanupDone = false;
 let failureDialogOpen = false;
-/** What the renderer is told about the daemon's cloud link; see publishCloudState. */
+/** What the renderer is told about the daemon and its cloud link; see publishCloudState. */
 interface DaemonCloudState {
+  daemon: DaemonStatus;
   status: string | null;
   detail: string;
 }
-let latestCloudState: DaemonCloudState = { status: null, detail: '' };
+let latestCloudState: DaemonCloudState = { daemon: 'idle', status: null, detail: '' };
 
 // ---------------------------------------------------------------------------
 // Single-instance lock: a second launch focuses the existing window instead.
@@ -696,10 +702,15 @@ function onDaemonState(state: DaemonState): void {
  */
 function publishCloudState(state: DaemonState): void {
   const next: DaemonCloudState = {
+    daemon: state.status,
     status: state.cloudStatus ?? null,
     detail: state.cloudDetail ?? '',
   };
-  if (next.status === latestCloudState.status && next.detail === latestCloudState.detail) {
+  if (
+    next.daemon === latestCloudState.daemon &&
+    next.status === latestCloudState.status &&
+    next.detail === latestCloudState.detail
+  ) {
     return;
   }
   latestCloudState = next;
@@ -1261,11 +1272,13 @@ async function bootstrap(): Promise<void> {
   // crash-loop.
   const [daemonCmd] = daemonManager.resolvedCommand();
   if (daemonCmd === undefined || !daemonCommandAvailable(daemonCmd, process.env)) {
-    updateTrayDaemonState({
+    const missing: DaemonState = {
       status: 'failed',
       localOnly: true,
       lastError: `Vicoa CLI not found (looked for: ${daemonCmd ?? 'vicoa'})`,
-    });
+    };
+    updateTrayDaemonState(missing);
+    publishCloudState(missing);
     ensureMainWindow();
     showDaemonMissingDialog();
     return;

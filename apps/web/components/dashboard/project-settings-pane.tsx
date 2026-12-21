@@ -85,6 +85,7 @@ import {
 } from '@/lib/project-settings-route';
 import { refreshProjects, replaceCachedProject, useProjects } from '@/lib/use-projects';
 import { isMachineOnline } from '@/lib/session-liveness';
+import { recentDirectoriesOf } from '@/lib/start-directory';
 import { cn } from '@/lib/utils';
 
 function SectionCard({ children }: { children: React.ReactNode }) {
@@ -336,7 +337,7 @@ function FoldersSection({
                 machineId={directory.machine_id}
                 value={directory.local_path}
                 onChange={(path) => void setDirectory(directory.machine_id, path)}
-                recentDirectories={machine?.recent_directories ?? []}
+                recentDirectories={recentDirectoriesOf(machine)}
               >
                 <button
                   type="button"

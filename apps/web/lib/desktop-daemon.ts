@@ -1,6 +1,6 @@
 /**
- * The desktop daemon's cloud link — renderer side of the preload bridge
- * (electron/src/main.ts `publishCloudState`).
+ * The desktop daemon and its cloud link — renderer side of the preload bridge
+ * (apps/desktop/src/main.ts `publishCloudState`).
  *
  * Only the desktop shell can know this: the daemon is its child process, and
  * the status comes from polling that daemon's own `/healthz`. The web build
@@ -21,12 +21,25 @@ export type DaemonCloudStatus =
   | 'machine_limit'
   | null;
 
+export const DAEMON_PROCESS_STATUSES = [
+  'idle',
+  'starting',
+  'running',
+  'restarting',
+  'failed',
+  'stopped',
+] as const;
+
+export type DaemonProcessStatus = (typeof DAEMON_PROCESS_STATUSES)[number];
+
 export interface DaemonCloudState {
+  /** Null where no shell reports it. */
+  daemon: DaemonProcessStatus | null;
   status: DaemonCloudStatus;
   detail: string;
 }
 
-const UNKNOWN: DaemonCloudState = { status: null, detail: '' };
+const UNKNOWN: DaemonCloudState = { daemon: null, status: null, detail: '' };
 
 interface DesktopDaemonBridge {
   getCloudState: () => DaemonCloudState;

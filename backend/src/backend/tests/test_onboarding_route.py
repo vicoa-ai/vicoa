@@ -50,9 +50,15 @@ def _message(db: Session, instance: AgentInstance, sender: SenderType) -> None:
     db.flush()
 
 
-def _machine(db: Session, owner: User) -> Machine:
+def _machine(
+    db: Session, owner: User, agents: dict[str, bool] | None = None
+) -> Machine:
     machine = Machine(
-        user_id=owner.id, display_name="box", hostname="box.local", home_dir="/home/u"
+        user_id=owner.id,
+        display_name="box",
+        hostname="box.local",
+        home_dir="/home/u",
+        machine_metadata=None if agents is None else {"available_agents": agents},
     )
     db.add(machine)
     db.flush()
@@ -100,6 +106,22 @@ def test_a_registered_machine_counts_before_any_session(
 
     assert body["machine_connected"] is True
     assert body["agent_connected"] is False
+
+
+def test_an_installed_agent_counts_before_any_session(
+    authenticated_client: TestClient, test_db: Session, test_user: User
+) -> None:
+    _machine(test_db, test_user, {"claude": False, "codex": False})
+    assert (
+        authenticated_client.get("/api/v1/onboarding").json()["agent_connected"]
+        is False
+    )
+
+    _machine(test_db, test_user, {"claude": False, "codex": True})
+    body = authenticated_client.get("/api/v1/onboarding").json()
+
+    assert body["agent_connected"] is True
+    assert body["message_sent"] is False
 
 
 def test_agent_messages_alone_are_not_a_sent_message(
@@ -156,6 +178,7 @@ def test_someone_elses_progress_is_not_yours(
     other = _other_user(test_db)
     session = _session(test_db, other)
     _message(test_db, session, SenderType.USER)
+    _machine(test_db, other, {"claude": True})
     project = Project(user_id=other.id, name="Their board")
     test_db.add(project)
     test_db.flush()

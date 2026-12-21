@@ -234,7 +234,7 @@ export interface ActivityResponse {
 export interface OnboardingStatusResponse {
   /** The user has registered a machine (the mobile checklist's first step). */
   machine_connected: boolean;
-  /** The user has any session. */
+  /** A machine of the user's reports an agent installed, or they have any session. */
   agent_connected: boolean;
   /** A user-sent message exists in one of the user's sessions. */
   message_sent: boolean;

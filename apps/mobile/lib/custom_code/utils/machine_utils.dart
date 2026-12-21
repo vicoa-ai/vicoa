@@ -18,6 +18,28 @@ String? getMachineHomeDir(dynamic machine) {
   return null;
 }
 
+/// Older desktop apps started their daemon in the folder they were opened from,
+/// and stored recent folders and selections still hold these.
+final List<RegExp> _launchFolders = [
+  RegExp(r'^/+$'),
+  RegExp(r'^[a-z]:[\\/]*$', caseSensitive: false),
+  RegExp(r'^[a-z]:[\\/](?:program files(?: \(x86\))?|windows)(?:[\\/]|$)', caseSensitive: false),
+  RegExp(r'[\\/]appdata[\\/]local[\\/]programs(?:[\\/]|$)', caseSensitive: false),
+];
+
+bool isLaunchFolder(String path) {
+  final trimmed = path.trim();
+  return _launchFolders.any((pattern) => pattern.hasMatch(trimmed));
+}
+
+/// Most recent first.
+List<String> recentDirectoriesOf(dynamic machine) {
+  if (machine is! Map) return [];
+  final dirs = machine['recent_directories'] ?? machineMetadata(machine)?['recent_directories'];
+  if (dirs is! List) return [];
+  return dirs.map((d) => d.toString()).where((d) => !isLaunchFolder(d)).toList();
+}
+
 /// The machine's id from either shape (`machine_id` or `id`).
 String? machineId(dynamic machine) {
   if (machine is! Map) return null;

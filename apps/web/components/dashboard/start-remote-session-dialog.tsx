@@ -21,6 +21,7 @@ import type { MachineSummary, RemoteAgentType } from '@/lib/backend-api';
 import { StartEllipsisText } from '@/components/ui/start-ellipsis-text';
 import { isMachineOnline as isMachineOnlineShared } from '@/lib/session-liveness';
 import { currentPathname, openCreatedSession } from '@/lib/new-session-navigation';
+import { defaultDirectoryOf, recentDirectoriesOf } from '@/lib/start-directory';
 
 const LAST_REMOTE_SESSION_SELECTION_KEY = 'vicoa:last-remote-session-selection';
 const REMOTE_AGENT_OPTIONS: Array<{ value: RemoteAgentType; label: string }> = [
@@ -66,32 +67,6 @@ export function StartRemoteSessionDialog({
     if (machine.hostname) return machine.hostname;
     return `Machine ${machine.machine_id.slice(0, 6)}`;
   }, []);
-
-  const getRecentDirectories = useCallback((machine: MachineSummary) => {
-    if (Array.isArray(machine.recent_directories)) {
-      return machine.recent_directories;
-    }
-    if (
-      machine.metadata &&
-      typeof machine.metadata === 'object' &&
-      Array.isArray((machine.metadata as Record<string, unknown>).recent_directories)
-    ) {
-      return ((machine.metadata as Record<string, unknown>).recent_directories as unknown[]).map(String);
-    }
-    return [];
-  }, []);
-
-  const initialDirectoryForMachine = useCallback((machine: MachineSummary) => {
-    const recent = getRecentDirectories(machine);
-    if (recent.length > 0) {
-      return recent[0];
-    }
-    const metadata = machine.metadata as Record<string, unknown> | null | undefined;
-    if (metadata && typeof metadata.home_dir === 'string' && metadata.home_dir.length > 0) {
-      return metadata.home_dir;
-    }
-    return '~/';
-  }, [getRecentDirectories]);
 
   const isRemoteAgentType = useCallback((value: unknown): value is RemoteAgentType => {
     return typeof value === 'string' && REMOTE_AGENT_OPTIONS.some((item) => item.value === value);
@@ -147,7 +122,7 @@ export function StartRemoteSessionDialog({
         const lastSelection = loadLastSelection();
         const preferredMachine = response.find((machine) => machine.machine_id === lastSelection.machineId) || response[0];
         setSelectedMachineId(preferredMachine.machine_id);
-        setDirectory(initialDirectoryForMachine(preferredMachine));
+        setDirectory(defaultDirectoryOf(preferredMachine));
         if (lastSelection.agent) {
           setSelectedAgent(lastSelection.agent);
         }
@@ -166,7 +141,7 @@ export function StartRemoteSessionDialog({
     } finally {
       setIsLoadingMachines(false);
     }
-  }, [api, initialDirectoryForMachine, loadLastSelection]);
+  }, [api, loadLastSelection]);
 
   useEffect(() => {
     if (open) {
@@ -247,7 +222,7 @@ export function StartRemoteSessionDialog({
       setMachines(prevMachines =>
         prevMachines.map(machine => {
           if (machine.machine_id === selectedMachineId) {
-            const currentRecent = getRecentDirectories(machine);
+            const currentRecent = recentDirectoriesOf(machine);
             const trimmedDir = directory.trim();
             if (!currentRecent.includes(trimmedDir)) {
               return {
@@ -301,7 +276,7 @@ export function StartRemoteSessionDialog({
   };
 
   const currentMachine = machines.find((machine) => machine.machine_id === selectedMachineId) || null;
-  const recentDirectories = currentMachine ? getRecentDirectories(currentMachine) : [];
+  const recentDirectories = currentMachine ? recentDirectoriesOf(currentMachine) : [];
   const isCurrentMachineOnline = currentMachine ? isMachineOnline(currentMachine) : false;
 
   return (
@@ -354,7 +329,7 @@ export function StartRemoteSessionDialog({
                       setSelectedMachineId(nextId);
                       const machine = machines.find((item) => item.machine_id === nextId);
                       if (machine) {
-                        setDirectory(initialDirectoryForMachine(machine));
+                        setDirectory(defaultDirectoryOf(machine));
                       }
                     }}
 className="w-full border-[0.5px] rounded-md px-3 py-2 pr-8 bg-background text-sm appearance-none"

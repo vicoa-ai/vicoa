@@ -1048,6 +1048,7 @@ def create_user_message(
     message = Message(
         agent_instance_id=UUID(agent_instance_id),
         sender_type=SenderType.USER,
+        sender_user_id=instance.user_id,
         content=content,
         requires_user_input=False,
     )

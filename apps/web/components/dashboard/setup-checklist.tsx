@@ -9,7 +9,8 @@
  * stored flags), so it can't drift out of the real state. One call,
  * `GET /onboarding`, answers all four with cheap existence checks:
  *
- *   • Connect a coding agent   → the user has any session
+ *   • Connect a coding agent   → one of their machines has an agent installed, or
+ *                                they have any session
  *   • Send your first message  → a user-sent message in one of their sessions
  *   • Create a task            → a task on one of their own projects (or unfiled)
  *   • Create an automation     → they own an automation
@@ -61,7 +62,10 @@ import { AutomationIcon } from '@/components/dashboard/automation-icon';
 import { cn } from '@/lib/utils';
 import { readBrowserIdentity } from '@/lib/auth/browser-token';
 import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
+import type { MachineSummary } from '@/lib/backend-api';
+import { readAvailableAgents } from '@/lib/desktop-agent-scan';
 import { subscribeOnboardingProgress } from '@/lib/onboarding-progress';
+import { useMachines } from '@/lib/use-machines';
 
 const DISMISSED_KEY = 'vicoa_setup_checklist_dismissed';
 const COLLAPSED_KEY = 'vicoa_setup_checklist_collapsed';
@@ -95,6 +99,12 @@ function readChecks(uid: string): Checks {
   } catch {
     return EMPTY_CHECKS;
   }
+}
+
+function installedAgentKeys(machine: MachineSummary): string[] {
+  return Object.entries(readAvailableAgents(machine) ?? {})
+    .filter(([, installed]) => installed)
+    .map(([agent]) => `${machine.machine_id}:${agent}`);
 }
 
 function allStepsDone(checks: Checks): boolean {
@@ -160,6 +170,15 @@ export function SetupChecklist() {
     [recentInstances],
   );
 
+  // Installing an agent completes the connect step without a session.
+  const { machines } = useMachines(
+    hydrated && userId !== null && !dismissed && !checks.connect,
+  );
+  const installedSig = useMemo(
+    () => (machines ?? []).flatMap(installedAgentKeys).sort().join(','),
+    [machines],
+  );
+
   // One request at a time. A trigger that lands while one is out is folded
   // into a single follow-up, so a burst of streamed messages costs at most
   // two calls rather than one per message.
@@ -200,11 +219,12 @@ export function SetupChecklist() {
     const c = checksRef.current;
     // Everything already known-done → no backend calls at all.
     if (allStepsDone(c)) return;
-    // After the first answer, a session change can only complete the session
-    // steps; task and automation creates nudge through onboarding-progress.
+    // After the first answer, a session or machine change can only complete the
+    // first two steps; task and automation creates nudge through
+    // onboarding-progress.
     if (syncedRef.current && c.connect && c.message) return;
     void refresh();
-  }, [refresh, instanceSig, dismissed, hydrated, userId]);
+  }, [refresh, instanceSig, installedSig, dismissed, hydrated, userId]);
 
   // Creating a task or automation touches neither the instance list nor the WS
   // stream, so `instanceSig` never changes and the effect above wouldn't
@@ -257,7 +277,8 @@ export function SetupChecklist() {
       hint: 'Claude Code, Codex, OpenCode, and more',
       icon: Bot,
       done: checks.connect,
-      onClick: () => go('connect', () => router.push('/dashboard/settings?tab=providers')),
+      // The new-session page has the install panel for a machine without agents.
+      onClick: () => go('connect', () => router.push('/dashboard/sessions/new')),
     },
     {
       id: 'message',

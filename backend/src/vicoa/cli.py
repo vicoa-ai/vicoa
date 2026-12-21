@@ -66,6 +66,27 @@ AGENT_CHOICES.extend(PI_FAMILY_AGENT_CHOICES)
 AGENT_CHOICES.extend(ANTIGRAVITY_AGENT_CHOICES)
 
 
+def _user_added_agents() -> list[str]:
+    from integrations.headless.generic_acp import effective_acp_agents
+
+    return sorted(set(effective_acp_agents()) - set(AGENT_CHOICES))
+
+
+def _headless_agent(value: str) -> str:
+    """An argparse ``type``, not ``choices``, so only the ``headless`` subcommand
+    reads the user's agents from the config."""
+    known = [*AGENT_CHOICES, *_user_added_agents()]
+    if value not in known:
+        raise argparse.ArgumentTypeError(
+            f"invalid choice: {value!r} (choose from {', '.join(known)})"
+        )
+    return value
+
+
+def _runs_on_generic_acp(agent_type: str) -> bool:
+    return agent_type in GENERIC_ACP_AGENT_CHOICES or agent_type in _user_added_agents()
+
+
 def sync_project_files_async(api_key: str, base_url: str, project_path: str) -> None:
     """Run project file sync in background so startup is not blocked."""
 
@@ -682,7 +703,7 @@ def headless_module_for(agent_type: str) -> tuple[str, str]:
         return "integrations.headless.codex_native", "headless_codex_native"
     if agent_type == "opencode":
         return "integrations.headless.opencode_acp", "headless_opencode_acp"
-    if agent_type in GENERIC_ACP_AGENT_CHOICES:
+    if _runs_on_generic_acp(agent_type):
         return "integrations.headless.generic_acp", f"headless_{agent_type}"
     if agent_type in PI_FAMILY_AGENT_CHOICES:
         # Native RPC wrapper shared by pi and omp; `--agent` picks the row in
@@ -787,7 +808,7 @@ def cmd_headless(args, unknown_args):
             # forward it explicitly to codex_native.
             if getattr(args, "permission_mode", None):
                 new_argv.extend(["--permission-mode", args.permission_mode])
-        if agent_type in GENERIC_ACP_AGENT_CHOICES:
+        if _runs_on_generic_acp(agent_type):
             new_argv.extend(["--agent", agent_type])
             if getattr(args, "permission_mode", None):
                 new_argv.extend(["--permission-mode", args.permission_mode])
@@ -1602,9 +1623,13 @@ Examples:
     )
     headless_parser.add_argument(
         "--agent",
-        choices=AGENT_CHOICES,
+        type=_headless_agent,
         default="claude",
-        help="Which AI agent to use (default: claude code)",
+        help=(
+            "Which AI agent to use (default: claude code). One of: "
+            f"{', '.join(AGENT_CHOICES)}, or an agent added with "
+            "`vicoa provider add`"
+        ),
     )
     headless_parser.add_argument(
         "--prompt",

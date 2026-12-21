@@ -14,6 +14,7 @@
  * load, before any page script runs — negligible.
  */
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
+import type { DaemonStatus } from './daemon-manager';
 
 interface DesktopConfig {
   mode: 'local' | 'cloud';
@@ -204,25 +205,24 @@ type UpdateStatus =
   | { state: 'downloaded'; version: string }
   | { state: 'error'; message: string };
 
+interface DaemonCloudState {
+  daemon: DaemonStatus;
+  status: string | null;
+  detail: string;
+}
+
 /**
- * The daemon's cloud link, so the renderer can draw a Vicoa dialog for a
- * refused one instead of Electron drawing a native box in its own chrome.
+ * The daemon and its cloud link, so the renderer can draw a Vicoa dialog for a
+ * refused one instead of Electron drawing a native box in its own chrome, and
+ * can tell a daemon that is starting from one that stopped.
  */
 contextBridge.exposeInMainWorld('vicoaDesktopDaemon', {
   /** Synchronous snapshot for first paint (main holds the latest state). */
-  getCloudState: (): { status: string | null; detail: string } =>
-    ipcRenderer.sendSync('vicoa:daemon-cloud-get') as {
-      status: string | null;
-      detail: string;
-    },
+  getCloudState: (): DaemonCloudState =>
+    ipcRenderer.sendSync('vicoa:daemon-cloud-get') as DaemonCloudState,
   /** Subscribe to pushes from main. Returns an unsubscribe function. */
-  onCloudState: (
-    cb: (state: { status: string | null; detail: string }) => void,
-  ): (() => void) => {
-    const listener = (
-      _event: unknown,
-      state: { status: string | null; detail: string },
-    ): void => cb(state);
+  onCloudState: (cb: (state: DaemonCloudState) => void): (() => void) => {
+    const listener = (_event: unknown, state: DaemonCloudState): void => cb(state);
     ipcRenderer.on('vicoa:daemon-cloud-state', listener);
     return () => {
       ipcRenderer.removeListener('vicoa:daemon-cloud-state', listener);

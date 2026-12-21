@@ -789,7 +789,13 @@ def get_onboarding_status(db: Session, user_id: UUID) -> dict[str, bool]:
     checklist needs. Every one is scoped to what the user owns: their own
     machines, sessions, tasks on their own projects (``Task.user_id`` is the
     project owner), and automations.
+
+    A session counts as a connected agent too, for a machine since removed or a
+    daemon too old to report its agents.
     """
+    installed_agent = func.jsonb_path_exists(
+        Machine.machine_metadata, "$.available_agents.* ? (@ == true)"
+    )
     user_message = (
         select(Message.id)
         .where(
@@ -804,10 +810,14 @@ def get_onboarding_status(db: Session, user_id: UUID) -> dict[str, bool]:
             .where(Machine.user_id == user_id)
             .exists()
             .label("machine_connected"),
-            select(AgentInstance.id)
-            .where(AgentInstance.user_id == user_id)
-            .exists()
-            .label("agent_connected"),
+            or_(
+                select(Machine.id)
+                .where(Machine.user_id == user_id, installed_agent)
+                .exists(),
+                select(AgentInstance.id)
+                .where(AgentInstance.user_id == user_id)
+                .exists(),
+            ).label("agent_connected"),
             select(AgentInstance.id)
             .where(AgentInstance.user_id == user_id, user_message)
             .exists()

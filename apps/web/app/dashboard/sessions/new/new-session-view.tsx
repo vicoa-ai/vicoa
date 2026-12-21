@@ -126,7 +126,11 @@ import {
   resolveProjectForDirectory,
   type ProjectMachineChoice,
 } from '@/lib/project-paths';
+import { defaultDirectoryOf, isLaunchFolder } from '@/lib/start-directory';
 import { useLocalMachineId } from '@/lib/use-is-local-machine';
+import { getLocalMachineId } from '@/lib/local-machine';
+import { useDaemonCloudState } from '@/lib/desktop-daemon';
+import { desktopOfflineCause, type DesktopOfflineCause } from '@/lib/desktop-offline-cause';
 import { ProjectIcon } from '@/components/dashboard/task-ui';
 import { loadPromptDraft, savePromptDraft, clearPromptDraft } from '@/lib/new-session-draft';
 import { clearForkContext, loadForkContext, type ForkContext } from '@/lib/fork-session';
@@ -273,12 +277,22 @@ const SUBMIT_BLOCKED_COPY: Record<SubmitBlockedReason, { web: string; desktop: s
   },
   machine_offline: {
     web: 'This machine is offline. Sessions can only be started on online machines.',
-    desktop: 'This machine is offline because the Vicoa daemon stopped. Restarting Vicoa reconnects it.',
+    desktop: 'This machine is offline. Sessions can only be started on online machines.',
   },
   no_directory: {
     web: 'Choose a folder to work in before starting a session.',
     desktop: 'Choose a folder to work in before starting a session.',
   },
+};
+
+const DESKTOP_OFFLINE_COPY: Record<Exclude<DesktopOfflineCause, 'unknown'>, string> = {
+  starting: SUBMIT_BLOCKED_COPY.no_machine.desktop,
+  reconnecting:
+    'This machine lost its connection to Vicoa. It reconnects on its own once it is back on the internet.',
+  stopped:
+    'This machine is offline because the Vicoa daemon stopped. Restarting Vicoa reconnects it.',
+  signed_out:
+    'Vicoa couldn\'t confirm your sign-in on this machine. Sign out and sign back in to reconnect it.',
 };
 
 /** Setup chips above the prompt box (machine · directory · worktree).
@@ -452,6 +466,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
 
   const [machines, setMachines] = useState<MachineSummary[]>([]);
   const [isLoadingMachines, setIsLoadingMachines] = useState(false);
+  const [machineListReceived, setMachineListReceived] = useState(false);
   const [selectedMachineId, setSelectedMachineId] = useState<string>('');
   // The folder to work in: a project's root or a subfolder of it — never a
   // worktree path (a typed/linked worktree is normalised back to its repo with
@@ -465,6 +480,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
   // The computer the desktop app runs on: a project link prefers it. Settled
   // at once in a browser; links wait for it in the app.
   const { id: localMachineId, resolved: localMachineResolved } = useLocalMachineId();
+  const daemonState = useDaemonCloudState();
   // Worktree selection (only when the machine advertises worktree support).
   // `none` keeps today's spawn-in-directory behavior.
   const [worktreeMode, setWorktreeMode] = useState<WorktreeMode>('none');
@@ -774,22 +790,6 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
     return machine.display_name || machine.hostname || `Machine ${machine.machine_id.slice(0, 6)}`;
   }, []);
 
-  // Where a machine starts when nothing is remembered for it: its most recently
-  // used project's folder (the backend files the repo root here, never a
-  // worktree or subfolder), else its home. Only the *default* reads this —
-  // the picker lists projects, not this list.
-  const initialDirectoryForMachine = useCallback((machine: MachineSummary) => {
-    const meta = machine.metadata as Record<string, unknown> | null | undefined;
-    const recent = Array.isArray(machine.recent_directories)
-      ? machine.recent_directories
-      : meta && Array.isArray(meta.recent_directories)
-        ? (meta.recent_directories as unknown[]).map(String)
-        : [];
-    if (recent.length > 0) return recent[0];
-    if (meta && typeof meta.home_dir === 'string' && meta.home_dir.length > 0) return meta.home_dir;
-    return '~/';
-  }, []);
-
   // Hydrate persisted per-agent configs once on mount, as stored: reconciling
   // here, against the baked-in catalog, would drop every model only a
   // machine's list names (and the next save would make that permanent).
@@ -1038,6 +1038,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
       const response = await api.listMachines();
       const sorted = sortMachinesOnlineFirst(response);
       setMachines(sorted);
+      setMachineListReceived(true);
       if (sorted.length > 0) {
         const persisted = loadPersistedSelection();
         const persistedMatch = sorted.find((m) => m.machine_id === persisted.lastMachineId);
@@ -1068,11 +1069,13 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
         // An empty one (a project link cleared it while asking where that
         // project lives) restores nothing.
         const persistedDirectory =
-          persisted.lastMachineId === preferredMachine.machine_id
-            ? persisted.lastDirectory || undefined
+          persisted.lastMachineId === preferredMachine.machine_id &&
+          persisted.lastDirectory &&
+          !isLaunchFolder(persisted.lastDirectory)
+            ? persisted.lastDirectory
             : undefined;
         const restoredDirectory =
-          pendingDirectory ?? persistedDirectory ?? initialDirectoryForMachine(preferredMachine);
+          pendingDirectory ?? persistedDirectory ?? defaultDirectoryOf(preferredMachine);
         setDirectory(restoredDirectory);
         // Only when the persisted directory is what we actually restored (no
         // link override) do we carry its worktree + task context:
@@ -1115,13 +1118,14 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
     } finally {
       setIsLoadingMachines(false);
     }
-  }, [api, initialDirectoryForMachine, isMachineOnline, sortMachinesOnlineFirst]);
+  }, [api, isMachineOnline, sortMachinesOnlineFirst]);
 
   const silentRefreshMachines = useCallback(async () => {
     if (!api) return;
     try {
       const response = await api.listMachines();
       setMachines(sortMachinesOnlineFirst(response));
+      setMachineListReceived(true);
       // A successful fetch clears any stale load error ("Failed to load
       // machines…" / a past spawn failure); the empty-list case is handled by
       // the derived notice, not this banner.
@@ -1149,14 +1153,13 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
   // liveness tick.
   const submitBlockedRef = useRef<SubmitBlockedReason | null>(null);
 
-  // Fires once, after the FIRST machine fetch settles — mount-time would report
-  // `none` for everybody, since the list is empty on the first render. This is
-  // the missing top of the activation funnel: of the people who reach this
-  // screen, how many are looking at a machine they can actually launch on.
+  // The top of the activation funnel: how many people who reach this screen see
+  // a machine they can launch on. `isLoadingMachines` can't gate it: it is still
+  // false before the request starts.
   useEffect(() => {
-    if (isLoadingMachines || !api) return;
+    if (!machineListReceived) return;
     trackNewSessionViewed(machineState, machines.length);
-  }, [isLoadingMachines, api, machineState, machines.length]);
+  }, [machineListReceived, machineState, machines.length]);
 
   // Re-arm the once-per-mount guards so a later visit is measured again.
   useEffect(() => resetNewSessionGuards, []);
@@ -2138,7 +2141,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
       }
     }
     setSelectedMachineId(m.machine_id);
-    setDirectory(initialDirectoryForMachine(m));
+    setDirectory(defaultDirectoryOf(m));
     persistSelection({ machineId: m.machine_id });
   };
   /**
@@ -2161,9 +2164,16 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
     return null;
   })();
   submitBlockedRef.current = submitBlockedReason;
-  const blockedMessage = submitBlockedReason && submitBlockedReason !== 'agent_not_installed'
-    ? SUBMIT_BLOCKED_COPY[submitBlockedReason][isDesktop ? 'desktop' : 'web']
-    : null;
+  const offlineCause: DesktopOfflineCause =
+    submitBlockedReason === 'machine_offline'
+      ? desktopOfflineCause(daemonState, selectedMachineId, localMachineId ?? getLocalMachineId())
+      : 'unknown';
+  const blockedMessage =
+    submitBlockedReason === null || submitBlockedReason === 'agent_not_installed'
+      ? null
+      : offlineCause !== 'unknown'
+        ? DESKTOP_OFFLINE_COPY[offlineCause]
+        : SUBMIT_BLOCKED_COPY[submitBlockedReason][isDesktop ? 'desktop' : 'web'];
   const canSubmit = !isSubmitting && !!api && !!selectedMachineId && !!directory.trim() && isOnline;
 
   // Start this session's agent while the user types its first message; the
@@ -2533,7 +2543,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
               {blockedMessage && (
                 <div
                   className={
-                    submitBlockedReason === 'machine_offline'
+                    submitBlockedReason === 'machine_offline' && offlineCause !== 'starting'
                       ? 'bg-orange-500/10 text-orange-600 dark:text-orange-500 text-sm px-3 py-2 rounded-lg font-mono'
                       : 'bg-muted text-muted-foreground text-sm px-3 py-2 rounded-lg font-mono'
                   }

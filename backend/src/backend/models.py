@@ -300,7 +300,13 @@ class OnboardingStatusResponse(BaseModel):
     machine_connected: bool = Field(
         ..., description="The user has registered a machine"
     )
-    agent_connected: bool = Field(..., description="The user has any session")
+    agent_connected: bool = Field(
+        ...,
+        description=(
+            "One of the user's machines reports a coding agent installed, "
+            "or the user has any session"
+        ),
+    )
     message_sent: bool = Field(
         ..., description="A user-sent message exists in one of the user's sessions"
     )

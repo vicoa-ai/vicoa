@@ -47,11 +47,11 @@ from vicoa.prewarm import (
     standby_key,
 )
 from vicoa.rpc.agent_models import AgentModelsRefresher, rpc_agents_param
-from vicoa.spawn_ws_client import SpawnRequestWsClient
+from vicoa.spawn_ws_client import SpawnRequestWsClient, full_jitter_delay
 from vicoa.terminal.coalescer import TerminalOutputCoalescer
 from vicoa.terminal.rpc import PTY_ORDERED_METHODS, PTY_RPC_METHODS, handle_pty_rpc
 from vicoa.terminal.service import TerminalService
-from requests.exceptions import RequestException, Timeout
+from requests.exceptions import HTTPError, RequestException, Timeout
 
 from protocol.system_prompt import SYSTEM_PROMPT_CAPABILITY
 from protocol.worktree_naming import AUTO_NAME_PARAM
@@ -772,6 +772,13 @@ def _reset_state_on_identity_change(
         )
 
 
+def _is_permanent_refusal(exc: RequestException) -> bool:
+    if not isinstance(exc, HTTPError) or exc.response is None:
+        return False
+    status = exc.response.status_code
+    return 400 <= status < 500 and status not in (408, 429)
+
+
 def machine_limit_message(detail: str, upgrade_url: str = "") -> str:
     """What every surface tells the user when the plan has no room for this
     host. One function because two paths print it — a foreground
@@ -996,6 +1003,9 @@ class MachineDaemon:
         # with "connected" after a successful registration and "auth_failed"
         # on fatal auth; None (the default) everywhere else.
         self.on_cloud_status: Callable[[str], None] | None = None
+        # Set by the desktop runner, whose process outlives `run()`: nothing
+        # would restart a daemon that failed to register.
+        self.retry_registration: bool = False
         self._last_heartbeat_sent: float = 0.0
         # Cadence for the next tick; the server adjusts it per response.
         self._heartbeat_interval_next: float = float(self.heartbeat_interval)
@@ -1443,6 +1453,20 @@ class MachineDaemon:
         machine_id = entry.get("machine_id") or compute_stable_machine_id(self.api_key)
         available_agents = self._detect_available_agents()
 
+        metadata: dict[str, Any] = {
+            "cli_version": self.cli_version,
+            "python_version": platform.python_version(),
+            "available_agents": available_agents,
+            "agent_labels": self._agent_labels(),
+            "capabilities": self._capabilities(),
+        }
+        # The backend adds `cwd` in front of the recent folders, and the desktop
+        # app starts every daemon in home: sending that would push the user's
+        # last project down.
+        cwd = get_project_path()
+        if cwd != "~":
+            metadata["cwd"] = cwd
+
         payload: dict[str, Any] = {
             "machine_id": machine_id,
             # Server-side dedup anchor: the backend maps (user_id, hardware_id)
@@ -1455,14 +1479,7 @@ class MachineDaemon:
             "platform": platform.platform()[:255],
             "home_dir": str(Path.home()),
             "display_name": entry.get("display_name"),
-            "metadata": {
-                "cli_version": self.cli_version,
-                "python_version": platform.python_version(),
-                "cwd": get_project_path(),
-                "available_agents": available_agents,
-                "agent_labels": self._agent_labels(),
-                "capabilities": self._capabilities(),
-            },
+            "metadata": metadata,
         }
 
         response = self._post("/api/v1/machines/register", payload)
@@ -1506,6 +1523,26 @@ class MachineDaemon:
             hostname=data.get("hostname"),
             platform=data.get("platform"),
         )
+
+    def _register_for_run(self) -> bool:
+        """False when a stop request came before the machine was registered."""
+        attempt = 0
+        while not self._stop_requested.is_set():
+            try:
+                self.register_machine()
+                return True
+            except RequestException as exc:
+                if not self.retry_registration or _is_permanent_refusal(exc):
+                    raise
+                delay = full_jitter_delay(attempt)
+                attempt += 1
+                logger.warning(
+                    "could not register this machine, retrying in %.1fs: %s",
+                    delay,
+                    exc,
+                )
+                self._stop_requested.wait(delay)
+        return False
 
     def send_heartbeat(self) -> None:
         if not self.machine_id:
@@ -1883,7 +1920,7 @@ class MachineDaemon:
                 model = self._extract_generic_model(metadata)
                 if model:
                     cmd.extend(["--model", model])
-                permission_mode = self._extract_permission_mode(
+                permission_mode = self._extract_acp_session_mode(
                     metadata, agent=normalized_agent
                 )
                 if permission_mode:
@@ -4506,7 +4543,8 @@ class MachineDaemon:
         except Exception:  # noqa: BLE001 - housekeeping; retried next start
             logger.warning("tidying managed agents failed", exc_info=True)
         try:
-            self.register_machine()
+            if not self._register_for_run():
+                return
             self._agent_models.refresh_in_background(
                 agent
                 for agent, installed in self._published_agents.items()

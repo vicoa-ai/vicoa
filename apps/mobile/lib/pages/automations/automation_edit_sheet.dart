@@ -293,11 +293,7 @@ class _AutomationEditSheetState extends State<_AutomationEditSheet> {
   }
 
   List<String> _recentDirectoriesFor(dynamic machine) {
-    final out = <String>[];
-    if (machine is Map) {
-      final dirs = machine['recent_directories'];
-      if (dirs is List) out.addAll(dirs.map((d) => d.toString()));
-    }
+    final out = recentDirectoriesOf(machine);
     for (final d in FFAppState().cachedDirectories) {
       if (!out.contains(d)) out.add(d);
     }

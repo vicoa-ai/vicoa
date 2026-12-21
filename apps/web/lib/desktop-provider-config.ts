@@ -77,6 +77,13 @@ export interface ProviderProbeResult {
   modes?: { id: string; label: string }[];
 }
 
+/** `provider-probe` answers "unknown provider" for every other built-in. */
+export const ACP_BUILTIN_AGENTS = new Set(['cursor', 'gemini', 'copilot', 'kimi', 'hermes']);
+
+export function canProbeProvider(provider: Pick<ProviderRow, 'id' | 'source'>): boolean {
+  return provider.source === 'config' || ACP_BUILTIN_AGENTS.has(provider.id);
+}
+
 /** Daemon handlers report failure as a successful rpc-result carrying `error`. */
 function unwrap<T>(result: Record<string, unknown>): T {
   if (typeof result.error === 'string') throw new RpcError(result.error);
