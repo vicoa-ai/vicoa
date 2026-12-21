@@ -12,8 +12,8 @@ chronological order). A monotonic per-message ``seq`` breaks same-microsecond
 ties deterministically.
 
 Thread-safe: one connection guarded by an RLock; every public method commits
-before returning. WS-broadcast listeners are invoked after commit, outside
-the lock.
+before returning, or undoes all it wrote if it raises. WS-broadcast listeners
+are invoked after commit, outside the lock.
 """
 
 from __future__ import annotations
@@ -23,10 +23,14 @@ import logging
 import sqlite3
 import threading
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable
+
+from protocol.storable_text import replace_unstorable
 
 from .envelopes import (
     build_instance_created_update,
@@ -222,6 +226,13 @@ class LocalStore:
                 except Exception:
                     logger.exception("local store: update listener raised")
 
+    @contextmanager
+    def _transaction(self) -> Iterator[None]:
+        """Holds the lock to the commit: the connection is shared, so a rollback
+        would undo another thread's uncommitted write too."""
+        with self._lock, self._conn:
+            yield
+
     def close(self) -> None:
         with self._lock:
             self._conn.close()
@@ -322,7 +333,7 @@ class LocalStore:
             metadata["source"] = source
         if worktree_name:
             metadata["worktree_name"] = worktree_name
-        with self._lock:
+        with self._transaction():
             if self._get_instance_row(instance_id) is not None:
                 raise InstanceConflictError(instance_id)
             self._conn.execute(
@@ -339,7 +350,7 @@ class LocalStore:
                     self.user_agent_id_for(agent_type),
                     agent_type,
                     status,
-                    name,
+                    replace_unstorable(name) if name is not None else None,
                     project,
                     home_dir,
                     machine_id,
@@ -350,7 +361,6 @@ class LocalStore:
                     now,
                 ),
             )
-            self._conn.commit()
             row = self._get_instance_row(instance_id)
         assert row is not None
         instance = self._instance_from_row(row)
@@ -436,7 +446,7 @@ class LocalStore:
         """Mirror ``PUT /api/v1/agent-instances/{id}/status`` semantics."""
         if status not in AGENT_STATUS_VALUES:
             raise ValueError(f"Invalid status value: {status}")
-        with self._lock:
+        with self._transaction():
             row = self._get_instance_row(instance_id)
             if row is None or row["status"] == "DELETED":
                 raise InstanceNotFoundError(instance_id)
@@ -444,7 +454,6 @@ class LocalStore:
             if status == "COMPLETED":
                 fields["ended_at"] = utc_now_iso()
             self._touch_instance(instance_id, fields)
-            self._conn.commit()
             updated = self._get_instance_row(instance_id)
         assert updated is not None
         instance = self._instance_from_row(updated)
@@ -463,20 +472,19 @@ class LocalStore:
         session_config_merge: dict | None = None,
     ) -> StoredInstance:
         """Mirror ``PATCH /api/v1/agent-instances/{id}`` (name + config merge)."""
-        with self._lock:
+        with self._transaction():
             row = self._get_instance_row(instance_id)
             if row is None or row["status"] == "DELETED":
                 raise InstanceNotFoundError(instance_id)
             fields: dict[str, Any] = {}
             if name is not None:
-                fields["name"] = name
+                fields["name"] = replace_unstorable(name)
             if session_config_merge is not None:
                 merged = _load_json(row["session_config"]) or {}
                 merged.update(session_config_merge)
                 fields["session_config"] = _dump_json(merged)
             if fields:
                 self._touch_instance(instance_id, fields)
-                self._conn.commit()
             updated = self._get_instance_row(instance_id)
         assert updated is not None
         instance = self._instance_from_row(updated)
@@ -500,7 +508,7 @@ class LocalStore:
         ``DELETED`` row and keeps its status (it is not resurrected into the
         sidebar), whereas a missing row would be auto-recreated.
         """
-        with self._lock:
+        with self._transaction():
             row = self._get_instance_row(instance_id)
             if row is None:
                 raise InstanceNotFoundError(instance_id)
@@ -508,7 +516,6 @@ class LocalStore:
                 "DELETE FROM messages WHERE agent_instance_id = ?", (instance_id,)
             )
             self._touch_instance(instance_id, {"status": "DELETED"})
-            self._conn.commit()
             updated = self._get_instance_row(instance_id)
         assert updated is not None
         instance = self._instance_from_row(updated)
@@ -544,7 +551,7 @@ class LocalStore:
                 message_id,
                 instance_id,
                 sender_type,
-                content,
+                replace_unstorable(content),
                 1 if requires_user_input else 0,
                 _dump_json(message_metadata),
                 created_at,
@@ -605,7 +612,7 @@ class LocalStore:
         (AWAITING_INPUT for questions, ACTIVE otherwise) + heartbeat.
         """
         emit: list[dict] = []
-        with self._lock:
+        with self._transaction():
             row = self._get_instance_row(agent_instance_id)
             if row is None:
                 if not agent_type:
@@ -657,7 +664,6 @@ class LocalStore:
             if git_diff is not None:
                 fields["git_diff"] = git_diff
             self._touch_instance(agent_instance_id, fields)
-            self._conn.commit()
             updated_row = self._get_instance_row(agent_instance_id)
         assert updated_row is not None
         instance = self._instance_from_row(updated_row)
@@ -682,7 +688,7 @@ class LocalStore:
         ``mark_as_read=True`` (``POST /api/v1/messages/user``) advances the
         read cursor immediately. Reactivates non-deleted instances (ACTIVE).
         """
-        with self._lock:
+        with self._transaction():
             row = self._get_instance_row(agent_instance_id)
             if row is None:
                 raise InstanceNotFoundError(agent_instance_id)
@@ -701,7 +707,6 @@ class LocalStore:
                 fields["last_read_message_id"] = message.id
             if fields:
                 self._touch_instance(agent_instance_id, fields)
-            self._conn.commit()
         self._emit([build_new_message_update(message)])
         return message
 
@@ -713,7 +718,7 @@ class LocalStore:
         Returning messages advances ``last_read_message_id`` — the pending
         bookkeeping that stops the next poll re-delivering the same rows.
         """
-        with self._lock:
+        with self._transaction():
             row = self._get_instance_row(agent_instance_id)
             if row is None:
                 raise InstanceNotFoundError(agent_instance_id)
@@ -723,7 +728,6 @@ class LocalStore:
             ):
                 return [], "stale"
             messages = self._queued_user_messages_locked(row, advance_last_read=True)
-            self._conn.commit()
         return messages, "ok"
 
     def mark_message_requires_input(
@@ -735,7 +739,7 @@ class LocalStore:
         nothing is queued the instance flips to AWAITING_INPUT (broadcast).
         """
         emit: list[dict] = []
-        with self._lock:
+        with self._transaction():
             message_row = self._get_message_row(message_id)
             if message_row is None or message_row["sender_type"] != "AGENT":
                 raise InstanceNotFoundError(message_id)
@@ -754,7 +758,6 @@ class LocalStore:
             # last-read cursor and reports "stale" when the instance has
             # already moved past it.
             if instance_row["last_read_message_id"] != message_id:
-                self._conn.commit()
                 return message_row["agent_instance_id"], [], "stale"
 
             queued = self._queued_user_messages_locked(
@@ -762,7 +765,6 @@ class LocalStore:
             )
             if not queued:
                 self._touch_instance(instance_row["id"], {"status": "AWAITING_INPUT"})
-            self._conn.commit()
             updated_row = self._get_instance_row(instance_row["id"])
         assert updated_row is not None
         if not queued:
@@ -864,7 +866,7 @@ class LocalStore:
         cleaned = directory.strip()
         if not cleaned:
             return
-        with self._lock:
+        with self._transaction():
             self._conn.execute(
                 "INSERT INTO recent_directories (directory, used_at) VALUES (?, ?) "
                 "ON CONFLICT(directory) DO UPDATE SET used_at = excluded.used_at",
@@ -879,7 +881,6 @@ class LocalStore:
                 """,
                 (_RECENT_DIRECTORIES_LIMIT,),
             )
-            self._conn.commit()
 
     def recent_directories(self) -> list[str]:
         with self._lock:

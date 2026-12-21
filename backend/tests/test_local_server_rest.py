@@ -7,6 +7,7 @@ pending, status, user message, request-input, end session).
 
 import hashlib
 import hmac
+import json
 from collections.abc import Iterator
 from pathlib import Path
 from urllib.parse import urlencode
@@ -680,3 +681,55 @@ def test_machines_empty_in_cloud_mode(store: LocalStore, tmp_path: Path) -> None
         assert response.json() == {"machines": []}
         health = cloud_client.get("/healthz").json()
         assert health["mode"] == "cloud" and health["machine_id"] is None
+
+
+# ----------------------------------------------------------------------
+# Text cut mid-emoji
+# ----------------------------------------------------------------------
+def _send_escaped(client: TestClient, method: str, path: str, body: dict) -> dict:
+    # httpx's `json=` refuses a lone surrogate; json.dumps escapes it, as
+    # clients do.
+    response = client.request(
+        method,
+        path,
+        content=json.dumps(body),
+        headers={**AUTH, "Content-Type": "application/json"},
+    )
+    assert response.is_success, response.text
+    return response.json()
+
+
+def test_half_an_emoji_is_accepted_in_messages_and_names(client: TestClient) -> None:
+    session = _send_escaped(
+        client,
+        "POST",
+        "/api/v1/agent-instances",
+        {"agent_type": "Claude Code", "name": "name \udc80"},
+    )
+    instance_id = session["agent_instance_id"]
+    path = f"/api/v1/agent-instances/{instance_id}"
+    assert client.get(path, headers=AUTH).json()["name"] == "name \ufffd"
+
+    _send_escaped(client, "PATCH", path, {"name": "renamed \udc80"})
+    _send_escaped(client, "POST", f"{path}/messages", {"content": "typed \udc80"})
+    answer = _send_escaped(
+        client,
+        "POST",
+        "/api/v1/messages/agent",
+        {"agent_instance_id": instance_id, "content": "agent \udc80"},
+    )
+    assert [m["content"] for m in answer["queued_user_messages"]] == ["typed \ufffd"]
+    _send_escaped(
+        client,
+        "POST",
+        "/api/v1/messages/user",
+        {"agent_instance_id": instance_id, "content": "terminal \udc80"},
+    )
+
+    detail = client.get(path, headers=AUTH).json()
+    assert detail["name"] == "renamed \ufffd"
+    assert [m["content"] for m in detail["messages"]] == [
+        "typed \ufffd",
+        "agent \ufffd",
+        "terminal \ufffd",
+    ]

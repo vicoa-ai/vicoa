@@ -1,5 +1,8 @@
 """LocalStore CRUD + pending-delivery semantics (desktop local-only mode)."""
 
+import sqlite3
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -15,6 +18,7 @@ from vicoa.local_server.store import (
 def store(tmp_path: Path):
     s = LocalStore(tmp_path / "local_store.db")
     yield s
+    assert not s._conn.in_transaction
     s.close()
 
 
@@ -243,3 +247,136 @@ def test_recent_directories_roundtrip(store: LocalStore) -> None:
     store.push_recent_directory("/tmp/b")
     store.push_recent_directory("/tmp/a")
     assert store.recent_directories() == ["/tmp/a", "/tmp/b"]
+
+
+# ----------------------------------------------------------------------
+# Unstorable text
+# ----------------------------------------------------------------------
+UNSTORABLE = "cut \udc80 nul \x00 whole \U0001f600"
+STORABLE = "cut \ufffd nul \ufffd whole \U0001f600"
+
+
+def test_agent_message_text_is_made_storable(store: LocalStore) -> None:
+    instance_id = _register(store)
+    message, _, _ = store.add_agent_message(
+        agent_instance_id=instance_id, content=UNSTORABLE
+    )
+    assert message.content == STORABLE
+    assert store.get_instance_messages(instance_id) == [message]
+
+
+def test_user_message_text_is_made_storable(store: LocalStore) -> None:
+    instance_id = _register(store)
+    message = store.add_user_message(
+        agent_instance_id=instance_id, content=UNSTORABLE, mark_as_read=False
+    )
+    assert message.content == STORABLE
+    pending, _ = store.pending_messages(instance_id, None)
+    assert [m.content for m in pending] == [STORABLE]
+
+
+def test_session_name_is_made_storable(store: LocalStore) -> None:
+    instance_id = _register(store, name=UNSTORABLE)
+    registered = store.get_instance(instance_id)
+    assert registered is not None and registered.name == STORABLE
+    assert store.patch_instance(instance_id, name="b" + UNSTORABLE).name == (
+        "b" + STORABLE
+    )
+
+
+def test_message_metadata_keeps_a_lone_surrogate(store: LocalStore) -> None:
+    instance_id = _register(store)
+    message, _, _ = store.add_agent_message(
+        agent_instance_id=instance_id,
+        content="m",
+        message_metadata={"note": UNSTORABLE},
+    )
+    assert message.message_metadata == {"note": UNSTORABLE}
+
+
+def test_a_folder_sqlite_cannot_encode_is_refused_not_renamed(
+    store: LocalStore,
+) -> None:
+    with pytest.raises(UnicodeEncodeError):
+        store.register_instance(agent_type="Claude Code", project="/tmp/caf\udce9")
+    assert store.list_instances() == ([], 0)
+
+
+# ----------------------------------------------------------------------
+# A write that fails partway
+# ----------------------------------------------------------------------
+@contextmanager
+def _refusing(store: LocalStore, statement: str) -> Iterator[None]:
+    store._conn.execute(
+        f"CREATE TEMP TRIGGER refuse BEFORE {statement} "
+        "BEGIN SELECT RAISE(ABORT, 'refused'); END"
+    )
+    try:
+        with pytest.raises(sqlite3.IntegrityError, match="refused"):
+            yield
+        assert not store._conn.in_transaction
+    finally:
+        store._conn.execute("DROP TRIGGER refuse")
+
+
+def _rows(store: LocalStore) -> list[str]:
+    return list(store._conn.iterdump())
+
+
+def test_agent_message_that_fails_leaves_the_queued_user_message(
+    store: LocalStore,
+) -> None:
+    instance_id = _register(store)
+    store.add_user_message(
+        agent_instance_id=instance_id, content="do this", mark_as_read=False
+    )
+    with _refusing(store, "INSERT ON messages"):
+        store.add_agent_message(agent_instance_id=instance_id, content="lost")
+    _, _, queued = store.add_agent_message(
+        agent_instance_id=instance_id, content="next"
+    )
+    assert [m.content for m in queued] == ["do this"]
+
+
+def test_agent_message_that_fails_leaves_no_new_session(store: LocalStore) -> None:
+    other_id = _register(store)
+    with _refusing(store, "INSERT ON messages"):
+        store.add_agent_message(
+            agent_instance_id="22222222-2222-2222-2222-222222222222",
+            agent_type="Codex",
+            content="lost",
+        )
+    store.add_agent_message(agent_instance_id=other_id, content="next")
+    listed, total = store.list_instances()
+    assert [instance.id for instance, _ in listed] == [other_id]
+    assert total == 1
+
+
+@pytest.mark.parametrize(
+    "write",
+    [
+        lambda store, ids: store.add_agent_message(
+            agent_instance_id=ids["session"], content="lost"
+        ),
+        lambda store, ids: store.add_user_message(
+            agent_instance_id=ids["session"], content="lost", mark_as_read=True
+        ),
+        lambda store, ids: store.mark_message_requires_input(ids["message"]),
+        lambda store, ids: store.delete_instance(ids["session"]),
+    ],
+    ids=["agent-message", "user-message", "request-input", "delete"],
+)
+def test_a_write_whose_last_statement_fails_changes_nothing(
+    store: LocalStore, write: Callable[[LocalStore, dict[str, str]], object]
+) -> None:
+    instance_id = _register(store)
+    message, _, _ = store.add_agent_message(
+        agent_instance_id=instance_id, content="kept"
+    )
+    before = _rows(store)
+    heard: list[dict] = []
+    store.add_listener(heard.append)
+    with _refusing(store, "UPDATE OF updated_at ON agent_instances"):
+        write(store, {"session": instance_id, "message": message.id})
+    assert _rows(store) == before
+    assert heard == []

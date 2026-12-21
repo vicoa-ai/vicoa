@@ -4,7 +4,7 @@ FastAPI's own handler for a refused request echoes the refused input in the
 body. When that input holds a lone surrogate (a field with a length limit
 refuses one), encoding the body as UTF-8 fails and the refusal ends as a 500,
 which clients retry. This handler sends the same body with each lone surrogate
-and NUL replaced (`shared.stored_text`).
+and NUL replaced (`protocol.storable_text`).
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from shared.stored_text import replace_unstorable
+from protocol.storable_text import replace_unstorable
 
 
 def _sendable(value: Any) -> Any:
