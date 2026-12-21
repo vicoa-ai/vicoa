@@ -26,6 +26,11 @@ class TasksModel extends FlutterFlowModel<TasksWidget> {
   bool isLoading = false;
   bool hasError = false;
 
+  bool _tasksReadOnce = false;
+
+  int _deletesStarted = 0;
+  int _deletesFinished = 0;
+
   /// null → all projects; otherwise a project id.
   String? projectFilter;
 
@@ -101,39 +106,44 @@ class TasksModel extends FlutterFlowModel<TasksWidget> {
   }
 
   Future<void> _load() async {
-    isLoading = tasks.isEmpty; // spinner only on first load
+    isLoading = !_tasksReadOnce;
     hasError = false;
     _bump();
-    try {
+    final (fetchedTasks, fetchedProjects, fetchedLabels, viewer) = await (
+      _readTasksUnlessDeleting(),
+      actions.apiGetProjects(),
+      actions.apiGetTaskLabels(),
       // Asked once: who the viewer is doesn't change while the page lives.
-      final viewer = viewerId == null ? actions.apiGetCurrentUserId() : Future.value(viewerId);
-      final results = await Future.wait([
-        actions.apiGetTasks(),
-        actions.apiGetProjects(),
-        actions.apiGetTaskLabels(),
-      ]);
-      tasks = results[0];
-      projects = results[1];
-      labels = results[2];
-      viewerId = await viewer;
-      dropMissingProjectFilter();
-    } catch (e) {
-      debugPrint('Error loading tasks: $e');
-      if (tasks.isEmpty) hasError = true;
-    } finally {
-      isLoading = false;
-      _bump();
+      viewerId == null ? actions.apiGetCurrentUserId() : Future.value(viewerId),
+    ).wait;
+    if (fetchedTasks != null) {
+      tasks = fetchedTasks;
+      _tasksReadOnce = true;
     }
+    if (fetchedLabels != null) labels = fetchedLabels;
+    viewerId = viewer;
+    if (fetchedProjects != null) {
+      projects = fetchedProjects;
+      dropMissingProjectFilter();
+    }
+    hasError = !_tasksReadOnce;
+    isLoading = false;
+    _bump();
+  }
+
+  Future<List<dynamic>?> _readTasksUnlessDeleting() async {
+    final deletesFinishedBefore = _deletesFinished;
+    final fetched = await actions.apiGetTasks();
+    return deletesFinishedBefore == _deletesStarted ? fetched : null;
   }
 
   /// A remembered project filter can outlive its project (deleted, archived,
   /// another account signed in), which would leave the list empty for no
-  /// visible reason: fall back to all projects. An empty project list may be a
-  /// failed fetch (`apiGetProjects` returns [] on error), so it proves nothing.
+  /// visible reason: fall back to all projects.
   @visibleForTesting
   void dropMissingProjectFilter() {
     final filter = projectFilter;
-    if (filter == null || filter == tutils.kNoProjectFilter || projects.isEmpty) return;
+    if (filter == null || filter == tutils.kNoProjectFilter) return;
     if (projectById(filter) == null) setProjectFilter(null);
   }
 
@@ -192,14 +202,11 @@ class TasksModel extends FlutterFlowModel<TasksWidget> {
     return created;
   }
 
-  /// Replaces the list with the server's copy after [createTask]. Only tasks
-  /// are fetched: creating one changes neither projects nor labels.
-  /// `apiGetTasks` returns [] on error, and a task was just created, so an
-  /// empty answer is a failed fetch: keep what is on screen. A copy without
-  /// the new task (a lagging read) gets it added back.
+  /// Tasks only: creating one changes neither projects nor labels. A lagging
+  /// read can miss the new task, so it is added back.
   Future<void> _refreshTasksAfterCreate(dynamic created) async {
-    final fresh = await actions.apiGetTasks();
-    if (fresh.isEmpty) return;
+    final fresh = await _readTasksUnlessDeleting();
+    if (fresh == null) return;
     final id = tutils.taskId(created);
     tasks = fresh.any((t) => tutils.taskId(t) == id)
         ? fresh
@@ -220,8 +227,10 @@ class TasksModel extends FlutterFlowModel<TasksWidget> {
     // Optimistically drop it — the 204 delete can report false through the
     // shared request helper even on success — then reconcile with a reload.
     tasks = tasks.where((t) => tutils.taskId(t) != id).toList();
+    _deletesStarted++;
     _bump();
     await actions.apiDeleteTask(id);
+    _deletesFinished++;
     await load();
   }
 

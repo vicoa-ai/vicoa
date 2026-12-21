@@ -254,6 +254,9 @@ class _TasksWidgetState extends State<TasksWidget> {
         title: l10n.tasksCouldNotLoad,
         subtitle: l10n.tasksPullToRefresh,
         onRetry: () => _model.load(),
+        cta: l10n.commonRetry,
+        ctaIcon: Icons.refresh_rounded,
+        onCta: () => _model.load(),
       );
     }
     final visible = _model.filteredTasks;

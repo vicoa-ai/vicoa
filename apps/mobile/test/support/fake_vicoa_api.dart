@@ -14,10 +14,15 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:vicoa/app_state.dart';
 import 'package:vicoa/flutter_flow/debug_util.dart';
 
-/// Answers `GET`s from [responses], path to JSON body (or a Future of one, for a
-/// late answer); anything else is a 404.
+/// Answers from [responses]: `'/path'` for a GET, `'POST /path'` for other
+/// methods, to a JSON body or a Future of one (a late answer). Anything else is
+/// a 404.
 class FakeVicoaApi {
   final Map<String, Object?> responses = {};
+
+  /// Keys of [responses] that fail instead: an int answers with that status,
+  /// anything else is thrown.
+  final Map<String, Object> failures = {};
   final List<String> gets = [];
 
   int getsOf(String path) => gets.where((p) => p == path).length;
@@ -27,9 +32,13 @@ class FakeVicoaApi {
   Future<http.Response> _answer(http.Request request) async {
     final path = request.url.path;
     if (request.method == 'GET') gets.add(path);
-    final found = request.method == 'GET' && responses.containsKey(path);
+    final key = request.method == 'GET' ? path : '${request.method} $path';
+    final failure = failures[key];
+    if (failure != null && failure is! int) throw failure;
+    if (failure != null) return http.Response('{"detail": "Failed"}', failure as int);
+    final found = responses.containsKey(key);
     return http.Response.bytes(
-      utf8.encode(jsonEncode(found ? await Future.value(responses[path]) : {'detail': 'Not found'})),
+      utf8.encode(jsonEncode(found ? await Future.value(responses[key]) : {'detail': 'Not found'})),
       found ? 200 : 404,
     );
   }

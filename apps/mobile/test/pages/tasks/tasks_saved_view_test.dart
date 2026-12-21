@@ -7,8 +7,8 @@
 //     a picked label that is gone;
 //   - Clear filters clears every filter, and that is saved;
 //   - unfolding a section (e.g. to show a task just created) is saved too;
-//   - a saved filter whose project is gone falls back to all projects, but an
-//     empty project list (maybe a failed fetch) and "No project" keep it;
+//   - a saved filter whose project is gone falls back to all projects, but
+//     "No project" keeps it;
 //   - prefs saved before these settings existed load the old defaults.
 import 'dart:convert';
 
@@ -225,12 +225,8 @@ void main() {
     expect(_openTasks().projectFilter, isNull);
   });
 
-  test('an empty project list or the No project filter keeps the filter', () {
-    final model = _openTasks()..setProjectFilter('p-1');
-    model.dropMissingProjectFilter();
-    expect(model.projectFilter, 'p-1');
-
-    model
+  test('the No project filter is kept', () {
+    final model = _openTasks()
       ..projects = [{'id': 'p-1', 'name': 'One'}]
       ..setProjectFilter(tutils.kNoProjectFilter)
       ..dropMissingProjectFilter();
