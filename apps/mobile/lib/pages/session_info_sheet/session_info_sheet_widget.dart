@@ -67,8 +67,7 @@ class _SessionInfoSheetWidgetState extends State<SessionInfoSheetWidget>
 
   Future<void> _loadProjects() async {
     final fetched = await actions.apiGetProjects(includeArchived: true);
-    // [] is also what a failed fetch answers: keep the stored list then.
-    if (fetched.isEmpty || !mounted || _isDisposed) return;
+    if (fetched == null || fetched.isEmpty || !mounted || _isDisposed) return;
     safeSetState(() => _projects = fetched);
   }
 

@@ -4,9 +4,9 @@ import 'index.dart';
 
 /// GET /api/v1/tasks — the user's human-authored task backlog. Optional
 /// project/status filters mirror the web dashboard's query params. Returns a
-/// bare list of task maps (or [] on error), matching the backend's
-/// `list[TaskResponse]` shape.
-Future<List<dynamic>> apiGetTasks({String? projectId, String? status}) async {
+/// bare list of task maps, matching the backend's `list[TaskResponse]` shape,
+/// or null on failure.
+Future<List<dynamic>?> apiGetTasks({String? projectId, String? status}) async {
   try {
     final query = <String>[];
     if (projectId != null && projectId.isNotEmpty) {
@@ -18,10 +18,9 @@ Future<List<dynamic>> apiGetTasks({String? projectId, String? status}) async {
     final endpoint =
         query.isEmpty ? '/api/v1/tasks' : '/api/v1/tasks?${query.join('&')}';
     final result = await vicoaApiRequest('get', endpoint, null);
-    if (result is List) return result;
-    return [];
+    return result is List ? result : null;
   } catch (e) {
     debugPrint('Error getting tasks: $e');
-    return [];
+    return null;
   }
 }

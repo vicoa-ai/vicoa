@@ -22,10 +22,12 @@ Future<void> openTaskSheet(BuildContext context, TasksModel board, dynamic task)
   var targetMissing = false;
   while (true) {
     if (!context.mounted) return;
-    final closed = showTaskDetailSheet(context: context, task: current, board: board);
+    var lastRead = current;
+    final closed = showTaskDetailSheet(context: context, task: current, board: board, onTaskRead: (task) => lastRead = task);
     if (targetMissing) unawaited(showTaskNotFound(context));
     targetMissing = false;
     final action = await closed;
+    current = lastRead;
     if (!context.mounted) return;
     // The sheet may have answered a question or moved the task.
     unawaited(board.load());

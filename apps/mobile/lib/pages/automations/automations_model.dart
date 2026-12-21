@@ -123,7 +123,7 @@ class AutomationsModel extends FlutterFlowModel<AutomationsWidget> {
     ]);
     final fetched = results[0] as List<dynamic>?;
     machines = sortMachinesByStatus(results[1]);
-    projects = results[2] as List<dynamic>;
+    projects = (results[2] as List<dynamic>?) ?? [];
     if (fetched == null) {
       hasError = automations.isEmpty;
     } else {

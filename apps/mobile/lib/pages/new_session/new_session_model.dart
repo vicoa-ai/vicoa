@@ -390,7 +390,7 @@ class NewSessionModel extends FlutterFlowModel<NewSessionWidget>
   /// picker to the typed path.
   Future<void> loadProjects() async {
     final list = await actions.apiGetProjects();
-    projects = list;
+    projects = list ?? [];
     _applySeedProject();
     onStateChanged?.call();
   }

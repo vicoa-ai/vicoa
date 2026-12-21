@@ -585,9 +585,6 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
       final pagesToRefresh = _highestLoadedPage < 1 ? 1 : _highestLoadedPage;
       final refreshFetchSize = (pagesToRefresh * pageSize).clamp(pageSize, 100);
       // Alongside the sessions, not after: the project grouping needs both.
-      // Best effort — `apiGetProjects` answers [] on failure, and an empty
-      // answer never evicts the cached list (a user with no projects has no
-      // linked sessions to group anyway).
       final projectsFuture = actions.apiGetProjects(includeArchived: true);
       // Null on failure, which keeps the shared list on screen.
       final sharedFuture = actions.apiGetSharedAgentInstances();
@@ -600,7 +597,7 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
         activeOnly: _fetchActiveOnly,
       );
       final refreshedProjects = await projectsFuture;
-      if (refreshedProjects.isNotEmpty) {
+      if (refreshedProjects != null && refreshedProjects.isNotEmpty) {
         projects = refreshedProjects;
         appState.cachedProjects = refreshedProjects;
       }
