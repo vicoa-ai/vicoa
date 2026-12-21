@@ -34,8 +34,8 @@ class FakeVicoaApi {
     if (request.method == 'GET') gets.add(path);
     final key = request.method == 'GET' ? path : '${request.method} $path';
     final failure = failures[key];
-    if (failure != null && failure is! int) throw failure;
-    if (failure != null) return http.Response('{"detail": "Failed"}', failure as int);
+    if (failure is int) return http.Response('{"detail": "Failed"}', failure);
+    if (failure != null) throw failure;
     final found = responses.containsKey(key);
     return http.Response.bytes(
       utf8.encode(jsonEncode(found ? await Future.value(responses[key]) : {'detail': 'Not found'})),

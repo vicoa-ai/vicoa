@@ -192,6 +192,67 @@ void main() {
     expect(TasksModel.ofTab!.labels, isEmpty);
   });
 
+  group('an edited task', () {
+    final renamed = _task(_alpha, 'Alpha two');
+
+    tabTest('shows the edit when the reload after it fails', (tester) async {
+      api.responses['PATCH $_tasksPath/$_alpha'] = renamed;
+      api.failures[_tasksPath] = 500;
+      unawaited(TasksModel.ofTab!.updateTask(_alpha, {'title': 'Alpha two'}));
+      await settle(tester);
+      expectRows(shown: ['Alpha two', 'Beta'], gone: ['Alpha']);
+    });
+
+    tabTest('keeps the edit when a reload that began before it answers late', (tester) async {
+      final late = Completer<Object?>();
+      final before = api.responses[_tasksPath];
+      api.responses[_tasksPath] = late.future;
+      await reload(tester);
+      api.responses['PATCH $_tasksPath/$_alpha'] = renamed;
+      api.failures[_tasksPath] = 500;
+      unawaited(TasksModel.ofTab!.updateTask(_alpha, {'title': 'Alpha two'}));
+      await settle(tester);
+      late.complete(before);
+      await settle(tester);
+      expectRows(shown: ['Alpha two', 'Beta'], gone: ['Alpha']);
+    });
+
+    Future<void> tapEdit(WidgetTester tester) async {
+      await tester.tap(find.descendant(of: find.byType(TaskDetailSheet), matching: find.byIcon(Icons.edit_outlined)));
+      await settle(tester);
+    }
+
+    tabTest('opens in the editor as the sheet read it, not as its older row', (tester) async {
+      api.responses['$_tasksPath/$_alpha'] = {...renamed, 'description': 'Written elsewhere'};
+      api.failures[_tasksPath] = 500;
+      await tester.tap(find.text('Alpha'));
+      await settle(tester);
+      await tapEdit(tester);
+      expect(find.widgetWithText(TextField, 'Alpha two'), findsOneWidget);
+      expect(find.widgetWithText(TextField, 'Written elsewhere'), findsOneWidget);
+      appNavigatorKey.currentContext!.pop();
+      await settle(tester);
+    });
+
+    tabTest('is the one on the sheet, also when the sheet before it answers late', (tester) async {
+      final late = Completer<Object?>(), later = Completer<Object?>();
+      api.responses['$_tasksPath/$_alpha'] = late.future;
+      api.responses['$_tasksPath/$_beta'] = later.future;
+      await tester.tap(find.text('Alpha'));
+      await settle(tester);
+      tester.state<NavigatorState>(find.byType(Navigator).first).pop('open:$_beta');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 20));
+      late.complete(_task(_alpha, 'Alpha'));
+      await settle(tester);
+      await tapEdit(tester);
+      expect(find.widgetWithText(TextField, 'Beta'), findsOneWidget);
+      later.complete(_task(_beta, 'Beta'));
+      appNavigatorKey.currentContext!.pop();
+      await settle(tester);
+    });
+  });
+
   group('a deleted task', () {
     tabTest('stays gone when the reload fails', (tester) async {
       api.failures[_tasksPath] = 500;

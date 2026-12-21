@@ -28,8 +28,8 @@ class TasksModel extends FlutterFlowModel<TasksWidget> {
 
   bool _tasksReadOnce = false;
 
-  int _deletesStarted = 0;
-  int _deletesFinished = 0;
+  int _changesStarted = 0;
+  int _changesFinished = 0;
 
   /// null → all projects; otherwise a project id.
   String? projectFilter;
@@ -110,7 +110,7 @@ class TasksModel extends FlutterFlowModel<TasksWidget> {
     hasError = false;
     _bump();
     final (fetchedTasks, fetchedProjects, fetchedLabels, viewer) = await (
-      _readTasksUnlessDeleting(),
+      _readTasksUnlessChanging(),
       actions.apiGetProjects(),
       actions.apiGetTaskLabels(),
       // Asked once: who the viewer is doesn't change while the page lives.
@@ -131,10 +131,10 @@ class TasksModel extends FlutterFlowModel<TasksWidget> {
     _bump();
   }
 
-  Future<List<dynamic>?> _readTasksUnlessDeleting() async {
-    final deletesFinishedBefore = _deletesFinished;
+  Future<List<dynamic>?> _readTasksUnlessChanging() async {
+    final changesFinishedBefore = _changesFinished;
     final fetched = await actions.apiGetTasks();
-    return deletesFinishedBefore == _deletesStarted ? fetched : null;
+    return changesFinishedBefore == _changesStarted ? fetched : null;
   }
 
   /// A remembered project filter can outlive its project (deleted, archived,
@@ -205,7 +205,7 @@ class TasksModel extends FlutterFlowModel<TasksWidget> {
   /// Tasks only: creating one changes neither projects nor labels. A lagging
   /// read can miss the new task, so it is added back.
   Future<void> _refreshTasksAfterCreate(dynamic created) async {
-    final fresh = await _readTasksUnlessDeleting();
+    final fresh = await _readTasksUnlessChanging();
     if (fresh == null) return;
     final id = tutils.taskId(created);
     tasks = fresh.any((t) => tutils.taskId(t) == id)
@@ -215,22 +215,24 @@ class TasksModel extends FlutterFlowModel<TasksWidget> {
   }
 
   Future<bool> updateTask(String id, Map<String, dynamic> updates) async {
-    final result = await actions.apiUpdateTask(id, updates);
-    if (result != null) {
-      await load();
-      return true;
-    }
-    return false;
+    _changesStarted++;
+    final updated = await actions.apiUpdateTask(id, updates);
+    _changesFinished++;
+    if (updated == null) return false;
+    tasks = [for (final t in tasks) tutils.taskId(t) == id ? updated : t];
+    _bump();
+    await load();
+    return true;
   }
 
   Future<void> deleteTask(String id) async {
     // Optimistically drop it — the 204 delete can report false through the
     // shared request helper even on success — then reconcile with a reload.
     tasks = tasks.where((t) => tutils.taskId(t) != id).toList();
-    _deletesStarted++;
+    _changesStarted++;
     _bump();
     await actions.apiDeleteTask(id);
-    _deletesFinished++;
+    _changesFinished++;
     await load();
   }
 

@@ -44,10 +44,13 @@ import 'tasks_model.dart';
 /// back when the chat closes).
 ///
 /// [board] supplies the project, parent and sub-tasks, and may still be loading.
+/// [onTaskRead] gets the task as the sheet last read it, which can be newer than
+/// [task].
 Future<String?> showTaskDetailSheet({
   required BuildContext context,
   required dynamic task,
   required TasksModel board,
+  ValueChanged<dynamic>? onTaskRead,
 }) {
   final parentId = tutils.taskParentId(task);
   return showModalBottomSheet<String>(
@@ -62,6 +65,7 @@ Future<String?> showTaskDetailSheet({
         project: board.projectById(tutils.taskProjectId(task)),
         parentTask: parentId == null ? null : board.taskById(parentId),
         subtasks: board.subtasksOf(tutils.taskId(task)),
+        onTaskRead: onTaskRead,
       ),
     ),
   );
@@ -74,12 +78,14 @@ class TaskDetailSheet extends StatefulWidget {
     required this.project,
     required this.parentTask,
     required this.subtasks,
+    this.onTaskRead,
   });
 
   final dynamic task;
   final dynamic project;
   final dynamic parentTask;
   final List<dynamic> subtasks;
+  final ValueChanged<dynamic>? onTaskRead;
 
   @override
   State<TaskDetailSheet> createState() => _TaskDetailSheetState();
@@ -108,6 +114,7 @@ class _TaskDetailSheetState extends State<TaskDetailSheet> with WidgetsBindingOb
     super.initState();
     _model = TaskDetailModel(task: widget.task, project: widget.project);
     _model.setNotify(() {
+      widget.onTaskRead?.call(_model.task);
       if (mounted) setState(() {});
     });
     WidgetsBinding.instance.addObserver(this);

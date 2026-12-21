@@ -585,7 +585,6 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
       final pagesToRefresh = _highestLoadedPage < 1 ? 1 : _highestLoadedPage;
       final refreshFetchSize = (pagesToRefresh * pageSize).clamp(pageSize, 100);
       // Alongside the sessions, not after: the project grouping needs both.
-      // Best effort: a failed or empty answer keeps the cached list.
       final projectsFuture = actions.apiGetProjects(includeArchived: true);
       // Null on failure, which keeps the shared list on screen.
       final sharedFuture = actions.apiGetSharedAgentInstances();
