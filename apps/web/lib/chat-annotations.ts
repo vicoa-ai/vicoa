@@ -16,9 +16,9 @@
  * Two surfaces hold them in the chat. The composer keeps a list per session in
  * sessionStorage, so switching sessions and coming back keeps them, like the
  * draft. "Continue in new session" hands one quote to the new-session page
- * through a sessionStorage handoff, the way a fork hands over its history
- * (lib/fork-session.ts): a reload of `?annotations=1` restores the chip, and
- * the handoff is dropped once the session spawns or the chip is removed.
+ * through a sessionStorage handoff, which stays part of that page's draft until
+ * the session spawns, the chip is removed or a `?prompt=` link replaces the
+ * draft.
  *
  * Lives outside the components so it can be unit-tested — the vitest setup
  * runs in the `node` environment and cannot render components.

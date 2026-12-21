@@ -1672,9 +1672,8 @@ export function ChatView({
       const detail = instance;
       if (!detail) return;
       saveAnnotationHandoff([createAnnotation(quote)]);
-      const query = isOwner ? sameRunParams(detail) : new URLSearchParams();
-      query.set('annotations', '1');
-      router.push(`/dashboard/sessions/new?${query.toString()}`);
+      const query = isOwner ? `?${sameRunParams(detail).toString()}` : '';
+      router.push(`/dashboard/sessions/new${query}`);
     },
     [instance, instanceId, isOwner, router],
   );

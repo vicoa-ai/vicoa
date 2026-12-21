@@ -406,9 +406,6 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
   // `?fork=1` marks the chat-history payload in sessionStorage as ours to pick
   // up (kept out of the URL — a transcript is far too big for a query string).
   const forkParam = searchParams.get('fork');
-  // `?annotations=1`: the chat page's "Continue in new session" left the
-  // selected text in sessionStorage the same way (lib/chat-annotations.ts).
-  const annotationsParam = searchParams.get('annotations');
 
   // `?taskId=` (the Tasks page's "Start session" action) preselects the Task
   // chip. Read reactively rather than snapshotted into a ref at first render
@@ -1358,6 +1355,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
     seededPromptRef.current = true;
     setPrompt(seed);
     savePromptDraft(seed, draftKey);
+    clearHandoffAnnotations();
     const params = new URLSearchParams(Array.from(searchParams.entries()));
     params.delete('prompt');
     const qs = params.toString();
@@ -1382,15 +1380,10 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
     clearForkContext();
   }, []);
 
-  // Same lifecycle as the fork payload: kept in sessionStorage so a reload of
-  // `?annotations=1` restores the pill (edits included), dropped on spawn or
-  // once the last annotation is removed.
-  const consumedAnnotationsRef = useRef(false);
+  // The handoff belongs to the page's draft; a new chat tab has its own.
   useEffect(() => {
-    if (consumedAnnotationsRef.current || annotationsParam !== '1') return;
-    consumedAnnotationsRef.current = true;
-    setHandoffAnnotations(loadAnnotationHandoff());
-  }, [annotationsParam]);
+    if (!embedded) setHandoffAnnotations(loadAnnotationHandoff());
+  }, [embedded]);
 
   const updateHandoffAnnotations = useCallback(
     (update: (annotations: ChatAnnotation[]) => ChatAnnotation[]) => {
@@ -1867,7 +1860,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
       // The forked history and carried-over text are consumed by this spawn.
       clearForkContext();
       setForkContext(null);
-      clearAnnotationHandoff();
+      if (!embedded) clearAnnotationHandoff();
       setHandoffAnnotations([]);
       // The task is consumed by this spawn — forget it so the next visit starts
       // task-free (machine/directory/worktree intentionally persist as context).
@@ -2045,7 +2038,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
       setErrorMessage(message);
       setIsSubmitting(false);
     }
-  }, [api, selectedMachineId, directory, sessionConfig, prompt, selectedTask, subtasks, pendingImages, pendingFolderRefs, referencesFor, forkContext, handoffAnnotations, machines, isSubmitting, worktreeSpawn, worktreeMode, launchDirectory, selectedProfile, selectedProfileId, persistSelection, refreshData, router, draftKey]);
+  }, [api, selectedMachineId, directory, sessionConfig, prompt, selectedTask, subtasks, pendingImages, pendingFolderRefs, referencesFor, forkContext, handoffAnnotations, machines, isSubmitting, worktreeSpawn, worktreeMode, launchDirectory, selectedProfile, selectedProfileId, persistSelection, refreshData, router, draftKey, embedded]);
 
   // Insert the highlighted command into the prompt (vs. the chat input, which
   // sends immediately — starting a session is heavier, so we let the user
