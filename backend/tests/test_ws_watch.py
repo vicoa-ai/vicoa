@@ -11,6 +11,7 @@ through the periodic revalidation otherwise.
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 import pytest
@@ -53,6 +54,13 @@ class World:
     stranger: UUID
     instance: UUID
     share: UUID
+
+
+@pytest.fixture(autouse=True)
+def _fake_session_stays_good(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "servers.api.ws_handler.user_session_ended", AsyncMock(return_value=False)
+    )
 
 
 @pytest.fixture

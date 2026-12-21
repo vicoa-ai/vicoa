@@ -62,8 +62,8 @@ def post_close_user(user_id: str) -> None:
 def post_close_user_sessions(user_id: str) -> None:
     """Close the user's browser connections after a password change.
 
-    Fire-and-forget: the old sessions are already refused, so a failure only
-    leaves an open page connected until it reconnects.
+    Fire-and-forget: a connection this misses is closed by the relay's own
+    check, at its next ping.
     """
     _post_close("close_user_sessions", user_id)
 

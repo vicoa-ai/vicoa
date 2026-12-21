@@ -9,6 +9,7 @@ head`); `make test-unit` skips them.
 
 from collections.abc import Iterator
 from datetime import datetime, timezone
+from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 import pytest
@@ -26,6 +27,13 @@ from servers.api.ws_handler import ws_router
 pytestmark = pytest.mark.integration
 
 _FAKE_JWT = "header.payload.signature"
+
+
+@pytest.fixture(autouse=True)
+def _fake_session_stays_good(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "servers.api.ws_handler.user_session_ended", AsyncMock(return_value=False)
+    )
 
 
 @pytest.fixture

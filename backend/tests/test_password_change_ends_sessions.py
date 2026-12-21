@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+import asyncio
+import json
 import time
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 from uuid import UUID, uuid4
 
 import pytest
@@ -14,10 +18,12 @@ from fastapi.testclient import TestClient
 from sqlalchemy.exc import OperationalError
 from starlette.websockets import WebSocketDisconnect
 
+from backend.api import agents
 from backend.auth import builtin_routes
 from backend.auth.dependencies import get_current_user
 from servers.api import ws_handler
 from servers.api.ws_handler import ws_router
+from shared import sse_helpers
 from shared.auth import agent_tokens, builtin_provider, provider
 from shared.auth.base import TokenVerificationError
 from shared.config import settings
@@ -334,3 +340,111 @@ def test_a_handshake_with_an_ended_session_is_refused(
             pass
 
     assert refused.value.code == 4401
+
+
+def test_a_handshake_under_way_during_the_change_is_closed(
+    account: _Account, relay: TestClient
+) -> None:
+    with _connect(relay, f"vicoa-supabase.{account.token}") as socket:
+        assert account.change(account.token).status_code == 200
+        _close_sessions(relay, account.id)
+
+        socket.send_json({"type": "hello", "scope": "user-scoped"})
+
+        with pytest.raises(WebSocketDisconnect) as closed:
+            socket.receive_json()
+    assert closed.value.code == 4401
+
+
+def test_a_connection_the_close_signal_missed_is_closed_at_the_next_ping(
+    account: _Account, relay: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(ws_handler, "PING_INTERVAL_SECONDS", 0.5)
+    with _connect(relay, f"vicoa-supabase.{account.token}") as socket:
+        socket.send_json({"type": "hello", "scope": "user-scoped"})
+        assert socket.receive_json()["type"] == "server_info"
+        assert socket.receive_json()["type"] == "ping"
+        socket.send_json({"type": "pong"})
+
+        assert account.change(account.token).status_code == 200
+
+        with pytest.raises(WebSocketDisconnect) as closed:
+            for _ in range(3):
+                assert socket.receive_json()["type"] == "ping"
+                socket.send_json({"type": "pong"})
+    assert closed.value.code == 4401
+
+
+def test_a_failed_check_leaves_the_connection_open(
+    account: _Account, relay: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def _down(_token: str) -> bool:
+        raise OperationalError("select", {}, Exception("server closed the connection"))
+
+    monkeypatch.setattr(ws_handler, "PING_INTERVAL_SECONDS", 0.2)
+    monkeypatch.setattr(provider.get_auth_provider(), "session_ended", _down)
+    with _connect(relay, f"vicoa-supabase.{account.token}") as socket:
+        socket.send_json({"type": "hello", "scope": "user-scoped"})
+        assert socket.receive_json()["type"] == "server_info"
+        for _ in range(2):
+            assert socket.receive_json()["type"] == "ping"
+            socket.send_json({"type": "pong"})
+
+
+# --- event streams ------------------------------------------------------------
+
+
+class _Hub:
+    """A listener hub whose every wait runs `before_event`, then delivers one."""
+
+    def __init__(self, before_event: Callable[[], None]) -> None:
+        self._before_event = before_event
+
+    @asynccontextmanager
+    async def subscribe(self, _channel: str) -> AsyncIterator[tuple[object, object]]:
+        async def _event() -> str:
+            self._before_event()
+            return json.dumps({"event_type": "secret"})
+
+        yield (
+            SimpleNamespace(wait_and_clear=_event),
+            SimpleNamespace(get=_event, drain_nowait=lambda: []),
+        )
+
+
+@pytest.mark.parametrize("stream", ["instances", "messages"])
+def test_an_open_event_stream_ends_with_the_session(
+    account: _Account, monkeypatch: pytest.MonkeyPatch, stream: str
+) -> None:
+    waits = 0
+
+    def _change_on_the_second_wait() -> None:
+        nonlocal waits
+        waits += 1
+        assert waits <= 2, "the stream went on after the password change"
+        if waits == 2:
+            assert account.change(account.token).status_code == 200
+
+    hub = _Hub(_change_on_the_second_wait)
+    monkeypatch.setattr(sse_helpers, "get_hub", lambda: hub)
+    monkeypatch.setattr(agents, "get_hub", lambda: hub)
+    monkeypatch.setattr(agents, "get_agent_instance_detail", lambda *_args: {"id": "x"})
+    monkeypatch.setattr(
+        agents,
+        "get_messages_after_id",
+        lambda *_args: [{"id": str(uuid4()), "content": "secret"}] if waits else [],
+    )
+    request = SimpleNamespace(is_disconnected=AsyncMock(return_value=False))
+
+    async def _read() -> list[str]:
+        response = await (
+            agents.stream_agent_instances(request, account.token)
+            if stream == "instances"
+            else agents.stream_messages(request, uuid4(), account.token, uuid4())
+        )
+        return [chunk async for chunk in response.body_iterator]
+
+    chunks = asyncio.run(_read())
+
+    assert chunks[0].startswith("event: connected")
+    assert ["secret" in chunk for chunk in chunks[1:]] == [True]

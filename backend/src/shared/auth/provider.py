@@ -8,8 +8,11 @@ lets `docker compose up` work with no auth configuration at all.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from functools import lru_cache
+
+from sqlalchemy.exc import SQLAlchemyError
 
 from shared.config.settings import settings
 
@@ -59,3 +62,15 @@ def reset_auth_provider() -> None:
 def verify_user_token(token: str) -> Principal:
     """Verify an end-user session token against the active provider."""
     return get_auth_provider().verify_user_token(token)
+
+
+async def user_session_ended(token: str) -> bool:
+    """Whether the session a still-open connection was opened with is over.
+
+    A database error is not an answer: False, and the caller asks again later.
+    """
+    try:
+        return await asyncio.to_thread(get_auth_provider().session_ended, token)
+    except SQLAlchemyError:
+        logger.warning("Could not check an open session", exc_info=True)
+        return False

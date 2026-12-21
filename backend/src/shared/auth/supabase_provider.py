@@ -98,6 +98,10 @@ class SupabaseAuthProvider:
 
         return self._verify_over_network(token)
 
+    def session_ended(self, token: str) -> bool:
+        """Never known here: Supabase ends a session by not renewing its token."""
+        return False
+
     def _verify_locally(self, token: str) -> Principal:
         try:
             header = jwt.get_unverified_header(token)

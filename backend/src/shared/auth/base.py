@@ -80,6 +80,10 @@ class AuthProvider(Protocol):
         """Verify an end-user session token. Raises `TokenVerificationError`."""
         ...
 
+    def session_ended(self, token: str) -> bool:
+        """Whether a session that was good when a connection opened is over."""
+        ...
+
     def fetch_user(self, user_id: UUID) -> ProviderUser | None:
         """Read the provider's copy of an identity, or None when it is gone."""
         ...

@@ -178,7 +178,8 @@ nothing extra to configure and no third party in the login path.
   sign-in page. To end a stolen session, reset the password ("Forgot password?"
   on the sign-in page).
 - Machines and the CLI sign in with API keys, which a password change does not
-  touch. Revoke those under **API Keys** in the dashboard.
+  touch. Revoke those under **API Keys** in the dashboard. Look there after a
+  stolen session too: a signed-in browser can create keys.
 
 There is no rate limiting on sign-in. Password checks are deliberately slow
 (~50 ms each), which is a throttle but not a substitute for one — put the

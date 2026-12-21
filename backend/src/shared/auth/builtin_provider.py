@@ -130,6 +130,13 @@ class BuiltinAuthProvider:
             display_name=claims.get("name"),
         )
 
+    def session_ended(self, token: str) -> bool:
+        try:
+            self.verify_user_token(token)
+        except TokenVerificationError:
+            return True
+        return False
+
     def fetch_user(self, user_id: UUID) -> ProviderUser | None:
         """Read the local row — with no external IdP, `users` *is* the provider."""
         from shared.database.models import User

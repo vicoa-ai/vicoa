@@ -10,6 +10,7 @@ machine online while every RPC to it failed with `no_handler`.
 """
 
 from collections.abc import Iterator
+from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 import pytest
@@ -26,6 +27,13 @@ from shared.database.users import find_local_user
 pytestmark = pytest.mark.integration
 
 _FAKE_JWT = "header.payload.signature"
+
+
+@pytest.fixture(autouse=True)
+def _fake_session_stays_good(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "servers.api.ws_handler.user_session_ended", AsyncMock(return_value=False)
+    )
 
 
 @pytest.fixture

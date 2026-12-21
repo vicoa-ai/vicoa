@@ -10,6 +10,7 @@ These tests hit a real database, so they are marked `integration`.
 
 from collections.abc import Iterator
 from datetime import datetime, timedelta, timezone
+from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 import pytest
@@ -26,6 +27,13 @@ from shared.websocket import Connection
 pytestmark = pytest.mark.integration
 
 BASE = datetime(2026, 5, 21, 12, 0, 0, tzinfo=timezone.utc)
+
+
+@pytest.fixture(autouse=True)
+def _fake_session_stays_good(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "servers.api.ws_handler.user_session_ended", AsyncMock(return_value=False)
+    )
 
 
 @pytest.fixture
