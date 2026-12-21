@@ -22,6 +22,9 @@ export async function POST(_request: NextRequest) {
         expires: result.expires_at
       });
     } catch (apiError) {
+      if (apiError instanceof Error && 'status' in apiError && apiError.status === 401) {
+        return NextResponse.json({ error: apiError.message }, { status: 401 });
+      }
       console.error('Failed to generate API key via backend API:', apiError);
       throw new Error(`CLI key generation failed: ${apiError instanceof Error ? apiError.message : 'Unknown error'}`);
     }

@@ -22,7 +22,7 @@ from shared.database.enums import AgentStatus, InstanceAccessLevel
 from sqlalchemy.orm import Session, attributes
 
 from ..auth.dependencies import get_current_user
-from shared.auth import verify_user_token
+from shared.auth import user_session_ended, verify_user_token
 from shared.pg_listener import get_hub
 from shared.sse_helpers import signal_sse_generator, sse_response
 from ..db import (
@@ -177,6 +177,7 @@ async def stream_agent_instances(
             channel=f"user_instances_channel_{user_id}",
             connected_event={"user_id": str(user_id)},
             default_event_type="instance_updated",
+            session_ended=lambda: user_session_ended(token),
         )
     )
 
@@ -658,7 +659,9 @@ async def stream_messages(
                     except asyncio.TimeoutError:
                         pass
 
-                    if await request.is_disconnected():
+                    if await request.is_disconnected() or await user_session_ended(
+                        token
+                    ):
                         break
 
                     # Cursor query: sweeps up every committed row since last delivery.

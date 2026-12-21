@@ -6,6 +6,7 @@ ownership checks (§2.9) need Postgres and are exercised in CI.
 """
 
 from collections.abc import Iterator
+from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 import pytest
@@ -44,6 +45,13 @@ _AGENT_PUBLIC_PEM = (
 
 def _agent_token(claims: dict) -> str:
     return jose_jwt.encode(claims, _AGENT_PRIVATE_PEM, algorithm="RS256")
+
+
+@pytest.fixture(autouse=True)
+def _fake_session_stays_good(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "servers.api.ws_handler.user_session_ended", AsyncMock(return_value=False)
+    )
 
 
 @pytest.fixture

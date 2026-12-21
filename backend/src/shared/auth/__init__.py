@@ -23,6 +23,7 @@ from .provider import (
     get_auth_provider,
     reset_auth_provider,
     resolve_auth_provider_name,
+    user_session_ended,
     verify_user_token,
 )
 from .supabase import get_supabase_anon_client, get_supabase_service_client
@@ -48,6 +49,7 @@ __all__ = [
     "mask_agent_token",
     "reset_auth_provider",
     "resolve_auth_provider_name",
+    "user_session_ended",
     "verify_agent_jwt",
     "verify_agent_token",
     "verify_supabase_access_token",

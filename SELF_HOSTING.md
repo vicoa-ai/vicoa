@@ -172,9 +172,14 @@ nothing extra to configure and no third party in the login path.
   provider (`MAILGUN_*` or `RESEND_API_KEY`). With no provider configured, codes
   for verification and password reset are written to the `backend` log instead
   of being sent — enough to recover an account on a single-operator instance.
-- `BUILTIN_SESSION_TTL_HOURS` — session lifetime, default 720 (30 days). Tokens
-  are stateless, so shortening this is the only way to bound a stolen session;
-  signing out clears the browser cookie but does not revoke the token.
+- `BUILTIN_SESSION_TTL_HOURS` — session lifetime, default 720 (30 days). Signing
+  out clears the browser cookie but does not revoke the token. Changing the
+  password does: every browser signed in to that account goes back to the
+  sign-in page. To end a stolen session, reset the password ("Forgot password?"
+  on the sign-in page).
+- Machines and the CLI sign in with API keys, which a password change does not
+  touch. Revoke those under **API Keys** in the dashboard. Look there after a
+  stolen session too: a signed-in browser can create keys.
 
 There is no rate limiting on sign-in. Password checks are deliberately slow
 (~50 ms each), which is a throttle but not a substitute for one — put the

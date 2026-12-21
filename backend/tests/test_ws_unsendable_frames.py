@@ -16,6 +16,7 @@ from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
@@ -116,6 +117,13 @@ class _Cloud:
         self.loop.call_soon_threadsafe(
             connection_manager.broadcast_frame, [room], frame
         )
+
+
+@pytest.fixture(autouse=True)
+def _fake_session_stays_good(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "servers.api.ws_handler.user_session_ended", AsyncMock(return_value=False)
+    )
 
 
 @pytest.fixture

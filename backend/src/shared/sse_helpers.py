@@ -16,7 +16,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from typing import AsyncGenerator, Callable, Optional, Tuple
+from typing import AsyncGenerator, Awaitable, Callable, Optional, Tuple
 
 from fastapi import Request
 from fastapi.responses import StreamingResponse
@@ -60,6 +60,7 @@ async def signal_sse_generator(
     default_event_type: str = "message",
     payload_to_event: Optional[PayloadToEvent] = None,
     heartbeat_timeout: float = DEFAULT_HEARTBEAT_TIMEOUT_SECONDS,
+    session_ended: Callable[[], Awaitable[bool]] | None = None,
 ) -> AsyncGenerator[str, None]:
     """Generator for a Pattern A SSE stream.
 
@@ -90,7 +91,15 @@ async def signal_sse_generator(
         (e.g. spawn-request payloads, which the daemon parses, not us).
     heartbeat_timeout : float, optional
         Idle interval before emitting a ``heartbeat`` event.
+    session_ended : callable, optional
+        Asked before every event; the stream ends once it returns True.
     """
+
+    async def _over() -> bool:
+        if await request.is_disconnected():
+            return True
+        return session_ended is not None and await session_ended()
+
     try:
         async with get_hub().subscribe(channel) as (_wake_event, signal_queue):
             yield format_sse("connected", json.dumps(connected_event))
@@ -101,7 +110,7 @@ async def signal_sse_generator(
                         signal_queue.get(), timeout=heartbeat_timeout
                     )
                 except asyncio.TimeoutError:
-                    if await request.is_disconnected():
+                    if await _over():
                         break
                     yield format_sse(
                         "heartbeat",
@@ -109,7 +118,7 @@ async def signal_sse_generator(
                     )
                     continue
 
-                if await request.is_disconnected():
+                if await _over():
                     break
 
                 try:

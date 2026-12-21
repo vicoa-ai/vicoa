@@ -32,6 +32,7 @@ from protocol.ws_frames import frame_text
 from shared.auth import (
     Principal,
     TokenVerificationError,
+    user_session_ended,
     verify_agent_jwt,
     verify_user_token,
 )
@@ -108,8 +109,8 @@ async def _safe_close(websocket: WebSocket, *, code: int, reason: str = "") -> N
     genuinely-unexpected close failure.
 
     A connection has several *uncoordinated* server-side close paths — overflow
-    (1008), ping-loop missed-pong (4400), and the credential-revoke push (4401,
-    fired by `/_internal/close_user` when a user is deleted). Each is scheduled
+    (1008), ping-loop missed-pong (4400), and a revoked credential (4401: an
+    `/_internal/close_*` push, or the ping loop's own check). Each is scheduled
     fire-and-forget with `asyncio.create_task`, so they race: when one wins, a
     later one runs against an already-closed socket and Starlette raises
     `RuntimeError: Cannot call "send" once a close message has been sent.`. That
@@ -586,7 +587,9 @@ async def handle_rpc_call(conn: Connection, frame: dict) -> None:
         conn.enqueue({"type": "rpc-error", "request_id": request_id, "code": exc.code})
 
 
-async def _serve_connection(websocket: WebSocket, conn: Connection) -> None:
+async def _serve_connection(
+    websocket: WebSocket, conn: Connection, session_token: str | None = None
+) -> None:
     """Run the receive loop, with the outbox and ping loops in the background.
 
     The receive loop is the driver: when the client disconnects it raises
@@ -608,6 +611,11 @@ async def _serve_connection(websocket: WebSocket, conn: Connection) -> None:
             if time.monotonic() - last_pong > 2 * PING_INTERVAL_SECONDS:
                 logger.info("WS %s missed pongs; closing", conn.connection_id)
                 await _safe_close(websocket, code=_CLOSE_PROTOCOL)
+                return
+            if session_token and await user_session_ended(session_token):
+                await _safe_close(
+                    websocket, code=_CLOSE_UNAUTHORIZED, reason="credential_revoked"
+                )
                 return
             conn.enqueue({"type": "ping"})
 
@@ -833,23 +841,33 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
         instance_id=resolved.instance_id,
         on_overflow=_on_overflow,
         on_revoked=_on_revoked,
+        principal_kind="user" if creds.token_type == "vicoa-supabase" else "agent",
     )
+    session_token = creds.raw_token if conn.principal_kind == "user" else None
     connection_manager.register(conn)
-    # The socket is the liveness signal (servers/presence.py): its presence
-    # keeps the row's lease renewed and, for a dashboard watching, a connect
-    # is the moment the session reads as live again — say so right away
-    # rather than on the next refresh sweep.
-    presence.note_connected(conn)
-    if conn.scope == "session-scoped":
-        await asyncio.to_thread(broadcast_session_connected, conn)
     try:
+        # Checked again only now: `close_user_sessions` can't reach a connection
+        # before it is registered, so a password change during the handshake
+        # would otherwise go unnoticed.
+        if session_token and await user_session_ended(session_token):
+            await _safe_close(
+                websocket, code=_CLOSE_UNAUTHORIZED, reason="credential_revoked"
+            )
+            return
+        # The socket is the liveness signal (servers/presence.py): its presence
+        # keeps the row's lease renewed and, for a dashboard watching, a connect
+        # is the moment the session reads as live again — say so right away
+        # rather than on the next refresh sweep.
+        presence.note_connected(conn)
+        if conn.scope == "session-scoped":
+            await asyncio.to_thread(broadcast_session_connected, conn)
         await websocket.send_json(
             {
                 "type": "server_info",
                 "body": {"server_version": SERVER_VERSION, "user_id": user_id},
             }
         )
-        await _serve_connection(websocket, conn)
+        await _serve_connection(websocket, conn, session_token)
     except WebSocketDisconnect:
         # Client dropped between accept and the server_info send — nothing to
         # serve; the finally below unregisters.
@@ -920,6 +938,24 @@ async def internal_close_user(body: _InternalCloseUserBody, request: Request) ->
         raise HTTPException(status_code=401, detail="unauthorized")
 
     closed = connection_manager.close_user(body.user_id)
+    return {"ok": True, "closed": closed}
+
+
+@ws_router.post("/_internal/close_user_sessions", include_in_schema=False)
+async def internal_close_user_sessions(
+    body: _InternalCloseUserBody, request: Request
+) -> dict:
+    """Close the user's browser connections after a password change.
+
+    Its own route rather than a flag on `/_internal/close_user`: a relay that
+    predates the flag would ignore it and disconnect the user's daemons as well.
+    """
+    expected = settings.internal_broadcast_token
+    provided = request.headers.get("authorization", "")
+    if not expected or not hmac.compare_digest(provided, f"Bearer {expected}"):
+        raise HTTPException(status_code=401, detail="unauthorized")
+
+    closed = connection_manager.close_user_sessions(body.user_id)
     return {"ok": True, "closed": closed}
 
 

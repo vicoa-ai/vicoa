@@ -56,16 +56,30 @@ def post_close_user(user_id: str) -> None:
     token; the path differs (`/_internal/close_user` instead of
     `/_internal/broadcast`).
     """
+    _post_close("close_user", user_id)
+
+
+def post_close_user_sessions(user_id: str) -> None:
+    """Close the user's browser connections after a password change.
+
+    Fire-and-forget: a connection this misses is closed by the relay's own
+    check, at its next ping.
+    """
+    _post_close("close_user_sessions", user_id)
+
+
+def _post_close(endpoint: str, user_id: str) -> None:
     if not settings.internal_broadcast_url or not settings.internal_broadcast_token:
         logger.warning(
-            "close_user_bridge_skip user=%s reason=missing_config url_set=%s token_set=%s",
+            "%s_bridge_skip user=%s reason=missing_config url_set=%s token_set=%s",
+            endpoint,
             user_id,
             bool(settings.internal_broadcast_url),
             bool(settings.internal_broadcast_token),
         )
         return
     url = settings.internal_broadcast_url.replace(
-        "/_internal/broadcast", "/_internal/close_user"
+        "/_internal/broadcast", f"/_internal/{endpoint}"
     )
     try:
         response = httpx.post(
@@ -77,7 +91,7 @@ def post_close_user(user_id: str) -> None:
         response.raise_for_status()
     except httpx.HTTPError as exc:
         # `close_user_bridge_failure` is the stable marker an alert keys on.
-        logger.warning("close_user_bridge_failure user=%s err=%s", user_id, exc)
+        logger.warning("%s_bridge_failure user=%s err=%s", endpoint, user_id, exc)
 
 
 def post_access_changed(

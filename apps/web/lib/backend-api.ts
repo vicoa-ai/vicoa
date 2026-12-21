@@ -2,6 +2,7 @@
 // This client integrates with the backend API
 
 import { getBrowserAccessToken } from '@/lib/auth/browser-token';
+import { leaveRejectedSession } from '@/lib/auth/rejected-session';
 import { getCloudApiBase, getDesktopConfig } from '@/lib/runtime-config';
 import type { LiveState } from '@/lib/session-liveness';
 import type { CachedAgentEntry } from '@/lib/agent-catalog';
@@ -1694,10 +1695,20 @@ class BackendAPI {
     });
 
     if (!response.ok) {
-      throw await backendApiError(response);
+      throw await this.failure(response, headers);
     }
 
     return response.json();
+  }
+
+  private async failure(
+    response: Response,
+    headers: Record<string, string>,
+  ): Promise<BackendApiError> {
+    if (response.status === 401 && this.config.useSupabaseAuth && !this.config.accessToken) {
+      void leaveRejectedSession(headers['Authorization']?.replace(/^Bearer /, '') ?? null);
+    }
+    return backendApiError(response);
   }
 
   /** Like request(), for endpoints that return 204 No Content. */
@@ -1714,7 +1725,7 @@ class BackendAPI {
     });
 
     if (!response.ok) {
-      throw await backendApiError(response);
+      throw await this.failure(response, headers);
     }
   }
 

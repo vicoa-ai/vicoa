@@ -23,7 +23,7 @@ from shared.database.models import User
 from shared.database.session import get_db
 from sqlalchemy.orm import Session
 
-from .. import email_service
+from .. import broadcast_bridge, email_service
 from .dependencies import _schedule_signup_side_effects, get_current_user
 
 router = APIRouter(prefix="/auth/builtin", tags=["auth"])
@@ -74,6 +74,10 @@ class SessionResponse(BaseModel):
     user: SessionUser
 
 
+class ChangePasswordResponse(SessionResponse):
+    message: str = "Password updated"
+
+
 @router.post("/sign-up", response_model=SessionResponse)
 async def sign_up(
     request: SignUpRequest,
@@ -82,7 +86,7 @@ async def sign_up(
 ) -> SessionResponse:
     """Create a local account and return a session for it."""
     try:
-        user = builtin.register_user(
+        user, password_hash = builtin.register_user(
             db, request.email, request.password, request.display_name
         )
     except builtin.BuiltinAuthError as exc:
@@ -96,7 +100,7 @@ async def sign_up(
     if settings.builtin_require_email_verification:
         await _deliver_code(db, user, "verify_email")
 
-    return _session_for(user)
+    return _session_for(user, password_hash)
 
 
 @router.post("/sign-in", response_model=SessionResponse)
@@ -105,31 +109,42 @@ async def sign_in(
 ) -> SessionResponse:
     """Exchange an email and password for a session token."""
     try:
-        user = builtin.authenticate_user(db, request.email, request.password)
+        user, password_hash = builtin.authenticate_user(
+            db, request.email, request.password
+        )
     except builtin.EmailNotVerified as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except builtin.BuiltinAuthError as exc:
         raise HTTPException(status_code=401, detail=str(exc)) from exc
 
-    return _session_for(user)
+    return _session_for(user, password_hash)
 
 
-@router.post("/change-password")
+@router.post("/change-password", response_model=ChangePasswordResponse)
 async def change_password(
     request: ChangePasswordRequest,
+    background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-):
-    """Replace the signed-in user's password."""
+) -> ChangePasswordResponse:
+    """Replace the signed-in user's password and end their other sessions.
+
+    The caller's own session ends too; the response carries its replacement.
+    """
     try:
-        builtin.change_password(
+        password_hash = builtin.change_password(
             db, current_user.id, request.current_password, request.new_password
         )
     except builtin.InvalidCredentials as exc:
         raise HTTPException(status_code=401, detail=str(exc)) from exc
     except builtin.BuiltinAuthError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return {"message": "Password updated"}
+    background_tasks.add_task(
+        broadcast_bridge.post_close_user_sessions, str(current_user.id)
+    )
+    return ChangePasswordResponse(
+        **_session_for(current_user, password_hash).model_dump()
+    )
 
 
 @router.post("/request-email-verification")
@@ -173,8 +188,12 @@ async def forgot_password(request: EmailRequest, db: Session = Depends(get_db)):
 
 
 @router.post("/reset-password")
-async def reset_password(request: ResetPasswordRequest, db: Session = Depends(get_db)):
-    """Finish a password reset with the emailed code."""
+async def reset_password(
+    request: ResetPasswordRequest,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
+    """Finish a password reset with the emailed code and end every session."""
     user = _find_user(db, request.email)
     if user is None:
         raise HTTPException(
@@ -187,12 +206,13 @@ async def reset_password(request: ResetPasswordRequest, db: Session = Depends(ge
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except builtin.BuiltinAuthError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    background_tasks.add_task(broadcast_bridge.post_close_user_sessions, str(user.id))
     return {"message": "Password updated"}
 
 
-def _session_for(user: User) -> SessionResponse:
+def _session_for(user: User, password_hash: str) -> SessionResponse:
     token, expires_at = builtin.create_session_token(
-        user.id, user.email, user.display_name
+        user.id, password_hash, user.email, user.display_name
     )
     return SessionResponse(
         access_token=token,

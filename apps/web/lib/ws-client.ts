@@ -11,6 +11,7 @@
 import { createClient } from '@/lib/auth/supabase-client';
 import { isBuiltinAuth } from '@/lib/auth/auth-provider';
 import { getBuiltinToken } from '@/lib/auth/builtin-client';
+import { leaveRejectedSession } from '@/lib/auth/rejected-session';
 import { getCloudWsUrl, getDesktopConfig } from '@/lib/runtime-config';
 import { ensureLocalMachineId, getLocalMachineId } from '@/lib/local-machine';
 import { reconnectDelayMs } from '@/lib/ws-protocol';
@@ -198,6 +199,9 @@ const FETCH_REQUEST_TIMEOUT_MS = 15_000;
 // Grace before tearing down the socket once the last subscriber leaves, so a
 // React strict-mode remount or a fast route change does not flap the socket.
 const IDLE_CLOSE_GRACE_MS = 1_000;
+
+/** `_CLOSE_UNAUTHORIZED` in `ws_handler.py`. */
+const CLOSE_UNAUTHORIZED = 4401;
 
 type UpdateListener = (payload: UpdatePayload) => void;
 type ConnectionListener = (connected: boolean) => void;
@@ -585,18 +589,19 @@ class WsClient {
     if (this.socket || this.retainCount === 0) return;
 
     let authProtocol: string;
+    let sessionToken: string | null = null;
     if (this.auth.kind === 'local') {
       // Desktop local socket: static nonce, no session read, no refresh.
       authProtocol = `vicoa-local.${this.auth.token}`;
     } else {
-      const token = await this.readSupabaseToken();
+      sessionToken = await this.readSupabaseToken();
       // Retainer may have left, or another connect() already ran, while awaiting.
       if (this.socket || this.retainCount === 0 || this.destroyed) return;
-      if (!token) {
+      if (!sessionToken) {
         this.scheduleReconnect();
         return;
       }
-      authProtocol = `vicoa-supabase.${token}`;
+      authProtocol = `vicoa-supabase.${sessionToken}`;
     }
 
     const socket = new WebSocket(this.url, ['vicoa-ws', authProtocol]);
@@ -612,7 +617,12 @@ class WsClient {
       this.resetLivenessTimer();
       this.handleFrame(event.data);
     };
-    socket.onclose = () => this.handleSocketDown(socket);
+    socket.onclose = (event) => {
+      if (event.code === CLOSE_UNAUTHORIZED && this.auth.kind === 'supabase') {
+        void leaveRejectedSession(sessionToken);
+      }
+      this.handleSocketDown(socket);
+    };
     socket.onerror = () => this.handleSocketDown(socket);
   }
 

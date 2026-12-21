@@ -1,4 +1,6 @@
 import { redirect } from 'next/navigation';
+import { isBuiltinAuth } from '@/lib/auth/auth-provider';
+import { isBuiltinSessionRefused } from '@/lib/auth/builtin-server';
 import { getSupabaseUser } from '@/lib/auth/supabase-helpers';
 import {
   authedRedirectAllowedOrigins,
@@ -19,7 +21,7 @@ export async function redirectAuthenticatedUser(redirectParam?: string) {
 
   const user = await getSupabaseUser();
 
-  if (user) {
+  if (user && !(isBuiltinAuth() && (await isBuiltinSessionRefused()))) {
     redirect(target);
   }
 }
