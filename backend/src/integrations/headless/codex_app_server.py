@@ -988,7 +988,7 @@ class CodexAppServerSession:
             # not allowed on the user's auth tier) — without this, the user
             # types a message and nothing happens, ever.
             await self._send_error_to_vicoa(error, prefix="Codex turn failed")
-        await self._set_status(_STATUS_AWAITING_INPUT)
+        await self._set_status(_STATUS_AWAITING_INPUT, turn_end=status == "completed")
         # Flush the context window captured from tokenUsage notifications
         # during this turn (rate limits flush eagerly on their own event).
         await self._flush_usage()
@@ -1081,7 +1081,7 @@ class CodexAppServerSession:
             settings["developer_instructions"] = self.system_prompt.strip()
         return settings
 
-    async def _set_status(self, new_status: str) -> None:
+    async def _set_status(self, new_status: str, *, turn_end: bool = False) -> None:
         """Update local status and best-effort POST to vicoa-server.
 
         Vicoa-server stores ``instance.status`` as the chat surface label
@@ -1098,7 +1098,7 @@ class CodexAppServerSession:
             return
         try:
             await self.vicoa_client.update_agent_instance_status(
-                self.instance_id, new_status
+                self.instance_id, new_status, turn_end=turn_end
             )
         except Exception:
             # Status updates are advisory. Don't crash the session if the

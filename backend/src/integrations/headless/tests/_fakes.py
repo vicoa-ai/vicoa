@@ -12,7 +12,17 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from typing import Any, AsyncIterator, Callable, Dict, List, Optional, Sequence, Union
+from typing import (
+    Any,
+    AsyncIterator,
+    Callable,
+    Dict,
+    List,
+    Literal,
+    Optional,
+    Sequence,
+    Union,
+)
 
 from vicoa.sdk.exceptions import TimeoutError as VicoaTimeoutError
 from vicoa.sdk.models import (
@@ -115,6 +125,7 @@ class FakeAsyncVicoaClient:
         self.patch_calls: List[Dict[str, Any]] = []
         self.end_session_calls: List[str] = []
         self.mark_requires_input_calls: List[str] = []
+        self.turn_end_writes: List[Literal["status", "mark"]] = []
         self.mark_consumed_calls: List[str] = []
         self.mark_steered_calls: List[str] = []
         self.requeue_calls: List[str] = []
@@ -192,7 +203,11 @@ class FakeAsyncVicoaClient:
         self,
         agent_instance_id: Union[str, uuid.UUID],
         status: str,
+        *,
+        turn_end: bool = False,
     ) -> None:
+        if turn_end:
+            self.turn_end_writes.append("status")
         self.status_calls.append(
             {
                 "agent_instance_id": str(agent_instance_id),
@@ -401,8 +416,10 @@ class FakeAsyncVicoaClient:
             await asyncio.Event().wait()
 
     async def mark_message_requires_input(
-        self, message_id: Union[str, uuid.UUID]
+        self, message_id: Union[str, uuid.UUID], *, turn_end: bool = False
     ) -> List[Dict[str, Any]]:
+        if turn_end:
+            self.turn_end_writes.append("mark")
         self.mark_requires_input_calls.append(str(message_id))
         return []
 

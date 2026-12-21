@@ -412,7 +412,9 @@ def test_stop_reason_end_turn_sets_awaiting_input_without_noise() -> None:
 
     _run_prompt(wrapper, "end_turn")
 
-    vc.update_agent_instance_status.assert_called_with(_INSTANCE_ID, "AWAITING_INPUT")
+    vc.update_agent_instance_status.assert_called_with(
+        _INSTANCE_ID, "AWAITING_INPUT", turn_end=True
+    )
     assert not any("declined" in text for text in _feedback_texts(vc))
 
 
@@ -423,6 +425,9 @@ def test_stop_reason_max_tokens_is_surfaced_to_user() -> None:
     _run_prompt(wrapper, "max_tokens")
 
     assert any("token limit" in text for text in _feedback_texts(vc))
+    vc.update_agent_instance_status.assert_called_with(
+        _INSTANCE_ID, "AWAITING_INPUT", turn_end=False
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -465,7 +470,9 @@ def test_drain_coalesces_burst_into_one_prompt() -> None:
     # Every message's queued badge is cleared, not just the first.
     consumed = [c.args[0] for c in vc.mark_message_consumed.call_args_list]
     assert consumed == ["m1", "m2", "m3"]
-    vc.update_agent_instance_status.assert_called_with(_INSTANCE_ID, "ACTIVE")
+    vc.update_agent_instance_status.assert_called_with(
+        _INSTANCE_ID, "ACTIVE", turn_end=False
+    )
 
 
 def test_drain_holds_messages_while_a_prompt_is_in_flight() -> None:

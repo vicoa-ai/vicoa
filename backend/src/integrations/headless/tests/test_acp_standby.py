@@ -153,8 +153,10 @@ class _FakeVicoa:
         self.agent_posts.append(content)
         return _MessageResponse()
 
-    def update_agent_instance_status(self, instance_id: str, status: str) -> None:
-        del instance_id
+    def update_agent_instance_status(
+        self, instance_id: str, status: str, *, turn_end: bool = False
+    ) -> None:
+        del instance_id, turn_end
         self.events.append(f"update_agent_instance_status:{status}")
 
     def end_session(self, instance_id: str) -> None:

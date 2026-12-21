@@ -1485,7 +1485,7 @@ def test_vicoa_opencode_runs_vicoas_copy_with_self_update_off(
         def __exit__(self, *exc: Any) -> None:
             return None
 
-        def update_agent_instance_status(self, *args: Any) -> None:
+        def update_agent_instance_status(self, *args: Any, **kwargs: Any) -> None:
             return None
 
         def end_session(self, *args: Any) -> None:

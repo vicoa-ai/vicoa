@@ -133,3 +133,124 @@ def test_acp_status_write_normal_when_not_stopping():
     w._set_agent_status("AWAITING_INPUT")
 
     w.vicoa_client.update_agent_instance_status.assert_called_once()
+
+
+# --------------------------------------------------------------------------
+# Marking the end of a turn (protocol/self_archive.py)
+# --------------------------------------------------------------------------
+
+_SETTLING_MODULE_BY_HEARTBEAT_MODULE = {
+    "integrations.headless.claude_code": "integrations.headless.claude_code",
+    "integrations.headless.codex_native": "integrations.headless.codex_app_server",
+    "integrations.headless.acp_base": "integrations.headless.acp_base",
+    "integrations.headless.pi_family.runner": "integrations.headless.pi_family.session",
+    "integrations.headless.antigravity.runner": (
+        "integrations.headless.antigravity.session"
+    ),
+}
+
+
+def test_every_wrapper_with_a_heartbeat_marks_its_turn_ends():
+    """The stamp tells the CLI the agent's archive request will be carried
+    out; a wrapper that never marks a turn's end would leave it unanswered."""
+    import importlib
+    from pathlib import Path
+
+    import integrations
+
+    root = Path(integrations.__file__).parent
+    users = {
+        ".".join(("integrations", *path.relative_to(root).with_suffix("").parts))
+        for path in root.rglob("*.py")
+        if "tests" not in path.parts
+        and path.name != "heartbeat.py"
+        and "SessionHeartbeat(" in path.read_text()
+    }
+    assert users == set(_SETTLING_MODULE_BY_HEARTBEAT_MODULE)
+    for settles in _SETTLING_MODULE_BY_HEARTBEAT_MODULE.values():
+        assert "turn_end=" in inspect.getsource(importlib.import_module(settles))
+
+
+async def test_codex_interrupted_turn_is_not_a_turn_end():
+    from unittest.mock import AsyncMock
+
+    from integrations.headless.codex_app_server import CodexAppServerSession
+
+    s = CodexAppServerSession.__new__(CodexAppServerSession)
+    s._turn_completed = None
+    s._set_status = AsyncMock()
+    s._flush_usage = AsyncMock()
+
+    await s._handle_turn_completed({"turn": {"id": "t", "status": "interrupted"}})
+
+    s._set_status.assert_awaited_once_with("AWAITING_INPUT", turn_end=False)
+
+
+def _pi_session():
+    from unittest.mock import AsyncMock, MagicMock
+
+    from integrations.headless.pi_family.session import PiRuntimeSession
+
+    s = PiRuntimeSession.__new__(PiRuntimeSession)
+    s._settle_task = None
+    s._turn_done = None
+    s._mapper = MagicMock()
+    s._set_status = AsyncMock()
+    s._flush_usage = AsyncMock()
+    return s
+
+
+async def test_pi_settled_turn_is_a_turn_end():
+    s = _pi_session()
+
+    await s._settle_turn()
+
+    s._set_status.assert_awaited_once_with("AWAITING_INPUT", turn_end=True)
+
+
+async def test_pi_turn_settled_by_the_watchdog_is_not_a_turn_end():
+    s = _pi_session()
+
+    await s._settle_turn(settled_by_watchdog=True)
+
+    s._set_status.assert_awaited_once_with("AWAITING_INPUT", turn_end=False)
+
+
+def _acp_prompting():
+    import threading
+
+    w = _acp_wrapper()
+    w._prompt_cancel_event = threading.Event()
+    return w
+
+
+def test_acp_turn_the_agent_ended_is_a_turn_end():
+    assert _acp_prompting()._ended_its_turn("end_turn") is True
+
+
+@pytest.mark.parametrize("stop_reason", ["max_tokens", "refusal", "cancelled", ""])
+def test_acp_turn_cut_short_is_not_a_turn_end(stop_reason: str):
+    assert _acp_prompting()._ended_its_turn(stop_reason) is False
+
+
+def test_acp_cancelled_prompt_is_not_a_turn_end():
+    w = _acp_prompting()
+    w._prompt_cancel_event.set()
+
+    assert w._ended_its_turn("end_turn") is False
+
+
+def test_acp_turn_end_goes_on_both_writes():
+    w = _acp_wrapper()
+    w._awaiting_input_requested_for_message_id = None
+    w.last_message_id = "msg-1"
+    w.vicoa_client.mark_message_requires_input.return_value = []
+
+    w._set_awaiting_input_state(turn_end=True)
+
+    w.vicoa_client.update_agent_instance_status.assert_called_once_with(
+        "inst-1", "AWAITING_INPUT", turn_end=True
+    )
+    w.vicoa_client.mark_message_requires_input.assert_called_once_with(
+        "msg-1", turn_end=True
+    )

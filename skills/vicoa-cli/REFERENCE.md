@@ -220,7 +220,16 @@ auto-continue automation: run it against a session once its rate-limit window
 Archives each session: the `COMPLETED` status the app's Archive sets, so it
 leaves the open list. A linked task is left as it is. Reports every session and
 carries on past a refusal, exiting 1 if any failed; `--json` prints
-`[{id, archived, error}]`. Full UUIDs only.
+`[{id, archived, after_turn, error}]`. Full UUIDs only.
+
+The session the command runs in (`$VICOA_AGENT_INSTANCE_ID`) is archived when
+the agent's current turn ends, not at once: archiving stops the agent, and its
+last reply would be lost. Its row reads `"after_turn": true` and the command
+exits 0. A message from the user before the turn ends cancels it (Stop counts),
+and a turn that fails doesn't archive. A session run in a terminal (`vicoa
+claude`) is archived at once, since archiving doesn't stop it. Where what runs
+the session, or the server, is older than this, the command refuses rather than
+cut the turn off.
 
 ### `vicoa session share [session_id]`
 

@@ -357,6 +357,8 @@ Archive sessions, the same as Archive in the app: each one leaves the list of op
 vicoa session archive <SESSION_ID> [<SESSION_ID> ...]
 ```
 
+An agent can archive its own session with `vicoa session archive "$VICOA_AGENT_INSTANCE_ID"`, for example at the end of an automation's run. That archive waits until the agent's current turn ends, so its last reply still reaches the chat. A message from you before then cancels it.
+
 To archive a worktree's sessions and remove the worktree in one go, use [`vicoa worktree remove`](#vicoa-worktree-remove).
 
 ### vicoa session share

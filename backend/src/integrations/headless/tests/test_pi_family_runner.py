@@ -203,7 +203,9 @@ class StubClient:
     async def send_message(self, **kwargs):
         self.rows.append(kwargs.get("content", ""))
 
-    async def update_agent_instance_status(self, _instance_id, status):
+    async def update_agent_instance_status(
+        self, _instance_id, status, *, turn_end=False
+    ):
         self.statuses.append(status)
 
     async def mark_message_consumed(self, message_id, *, steered=False):

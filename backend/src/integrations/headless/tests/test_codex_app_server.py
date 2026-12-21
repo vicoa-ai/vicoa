@@ -217,6 +217,7 @@ async def test_turn_yields_agent_message_row():
 
     # Session returned to awaiting_input after turn/completed
     assert session.status == "AWAITING_INPUT"
+    assert vicoa_client.turn_end_writes == ["status"]
 
 
 async def test_turn_with_image_attachments_sends_local_image_items(

@@ -2181,7 +2181,7 @@ class ACPWrapperBase(ABC):
                 and not self._prompt_cancel_event.is_set()
             ):
                 self._report_empty_turn(stop_reason)
-            self._set_awaiting_input_state()
+            self._set_awaiting_input_state(turn_end=self._ended_its_turn(stop_reason))
         except Exception as e:
             interrupted = (
                 self._prompt_cancel_event.is_set() or "interrupted locally" in str(e)
@@ -3320,7 +3320,7 @@ class ACPWrapperBase(ABC):
         header = self._acp_tool_header(update, view=view)
         self._forward_agent_text(f"{header}\n{body}")
 
-    def _set_agent_status(self, status: str) -> None:
+    def _set_agent_status(self, status: str, *, turn_end: bool = False) -> None:
         """Best-effort status update for current agent instance."""
         if not self.vicoa_client or not self.config.agent_instance_id:
             return
@@ -3333,7 +3333,7 @@ class ACPWrapperBase(ABC):
 
         try:
             self.vicoa_client.update_agent_instance_status(
-                self.config.agent_instance_id, status
+                self.config.agent_instance_id, status, turn_end=turn_end
             )
             self.log(f"[Vicoa] Agent status set to {status}")
         except AuthenticationError:
@@ -3343,17 +3343,20 @@ class ACPWrapperBase(ABC):
         except Exception as e:
             self.log(f"[WARNING] Failed to update agent status to {status}: {e}")
 
-    def _set_awaiting_input_state(self) -> None:
+    def _ended_its_turn(self, stop_reason: str) -> bool:
+        return stop_reason == "end_turn" and not self._prompt_cancel_event.is_set()
+
+    def _set_awaiting_input_state(self, *, turn_end: bool = False) -> None:
         """Mark session as awaiting input and trigger user-input request."""
         self._awaiting_after_next_agent_output = False
-        self._set_agent_status("AWAITING_INPUT")
+        self._set_agent_status("AWAITING_INPUT", turn_end=turn_end)
 
         if self.vicoa_client and self.last_message_id:
             if self._awaiting_input_requested_for_message_id == self.last_message_id:
                 return
             try:
                 queued_messages = self.vicoa_client.mark_message_requires_input(
-                    self.last_message_id
+                    self.last_message_id, turn_end=turn_end
                 )
                 self._awaiting_input_requested_for_message_id = self.last_message_id
                 for queued in queued_messages:

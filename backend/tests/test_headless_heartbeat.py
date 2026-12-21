@@ -292,3 +292,85 @@ def test_sync_heartbeat_honours_the_server_cadence():
         time.sleep(0.02)
     hb.stop()
     assert waits and 118.0 <= waits[0] <= 122.0
+
+
+# --------------------------------------------------------------------------
+# The self_archive stamp (protocol/self_archive.py)
+# --------------------------------------------------------------------------
+
+
+class _PatchingAsyncClient(_FakeAsyncClient):
+    def __init__(self, patch_failures: int = 0) -> None:
+        super().__init__()
+        self.patches: list[tuple[str, dict]] = []
+        self._patch_failures = patch_failures
+
+    async def patch_agent_instance(
+        self, agent_instance_id: str, *, instance_metadata: dict
+    ) -> dict:
+        if self._patch_failures:
+            self._patch_failures -= 1
+            raise RuntimeError("network down")
+        self.patches.append((agent_instance_id, instance_metadata))
+        return {}
+
+
+_STAMP = {"self_archive": "after_turn"}
+
+
+async def test_async_heartbeat_stamps_self_archive_before_the_first_beat():
+    client = _PatchingAsyncClient()
+    hb = AsyncSessionHeartbeat("inst-4", client, interval=5.0)
+    hb.start()
+    try:
+        for _ in range(60):
+            if client.calls:
+                break
+            await asyncio.sleep(0.05)
+    finally:
+        await hb.stop()
+
+    assert client.patches == [("inst-4", _STAMP)]
+
+
+async def test_async_heartbeat_retries_the_stamp_until_it_lands():
+    client = _PatchingAsyncClient(patch_failures=1)
+    hb = AsyncSessionHeartbeat("inst-5", client, interval=5.0)
+
+    await hb._stamp()
+    assert client.patches == []
+    await hb._stamp()
+    await hb._stamp()
+
+    assert client.patches == [("inst-5", _STAMP)]
+
+
+def test_sync_heartbeat_stamps_self_archive_once():
+    class _Http(_FakeHttpSession):
+        def __init__(self) -> None:
+            super().__init__()
+            self.patches: list[tuple[str, dict]] = []
+            self.patch_status = 503
+
+        def patch(self, url: str, json: dict, timeout: float | None = None):
+            self.patches.append((url, json))
+            return _FakeResp(self.patch_status)
+
+    http = _Http()
+    hb = SessionHeartbeat("inst-6", "https://agents.example/", http)
+
+    hb._stamp()
+    http.patch_status = 200
+    hb._stamp()
+    hb._stamp()
+
+    assert (
+        http.patches
+        == [
+            (
+                "https://agents.example/api/v1/agent-instances/inst-6",
+                {"instance_metadata": _STAMP},
+            )
+        ]
+        * 2
+    )

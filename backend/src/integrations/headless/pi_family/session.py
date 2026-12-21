@@ -683,10 +683,10 @@ class PiRuntimeSession:
         if task is not None and not task.done():
             task.cancel()
 
-    async def _settle_turn(self) -> None:
+    async def _settle_turn(self, *, settled_by_watchdog: bool = False) -> None:
         self._cancel_settle()
         self._mapper.reset_message()
-        await self._set_status(_STATUS_AWAITING_INPUT)
+        await self._set_status(_STATUS_AWAITING_INPUT, turn_end=not settled_by_watchdog)
         await self._flush_usage()
         self._finish_turn()
 
@@ -722,7 +722,7 @@ class PiRuntimeSession:
             logger.warning(
                 "pi_family: no output for %.0fs with a turn open; settling", idle
             )
-            await self._settle_turn()
+            await self._settle_turn(settled_by_watchdog=True)
 
     def _on_transport_closed(self, reason: str) -> None:
         """The child died on its own. Unpark the turn and surface why."""
@@ -998,13 +998,13 @@ class PiRuntimeSession:
         except Exception:
             logger.exception("pi_family: send_message failed (%d chars)", len(content))
 
-    async def _set_status(self, new_status: str) -> None:
+    async def _set_status(self, new_status: str, *, turn_end: bool = False) -> None:
         self.status = new_status
         if self.stopping and new_status.upper() not in _WRAPPER_STOP_STATUSES:
             return
         try:
             await self.vicoa_client.update_agent_instance_status(
-                self.instance_id, new_status
+                self.instance_id, new_status, turn_end=turn_end
             )
         except Exception:
             # Advisory: the next transition re-syncs.

@@ -23,6 +23,16 @@ class MarkMessageConsumedRequest(BaseModel):
     steered: bool = False
 
 
+class RequestUserInputRequest(BaseModel):
+    """Optional body for `PATCH /messages/{id}/request-input`.
+
+    `turn_end` marks the end of a turn that completed normally
+    (`protocol/self_archive.py`).
+    """
+
+    turn_end: bool = False
+
+
 class RegisterMachineRequest(BaseModel):
     machine_id: str | None = Field(
         default=None,

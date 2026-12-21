@@ -424,7 +424,23 @@ async def test_background_subagent_output_streams_after_turn_end(make_runner):
     assert any("Found 3 call sites." in c for c in contents)
     assert any("The background agent found 3 call sites." in c for c in contents)
     assert len(fake_vicoa.mark_requires_input_calls) == 1
+    assert fake_vicoa.turn_end_writes == ["mark"]
     assert runner._pending_background_tasks == set()
+    await runner._stop_stream_reader()
+
+
+@pytest.mark.asyncio
+async def test_a_completed_turn_marks_its_end(make_runner):
+    runner, fake_vicoa, sentinel = _wire_runner(
+        make_runner, [_child_assistant_text_main("done"), _result()]
+    )
+
+    result = await asyncio.wait_for(
+        runner.run_conversation_turn(InboundUserMessage("go")), timeout=5
+    )
+
+    assert result is sentinel
+    assert fake_vicoa.turn_end_writes == ["mark"]
     await runner._stop_stream_reader()
 
 
@@ -701,6 +717,7 @@ async def test_watchdog_settles_wedged_background_work(make_runner, monkeypatch)
         watchdog.cancel()
 
     assert runner._pending_background_tasks == set()
+    assert fake_vicoa.turn_end_writes == []
 
 
 @pytest.mark.asyncio
