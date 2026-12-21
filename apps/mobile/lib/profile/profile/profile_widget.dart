@@ -13,7 +13,6 @@ import 'dart:math';
 import 'dart:ui';
 import '/custom_code/actions/index.dart' as actions;
 import '/flutter_flow/custom_functions.dart' as functions;
-import 'package:purchases_ui_flutter/purchases_ui_flutter.dart';
 import '/index.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -22,6 +21,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
+import 'package:superwallkit_flutter/superwallkit_flutter.dart';
 import 'profile_model.dart';
 export 'profile_model.dart';
 
@@ -70,6 +70,18 @@ class _ProfileWidgetState extends State<ProfileWidget>
         _subscriptionProvider = provider;
       });
     }
+  }
+
+  Future<void> _presentCustomerCenter() {
+    final defaults = CustomerCenterConfiguration.defaultConfiguration;
+    return Superwall.shared.presentCustomerCenter(
+      configuration: CustomerCenterConfiguration(
+        managementScreen: defaults.managementScreen,
+        noPurchasesScreen: defaults.noPurchasesScreen,
+        support: const CustomerCenterSupport(email: 'hi@vicoa.ai'),
+        showsAccountDetails: false,
+      ),
+    );
   }
 
   @override
@@ -2177,10 +2189,8 @@ class _ProfileWidgetState extends State<ProfileWidget>
                     child: Column(
                       mainAxisSize: MainAxisSize.max,
                       children: [
-                        if (_subscriptionProvider != 'stripe' && (
-                          FFAppState().user.revenueCatId.isNotEmpty && 
-                          FFAppState().user.superWallUserId.isNotEmpty 
-                        ))
+                        if (_subscriptionProvider != 'stripe' &&
+                            FFAppState().user.superWallUserId.isNotEmpty)
                           InkWell(
                             splashColor: Colors.transparent,
                             focusColor: Colors.transparent,
@@ -2190,7 +2200,7 @@ class _ProfileWidgetState extends State<ProfileWidget>
                               logFirebaseEvent(
                                   'PROFILE_PAGE_customer_center_ON_TAP');
                               HapticFeedback.lightImpact();
-                              await RevenueCatUI.presentCustomerCenter();
+                              await _presentCustomerCenter();
                             },
                             child: Container(
                               width: double.infinity,
