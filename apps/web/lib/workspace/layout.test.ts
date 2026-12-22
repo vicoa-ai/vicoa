@@ -343,6 +343,19 @@ describe('moving and splitting tabs', () => {
     layout = updateTabRef(layout, edit?.id ?? '', file('x.ts', 'diff'));
     expect(shape(layout.root)).toEqual({ row: [['chat:a'], ['file:diff:x.ts']] });
   });
+
+  it("takes a task tab back to the Tasks list in place, closing the list's old tab", () => {
+    const base = defaultLayout('a');
+    let layout = openBeside(base, { kind: 'tasks' }, base.root.id);
+    const side = groupOf(layout, 'tasks').id;
+    layout = openTab(layout, task('t1'), { groupId: side });
+    layout = openTab(layout, task('t2'), { groupId: side });
+    const t1 = groupOf(layout, 'task:t1').tabs.find((t) => tabKey(t.ref) === 'task:t1');
+    layout = activateTab(layout, t1?.id ?? '');
+    layout = updateTabRef(layout, t1?.id ?? '', { kind: 'tasks' });
+    expect(shape(layout.root)).toEqual({ row: [['chat:a'], ['tasks', 'task:t2']] });
+    expect(groupOf(layout, 'tasks').activeTabId).toBe(t1?.id);
+  });
 });
 
 describe('ensureChat', () => {

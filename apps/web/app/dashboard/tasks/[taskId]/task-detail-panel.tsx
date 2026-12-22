@@ -4,9 +4,9 @@
 // page's own content (a ~360–700px peek panel). Everything the task page has
 // that you need to answer a task, nothing that needs the page's width:
 //
-// - a header of identifier + project with the two ways out (Start session,
-//   Open task), the title, and the key properties as one wrapping row of pills
-//   (status, priority, due date when set, labels) instead of the page's rail;
+// - a header of the breadcrumb and the two ways out (Start session, Open
+//   task), the title, and the key properties as one wrapping row of pills
+//   instead of the page's rail;
 // - the description and its reactions, sub-tasks only when there are some;
 // - the task's sessions (the page's rail list) only when there are some;
 // - the timeline, then the composer. Answering an agent's question is a plain
@@ -24,7 +24,7 @@ import {
   DatePickerPill,
   LabelPickerPill,
   PriorityPickerPill,
-  projectLabel,
+  ProjectPickerPill,
   StatusPickerPill,
   toDateOnly,
   dateOnlyToLocalDate,
@@ -34,6 +34,7 @@ import { TaskDispatchChip } from '@/components/dashboard/task-dispatch-chip';
 import { CommentComposer } from './comment-composer';
 import { EditableDescription, EditableTitle } from './inline-fields';
 import { ParentTaskLink, SubTasksSection } from './sub-tasks';
+import { TaskBreadcrumb } from './task-breadcrumb';
 import { CreatedInSession, ReactionRow, TaskTimeline } from './task-timeline';
 import { TaskSessionList } from './task-sessions';
 import { composerWake, type TaskDetailModel } from './use-task-detail';
@@ -49,6 +50,7 @@ export function TaskDetailPanel({
   onStartSession,
   onOpenSession,
   onRequestDeleteComment,
+  onBack,
   children,
 }: {
   task: TaskResponse;
@@ -59,6 +61,7 @@ export function TaskDetailPanel({
   onOpenSession?: (sessionId: string) => void;
   /** Opens the delete confirmation (held by <TaskDetail>). */
   onRequestDeleteComment: (commentId: string) => void;
+  onBack?: () => void;
   /** The dialogs, mounted inside the column like the page mounts them. */
   children?: React.ReactNode;
 }) {
@@ -97,12 +100,7 @@ export function TaskDetailPanel({
     <div className={cn('space-y-5 px-4 py-4', className)}>
       <div className="space-y-2.5">
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          {task.identifier && (
-            <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] tracking-tight">
-              {task.identifier}
-            </span>
-          )}
-          <span className="min-w-0 truncate">{projectLabel(project)}</span>
+          <TaskBreadcrumb identifier={task.identifier} onBack={onBack} />
           <div className="-my-1 ml-auto flex shrink-0 items-center gap-0.5">
             {/* Owner only, as on the page's rail: a session runs on your own
                 machine and links back to the task. */}
@@ -147,6 +145,11 @@ export function TaskDetailPanel({
           <PriorityPickerPill
             priority={task.priority}
             onSelect={(priority) => void patchTask({ priority })}
+          />
+          <ProjectPickerPill
+            projects={projects}
+            projectId={task.project_id}
+            onSelect={(projectId) => void patchTask({ project_id: projectId })}
           />
           {task.due_date && (
             <DatePickerPill

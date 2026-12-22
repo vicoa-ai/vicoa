@@ -758,6 +758,12 @@ export function TaskTabBody({ tab }: TabBodyProps) {
     (taskId: string, subtaskIds: string[]) => wsRef.current.startTaskSession(taskId, subtaskIds, groupId),
     [wsRef, groupId],
   );
+  // Back to the list in this same tab, so browsing tasks from it doesn't
+  // leave a tab behind for each one.
+  const backToTasks = useCallback(
+    () => wsRef.current.update((l) => updateTabRef(l, tab.id, { kind: 'tasks' })),
+    [wsRef, tab.id],
+  );
   const containerRef = useRef<HTMLDivElement>(null);
   // Measured before paint, so a wide tab never shows the column first.
   const [wide, setWide] = useState(false);
@@ -777,8 +783,8 @@ export function TaskTabBody({ tab }: TabBodyProps) {
         <TaskDetail
           taskId={tab.ref.taskId}
           variant={wide ? 'page' : 'panel'}
-          backLink={false}
           className="px-5 py-4"
+          onBack={wsRef.current.isOwner ? backToTasks : undefined}
           onOpenSession={(id) => router.push(`/dashboard/sessions/${id}`)}
           onStartSession={wsRef.current.isOwner ? startSession : undefined}
         />
