@@ -9,11 +9,11 @@
  * stored flags), so it can't drift out of the real state. One call,
  * `GET /onboarding`, answers all four with cheap existence checks:
  *
- *   • Connect a coding agent   → one of their machines has an agent installed, or
- *                                they have any session
- *   • Send your first message  → a user-sent message in one of their sessions
- *   • Create a task            → a task on one of their own projects (or unfiled)
- *   • Create an automation     → they own an automation
+ *   • Connect an agent      → one of their machines has an agent installed, or
+ *                             they have any session
+ *   • Send a message        → a user-sent message in one of their sessions
+ *   • Create a task         → a task on one of their own projects (or unfiled)
+ *   • Create an automation  → they own an automation
  *
  * (The message step used to read `total_user_messages` from `/activity`, an
  * all-time count that timed out on large accounts, so the people who had sent
@@ -49,16 +49,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import posthog from 'posthog-js';
-import {
-  Check,
-  ChevronDown,
-  Bot,
-  MessageCirclePlus,
-  ListTodo,
-  X,
-  type LucideIcon,
-} from 'lucide-react';
-import { AutomationIcon } from '@/components/dashboard/automation-icon';
+import { Check, ChevronDown, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { readBrowserIdentity } from '@/lib/auth/browser-token';
 import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
@@ -84,8 +75,6 @@ const EMPTY_CHECKS: Checks = {
 interface Step {
   id: StepId;
   label: string;
-  hint: string;
-  icon: LucideIcon;
   done: boolean;
   onClick: () => void;
 }
@@ -273,34 +262,26 @@ export function SetupChecklist() {
   const steps: Step[] = [
     {
       id: 'connect',
-      label: 'Connect a coding agent',
-      hint: 'Claude Code, Codex, OpenCode, and more',
-      icon: Bot,
+      label: 'Connect an agent',
       done: checks.connect,
       // The new-session page has the install panel for a machine without agents.
       onClick: () => go('connect', () => router.push('/dashboard/sessions/new')),
     },
     {
       id: 'message',
-      label: 'Send your first message',
-      hint: 'Start a new session and send message',
-      icon: MessageCirclePlus,
+      label: 'Send a message',
       done: checks.message,
       onClick: () => go('message', () => router.push('/dashboard/sessions/new')),
     },
     {
       id: 'task',
       label: 'Create a task',
-      hint: 'Track what to build next',
-      icon: ListTodo,
       done: checks.task,
       onClick: () => go('task', () => router.push('/dashboard/tasks')),
     },
     {
       id: 'automation',
       label: 'Create an automation',
-      hint: 'Schedule recurring agent runs',
-      icon: AutomationIcon,
       done: checks.automation,
       onClick: () => go('automation', () => router.push('/dashboard/automation')),
     },
@@ -397,13 +378,11 @@ export function SetupChecklist() {
       ) : (
         <div className="w-full overflow-hidden rounded-lg border border-border/60 bg-muted/40 shadow-sm">
           {/* Header */}
-          <div className="flex items-center justify-between gap-2 px-3.5 pt-3 pb-2.5">
-            <div className="flex flex-col">
-              <span className="text-sm font-medium text-foreground">Onboarding</span>
-              <span className="text-xs text-muted-foreground">
-                {completed} of {total} done
-              </span>
-            </div>
+          <div className="flex items-center gap-2 px-3.5 py-1.5 text-sm">
+            <span className="font-medium text-foreground">Onboarding</span>
+            <span className="ml-auto text-muted-foreground">
+              {completed}/{total}
+            </span>
             <div className="flex items-center gap-0.5">
               <button
                 type="button"
@@ -433,51 +412,36 @@ export function SetupChecklist() {
           </div>
 
           {/* Steps */}
-          <div className="p-1.5">
-            {steps.map((step) => {
-              const StepIcon = step.icon;
-              return (
-                <button
-                  key={step.id}
-                  type="button"
-                  onClick={step.onClick}
-                  className="group flex w-full cursor-pointer items-center gap-3 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-muted/50"
+          <div className="p-1 pt-1.5">
+            {steps.map((step) => (
+              <button
+                key={step.id}
+                type="button"
+                onClick={step.onClick}
+                className="group flex w-full cursor-pointer items-center gap-3 rounded-lg px-2.5 py-1.5 text-left transition-colors hover:bg-muted/50"
+              >
+                {/* Check circle — small, always visible (not hover-only) */}
+                <span
+                  className={cn(
+                    'flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors',
+                    step.done
+                      ? 'border-primary bg-primary text-primary-foreground'
+                      : 'border-muted-foreground/50 text-transparent group-hover:border-primary/60',
+                  )}
                 >
-                  {/* Check circle — small, always visible (not hover-only) */}
-                  <span
-                    className={cn(
-                      'flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors',
-                      step.done
-                        ? 'border-primary bg-primary text-primary-foreground'
-                        : 'border-muted-foreground/50 text-transparent group-hover:border-primary/60',
-                    )}
-                  >
-                    <Check className="h-2.5 w-2.5" strokeWidth={3} />
-                  </span>
+                  <Check className="h-2.5 w-2.5" strokeWidth={3} />
+                </span>
 
-                  <span className="flex min-w-0 flex-1 flex-col">
-                    <span
-                      className={cn(
-                        'truncate text-sm',
-                        step.done ? 'text-muted-foreground line-through' : 'text-foreground',
-                      )}
-                    >
-                      {step.label}
-                    </span>
-                    {!step.done && (
-                      <span className="truncate text-xs text-muted-foreground/70">{step.hint}</span>
-                    )}
-                  </span>
-
-                  <StepIcon
-                    className={cn(
-                      'h-4 w-4 shrink-0',
-                      step.done ? 'text-muted-foreground/40' : 'text-muted-foreground/70',
-                    )}
-                  />
-                </button>
-              );
-            })}
+                <span
+                  className={cn(
+                    'min-w-0 flex-1 truncate text-sm',
+                    step.done ? 'text-muted-foreground line-through' : 'text-foreground',
+                  )}
+                >
+                  {step.label}
+                </span>
+              </button>
+            ))}
           </div>
         </div>
       )}
