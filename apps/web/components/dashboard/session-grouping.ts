@@ -5,7 +5,7 @@ import {
   type ProjectResponse,
 } from '@/lib/backend-api';
 import { isOwnTeamProject } from '@/lib/shared-with-me';
-import { isManagedWorktreePath } from '@/lib/worktree-selection';
+import { comparableFolderPath, isManagedWorktreePath, isWindowsFolder } from '@/lib/worktree-selection';
 
 /**
  * Shared session filter + group-by logic for the sidebars.
@@ -252,10 +252,12 @@ export interface LiveWorktree {
   prunable?: boolean;
 }
 
-/** Folder-path identity: trailing slashes never make two paths differ. */
+/** Folder-path identity: trailing separators never make two paths differ (a
+ *  Windows folder's `\` among them), and a root keeps its own. */
 export function normalizeWorktreePath(path: string): string {
-  const trimmed = path.replace(/\/+$/, '');
-  return trimmed || path;
+  if (!isWindowsFolder(path)) return path.replace(/\/+$/, '') || path;
+  const trimmed = path.replace(/[\\/]+$/, '');
+  return /^[A-Za-z]:$/.test(trimmed) ? path.slice(0, 3) : trimmed || path;
 }
 
 /**
@@ -487,7 +489,7 @@ export function gitViewKey(projectKey: string, machineId: string | null): string
 /** Claude Code's own scratch worktrees (`EnterWorktree`) — agent-internal, so
  *  one with no Vicoa session in it is noise in a sidebar, not a workspace. */
 export function isAgentScratchWorktree(path: string): boolean {
-  return path.includes('/.claude/worktrees/');
+  return comparableFolderPath(path).includes('/.claude/worktrees/');
 }
 
 /**
@@ -496,11 +498,15 @@ export function isAgentScratchWorktree(path: string): boolean {
  * so a session in a gone one stays missing.
  */
 function containingWorktreeFolder(folder: string, live: ReadonlyMap<string, LiveWorktree>): string | null {
+  const target = comparableFolderPath(folder);
   let best: string | null = null;
-  for (const candidate of live.keys()) {
-    if (best !== null && candidate.length <= best.length) continue;
-    if (folder !== candidate && !folder.startsWith(`${candidate}/`)) continue;
-    if (isAgentScratchWorktree(folder.slice(candidate.length))) continue;
+  for (const [candidate, worktree] of live) {
+    if (best !== null && candidate.length < best.length) continue;
+    const isDisplayPath = candidate === normalizeWorktreePath(worktree.display_path ?? '');
+    if (best !== null && candidate.length === best.length && !isDisplayPath) continue;
+    const within = comparableFolderPath(candidate);
+    if (target !== within && !target.startsWith(`${within}/`)) continue;
+    if (isAgentScratchWorktree(target.slice(within.length))) continue;
     best = candidate;
   }
   return best;

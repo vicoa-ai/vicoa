@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  comparableFolderPath,
   isManagedWorktreePath,
   machineSupportsWorktree,
   machineSupportsWorktreeName,
@@ -210,5 +211,32 @@ describe('isManagedWorktreePath', () => {
   });
   it('is false for an ordinary directory', () => {
     expect(isManagedWorktreePath('/u/projects/app')).toBe(false);
+  });
+  it('knows a Windows folder under either separator', () => {
+    expect(isManagedWorktreePath('~\\vicoa\\workspaces\\app-worktrees\\feat\\app')).toBe(true);
+    expect(isManagedWorktreePath('C:\\Users\\ada\\vicoa\\workspaces\\app-worktrees\\feat\\app')).toBe(true);
+    expect(isManagedWorktreePath('C:/Users/ada/vicoa/workspaces/app-worktrees/feat/app')).toBe(true);
+    expect(isManagedWorktreePath('~\\projects\\app')).toBe(false);
+  });
+  it('takes a `\\` in a macOS or Linux folder’s name as part of the name', () => {
+    expect(isManagedWorktreePath('/u/vicoa\\workspaces\\app')).toBe(false);
+  });
+});
+
+describe('comparableFolderPath', () => {
+  it('gives the daemon’s and git’s spelling of a Windows folder one form', () => {
+    expect(comparableFolderPath('D:\\work\\app')).toBe('d:/work/app');
+    expect(comparableFolderPath('D:/work/app')).toBe('d:/work/app');
+    expect(comparableFolderPath('~\\work\\app')).toBe('~/work/app');
+    expect(comparableFolderPath('\\\\server\\share\\app')).toBe('//server/share/app');
+  });
+  it('returns any other path as it is', () => {
+    expect(comparableFolderPath('/x/a\\b')).toBe('/x/a\\b');
+    expect(comparableFolderPath('~/a\\b')).toBe('~/a\\b');
+  });
+  it('never changes the length, which the sidebar ranks worktree folders by', () => {
+    for (const path of ['D:\\work\\app', 'C:/Users/ada', '~\\app', '\\\\server\\share', '/x/a\\b']) {
+      expect(comparableFolderPath(path)).toHaveLength(path.length);
+    }
   });
 });

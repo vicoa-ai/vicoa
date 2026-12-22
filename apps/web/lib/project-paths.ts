@@ -275,7 +275,7 @@ export function pickProjectMachine(
 
 /** `C:\…`, `C:/…` or a `\\server` share: a Windows path, which never carries
  * over to another machine's filesystem as written. */
-function isWindowsPath(path: string): boolean {
+export function isWindowsPath(path: string): boolean {
   return /^[A-Za-z]:[\\/]/.test(path) || path.startsWith('\\\\');
 }
 
