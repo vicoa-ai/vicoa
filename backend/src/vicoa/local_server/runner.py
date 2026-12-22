@@ -314,6 +314,7 @@ def run_daemon_with_local_listener(
     # auth_failed apart.
     cloud_status = CloudAuthStatus()
     daemon.on_cloud_status = cloud_status.set
+    daemon.retry_registration = True
     # Never create/persist user data in ~/.vicoa/local_store.db: chat flows
     # through the cloud in this mode, and the store only backs the local
     # socket's fetch/RPC shims (empty results, recent-directories) — keep it

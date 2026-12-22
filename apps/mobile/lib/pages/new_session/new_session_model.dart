@@ -1087,25 +1087,13 @@ class NewSessionModel extends FlutterFlowModel<NewSessionWidget>
   /// never a worktree or subfolder), else its home. Only the *default* reads
   /// this — the picker sheet lists projects, not this list.
   void _updateDirectoryForMachine(dynamic machine) {
-    final recentDirs = _getRecentDirectories(machine);
+    final recentDirs = recentDirectoriesOf(machine);
     if (recentDirs.isNotEmpty) {
       directoryController.text = recentDirs.first;
     } else {
       final homeDir = getMachineHomeDir(machine);
       directoryController.text = homeDir ?? '~/';
     }
-  }
-
-  List<String> _getRecentDirectories(dynamic machine) {
-    if (machine is Map) {
-      final dirs = machine['recent_directories'];
-      if (dirs is List) return dirs.map((d) => d.toString()).toList();
-      final metadata = machine['metadata'];
-      if (metadata is Map && metadata['recent_directories'] is List) {
-        return (metadata['recent_directories'] as List).map((d) => d.toString()).toList();
-      }
-    }
-    return [];
   }
 
   // Delegate to the shared machine_utils helpers so this screen and the
@@ -1204,7 +1192,7 @@ class NewSessionModel extends FlutterFlowModel<NewSessionWidget>
       return;
     }
     final savedDir = FFAppState().userPreferences.newSessionDirectory;
-    if (savedDir == null || savedDir.isEmpty) {
+    if (savedDir == null || savedDir.isEmpty || isLaunchFolder(savedDir)) {
       _updateDirectoryForMachine(machine);
       resetWorktreeSelection();
       return;

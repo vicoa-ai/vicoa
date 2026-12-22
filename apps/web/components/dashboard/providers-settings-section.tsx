@@ -69,6 +69,7 @@ import {
   type InstallOs,
 } from '@/lib/desktop-agent-install';
 import {
+  canProbeProvider,
   describeProbe,
   machineSupportsProviderConfig,
   readAgentLabels,
@@ -238,16 +239,18 @@ function RowButtons({ row, actions }: { row: AgentRow; actions: RowActions }) {
   if (!actions.actionMachine) return null;
   return (
     <span className="flex shrink-0 items-center gap-1">
-      <button
-        type="button"
-        onClick={actions.onCheck}
-        disabled={actions.probing}
-        title={`Start ${row.label} on ${machineDisplayName(actions.actionMachine)} and run the ACP handshake`}
-        className="inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60"
-      >
-        {actions.probing ? <Loader2 className="h-3 w-3 animate-spin" /> : <PlugZap className="h-3 w-3" />}
-        Check
-      </button>
+      {canProbeProvider(row) && (
+        <button
+          type="button"
+          onClick={actions.onCheck}
+          disabled={actions.probing}
+          title={`Start ${row.label} on ${machineDisplayName(actions.actionMachine)} and run the ACP handshake`}
+          className="inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          {actions.probing ? <Loader2 className="h-3 w-3 animate-spin" /> : <PlugZap className="h-3 w-3" />}
+          Check
+        </button>
+      )}
       {row.source === 'config' && (
         <button
           type="button"

@@ -480,3 +480,86 @@ def test_request_stop_before_ws_loop_still_exits(
 
     assert not thread.is_alive(), "pre-set stop request was lost"
     assert daemon.fatal_auth is False
+
+
+# ----------------------------------------------------------------------
+# Registration while the server can't be reached
+# ----------------------------------------------------------------------
+def _http_error(status: int) -> requests.HTTPError:
+    response = requests.Response()
+    response.status_code = status
+    return requests.HTTPError(str(status), response=response)
+
+
+def _daemon_failing_to_register(
+    monkeypatch: pytest.MonkeyPatch, failures: list[requests.RequestException]
+) -> tuple[MachineDaemon, list[str]]:
+    daemon = _ws_daemon_with_stubbed_cloud(monkeypatch)
+    calls: list[str] = []
+
+    def register() -> None:
+        calls.append("register")
+        if len(calls) <= len(failures):
+            raise failures[len(calls) - 1]
+
+    monkeypatch.setattr(daemon, "register_machine", register)
+    monkeypatch.setattr(daemon._agent_installer, "tidy", lambda: None)
+    monkeypatch.setattr(daemon, "_upgrade_managed_agents", lambda: None)
+    monkeypatch.setattr("vicoa.machine_daemon.full_jitter_delay", lambda attempt: 0.0)
+    return daemon, calls
+
+
+def test_desktop_daemon_registers_once_the_server_is_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    daemon, calls = _daemon_failing_to_register(
+        monkeypatch, [requests.ConnectionError("no network"), _http_error(503)]
+    )
+    daemon.retry_registration = True
+    thread = threading.Thread(target=daemon.run, daemon=True)
+    thread.start()
+
+    assert _wait_until(lambda: daemon._ws_client is not None)
+    assert len(calls) == 3
+
+    daemon.request_stop()
+    thread.join(timeout=5)
+    assert not thread.is_alive()
+
+
+def test_registration_the_server_refuses_is_not_retried(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    daemon, calls = _daemon_failing_to_register(monkeypatch, [_http_error(422)])
+    daemon.retry_registration = True
+
+    with pytest.raises(requests.HTTPError):
+        daemon.run()
+    assert len(calls) == 1
+
+
+def test_plain_daemon_still_exits_when_the_server_is_unreachable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    daemon, calls = _daemon_failing_to_register(
+        monkeypatch, [requests.ConnectionError("no network")]
+    )
+
+    with pytest.raises(requests.ConnectionError):
+        daemon.run()
+    assert len(calls) == 1
+
+
+def test_stop_ends_the_wait_to_register(monkeypatch: pytest.MonkeyPatch) -> None:
+    daemon, calls = _daemon_failing_to_register(
+        monkeypatch, [requests.ConnectionError("no network")] * 1000
+    )
+    monkeypatch.setattr("vicoa.machine_daemon.full_jitter_delay", lambda attempt: 60.0)
+    daemon.retry_registration = True
+    thread = threading.Thread(target=daemon.run, daemon=True)
+    thread.start()
+    assert _wait_until(lambda: len(calls) == 1)
+
+    daemon.request_stop()
+    thread.join(timeout=5)
+    assert not thread.is_alive(), "still waiting to register after a stop request"

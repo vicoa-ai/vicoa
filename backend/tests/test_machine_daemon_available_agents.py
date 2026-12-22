@@ -7,6 +7,9 @@ payload's metadata. No DB, no real network/state-file writes.
 
 from __future__ import annotations
 
+from pathlib import Path
+from typing import Any
+
 import pytest
 
 from vicoa.machine_daemon import MachineDaemon
@@ -98,6 +101,51 @@ def test_register_payload_includes_available_agents(
             "hermes",
         )
     )
+
+
+@pytest.mark.parametrize(
+    ("started_in", "sent"),
+    [
+        ("home/code/app", "~/code/app"),
+        ("elsewhere", "{root}/elsewhere"),
+        ("home", None),
+    ],
+)
+def test_register_reports_the_start_folder_unless_it_is_home(
+    daemon: MachineDaemon,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    started_in: str,
+    sent: str | None,
+) -> None:
+    class _FakeResp:
+        status_code = 200
+
+        def raise_for_status(self) -> None:
+            pass
+
+        def json(self) -> dict[str, Any]:
+            return {"machine_id": "mac-1", "display_name": None, "hostname": "h"}
+
+    captured: dict[str, Any] = {}
+
+    def _fake_post(path: str, payload: dict[str, Any]) -> _FakeResp:
+        captured["payload"] = payload
+        return _FakeResp()
+
+    root = tmp_path.resolve()
+    (root / started_in).mkdir(parents=True)
+    monkeypatch.setattr(Path, "home", lambda: root / "home")
+    monkeypatch.chdir(root / started_in)
+    monkeypatch.setattr(daemon, "_load_entry", lambda: {})
+    monkeypatch.setattr(daemon, "_persist_entry", lambda updates: None)
+    monkeypatch.setattr(daemon, "_post", _fake_post)
+    monkeypatch.setattr(daemon, "_check_agent_installation", lambda agent: "not found")
+
+    daemon.register_machine()
+
+    expected = None if sent is None else sent.format(root=root)
+    assert captured["payload"]["metadata"].get("cwd") == expected
 
 
 def test_register_payload_advertises_worktree_capability(

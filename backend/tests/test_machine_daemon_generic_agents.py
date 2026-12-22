@@ -8,11 +8,15 @@ Popen, never spawning anything.
 
 from __future__ import annotations
 
+import json
 import sys
+from pathlib import Path
 from typing import Any
 
 import pytest
 
+from integrations.headless import generic_acp
+from vicoa import cli
 from vicoa.machine_daemon import MachineDaemon
 
 
@@ -81,6 +85,84 @@ class TestGenericAgentCommandBuild:
     def test_display_name_used(self, daemon: MachineDaemon):
         cmd = _build(daemon, "copilot")
         assert _pair_following(cmd, "--name") == "Copilot CLI"
+
+
+@pytest.fixture
+def custom_agent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
+    config = tmp_path / "config.json"
+    entry = {"extends": "acp", "label": "My agent", "command": ["my-agent", "acp"]}
+    config.write_text(json.dumps({"agents": {"providers": {"my-agent": entry}}}))
+    monkeypatch.setattr(cli, "get_user_config_path", lambda: config)
+    monkeypatch.setattr(generic_acp, "_EFFECTIVE_CACHE", None)
+    return "my-agent"
+
+
+class TestPackagedLaunch:
+    """Without ``python -m``, a packaged daemon launches through the
+    ``vicoa headless`` parser."""
+
+    def _runner_args(
+        self,
+        daemon: MachineDaemon,
+        monkeypatch: pytest.MonkeyPatch,
+        agent: str,
+        **metadata: Any,
+    ) -> Any:
+        monkeypatch.setattr(sys, "frozen", True, raising=False)
+        command = _build(daemon, agent, **metadata)
+        received: list[list[str]] = []
+        monkeypatch.setattr(
+            generic_acp, "main", lambda: received.append(list(sys.argv[1:]))
+        )
+        monkeypatch.setattr(cli, "sync_user_commands_async", lambda *a: None)
+        monkeypatch.setattr(cli, "sync_project_files_async", lambda *a: None)
+        monkeypatch.setattr(sys, "argv", ["vicoa", *command[1:]])
+        cli.main()
+        return generic_acp.build_arg_parser().parse_args(received[0])
+
+    def test_starts_an_agent_the_user_added(
+        self,
+        daemon: MachineDaemon,
+        monkeypatch: pytest.MonkeyPatch,
+        custom_agent: str,
+    ) -> None:
+        args = self._runner_args(
+            daemon,
+            monkeypatch,
+            custom_agent,
+            model="big",
+            permission_mode="plan",
+            prompt="hello",
+        )
+        assert args.agent == custom_agent
+        assert args.project_path == "/tmp/x"
+        assert args.session_id == "sess-1"
+        assert args.model == "big"
+        assert args.permission_mode == "plan"
+        assert args.prompt == "hello"
+
+    @pytest.mark.parametrize("agent", ["cursor", "gemini", "copilot", "kimi", "hermes"])
+    def test_starts_a_built_in_agent_in_the_picked_mode(
+        self, daemon: MachineDaemon, monkeypatch: pytest.MonkeyPatch, agent: str
+    ) -> None:
+        args = self._runner_args(daemon, monkeypatch, agent, permission_mode="plan")
+        assert args.agent == agent
+        assert args.permission_mode == "plan"
+
+    def test_refuses_an_agent_nobody_added(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        custom_agent: str,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        monkeypatch.setattr(
+            sys, "argv", ["vicoa", "headless", "--api-key", "k", "--agent", "windsurf"]
+        )
+        with pytest.raises(SystemExit) as exit_info:
+            cli.main()
+        assert exit_info.value.code == 2
+        message = capsys.readouterr().err
+        assert "windsurf" in message and custom_agent in message
 
 
 class TestGenericAgentNormalization:

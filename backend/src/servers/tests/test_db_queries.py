@@ -639,6 +639,7 @@ index 1234567..abcdefg 100644
         assert message is not None
         assert message.content == "User response message"
         assert message.sender_type == SenderType.USER
+        assert message.sender_user_id == test_user.id
         assert not message.requires_user_input
 
         # Verify marked_as_read is True

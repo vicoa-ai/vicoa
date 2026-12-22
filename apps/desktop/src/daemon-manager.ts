@@ -13,6 +13,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as http from 'node:http';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import { describeDaemonEnv, resolveDaemonEnv, type ResolvedDaemonEnv } from './resolve-path';
 
@@ -482,6 +483,10 @@ export class DaemonManager {
     let child: ChildProcess;
     try {
       child = spawn(cmd, args, {
+        // Inherited, this is `/` for an app opened from Finder and the install
+        // folder for one opened from a Windows shortcut, and the daemon would
+        // report it as a recent folder.
+        cwd: os.homedir(),
         env: buildSpawnEnv(this.baseEnv, {
           nonce: this.nonce,
           origin: this.origin,

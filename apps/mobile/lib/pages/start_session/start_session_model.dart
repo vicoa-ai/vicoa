@@ -98,29 +98,13 @@ class StartSessionModel extends FlutterFlowModel<StartSessionWidget> {
   }
 
   void _updateDirectoryForMachine(dynamic machine) {
-    final recentDirs = _getRecentDirectoriesForMachine(machine);
+    final recentDirs = recentDirectoriesOf(machine);
     if (recentDirs.isNotEmpty) {
       directoryController.text = recentDirs.first;
     } else {
       final homeDir = getMachineHomeDir(machine);
       directoryController.text = homeDir ?? '~/';
     }
-  }
-
-  List<String> _getRecentDirectoriesForMachine(dynamic machine) {
-    if (machine is Map) {
-      final dirs = machine['recent_directories'];
-      if (dirs is List) {
-        return dirs.map((item) => item.toString()).toList();
-      }
-      final metadata = machine['metadata'];
-      if (metadata is Map && metadata['recent_directories'] is List) {
-        return (metadata['recent_directories'] as List)
-            .map((item) => item.toString())
-            .toList();
-      }
-    }
-    return [];
   }
 
   List<String> getRecentDirectories() {
@@ -134,7 +118,7 @@ class StartSessionModel extends FlutterFlowModel<StartSessionWidget> {
     );
 
     if (machine != null) {
-      final machineRecent = _getRecentDirectoriesForMachine(machine);
+      final machineRecent = recentDirectoriesOf(machine);
       // Combine machine-specific directories with app-level cached directories
       final combined = <String>{...machineRecent, ...appState.cachedDirectories}.toList();
       return combined.take(20).toList();
