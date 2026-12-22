@@ -32,13 +32,16 @@ import { FileLinkProvider } from '@/components/dashboard/file-link-context';
 import type { WorkspaceFileLink } from '@/lib/message-links';
 import {
   buildTranscriptItems,
+  computeTranscriptPrompts,
   computeTranscriptSpacing,
   computeTranscriptTurns,
   hasTranscriptMessages,
   orderTranscriptMessages,
   TranscriptRow,
   type TranscriptItem,
+  type TranscriptPrompt,
 } from '@/components/dashboard/session-transcript';
+import { PromptRail } from '@/components/chat-view/prompt-rail';
 import { getChatItemSearchText } from '@/lib/chat-search';
 import { buildForkTranscript, saveForkContext } from '@/lib/fork-session';
 import { createAnnotation, saveAnnotationHandoff } from '@/lib/chat-annotations';
@@ -361,6 +364,7 @@ export function ChatView({
   // programmatic stick-to-bottom only ever *increases* scrollTop, so a decrease
   // paired with a real wheel/touch/scrollbar gesture is the user leaving.
   const scrollerElRef = useRef<HTMLElement | null>(null);
+  const [transcriptScroller, setTranscriptScroller] = useState<HTMLElement | null>(null);
   const detachSelectionDragFixRef = useRef<(() => void) | null>(null);
   const lastScrollTopRef = useRef(0);
   const userScrollUpIntentRef = useRef(false);
@@ -893,6 +897,7 @@ export function ChatView({
     }
     const element = node instanceof HTMLElement ? node : null;
     scrollerElRef.current = element;
+    setTranscriptScroller(element);
     if (element) {
       // Guarantee it lands on the actual scroller (not just via className) so
       // scrolling past the last message can't rubber-band or chain to the window.
@@ -1701,6 +1706,7 @@ export function ChatView({
   // tool-group or a thinking card is inside the turn but never anchors it.
   const turnCopyText = useMemo(() => computeTranscriptTurns(chatItems), [chatItems]);
   const rowSpacing = useMemo(() => computeTranscriptSpacing(chatItems), [chatItems]);
+  const transcriptPrompts = useMemo(() => computeTranscriptPrompts(chatItems), [chatItems]);
 
   // Whether the list has any real message rows. We render the SessionEmptyState
   // (not the virtual list) until a real message arrives, so the Virtuoso-tied
@@ -1720,6 +1726,28 @@ export function ChatView({
       return next;
     });
   }, []);
+
+  // Detach from the bottom first, as a find jump does, or the follow snaps back down.
+  const jumpToPrompt = useCallback(
+    (prompt: TranscriptPrompt) => {
+      setFollowBottom(false);
+      virtuosoRef.current?.scrollToIndex({ index: prompt.itemIndex, align: 'start' });
+    },
+    [setFollowBottom],
+  );
+
+  // Counted as the reader's own wheel, so scrolling up over the rail leaves the bottom.
+  const handlePromptRailWheel = useCallback(
+    (event: WheelEvent) => {
+      const el = scrollerElRef.current;
+      if (!el) return;
+      handleScrollerWheel(event);
+      const unit =
+        event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? el.clientHeight : 1;
+      el.scrollBy({ top: event.deltaY * unit });
+    },
+    [handleScrollerWheel],
+  );
 
   // --- Find in conversation -------------------------------------------------
   // Client-side find over the LOADED transcript. Native ⌘F / findInPage only
@@ -2669,6 +2697,16 @@ export function ChatView({
             onAddToChat={canPrompt && !composerClosed ? handleAddAnnotation : undefined}
             onCommentAnnotation={handleCommentAnnotation}
             onContinueInNewSession={handleContinueInNewSession}
+          />
+        )}
+
+        {isViewReady && hasMessageItems && (
+          <PromptRail
+            prompts={transcriptPrompts}
+            scroller={transcriptScroller}
+            laneLeft={chatLane?.left ?? 0}
+            onJump={jumpToPrompt}
+            onWheel={handlePromptRailWheel}
           />
         )}
 

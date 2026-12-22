@@ -40,6 +40,9 @@ import { parseAskUserQuestionPayload, type AskUserQuestionSubmitPayload } from '
 import { parseThinkingPayload } from '@/components/dashboard/thinking-card';
 import { isPendingQueueStatus, parseQueuePayload } from '@/components/dashboard/queue-status';
 import { FileLinkProvider } from '@/components/dashboard/file-link-context';
+import { extractChatAttachments } from '@/components/chat-attachments';
+import { descriptionPreview } from '@/lib/description-preview';
+import { parseUserMessage, userMessagePreview } from '@/lib/user-message-parts';
 
 export type TranscriptItem =
   | { type: 'separator'; date: string; key: string }
@@ -142,14 +145,67 @@ export function computeTranscriptTurns(items: TranscriptItem[]): Map<string, str
   for (const item of items) {
     if (item.type !== 'message') continue;
     const text = getMessageVisibleText(item.message);
-    const kind: TurnMessageEntry['kind'] = USER_SENDER_TYPES.has(item.message.sender_type)
-      ? 'user'
-      : parseThinkingPayload(item.message) || isToolUseContent(text)
-        ? 'other'
-        : 'agent';
-    entries.push({ id: item.message.id, kind, text });
+    entries.push({ id: item.message.id, kind: turnKind(item.message, text), text });
   }
   return computeTurnEnds(entries);
+}
+
+function turnKind(message: MessageResponse, text: string): TurnMessageEntry['kind'] {
+  if (USER_SENDER_TYPES.has(message.sender_type)) return 'user';
+  return parseThinkingPayload(message) || isToolUseContent(text) ? 'other' : 'agent';
+}
+
+export interface TranscriptPrompt {
+  key: string;
+  itemIndex: number;
+  prompt: string;
+  /** The turn's last agent reply so far, as plain text. */
+  reply: string | null;
+}
+
+// A preview is clamped to a line or three; the cap only keeps the string small.
+const PREVIEW_CHARS = 400;
+
+function previewLine(text: string): string {
+  const line = text.replace(/\s+/g, ' ').trim();
+  return line.length > PREVIEW_CHARS ? `${line.slice(0, PREVIEW_CHARS).trimEnd()}…` : line;
+}
+
+function promptPreview(message: MessageResponse): string {
+  const text = getMessageVisibleText(message);
+  const typed = previewLine(userMessagePreview(text));
+  if (typed) return typed;
+  const passage = parseUserMessage(text).passages[0];
+  if (passage) return previewLine(passage.comment || passage.quote);
+  const attachments = extractChatAttachments(message.message_metadata).length;
+  if (attachments === 0) return '';
+  return attachments === 1 ? '1 attachment' : `${attachments} attachments`;
+}
+
+function replyPreview(text: string): string | null {
+  return previewLine(descriptionPreview(text.slice(0, 4 * PREVIEW_CHARS))) || null;
+}
+
+export function computeTranscriptPrompts(items: TranscriptItem[]): TranscriptPrompt[] {
+  const prompts: TranscriptPrompt[] = [];
+  const lastReplies: string[] = [];
+  for (let index = 0; index < items.length; index++) {
+    const item = items[index];
+    if (item.type !== 'message') continue;
+    const { message } = item;
+    if (USER_SENDER_TYPES.has(message.sender_type)) {
+      prompts.push({ key: item.key, itemIndex: index, prompt: promptPreview(message), reply: null });
+      lastReplies.push('');
+      continue;
+    }
+    if (prompts.length === 0 || parseAskUserQuestionPayload(message)) continue;
+    const text = getMessageVisibleText(message);
+    if (turnKind(message, text) === 'agent' && text.trim()) lastReplies[lastReplies.length - 1] = text;
+  }
+  return prompts.map((prompt, position) => {
+    const reply = lastReplies[position];
+    return reply ? { ...prompt, reply: replyPreview(reply) } : prompt;
+  });
 }
 
 /** Whether a list has any real message rows (a lone thinking item doesn't count). */

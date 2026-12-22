@@ -3,6 +3,7 @@ import type { MessageResponse } from '@/lib/backend-api';
 import { groupMessagesByDate } from '@/lib/message-grouping';
 import {
   buildTranscriptItems,
+  computeTranscriptPrompts,
   computeTranscriptTurns,
   hasTranscriptMessages,
   orderTranscriptMessages,
@@ -122,6 +123,38 @@ describe('orderTranscriptMessages', () => {
   it('never hides agent rows on queue metadata', () => {
     const ordered = orderTranscriptMessages([agent('a', 'x', { queue: { status: 'queued' } })]);
     expect(ordered.map((m) => m.id)).toEqual(['a']);
+  });
+});
+
+describe('computeTranscriptPrompts', () => {
+  it('lists each prompt with its row and the last reply of its turn', () => {
+    const items = build([
+      user('u1', 'fix   the\nbuild'),
+      tool('t1', '/a'),
+      agent('a1', 'Looking'),
+      agent('a2', 'Fixed **the** [build](https://x.test)'),
+      user('u2', 'thanks'),
+    ]);
+    const prompts = computeTranscriptPrompts(items);
+    expect(prompts).toEqual([
+      { key: 'u1', itemIndex: 1, prompt: 'fix the build', reply: 'Fixed the build' },
+      { key: 'u2', itemIndex: 5, prompt: 'thanks', reply: null },
+    ]);
+  });
+
+  it('skips thinking and tool rows when picking the reply', () => {
+    const items = build([
+      user('u1', 'go'),
+      agent('a1', 'Answer'),
+      agent('th', 'pondering', { thinking: { text: 'pondering' } }),
+      tool('t1', '/a'),
+    ]);
+    expect(computeTranscriptPrompts(items)[0]?.reply).toBe('Answer');
+  });
+
+  it('names attachments when nothing was typed', () => {
+    const items = build([user('u1', '', { attachments: [{ id: 'f1' }, { id: 'f2' }] })]);
+    expect(computeTranscriptPrompts(items)[0]?.prompt).toBe('2 attachments');
   });
 });
 
