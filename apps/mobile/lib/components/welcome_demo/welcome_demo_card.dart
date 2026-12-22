@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '/backend/posthog/posthog_analytics.dart';
 import '/components/agent_type_icon/agent_type_icon_widget.dart';
 import '/constants/welcome_demo_session.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
@@ -21,6 +22,7 @@ class WelcomeDemoCard extends StatelessWidget {
 
   Future<void> _open(BuildContext context) async {
     HapticFeedback.lightImpact();
+    posthogCapture('welcome_demo_opened');
     await GoRouter.of(context).pushNamed(
       AgentChatWidget.routeName,
       pathParameters: {'instanceId': kWelcomeDemoInstanceId},

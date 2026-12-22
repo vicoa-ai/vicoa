@@ -1,34 +1,62 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '/backend/posthog/posthog_analytics.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import '/l10n/app_localizations.dart';
 import '/pages/common/session_actions.dart';
 import '/custom_code/actions/index.dart' as actions;
 
-class ConnectComputerWidget extends StatelessWidget {
+/// The page showing the card, as its analytics events name it.
+enum ConnectComputerSurface {
+  newSession('new_session'),
+  startSession('start_session');
+
+  const ConnectComputerSurface(this.eventValue);
+
+  final String eventValue;
+}
+
+class ConnectComputerWidget extends StatefulWidget {
   const ConnectComputerWidget({
     super.key,
     required this.hasSessions,
+    required this.surface,
     this.onSnackBar,
     this.command,
     this.docsUrl,
   });
 
   final bool hasSessions;
+  final ConnectComputerSurface surface;
   final void Function(String message)? onSnackBar;
   final String? command;
   final String? docsUrl;
 
+  @override
+  State<ConnectComputerWidget> createState() => _ConnectComputerWidgetState();
+}
+
+class _ConnectComputerWidgetState extends State<ConnectComputerWidget> {
   static const _url = 'https://vicoa.ai/download';
+
+  @override
+  void initState() {
+    super.initState();
+    _capture('connect_computer_shown');
+  }
+
+  void _capture(String eventName) =>
+      posthogCapture(eventName, properties: {'surface': widget.surface.eventValue});
 
   /// Surface a "copied" toast. Prefer the host page's handler when supplied
   /// (e.g. Home), otherwise fall back to the shared [SnackBarWidget] so copy
   /// still gives feedback on pages that don't pass one (New/Start Session).
   void _notifyCopied(BuildContext context, String message) {
+    final onSnackBar = widget.onSnackBar;
     if (onSnackBar != null) {
-      onSnackBar!(message);
+      onSnackBar(message);
     } else {
       SessionActions.showSnack(context, message, waitTime: 1500);
     }
@@ -93,7 +121,7 @@ class ConnectComputerWidget extends StatelessWidget {
             textAlign: TextAlign.center,
           ),
 
-          if (!hasSessions) ...[
+          if (!widget.hasSessions) ...[
             const SizedBox(height: 8.0),
             Text(
               AppLocalizations.of(context).connectComputerLoginSameAccount,
@@ -107,18 +135,26 @@ class ConnectComputerWidget extends StatelessWidget {
             const SizedBox(height: 16.0),
             _UrlRow(
               url: _url,
-              onCopied: () => _notifyCopied(context, AppLocalizations.of(context).connectComputerLinkCopied),
+              onOpened: () => _capture('connect_url_opened'),
+              onCopied: () {
+                _capture('connect_url_copied');
+                _notifyCopied(context, AppLocalizations.of(context).connectComputerLinkCopied);
+              },
+              onShared: () => _capture('connect_url_shared'),
             ),
-            if (docsUrl != null) ...[
+            if (widget.docsUrl != null) ...[
               const SizedBox(height: 20.0),
-              _DocsLink(url: docsUrl!),
+              _DocsLink(url: widget.docsUrl!, onOpened: () => _capture('connect_docs_opened')),
             ],
           ] else ...[
             const SizedBox(height: 20.0),
-            if (command != null)
-              _CommandRow(command: command!, onCopied: () => _notifyCopied(context, AppLocalizations.of(context).commonCopied))
-            else
-              _CommandRow(command: 'vicoa daemon', onCopied: () => _notifyCopied(context, AppLocalizations.of(context).commonCopied)),
+            _CommandRow(
+              command: widget.command ?? 'vicoa daemon',
+              onCopied: () {
+                _capture('connect_command_copied');
+                _notifyCopied(context, AppLocalizations.of(context).commonCopied);
+              },
+            ),
           ],
           const SizedBox(height: 4.0),
         ],
@@ -183,10 +219,17 @@ class _CommandRow extends StatelessWidget {
 }
 
 class _UrlRow extends StatelessWidget {
-  const _UrlRow({required this.url, required this.onCopied});
+  const _UrlRow({
+    required this.url,
+    required this.onOpened,
+    required this.onCopied,
+    required this.onShared,
+  });
 
   final String url;
+  final VoidCallback onOpened;
   final VoidCallback onCopied;
+  final VoidCallback onShared;
 
   @override
   Widget build(BuildContext context) {
@@ -196,6 +239,7 @@ class _UrlRow extends StatelessWidget {
         borderRadius: BorderRadius.circular(14.0),
         onTap: () async {
           HapticFeedback.lightImpact();
+          onOpened();
           await launchURL(url);
           logFirebaseEvent('HOME_PAGE_GET_STARTED_ON_TAP');
         },
@@ -252,6 +296,7 @@ class _UrlRow extends StatelessWidget {
                 behavior: HitTestBehavior.opaque,
                 onTap: () async {
                   HapticFeedback.lightImpact();
+                  onShared();
                   await actions.share(context, url, null);
                 },
                 child: Padding(
@@ -272,15 +317,17 @@ class _UrlRow extends StatelessWidget {
 }
 
 class _DocsLink extends StatelessWidget {
-  const _DocsLink({required this.url});
+  const _DocsLink({required this.url, required this.onOpened});
 
   final String url;
+  final VoidCallback onOpened;
 
   @override
   Widget build(BuildContext context) {
     return InkWell(
       onTap: () async {
         HapticFeedback.lightImpact();
+        onOpened();
         await launchURL(url);
       },
       child: Row(

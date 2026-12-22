@@ -39,6 +39,7 @@ import '/pages/usage/global_usage_source.dart';
 import '/pages/usage/home_usage_button.dart';
 export 'home_model.dart';
 import '/auth/supabase_auth/auth_util.dart';
+import '/backend/posthog/posthog_analytics.dart';
 
 class HomeWidget extends StatefulWidget {
   const HomeWidget({super.key});
@@ -100,6 +101,10 @@ class _HomeWidgetState extends State<HomeWidget>
       if (mounted) {
         safeSetState(() {});
         _schedulePrefetchCheck();
+        posthogCaptureOncePerLaunch('home_viewed', properties: {
+          'machine_count': _model.machines.length,
+          'has_sessions': _model.agentInstances.isNotEmpty,
+        });
         // Add a small delay before showing review prompt
         // to ensure user sees the home page first
         await Future.delayed(Duration(milliseconds: 800));
