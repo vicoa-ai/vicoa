@@ -6,10 +6,12 @@ import {
   filterWantsActiveOnly,
   getLastPathPart,
   groupSessions,
+  isAgentScratchWorktree,
   machineSectionOrder,
   matchesSessionFilters,
   mergeRenderedOrder,
   moveRenderedKey,
+  normalizeWorktreePath,
   projectGroupKey,
   rankMachines,
   rankProjects,
@@ -790,6 +792,104 @@ describe('splitProjectByWorktree (git-driven)', () => {
       expect(known.worktrees[0]).toMatchObject({ path: '~/wt/app', missing: true });
       expect(known.worktrees[0].instances.map((i) => i.id)).toEqual(['sub']);
     });
+
+    describe('on Windows (the daemon sends `\\`, git sends `C:/`)', () => {
+      const repo = '~\\code\\alpha-worktrees';
+      const abs = 'C:/Users/ada/code/alpha-worktrees';
+      const listedFeat = wt(`${abs}/feat/alpha`, 'feat', false, { display_path: `${repo}\\feat\\alpha` });
+      const rows = (split: ReturnType<typeof splitProjectByWorktree>) =>
+        split.worktrees.map((w) => [w.path, w.branch, w.missing, w.instances.map((i) => i.id)]);
+
+      it('joins its worktree’s group under the home, with no empty duplicate', () => {
+        const sub = make({ id: 'sub', project: `${repo}\\feat\\alpha\\apps`, worktree_name: 'feat' });
+        const root = make({ id: 'root', project: `${repo}\\feat\\alpha`, worktree_name: 'feat', ...at('2026-01-01T00:00:00.000Z') });
+
+        expect(rows(splitProjectByWorktree([sub, root], [listedFeat]))).toEqual([
+          [`${repo}\\feat\\alpha`, 'feat', false, ['sub', 'root']],
+        ]);
+      });
+
+      it('joins it outside the home, keyed by the daemon’s spelling, whatever the drive letter’s case', () => {
+        const listed = [wt('D:/work/alpha-worktrees/feat/alpha', 'feat', false, { display_path: 'D:\\work\\alpha-worktrees\\feat\\alpha' })];
+        const sub = make({ id: 'sub', project: 'D:\\work\\alpha-worktrees\\feat\\alpha\\apps', worktree_name: 'feat', ...at('2026-01-03T00:00:00.000Z') });
+        const root = make({ id: 'root', project: 'D:\\work\\alpha-worktrees\\feat\\alpha', worktree_name: 'feat', ...at('2026-01-02T00:00:00.000Z') });
+        const lower = make({ id: 'lower', project: 'd:\\work\\alpha-worktrees\\feat\\alpha\\lib', worktree_name: 'feat', ...at('2026-01-01T00:00:00.000Z') });
+
+        expect(rows(splitProjectByWorktree([sub, root, lower], listed))).toEqual([
+          ['D:\\work\\alpha-worktrees\\feat\\alpha', 'feat', false, ['sub', 'root', 'lower']],
+        ]);
+      });
+
+      it('joins it on a share', () => {
+        const listed = [wt('//server/share/alpha-worktrees/feat/alpha', 'feat', false, { display_path: '\\\\server\\share\\alpha-worktrees\\feat\\alpha' })];
+        const sub = make({ id: 'sub', project: '\\\\server\\share\\alpha-worktrees\\feat\\alpha\\apps', worktree_name: 'feat' });
+
+        expect(rows(splitProjectByWorktree([sub], listed))).toEqual([
+          ['\\\\server\\share\\alpha-worktrees\\feat\\alpha', 'feat', false, ['sub']],
+        ]);
+      });
+
+      it('matches at a path boundary only, and a subfolder of a gone worktree stays missing', () => {
+        const inWt = make({ id: 'in', project: `${repo}\\feat\\alpha\\apps`, worktree_name: 'feat', ...at('2026-01-03T00:00:00.000Z') });
+        const inWt2 = make({ id: 'gone', project: `${repo}\\feat-2\\alpha\\apps`, worktree_name: 'feat-2', ...at('2026-01-02T00:00:00.000Z') });
+
+        expect(rows(splitProjectByWorktree([inWt, inWt2], [listedFeat]))).toEqual([
+          [`${repo}\\feat\\alpha`, 'feat', false, ['in']],
+          [`${repo}\\feat-2\\alpha\\apps`, 'feat-2', true, ['gone']],
+        ]);
+      });
+
+      it('prefers a nested worktree over the one around it, and never folds a gone scratch worktree into it', () => {
+        const nested = make({ id: 'nested', project: `${repo}\\feat\\alpha\\.claude\\worktrees\\b\\src`, worktree_name: 'worktree-b', ...at('2026-01-03T00:00:00.000Z') });
+        const goneNested = make({ id: 'goneNested', project: `${repo}\\feat\\alpha\\.claude\\worktrees\\c`, worktree_name: 'worktree-c', ...at('2026-01-02T00:00:00.000Z') });
+        const outer = make({ id: 'outer', project: `${repo}\\feat\\alpha\\lib`, worktree_name: 'feat', ...at('2026-01-01T00:00:00.000Z') });
+
+        const split = splitProjectByWorktree(
+          [nested, goneNested, outer],
+          [
+            listedFeat,
+            wt(`${abs}/feat/alpha/.claude/worktrees/b`, 'worktree-b', false, { display_path: `${repo}\\feat\\alpha\\.claude\\worktrees\\b` }),
+          ],
+        );
+
+        expect(rows(split)).toEqual([
+          [`${repo}\\feat\\alpha\\.claude\\worktrees\\b`, 'worktree-b', false, ['nested']],
+          [`${repo}\\feat\\alpha\\.claude\\worktrees\\c`, 'worktree-c', true, ['goneNested']],
+          [`${repo}\\feat\\alpha`, 'feat', false, ['outer']],
+        ]);
+      });
+
+      it('is judged missing by its own folder when git lists the worktree as prunable', () => {
+        const sub = make({ id: 'sub', project: `${repo}\\feat\\alpha\\apps`, worktree_name: 'feat' });
+        const listed = [{ ...listedFeat, prunable: true }];
+
+        expect(rows(splitProjectByWorktree([sub], listed, new Set()))).toEqual([
+          [`${repo}\\feat\\alpha`, 'feat', false, ['sub']],
+        ]);
+        expect(rows(splitProjectByWorktree([sub], listed, new Set([`${repo}\\feat\\alpha\\apps`])))).toEqual([
+          [`${repo}\\feat\\alpha`, 'feat', true, ['sub']],
+        ]);
+      });
+
+      it('calls a gone worktree under ~\\vicoa\\workspaces managed', () => {
+        const s = make({ id: 's', project: '~\\vicoa\\workspaces\\alpha-worktrees\\feat\\alpha', worktree_name: 'feat' });
+
+        expect(splitProjectByWorktree([s], [])).toMatchObject({ worktrees: [{ managed: true, missing: true }] });
+      });
+    });
+
+    it('on macOS and Linux, takes a `\\` in a folder’s name as part of the name', () => {
+      const inside = make({ id: 'inside', project: '/x/a\\b/apps', worktree_name: 'ab', ...at('2026-01-02T00:00:00.000Z') });
+      const beside = make({ id: 'beside', project: '/x/a\\c', worktree_name: 'ac', ...at('2026-01-01T00:00:00.000Z') });
+
+      const { worktrees } = splitProjectByWorktree([inside, beside], [wt('/x/a\\b', 'ab'), wt('/x/a', 'a')]);
+
+      expect(worktrees.map((w) => [w.path, w.missing, w.instances.map((i) => i.id)])).toEqual([
+        ['/x/a\\b', false, ['inside']],
+        ['/x/a\\c', true, ['beside']],
+        ['/x/a', false, []],
+      ]);
+    });
   });
 
   describe('baseline (git list not loaded → null)', () => {
@@ -818,6 +918,37 @@ describe('worktreeSessionPaths', () => {
     ];
 
     expect(worktreeSessionPaths(instances)).toEqual(['~/wt/a/app', '~/wt/b/app']);
+  });
+});
+
+describe('normalizeWorktreePath', () => {
+  it('drops trailing separators, a Windows folder’s `\\` among them, as spelled otherwise', () => {
+    expect(normalizeWorktreePath('~/wt/app/')).toBe('~/wt/app');
+    expect(normalizeWorktreePath('~\\wt\\app\\')).toBe('~\\wt\\app');
+    expect(normalizeWorktreePath('D:\\work\\app\\\\')).toBe('D:\\work\\app');
+    expect(normalizeWorktreePath('C:/Users/ada/app/')).toBe('C:/Users/ada/app');
+    expect(normalizeWorktreePath('\\\\server\\share\\app\\')).toBe('\\\\server\\share\\app');
+  });
+
+  it('keeps a root, and a `\\` at the end of a macOS or Linux folder’s name', () => {
+    expect(normalizeWorktreePath('/')).toBe('/');
+    expect(normalizeWorktreePath('C:\\')).toBe('C:\\');
+    expect(normalizeWorktreePath('C:\\\\')).toBe('C:\\');
+    expect(normalizeWorktreePath('/x/a\\')).toBe('/x/a\\');
+  });
+});
+
+describe('isAgentScratchWorktree', () => {
+  it('knows the scratch folder under either separator', () => {
+    expect(isAgentScratchWorktree('/home/u/app/.claude/worktrees/a')).toBe(true);
+    expect(isAgentScratchWorktree('C:/Users/ada/app/.claude/worktrees/a')).toBe(true);
+    expect(isAgentScratchWorktree('~\\app\\.claude\\worktrees\\a')).toBe(true);
+    expect(isAgentScratchWorktree('D:\\work\\app\\.claude\\worktrees\\a')).toBe(true);
+  });
+
+  it('is false for other folders, and for a `\\` inside a macOS or Linux name', () => {
+    expect(isAgentScratchWorktree('~\\app\\.claude\\agents')).toBe(false);
+    expect(isAgentScratchWorktree('/x/app\\.claude\\worktrees\\a')).toBe(false);
   });
 });
 

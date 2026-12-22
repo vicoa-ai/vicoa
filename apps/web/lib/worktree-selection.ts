@@ -7,7 +7,7 @@
  * `plans/todos/vicoa-app-worktree.md`.
  */
 
-import { joinSubpath } from '@/lib/project-paths';
+import { isWindowsPath, joinSubpath } from '@/lib/project-paths';
 import { toAbsolutePath } from '@/lib/utils';
 
 /** How a new session relates to a git worktree. */
@@ -152,5 +152,20 @@ export function worktreeSourceRepo(
  * daemon re-validates on remove.
  */
 export function isManagedWorktreePath(path: string): boolean {
-  return path.includes('/vicoa/workspaces/');
+  return comparableFolderPath(path).includes('/vicoa/workspaces/');
+}
+
+/** A Windows path (`isWindowsPath`), or a folder under the home as a Windows
+ *  daemon reports it (`~\…`). */
+export function isWindowsFolder(path: string): boolean {
+  return path.startsWith('~\\') || isWindowsPath(path);
+}
+
+/** `path` in the form folders are compared in: a Windows folder (the daemon's
+ *  `D:\work\app`, git's `D:/work/app`) as `d:/work/app`; any other path as
+ *  written, since there a `\` is part of a name. */
+export function comparableFolderPath(path: string): string {
+  if (!isWindowsFolder(path)) return path;
+  const slashed = path.replace(/\\/g, '/');
+  return /^[A-Za-z]:/.test(slashed) ? slashed[0].toLowerCase() + slashed.slice(1) : slashed;
 }
