@@ -1,12 +1,9 @@
 'use client';
 
-// Loading placeholder for the task page. Mirrors the loaded layout: back
-// link, identifier line, title, description, timeline and composer on the
-// left, the property rail on the right. The first paint then has the shape the
-// page settles into, in the same pulse-bar style as the task list and
-// session skeletons, rather than a lone "Loading…" line. The `panel` variant
-// is the same idea for the peek panel's single column: identifier line, title,
-// the pill row, description, timeline and composer.
+// Loading placeholder for the task page and the peek panel, shaped like the
+// loaded layout so the first paint has the shape it settles into, in the same
+// pulse-bar style as the task list and session skeletons rather than a lone
+// "Loading…" line.
 
 import { cn } from '@/lib/utils';
 
@@ -36,25 +33,34 @@ function ActivityLine({ width }: { width: string }) {
   );
 }
 
+/** "Tasks › VIC-1" */
+function BreadcrumbBars({ withTasks }: { withTasks: boolean }) {
+  return (
+    <>
+      {withTasks && <div className={`h-2.5 w-9 ${FAINT_BAR}`} />}
+      <div className={`h-2.5 w-10 ${FAINT_BAR}`} />
+    </>
+  );
+}
+
 /** The peek panel's column (TaskDetailPanel's layout). */
-function PanelSkeleton({ className }: { className?: string }) {
+function PanelSkeleton({ className, withTasks }: { className?: string; withTasks: boolean }) {
   return (
     <div className={cn('px-4 py-4', className)} aria-hidden>
       <div className="animate-pulse space-y-4">
         <div className="space-y-2.5">
-          {/* Identifier chip + project, actions on the right */}
+          {/* Breadcrumb, actions on the right */}
           <div className="flex h-6 items-center gap-2">
-            <div className="h-4 w-14 rounded bg-muted-foreground/15" />
-            <div className={`h-2.5 w-20 ${FAINT_BAR}`} />
+            <BreadcrumbBars withTasks={withTasks} />
             <div className={`ml-auto h-2.5 w-16 ${FAINT_BAR}`} />
           </div>
           {/* Title (text-lg) */}
           <div className="flex h-6 items-center">
             <div className="h-4 w-3/4 rounded-full bg-muted-foreground/20" />
           </div>
-          {/* Status / priority / labels pills */}
+          {/* Status / priority / project / labels pills */}
           <div className="flex items-center gap-1.5">
-            {['w-20', 'w-16', 'w-20'].map((width, i) => (
+            {['w-20', 'w-16', 'w-20', 'w-20'].map((width, i) => (
               <div key={i} className={`h-6 rounded-full border ${width}`} />
             ))}
           </div>
@@ -85,33 +91,22 @@ function PanelSkeleton({ className }: { className?: string }) {
 export function TaskDetailSkeleton({
   variant = 'page',
   className,
-  backLink = true,
+  withTasks = true,
 }: {
   variant?: 'page' | 'panel';
   /** Panel only: merged onto the column, as TaskDetail's `className` is. */
   className?: string;
-  /** Page only: as TaskDetail's `backLink`. */
-  backLink?: boolean;
+  withTasks?: boolean;
 } = {}) {
-  if (variant === 'panel') return <PanelSkeleton className={className} />;
+  if (variant === 'panel') return <PanelSkeleton className={className} withTasks={withTasks} />;
   return (
     <div className="mx-auto max-w-5xl px-6 py-8" aria-hidden>
       <div className="animate-pulse">
-        {/* "← Tasks" */}
-        {backLink && (
-          <div className="mb-4 flex h-4 items-center gap-1.5">
-            <div className={`size-3.5 ${FAINT_BAR}`} />
-            <div className={`h-2.5 w-10 ${FAINT_BAR}`} />
-          </div>
-        )}
-
         <div className="flex gap-10">
           <div className="min-w-0 flex-1 space-y-6">
             <div className="space-y-3">
-              {/* Identifier chip + project */}
-              <div className="flex h-5 items-center gap-2">
-                <div className="h-4 w-14 rounded bg-muted-foreground/15" />
-                <div className={`h-2.5 w-24 ${FAINT_BAR}`} />
+              <div className="flex h-4 items-center gap-2">
+                <BreadcrumbBars withTasks={withTasks} />
               </div>
               {/* Title (text-2xl) */}
               <div className="flex h-8 items-center">

@@ -4,12 +4,12 @@
 // that interleaves comments, generated activity and the agent sessions the
 // task spawned. Two hosts render it:
 //
-// - `variant="page"`: the task route (`page.tsx`), with its back link and the
-//   property rail on the right; also a session workspace's task tab while the
-//   tab is wide enough for the rail, without the back link.
+// - `variant="page"`: the task route (`page.tsx`), with the property rail on
+//   the right; also a session workspace's task tab while the tab is wide
+//   enough for the rail.
 // - `variant="panel"`: the peek panel a dashboard plugin page opens beside its
-//   own content (`task-detail-panel.tsx`), one column, plus "Reply and hand
-//   back" for working through tasks an agent handed over.
+//   own content (`task-detail-panel.tsx`), one column; also a narrow workspace
+//   task tab.
 //
 // Data, polling and writes are one hook (`use-task-detail.ts`) for both, and
 // the dialogs (sub-task picker for Start session, comment delete) live here,
@@ -17,15 +17,14 @@
 
 import { useCallback, useState, type JSX } from 'react';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft } from 'lucide-react';
 
 import { projectRoleAtLeast, TaskCommentResponse, TaskResponse } from '@/lib/backend-api';
-import { projectLabel } from '@/components/dashboard/task-ui';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { cn } from '@/lib/utils';
 import { CommentComposer } from './comment-composer';
 import { EditableDescription, EditableTitle } from './inline-fields';
 import { ParentTaskLink, SubTasksSection } from './sub-tasks';
+import { TaskBreadcrumb } from './task-breadcrumb';
 import { TaskDetailPanel } from './task-detail-panel';
 import { TaskDetailSkeleton } from './task-detail-skeleton';
 import { TaskPropertyRail } from './task-property-rail';
@@ -53,10 +52,8 @@ export interface TaskDetailProps {
   onStartSession?: (taskId: string, subtaskIds: string[]) => void;
   /** Panel only: merged onto the column, e.g. to change its padding. */
   className?: string;
-  /** Page only: the "Tasks" link back to the board, above the title. Off where
-   *  the page layout is drawn inside another view (a workspace tab), which
-   *  has its own way back. Default: on. */
-  backLink?: boolean;
+  /** "Tasks" in the breadcrumb, for a host with a list to go back to. */
+  onBack?: () => void;
 }
 
 export function TaskDetail(props: TaskDetailProps): JSX.Element {
@@ -76,7 +73,7 @@ function TaskDetailBody({
   onLoaded,
   onStartSession,
   className,
-  backLink = true,
+  onBack,
   reference,
 }: TaskDetailProps & { reference: TaskReferenceData }) {
   const router = useRouter();
@@ -127,28 +124,18 @@ function TaskDetailBody({
     [router, sessionDialog, onStartSession],
   );
 
-  if (isLoading) return <TaskDetailSkeleton variant={variant} className={className} backLink={backLink} />;
+  if (isLoading) {
+    return <TaskDetailSkeleton variant={variant} className={className} withTasks={onBack !== undefined} />;
+  }
 
   if (error || !task) {
-    if (variant === 'panel' || !backLink) {
-      return (
-        <div className={cn('px-4 py-4', className)}>
-          <p className="text-sm text-muted-foreground">
-            {errorStatus === 404 || !error ? 'Task not found' : "Couldn't load this task"}
-          </p>
-        </div>
-      );
-    }
+    const frame = variant === 'panel' ? cn('space-y-4 px-4 py-4', className) : 'mx-auto max-w-5xl space-y-4 px-6 py-8';
     return (
-      <div className="mx-auto max-w-5xl space-y-4 px-6 py-8">
-        <p className="text-sm text-muted-foreground">{error ?? 'Task not found'}</p>
-        <button
-          type="button"
-          onClick={() => router.push('/dashboard/tasks')}
-          className="cursor-pointer text-sm underline underline-offset-4"
-        >
-          Back to tasks
-        </button>
+      <div className={frame}>
+        <TaskBreadcrumb identifier={null} onBack={onBack} />
+        <p className="text-sm text-muted-foreground">
+          {errorStatus === 404 || !error ? 'Task not found' : "Couldn't load this task"}
+        </p>
       </div>
     );
   }
@@ -196,6 +183,7 @@ function TaskDetailBody({
         onStartSession={startSession}
         onOpenSession={onOpenSession}
         onRequestDeleteComment={requestDeleteComment}
+        onBack={onBack}
       >
         {dialogs}
       </TaskDetailPanel>
@@ -211,14 +199,13 @@ function TaskDetailBody({
       onStartSession={startSession}
       onOpenSession={onOpenSession}
       onRequestDeleteComment={requestDeleteComment}
-      backLink={backLink}
+      onBack={onBack}
     >
       {dialogs}
     </TaskDetailPage>
   );
 }
 
-/** The task route's layout: back link, the main column, the property rail. */
 function TaskDetailPage({
   task,
   model,
@@ -227,7 +214,7 @@ function TaskDetailPage({
   onStartSession,
   onOpenSession,
   onRequestDeleteComment,
-  backLink,
+  onBack,
   children,
 }: {
   task: TaskResponse;
@@ -237,13 +224,11 @@ function TaskDetailPage({
   onStartSession: () => void;
   onOpenSession?: (sessionId: string) => void;
   onRequestDeleteComment: (commentId: string) => void;
-  backLink: boolean;
+  onBack?: () => void;
   /** The dialogs. */
   children: React.ReactNode;
 }) {
-  const router = useRouter();
   const {
-    projects,
     comments,
     activity,
     sessions,
@@ -270,31 +255,10 @@ function TaskDetailPage({
 
   return (
     <div className="mx-auto max-w-5xl px-6 py-8">
-      {backLink && (
-        <button
-          type="button"
-          onClick={() => router.push('/dashboard/tasks')}
-          className="mb-4 flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground"
-        >
-          <ArrowLeft className="size-3.5" />
-          Tasks
-        </button>
-      )}
-
       <div className="flex gap-10">
         <div className="min-w-0 flex-1 space-y-6">
           <div className="space-y-3">
-            <div className="flex items-center gap-2 text-xs text-muted-foreground">
-              {/* The identifier is absent for a task that predates the backfill
-                  or whose project has no key — render nothing rather than a
-                  placeholder that looks like a real reference. */}
-              {task.identifier && (
-                <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] tracking-tight">
-                  {task.identifier}
-                </span>
-              )}
-              <span>{projectLabel(projects.find((p) => p.id === task.project_id))}</span>
-            </div>
+            <TaskBreadcrumb identifier={task.identifier} onBack={onBack} />
             <EditableTitle
               value={task.title}
               onSave={(title) => void patchTask({ title })}

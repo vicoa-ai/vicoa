@@ -11,15 +11,16 @@
 // The body is <TaskDetail> (task-detail.tsx), which a plugin page's peek panel
 // renders too; this route only supplies the task id.
 
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 
 import { TaskDetail } from './task-detail';
 import { TaskDetailSkeleton } from './task-detail-skeleton';
 
 export default function TaskDetailPage() {
   const params = useParams<{ taskId: string }>();
+  const router = useRouter();
   const taskId = params?.taskId;
   // No id yet: the page waited on the skeleton until there was one.
   if (!taskId) return <TaskDetailSkeleton />;
-  return <TaskDetail taskId={taskId} variant="page" />;
+  return <TaskDetail taskId={taskId} variant="page" onBack={() => router.push('/dashboard/tasks')} />;
 }
