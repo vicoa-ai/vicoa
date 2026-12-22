@@ -5,6 +5,17 @@ description: Release notes for the Vicoa desktop app (macOS, Windows) — new fe
 
 # Desktop App
 
+### v0.2.13
+22 December, 2026
+- Bundle Vicoa CLI daemon [v1.10.12](/docs/changelog/vicoa-cli#v11012)
+- New sessions no longer default to `/` on a Mac or to the install folder on Windows. The app now starts its daemon in your home folder, and your last project stays at the top of the folder list
+- The new-session page says why your computer is offline, reading starting, reconnecting, signed out or stopped, instead of always blaming a stopped daemon. Fix the app staying offline until you restarted it when it couldn't reach the server as it launched; it now keeps trying
+- Fix an agent added in Settings, Providers never starting in the installed app, and the permission mode picked for Copilot, Kimi or Hermes being dropped. Check there now shows only for agents it can check; it always failed for Claude Code, Codex and OpenCode
+- The setup checklist's "Connect a coding agent" step is done as soon as a computer has an agent installed, without starting a session, and it opens the new-session page
+- A task opened in a session's side panel has a way back to the list: its header reads Tasks › VIC-1, and clicking Tasks turns the tab back into the list. The project moves to the task's properties
+- The worktree setup badge appears as soon as Run setup starts it, instead of staying empty until you reload, and a setup your computer refused shows "Setup didn't start"
+- Fix the text you carried over with Continue in new session disappearing from the new-session message box when you left the page and came back
+
 ### v0.2.12
 19 December, 2026
 - Bundle Vicoa CLI daemon [v1.10.11](/docs/changelog/vicoa-cli#v11011)
