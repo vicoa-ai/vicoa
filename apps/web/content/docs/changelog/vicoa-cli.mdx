@@ -5,6 +5,17 @@ description: Release notes for the Vicoa CLI and daemon — new agent support, b
 
 # Vicoa CLI
 
+### v1.10.12
+22 December, 2026
+- An agent can archive its own session without being cut off. `vicoa session archive "$VICOA_AGENT_INSTANCE_ID"` now archives the session when the current turn ends, so the agent's last reply still reaches the chat, and any message from you cancels the request. A terminal session (`vicoa claude`) is still archived at once
+- Fix an agent you added with `vicoa provider add` never starting from an installed Vicoa, and the permission mode picked for Copilot, Kimi or Hermes being dropped there
+- Fix a desktop daemon that couldn't reach the server as it started staying offline until you restarted the app. It now keeps trying
+- A daemon started in your home folder no longer lists home ahead of your last project when you pick a folder for a new session
+- Fix updates stopping when a message held half an emoji, or a Linux file name that isn't valid UTF-8. The connection used to go quiet and drop about a minute later; the bad character is now replaced and updates keep coming
+- Fix `pip install vicoa` failing on an Intel Mac or an older Linux without a C compiler
+- Remove Agoragentic from the agent catalog, since the ACP registry withdrew it. `vicoa provider add agoragentic-acp` now answers that it isn't in the catalog, and a computer that already has it keeps it
+- Self-hosting: changing or resetting a password now signs out every other browser
+
 ### v1.10.11
 19 December, 2026
 - Fewer new worktrees keep a random name. The daemon now waits up to 1.5 seconds for the name generated from your first prompt, up from 1 second, so a slow answer is no longer dropped. A start that would have kept a random name can take up to half a second longer
