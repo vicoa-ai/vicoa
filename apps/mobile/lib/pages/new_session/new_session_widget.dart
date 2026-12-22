@@ -192,6 +192,7 @@ class _NewSessionWidgetState extends State<NewSessionWidget>
                       alignment: Alignment.topCenter,
                       child: ConnectComputerWidget(
                         hasSessions: false,
+                        surface: ConnectComputerSurface.newSession,
                         docsUrl: 'https://vicoa.ai/docs/start-remote-session',
                       ),
                     )

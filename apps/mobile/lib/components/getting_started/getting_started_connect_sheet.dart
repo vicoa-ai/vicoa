@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '/auth/supabase_auth/auth_util.dart';
+import '/backend/posthog/posthog_analytics.dart';
 import '/custom_code/actions/index.dart' as actions;
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_util.dart';
@@ -44,6 +45,7 @@ class _ConnectSheetState extends State<_ConnectSheet> {
     // sent (here OR via the Welcome-session CTA), show the "already sent" state
     // instead of offering to send another. Reset per account on logout.
     _sent = FFAppState().setting.welcomeGetStartedEmailSent;
+    posthogCapture('connect_sheet_opened');
   }
 
   Future<void> _emailLink() async {
@@ -59,6 +61,7 @@ class _ConnectSheetState extends State<_ConnectSheet> {
     bool ok = alreadySent;
     if (!alreadySent) {
       ok = await actions.apiSendEmail('get_started');
+      posthogCapture('connect_email_link_sent', properties: {'ok': ok});
       if (ok) {
         FFAppState().updateSettingStruct((e) => e..welcomeGetStartedEmailSent = true);
       }
@@ -74,6 +77,7 @@ class _ConnectSheetState extends State<_ConnectSheet> {
 
   Future<void> _openDownload() async {
     HapticFeedback.lightImpact();
+    posthogCapture('connect_download_opened');
     await launchURL(_kDownloadUrl);
   }
 

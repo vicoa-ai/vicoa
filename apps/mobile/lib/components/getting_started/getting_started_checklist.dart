@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '/app_state.dart';
+import '/backend/posthog/posthog_analytics.dart';
 import '/custom_code/actions/index.dart' as actions;
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_util.dart';
@@ -80,6 +81,7 @@ class _GettingStartedChecklistState extends State<GettingStartedChecklist> {
   // True once the server has answered in this instance; until then the card
   // stays hidden (see the class comment).
   bool _synced = false;
+  bool _shownLogged = false;
 
   bool get _hasSession => widget.sessionCount > 0;
   bool get _manySessions => widget.sessionCount >= 3;
@@ -145,6 +147,9 @@ class _GettingStartedChecklistState extends State<GettingStartedChecklist> {
 
   void _dismiss() {
     HapticFeedback.lightImpact();
+    posthogCapture('setup_checklist_dismissed', properties: {
+      'completed': [_step1Done, _step2Done, _step3Done].where((done) => done).length,
+    });
     FFAppState().gettingStartedDismissed = true;
     setState(() => _dismissed = true);
     widget.onStateChanged?.call();
@@ -152,6 +157,7 @@ class _GettingStartedChecklistState extends State<GettingStartedChecklist> {
 
   Future<void> _onStepTap(int step) async {
     HapticFeedback.lightImpact();
+    posthogCapture('setup_checklist_step_click', properties: {'step': _stepNames[step - 1]});
     switch (step) {
       case 1:
         await showGettingStartedConnectSheet(context);
@@ -170,6 +176,19 @@ class _GettingStartedChecklistState extends State<GettingStartedChecklist> {
         break;
     }
     if (mounted) setState(() {});
+  }
+
+  static const _stepNames = ['connect', 'session', 'message'];
+
+  void _logShown(int completed, int total) {
+    if (_shownLogged) return;
+    _shownLogged = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      posthogCaptureOncePerLaunch('setup_checklist_shown', properties: {
+        'completed': completed,
+        'total': total,
+      });
+    });
   }
 
   @override
@@ -192,6 +211,7 @@ class _GettingStartedChecklistState extends State<GettingStartedChecklist> {
     if (_dismissed || allDone) return const SizedBox.shrink();
     // Not drawn until the server has answered (see the class comment).
     if (!_synced) return const SizedBox.shrink();
+    _logShown(completed, total);
 
     if (_collapsed) return _buildCollapsed(theme, l10n, completed, total);
 
