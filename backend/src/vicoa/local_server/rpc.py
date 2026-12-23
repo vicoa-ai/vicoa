@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from vicoa.terminal.rpc import PTY_RPC_METHODS, handle_pty_rpc
-from vicoa.terminal.service import TerminalService
+from vicoa.terminal.pty_types import TerminalBackend
 
 logger = logging.getLogger(__name__)
 
@@ -41,7 +41,7 @@ class LocalRpcDispatcher:
         *,
         daemon_dispatch: Callable[[dict[str, Any]], dict[str, Any]],
         daemon_methods: list[str],
-        terminal: TerminalService,
+        terminal: TerminalBackend,
         stream_url: Callable[[str, str], str] | None = None,
     ) -> None:
         self._daemon_dispatch = daemon_dispatch

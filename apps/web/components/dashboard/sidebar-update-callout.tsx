@@ -16,7 +16,7 @@ import {
 const CHANGELOG_URL = `${process.env.NEXT_PUBLIC_VICOA_WEB_URL ?? 'https://vicoa.ai'}/docs/changelog`;
 
 const UPGRADE_WARNING =
-  "Your running agents won't be interrupted. Open terminal tabs will close.";
+  "Your running agents and terminals won't be interrupted.";
 
 /** `1.2.3` / `v1.2.3` → `v1.2.3` (single, normalized prefix). */
 function formatVersion(version: string): string {

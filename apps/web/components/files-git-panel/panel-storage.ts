@@ -168,9 +168,6 @@ export function saveExpansion(storage: Storage, instanceId: string, paths: Set<s
 // ---------------------------------------------------------------------------
 // Per-session workspace layout (desktop only): open file tabs + terminal tabs.
 //
-// Restored on relaunch — files re-read from disk, terminals re-spawned as fresh
-// shells at their saved cwd (the shell *process* cannot survive an app quit, so
-// scrollback and running commands are not preserved; this restores the layout).
 // Terminals and files use separate keys because different hooks own them (the
 // global TerminalSessionsProvider vs the per-session useFilesTab) and a shared
 // key would let one hook's write clobber the other's.
@@ -183,6 +180,10 @@ const MAX_PERSISTED_FILES = 50;
 export interface PersistedTerminal {
   cwd: string;
   machineId: string;
+  /** The tab's id, which the workspace layout's terminal tab refers to. */
+  id?: string;
+  /** The pty to reattach to; absent when the daemon can't reattach. */
+  ptyId?: string;
 }
 
 export interface SavedTerminals {
@@ -215,8 +216,19 @@ export interface SavedFileTabs {
 
 export const EMPTY_SAVED_FILE_TABS: SavedFileTabs = { openFiles: [], activeFile: null };
 
+const TERMINALS_KEY_PREFIX = 'files-panel-terminals:';
+
 function terminalsKey(instanceId: string): string {
-  return `files-panel-terminals:${instanceId}`;
+  return `${TERMINALS_KEY_PREFIX}${instanceId}`;
+}
+
+export function listSavedTerminalKeys(storage: Storage): string[] {
+  const keys: string[] = [];
+  for (let i = 0; i < storage.length; i += 1) {
+    const key = storage.key(i);
+    if (key?.startsWith(TERMINALS_KEY_PREFIX)) keys.push(key.slice(TERMINALS_KEY_PREFIX.length));
+  }
+  return keys;
 }
 
 function fileTabsKey(instanceId: string): string {
@@ -233,13 +245,18 @@ export function loadTerminals(storage: Storage, instanceId: string): SavedTermin
     const terminals = Array.isArray(obj.terminals)
       ? obj.terminals
           .filter(
-            (t): t is { cwd: string; machineId: string } =>
+            (t): t is Record<string, unknown> & { cwd: string; machineId: string } =>
               typeof t === 'object' &&
               t !== null &&
               typeof (t as Record<string, unknown>).cwd === 'string' &&
               typeof (t as Record<string, unknown>).machineId === 'string',
           )
-          .map((t) => ({ cwd: t.cwd, machineId: t.machineId }))
+          .map((t) => {
+            const terminal: PersistedTerminal = { cwd: t.cwd, machineId: t.machineId };
+            if (typeof t.id === 'string' && t.id) terminal.id = t.id;
+            if (typeof t.ptyId === 'string' && t.ptyId) terminal.ptyId = t.ptyId;
+            return terminal;
+          })
           .slice(0, MAX_PERSISTED_TERMINALS)
       : [];
     const activeIndex =

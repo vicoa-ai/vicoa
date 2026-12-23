@@ -23,11 +23,13 @@ pytestmark = pytest.mark.skipif(
 class _Collector:
     def __init__(self) -> None:
         self.output = bytearray()
+        self.offsets: list[int] = []
         self.output_event = threading.Event()
         self.exits: list[tuple[str, int | None]] = []
         self.exit_event = threading.Event()
 
-    def on_output(self, pty_id: str, data: bytes) -> None:
+    def on_output(self, pty_id: str, data: bytes, offset: int) -> None:
+        self.offsets.append(offset)
         self.output.extend(data)
         self.output_event.set()
 

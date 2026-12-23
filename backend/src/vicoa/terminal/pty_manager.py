@@ -60,7 +60,7 @@ class PTYManager:
 
         Args:
             cmd: Command and arguments to execute
-            env: Optional environment variables to set
+            env: The child's environment, in place of the one it inherits
 
         Returns:
             Tuple of (child_pid, master_fd)
@@ -95,8 +95,8 @@ class PTYManager:
         if self.child_pid == 0:
             # Child process - exec Claude CLI
             if env:
-                for key, value in env.items():
-                    os.environ[key] = value
+                os.environ.clear()
+                os.environ.update(env)
 
             try:
                 os.execvp(cmd[0], cmd)

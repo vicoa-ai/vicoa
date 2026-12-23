@@ -11,6 +11,9 @@ import {
   loadFileTabs,
   saveFileTabs,
   clearWorkspaceLayout,
+  loadTerminals,
+  saveTerminals,
+  listSavedTerminalKeys,
 } from './panel-storage';
 
 function fakeStorage(initial: Record<string, string> = {}): Storage {
@@ -346,5 +349,43 @@ describe('file tabs persistence', () => {
       { path: 'b.ts', viewMode: 'edit', scrollLine: 5 },
       { path: 'c.ts', viewMode: 'edit', scrollLine: 9 },
     ]);
+  });
+});
+
+describe('terminal tabs persistence', () => {
+  test('a tab keeps its id and pty across a save and load', () => {
+    const storage = fakeStorage();
+    saveTerminals(storage, 'ws:a', {
+      terminals: [
+        { cwd: '/repo', machineId: 'm1', id: 'term-1-abc', ptyId: 'p-1' },
+        { cwd: '/repo/sub', machineId: 'm1', id: 'term-2-def' },
+      ],
+      activeIndex: 1,
+    });
+    expect(loadTerminals(storage, 'ws:a')).toEqual({
+      terminals: [
+        { cwd: '/repo', machineId: 'm1', id: 'term-1-abc', ptyId: 'p-1' },
+        { cwd: '/repo/sub', machineId: 'm1', id: 'term-2-def' },
+      ],
+      activeIndex: 1,
+    });
+  });
+
+  test('a tab saved before ids were kept still loads', () => {
+    const storage = fakeStorage({
+      'files-panel-terminals:ws:a': JSON.stringify({
+        terminals: [{ cwd: '/repo', machineId: 'm1', ptyId: 7 }],
+        activeIndex: 0,
+      }),
+    });
+    expect(loadTerminals(storage, 'ws:a').terminals).toEqual([{ cwd: '/repo', machineId: 'm1' }]);
+  });
+
+  test('lists every key with saved terminals', () => {
+    const storage = fakeStorage();
+    saveTerminals(storage, 'ws:a', { terminals: [{ cwd: '/a', machineId: 'm1' }], activeIndex: 0 });
+    saveTerminals(storage, 'ws:b', { terminals: [{ cwd: '/b', machineId: 'm1' }], activeIndex: 0 });
+    saveExpansion(storage, 'ws:c', new Set(['src']));
+    expect(listSavedTerminalKeys(storage).sort()).toEqual(['ws:a', 'ws:b']);
   });
 });

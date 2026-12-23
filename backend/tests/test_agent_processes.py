@@ -81,6 +81,13 @@ class TestClassifyBareFrozenTui:
         cmd = "/home/u/venv/bin/python /home/u/venv/bin/vicoa"
         assert _classify(cmd) == (None, None)
 
+    def test_pty_host_is_not_an_agent(self):
+        # The terminal tabs' shell host, which the daemon starts from the same
+        # binary: without the token it would read as a bare default-agent TUI.
+        assert _classify(f"{_FROZEN_BIN} pty-host --dir /tmp/x") == (None, None)
+        source = "/home/u/venv/bin/python -m vicoa.terminal.host --dir /tmp/x"
+        assert _classify(source) == (None, None)
+
 
 class TestWindowsEnumeration:
     """Regression for the Windows `vicoa ls` bug: the PowerShell row format

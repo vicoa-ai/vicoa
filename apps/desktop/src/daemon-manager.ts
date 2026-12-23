@@ -427,6 +427,38 @@ export class DaemonManager {
     return this.start(nextLocalOnly);
   }
 
+  /**
+   * For a quit: terminals run in the daemon's pty host and would otherwise
+   * outlive it.
+   */
+  stopTerminals(timeoutMs = 3_000): Promise<void> {
+    if (this.child === null || this.status !== 'running') return Promise.resolve();
+    return new Promise((resolve) => {
+      const req = http.request(
+        {
+          host: '127.0.0.1',
+          port: this.port,
+          path: '/api/v1/terminals/stop-all',
+          method: 'POST',
+          headers: { Authorization: `Bearer ${this.nonce}` },
+          timeout: timeoutMs,
+        },
+        (res) => {
+          if (res.statusCode !== 200) this.log(`stopping terminals answered ${res.statusCode}`);
+          res.resume();
+          res.on('end', () => resolve());
+          res.on('error', () => resolve());
+        },
+      );
+      req.on('timeout', () => {
+        this.log('stopping terminals timed out');
+        req.destroy();
+      });
+      req.on('error', () => resolve());
+      req.end();
+    });
+  }
+
   /** Deliberate stop: SIGTERM, SIGKILL after 5s. Cancels supervision for the old child. */
   async stop(): Promise<void> {
     this.stopping = true;

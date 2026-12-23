@@ -69,7 +69,7 @@ from vicoa.file_sync import scan_project_files
 from vicoa.rpc.file_ops import VIDEO_MIME_TYPES
 from vicoa.rpc.paths import OutsideProject, resolve_inside_project
 from vicoa.terminal.rpc import PTY_ORDERED_METHODS
-from vicoa.terminal.service import TerminalService
+from vicoa.terminal.pty_types import TerminalBackend
 
 logger = logging.getLogger(__name__)
 
@@ -247,7 +247,7 @@ def create_local_app(
     nonce: str,
     allowed_origin: str,
     local_only: bool,
-    terminal: TerminalService,
+    terminal: TerminalBackend,
     cloud_status: CloudAuthStatus | None = None,
 ) -> FastAPI:
     """Build the local server app.
@@ -272,7 +272,7 @@ def create_local_app(
     @asynccontextmanager
     async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
         # Capture the server loop so store/terminal threads can broadcast
-        # onto it; tear the PTY sessions down with the server.
+        # onto it.
         hub.set_loop(asyncio.get_running_loop())
         try:
             yield
@@ -329,11 +329,12 @@ def create_local_app(
         lambda payload: hub.broadcast_threadsafe({"type": "update", "payload": payload})
     )
     terminal.bind(
-        on_output=lambda pty_id, data: hub.broadcast_threadsafe(
+        on_output=lambda pty_id, data, offset: hub.broadcast_threadsafe(
             {
                 "type": "pty-output",
                 "pty_id": pty_id,
                 "data": base64.b64encode(data).decode("ascii"),
+                "offset": offset,
             }
         ),
         on_exit=lambda pty_id, exit_code: hub.broadcast_threadsafe(
@@ -516,6 +517,16 @@ def create_local_app(
                 else ""
             ),
         }
+
+    @app.post("/api/v1/terminals/stop-all")
+    async def stop_all_terminals(request: Request) -> dict:
+        """End every terminal on this machine. The desktop calls this when the
+        user quits: the shells run in the pty host and would otherwise outlive
+        the daemon, which only an update or a daemon restart should do."""
+        require_nonce(request)
+        await asyncio.to_thread(terminal.kill_all)
+        await asyncio.to_thread(daemon.kill_remote_terminals)
+        return {}
 
     # ------------------------------------------------------------------
     # Renderer REST subset

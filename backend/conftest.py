@@ -50,3 +50,13 @@ def isolate_user_config(
         monkeypatch.setattr(generic_acp, "_EFFECTIVE_CACHE_STAMP", None)
 
     return path
+
+
+@pytest.fixture(autouse=True)
+def in_process_ptys(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep a test's terminals in the test process.
+
+    The pty host would put them in `~/.vicoa/pty-host`, beside the developer's
+    own, and keep them running after the test.
+    """
+    monkeypatch.setenv("VICOA_PTY_HOST", "0")

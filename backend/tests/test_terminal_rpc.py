@@ -31,6 +31,8 @@ def test_pty_methods_are_the_advertised_set() -> None:
         "pty-resize",
         "pty-kill",
         "pty-heartbeat",
+        "pty-attach",
+        "pty-list",
     }
 
 
@@ -108,7 +110,7 @@ def test_heartbeat_renews_leased_session(tmp_path: Path) -> None:
             "pty-heartbeat",
             {"pty_ids": [pty_id, "stale-id"], "lease_secs": 60},
         )
-        assert result == {"renewed": [pty_id]}
+        assert result == {"renewed": [pty_id], "following": [pty_id]}
     finally:
         service.shutdown()
 

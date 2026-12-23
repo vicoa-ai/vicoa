@@ -52,6 +52,7 @@ _NON_TUI_VICOA_TOKENS = frozenset(
         "headless",
         "ls",
         "mcp",
+        "pty-host",
     }
 )
 

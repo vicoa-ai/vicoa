@@ -747,7 +747,7 @@ export function FileTabBody({ tab }: TabBodyProps) {
 export function TerminalTabBody({ tab }: TabBodyProps) {
   const { terminalKey, layout } = useWorkspace();
   const covered = useBodyCovered();
-  const { attachTerminalViewport, remeasure, sessions } = useTerminalSessions();
+  const { attachTerminalViewport, remeasure, sessions, restoring } = useTerminalSessions();
   const terminalId = tab.ref.kind === 'terminal' ? tab.ref.terminalId : '';
   const alive = (sessions[terminalKey]?.terminals ?? []).some((t) => t.id === terminalId);
   // The keep-alive pane lays itself over this box while it is registered; each
@@ -765,7 +765,7 @@ export function TerminalTabBody({ tab }: TabBodyProps) {
   if (!alive) {
     return (
       <div className="flex h-full items-center justify-center font-mono text-sm text-muted-foreground">
-        This terminal has closed.
+        {restoring.has(terminalKey) ? 'Reconnecting…' : 'This terminal has closed.'}
       </div>
     );
   }

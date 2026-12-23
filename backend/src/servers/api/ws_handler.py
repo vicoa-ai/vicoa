@@ -104,6 +104,28 @@ _CLOSE_SLOW_CONSUMER = 1008
 _CLOSE_TRY_AGAIN_LATER = 1013
 
 
+def daemon_pty_frame(message: dict) -> dict:
+    """The frame the terminal room gets for a daemon's ``pty-output`` or
+    ``pty-exit``: only the fields a viewing client reads. Daemons older than
+    ``pty-attach`` send no ``offset``.
+    """
+    if message.get("type") == "pty-exit":
+        return {
+            "type": "pty-exit",
+            "pty_id": message.get("pty_id"),
+            "exit_code": message.get("exit_code"),
+        }
+    frame = {
+        "type": "pty-output",
+        "pty_id": message.get("pty_id"),
+        "data": message.get("data"),
+    }
+    offset = message.get("offset")
+    if isinstance(offset, int) and not isinstance(offset, bool):
+        frame["offset"] = offset
+    return frame
+
+
 async def _safe_close(websocket: WebSocket, *, code: int, reason: str = "") -> None:
     """Close a WebSocket, swallowing a benign double-close but still reporting a
     genuinely-unexpected close failure.
@@ -693,20 +715,9 @@ async def _serve_connection(
                 # is the `user:{uid}:…` room prefix built from the daemon's own
                 # authenticated user_id.
                 if conn.scope == "machine-scoped" and conn.machine_id:
-                    if msg_type == "pty-output":
-                        frame = {
-                            "type": "pty-output",
-                            "pty_id": message.get("pty_id"),
-                            "data": message.get("data"),
-                        }
-                    else:
-                        frame = {
-                            "type": "pty-exit",
-                            "pty_id": message.get("pty_id"),
-                            "exit_code": message.get("exit_code"),
-                        }
                     connection_manager.broadcast_frame(
-                        [terminal_room(conn.user_id, conn.machine_id)], frame
+                        [terminal_room(conn.user_id, conn.machine_id)],
+                        daemon_pty_frame(message),
                     )
     except WebSocketDisconnect:
         pass

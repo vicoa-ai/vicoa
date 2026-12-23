@@ -17,12 +17,22 @@ function fakeRpc(opts?: {
   // Simulate a daemon that no longer holds the pty: pty-heartbeat replies with
   // an empty `renewed`, the signal the transport uses to recover a reaped pane.
   reapOnHeartbeat?: boolean;
+  attachReply?: Record<string, unknown>;
+  attachDelay?: boolean;
+  // A daemon restarted under a live pane: it renews the lease but no longer
+  // passes the pty's output on.
+  notFollowing?: boolean;
+  resumeReply?: Record<string, unknown>;
 }) {
   const calls: Call[] = []; // every request in order (awaited callRpc + fire-and-forget sendRpc)
   const sent: Call[] = []; // fire-and-forget sends only (pty-write / pty-resize)
-  let outputCb: ((ptyId: string, dataBase64: string) => void) | null = null;
+  let outputCb: ((ptyId: string, dataBase64: string, offset: number | null) => void) | null =
+    null;
   let exitCb: ((ptyId: string, exitCode: number | null) => void) | null = null;
   let resolveSpawn: (() => void) | null = null;
+  let resolveAttach: (() => void) | null = null;
+  let resolveResume: (() => void) | null = null;
+  let reconnectCb: (() => void) | null = null;
 
   const rpc: PtyRpc = {
     async callRpc(method, params) {
@@ -35,12 +45,29 @@ function fakeRpc(opts?: {
         }
         return opts?.orderedInput === false
           ? { pty_id: 'pty-1' } // old daemon: no ordered_input flag
-          : { pty_id: 'pty-1', ordered_input: true };
+          : { pty_id: 'pty-1', ordered_input: true, attachable: true };
+      }
+      if (method === 'pty-attach' && params.since !== undefined) {
+        await new Promise<void>((resolve) => {
+          resolveResume = resolve;
+        });
+        return opts?.resumeReply ?? {};
+      }
+      if (method === 'pty-attach') {
+        if (opts?.attachDelay) {
+          await new Promise<void>((resolve) => {
+            resolveAttach = resolve;
+          });
+        }
+        return opts?.attachReply ?? { error: 'unknown pty_id: pty-9' };
       }
       if (method === 'pty-heartbeat') {
         // Real daemons echo the ids they still hold; an empty list means ours
         // was reaped/gone. Absent `renewed` (the default) models a legacy
         // daemon and must be treated as alive.
+        if (opts?.notFollowing) {
+          return { renewed: params.pty_ids, following: [] };
+        }
         return opts?.reapOnHeartbeat ? { renewed: [] } : { renewed: ['pty-1'] };
       }
       return {};
@@ -61,19 +88,44 @@ function fakeRpc(opts?: {
         exitCb = null;
       };
     },
+    onReconnect(cb) {
+      reconnectCb = cb;
+      return () => {
+        reconnectCb = null;
+      };
+    },
   };
   return {
     rpc,
     calls,
     sent,
-    pushOutput: (id: string, b64: string) => outputCb?.(id, b64),
+    pushOutput: (id: string, b64: string, offset: number | null = null) =>
+      outputCb?.(id, b64, offset),
     pushExit: (id: string, code: number | null) => exitCb?.(id, code),
     releaseSpawn: () => resolveSpawn?.(),
+    releaseAttach: () => resolveAttach?.(),
+    releaseResume: () => resolveResume?.(),
+    reconnect: () => reconnectCb?.(),
     isSubscribed: () => outputCb !== null,
   };
 }
 
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+const b64 = (text: string) => btoa(text);
+const text = (chunks: Uint8Array[]) => chunks.map((c) => new TextDecoder().decode(c)).join('');
+
+/** A pty-attach reply: `data` is the replay, ending at `offset`. */
+const snapshot = (data: string, offset: number, extra: Record<string, unknown> = {}) => ({
+  pty_id: 'pty-9',
+  data: b64(data),
+  offset,
+  cols: 100,
+  rows: 30,
+  alt_screen: false,
+  ordered_input: true,
+  ...extra,
+});
 
 describe('createRpcPtyTransport', () => {
   test('spawn sends the wire params and exposes ptyId', async () => {
@@ -305,5 +357,133 @@ describe('lease heartbeat', () => {
     await t.spawn({ cwd: '/repo', cols: 80, rows: 24 });
     expect(f.calls[0].params).not.toHaveProperty('lease_secs');
     await t.kill();
+  });
+});
+
+describe('attach', () => {
+  test('replays the snapshot, then follows the pty', async () => {
+    const f = fakeRpc({ attachReply: snapshot('$ ls\r\n', 6, { alt_screen: true }) });
+    const t = createRpcPtyTransport(f.rpc, noHeartbeat);
+    const out: Uint8Array[] = [];
+    t.onData((bytes) => out.push(bytes));
+    const result = await t.attach('pty-9');
+    expect(result).toEqual({ cols: 100, rows: 30, altScreen: true });
+    expect(f.calls[0]).toEqual({ method: 'pty-attach', params: { pty_id: 'pty-9' } });
+    expect(t.ptyId).toBe('pty-9');
+    expect(t.attachable).toBe(true);
+    f.pushOutput('pty-9', b64('a.txt'), 6);
+    t.write('x');
+    await flush();
+    expect(text(out)).toBe('$ ls\r\na.txt');
+    expect(f.sent[0]).toEqual({ method: 'pty-write', params: { pty_id: 'pty-9', data: 'eA==' } });
+  });
+
+  test('drops output the snapshot already showed', async () => {
+    const f = fakeRpc({ attachReply: snapshot('hello world', 11), attachDelay: true });
+    const t = createRpcPtyTransport(f.rpc, noHeartbeat);
+    const out: Uint8Array[] = [];
+    t.onData((bytes) => out.push(bytes));
+    const attached = t.attach('pty-9');
+    // In flight while the daemon took the snapshot: fully covered, then
+    // straddling its end.
+    f.pushOutput('pty-9', b64('hello '), 0);
+    f.pushOutput('pty-9', b64('world!'), 6);
+    f.releaseAttach();
+    await attached;
+    f.pushOutput('pty-9', b64('?'), 12);
+    expect(text(out)).toBe('hello world!?');
+  });
+
+  test('a pty the daemon no longer runs rejects, and the transport can still spawn', async () => {
+    const f = fakeRpc();
+    const t = createRpcPtyTransport(f.rpc, noHeartbeat);
+    await expect(t.attach('pty-9')).rejects.toThrow('unknown pty_id');
+    expect(t.ptyId).toBeNull();
+    await expect(t.spawn({ cwd: '/repo', cols: 80, rows: 24 })).resolves.toBe('pty-1');
+  });
+
+  test('release lets the pty go without killing it', async () => {
+    const f = fakeRpc({ attachReply: snapshot('', 0) });
+    const t = createRpcPtyTransport(f.rpc, noHeartbeat);
+    await t.attach('pty-9');
+    t.release();
+    await t.kill();
+    expect(f.calls.map((c) => c.method)).toEqual(['pty-attach']);
+    expect(f.isSubscribed()).toBe(false);
+  });
+
+  test('released while in flight, it never starts renewing the lease', async () => {
+    vi.useFakeTimers();
+    try {
+      const f = fakeRpc({ attachReply: snapshot('', 0), attachDelay: true });
+      const t = createRpcPtyTransport(f.rpc, { heartbeatIntervalMs: 1000 });
+      const attached = t.attach('pty-9');
+      t.release();
+      f.releaseAttach();
+      await attached;
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(f.calls.filter((c) => c.method === 'pty-heartbeat')).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('attachable', () => {
+  test('follows the spawn reply', async () => {
+    const current = createRpcPtyTransport(fakeRpc().rpc, noHeartbeat);
+    await current.spawn({ cwd: '/repo', cols: 80, rows: 24 });
+    expect(current.attachable).toBe(true);
+    const old = createRpcPtyTransport(fakeRpc({ orderedInput: false }).rpc, noHeartbeat);
+    await old.spawn({ cwd: '/repo', cols: 80, rows: 24 });
+    expect(old.attachable).toBe(false);
+  });
+});
+
+describe('resume after a daemon restart', () => {
+  test('picks up from the shown offset, holding live frames until the gap is filled', async () => {
+    vi.useFakeTimers();
+    try {
+      const f = fakeRpc({
+        attachReply: snapshot('abc', 3),
+        notFollowing: true,
+        resumeReply: { pty_id: 'pty-9', data: b64('def'), start: 3, offset: 6 },
+      });
+      const t = createRpcPtyTransport(f.rpc, { heartbeatIntervalMs: 1000 });
+      const out: Uint8Array[] = [];
+      t.onData((bytes) => out.push(bytes));
+      await t.attach('pty-9');
+      // A dropped socket asks right away instead of waiting for the interval.
+      f.reconnect();
+      await vi.advanceTimersByTimeAsync(0);
+      const resumes = f.calls.filter((c) => c.method === 'pty-attach' && 'since' in c.params);
+      expect(resumes).toHaveLength(1);
+      expect(resumes[0].params).toEqual({ pty_id: 'pty-9', since: 3, lease_secs: 300 });
+      // Live output the new daemon passes on before the reply lands.
+      f.pushOutput('pty-9', b64('efg'), 4);
+      expect(text(out)).toBe('abc');
+      f.releaseResume();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(text(out)).toBe('abcdefg');
+      await t.kill();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('one resume at a time', async () => {
+    vi.useFakeTimers();
+    try {
+      const f = fakeRpc({ attachReply: snapshot('abc', 3), notFollowing: true });
+      const t = createRpcPtyTransport(f.rpc, { heartbeatIntervalMs: 1000 });
+      await t.attach('pty-9');
+      await vi.advanceTimersByTimeAsync(3000);
+      const resumes = f.calls.filter((c) => c.method === 'pty-attach' && 'since' in c.params);
+      expect(resumes).toHaveLength(1);
+      f.releaseResume();
+      await t.kill();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
