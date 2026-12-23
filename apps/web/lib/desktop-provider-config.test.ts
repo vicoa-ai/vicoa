@@ -5,7 +5,7 @@ import {
   ACP_BUILTIN_AGENTS,
   PROVIDER_CONFIG_CAPABILITY,
   canProbeProvider,
-  describeFailedCheck,
+  failedCheckStage,
   machineSupportsProviderConfig,
   readAgentLabels,
 } from './desktop-provider-config';
@@ -69,11 +69,10 @@ describe('readAgentLabels', () => {
   });
 });
 
-describe('describeFailedCheck', () => {
-  it('names the stage a failed check stopped at, then the daemon’s reason', () => {
-    expect(describeFailedCheck({ stage: 'initialize', error: 'exited with code 2' })).toBe(
-      "Didn't answer the ACP handshake: exited with code 2",
-    );
-    expect(describeFailedCheck({ stage: 'session_new' })).toBe("Couldn't open a session");
+describe('failedCheckStage', () => {
+  it('names the stage a failed check stopped at', () => {
+    expect(failedCheckStage({ stage: 'initialize' })).toBe("Didn't answer the ACP handshake");
+    expect(failedCheckStage({ stage: 'session_new' })).toBe("Couldn't open a session");
+    expect(failedCheckStage({})).toBe('Failed');
   });
 });

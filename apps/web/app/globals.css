@@ -76,6 +76,7 @@
   /* Semantic status colours (previously ad-hoc emerald/amber utilities). */
   --color-success: hsl(var(--success));
   --color-warning: hsl(var(--warning));
+  --color-danger: hsl(var(--danger));
   --color-info: hsl(var(--info));
 
   /* Pull-request review states. Deliberately GitHub's own Primer values rather
@@ -193,6 +194,8 @@
     /* Semantic status colours (light — one step darker for contrast on white). */
     --success: 160 84% 34%;
     --warning: 32 95% 44%;
+    /* Something is wrong, in words. Softer than --destructive, which fills buttons. */
+    --danger: 4 52% 45%;
     --info: 221 83% 53%;
 
     /* PR states (light) — Primer fgColor-open/-done/-closed/-muted/-attention:
@@ -282,6 +285,7 @@
     /* Semantic status colours (dark): emerald-500 / amber-500 / blue-400. */
     --success: 160 84% 39%;
     --warning: 38 92% 50%;
+    --danger: 5 62% 69%;
     --info: 213 94% 68%;
 
     /* PR states (dark) — Primer's dark ramp: #3fb950, #a371f7, #f85149,

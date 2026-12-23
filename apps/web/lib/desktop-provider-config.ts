@@ -84,14 +84,22 @@ export interface ProviderProbeResult {
   auth_methods?: string[];
   models?: { id: string; label: string }[];
   modes?: { id: string; label: string }[];
-  /** It started, but needs signing in; `auth_message` is how the agent put it. */
+  /** It started, but needs signing in. */
   auth_required?: boolean;
+  /** What to run in a terminal to sign in, when the agent names a command. */
+  auth_command?: string;
+  /** What the agent said about it, when that is more than "authentication required". */
   auth_message?: string;
 }
 
 /** How a provider's last check went, or that one is running. */
 export interface ProviderCheck
-  extends Partial<Pick<ProviderProbeResult, 'ok' | 'stage' | 'error' | 'stderr' | 'auth_required' | 'auth_message'>> {
+  extends Partial<
+    Pick<
+      ProviderProbeResult,
+      'ok' | 'stage' | 'error' | 'stderr' | 'auth_required' | 'auth_command' | 'auth_message'
+    >
+  > {
   running?: boolean;
   version?: string;
 }
@@ -190,8 +198,8 @@ export async function rpcAgentUpdate(machineId: string, agent: string): Promise<
   unwrap(await getRpcClient(machineId).callRpc(machineId, 'agent-update', { agent }));
 }
 
-/** Where a failed check stopped, then the daemon's reason. */
-export function describeFailedCheck(check: Pick<ProviderCheck, 'stage' | 'error'>): string {
+/** Where a failed check stopped; `check.error` has the daemon's reason. */
+export function failedCheckStage(check: Pick<ProviderCheck, 'stage'>): string {
   const stages: Record<ProviderProbeResult['stage'], string> = {
     binary: 'Not installed',
     spawn: "Couldn't start",
@@ -199,7 +207,7 @@ export function describeFailedCheck(check: Pick<ProviderCheck, 'stage' | 'error'
     session_new: "Couldn't open a session",
     ok: 'Failed',
   };
-  return `${stages[check.stage ?? 'ok']}${check.error ? `: ${check.error}` : ''}`;
+  return stages[check.stage ?? 'ok'];
 }
 
 /** The daemon routes `refresh-agent-models` (backend `vicoa/rpc/agent_models.py`). */

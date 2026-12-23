@@ -33,7 +33,7 @@ import { getBackendAPI, type MachineSummary } from '@/lib/backend-api';
 import { machineSupportsAgentScan, rpcScanAgents } from '@/lib/desktop-agent-scan';
 import {
   canProbeProvider,
-  describeFailedCheck,
+  failedCheckStage,
   machineSupportsAgentStatus,
   machineSupportsProviderConfig,
   rpcAgentStatus,
@@ -75,6 +75,9 @@ const LOOK_AGAIN_MS = 10_000;
 /** After Install, the page keeps looking for this long. */
 const INSTALL_WAIT_MS = 10 * 60_000;
 
+/** `font-mono` is Geist Sans in this app (globals.css). */
+const CODE_FONT = 'font-[family-name:var(--font-geist-mono)]';
+
 /** The daemon refuses in sentences; the connection fails in codes (`timeout`, `no_handler`). */
 function failureReason(err: unknown): string {
   if (err instanceof RpcError && err.code.includes(' ')) return err.code;
@@ -101,33 +104,40 @@ function Notice({ children }: { children: ReactNode }) {
   );
 }
 
+/** The right edge holds one value or one button, never both: an action gets its own row. */
 function Row({
   label,
+  problem,
   hint,
-  value,
-  detail,
+  output,
   children,
 }: {
   label: string;
-  hint?: string;
-  value?: ReactNode;
-  /** Too long for the right edge: goes under the whole row. */
-  detail?: ReactNode;
+  problem?: boolean;
+  hint?: ReactNode;
+  /** What a CLI printed; goes under the whole row. */
+  output?: string;
   children?: ReactNode;
 }) {
   return (
     <div className="px-4 py-2.5">
       <div className="flex min-h-9 items-center gap-4">
-        <div className="min-w-min flex-1">
-          <div className="text-[13px] text-foreground">{label}</div>
-          {hint && <div className="mt-0.5 text-xs text-muted-foreground">{hint}</div>}
+        <div className="min-w-0 flex-1">
+          <div className={cn('text-[13px]', problem ? 'text-danger' : 'text-foreground')}>{label}</div>
+          {hint && <div className="mt-0.5 break-words text-xs text-muted-foreground">{hint}</div>}
         </div>
-        <div className="flex min-w-0 items-center justify-end gap-3 text-[13px] text-muted-foreground">
-          {value}
-          {children}
-        </div>
+        <div className="shrink-0 text-[13px] text-muted-foreground">{children}</div>
       </div>
-      {detail && <div className="mt-1 break-words pb-0.5 text-xs text-muted-foreground">{detail}</div>}
+      {output && (
+        <div
+          className={cn(
+            CODE_FONT,
+            'custom-scrollbar mb-0.5 mt-1.5 max-h-32 overflow-y-auto whitespace-pre-wrap text-[11px] text-muted-foreground/80',
+          )}
+        >
+          {output}
+        </div>
+      )}
     </div>
   );
 }
@@ -381,9 +391,7 @@ function ListHeader() {
   return (
     <>
       <h1 className="text-2xl font-light tracking-tight text-foreground">Providers</h1>
-      <p className="mt-2 text-sm text-muted-foreground">
-        The coding agents Vicoa can run on your machines. One is enough to start.
-      </p>
+      <p className="mt-2 text-sm text-muted-foreground">The coding agents Vicoa can run on your machines.</p>
     </>
   );
 }
@@ -457,7 +465,7 @@ function ProviderRow({
         <div
           className={cn(
             'mt-0.5 truncate text-xs',
-            summary.attention ? 'text-warning' : 'text-muted-foreground',
+            summary.attention ? 'text-danger' : 'text-muted-foreground',
             !provider.installed && 'opacity-70',
           )}
         >
@@ -504,6 +512,7 @@ function ProviderDetail({
   const provider = listed ?? removing;
   const machineName = machineDisplayName(machine);
   const check = onStatus ? status?.check : (directCheck ?? undefined);
+  const version = status?.version ?? check?.version;
 
   const runCheck = async (id: string) => {
     try {
@@ -570,19 +579,21 @@ function ProviderDetail({
 
       <div className="mt-8">
         <SectionCard>
-          {provider.installed ? (
-            <>
-              <StatusRow
-                provider={provider}
-                machineName={machineName}
-                online={online}
-                check={check}
-                onCheck={canCheck ? () => void runCheck(provider.id) : null}
-              />
-              <VersionRow status={status} check={check} onUpdate={() => void update(provider)} />
-            </>
-          ) : (
-            <InstallRow provider={provider} machineName={machineName} wait={waitForInstall} />
+          <Row label="Status">
+            <StatusValue provider={provider} online={online} check={check} />
+          </Row>
+          {!provider.installed && <InstallRow provider={provider} machineName={machineName} wait={waitForInstall} />}
+          {canCheck && (
+            <CheckRow
+              provider={provider}
+              machineName={machineName}
+              check={check}
+              onCheck={() => void runCheck(provider.id)}
+            />
+          )}
+          {provider.installed && version && <Row label="Version">{version}</Row>}
+          {provider.installed && status && (
+            <UpdateRow provider={provider} status={status} onUpdate={() => void update(provider)} />
           )}
         </SectionCard>
       </div>
@@ -696,19 +707,18 @@ function InstallRow({
   const { launcher, url } = installTarget(provider);
   return (
     <Row
-      label="Status"
-      value="Not installed"
-      detail={
+      label={`Install ${launcher ?? provider.label}`}
+      hint={
         wait.waiting ? (
           <span className="flex items-center gap-1.5">
             <Loader2 className="h-3 w-3 shrink-0 animate-spin" />
-            Waiting for {launcher ?? 'it'} to show up on {machineName}
+            Waiting for it to show up on {machineName}
           </span>
         ) : launcher ? (
-          `It runs on ${launcher}, which ${machineName} doesn't have.`
-        ) : !url ? (
-          `Install its CLI on ${machineName}, and it shows up here.`
-        ) : undefined
+          `${provider.label} runs on ${launcher}, which ${machineName} doesn't have.`
+        ) : (
+          `It shows up here once ${machineName} has it.`
+        )
       }
     >
       {url && (
@@ -718,7 +728,7 @@ function InstallRow({
             wait.start();
           }}
         >
-          Install {launcher}
+          Install
           <ExternalLink className="size-3.5" />
         </SoftButton>
       )}
@@ -726,135 +736,137 @@ function InstallRow({
   );
 }
 
-function StatusRow({
+function StatusValue({
+  provider,
+  online,
+  check,
+}: {
+  provider: MachineProvider;
+  online: boolean;
+  check: ProviderCheck | undefined;
+}) {
+  if (!provider.installed) return 'Not installed';
+  if (check?.running) {
+    return (
+      <span className="flex items-center gap-2">
+        <Loader2 className="h-3 w-3 animate-spin" />
+        Checking
+      </span>
+    );
+  }
+  if (check?.ok === false) {
+    return (
+      <span className="flex items-center gap-2 text-danger">
+        <span className="h-1.5 w-1.5 rounded-full bg-danger" />
+        {failedCheckLabel(check)}
+      </span>
+    );
+  }
+  return (
+    <span className="flex items-center gap-2">
+      <OnlineDot online={online} />
+      {check?.ok || provider.models.length > 0 ? 'Ready' : 'Installed'}
+    </span>
+  );
+}
+
+function CheckRow({
   provider,
   machineName,
-  online,
   check,
   onCheck,
 }: {
   provider: MachineProvider;
   machineName: string;
-  online: boolean;
   check: ProviderCheck | undefined;
-  onCheck: (() => void) | null;
+  onCheck: () => void;
 }) {
-  if (check?.running) {
+  if (check?.ok !== false) {
     return (
-      <Row
-        label="Status"
-        value={
-          <span className="flex items-center gap-1.5">
-            <Loader2 className="h-3 w-3 animate-spin" />
-            Checking
-          </span>
-        }
-      />
-    );
-  }
-  if (check?.ok === false) {
-    const guideUrl = check.auth_required ? setupGuideUrl(provider) : undefined;
-    return (
-      <Row
-        label="Status"
-        value={<span className="text-warning">{failedCheckLabel(check)}</span>}
-        detail={
-          check.auth_required ? (
-            <>
-              <p>
-                Sign in to {provider.label} on {machineName}, then check again.
-                {guideUrl && (
-                  <>
-                    {' '}
-                    <button
-                      type="button"
-                      onClick={() => openExternalUrl(guideUrl)}
-                      className="cursor-pointer text-foreground underline underline-offset-4"
-                    >
-                      Open its guide
-                    </button>
-                  </>
-                )}
-              </p>
-              {check.auth_message && <p className="mt-1">{check.auth_message}</p>}
-            </>
-          ) : (
-            <>
-              <p>{describeFailedCheck(check)}</p>
-              {/* The daemon's sentence already ends with the last line. */}
-              {check.stderr && check.stderr.length > 1 && <OutputLines>{check.stderr.join('\n')}</OutputLines>}
-            </>
-          )
-        }
-      >
-        {onCheck && <SoftButton onClick={onCheck}>Check again</SoftButton>}
+      <Row label="Check that it works" hint={`Starts ${provider.label} once on ${machineName}.`}>
+        <SoftButton disabled={check?.running} onClick={onCheck}>
+          Check
+        </SoftButton>
       </Row>
     );
   }
+  const again = <SoftButton onClick={onCheck}>Check again</SoftButton>;
+  if (!check.auth_required) {
+    return (
+      <Row
+        label={failedCheckStage(check)}
+        hint={check.error}
+        // The daemon's sentence already ends with the last line.
+        output={check.stderr && check.stderr.length > 1 ? check.stderr.join('\n') : undefined}
+      >
+        {again}
+      </Row>
+    );
+  }
+  const guideUrl = check.auth_command ? undefined : setupGuideUrl(provider);
   return (
-    <Row
-      label="Status"
-      value={
-        <span className="flex items-center gap-1.5">
-          <OnlineDot online={online} />
-          {check?.ok || provider.models.length > 0 ? 'Ready' : 'Installed'}
-        </span>
-      }
-    >
-      {onCheck && <SoftButton onClick={onCheck}>Check</SoftButton>}
-    </Row>
+    <>
+      <Row
+        label={`Sign in to ${provider.label}`}
+        hint={
+          check.auth_command ? (
+            <>
+              Run <code className={cn(CODE_FONT, 'text-foreground')}>{check.auth_command}</code> on {machineName}, then
+              check again.
+            </>
+          ) : (
+            (check.auth_message ?? `Use its CLI on ${machineName}, then check again.`)
+          )
+        }
+      >
+        {again}
+      </Row>
+      {guideUrl && (
+        <Row label="Setup guide">
+          <SoftButton onClick={() => openExternalUrl(guideUrl)}>
+            Open
+            <ExternalLink className="size-3.5" />
+          </SoftButton>
+        </Row>
+      )}
+    </>
   );
 }
 
-function OutputLines({ children }: { children: string }) {
-  return (
-    <div className="custom-scrollbar mt-1.5 max-h-32 overflow-y-auto whitespace-pre-wrap font-mono text-[11px] text-muted-foreground/80">
-      {children}
-    </div>
-  );
-}
-
-function VersionRow({
+function UpdateRow({
+  provider,
   status,
-  check,
   onUpdate,
 }: {
-  status: AgentStatus | undefined;
-  check: ProviderCheck | undefined;
+  provider: MachineProvider;
+  status: AgentStatus;
   onUpdate: () => void;
 }) {
-  const version = status?.version ?? check?.version;
-  if (!version) return null;
-  const update = status?.update;
-  const updating = update?.phase === 'running';
-  const finished = update && !updating;
-  return (
-    <Row
-      label="Version"
-      value={version}
-      detail={
-        finished && (
-          <>
-            {update.phase === 'failed' ? (
-              <p className="text-warning">Couldn&apos;t update. {update.error}</p>
-            ) : status?.latest ? (
-              <p>The updater finished, but it didn&apos;t install a newer version.</p>
-            ) : (
-              <p>Updated. Running sessions keep the version they started with.</p>
-            )}
-            {update.output && (update.phase === 'failed' || status?.latest) && (
-              <OutputLines>{update.output}</OutputLines>
-            )}
-          </>
-        )
-      }
-    >
-      {(status?.latest || updating) && (
-        <SoftButton disabled={updating} onClick={onUpdate}>
-          {updating && <Loader2 className="size-3.5 animate-spin" />}
-          {updating ? 'Updating' : `Update to ${status?.latest}`}
-        </SoftButton>
-      )}
-    </Row>
-  );
+  const { latest, update } = status;
+  if (update?.phase === 'running') {
+    return (
+      <Row label={`Updating ${provider.label}`} hint="This can take a few minutes.">
+        <Loader2 className="size-4 animate-spin" />
+      </Row>
+    );
+  }
+  if (update?.phase === 'failed') {
+    return (
+      <Row label="Couldn't update" problem hint={update.error} output={update.output}>
+        {latest && <SoftButton onClick={onUpdate}>Try again</SoftButton>}
+      </Row>
+    );
+  }
+  if (latest) {
+    return (
+      <Row
+        label="Update available"
+        hint={update ? `The updater finished, but it didn't install ${latest}.` : latest}
+        output={update?.output}
+      >
+        <SoftButton onClick={onUpdate}>Update</SoftButton>
+      </Row>
+    );
+  }
+  return update ? <Row label="Updated" hint="Running sessions keep the version they started with." /> : null;
 }

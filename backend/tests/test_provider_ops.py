@@ -23,6 +23,7 @@ from pathlib import Path
 import pytest
 
 from integrations.headless import generic_acp
+from integrations.headless.acp_client import ACPError
 from vicoa.rpc import provider_ops
 
 FAKE_AGENT = textwrap.dedent(
@@ -363,6 +364,40 @@ def test_probe_says_when_the_agent_is_signed_out(
     assert result["ok"] is False and result["stage"] == "session_new"
     assert result["auth_required"] is True
     assert result["auth_message"] == "Run fake login first."
+
+
+@pytest.mark.parametrize(
+    ("message", "terminal", "expected"),
+    [
+        (
+            "ACP Error -32000: Authentication required",
+            {"command": "/opt/x/sh", "args": ["login"]},
+            {"auth_command": "sh login"},
+        ),
+        (
+            "ACP Error -32000: Authentication required",
+            {"command": "/opt/x/not-on-path", "args": ["login"]},
+            {"auth_command": "/opt/x/not-on-path login"},
+        ),
+        ("ACP Error -32000: Authentication required", None, {}),
+        (
+            "ACP Error -32000: Authentication required: Use its CLI first.",
+            None,
+            {"auth_message": "Use its CLI first."},
+        ),
+        (
+            "ACP Error -32603: No API key",
+            {"command": 7},
+            {"auth_message": "No API key"},
+        ),
+    ],
+)
+def test_sign_in_needed_names_the_command_or_the_reason(
+    message: str, terminal: dict[str, object] | None, expected: dict[str, str]
+):
+    methods = [{"id": "login", "_meta": {"terminal-auth": terminal}}]
+    needed = provider_ops._sign_in_needed(ACPError(message), {"authMethods": methods})
+    assert needed == {"auth_required": True, **expected}
 
 
 def test_probe_not_an_acp_server_stops_at_initialize_with_stderr(

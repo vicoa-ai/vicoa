@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import logging
 import re
+import shutil
 import threading
 import time
 from collections import deque
@@ -317,8 +318,9 @@ def provider_probe(
     ``initialize``   started, but never answered ``initialize`` (wrong flags,
                      not actually an ACP server, crashed — see ``stderr``)
     ``session_new``  handshake fine, but no session. ``auth_required`` when
-                     it needs signing in, with the agent's own words in
-                     ``auth_message``
+                     it needs signing in, with ``auth_command`` (what to run
+                     in a terminal) or ``auth_message`` (the agent's own
+                     words) when the agent gave one
     ``ok``           the agent is usable; ``models`` / ``modes`` are what a
                      session would get. The model the session started on
                      carries the efforts the agent offered for it.
@@ -441,8 +443,7 @@ def provider_probe(
                         client, params, budget - (time.monotonic() - started)
                     )
                 except ACPError as auth_exc:
-                    result["auth_required"] = True
-                    result["auth_message"] = _agent_words(auth_exc)
+                    result.update(_sign_in_needed(auth_exc, init_result))
                     result["error"] = _explain_failure(
                         f"needs authentication ({', '.join(auth_methods)}); "
                         f"log in with the agent's own CLI on this machine first. {auth_exc}",
@@ -452,8 +453,7 @@ def provider_probe(
                     return result
             else:
                 if is_auth_required_error(exc):
-                    result["auth_required"] = True
-                    result["auth_message"] = _agent_words(exc)
+                    result.update(_sign_in_needed(exc, init_result))
                 result["error"] = _explain_failure(str(exc), client, stderr_tail)
                 return result
 
@@ -547,7 +547,15 @@ class ProviderChecks:
         at, result = last
         if not result["ok"] and self._clock() - at > FAILED_CHECK_KEPT_SECONDS:
             return None
-        kept = ("ok", "stage", "error", "stderr", "auth_required", "auth_message")
+        kept = (
+            "ok",
+            "stage",
+            "error",
+            "stderr",
+            "auth_required",
+            "auth_command",
+            "auth_message",
+        )
         status = {key: result[key] for key in kept if key in result}
         version = (result.get("agent") or {}).get("version")
         if version:
@@ -602,9 +610,39 @@ def _session_new(
     return session
 
 
-def _agent_words(error: ACPError) -> str:
-    """The agent's own message, without the ``ACP Error -32000:`` in front."""
-    return re.sub(r"^ACP Error -?\d+: ", "", str(error))
+def _sign_in_needed(error: ACPError, init_result: dict[str, Any]) -> dict[str, Any]:
+    needed: dict[str, Any] = {"auth_required": True}
+    for method in init_result.get("authMethods") or []:
+        command = _terminal_sign_in(method)
+        if command:
+            needed["auth_command"] = command
+            break
+    message = re.sub(
+        r"^(ACP Error -?\d+: )?(Authentication required\b[.:]?\s*)?",
+        "",
+        str(error),
+        flags=re.IGNORECASE,
+    )
+    if message:
+        needed["auth_message"] = message
+    return needed
+
+
+def _terminal_sign_in(method: Any) -> Optional[str]:
+    """The command of an ACP auth method that is done in a terminal.
+
+    Read from ``_meta["terminal-auth"]``: the ``args`` of the method itself are
+    for the ACP command, not for the CLI a user would type.
+    """
+    meta = method.get("_meta") if isinstance(method, dict) else None
+    terminal = meta.get("terminal-auth") if isinstance(meta, dict) else None
+    if not isinstance(terminal, dict):
+        return None
+    command, args = terminal.get("command"), terminal.get("args") or []
+    if not isinstance(command, str) or not command or not isinstance(args, list):
+        return None
+    name = Path(command).name
+    return " ".join([name if shutil.which(name) else command, *map(str, args)])
 
 
 def _explain_failure(message: str, client: ACPClient, stderr_tail: deque[str]) -> str:
