@@ -62,12 +62,13 @@ def test_claude_aliases_become_the_models_they_resolve_to() -> None:
 
 
 def test_claude_lists_each_family_together_newest_first() -> None:
-    """The CLI lists the newest of every family, then all the older ones;
-    families keep its order, each with its older models after its newest."""
+    """The CLI lists Opus and Sonnet 5.6, which it learned of after its build,
+    after every older model."""
     entries = md.claude_entries(
         _load("claude_list_models.json"), catalog_models=_CLAUDE_CATALOG
     )
     assert [e["id"] for e in entries] == [
+        "claude-opus-5-6",
         "claude-opus-5-5",
         "claude-opus-5",
         "claude-opus-4-8",
@@ -77,6 +78,7 @@ def test_claude_lists_each_family_together_newest_first() -> None:
         "claude-fable-5-2",
         "claude-fable-5-1",
         "claude-fable-5",
+        "claude-sonnet-5-6",
         "claude-sonnet-5-5",
         "claude-sonnet-5",
         "claude-sonnet-4-6",
@@ -86,9 +88,7 @@ def test_claude_lists_each_family_together_newest_first() -> None:
 
 
 def test_claude_families_come_from_the_cli_aliases() -> None:
-    """A family the code has never heard of groups itself; its newest model
-    leads even when the CLI lists an older one first; a model of no family
-    keeps its place."""
+    """``nova`` is a family only the CLI knows; ``my-proxy`` belongs to none."""
     raw = [
         {
             "value": "claude-nova-1",
@@ -114,11 +114,22 @@ def test_claude_families_come_from_the_cli_aliases() -> None:
     ]
     assert [e["id"] for e in md.claude_entries(raw)] == [
         "claude-nova-2",
-        "claude-nova-1",
         "claude-nova-1-5",
+        "claude-nova-1",
         "my-proxy",
         "claude-opus-5-5",
         "claude-opus-5",
+    ]
+
+
+def test_claude_date_in_an_id_is_not_its_version() -> None:
+    raw = [
+        {"value": "sonnet", "resolvedModel": "claude-sonnet-5-5"},
+        {"value": "claude-sonnet-5-20260101", "overflow": True},
+    ]
+    assert [e["id"] for e in md.claude_entries(raw)] == [
+        "claude-sonnet-5-5",
+        "claude-sonnet-5-20260101",
     ]
 
 
