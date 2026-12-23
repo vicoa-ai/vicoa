@@ -15,6 +15,9 @@ import os
 import stat
 import sys
 import textwrap
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -30,7 +33,7 @@ FAKE_AGENT = textwrap.dedent(
         sys.stderr.write("error: unknown command 'acp'\\n")
         sys.stderr.flush()
         sys.exit(2)
-    authed = mode != "auth"
+    authed = mode not in ("auth", "signed-out")
     for line in sys.stdin:
         line = line.strip()
         if not line:
@@ -50,6 +53,9 @@ FAKE_AGENT = textwrap.dedent(
                 "agentInfo": {"name": "fake-agent", "version": "0.1.0"},
             }
             print(json.dumps({"jsonrpc": "2.0", "id": mid, "result": result}), flush=True)
+        elif method == "authenticate" and mode == "signed-out":
+            err = {"code": -32603, "message": "Run fake login first."}
+            print(json.dumps({"jsonrpc": "2.0", "id": mid, "error": err}), flush=True)
         elif method == "authenticate":
             authed = True
             print(json.dumps({"jsonrpc": "2.0", "id": mid, "result": {}}), flush=True)
@@ -342,6 +348,23 @@ def test_probe_authenticates_when_required(config_path: Path, fake_agent: list[s
     assert result["session_id"] == "sess-1"
 
 
+def test_probe_says_when_the_agent_is_signed_out(
+    config_path: Path, fake_agent: list[str]
+):
+    provider_ops.provider_add(
+        {
+            "id": "fake",
+            "label": "Fake",
+            "command": fake_agent,
+            "env": {"FAKE_ACP_MODE": "signed-out"},
+        }
+    )
+    result = provider_ops.provider_probe("fake", timeout=20)
+    assert result["ok"] is False and result["stage"] == "session_new"
+    assert result["auth_required"] is True
+    assert result["auth_message"] == "Run fake login first."
+
+
 def test_probe_not_an_acp_server_stops_at_initialize_with_stderr(
     config_path: Path, fake_agent: list[str]
 ):
@@ -437,3 +460,85 @@ def test_probe_does_not_close_when_the_agent_cannot(
     )
     assert provider_ops.provider_probe("fake", timeout=20)["ok"] is True
     assert not any(line.startswith("close") for line in log.read_text().splitlines())
+
+
+# ----------------------------------------------------------------------------
+# checks
+# ----------------------------------------------------------------------------
+
+
+def test_checks_share_a_running_probe_and_keep_its_outcome(monkeypatch):
+    release = threading.Event()
+    calls: list[str] = []
+    seen: list[dict] = []
+
+    def slow_probe(*, provider_id: str) -> dict:
+        calls.append(provider_id)
+        assert release.wait(10)
+        return {
+            "id": provider_id,
+            "ok": True,
+            "stage": "ok",
+            "installed": True,
+            "agent": {"name": "fake", "version": "0.1.0"},
+            "models": [{"id": "a", "label": "A"}],
+        }
+
+    monkeypatch.setattr(provider_ops, "provider_probe", slow_probe)
+    checks = provider_ops.ProviderChecks(seen.append)
+    assert checks.status("fake") is None
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(checks.run, "fake")
+        while checks.status("fake") is None:
+            time.sleep(0.01)
+        assert checks.status("fake") == {"running": True}
+        second = pool.submit(checks.run, "fake")
+        time.sleep(0.05)
+        release.set()
+        assert first.result(10) is second.result(10)
+    assert calls == ["fake"] and len(seen) == 1
+    assert checks.status("fake") == {"ok": True, "stage": "ok", "version": "0.1.0"}
+    checks.forget("fake")
+    assert checks.status("fake") is None
+
+
+def test_a_failed_check_is_dropped_after_a_while(monkeypatch):
+    now = [0.0]
+    answer = {
+        "ok": False,
+        "stage": "session_new",
+        "installed": True,
+        "error": "needs authentication",
+        "auth_required": True,
+        "auth_message": "Run fake login first.",
+    }
+    monkeypatch.setattr(provider_ops, "provider_probe", lambda **_kw: dict(answer))
+    checks = provider_ops.ProviderChecks(lambda _result: None, clock=lambda: now[0])
+    checks.run("fake")
+    status = checks.status("fake")
+    assert status is not None and status["auth_required"] is True
+    now[0] = provider_ops.FAILED_CHECK_KEPT_SECONDS + 1
+    assert checks.status("fake") is None
+
+
+def test_a_missing_cli_is_not_kept_as_a_check(monkeypatch):
+    monkeypatch.setattr(
+        provider_ops,
+        "provider_probe",
+        lambda **_kw: {"ok": False, "stage": "binary", "installed": False},
+    )
+    checks = provider_ops.ProviderChecks(lambda _result: None)
+    checks.run("fake")
+    assert checks.status("fake") is None
+
+
+def test_a_probe_that_raises_can_be_run_again(monkeypatch):
+    def boom(**_kw):
+        raise RuntimeError("no")
+
+    monkeypatch.setattr(provider_ops, "provider_probe", boom)
+    checks = provider_ops.ProviderChecks(lambda _result: None)
+    for _ in range(2):
+        with pytest.raises(RuntimeError):
+            checks.run("fake")
+    assert checks.status("fake") is None

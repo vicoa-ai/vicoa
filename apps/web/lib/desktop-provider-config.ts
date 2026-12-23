@@ -1,5 +1,6 @@
 /**
- * Settings → Providers' Add / Remove / Check: the `provider-*` daemon RPCs.
+ * Settings → Providers' Add / Remove / Check / Update: the `provider-*` and
+ * `agent-*` daemon RPCs.
  *
  * A provider is machine-local — an entry in that machine's
  * `~/.vicoa/config.json` — so every call is routed to one machine, the way
@@ -32,6 +33,14 @@ function metadataOf(machine: MachineLike): Record<string, unknown> | null {
 export function machineSupportsProviderConfig(machine: MachineLike): boolean {
   const caps = metadataOf(machine)?.capabilities;
   return Array.isArray(caps) && caps.some((c) => String(c) === PROVIDER_CONFIG_CAPABILITY);
+}
+
+/** The daemon routes `agent-status` and `agent-update` (backend `vicoa/rpc/agent_updates.py`). */
+export const AGENT_STATUS_CAPABILITY = 'agent-status';
+
+export function machineSupportsAgentStatus(machine: MachineLike): boolean {
+  const caps = metadataOf(machine)?.capabilities;
+  return Array.isArray(caps) && caps.some((c) => String(c) === AGENT_STATUS_CAPABILITY);
 }
 
 /**
@@ -75,6 +84,26 @@ export interface ProviderProbeResult {
   auth_methods?: string[];
   models?: { id: string; label: string }[];
   modes?: { id: string; label: string }[];
+  /** It started, but needs signing in; `auth_message` is how the agent put it. */
+  auth_required?: boolean;
+  auth_message?: string;
+}
+
+/** How a provider's last check went, or that one is running. */
+export interface ProviderCheck
+  extends Partial<Pick<ProviderProbeResult, 'ok' | 'stage' | 'error' | 'stderr' | 'auth_required' | 'auth_message'>> {
+  running?: boolean;
+  version?: string;
+}
+
+/** What `agent-status` says about one agent; a key without an answer is left out. */
+export interface AgentStatus {
+  version?: string | null;
+  /** A newer release that `agent-update` can install. */
+  latest?: string;
+  /** The last update started from Vicoa. */
+  update?: { phase: 'running' | 'done' | 'failed'; output: string; error?: string };
+  check?: ProviderCheck;
 }
 
 /** `provider-probe` answers "unknown provider" for every other built-in. */
@@ -141,26 +170,36 @@ export async function rpcProviderProbe(
   return result as unknown as ProviderProbeResult;
 }
 
-/** Human summary of a probe, for the row's status line. */
-export function describeProbe(probe: ProviderProbeResult): string {
-  if (probe.ok) {
-    const who = [probe.agent?.name, probe.agent?.version].filter(Boolean).join(' ');
-    const models = probe.models?.length ?? 0;
-    const parts = [
-      `Works${who ? ` (${who})` : ''}`,
-      models ? `${models} model${models === 1 ? '' : 's'}` : null,
-      typeof probe.elapsed_ms === 'number' ? `${(probe.elapsed_ms / 1000).toFixed(1)}s` : null,
-    ].filter(Boolean);
-    return parts.join(' · ');
-  }
-  const stage: Record<ProviderProbeResult['stage'], string> = {
+/**
+ * Start the same check without waiting for it: an agent that downloads on first
+ * use can take longer than one RPC may. `rpcAgentStatus` follows it.
+ */
+export async function rpcStartProviderCheck(machineId: string, providerId: string): Promise<void> {
+  const params = { provider_id: providerId, background: true };
+  unwrap(await getRpcClient(machineId).callRpc(machineId, 'provider-probe', params));
+}
+
+/** Versions, updates and last checks. Runs each CLI's `--version`, so not for a timer. */
+export async function rpcAgentStatus(machineId: string, agents: string[]): Promise<Record<string, AgentStatus>> {
+  const result = await getRpcClient(machineId).callRpc(machineId, 'agent-status', { agents });
+  return unwrap<{ agents?: Record<string, AgentStatus> }>(result).agents ?? {};
+}
+
+/** Run the agent's own updater in the background; `rpcAgentStatus` follows it. */
+export async function rpcAgentUpdate(machineId: string, agent: string): Promise<void> {
+  unwrap(await getRpcClient(machineId).callRpc(machineId, 'agent-update', { agent }));
+}
+
+/** Where a failed check stopped, then the daemon's reason. */
+export function describeFailedCheck(check: Pick<ProviderCheck, 'stage' | 'error'>): string {
+  const stages: Record<ProviderProbeResult['stage'], string> = {
     binary: 'Not installed',
     spawn: "Couldn't start",
     initialize: "Didn't answer the ACP handshake",
     session_new: "Couldn't open a session",
-    ok: 'Works',
+    ok: 'Failed',
   };
-  return `${stage[probe.stage] ?? 'Failed'}${probe.error ? ` — ${probe.error}` : ''}`;
+  return `${stages[check.stage ?? 'ok']}${check.error ? `: ${check.error}` : ''}`;
 }
 
 /** The daemon routes `refresh-agent-models` (backend `vicoa/rpc/agent_models.py`). */

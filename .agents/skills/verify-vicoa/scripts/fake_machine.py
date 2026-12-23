@@ -278,13 +278,33 @@ def keep_traffic_local() -> None:
     replace(socket.socket, "connect", connect)
 
 
+def release_feeds() -> dict[str, str]:
+    """Release feed URL -> agent, for the agents this checkout can update."""
+    try:
+        from vicoa.rpc.agent_updates import UPDATERS
+    except ImportError:  # a daemon from before versions were reported
+        return {}
+    return {
+        f"https://registry.npmjs.org/{updater.npm_package}/latest": agent
+        for agent, updater in UPDATERS.items()
+    }
+
+
 def answer_vendors(directory: Path) -> None:
     import requests
 
     real_get = requests.get
+    feeds = release_feeds()
     log = directory / "vendor.log"
 
     def get(url: Any, *args: Any, **kwargs: Any) -> Any:
+        feed = feeds.get(str(url))
+        latest = directory / "bin" / f"{feed}.latest"
+        if feed is not None and latest.exists():
+            release = requests.models.Response()
+            release.status_code = 200
+            release._content = json.dumps({"version": latest.read_text()}).encode()
+            return release
         provider = VENDOR_URLS.get(str(url))
         if provider is None:
             return real_get(url, *args, **kwargs)
@@ -355,7 +375,7 @@ def cmd_daemon() -> None:
 
     def stub_for(agent: str) -> str | None:
         stub = stubs / agent
-        return str(stub) if agent in agents and stub.exists() else None
+        return str(stub) if stub.exists() else None
 
     # This Mac's own sign-ins: the Keychain item and `gh auth token` (which
     # also looks in Homebrew's bin when PATH has no gh).
@@ -371,7 +391,7 @@ def cmd_daemon() -> None:
         MachineDaemon,
         "_check_agent_installation",
         lambda _self, agent: None
-        if agent in agents
+        if stub_for(agent)
         else f"{agent} is not installed on fake machine {name}",
     )
     log_usage_requests(directory, MachineDaemon)

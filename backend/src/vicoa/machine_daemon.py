@@ -47,6 +47,8 @@ from vicoa.prewarm import (
     standby_key,
 )
 from vicoa.rpc.agent_models import AgentModelsRefresher, rpc_agents_param
+from vicoa.rpc.agent_updates import AgentUpdates
+from vicoa.rpc.provider_ops import ProviderChecks
 from vicoa.spawn_ws_client import SpawnRequestWsClient, full_jitter_delay
 from vicoa.terminal.coalescer import TerminalOutputCoalescer
 from vicoa.terminal.rpc import PTY_ORDERED_METHODS, PTY_RPC_METHODS, handle_pty_rpc
@@ -58,7 +60,11 @@ from protocol.system_prompt import SYSTEM_PROMPT_CAPABILITY
 from protocol.worktree_naming import AUTO_NAME_PARAM
 from protocol.agent_catalog import PERMISSION_MODES
 from protocol.agent_models import is_valid_effort_id
-from integrations.headless.generic_acp import effective_acp_agents
+from integrations.headless.generic_acp import (
+    GENERIC_ACP_AGENTS,
+    effective_acp_agents,
+    resolve_agent_binary,
+)
 from integrations.headless.pi_family.spec import PI_FAMILY_AGENTS
 from integrations.headless.antigravity import spec as antigravity_spec
 from vicoa.utils import (
@@ -1032,6 +1038,15 @@ class MachineDaemon:
             env_for=self._model_listing_env,
             publish=self._publish_agent_models,
         )
+        self._agent_updates = AgentUpdates(
+            binary_for=self._agent_cli,
+            env_for=self._model_listing_env,
+            ships_with_vicoa=lambda path: (
+                is_managed_path(path) or path == sdk_bundled_claude_path()
+            ),
+            on_updated=self._on_agent_updated,
+        )
+        self._provider_checks = ProviderChecks(self._cache_agent_models_from_probe)
         # Prewarmed sessions waiting for their spawn (see vicoa.prewarm).
         self._prewarm = PrewarmPool(on_discard=self._forget_standby)
         # Set when registration is refused for want of plan capacity (402 with
@@ -1401,6 +1416,12 @@ class MachineDaemon:
         CLI only if it changed. A client calls it when the new-session screen
         opens. An old daemon omits it, and the client keeps the cached lists.
 
+        `agent-status` tells the client the `agent-status` and `agent-update`
+        RPCs are routable here, and that `provider-probe` takes `background`:
+        Settings → Providers can show each agent's version, offer its update,
+        and follow a check that outlives one RPC. An old daemon omits it and
+        the page shows none of that.
+
         `system-prompt` tells the client this daemon forwards the spawn-metadata
         `system_prompt` to the agent, so an agent profile carrying custom
         instructions can be offered for this machine. This one matters more than
@@ -1425,6 +1446,7 @@ class MachineDaemon:
             "open-in",
             "provider-usage",
             "agent-models-refresh",
+            "agent-status",
             # Only where some agent has a pinned build for this host: an
             # Install button that can only answer unsupported_platform would
             # replace the install command that works.
@@ -2256,8 +2278,6 @@ class MachineDaemon:
 
         spec = effective_acp_agents().get(agent)
         if spec is not None:
-            from integrations.headless.generic_acp import resolve_agent_binary
-
             # PATH/npm locations (find_npm_cli) plus the spec's extra_dirs
             # (e.g. kimi-code's ~/.kimi-code/bin, which isn't on PATH).
             if resolve_agent_binary(spec, which=_find_cli_in_common_locations):
@@ -3006,11 +3026,14 @@ class MachineDaemon:
                 # Add is an explicit click, so paying the agent's cold start
                 # here is fine — but in the background: the row comes back
                 # first, the picker fills in once the probe answers.
-                self._probe_and_cache_agent_models_background(str(result.get("id")))
+                self._provider_checks.start(str(result.get("id")))
             return result
         if method == "provider-remove":
             from vicoa.rpc import provider_ops
 
+            self._provider_checks.forget(
+                str((frame.get("params") or {}).get("provider_id"))
+            )
             return self._after_provider_change(
                 provider_ops.provider_remove(**(frame.get("params") or {}))
             )
@@ -3028,11 +3051,17 @@ class MachineDaemon:
                 )
             }
         if method == "provider-probe":
-            from vicoa.rpc import provider_ops
-
-            result = provider_ops.provider_probe(**(frame.get("params") or {}))
-            self._cache_agent_models_from_probe(result)
-            return result
+            params = dict(frame.get("params") or {})
+            if params.pop("background", False):
+                self._provider_checks.start(str(params.get("provider_id")))
+                return {"started": True}
+            return self._provider_checks.run(**params)
+        if method == "agent-status":
+            return self.agent_status_rpc(frame.get("params") or {})
+        if method == "agent-update":
+            return self._agent_updates.start(
+                str((frame.get("params") or {}).get("agent"))
+            )
         if method == "fetch-provider-usage":
             from vicoa.rpc import provider_usage
 
@@ -3106,6 +3135,8 @@ class MachineDaemon:
             "provider-remove",
             "provider-set-enabled",
             "provider-probe",
+            "agent-status",
+            "agent-update",
             "refresh-agent-models",
             "fetch-provider-usage",
             "fetch-claude-usage",
@@ -3135,6 +3166,44 @@ class MachineDaemon:
             agent for agent, installed in agents.items() if installed
         )
         return {"available_agents": agents}
+
+    def agent_status_rpc(self, params: dict[str, Any]) -> dict[str, Any]:
+        """`agent-status` {agents}: version, update and last check of each.
+
+        `agents` maps an id to `version`, `latest` (a newer release
+        `agent-update` can install), `update` (`phase` running, done or failed,
+        `output`, `error`) and `check` (`running`, or how the last
+        `provider-probe` ended). A key without an answer is left out.
+        """
+        asked = params.get("agents")
+        known = set(self._known_agent_ids())
+        agents = [a for a in asked if a in known] if isinstance(asked, list) else []
+        statuses = self._agent_updates.status_many(agents)
+        for agent, status in statuses.items():
+            check = self._provider_checks.status(agent)
+            if check is not None:
+                status["check"] = check
+        return {"agents": statuses}
+
+    def _agent_cli(self, agent: str) -> str | None:
+        """The CLI whose version is ``agent``'s, on this machine.
+
+        None for a provider from the user's config: its command may be a
+        launcher (`npx`) or a script, whose own version says nothing.
+        """
+        spec = effective_acp_agents().get(agent)
+        if spec is None:
+            return self._model_listing_binary(agent)
+        if spec != GENERIC_ACP_AGENTS.get(agent):
+            return None
+        found = resolve_agent_binary(spec, which=_find_cli_in_common_locations)
+        if found and not os.path.isabs(found):
+            return _find_cli_in_common_locations(found)
+        return found
+
+    def _on_agent_updated(self, agent: str) -> None:
+        self._forget_cli_lookups()
+        self._agent_models.refresh_in_background([agent])
 
     def agent_install_rpc(self, params: dict[str, Any]) -> dict[str, Any]:
         """`agent-install` {agent}: download the pinned build in the background.
@@ -3440,28 +3509,6 @@ class MachineDaemon:
             f"/api/v1/machines/{self.machine_id}/agent-models/{agent}",
             {"models": models, "probe": probe},
         ).raise_for_status()
-
-    def _probe_and_cache_agent_models_background(self, agent_id: str) -> None:
-        """Probe `agent_id` on a worker thread and cache the result (see
-        `_cache_agent_models_from_probe`). Fire-and-forget: nothing waits on
-        it, and a failed probe is the Providers page's Check button's job to
-        explain."""
-        if not agent_id or not self.machine_id:
-            return
-
-        def _run() -> None:
-            from vicoa.rpc import provider_ops
-
-            try:
-                self._cache_agent_models_from_probe(
-                    provider_ops.provider_probe(agent_id)
-                )
-            except Exception:
-                logger.debug(
-                    "[daemon] background probe for %s failed", agent_id, exc_info=True
-                )
-
-        Thread(target=_run, name=f"vicoa-probe-{agent_id}", daemon=True).start()
 
     def push_available_agents(self, agents: dict[str, bool]) -> None:
         """Refresh `available_agents` in the cloud machine row.
