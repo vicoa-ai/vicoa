@@ -49,6 +49,16 @@ _ID_TOKEN_SPLIT = re.compile(r"[^a-z0-9]+")
 # ---------------------------------------------------------------------------
 
 
+def _version_in(model_id: str) -> tuple[int, ...]:
+    dated = _DATED_ID.match(model_id)
+    undated = dated.group("base") if dated else model_id
+    return tuple(
+        int(token)
+        for token in _ID_TOKEN_SPLIT.split(undated.lower())
+        if token.isdigit()
+    )
+
+
 def _group_by_family(
     entries: list[dict[str, Any]], aliases: Mapping[str, str]
 ) -> list[dict[str, Any]]:
@@ -56,10 +66,11 @@ def _group_by_family(
 
     The families are the CLI's own aliases (``opus`` -> ``claude-opus-5-5``),
     so a new family groups itself with nothing to update here. A model belongs
-    to the first family whose name is a word of its id (``claude-opus-4-8``);
-    the family's newest model, the one its alias resolves to, leads, and the
-    older ones follow in the CLI's order. Families keep the order the CLI
-    lists them in, and a model of no family keeps its place.
+    to the first family whose name is a word of its id (``claude-opus-4-8``),
+    and within it goes by the version in its id rather than the CLI's order:
+    the CLI lists a model it learned of after its build (Opus 5.6 on Claude
+    Code 2.1.353) last and keeps its alias on the previous one. Families keep
+    the CLI's order, and a model of no family keeps its place.
     """
     families = [
         name
@@ -85,8 +96,9 @@ def _group_by_family(
     ordered: list[dict[str, Any]] = []
     for key, members in groups.items():
         if key.startswith("family:"):
-            newest = aliases[key.removeprefix("family:")]
-            members = sorted(members, key=lambda e: e["id"] != newest)
+            members = sorted(
+                members, key=lambda e: _version_in(str(e["id"])), reverse=True
+            )
         ordered.extend(members)
     return ordered
 
