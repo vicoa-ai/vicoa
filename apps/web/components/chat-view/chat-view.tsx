@@ -115,13 +115,14 @@ import { messageSortKey, groupMessagesByDate } from '@/lib/message-grouping';
 import {
   AGENT_CATALOG_FALLBACK,
   agentById,
-  catalogWithCachedModels,
   effortChoices,
   familyEffortChoices,
   pickerModels,
+  runningSessionAgent,
   type CatalogAgent,
 } from '@/lib/agent-catalog';
-import { buildModelControlMessage, buildEffortControlMessage, extractSessionConfigFromInstance, extractAcpControlsFromInstance } from '@/lib/session-config-utils';
+import { buildModelControlMessage, buildEffortControlMessage, extractSessionConfigFromInstance, extractAcpControlsFromInstance, runningModelUnlisted } from '@/lib/session-config-utils';
+import { useMachineAgentModels } from '@/lib/hooks/use-machine-agent-models';
 
 // Git diff functionality moved to separate component
 
@@ -322,6 +323,12 @@ export function ChatView({
   // so we apply changes optimistically here instead of waiting for an echo.
   const [acpModel, setAcpModel] = useState<string | null>(null);
   const [acpMode, setAcpMode] = useState<string | null>(null);
+  const machineModelLists = useMachineAgentModels(
+    dashboardContext.api,
+    isOwner && instance?.machine_id && runningModelUnlisted(instance, confirmedModel ?? acpModel)
+      ? instance.machine_id
+      : null,
+  );
   // Whether this session was started with an initial prompt (set by the
   // new-session flow via sessionStorage). true → show the "Starting your
   // session" loader while empty; false/unknown → the idle "Session ready" card.
@@ -2288,22 +2295,17 @@ export function ChatView({
   const acpLive = isAcpAgent ? extractAcpControlsFromInstance(instance) : null;
   const acpCatalogAgent = isAcpAgent ? agentById(AGENT_CATALOG_FALLBACK, rawAgentId) : undefined;
   const acpStaticModes = acpCatalogAgent?.permission_modes ?? acpCatalogAgent?.modes ?? [];
-  // The gear's model list: what the running session reported, with what its
-  // agent said about each model (efforts, a Gemini id's effort), else the
-  // static catalog's. Only the reported ids: the catalog's "let the agent
-  // pick" sentinel means nothing mid-session.
+  const sessionRunningModel = canShowSessionConfig
+    ? (confirmedModel ?? sessionConfigSnapshot.model ?? nativeLive?.currentModel ?? null)
+    : (acpModel ?? acpLive?.currentModel ?? null);
   const gearAgentId = isAcpAgent ? rawAgentId : agentType;
-  const gearLiveEntries = (isAcpAgent ? acpLive?.models : nativeLive?.models) ?? [];
-  const gearAgentDef: CatalogAgent | undefined = (() => {
-    if (gearLiveEntries.length === 0) return agentById(AGENT_CATALOG_FALLBACK, gearAgentId);
-    const merged = agentById(
-      catalogWithCachedModels(AGENT_CATALOG_FALLBACK, { [gearAgentId]: gearLiveEntries }),
-      gearAgentId,
-    );
-    if (!merged) return undefined;
-    const liveIds = new Set(gearLiveEntries.map((m) => m.id));
-    return { ...merged, models: (merged.models ?? []).filter((m) => liveIds.has(m.id)) };
-  })();
+  const gearAgentDef: CatalogAgent | undefined = runningSessionAgent(
+    AGENT_CATALOG_FALLBACK,
+    gearAgentId,
+    (isAcpAgent ? acpLive?.models : nativeLive?.models) ?? [],
+    sessionRunningModel,
+    machineModelLists?.models[gearAgentId],
+  );
   const acpModels: { id: string; label: string }[] = isAcpAgent ? (gearAgentDef?.models ?? []) : [];
   const acpModes = (acpLive && acpLive.modes.length > 0)
     ? acpLive.modes
@@ -2323,8 +2325,8 @@ export function ChatView({
   // (handleAcp*) and show no pending spinner — their raw ids never echo back
   // through the claude/codex confirm path. Big-3 keep the echo-driven pending.
   const gearCurrentModel = canShowSessionConfig
-    ? (confirmedModel ?? sessionConfigSnapshot.model ?? nativeLive?.currentModel ?? undefined)
-    : (acpModel ?? acpLive?.currentModel ?? acpDefaultModel);
+    ? (sessionRunningModel ?? undefined)
+    : (sessionRunningModel ?? acpDefaultModel);
   const gearModels = (canShowSessionConfig || isAcpAgent) && gearAgentDef?.models?.length
     ? pickerModels(gearAgentDef, gearCurrentModel ?? undefined)
     : undefined;

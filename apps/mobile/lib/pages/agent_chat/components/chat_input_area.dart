@@ -497,14 +497,25 @@ class _AgentConfigPillState extends State<_AgentConfigPill> {
   /// models", an Antigravity id's effort), else the static catalog's (older
   /// daemon / no discovery). [liveModes], when the session reported any,
   /// replace the catalog's permission modes (an ACP agent's own modes).
-  AgentCatalog? _gearCatalog(String agentId, {List<Map<String, String>> liveModes = const []}) {
+  AgentCatalog? _gearCatalog(String agentId, {List<Map<String, String>> liveModes = const [], List<CachedAgentEntry>? machineModels}) {
     final base = agentCatalogFallback();
-    var agent = sessionGearAgent(base, agentId, widget.model.liveModelEntries);
+    var agent = sessionGearAgent(base, agentId, widget.model.liveModelEntries, runningModelId: widget.model.acpCurrentModel, machineModels: machineModels);
     if (agent == null) return null;
     if (liveModes.isNotEmpty) {
       agent = agent.copyWith(permissionModes: [for (final e in liveModes) CatalogEnumEntry(id: e['id']!, label: e['label']!)]);
     }
     return AgentCatalog(version: base.version, minCliVersion: base.minCliVersion, minClientVersion: base.minClientVersion, agents: [agent]);
+  }
+
+  Future<List<CachedAgentEntry>?> _machineModelsIfUnlisted(String agentId) async {
+    final m = widget.model;
+    final running = m.acpCurrentModel;
+    final machineId = m.machineId;
+    if (running == null || machineId == null || !m.isSessionOwner) return null;
+    final live = m.liveModelEntries;
+    final listed = live.isNotEmpty ? live.map((e) => e.id) : (agentCatalogFallback().agentById(agentId)?.models ?? const <CatalogModel>[]).map((e) => e.id);
+    if (listed.contains(running)) return null;
+    return (await actions.apiGetMachineAgentModels(machineId)).models[agentId];
   }
 
   /// Open the dropdown-style agent_config_sheet from the new-session screen.
@@ -530,7 +541,9 @@ class _AgentConfigPillState extends State<_AgentConfigPill> {
     // models; Codex: account/version-filtered `model/list`; OpenCode:
     // provider-aware), with each model's efforts. Prefer it over the static
     // catalog so the gear shows what the running agent actually supports.
-    final catalog = _gearCatalog(agentId);
+    final machineModels = await _machineModelsIfUnlisted(agentId);
+    if (!mounted) return;
+    final catalog = _gearCatalog(agentId, machineModels: machineModels);
     if (catalog == null) return;
     // A session a send would resume has no agent to apply a change to; the
     // resume relaunches it with the stored config, so it stays read-only.
@@ -606,7 +619,9 @@ class _AgentConfigPillState extends State<_AgentConfigPill> {
     final m = widget.model;
     final agentId = m.acpAgentId();
     if (agentId == null) return;
-    final catalog = _gearCatalog(agentId, liveModes: m.acpAvailableModes);
+    final machineModels = await _machineModelsIfUnlisted(agentId);
+    if (!mounted) return;
+    final catalog = _gearCatalog(agentId, liveModes: m.acpAvailableModes, machineModels: machineModels);
     if (catalog == null) return;
     // Read-only while a send would resume it, as in the model sheet above.
     final canSend = m.canSendMessages() && !m.resumesOnSend;

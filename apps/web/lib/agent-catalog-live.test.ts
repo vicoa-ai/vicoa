@@ -10,6 +10,7 @@ import {
   nearestEffort,
   pickerModels,
   reconcileAgainst,
+  runningSessionAgent,
   sessionConfigSummaryRows,
   toSpawnMetadata,
   type CachedAgentEntry,
@@ -228,5 +229,46 @@ describe('spawn and summary', () => {
       ['Pi'],
       ['Effort - Medium'],
     ]);
+  });
+});
+
+describe('a running session\'s picker', () => {
+  const SESSION_CLAUDE: CachedAgentEntry[] = CLAUDE_LIVE.slice(0, 3);
+  const MACHINE_CLAUDE: CachedAgentEntry[] = [
+    ...CLAUDE_LIVE,
+    { id: 'claude-sonnet-9-1', label: 'Sonnet 9.1', efforts: ['low', 'high'], is_default: true },
+  ];
+
+  test('lists what the session reported, without the catalog sentinel', () => {
+    const claude = runningSessionAgent(AGENT_CATALOG_FALLBACK, 'claude', SESSION_CLAUDE, 'claude-opus-5-5', MACHINE_CLAUDE)!;
+    expect(claude.models!.map((m) => m.id)).toEqual(SESSION_CLAUDE.map((e) => e.id));
+  });
+
+  test("adds the model it runs from the machine's list when its own lacks it", () => {
+    const claude = runningSessionAgent(AGENT_CATALOG_FALLBACK, 'claude', SESSION_CLAUDE, 'claude-sonnet-9-1', MACHINE_CLAUDE)!;
+    expect(pickerModels(claude, 'claude-sonnet-9-1').map((m) => [m.id, m.label])).toEqual([
+      ['claude-sonnet-5-5', 'Sonnet 5.5'],
+      ['claude-opus-5-5', 'Opus 5.5'],
+      ['claude-haiku-4-5', 'Haiku 4.5'],
+      ['claude-sonnet-9-1', 'Sonnet 9.1'],
+    ]);
+    const added = claude.models!.find((m) => m.id === 'claude-sonnet-9-1')!;
+    expect(effortChoices(claude, added).map((e) => e.id).sort()).toEqual(['high', 'low']);
+  });
+
+  test("the added model doesn't take the session's default", () => {
+    const claude = runningSessionAgent(AGENT_CATALOG_FALLBACK, 'claude', SESSION_CLAUDE, 'claude-sonnet-9-1', MACHINE_CLAUDE)!;
+    expect(claude.models!.filter((m) => m.is_default).map((m) => m.id)).toEqual(['claude-sonnet-5-5']);
+  });
+
+  test('adds it to the catalog list when the session reported none', () => {
+    const claude = runningSessionAgent(AGENT_CATALOG_FALLBACK, 'claude', [], 'claude-sonnet-9-1', MACHINE_CLAUDE)!;
+    const catalogIds = agentById(AGENT_CATALOG_FALLBACK, 'claude')!.models!.map((m) => m.id);
+    expect(claude.models!.map((m) => m.id)).toEqual([...catalogIds, 'claude-sonnet-9-1']);
+  });
+
+  test('leaves the list alone when the machine does not know the model either', () => {
+    const claude = runningSessionAgent(AGENT_CATALOG_FALLBACK, 'claude', SESSION_CLAUDE, 'claude-made-up', MACHINE_CLAUDE)!;
+    expect(claude.models!.map((m) => m.id)).toEqual(SESSION_CLAUDE.map((e) => e.id));
   });
 });

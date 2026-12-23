@@ -98,3 +98,16 @@ export function extractAcpControlsFromInstance(
 
   return { models, modes, currentModel, currentMode };
 }
+
+/**
+ * Whether the session's picker needs the machine's list (`runningSessionAgent`).
+ * `picked` is a model switched to in this view.
+ */
+export function runningModelUnlisted(
+  instance: { session_config?: Record<string, unknown> | null } | null,
+  picked: string | null,
+): boolean {
+  const live = extractAcpControlsFromInstance(instance);
+  const running = picked ?? extractSessionConfigFromInstance(instance).model ?? live.currentModel;
+  return !!running && !live.models.some((m) => m.id === running);
+}
