@@ -50,9 +50,6 @@ class _FakeSession:
         self.effort = effort
         self.permission_mode = permission_mode
 
-    async def interrupt(self) -> None:  # not used in these tests
-        return None
-
     async def deliver_user_message(self, _text: str) -> None:  # not used
         return None
 
@@ -238,59 +235,61 @@ async def test_permission_mode_change_flips_status_to_awaiting_input() -> None:
 # ---------------------------------------------------------------------------
 
 
-class _RecordingSession(_FakeSession):
-    """Session double that logs when ``interrupt()`` was called relative to
-    the runner's vicoa POSTs."""
-
-    def __init__(self, order: list[str]) -> None:
+class _StoppableSession(_FakeSession):
+    def __init__(
+        self, client: FakeAsyncVicoaClient, *, accepts: bool = True, turn_open: bool
+    ) -> None:
         super().__init__()
-        self._order = order
-        self.interrupts = 0
+        self._client = client
+        self._accepts = accepts
+        self.turn_open = turn_open
 
-    async def interrupt(self) -> None:
-        self.interrupts += 1
-        self._order.append("session.interrupt")
+    async def interrupt(self) -> bool:
+        self._client.call_log.append("interrupt")
+        return self._accepts
+
+    async def mark_awaiting_input(self) -> None:
+        await self._client.update_agent_instance_status("i", "AWAITING_INPUT")
+
+
+async def _stop(
+    client: FakeAsyncVicoaClient, *, accepts: bool = True, turn_open: bool = False
+) -> None:
+    session = _StoppableSession(client, accepts=accepts, turn_open=turn_open)
+    runner = _build_runner(vicoa_client=client, session=session)
+    await runner._route(json.dumps({"type": "control", "setting": "interrupt"}))
 
 
 async def test_interrupt_sends_feedback_message() -> None:
     """Stop was silent on codex — claude and the ACP agents both narrate it."""
     fake = FakeAsyncVicoaClient()
-    order: list[str] = []
-    session = _RecordingSession(order)
-    runner = _build_runner(vicoa_client=fake, session=session)
+    await _stop(fake)
 
-    await runner._route(json.dumps({"type": "control", "setting": "interrupt"}))
-
-    assert session.interrupts == 1
     assert len(fake.sent_messages) == 1
     assert "Interrupted" in fake.sent_messages[0]["content"]
     assert fake.sent_messages[0]["requires_user_input"] is False
 
 
-async def test_interrupt_feedback_precedes_the_stop() -> None:
-    """The notice must be POSTed BEFORE the interrupt.
-
-    Every agent-message POST re-opens the row as ACTIVE server-side, so a
-    notice sent afterwards would undo the AWAITING_INPUT that ``turn/completed``
-    (or ``interrupt()`` itself) writes — the same ordering bug that left the
-    claude runner stuck on "active" after a Stop.
-    """
+async def test_interrupt_stops_codex_before_the_notice_and_settles_after_it() -> None:
+    """The notice is a server round trip, so it must not hold up the stop."""
     fake = FakeAsyncVicoaClient()
-    order: list[str] = []
-    session = _RecordingSession(order)
-    runner = _build_runner(vicoa_client=fake, session=session)
+    await _stop(fake)
 
-    original_send = fake.send_message
+    assert fake.call_log == ["interrupt", "send_message", "status:AWAITING_INPUT"]
 
-    async def _record_send(*args, **kwargs):
-        order.append("send_message")
-        return await original_send(*args, **kwargs)
 
-    fake.send_message = _record_send  # type: ignore[assignment]
+async def test_interrupt_leaves_the_next_queued_turn_active() -> None:
+    fake = FakeAsyncVicoaClient()
+    await _stop(fake, turn_open=True)
 
-    await runner._route(json.dumps({"type": "control", "setting": "interrupt"}))
+    assert fake.call_log == ["interrupt", "send_message"]
 
-    assert order == ["send_message", "session.interrupt"]
+
+async def test_interrupt_codex_did_not_take_still_settles() -> None:
+    fake = FakeAsyncVicoaClient()
+    await _stop(fake, accepts=False, turn_open=True)
+
+    assert fake.call_log == ["interrupt", "send_message", "status:AWAITING_INPUT"]
 
 
 # ---------------------------------------------------------------------------

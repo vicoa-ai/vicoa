@@ -621,7 +621,7 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
     if (_model.isWaitingForAgentResponse) return true;
     final status =
         (_model.instanceData?['status'] as String? ?? '').toUpperCase();
-    return status == 'ACTIVE';
+    return status == 'ACTIVE' && _model.isAgentWorking;
   }
 
   int get _listItemCount => _model.messages.length + _tailSlotCount;

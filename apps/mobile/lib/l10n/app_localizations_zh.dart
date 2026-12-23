@@ -652,7 +652,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get chatInputSessionReadOnly => '任务已关闭，配置为只读。';
 
   @override
+  String get chatInputStopFailed => '无法停止 Agent';
+
+  @override
   String get chatInputStopTask => '停止当前任务';
+
+  @override
+  String get chatInputStopUnanswered => 'Agent 暂无响应。停止指令已保存，Agent 重新连接后会收到。';
 
   @override
   String get chatOptionsInfo => '信息';
