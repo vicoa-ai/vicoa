@@ -40,7 +40,7 @@ import {
   principalInitial,
 } from '@/lib/principals';
 
-export type PrincipalAvatarSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl';
+export type PrincipalAvatarSize = '2xs' | 'xs' | 'sm' | 'md' | 'lg' | 'xl';
 
 // Box size, plus the type size the initial needs to sit right inside it.
 // The letter runs ~0.25-0.30 of the box (it climbs at the small end only
@@ -53,6 +53,8 @@ const SIZES: Record<
   PrincipalAvatarSize,
   { box: string; text: string; emoji: string; glyph: string }
 > = {
+  // 10px, AgentTypeIcon's default size: both lead a sidebar session row.
+  '2xs': { box: 'size-2.5', text: 'text-[6px]', emoji: 'text-[9px]', glyph: 'size-2' },
   xs: { box: 'size-4', text: 'text-[8px]', emoji: 'text-[13px]', glyph: 'size-2.5' },
   sm: { box: 'size-6', text: 'text-[9px]', emoji: 'text-[19px]', glyph: 'size-3.5' },
   md: { box: 'size-8', text: 'text-[11px]', emoji: 'text-[26px]', glyph: 'size-4' },
@@ -70,6 +72,7 @@ const PLAIN: Record<
   PrincipalAvatarSize,
   { box: string; line: string; image: string; glyph: string }
 > = {
+  '2xs': { box: 'size-2.5', line: 'leading-2.5', image: 'size-2.5', glyph: 'size-2.5' },
   xs: { box: 'h-4 w-3', line: 'leading-4', image: 'size-3', glyph: 'size-3' },
   sm: { box: 'h-6 w-4', line: 'leading-6', image: 'size-4', glyph: 'size-4' },
   md: { box: 'h-8 w-5', line: 'leading-8', image: 'size-5', glyph: 'size-5' },
