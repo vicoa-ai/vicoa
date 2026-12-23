@@ -34,6 +34,21 @@ void main() {
       expect(sessionsByMachine(sessions, []).map((s) => s.machineId), ['alpha', 'known', 'zeta', null]);
     });
 
+    test('a machine that has only a project folder is listed, in its place in the order', () {
+      final projects = [
+        {
+          'id': 'p',
+          'directories': [
+            {'machine_id': 'desk', 'local_path': '/x'},
+            {'machine_id': 'cloud', 'local_path': '/x'},
+          ]
+        },
+      ];
+      final sections = sessionsByMachine([_session('1', 'cloud')], ['desk', 'cloud', 'bare'], projects: projects);
+      expect(sections.map((s) => s.machineId), ['desk', 'cloud']);
+      expect(sections.first.sessions, isEmpty);
+    });
+
     test('an empty list has no sections', () {
       expect(sessionsByMachine([], const []), isEmpty);
     });

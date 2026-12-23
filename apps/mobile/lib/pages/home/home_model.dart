@@ -1035,8 +1035,11 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
 
   /// Whether the Project grouping lists a project with no session: Home shows
   /// the list then rather than an empty state, so the row can start one.
-  bool get hasEmptyProjectGroups =>
-      selectedGroupBy == 'Project' && !machinesViewOn && getGroupedSessions().any((g) => g.isEmptyProject);
+  bool get hasEmptyProjectGroups {
+    if (selectedGroupBy != 'Project') return false;
+    final groups = machinesViewOn ? getMachineSections().sections.expand((s) => s.groups) : getGroupedSessions();
+    return groups.any((g) => g.isEmptyProject);
+  }
 
   /// The Machines view follows its toggle alone, whatever the loaded sessions
   /// are: tied to them, the list would regroup on its own as a session was
@@ -1066,7 +1069,7 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
   /// The list in the Machines view: Pinned on top as in every grouping, then
   /// each machine's sessions under its name, grouped the way the list is, the
   /// machines in the order `GET /machines` lists them (the owner's drag order
-  /// first). A project with no session isn't listed under any machine.
+  /// first).
   ({SessionGroup? pinned, List<HomeMachineSection> sections}) getMachineSections() {
     final split = _splitPinned();
     final byId = <String, dynamic>{
@@ -1077,19 +1080,24 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
     // isn't marked offline before the refetch lands.
     final asOf = SessionLiveness.instance.asOf;
     bool online(String id) => byId[id] is Map && isHeartbeatFresh((byId[id] as Map)['last_heartbeat_at'], now: asOf);
+    final listed = [
+      for (final section in sessionsByMachine(split.unpinned, byId.keys.toList(), projects: selectedGroupBy == 'Project' ? projects : const []))
+        (section, _groupSessions(section.sessions, loaded: section.machineId == null ? null : _loadedStillInFetch, machineId: section.machineId)),
+    ].where((entry) => entry.$2.isNotEmpty);
     return (
       pinned: split.pinned.isEmpty
           ? null
           : SessionGroup(key: kPinnedGroupKey, label: 'Pinned', sessions: split.pinned),
       sections: [
-        for (final section in sessionsByMachine(split.unpinned, byId.keys.toList()))
+        for (final (section, groups) in listed)
           HomeMachineSection(
             key: 'machine:${section.machineId ?? ''}',
+            machineId: section.machineId,
             label: section.machineId != null && byId[section.machineId] != null
                 ? machine_utils.machineDisplayName(byId[section.machineId])
                 : tr().homeUnknownMachine,
             offline: section.machineId != null && byId.containsKey(section.machineId) && !online(section.machineId!),
-            groups: _groupSessions(section.sessions),
+            groups: groups,
           ),
       ],
     );
@@ -1111,9 +1119,13 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
     return [
       if (split.pinned.isNotEmpty)
         SessionGroup(key: kPinnedGroupKey, label: 'Pinned', sessions: split.pinned),
-      ..._groupSessions(split.unpinned, loaded: agentInstances),
+      ..._groupSessions(split.unpinned, loaded: _loadedStillInFetch),
     ];
   }
+
+  List<dynamic> get _loadedStillInFetch => _fetchActiveOnly
+      ? agentInstances.where((s) => s is Map && !isClosedStatus(s['status'] as String?)).toList()
+      : agentInstances;
 
   /// The pinned sessions, and the filtered rest without them, newest first.
   ({List<dynamic> pinned, List<dynamic> unpinned}) _splitPinned() {
@@ -1199,13 +1211,13 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
   /// [sessions] grouped by [selectedGroupBy]. With [loaded], the Project
   /// grouping also lists the projects none of them is in (see
   /// [groupSessionsByProject]).
-  List<SessionGroup> _groupSessions(List<dynamic> sessions, {List<dynamic>? loaded}) {
+  List<SessionGroup> _groupSessions(List<dynamic> sessions, {List<dynamic>? loaded, String? machineId}) {
     List<SessionGroup> byLabel(Map<String, List<dynamic>> grouped) => [
           for (final e in grouped.entries)
             SessionGroup(key: e.key, label: e.key, sessions: e.value),
         ];
     if (selectedGroupBy == 'Project') {
-      return groupSessionsByProject(sessions, projects, loaded: loaded);
+      return groupSessionsByProject(sessions, projects, loaded: loaded, machineId: machineId);
     } else if (selectedGroupBy == 'Status') {
       return byLabel(_groupByStatus(sessions));
     }

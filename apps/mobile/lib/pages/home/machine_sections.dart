@@ -13,22 +13,22 @@ class MachineSessions {
   final List<dynamic> sessions;
 }
 
-String? _sessionMachineId(dynamic session) {
-  if (session is! Map) return null;
-  final id = session['machine_id']?.toString() ?? '';
-  return id.isEmpty ? null : id;
-}
-
-/// [sessions] by the machine they ran on, in [order]: the machine ids as
+/// [sessions] by the machine they ran on, plus a section for each machine that
+/// has a folder of one of [projects], in [order]: the machine ids as
 /// `GET /machines` lists them, which puts the owner's dragged order (made in
 /// the web or desktop sidebar) first. A machine missing from [order] (the list
 /// not loaded yet) follows the known ones, by id; sessions with no machine
 /// come last. Neither a session's activity nor a machine going offline moves a
 /// section. Each section keeps the input's order.
-List<MachineSessions> sessionsByMachine(List<dynamic> sessions, List<String> order) {
+List<MachineSessions> sessionsByMachine(List<dynamic> sessions, List<String> order, {List<dynamic> projects = const []}) {
   final byMachine = <String?, List<dynamic>>{};
   for (final session in sessions) {
-    byMachine.putIfAbsent(_sessionMachineId(session), () => []).add(session);
+    byMachine.putIfAbsent(sessionMachineId(session), () => []).add(session);
+  }
+  for (final project in projects) {
+    for (final id in projectMachineIds(project)) {
+      byMachine.putIfAbsent(id, () => []);
+    }
   }
   final rank = {for (var i = 0; i < order.length; i++) order[i]: i};
   int place(String? id) => id == null ? order.length + 1 : (rank[id] ?? order.length);
@@ -46,12 +46,14 @@ List<MachineSessions> sessionsByMachine(List<dynamic> sessions, List<String> ord
 class HomeMachineSection {
   const HomeMachineSection({
     required this.key,
+    required this.machineId,
     required this.label,
     required this.offline,
     required this.groups,
   });
 
   final String key;
+  final String? machineId;
   final String label;
   final bool offline;
   final List<SessionGroup> groups;

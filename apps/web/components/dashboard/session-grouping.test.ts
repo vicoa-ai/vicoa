@@ -327,6 +327,28 @@ describe('withEmptyProjectGroups', () => {
     );
     expect(out.map((g) => g.key).sort()).toEqual(['own', 'team-editor']);
   });
+
+  describe("in one machine's section", () => {
+    const on = (machine_id: string) => ({ machine_id, machine_name: null, local_path: '~/code/x' });
+    const both = proj({ id: 'both', directories: [on('m1'), on('m2')] });
+    const onlyM1 = proj({ id: 'only-m1', directories: [on('m1')] });
+    const keys = (loaded: AgentInstanceResponse[], machineId: string | null) =>
+      withEmptyProjectGroups([], [both, onlyM1], loaded, ['both', 'only-m1'], true, machineId).map(
+        (g) => g.key,
+      );
+
+    it('adds the projects with a folder on that machine, none where there is no machine', () => {
+      expect(keys([], 'm1')).toEqual(['both', 'only-m1']);
+      expect(keys([], 'm2')).toEqual(['both']);
+      expect(keys([], null)).toEqual([]);
+    });
+
+    it('counts only the sessions on that machine', () => {
+      const running = make({ id: 'r', project: '/x', project_id: 'both', machine_id: 'm1' });
+      expect(keys([running], 'm1')).toEqual(['only-m1']);
+      expect(keys([running], 'm2')).toEqual(['both']);
+    });
+  });
 });
 
 describe('splitProjectByMachine', () => {
@@ -436,6 +458,16 @@ describe('sessionsByMachine', () => {
       'y',
       'z',
       null,
+    ]);
+  });
+
+  it('adds a machine that has only a project folder, in its place in the order', () => {
+    const folder = (machine_id: string) => ({ machine_id, machine_name: null, local_path: '~/x' });
+    const projects = [proj({ id: 'P', directories: [folder('a'), folder('b')] })];
+    const list = [on('b1', 'b', '2026-01-01T00:00:00.000Z')];
+    expect(order(sessionsByMachine(list, ['a', 'b', 'bare'], projects))).toEqual([
+      ['a', []],
+      ['b', ['b1']],
     ]);
   });
 });

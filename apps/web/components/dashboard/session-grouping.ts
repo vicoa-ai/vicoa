@@ -454,14 +454,16 @@ export function rankMachines<T extends Pick<MachineSummary, 'machine_id' | 'posi
 }
 
 /**
- * The Machines view's sections: sessions by the machine they ran on, in
- * `order` (see `machineSectionOrder`). A machine missing from `order` (the
- * list not loaded yet) follows the known ones, by id so it holds still too;
- * sessions with no machine come last. Each section keeps the input's order.
+ * The Machines view's sections: sessions by the machine they ran on, plus a
+ * section for each machine that has a folder of one of `projects`, in `order`
+ * (see `machineSectionOrder`). A machine missing from `order` (the list not
+ * loaded yet) follows the known ones, by id so it holds still too; sessions
+ * with no machine come last. Each section keeps the input's order.
  */
 export function sessionsByMachine(
   instances: readonly AgentInstanceResponse[],
   order: readonly string[],
+  projects: readonly ProjectResponse[] = [],
 ): MachineSection[] {
   const byMachine = new Map<string | null, AgentInstanceResponse[]>();
   for (const inst of instances) {
@@ -469,6 +471,9 @@ export function sessionsByMachine(
     const list = byMachine.get(id);
     if (list) list.push(inst);
     else byMachine.set(id, [inst]);
+  }
+  for (const { machine_id: id } of projects.flatMap((p) => p.directories)) {
+    if (!byMachine.has(id)) byMachine.set(id, []);
   }
   const rank = new Map(order.map((id, i) => [id, i]));
   const place = (id: string | null): number =>
@@ -657,6 +662,10 @@ export function compareProjectKeys(projectOrder: string[]): (a: string, b: strin
  * still in `loaded` only because a live update changed it since, so it doesn't
  * count: archiving or deleting a project's last session would otherwise hide
  * the project until the next refetch drops the row and brings it back empty.
+ *
+ * With `machineId` (a section of the Machines view), only that machine's
+ * folders and sessions count; null is the section with no machine, which gets
+ * no empty group.
  */
 export function withEmptyProjectGroups(
   groups: SessionGroup[],
@@ -664,9 +673,11 @@ export function withEmptyProjectGroups(
   loaded: readonly AgentInstanceResponse[],
   projectOrder: string[],
   activeOnly: boolean = false,
+  machineId?: string | null,
 ): SessionGroup[] {
   const present = new Set(groups.map((group) => group.key));
   for (const instance of loaded) {
+    if (machineId !== undefined && (instance.machine_id ?? null) !== machineId) continue;
     if (instance.status === 'DELETED' || (activeOnly && CLOSED_STATUSES.has(instance.status))) continue;
     present.add(projectGroupKey(instance));
   }
@@ -675,7 +686,7 @@ export function withEmptyProjectGroups(
       (p) =>
         !present.has(p.id) &&
         !p.is_archived &&
-        p.directories.length > 0 &&
+        p.directories.some((d) => machineId === undefined || d.machine_id === machineId) &&
         (!p.owner || (isOwnTeamProject(p) && projectRoleAtLeast(p.role, 'editor'))),
     )
     .map((p) => ({ key: p.id, label: p.name, instances: [] }));
