@@ -1981,7 +1981,7 @@ export function SidebarSessions({
                   {/* A session started from a saved agent wears that agent's
                       face instead of the generic provider mark (collab P1). */}
                   {rowAgentProfile ? (
-                    <PrincipalAvatar principal={agentPrincipal(rowAgentProfile)} size="xs" />
+                    <PrincipalAvatar principal={agentPrincipal(rowAgentProfile)} size="2xs" />
                   ) : (
                     <AgentTypeIcon
                       agentTypeName={instance.agent_type_name ?? null}
