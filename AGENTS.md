@@ -68,7 +68,8 @@ API key of which only a SHA256 hash is stored. All messaging flows through the
 `messages` table.
 
 Run it locally with `./dev-start.sh` / `./dev-stop.sh`, or in Docker with
-`docker compose up`.
+`docker compose up`. `scripts/dev-up.sh` (repo root) runs it together with the
+web app and a daemon in one terminal, and Ctrl-C stops all of it.
 
 ### apps/web (Next.js)
 
