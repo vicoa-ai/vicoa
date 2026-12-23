@@ -52,6 +52,7 @@ const tabRefSchema: z.ZodType<TabRef> = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('terminal'), terminalId: id }),
   z.object({ kind: z.literal('task'), taskId: id }),
   z.object({ kind: z.literal('automation'), automationId: id }),
+  z.object({ kind: z.literal('session'), instanceId: id }),
 ]);
 
 const tabSchema: z.ZodType<Tab> = z.object({

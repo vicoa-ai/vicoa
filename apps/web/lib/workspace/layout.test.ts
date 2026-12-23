@@ -39,6 +39,7 @@ import {
 const chat = (instanceId: string): TabRef => ({ kind: 'chat', instanceId });
 const file = (path: string, mode: 'edit' | 'diff' = 'edit'): TabRef => ({ kind: 'file', path, mode });
 const task = (taskId: string): TabRef => ({ kind: 'task', taskId });
+const session = (instanceId: string): TabRef => ({ kind: 'session', instanceId });
 
 /** The root, which the test expects to be a lone group. */
 function rootGroup(layout: WorkspaceLayout): Group {
@@ -237,6 +238,44 @@ describe('openBeside', () => {
     expect(layout.root.type === 'split' && layout.root.sizes[1]).toBeCloseTo(0.3);
   });
 
+  it('opens in the group on the right even when it holds a chat', () => {
+    const base = defaultLayout('a');
+    let layout = openBeside(base, chat('b'), base.root.id);
+    layout = openBeside(layout, file('x.ts'), base.root.id);
+    layout = openBeside(layout, session('c'), base.root.id);
+    expect(shape(layout.root)).toEqual({ row: [['chat:a'], ['chat:b', 'file:edit:x.ts', 'session:c']] });
+  });
+
+  it('opens a link from the right-hand chat in that chat\'s group', () => {
+    const base = defaultLayout('a');
+    let layout = openBeside(base, chat('b'), base.root.id);
+    layout = openBeside(layout, task('t1'), groupOf(layout, 'chat:b').id);
+    expect(shape(layout.root)).toEqual({ row: [['chat:a'], ['chat:b', 'task:t1']] });
+  });
+
+  it('opens a session in the side panel already there', () => {
+    const base = defaultLayout('a');
+    let layout = openBeside(base, task('t1'), base.root.id);
+    layout = openBeside(layout, session('b'), chatGroupId(layout));
+    expect(shape(layout.root)).toEqual({ row: [['chat:a'], ['task:t1', 'session:b']] });
+    expect(isSideGroup(groupOf(layout, 'session:b'))).toBe(true);
+    expect(focusedChatId(layout)).toBe('a');
+  });
+
+  it('keeps a link clicked in the side panel in that same group', () => {
+    const base = defaultLayout('a');
+    let layout = openBeside(base, session('b'), base.root.id);
+    layout = openBeside(layout, session('c'), groupOf(layout, 'session:b').id);
+    layout = openBeside(layout, file('x.ts'), groupOf(layout, 'session:c').id);
+    expect(shape(layout.root)).toEqual({ row: [['chat:a'], ['session:b', 'session:c', 'file:edit:x.ts']] });
+  });
+
+  it('shows a session that is open as a chat where it is', () => {
+    const base = ensureChat(defaultLayout('a'), 'b');
+    const layout = openBeside(base, session('b'), chatGroupId(base));
+    expect(shape(layout.root)).toEqual(['chat:a', 'chat:b']);
+  });
+
   it('opens a chat as a second chat group beside the source', () => {
     const base = defaultLayout('a');
     const layout = openBeside(base, chat('b'), base.root.id);
@@ -370,6 +409,14 @@ describe('ensureChat', () => {
     expect(shape(layout.root)).toEqual({ row: [['chat:a'], ['chat:b']] });
     layout = ensureChat(layout, 'c');
     expect(shape(layout.root)).toEqual({ row: [['chat:a'], ['chat:b', 'chat:c']] });
+  });
+
+  it('takes a session out of the side panel when it opens as a chat', () => {
+    const base = defaultLayout('a');
+    let layout = openBeside(base, task('t1'), base.root.id);
+    layout = openBeside(layout, session('b'), chatGroupId(layout));
+    layout = ensureChat(layout, 'b');
+    expect(shape(layout.root)).toEqual({ row: [['chat:a', 'chat:b'], ['task:t1']] });
   });
 
   it('focuses a chat that is already open', () => {

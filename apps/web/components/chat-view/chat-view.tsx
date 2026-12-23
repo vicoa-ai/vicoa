@@ -8,7 +8,7 @@ import { SessionParticipants } from '@/components/dashboard/session-participants
 import { messageAuthorResolver, transcriptBylines } from '@/lib/session-people';
 import { useCurrentUserId } from '@/lib/hooks/use-current-user-id';
 import { Button } from '@/components/ui/button';
-import { X, ArrowDown, Loader2, FolderPlus, Share } from 'lucide-react';
+import { X, ArrowDown, Loader2, Share } from 'lucide-react';
 import { NO_DRAG } from '@/lib/app-region';
 import { attachSelectionDragFix } from '@/lib/selection-drag-fix';
 import { attachSelectionDragTrace, selectionTraceEnabled } from '@/lib/selection-drag-trace';
@@ -41,6 +41,7 @@ import {
   type TranscriptItem,
   type TranscriptPrompt,
 } from '@/components/dashboard/session-transcript';
+import { applyTurnFolds, computeTurnFolds, isTurnFoldKey } from '@/components/dashboard/turn-folds';
 import { PromptRail } from '@/components/chat-view/prompt-rail';
 import { getChatItemSearchText } from '@/lib/chat-search';
 import { buildForkTranscript, saveForkContext } from '@/lib/fork-session';
@@ -49,7 +50,7 @@ import { SelectionActionsMenu } from '@/components/dashboard/selection-actions-m
 import { loadFullHistory } from '@/lib/fork-history';
 import { OpenInSubMenu } from '@/components/files-git-panel';
 import { ChatInput, PermissionModeValue, OpencodeAgentModeValue, type ChatUploadedAttachment, type ChatInputHandle } from '@/components/chat-input';
-import { collectComposerDrop } from '@/lib/chat-drop';
+import { ComposerDropOverlay, useComposerDropZone } from '@/components/composer-drop-zone';
 import { matchesShortcut } from '@/lib/desktop-shortcuts';
 import { extractChatAttachments } from '@/components/chat-attachments';
 import { SessionEmptyState } from '@/components/dashboard/session-empty-state';
@@ -388,38 +389,6 @@ export function ChatView({
   const [isViewReady, setIsViewReady] = useState(false);
   const viewReadyRef = useRef(false);
   const chatInputRef = useRef<ChatInputHandle>(null);
-  // Drag-drop onto the middle panel: dropped files/images upload; a dropped
-  // folder is referenced by path on desktop, or its files upload on web (see
-  // `collectComposerDrop`). `dragDepthRef` counts enter/leave across nested
-  // children so the overlay doesn't flicker as the cursor crosses them.
-  const [isDropTarget, setIsDropTarget] = useState(false);
-  const dragDepthRef = useRef(0);
-  // Safety net: a drag that ends outside the panel (Escape, dropped elsewhere,
-  // or dragged back to the file explorer) never fires our own leave/drop, so
-  // clear the overlay on any window-level end. `dragend`/`drop` cover a drop
-  // somewhere in the window, but an OS file drag that leaves WITHOUT dropping
-  // fires neither — `dragend` targets the drag's source node, which lives
-  // outside our document. The one event that does fire when the pointer exits
-  // the viewport is a window-level `dragleave` whose `relatedTarget` is null
-  // (an internal element-to-element move always carries the entered element).
-  useEffect(() => {
-    if (!isDropTarget) return;
-    const reset = () => {
-      dragDepthRef.current = 0;
-      setIsDropTarget(false);
-    };
-    const onWindowDragLeave = (e: DragEvent) => {
-      if (!e.relatedTarget) reset();
-    };
-    window.addEventListener('drop', reset);
-    window.addEventListener('dragend', reset);
-    window.addEventListener('dragleave', onWindowDragLeave);
-    return () => {
-      window.removeEventListener('drop', reset);
-      window.removeEventListener('dragend', reset);
-      window.removeEventListener('dragleave', onWindowDragLeave);
-    };
-  }, [isDropTarget]);
 
   // Initial page size — covers most sessions in one round-trip and lets the
   // viewport paint fast. Older messages lazy-load when the user scrolls up.
@@ -1690,28 +1659,25 @@ export function ChatView({
   // Footer (see VIRTUOSO_COMPONENTS), so it never resizes the list.
   const showVibing = showThinking && thinkingSettingEnabled !== false;
 
-  const chatItems = useMemo<ChatItem[]>(
+  const unfoldedItems = useMemo<ChatItem[]>(
     () => buildTranscriptItems(groupedMessages, { agentTypeName: instance?.agent_type_name }),
     [groupedMessages, instance?.agent_type_name],
+  );
+  const turnFolds = useMemo(
+    () => computeTurnFolds(unfoldedItems, { lastTurnLive: agentIsWorking }),
+    [unfoldedItems, agentIsWorking],
   );
 
   // Avatar + name over the first prompt of each run by one person, in a
   // session several people write in (empty for a solo session).
-  const bylines = useMemo(() => transcriptBylines(chatItems, authorOf), [chatItems, authorOf]);
+  const bylines = useMemo(() => transcriptBylines(unfoldedItems, authorOf), [unfoldedItems, authorOf]);
 
   // Turn-end lookup for the hover footer: only the last agent message of each
   // run since the previous user message carries copy/fork, and copying it
-  // yields that whole turn. Derived from `chatItems` rather than the raw
-  // messages so it sees exactly what renders — anything folded into a
-  // tool-group or a thinking card is inside the turn but never anchors it.
-  const turnCopyText = useMemo(() => computeTranscriptTurns(chatItems), [chatItems]);
-  const rowSpacing = useMemo(() => computeTranscriptSpacing(chatItems), [chatItems]);
-  const transcriptPrompts = useMemo(() => computeTranscriptPrompts(chatItems), [chatItems]);
-
-  // Whether the list has any real message rows. We render the SessionEmptyState
-  // (not the virtual list) until a real message arrives, so the Virtuoso-tied
-  // overlays/buttons gate on this too.
-  const hasMessageItems = hasTranscriptMessages(chatItems);
+  // yields that whole turn. Derived from the built rows rather than the raw
+  // messages so it sees exactly what renders — anything in a tool-group, a
+  // thinking card or a turn fold is inside the turn but never anchors it.
+  const turnCopyText = useMemo(() => computeTranscriptTurns(unfoldedItems), [unfoldedItems]);
 
   // Expanded tool rows/groups (and subagent-groups — same key-space, no
   // collision since their keys are prefixed distinctly: 'tools-'/message id
@@ -1764,6 +1730,45 @@ export function ChatView({
   // Trimmed: the highlighters must use the exact term the match set was built
   // from, or a trailing space would count hits it then fails to highlight.
   const findNeedle = findQuery.trim();
+
+  const findOpenedFolds = useMemo(() => {
+    const needle = findNeedle.toLowerCase();
+    const opened = new Set<string>();
+    if (!findOpen || !needle || turnFolds.length === 0) return opened;
+    const itemsAgentType = resolveAgentType(instance?.agent_type_name || undefined);
+    const byKey = new Map(unfoldedItems.map((item) => [item.key, item]));
+    for (const fold of turnFolds) {
+      const hit = fold.hiddenKeys.some((key) => {
+        const item = byKey.get(key);
+        return !!item && getChatItemSearchText(item, itemsAgentType).toLowerCase().includes(needle);
+      });
+      if (hit) opened.add(fold.key);
+    }
+    return opened;
+  }, [findOpen, findNeedle, turnFolds, unfoldedItems, instance?.agent_type_name]);
+
+  // The rows Virtuoso draws.
+  const chatItems = useMemo(() => {
+    const expanded = findOpenedFolds.size ? new Set([...expandedToolItems, ...findOpenedFolds]) : expandedToolItems;
+    return applyTurnFolds(unfoldedItems, turnFolds, expanded);
+  }, [unfoldedItems, turnFolds, expandedToolItems, findOpenedFolds]);
+  const rowSpacing = useMemo(() => computeTranscriptSpacing(chatItems), [chatItems]);
+  const transcriptPrompts = useMemo(() => computeTranscriptPrompts(chatItems), [chatItems]);
+
+  // Opening a fold adds its rows under the header. Following the bottom would
+  // then scroll the header away from the reader who just clicked it.
+  const toggleTranscriptItem = useCallback(
+    (key: string) => {
+      if (isTurnFoldKey(key) && !expandedToolItems.has(key)) setFollowBottom(false);
+      toggleToolItem(key);
+    },
+    [expandedToolItems, setFollowBottom, toggleToolItem],
+  );
+
+  // Whether the list has any real message rows. We render the SessionEmptyState
+  // (not the virtual list) until a real message arrives, so the Virtuoso-tied
+  // overlays/buttons gate on this too.
+  const hasMessageItems = hasTranscriptMessages(chatItems);
 
   const findMatches = useMemo(() => {
     const needle = findNeedle.toLowerCase();
@@ -2129,6 +2134,18 @@ export function ChatView({
     onShowChanges?.();
   }, [onShowChanges, setSummaryFloating]);
 
+  // Drag-drop is offered only while the composer can actually take input; a
+  // closed session shows no overlay and ignores drops.
+  const dropEnabled = !composerClosed && canSendMessage && canPrompt;
+  const drop = useComposerDropZone({
+    enabled: dropEnabled,
+    onDropFiles: ({ files, folderPaths }) => {
+      if (folderPaths.length > 0) chatInputRef.current?.addFolderRefs(folderPaths);
+      if (files.length > 0) chatInputRef.current?.addFiles(files);
+    },
+    onDropMention: (text) => chatInputRef.current?.addMention(text),
+  });
+
   if (isLoading) {
     return (
       <div className="flex flex-1 items-center justify-center p-6">
@@ -2344,43 +2361,7 @@ export function ChatView({
     ? (acpModes.length > 0 ? (handleAcpModeChange as (mode: string) => void) : undefined)
     : ((isClaudeCodeAgent || isCodexAgent) ? handlePermissionModeSelect : undefined);
 
-  // Drag-drop is offered only while the composer can actually take input; a
-  // closed session shows no overlay and ignores drops.
-  const dropEnabled = !composerClosed && canSendMessage && canPrompt;
   const canAnswer = canPrompt && !isStoredCopy;
-  const isFileDrag = (e: React.DragEvent) =>
-    Array.from(e.dataTransfer?.types ?? []).includes('Files');
-  const handleDropDragEnter = (e: React.DragEvent) => {
-    if (!dropEnabled || !isFileDrag(e)) return;
-    e.preventDefault();
-    dragDepthRef.current += 1;
-    setIsDropTarget(true);
-  };
-  const handleDropDragOver = (e: React.DragEvent) => {
-    if (!dropEnabled || !isFileDrag(e)) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = 'copy';
-  };
-  const handleDropDragLeave = (e: React.DragEvent) => {
-    if (!dropEnabled || !isFileDrag(e)) return;
-    dragDepthRef.current -= 1;
-    if (dragDepthRef.current <= 0) {
-      dragDepthRef.current = 0;
-      setIsDropTarget(false);
-    }
-  };
-  const handleDropFiles = (e: React.DragEvent) => {
-    if (!dropEnabled || !isFileDrag(e)) return;
-    e.preventDefault();
-    dragDepthRef.current = 0;
-    setIsDropTarget(false);
-    // Snapshots the transfer synchronously, then resolves across awaits.
-    void collectComposerDrop(e.dataTransfer).then(({ files, folderPaths }) => {
-      if (folderPaths.length > 0) chatInputRef.current?.addFolderRefs(folderPaths);
-      if (files.length > 0) chatInputRef.current?.addFiles(files);
-    });
-  };
-
   // The actions at the right of the chat's title row, the workspace strip
   // (see `actionsContainer`).
   const headerActions = (
@@ -2509,19 +2490,9 @@ export function ChatView({
       <div
         ref={setSessionColumn}
         className="relative flex-1 min-w-0 flex flex-col h-full"
-        onDragEnter={handleDropDragEnter}
-        onDragOver={handleDropDragOver}
-        onDragLeave={handleDropDragLeave}
-        onDrop={handleDropFiles}
+        {...drop.handlers}
       >
-        {isDropTarget && (
-          <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center bg-background/70 backdrop-blur-[1px]">
-            <div className="flex flex-col items-center gap-2 rounded-2xl border-2 border-dashed border-primary/60 bg-background/80 px-8 py-6 text-center shadow-lg">
-              <FolderPlus className="h-7 w-7 text-primary" />
-              <span className="text-sm font-medium text-foreground">Drop to attach</span>
-            </div>
-          </div>
-        )}
+        {drop.dragging && <ComposerDropOverlay />}
       {/* Header with title and controls. On desktop the middle panel spans the
           full window height, so its header sits at the top edge — make it a
           drag region (harmless in the browser). Interactive children below opt
@@ -2672,7 +2643,7 @@ export function ChatView({
                 agentTypeName={instance.agent_type_name}
                 projectPath={projectRootPath}
                 expandedKeys={expandedToolItems}
-                onToggleExpanded={toggleToolItem}
+                onToggleExpanded={toggleTranscriptItem}
                 findActiveKey={findActiveKey}
                 onOptionClick={canAnswer ? handleOptionClick : undefined}
                 onAskUserQuestionSubmit={canAnswer ? handleAskUserQuestionSubmit : undefined}

@@ -14,6 +14,8 @@ import {
   closeTab as closeLayoutTab,
   findGroup,
   openNewChat,
+  showsChat,
+  shownSessionIds,
   sideVisible,
   toggleSide,
 } from '@/lib/workspace/layout';
@@ -126,7 +128,7 @@ export function WorkspaceShell({ instanceId }: { instanceId: string }) {
         let next = l;
         for (const group of allGroups(l.root)) {
           for (const tab of group.tabs) {
-            if (tab.ref.kind === 'chat' && tab.ref.instanceId === sessionId) next = closeLayoutTab(next, tab.id);
+            if (showsChat(tab.ref) && tab.ref.instanceId === sessionId) next = closeLayoutTab(next, tab.id);
           }
         }
         return next;
@@ -135,7 +137,7 @@ export function WorkspaceShell({ instanceId }: { instanceId: string }) {
     [update],
   );
   useEffect(() => onSessionGone(closeChatsOf), [closeChatsOf]);
-  const chatIds = useMemo(() => chatInstanceIds(layout.root), [layout.root]);
+  const sessionIds = useMemo(() => shownSessionIds(layout.root), [layout.root]);
 
   // ── Worktree setup a new session handed over ─────────────────────────────
   const focusedGroupRef = useRef(layout.focusedGroupId);
@@ -171,7 +173,7 @@ export function WorkspaceShell({ instanceId }: { instanceId: string }) {
       <div className="flex h-full min-h-0 w-full">
         <LayoutView />
       </div>
-      {chatIds.map((id) => (
+      {sessionIds.map((id) => (
         <ChatGoneWatcher key={id} instanceId={id} onGone={closeChatsOf} />
       ))}
       {fileSearch}

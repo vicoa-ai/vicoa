@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 
 import { HighlightedText } from '@/components/dashboard/chat-find-context';
-import { FileChip } from '@/components/dashboard/file-chip';
+import { FileRefLabel } from '@/components/dashboard/file-chip';
 import { LocalPath } from '@/components/dashboard/local-path-link';
 import { ReferenceChipLink } from '@/components/dashboard/reference-chip';
 import { parseUserMessage, type PickedPassage } from '@/lib/user-message-parts';
@@ -58,11 +58,13 @@ export function UserMessageBody({ text, findQuery }: { text: string; findQuery: 
           {parsed.body.map((part, i) => {
             if (part.kind === 'text') return <HighlightedText key={i} text={part.text} query={findQuery} />;
             if (part.kind === 'reference') {
-              return <ReferenceChipLink key={i} kind={part.ref.kind} id={part.ref.id} label={part.label} />;
+              return (
+                <ReferenceChipLink key={i} kind={part.ref.kind} id={part.ref.id} label={part.label} dragToComposer />
+              );
             }
             return (
               <LocalPath key={i} candidate={{ path: part.path, dir: part.dir }}>
-                <FileChip path={part.path} dir={part.dir} />
+                <FileRefLabel path={part.path} dir={part.dir} tone="plain" />
               </LocalPath>
             );
           })}

@@ -306,3 +306,9 @@ export function workspaceRelativePath(
   // `..`, which is exactly the "outside the workspace" case.
   return joined.startsWith('..') ? null : joined;
 }
+
+export function linkTextNamesFile(text: string, path: string): boolean {
+  const label = text.trim();
+  const name = path.split(/[\\/]/).filter(Boolean).pop() ?? path;
+  return label === '' || label.includes(name);
+}

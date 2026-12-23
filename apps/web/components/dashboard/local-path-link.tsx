@@ -2,11 +2,13 @@
 
 import { createContext, useContext, useMemo, type KeyboardEvent, type ReactNode } from 'react';
 
-import { FileChip } from '@/components/dashboard/file-chip';
+import { FileRefLabel } from '@/components/dashboard/file-chip';
 import { useFileLinks } from '@/components/dashboard/file-link-context';
+import { PathTooltip } from '@/components/dashboard/inline-ref';
 import { peekResolvedPath, resolvePath, useResolvedPath, type ResolvedPathKind } from '@/lib/hooks/use-resolved-path';
 import { workspaceRelativePath, type WorkspaceFileLink } from '@/lib/message-links';
 import type { PathCandidate } from '@/lib/message-paths';
+import { fileMentionText } from '@/lib/user-message-parts';
 import { isTextSelectionClick } from '@/lib/text-selection';
 
 /** Inside a markdown link already: a code span in its text stays code, so one
@@ -27,17 +29,16 @@ function describe(kind: ResolvedPathKind, path: string, line?: number): string {
 }
 
 /**
- * What `candidate` names, as a chip that opens it, once the machine says it
- * exists; until then, or when it doesn't, `children` as written.
+ * What `candidate` names, by its name alone, as a link that opens it, once the
+ * machine says it exists; until then, or when it doesn't, `children` as
+ * written. Hovering shows the path from the project root.
  */
 export function LocalPath({
   candidate,
   children,
-  showParent = false,
 }: {
   candidate: PathCandidate;
   children: ReactNode;
-  showParent?: boolean;
 }) {
   const links = useFileLinks();
   const inLink = useInLink();
@@ -58,32 +59,33 @@ export function LocalPath({
           : null;
   if (!open || relative === null || !kind) return <>{children}</>;
   const label = describe(kind, relative, candidate.line);
+  // The project folder itself is '' relative to itself: shown by name.
+  const shown = relative || (links.cwd ?? '');
+  const fullPath = kind === 'dir' ? `${shown}/` : candidate.line ? `${shown}:${candidate.line}` : shown;
   return (
-    <span
-      role="button"
-      tabIndex={0}
-      aria-label={label}
-      className="group/path inline-block max-w-full cursor-pointer select-text align-baseline"
-      onClick={(event) => {
-        if (isTextSelectionClick(event)) return;
-        open();
-      }}
-      onKeyDown={(event: KeyboardEvent) => {
-        if (event.key !== 'Enter' && event.key !== ' ') return;
-        event.preventDefault();
-        open();
-      }}
-    >
-      <FileChip
-        // The project folder itself is '' relative to itself: shown by name.
-        path={relative || (links.cwd ?? '')}
-        dir={kind === 'dir'}
-        line={candidate.line}
-        showParent={showParent && relative !== ''}
-        title={label}
-        className="group-hover/path:bg-foreground/[0.1]"
-      />
-    </span>
+    <PathTooltip path={fullPath}>
+      <span
+        role="button"
+        tabIndex={0}
+        aria-label={label}
+        className="group/ref cursor-pointer select-text outline-none"
+        onClick={(event) => {
+          if (isTextSelectionClick(event)) return;
+          open();
+        }}
+        onKeyDown={(event: KeyboardEvent) => {
+          if (event.key !== 'Enter' && event.key !== ' ') return;
+          event.preventDefault();
+          open();
+        }}
+      >
+        <FileRefLabel
+          path={shown}
+          dir={kind === 'dir'}
+          dragText={relative ? fileMentionText(kind === 'dir' ? `${relative}/` : relative) : undefined}
+        />
+      </span>
+    </PathTooltip>
   );
 }
 

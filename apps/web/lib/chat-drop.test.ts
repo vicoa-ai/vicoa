@@ -1,5 +1,25 @@
 import { describe, it, expect } from 'vitest';
-import { folderPathToMention, folderDisplayName } from './chat-drop';
+import { composerDropKind, folderPathToMention, folderDisplayName } from './chat-drop';
+import { MENTION_MIME } from './mention-drag';
+
+function dragOf(...types: string[]) {
+  return { types };
+}
+
+describe('composerDropKind', () => {
+  it('attaches files, even when the drag carries text too', () => {
+    expect(composerDropKind(dragOf('Files', 'text/plain'))).toBe('files');
+  });
+
+  it('takes a reference dragged out of a chat', () => {
+    expect(composerDropKind(dragOf(MENTION_MIME, 'text/plain'))).toBe('mention');
+  });
+
+  it('ignores other drags', () => {
+    expect(composerDropKind(dragOf('text/plain'))).toBeNull();
+    expect(composerDropKind(null)).toBeNull();
+  });
+});
 
 describe('folderDisplayName', () => {
   it('takes the last segment of an absolute path', () => {

@@ -1,0 +1,142 @@
+/**
+ * A finished turn folds its work behind one "Worked for 1m 5s" row. Folding
+ * works on the built transcript rows, so the rows a fold hides are the same
+ * rows (same keys) it shows again when opened.
+ */
+
+import type { MessageResponse } from '@/lib/backend-api';
+import { messageSortKey, parseUTCTimestamp } from '@/lib/message-grouping';
+import { extractMessageOptions } from '@/components/ui/message-markdown-utils';
+import { parseAskUserQuestionPayload } from '@/components/dashboard/ask-user-question-panel';
+import { getMessageVisibleText } from '@/components/dashboard/chat-message-item';
+import { parseThinkingPayload } from '@/components/dashboard/thinking-card';
+import { isToolUseContent } from '@/components/dashboard/tool-use-parsing';
+import type { TranscriptItem } from '@/components/dashboard/session-transcript';
+
+export interface TurnFold {
+  /** Row key of the fold's header. */
+  key: string;
+  /** Key of the user message the turn answers; the header goes right after it. */
+  afterKey: string;
+  hiddenKeys: string[];
+  /** From the prompt to the last reply; null when either time is unreadable. */
+  durationMs: number | null;
+}
+
+const FOLD_KEY_PREFIX = 'fold-';
+
+/** Fold headers share the expansion set with tool runs. */
+export function isTurnFoldKey(key: string): boolean {
+  return key.startsWith(FOLD_KEY_PREFIX);
+}
+
+type RowRole = 'user' | 'reply' | 'work' | 'keep';
+
+function isUserMessage(message: MessageResponse): boolean {
+  const sender = message.sender_type.toLowerCase();
+  return sender === 'user' || sender === 'human';
+}
+
+function hasAnswerPanel(message: MessageResponse): boolean {
+  return parseAskUserQuestionPayload(message) !== null || extractMessageOptions(message.content).options.length > 0;
+}
+
+function roleOf(item: TranscriptItem): RowRole {
+  switch (item.type) {
+    case 'tool-group':
+    case 'subagent-group':
+      return 'work';
+    case 'message': {
+      const { message } = item;
+      if (isUserMessage(message)) return 'user';
+      if (hasAnswerPanel(message)) return 'keep';
+      if (parseThinkingPayload(message) || isToolUseContent(getMessageVisibleText(message))) return 'work';
+      return 'reply';
+    }
+    default:
+      return 'keep';
+  }
+}
+
+function timeOf(stamp: string): number {
+  return stamp ? parseUTCTimestamp(stamp).getTime() : Number.NaN;
+}
+
+function duration(prompt: MessageResponse, reply: MessageResponse): number | null {
+  const ms = timeOf(reply.created_at) - timeOf(messageSortKey(prompt));
+  return Number.isFinite(ms) && ms >= 0 ? ms : null;
+}
+
+export function computeTurnFolds(items: TranscriptItem[], options: { lastTurnLive: boolean }): TurnFold[] {
+  const roles = items.map(roleOf);
+  const userIndices = roles.flatMap((role, index) => (role === 'user' ? [index] : []));
+  const folds: TurnFold[] = [];
+  userIndices.forEach((start, turn) => {
+    const isLast = turn === userIndices.length - 1;
+    if (isLast && options.lastTurnLive) return;
+    const end = isLast ? items.length : userIndices[turn + 1];
+    let lastReply = -1;
+    for (let index = end - 1; index > start; index--) {
+      if (roles[index] === 'reply') {
+        lastReply = index;
+        break;
+      }
+    }
+    if (lastReply < 0) return;
+    const hiddenKeys: string[] = [];
+    for (let index = start + 1; index < lastReply; index++) {
+      const item = items[index];
+      const asked = item.type === 'message' && item.message.requires_user_input;
+      if (roles[index] === 'work' || (roles[index] === 'reply' && !asked)) hiddenKeys.push(item.key);
+    }
+    if (hiddenKeys.length === 0) return;
+    const prompt = items[start];
+    const reply = items[lastReply];
+    if (prompt.type !== 'message' || reply.type !== 'message') return;
+    folds.push({
+      key: `${FOLD_KEY_PREFIX}${prompt.key}`,
+      afterKey: prompt.key,
+      hiddenKeys,
+      durationMs: duration(prompt.message, reply.message),
+    });
+  });
+  return folds;
+}
+
+export function applyTurnFolds(
+  items: TranscriptItem[],
+  folds: TurnFold[],
+  expanded: ReadonlySet<string>,
+): TranscriptItem[] {
+  if (folds.length === 0) return items;
+  const foldAfter = new Map(folds.map((fold) => [fold.afterKey, fold]));
+  const foldHiding = new Map(folds.flatMap((fold) => fold.hiddenKeys.map((key) => [key, fold] as const)));
+  const rows: TranscriptItem[] = [];
+  for (const item of items) {
+    const hiddenBy = foldHiding.get(item.key);
+    if (hiddenBy && (item.type === 'message' || item.type === 'tool-group' || item.type === 'subagent-group')) {
+      if (expanded.has(hiddenBy.key)) rows.push({ ...item, inFold: true });
+      continue;
+    }
+    rows.push(item);
+    const fold = foldAfter.get(item.key);
+    if (fold) {
+      rows.push({ type: 'work-fold', key: fold.key, durationMs: fold.durationMs, expanded: expanded.has(fold.key) });
+    }
+  }
+  return rows;
+}
+
+export function formatWorkDuration(ms: number): string {
+  if (ms < 10_000) return `${Math.max(0.1, Math.round(ms / 100) / 10)}s`;
+  const totalSeconds = Math.round(ms / 1000);
+  if (totalSeconds < 60) return `${totalSeconds}s`;
+  const totalMinutes = Math.floor(totalSeconds / 60);
+  if (totalMinutes < 60) {
+    const seconds = totalSeconds % 60;
+    return seconds ? `${totalMinutes}m ${seconds}s` : `${totalMinutes}m`;
+  }
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return minutes ? `${hours}h ${minutes}m` : `${hours}h`;
+}

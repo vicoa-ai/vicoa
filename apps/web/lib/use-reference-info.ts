@@ -1,6 +1,6 @@
 'use client';
 
-// What a `#` reference chip shows about the item it points at, looked up by
+// What a `#` reference shows about the item it points at, looked up by
 // id when shown (the stored markdown keeps only the token and the id, see
 // lib/reference-links). SWR-keyed per item, so a task referenced in the
 // description and twice in comments is fetched once.
@@ -14,10 +14,6 @@ export interface ReferenceInfo {
   title: string | null;
   /** Tasks: the key, `VIC-42`, when the task has one. */
   identifier?: string | null;
-  /** Sessions: what the sidebar draws for the row, the agent's mark or the
-   *  saved agent that started it. */
-  agentTypeName?: string | null;
-  agentProfileId?: string | null;
 }
 
 async function fetchReferenceInfo(kind: ReferenceKind, id: string): Promise<ReferenceInfo> {
@@ -30,11 +26,7 @@ async function fetchReferenceInfo(kind: ReferenceKind, id: string): Promise<Refe
     case 'session': {
       // One message is the least the detail route will send.
       const session = await api.getInstanceDetail(id, 1);
-      return {
-        title: session.name,
-        agentTypeName: session.agent_type_name,
-        agentProfileId: session.agent_profile_id ?? null,
-      };
+      return { title: session.name };
     }
     case 'automation': {
       const automation = await api.getAutomation(id);

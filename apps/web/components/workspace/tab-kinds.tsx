@@ -27,7 +27,16 @@ import { agentPrincipal, useAgentProfiles } from '@/lib/use-agent-profiles';
 import type { Tab, TabKind, TabRef } from '@/lib/workspace/layout';
 import { cn } from '@/lib/utils';
 import { NewChatTabBody } from './new-chat';
-import { AutomationTabBody, ChangesTabBody, ChatTabBody, FilesTabBody, FileTabBody, TaskTabBody, TerminalTabBody } from './tab-bodies';
+import {
+  AutomationTabBody,
+  ChangesTabBody,
+  ChatTabBody,
+  FilesTabBody,
+  FileTabBody,
+  SessionTabBody,
+  TaskTabBody,
+  TerminalTabBody,
+} from './tab-bodies';
 import { TasksTabBody } from './tasks-tab';
 import { useWorkspace } from './workspace-context';
 
@@ -89,7 +98,7 @@ export function useSessionLabel(instanceId: string) {
 }
 
 function ChatLabel({ tab, titleMode }: TabLabelProps) {
-  const instanceId = tab.ref.kind === 'chat' ? tab.ref.instanceId : '';
+  const instanceId = tab.ref.kind === 'chat' || tab.ref.kind === 'session' ? tab.ref.instanceId : '';
   const { title, agentTypeName, profile, pinned, working, unread } = useSessionLabel(instanceId);
   // As a title the chat reads as its header always has; as a tab it shows
   // what the sidebar row would, after the title: working, or waiting with a
@@ -225,6 +234,7 @@ export const TAB_KINDS: Record<TabKind, TabKindDef> = {
   terminal: { Label: TerminalLabel, Body: TerminalTabBody },
   task: { Label: TaskLabel, Body: TaskTabBody },
   automation: { Label: AutomationLabel, Body: AutomationTabBody },
+  session: { Label: ChatLabel, Body: SessionTabBody },
 };
 
 export function tabKind(ref: TabRef): TabKindDef {

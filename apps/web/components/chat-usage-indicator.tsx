@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
 import { UsageRing } from '@/components/usage/usage-ring';
 import type { SessionUsage, SessionUsageWindow } from '@/lib/backend-api';
 import {
@@ -12,16 +12,17 @@ import {
 } from '@/lib/usage-view';
 
 /**
- * Compact context-window ring + usage popover for the chat composer.
+ * Compact context-window ring + usage card for the chat composer, shown on
+ * hover (a tap on a touch screen).
  *
  * The ring shows the per-conversation context fill (used / max tokens); the
- * popover breaks out the account's session/weekly rate-limit windows and any
+ * card breaks out the account's session/weekly rate-limit windows and any
  * credit balance. Data comes in-band from the agent (Claude + Codex) via
  * `instance_metadata.usage` — see plans/todos/usage-indicators.md.
  *
  * The in-band rate-limit windows only refresh when a turn completes, so they
  * go stale (or never appear) on idle sessions. When `fetchLimits` is provided
- * (Claude sessions with a reachable machine), opening the popover fetches a
+ * (Claude sessions with a reachable machine), opening the card fetches a
  * fresh snapshot from the machine's daemon and overlays it; `fetchOnMount`
  * additionally fetches as soon as the component mounts — used on the
  * new-session page, where there is no session (and no in-band usage) yet.
@@ -32,7 +33,7 @@ import {
  */
 
 // Client-side spacing between daemon fetches. The daemon caches for 30s too;
-// this just avoids pointless RPC round-trips on rapid popover toggling.
+// this just avoids pointless RPC round-trips on rapid card toggling.
 const FETCH_INTERVAL_MS = 30_000;
 
 // The indicator is intentionally monochrome: the ring and every meter use one
@@ -41,7 +42,7 @@ const FETCH_INTERVAL_MS = 30_000;
 //
 // A null ring percent draws the track alone: the agent reported a token count
 // but no window size, so there is nothing honest to fill. An empty ring still
-// reads as "usage lives here" and opens the popover with the count; a bare
+// reads as "usage lives here" and opens the card with the count; a bare
 // "16k" in the icon slot read as a mystery number.
 
 function WindowBar({ window }: { window: SessionUsageWindow }) {
@@ -123,6 +124,8 @@ export function ChatUsageIndicator({
     setOpen(next);
     if (next) refreshLimits();
   };
+  // A touch screen has no hover, so there a tap opens and closes the card.
+  const lastPointerRef = useRef<string>('mouse');
 
   if (!view.hasAnything) return null;
 
@@ -131,19 +134,25 @@ export function ChatUsageIndicator({
   const triggerPct = view.contextPct ?? view.tightest;
 
   return (
-    <Popover open={open} onOpenChange={handleOpenChange}>
-      <PopoverTrigger asChild>
+    <HoverCard open={open} onOpenChange={handleOpenChange} openDelay={150} closeDelay={150}>
+      <HoverCardTrigger asChild>
         <button
           type="button"
-          title="Usage"
+          aria-label="Usage"
+          onPointerDown={(e) => {
+            lastPointerRef.current = e.pointerType;
+          }}
+          onClick={() => {
+            if (lastPointerRef.current === 'touch') handleOpenChange(!open);
+          }}
           // Circular icon-button shape so the click/hover highlight matches
           // the neighbouring interrupt / send icon buttons.
           className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted-foreground/10 hover:text-foreground"
         >
           <UsageRing pct={triggerPct} size={18} />
         </button>
-      </PopoverTrigger>
-      <PopoverContent
+      </HoverCardTrigger>
+      <HoverCardContent
         align="start"
         side="top"
         className="w-72 space-y-3 p-3 font-mono text-xs bg-menu border-foreground/15 shadow-xl rounded-xl"
@@ -196,7 +205,7 @@ export function ChatUsageIndicator({
             <span className="text-foreground">${view.credits.remaining.toFixed(2)} left</span>
           </div>
         )}
-      </PopoverContent>
-    </Popover>
+      </HoverCardContent>
+    </HoverCard>
   );
 }

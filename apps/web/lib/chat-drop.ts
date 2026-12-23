@@ -10,7 +10,20 @@
  * Loose files/images always upload.
  */
 
+import { MENTION_MIME } from '@/lib/mention-drag';
 import { getDesktopFilePath } from '@/lib/runtime-config';
+
+/** Files to attach, or a reference or file dragged out of a chat. */
+export type ComposerDropKind = 'files' | 'mention';
+
+/** What a drag would give the composer, read from its types (its data can't
+ *  be read until the drop). */
+export function composerDropKind(dataTransfer: Pick<DataTransfer, 'types'> | null): ComposerDropKind | null {
+  const types = Array.from(dataTransfer?.types ?? []);
+  if (types.includes('Files')) return 'files';
+  if (types.includes(MENTION_MIME)) return 'mention';
+  return null;
+}
 
 export interface CollectedDrop {
   /** Loose files + web-enumerated folder contents, to upload. */

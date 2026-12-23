@@ -8,7 +8,7 @@ import { useMessageDraft } from '@/lib/hooks/use-message-draft';
 import { useSlashCommands } from '@/lib/hooks/use-slash-commands';
 import { useSlashMenu } from '@/lib/hooks/use-slash-menu';
 import { MentionTextarea } from '@/components/mention-textarea';
-import type { ChipTextareaHandle } from '@/components/chip-textarea/chip-textarea';
+import { appendMention, type ChipTextareaHandle } from '@/components/chip-textarea/chip-textarea';
 import type { AgentType } from '@/lib/constants/slash-commands';
 import { SessionConfigChips } from '@/components/dashboard/session-config-dropdown';
 import { AddToChatMenu } from '@/components/dashboard/add-to-chat-menu';
@@ -48,6 +48,8 @@ export interface ChatInputHandle {
   addFiles: (files: File[]) => void;
   /** Add desktop-dropped folders as `@path/` reference chips (absolute paths in). */
   addFolderRefs: (paths: string[]) => void;
+  /** Add a reference or file dragged out of a chat, after the draft. */
+  addMention: (text: string) => void;
   /** Add a passage selected in the transcript; returns the annotation's id. */
   addAnnotation: (quote: string) => string;
   /**
@@ -582,6 +584,9 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
     focus: () => textareaRef.current?.focus(),
     addFiles: (files: File[]) => addFilesToPending(files),
     addFolderRefs: (paths: string[]) => addFolderRefs(paths),
+    addMention: (text: string) => {
+      if (textareaRef.current && !disabled) appendMention(textareaRef.current, text);
+    },
     addAnnotation: (quote: string) => {
       const annotation = createAnnotation(quote);
       addAnnotationItem(annotation);
@@ -593,7 +598,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
       if (!options?.send || !canSendNow) return;
       sendComposer(annotationsRef.current.map((a) => (a.id === id ? { ...a, comment: trimmed } : a)));
     },
-  }), [addFilesToPending, addFolderRefs, addAnnotationItem, updateAnnotationComment, canSendNow, sendComposer]);
+  }), [addFilesToPending, addFolderRefs, addAnnotationItem, updateAnnotationComment, canSendNow, sendComposer, disabled]);
 
   // Add-to-chat "+" → "Add files": open the system file picker. Deferred a
   // frame so the dropdown closes before the (focus-stealing) dialog opens.
@@ -944,7 +949,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
           )}
 
           {/* Context-window + rate-limit usage; self-hides when the session
-              has no usage to show. Opening the popover on a Claude / Codex /
+              has no usage to show. Opening the card on a Claude / Codex /
               Copilot session refreshes the rate-limit windows from the
               machine's daemon (`fetch-provider-usage`). */}
           <ChatUsageIndicator usage={usage} fetchLimits={usageFetchLimits} />
