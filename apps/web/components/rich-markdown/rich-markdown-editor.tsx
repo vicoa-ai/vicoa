@@ -35,6 +35,7 @@ import { matchFileMentions, searchableFileMentions } from '@/lib/file-mention-ma
 import { useFileMentions } from '@/lib/hooks/use-file-mentions';
 import { useReferenceCandidates } from '@/lib/hooks/use-references';
 import { useSlashCommands } from '@/lib/hooks/use-slash-commands';
+import { KeepImeComposition } from '@/lib/keep-ime-composition';
 import type { ProjectMentionTarget } from '@/lib/project-mention-target';
 import { isReferenceHref, parseReferenceHref } from '@/lib/reference-links';
 import { useWorkspaceLinks } from '@/lib/workspace/links-context';
@@ -318,6 +319,7 @@ export function RichMarkdownEditor({
   const [extensions] = useState(() => [
     ...markdownExtensions({ reference: ReferenceNodeWithChip }),
     MarkdownClipboard,
+    KeepImeComposition,
     triggerSuggestions(bridge),
     // Read at draw time: the hint can change after mount (the `@` part
     // waits for the project's folder to load).

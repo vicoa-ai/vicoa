@@ -21,6 +21,7 @@ import StarterKit from '@tiptap/starter-kit';
 import { FileRefLabel } from '@/components/dashboard/file-chip';
 import { PathTooltip } from '@/components/dashboard/inline-ref';
 import { ReferenceNodeView } from '@/components/rich-markdown/reference-node-view';
+import { KeepImeComposition } from '@/lib/keep-ime-composition';
 import { droppedMention, isMentionDrag, spacedMention } from '@/lib/mention-drag';
 import { cn } from '@/lib/utils';
 
@@ -229,6 +230,7 @@ export const ChipTextarea = forwardRef<ChipTextareaHandle, ChipTextareaProps>(fu
     ReferenceChipNode,
     FileChipNode,
     ChipKeys,
+    KeepImeComposition,
     // Read at draw time: callers change the hint (a closed session, offline).
     Placeholder.configure({ placeholder: () => placeholderRef.current, showOnlyWhenEditable: false }),
   ]);
