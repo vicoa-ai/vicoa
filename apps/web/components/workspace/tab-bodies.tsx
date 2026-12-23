@@ -673,7 +673,7 @@ export function FileTabBody({ tab }: TabBodyProps) {
           )}
           <FileBanners
             file={state}
-            onReload={() => void files.reload(path)}
+            onReload={() => void files.takeDiskContent(path)}
             onOverwrite={() => void files.save(path, { force: true })}
             download={download.status}
             onCancelDownload={download.cancel}

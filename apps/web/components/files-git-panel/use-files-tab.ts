@@ -402,7 +402,7 @@ export function useFilesTab(args: UseFilesTabArgs): UseFilesTabApi {
   }, []);
 
   const reloadFromDisk = useCallback((path: string) => {
-    void storeRef.current?.quietReload(path);
+    void storeRef.current?.takeDiskContent(path);
   }, []);
 
   // Restore persisted file tabs once per session (desktop). Declared after the

@@ -81,7 +81,7 @@ export function WorkspaceShell({ instanceId }: { instanceId: string }) {
       update((l) => openNewChat(l, fromGroupId, { taskId, subtaskIds })),
     [update],
   );
-  const { api, openTerminal, fileSearch } = useWorkspaceApi({
+  const { api, openTerminal, dialogs } = useWorkspaceApi({
     identity: shownIdentity,
     key,
     instanceId,
@@ -174,7 +174,7 @@ export function WorkspaceShell({ instanceId }: { instanceId: string }) {
       {chatIds.map((id) => (
         <ChatGoneWatcher key={id} instanceId={id} onGone={closeChatsOf} />
       ))}
-      {fileSearch}
+      {dialogs}
       <WorktreeSetupConfirmDialog
         pending={worktreeSetup.pending}
         onCancel={worktreeSetup.cancel}

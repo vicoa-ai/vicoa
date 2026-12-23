@@ -3,9 +3,13 @@ import { RpcError } from '@/lib/ws-client';
 import type { ReadFileResult } from './rpc';
 import {
   AUTOSAVE_MS,
+  DRAFT_PERSIST_MS,
   WorkspaceFiles,
   baseKey,
   fileViewState,
+  localDrafts,
+  type DraftStorage,
+  type StoredDraft,
   type WorkspaceFilesEnv,
   type WorkspaceFilesRpc,
 } from './workspace-files';
@@ -56,12 +60,38 @@ function fakeDisk(initial: Record<string, string>): FakeDisk {
   return { files, rpc, reads, writes };
 }
 
+function memoryDrafts(initial: Record<string, StoredDraft> = {}): DraftStorage & { stored: Map<string, StoredDraft> } {
+  const stored = new Map(Object.entries(initial));
+  return {
+    stored,
+    read: (path) => stored.get(path) ?? null,
+    write: (path, draft) => void stored.set(path, draft),
+    remove: (path) => void stored.delete(path),
+  };
+}
+
 function env(overrides: Partial<WorkspaceFilesEnv> = {}): WorkspaceFilesEnv {
   return {
     pageHidden: () => false,
     onPageVisible: () => () => {},
+    onPageHide: () => () => {},
     autosaveEnabled: () => false,
+    drafts: memoryDrafts(),
     ...overrides,
+  };
+}
+
+function fakeStorage(): Storage {
+  const data = new Map<string, string>();
+  return {
+    getItem: (k) => data.get(k) ?? null,
+    setItem: (k, v) => void data.set(k, String(v)),
+    removeItem: (k) => void data.delete(k),
+    clear: () => data.clear(),
+    key: (i) => Array.from(data.keys())[i] ?? null,
+    get length() {
+      return data.size;
+    },
   };
 }
 
@@ -90,7 +120,7 @@ describe('WorkspaceFiles', () => {
     expect(buffer?.baseHash).toBe('h:one');
   });
 
-  it('shares one buffer between holders and drops it with the last one', async () => {
+  it('shares one buffer between holders and drops a clean one with the last', async () => {
     const disk = fakeDisk({ 'a.ts': 'one' });
     const store = new WorkspaceFiles(disk.rpc, env());
     store.open('a.ts', 'chat-1');
@@ -101,9 +131,56 @@ describe('WorkspaceFiles', () => {
     // The second holder sees the first one's unsaved edit; nothing reloads it.
     expect(store.getSnapshot().buffers.get('a.ts')?.draft).toBe('edited');
     expect(disk.reads).toEqual(['a.ts']);
+    expect(store.heldOnlyBy('a.ts', 'chat-1')).toBe(false);
     store.release('a.ts', 'chat-1');
-    expect(store.getSnapshot().buffers.has('a.ts')).toBe(true);
+    expect(store.heldOnlyBy('a.ts', 'chat-2')).toBe(true);
+    store.updateDraft('a.ts', 'one');
     store.release('a.ts', 'chat-2');
+    expect(store.getSnapshot().buffers.has('a.ts')).toBe(false);
+  });
+
+  it('keeps an unsaved edit when its last holder goes, and shows it on the next open', async () => {
+    const disk = fakeDisk({ 'a.ts': 'one' });
+    const store = new WorkspaceFiles(disk.rpc, env());
+    store.open('a.ts', 'tab-1');
+    await flush();
+    store.updateDraft('a.ts', 'edited');
+    store.release('a.ts', 'tab-1');
+    expect(store.getSnapshot().buffers.get('a.ts')?.draft).toBe('edited');
+    store.open('a.ts', 'tab-2');
+    await flush();
+    expect(store.getSnapshot().buffers.get('a.ts')).toMatchObject({ draft: 'edited', dirty: true });
+    expect(disk.reads).toEqual(['a.ts']);
+  });
+
+  it('discarding an edit nobody holds drops the buffer and the kept draft', async () => {
+    const disk = fakeDisk({ 'a.ts': 'one' });
+    const drafts = memoryDrafts();
+    const store = new WorkspaceFiles(disk.rpc, env({ drafts }));
+    store.open('a.ts', 'tab-1');
+    await flush();
+    store.updateDraft('a.ts', 'edited');
+    vi.advanceTimersByTime(DRAFT_PERSIST_MS);
+    expect(drafts.stored.get('a.ts')).toEqual({ draft: 'edited', baseHash: 'h:one' });
+    store.discardDraft('a.ts');
+    expect(store.getSnapshot().buffers.get('a.ts')).toMatchObject({ draft: 'one', dirty: false });
+    store.release('a.ts', 'tab-1');
+    expect(store.getSnapshot().buffers.has('a.ts')).toBe(false);
+    expect(drafts.stored.has('a.ts')).toBe(false);
+    expect(disk.files.get('a.ts')).toBe('one');
+  });
+
+  it('drops a released buffer once its save lands', async () => {
+    const disk = fakeDisk({ 'a.ts': 'one' });
+    const store = new WorkspaceFiles(disk.rpc, env());
+    store.open('a.ts', 'tab-1');
+    await flush();
+    store.updateDraft('a.ts', 'two');
+    const saving = store.save('a.ts');
+    store.release('a.ts', 'tab-1');
+    expect(store.getSnapshot().buffers.has('a.ts')).toBe(true);
+    await saving;
+    expect(disk.files.get('a.ts')).toBe('two');
     expect(store.getSnapshot().buffers.has('a.ts')).toBe(false);
   });
 
@@ -200,6 +277,119 @@ describe('WorkspaceFiles', () => {
     expect(snap.buffers.get('edited.ts')?.draft).toBe('b + mine');
   });
 
+  it('stores the draft within DRAFT_PERSIST_MS of the first keystroke while typing goes on', async () => {
+    const disk = fakeDisk({ 'a.ts': 'one' });
+    const drafts = memoryDrafts();
+    const store = new WorkspaceFiles(disk.rpc, env({ drafts }));
+    store.open('a.ts', 'tab-1');
+    await flush();
+    store.updateDraft('a.ts', 'tw');
+    vi.advanceTimersByTime(DRAFT_PERSIST_MS / 2);
+    store.updateDraft('a.ts', 'two');
+    vi.advanceTimersByTime(DRAFT_PERSIST_MS / 2);
+    expect(drafts.stored.get('a.ts')).toEqual({ draft: 'two', baseHash: 'h:one' });
+  });
+
+  it('forgets the stored draft once it is saved', async () => {
+    const disk = fakeDisk({ 'a.ts': 'one' });
+    const drafts = memoryDrafts();
+    const store = new WorkspaceFiles(disk.rpc, env({ drafts }));
+    store.open('a.ts', 'tab-1');
+    await flush();
+    store.updateDraft('a.ts', 'two');
+    vi.advanceTimersByTime(DRAFT_PERSIST_MS);
+    expect(drafts.stored.has('a.ts')).toBe(true);
+    await store.save('a.ts');
+    expect(drafts.stored.has('a.ts')).toBe(false);
+  });
+
+  it('forgets the kept draft as soon as the edit is typed back to the file', async () => {
+    const disk = fakeDisk({ 'a.ts': 'one' });
+    const drafts = memoryDrafts();
+    const store = new WorkspaceFiles(disk.rpc, env({ drafts }));
+    store.open('a.ts', 'tab-1');
+    await flush();
+    store.updateDraft('a.ts', 'two');
+    vi.advanceTimersByTime(DRAFT_PERSIST_MS);
+    store.updateDraft('a.ts', 'one');
+    expect(drafts.stored.has('a.ts')).toBe(false);
+  });
+
+  it('writes a pending draft when the page goes away', async () => {
+    const disk = fakeDisk({ 'a.ts': 'one' });
+    const drafts = memoryDrafts();
+    let pageHide = () => {};
+    const store = new WorkspaceFiles(
+      disk.rpc,
+      env({
+        drafts,
+        onPageHide: (fn) => {
+          pageHide = fn;
+          return () => {};
+        },
+      }),
+    );
+    store.open('a.ts', 'tab-1');
+    await flush();
+    store.updateDraft('a.ts', 'two');
+    expect(drafts.stored.has('a.ts')).toBe(false);
+    pageHide();
+    expect(drafts.stored.get('a.ts')).toEqual({ draft: 'two', baseHash: 'h:one' });
+  });
+
+  it('opens a file on top of the draft the device kept for it', async () => {
+    const disk = fakeDisk({ 'a.ts': 'one' });
+    const drafts = memoryDrafts({ 'a.ts': { draft: 'kept', baseHash: 'h:one' } });
+    const store = new WorkspaceFiles(disk.rpc, env({ drafts }));
+    store.open('a.ts', 'tab-1');
+    await flush();
+    expect(store.getSnapshot().buffers.get('a.ts')).toMatchObject({
+      draft: 'kept',
+      dirty: true,
+      baseHash: 'h:one',
+      externalChange: false,
+    });
+    await store.save('a.ts');
+    expect(disk.files.get('a.ts')).toBe('kept');
+  });
+
+  it('flags a kept draft whose file changed on disk since, and saves it only when forced', async () => {
+    const disk = fakeDisk({ 'a.ts': 'theirs' });
+    const drafts = memoryDrafts({ 'a.ts': { draft: 'mine', baseHash: 'h:one' } });
+    const store = new WorkspaceFiles(disk.rpc, env({ drafts }));
+    store.open('a.ts', 'tab-1');
+    await flush();
+    expect(store.getSnapshot().buffers.get('a.ts')).toMatchObject({ draft: 'mine', externalChange: true });
+    await store.save('a.ts');
+    expect(disk.files.get('a.ts')).toBe('theirs');
+    await store.takeDiskContent('a.ts');
+    expect(store.getSnapshot().buffers.get('a.ts')).toMatchObject({ draft: 'theirs', dirty: false });
+    expect(drafts.stored.has('a.ts')).toBe(false);
+  });
+
+  it('keeps a kept draft through a failed first load, for the retry', async () => {
+    const disk = fakeDisk({});
+    const drafts = memoryDrafts({ 'a.ts': { draft: 'kept', baseHash: 'h:one' } });
+    const store = new WorkspaceFiles(disk.rpc, env({ drafts }));
+    store.open('a.ts', 'tab-1');
+    await flush();
+    expect(store.getSnapshot().buffers.get('a.ts')?.error).toBe('path_not_found');
+    disk.files.set('a.ts', 'one');
+    store.open('a.ts', 'tab-1');
+    await flush();
+    expect(store.getSnapshot().buffers.get('a.ts')).toMatchObject({ draft: 'kept', dirty: true });
+  });
+
+  it('forgets a kept draft that matches the file', async () => {
+    const disk = fakeDisk({ 'a.ts': 'same' });
+    const drafts = memoryDrafts({ 'a.ts': { draft: 'same', baseHash: 'h:old' } });
+    const store = new WorkspaceFiles(disk.rpc, env({ drafts }));
+    store.open('a.ts', 'tab-1');
+    await flush();
+    expect(store.getSnapshot().buffers.get('a.ts')).toMatchObject({ dirty: false, baseHash: 'h:same' });
+    expect(drafts.stored.has('a.ts')).toBe(false);
+  });
+
   it('stops a poll round when the daemon is unreachable', async () => {
     const disk = fakeDisk({ 'a.ts': 'a', 'b.ts': 'b' });
     const stats: string[] = [];
@@ -272,6 +462,31 @@ describe('WorkspaceFiles', () => {
     expect(bases.get(baseKey('a.ts', 'index'))?.content).toBe('index:a.ts');
     expect(bases.get(baseKey('new.ts', 'HEAD'))).toEqual({ loading: false, content: '', error: null });
     expect(shows).toEqual(['HEAD:a.ts', ':a.ts', 'HEAD:new.ts']);
+  });
+});
+
+describe('localDrafts', () => {
+  it('keeps drafts per workspace and path, and reads anything else as none', () => {
+    const storage = fakeStorage();
+    const here = localDrafts('m1', '/repo', () => storage);
+    const there = localDrafts('m1', '/other', () => storage);
+    here.write('a.md', { draft: 'x', baseHash: 'h' });
+    expect(here.read('a.md')).toEqual({ draft: 'x', baseHash: 'h' });
+    expect(there.read('a.md')).toBeNull();
+    storage.setItem(storage.key(0) ?? '', 'not json');
+    expect(here.read('a.md')).toBeNull();
+    storage.setItem(storage.key(0) ?? '', JSON.stringify({ draft: 1 }));
+    expect(here.read('a.md')).toBeNull();
+    here.remove('a.md');
+    expect(storage.length).toBe(0);
+  });
+
+  it('survives a full storage', () => {
+    const storage = fakeStorage();
+    storage.setItem = () => {
+      throw new Error('QuotaExceededError');
+    };
+    expect(() => localDrafts('m1', '/repo', () => storage).write('a.md', { draft: 'x', baseHash: null })).not.toThrow();
   });
 });
 
