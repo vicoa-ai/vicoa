@@ -16,11 +16,13 @@ from vicoa.terminal.coalescer import TerminalOutputCoalescer
 class _Sink:
     def __init__(self) -> None:
         self.events: list[tuple[str, str, object]] = []
+        self.offsets: list[int] = []
         self._lock = threading.Lock()
 
-    def on_output(self, pty_id: str, data: bytes) -> None:
+    def on_output(self, pty_id: str, data: bytes, offset: int) -> None:
         with self._lock:
             self.events.append(("out", pty_id, data))
+            self.offsets.append(offset)
 
     def on_exit(self, pty_id: str, code: int | None) -> None:
         with self._lock:
@@ -47,8 +49,10 @@ def test_burst_is_coalesced_and_kept_in_order() -> None:
     )
     try:
         chunks = [f"{i},".encode() for i in range(20)]
+        offset = 0
         for chunk in chunks:
-            coalescer.handle("p1", chunk)
+            coalescer.handle("p1", chunk, offset)
+            offset += len(chunk)
         assert _wait_for(lambda: any(e[0] == "out" for e in sink.snapshot()))
         time.sleep(0.12)  # let any trailing drain settle
         outs = [e for e in sink.snapshot() if e[0] == "out" and e[1] == "p1"]
@@ -65,7 +69,7 @@ def test_output_is_flushed_before_exit() -> None:
         on_output=sink.on_output, on_exit=sink.on_exit, interval=0.05
     )
     try:
-        coalescer.handle("p1", b"tail-bytes")
+        coalescer.handle("p1", b"tail-bytes", 0)
         coalescer.mark_exit("p1", 0)
         assert _wait_for(lambda: any(e[0] == "exit" for e in sink.snapshot()))
         events = [e for e in sink.snapshot() if e[1] == "p1"]
@@ -83,7 +87,7 @@ def test_size_cap_forces_an_early_flush() -> None:
         on_output=sink.on_output, on_exit=sink.on_exit, interval=5.0, max_bytes=1024
     )
     try:
-        coalescer.handle("p1", b"x" * 4096)
+        coalescer.handle("p1", b"x" * 4096, 0)
         assert _wait_for(
             lambda: any(e[0] == "out" for e in sink.snapshot()), timeout=1.0
         )
@@ -96,7 +100,19 @@ def test_shutdown_flushes_pending_output() -> None:
     coalescer = TerminalOutputCoalescer(
         on_output=sink.on_output, on_exit=sink.on_exit, interval=5.0
     )
-    coalescer.handle("p1", b"pending")
+    coalescer.handle("p1", b"pending", 0)
     coalescer.shutdown()  # a clean exit must not lose buffered bytes
     outs = [e for e in sink.snapshot() if e[0] == "out"]
     assert outs and b"".join(e[2] for e in outs) == b"pending"
+
+
+def test_a_folded_frame_starts_at_its_first_chunks_offset() -> None:
+    sink = _Sink()
+    coalescer = TerminalOutputCoalescer(
+        on_output=sink.on_output, on_exit=sink.on_exit, interval=5.0
+    )
+    coalescer.handle("p1", b"abc", 100)
+    coalescer.handle("p1", b"def", 103)
+    coalescer.shutdown()
+    assert [e[2] for e in sink.snapshot() if e[0] == "out"] == [b"abcdef"]
+    assert sink.offsets == [100]

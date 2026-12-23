@@ -11,6 +11,13 @@ if __name__ == "__main__":
     # PyInstaller's bootloader automatically adds it to sys.path, so we don't need to
     # manipulate sys.path here unless there are conflicts
 
+    # The pty host stays out of the CLI: it outlives app updates, so it must
+    # load all it needs at startup and nothing more (see vicoa.terminal.host).
+    if sys.argv[1:2] == ["pty-host"]:
+        from vicoa.terminal.host import main as pty_host_main
+
+        sys.exit(pty_host_main(sys.argv[2:]))
+
     # Import and run the CLI
     from vicoa.cli import main
 

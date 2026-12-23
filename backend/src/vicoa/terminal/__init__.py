@@ -2,8 +2,8 @@
 
 ``PTYManager`` moved here from the Claude wrapper (file move, byte-identical
 behavior — the old path re-exports it). ``TerminalService`` hosts
-renderer-driven PTY sessions for the desktop terminal tab; it is used only by
-the local server (``vicoa.local_server``).
+renderer-driven PTY sessions for the terminal tabs, normally inside the pty host
+(``vicoa.terminal.host``).
 """
 
 from .pty_manager import PTYManager

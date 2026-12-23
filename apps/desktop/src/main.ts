@@ -308,7 +308,7 @@ function onRendererRecoveryExhausted(): void {
   gpuFallbackActive = true;
   isQuitting = true;
   app.relaunch({ args: [GPU_FALLBACK_ARG] });
-  void runQuitCleanup().finally(() => app.exit(0));
+  void runQuitCleanup({ keepTerminals: true }).finally(() => app.exit(0));
 }
 
 // ---------------------------------------------------------------------------
@@ -1160,7 +1160,10 @@ async function bootstrap(): Promise<void> {
   // Auto-update (electron-updater). Registers its renderer IPC always; only
   // schedules real checks in packaged builds. onBeforeInstall reuses the quit
   // cleanup so a Squirrel swap doesn't orphan the daemon/renderer children.
-  setupAutoUpdater({ getWindow: () => mainWindow, onBeforeInstall: runQuitCleanup });
+  setupAutoUpdater({
+    getWindow: () => mainWindow,
+    onBeforeInstall: () => runQuitCleanup({ keepTerminals: true }),
+  });
 
   // Windows/Linux cold start via protocol: the vicoa:// URL is one of our own
   // argv. (macOS delivers it through the open-url handler instead.) Buffered
@@ -1321,7 +1324,8 @@ const QUIT_CLEANUP_DEADLINE_MS = 8_000;
 
 /**
  * Stop the daemon (SIGTERM -> SIGKILL after 5s) and the bundled renderer
- * server, and tear down the tray. Idempotent. Does NOT exit the process —
+ * server, and tear down the tray. Idempotent. `keepTerminals` is for when the
+ * app comes straight back (an update, a relaunch). Does NOT exit the process —
  * callers decide what happens next: a normal quit exits after this, while an
  * update install hands off to Squirrel via autoUpdater.quitAndInstall so the
  * bundle swap can proceed (see updater.ts onBeforeInstall).
@@ -1331,7 +1335,7 @@ const QUIT_CLEANUP_DEADLINE_MS = 8_000;
  * cloud WS CLOSE round-trip, pty teardown; Next standalone server) wind down
  * behind it. The two stops are independent, so they run in parallel.
  */
-async function runQuitCleanup(): Promise<void> {
+async function runQuitCleanup(options: { keepTerminals?: boolean } = {}): Promise<void> {
   if (quitCleanupDone) {
     return;
   }
@@ -1342,8 +1346,13 @@ async function runQuitCleanup(): Promise<void> {
       win.hide();
     }
   }
+  const daemon = daemonManager;
   const stops = Promise.all([
-    daemonManager?.stop().catch((err: unknown) => {
+    (async () => {
+      if (!daemon) return;
+      if (!options.keepTerminals) await daemon.stopTerminals();
+      await daemon.stop();
+    })().catch((err: unknown) => {
       console.warn('[main] daemon stop during quit failed:', err);
     }),
     rendererServer?.stop().catch((err: unknown) => {

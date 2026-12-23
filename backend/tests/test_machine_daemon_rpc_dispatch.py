@@ -686,7 +686,8 @@ def test_pty_spawn_dispatched_to_terminal_service(
     try:
         assert pty_id
         assert daemon._terminal_service is not None
-        assert pty_id in daemon._terminal_service.live_session_ids()
+        live = [info.pty_id for info in daemon._terminal_service.list_ptys()]
+        assert pty_id in live
         kill = daemon._handle_rpc_request(
             {"method": "pty-kill", "params": {"pty_id": pty_id}}
         )

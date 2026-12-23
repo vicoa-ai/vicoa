@@ -265,15 +265,24 @@ export function useWorkspaceApi(input: WorkspaceApiInput): WorkspaceRuntime {
     addTerminal,
     closeTerminal,
     focusTerminal,
+    restoreTerminals,
   } = useTerminalSessions();
   const terminalSessionsRef = useRef(terminalSessions);
   terminalSessionsRef.current = terminalSessions;
-  // Terminals don't outlive the app run yet: a saved layout's terminal tabs
-  // whose shells are gone close when the workspace loads.
   useEffect(() => {
-    const live = new Set((terminalSessionsRef.current[terminalKey]?.terminals ?? []).map((t) => t.id));
-    update((l) => pruneTabs(l, (ref) => ref.kind !== 'terminal' || live.has(ref.terminalId)));
-  }, [terminalKey, update]);
+    let cancelled = false;
+    void restoreTerminals(terminalKey).then((restored) => {
+      if (cancelled) return;
+      const live = new Set([
+        ...restored,
+        ...(terminalSessionsRef.current[terminalKey]?.terminals ?? []).map((t) => t.id),
+      ]);
+      update((l) => pruneTabs(l, (ref) => ref.kind !== 'terminal' || live.has(ref.terminalId)));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [terminalKey, update, restoreTerminals]);
 
   const openTerminal = useCallback(
     (fromGroupId: string, opts: { here?: boolean; initialInput?: string } = {}) => {

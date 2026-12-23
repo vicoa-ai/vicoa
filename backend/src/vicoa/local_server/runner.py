@@ -35,7 +35,7 @@ from vicoa.machine_daemon import (
     DEFAULT_POLL_INTERVAL_SECONDS,
     MachineDaemon,
 )
-from vicoa.terminal.service import TerminalService
+from vicoa.terminal.host_client import create_terminal_backend
 from vicoa.utils import derive_ws_url
 
 from .app import CloudAuthStatus, create_local_app
@@ -219,7 +219,7 @@ def _build_local_app(
     store: LocalStore,
     cloud_status: CloudAuthStatus | None = None,
 ) -> FastAPI:
-    terminal = TerminalService()
+    terminal = create_terminal_backend(daemon.base_url)
     return create_local_app(
         daemon=daemon,
         store=store,

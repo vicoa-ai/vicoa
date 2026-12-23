@@ -1,7 +1,8 @@
 // <TerminalPane> mounts one xterm.js terminal bound to a PtyTransport.
 // Construction order: new Terminal -> open(container) -> load
 // fit/search/unicode11/webLinks addons -> activate unicode11 -> initial fit
-// deferred to rAF -> spawn. Disposal runs the reverse order.
+// deferred to rAF -> spawn (or attach to the tab's running pty). Disposal runs
+// the reverse order.
 //
 // xterm touches `self` at module-eval time, so it must never load during SSR:
 // the JS modules are dynamically imported inside the mount effect ('use
@@ -24,6 +25,29 @@ import { isLineEditorReady, prepareInitialInput } from './initial-input';
 import { RpcError } from '@/lib/ws-client';
 
 const RESIZE_DEBOUNCE_MS = 50;
+
+// React StrictMode (dev) unmounts a pane and remounts it at once, so the kill
+// waits one task: the remount takes the pty over instead of finding it gone.
+const pendingKills = new Map<
+  string,
+  { timer: ReturnType<typeof setTimeout>; transport: PtyTransport }
+>();
+
+function killSoon(ptyId: string, transport: PtyTransport): void {
+  const timer = setTimeout(() => {
+    pendingKills.delete(ptyId);
+    void transport.kill().catch(() => undefined);
+  }, 0);
+  pendingKills.set(ptyId, { timer, transport });
+}
+
+function takeOver(ptyId: string): void {
+  const pending = pendingKills.get(ptyId);
+  if (!pending) return;
+  clearTimeout(pending.timer);
+  pendingKills.delete(ptyId);
+  pending.transport.release();
+}
 
 /** Turn a spawn failure into something the user can act on. A remote machine
  *  whose daemon predates remote-terminal support answers `no_handler`; an
@@ -51,6 +75,12 @@ export interface TerminalPaneProps {
    *  fallback delay) — the legacy old-daemon path types worktree setup here.
    *  Sent on the first spawn only; a manual restart does not resend it. */
   initialInput?: string;
+  /** A pty this tab had before a reload or an app restart. Read at mount: the
+   *  pane attaches to it instead of spawning a shell. */
+  ptyId?: string;
+  /** The pty to attach to next time (null once it exits, or when the daemon
+   *  can't reattach). */
+  onPtyIdChange?: (ptyId: string | null) => void;
 }
 
 // `initialInput` may only be typed once the shell's line editor is reading —
@@ -77,6 +107,7 @@ const INITIAL_INPUT_CHUNK_DELAY_MS = 20;
 type PaneStatus =
   | { kind: 'loading' }
   | { kind: 'spawning' }
+  | { kind: 'attaching' }
   | { kind: 'running' }
   | { kind: 'exited'; exitCode: number | null }
   | { kind: 'error'; message: string };
@@ -86,6 +117,8 @@ export function TerminalPane({
   cwd,
   className,
   initialInput,
+  ptyId,
+  onPtyIdChange,
 }: TerminalPaneProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   // The terminal lives in refs so parent re-renders never touch it. The
@@ -97,6 +130,9 @@ export function TerminalPane({
   // per tab, so it must not be an effect dep (that would re-spawn the shell).
   const initialInputRef = useRef(initialInput);
   initialInputRef.current = initialInput;
+  const restorePtyIdRef = useRef(ptyId);
+  const onPtyIdChangeRef = useRef(onPtyIdChange);
+  onPtyIdChangeRef.current = onPtyIdChange;
   const termRef = useRef<Terminal | null>(null);
   const respawnRef = useRef<(() => void) | null>(null);
   const [status, setStatus] = useState<PaneStatus>({ kind: 'loading' });
@@ -107,6 +143,11 @@ export function TerminalPane({
     // Fresh transport per effect-run (StrictMode-safe): this run owns its
     // spawn → kill lifecycle end to end.
     const boundTransport = createTransportRef.current();
+    const restoreId = restorePtyIdRef.current;
+    if (restoreId) takeOver(restoreId);
+    let followingId: string | null = null;
+    // Set when an attach couldn't reach the daemon, so Restart retries it.
+    let retryAttachId: string | null = null;
     let disposed = false;
     let observer: ResizeObserver | null = null;
     let fitTimer: number | null = null;
@@ -115,7 +156,8 @@ export function TerminalPane({
 
     // Worktree setup: one-shot input written once the shell is live, then
     // cleared so a manual restart (which reuses spawn/onData) never resends it.
-    let pendingInitialInput = initialInputRef.current || null;
+    // A shell being reattached already had it.
+    let pendingInitialInput = restoreId ? null : initialInputRef.current || null;
     // Set once the shell advertises bracketed paste, so the input goes over as
     // a paste rather than as 1.5KB of simulated keystrokes. Stays false for a
     // shell that never says so (then only the timers below release the input).
@@ -239,7 +281,20 @@ export function TerminalPane({
       // reveals, ResizeObserver double-fires) must not spam pty-resize.
       let lastCols = 0;
       let lastRows = 0;
+      // Set by an attach to a full-screen program (vim, htop, a TUI agent): it
+      // repaints only when its window changes size, and the replayed bytes
+      // can't rebuild its screen, so the first sync must change the size.
+      let redrawPending = false;
       const pushResizeIfChanged = (): void => {
+        // A hidden pane can't fit, and its default grid is not the pty's.
+        if (container.clientWidth === 0 || container.clientHeight === 0) return;
+        if (redrawPending) {
+          redrawPending = false;
+          if (term.cols === lastCols && term.rows === lastRows && term.rows > 1) {
+            lastRows = term.rows - 1;
+            boundTransport.resize(term.cols, lastRows);
+          }
+        }
         if (term.cols === lastCols && term.rows === lastRows) return;
         lastCols = term.cols;
         lastRows = term.rows;
@@ -249,10 +304,12 @@ export function TerminalPane({
       const spawn = async (): Promise<void> => {
         setStatus({ kind: 'spawning' });
         try {
-          await boundTransport.spawn({ cwd, cols: term.cols, rows: term.rows });
+          const id = await boundTransport.spawn({ cwd, cols: term.cols, rows: term.rows });
           lastCols = term.cols;
           lastRows = term.rows;
+          followingId = id;
           if (!disposed) {
+            onPtyIdChangeRef.current?.(boundTransport.attachable ? id : null);
             setStatus({ kind: 'running' });
             term.focus();
             // Only the ceiling is armed here. The quiet timer starts on the
@@ -273,7 +330,32 @@ export function TerminalPane({
           }
         }
       };
-      respawnRef.current = () => void spawn();
+
+      const attach = async (id: string): Promise<void> => {
+        setStatus({ kind: 'attaching' });
+        retryAttachId = null;
+        followingId = id;
+        try {
+          const snapshot = await boundTransport.attach(id);
+          if (disposed) return;
+          setStatus({ kind: 'running' });
+          lastCols = snapshot.cols;
+          lastRows = snapshot.rows;
+          redrawPending = snapshot.altScreen;
+          pushResizeIfChanged();
+        } catch (err) {
+          if (disposed) return;
+          if (err instanceof RpcError) {
+            retryAttachId = id;
+            setStatus({ kind: 'error', message: describeSpawnError(err) });
+            return;
+          }
+          followingId = null;
+          onPtyIdChangeRef.current?.(null);
+          setStatus({ kind: 'exited', exitCode: null });
+        }
+      };
+      respawnRef.current = () => void (retryAttachId ? attach(retryAttachId) : spawn());
 
       unsubs.push(
         boundTransport.onData((bytes) => {
@@ -291,7 +373,9 @@ export function TerminalPane({
       );
       unsubs.push(
         boundTransport.onExit((exitCode) => {
-          if (!disposed) setStatus({ kind: 'exited', exitCode });
+          if (disposed) return;
+          onPtyIdChangeRef.current?.(null);
+          setStatus({ kind: 'exited', exitCode });
         }),
       );
       const inputDisposable = term.onData((data) => boundTransport.write(data));
@@ -314,7 +398,7 @@ export function TerminalPane({
         initialFitRafId = null;
         if (disposed) return;
         safeFit();
-        void spawn();
+        void (restoreId ? attach(restoreId) : spawn());
       });
 
       // The bundled Nerd Font (terminal-fonts.css) is a webfont: it may still
@@ -368,7 +452,8 @@ export function TerminalPane({
         }
       }
       unsubs.length = 0;
-      void boundTransport.kill().catch(() => undefined);
+      if (followingId !== null) killSoon(followingId, boundTransport);
+      else void boundTransport.kill().catch(() => undefined);
       try {
         termRef.current?.dispose();
       } catch {
@@ -400,9 +485,15 @@ export function TerminalPane({
           }}
         >
           <div className="flex flex-col items-center gap-3 px-4 text-center">
-            {(status.kind === 'loading' || status.kind === 'spawning') && (
+            {(status.kind === 'loading' ||
+              status.kind === 'spawning' ||
+              status.kind === 'attaching') && (
               <p className="text-sm text-slate-400">
-                {status.kind === 'loading' ? 'Loading terminal…' : 'Starting shell…'}
+                {status.kind === 'loading'
+                  ? 'Loading terminal…'
+                  : status.kind === 'spawning'
+                    ? 'Starting shell…'
+                    : 'Reconnecting…'}
               </p>
             )}
             {status.kind === 'exited' && (

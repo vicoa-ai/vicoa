@@ -50,7 +50,8 @@ from vicoa.rpc.agent_models import AgentModelsRefresher, rpc_agents_param
 from vicoa.spawn_ws_client import SpawnRequestWsClient, full_jitter_delay
 from vicoa.terminal.coalescer import TerminalOutputCoalescer
 from vicoa.terminal.rpc import PTY_ORDERED_METHODS, PTY_RPC_METHODS, handle_pty_rpc
-from vicoa.terminal.service import TerminalService
+from vicoa.terminal.host_client import create_terminal_backend
+from vicoa.terminal.pty_types import TerminalBackend
 from requests.exceptions import HTTPError, RequestException, Timeout
 
 from protocol.system_prompt import SYSTEM_PROMPT_CAPABILITY
@@ -1056,9 +1057,9 @@ class MachineDaemon:
         # Terminals opened on THIS machine from another device (the remote
         # `pty-*` path). Built lazily on first use — a daemon that never serves
         # a remote terminal never spawns the coalescer thread. Distinct from the
-        # desktop local_server's TerminalService (that one drives this machine's
-        # OWN UI over 127.0.0.1); the two never share a pty.
-        self._terminal_service: Optional[TerminalService] = None
+        # desktop local_server's backend (that one drives this machine's OWN UI
+        # over 127.0.0.1), though both may use the same pty host.
+        self._terminal_service: Optional[TerminalBackend] = None
         self._pty_coalescer: Optional[TerminalOutputCoalescer] = None
         self._terminal_lock = Lock()
         self._active_request_ids: set[str] = set()
@@ -2704,15 +2705,15 @@ class MachineDaemon:
     # ------------------------------------------------------------------
     # Remote terminal (pty-* over the cloud relay)
     # ------------------------------------------------------------------
-    def _ensure_terminal_service(self) -> TerminalService:
-        """Build the terminal service + output coalescer on first remote pty use."""
+    def _ensure_terminal_service(self) -> TerminalBackend:
+        """Build the terminal backend + output coalescer on first remote pty use."""
         with self._terminal_lock:
             if self._terminal_service is None:
                 coalescer = TerminalOutputCoalescer(
                     on_output=self._emit_pty_output,
                     on_exit=self._emit_pty_exit,
                 )
-                service = TerminalService()
+                service = create_terminal_backend(self.base_url)
                 # Reader threads → coalescer → upstream push. Coalescing folds a
                 # burst into few frames so the relay's 256-frame outbox can't be
                 # blown by a chatty terminal.
@@ -2721,7 +2722,7 @@ class MachineDaemon:
                 self._terminal_service = service
             return self._terminal_service
 
-    def _emit_pty_output(self, pty_id: str, data: bytes) -> None:
+    def _emit_pty_output(self, pty_id: str, data: bytes, offset: int) -> None:
         client = self._ws_client
         if client is not None:
             client.push_frame(
@@ -2729,6 +2730,7 @@ class MachineDaemon:
                     "type": "pty-output",
                     "pty_id": pty_id,
                     "data": base64.b64encode(data).decode("ascii"),
+                    "offset": offset,
                 }
             )
 
@@ -2739,10 +2741,23 @@ class MachineDaemon:
                 {"type": "pty-exit", "pty_id": pty_id, "exit_code": exit_code}
             )
 
-    def _shutdown_terminals(self) -> None:
-        """Kill any remote-terminal ptys and stop the coalescer (daemon wind-down)."""
+    def kill_remote_terminals(self) -> None:
         service = self._terminal_service
-        coalescer = self._pty_coalescer
+        if service is None:
+            return
+        try:
+            service.kill_all()
+        except Exception:
+            logger.exception("killing remote terminals failed")
+
+    def _shutdown_terminals(self) -> None:
+        """Hosted ptys keep running for a reconnecting client; their leases end
+        them if none comes back."""
+        with self._terminal_lock:
+            service = self._terminal_service
+            coalescer = self._pty_coalescer
+            self._terminal_service = None
+            self._pty_coalescer = None
         if service is not None:
             try:
                 service.shutdown()
@@ -4654,8 +4669,6 @@ class MachineDaemon:
             self._ws_client = None
             stop_heartbeat.set()
             client.stop()
-            # Reap any remote-terminal ptys so a clean shutdown doesn't orphan
-            # a user's shell (its running command included, via kill_group).
             self._shutdown_terminals()
 
     def _sse_listen_for_spawn_requests(self) -> None:

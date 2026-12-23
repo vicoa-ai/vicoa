@@ -19,7 +19,9 @@ from typing import Callable
 
 logger = logging.getLogger(__name__)
 
-OutputFn = Callable[[str, bytes], None]
+# (pty_id, payload, offset): offset is where the payload starts in the pty's
+# output, as the backend reported it for the first chunk folded in.
+OutputFn = Callable[[str, bytes, int], None]
 ExitFn = Callable[[str, "int | None"], None]
 
 # ~10 ms window: imperceptible against WAN latency, but enough to fold a burst
@@ -46,14 +48,16 @@ class TerminalOutputCoalescer:
         self._interval = interval
         self._max_bytes = max_bytes
         self._buffers: dict[str, bytearray] = {}
+        # Offset of each non-empty buffer's first byte.
+        self._starts: dict[str, int] = {}
         self._exits: dict[str, int | None] = {}
         self._lock = threading.Lock()
         self._wake = threading.Event()
         self._stopped = threading.Event()
         self._thread: threading.Thread | None = None
 
-    def handle(self, pty_id: str, data: bytes) -> None:
-        """Buffer a pty output chunk (called on a TerminalService reader thread)."""
+    def handle(self, pty_id: str, data: bytes, offset: int) -> None:
+        """Buffer a pty output chunk (called on a terminal backend's thread)."""
         if not data:
             return
         with self._lock:
@@ -63,6 +67,8 @@ class TerminalOutputCoalescer:
             if buf is None:
                 buf = bytearray()
                 self._buffers[pty_id] = buf
+            if not buf:
+                self._starts[pty_id] = offset
             buf.extend(data)
             over = len(buf) >= self._max_bytes
             self._ensure_thread_locked()
@@ -104,22 +110,27 @@ class TerminalOutputCoalescer:
 
     def _drain(self) -> None:
         with self._lock:
-            outputs = [(pid, bytes(buf)) for pid, buf in self._buffers.items() if buf]
-            for pid, _ in outputs:
+            outputs = [
+                (pid, bytes(buf), self._starts.get(pid, 0))
+                for pid, buf in self._buffers.items()
+                if buf
+            ]
+            for pid, _, _ in outputs:
                 self._buffers[pid].clear()
             exits = list(self._exits.items())
             self._exits.clear()
             for pid, _ in exits:
                 # The exited pty's remaining bytes are already captured above.
                 self._buffers.pop(pid, None)
-        for pid, payload in outputs:
-            self._safe_output(pid, payload)
+                self._starts.pop(pid, None)
+        for pid, payload, offset in outputs:
+            self._safe_output(pid, payload, offset)
         for pid, code in exits:
             self._safe_exit(pid, code)
 
-    def _safe_output(self, pty_id: str, payload: bytes) -> None:
+    def _safe_output(self, pty_id: str, payload: bytes, offset: int) -> None:
         try:
-            self._on_output(pty_id, payload)
+            self._on_output(pty_id, payload, offset)
         except Exception:
             logger.exception("pty coalescer output callback raised (pty=%s)", pty_id)
 

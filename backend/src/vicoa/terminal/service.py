@@ -5,6 +5,9 @@ general shell (not the Claude TUI). A per-session reader thread pumps
 master-fd output to the ``on_output`` callback; child exit is reported exactly
 once via ``on_exit``. All public methods are thread-safe.
 
+Each session also keeps the tail of its output, so a client that lost its view
+(a reload, a restarted daemon) can :meth:`TerminalService.attach` and redraw.
+
 The service never calls ``set_raw_mode`` / ``restore_terminal`` — the daemon
 process typically has no controlling TTY when launched from Electron, and the
 renderer's xterm owns the user-facing terminal state.
@@ -21,13 +24,21 @@ import threading
 import time
 import uuid
 from dataclasses import dataclass, field
-from typing import Callable, Iterable, Optional
+from typing import Iterable, Mapping
 
 from .pty_manager import PTYManager
+from .pty_types import ExitCallback, OutputCallback, PtyInfo, PtySnapshot
+from .screen_state import ScreenModes
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_MAX_SESSIONS = 16
+# Output kept per session for a reattaching client. About the 5000 lines the
+# renderer's xterm keeps in scrollback (terminal-options.ts) at ~100 bytes each.
+DEFAULT_SCROLLBACK_BYTES = 512 * 1024
+# A trimmed snapshot starts at the first newline within this many bytes, if any,
+# so the replay doesn't open inside an escape sequence or a multi-byte character.
+_TRIM_ALIGN_BYTES = 4096
 _READ_CHUNK_BYTES = 4096
 _SELECT_TIMEOUT_SECONDS = 0.5
 
@@ -43,9 +54,6 @@ DEFAULT_LEASE_SECONDS = 60.0
 _MIN_LEASE_SECONDS = 30.0
 _MAX_LEASE_SECONDS = 3600.0
 _REAPER_INTERVAL_SECONDS = 10.0
-
-OutputCallback = Callable[[str, bytes], None]
-ExitCallback = Callable[[str, Optional[int]], None]
 
 
 def default_shell() -> str:
@@ -68,6 +76,16 @@ def _clamp_lease(lease_secs: float | None) -> float:
 class _TerminalSession:
     pty_id: str
     manager: PTYManager
+    cwd: str
+    cols: int
+    rows: int
+    created_at: float = field(default_factory=time.time)
+    # Guards the four fields below; the reader thread appends, attach() reads.
+    output_lock: threading.Lock = field(default_factory=threading.Lock)
+    scrollback: bytearray = field(default_factory=bytearray)
+    scrollback_trimmed: bool = False
+    output_offset: int = 0
+    modes: ScreenModes = field(default_factory=ScreenModes)
     stop_requested: threading.Event = field(default_factory=threading.Event)
     reader: threading.Thread | None = None
     # ``time.monotonic()`` past which an unrenewed lease is reaped, or None for
@@ -96,10 +114,12 @@ class TerminalService:
         max_sessions: int = DEFAULT_MAX_SESSIONS,
         reaper_interval: float = _REAPER_INTERVAL_SECONDS,
         enable_reaper: bool = True,
+        scrollback_bytes: int = DEFAULT_SCROLLBACK_BYTES,
     ) -> None:
         self._on_output = on_output
         self._on_exit = on_exit
         self._max_sessions = max_sessions
+        self._scrollback_bytes = scrollback_bytes
         self._sessions: dict[str, _TerminalSession] = {}
         self._lock = threading.Lock()
         # Lease reaper: started lazily on the first leased session, so a service
@@ -129,6 +149,8 @@ class TerminalService:
         rows: int,
         command: list[str] | None = None,
         lease_secs: float | None = None,
+        env: Mapping[str, str] | None = None,
+        pty_id: str | None = None,
     ) -> str:
         """Spawn a shell (or explicit command) in a fresh PTY; return pty_id.
 
@@ -136,6 +158,9 @@ class TerminalService:
         must keep it alive via ``renew_leases`` or the reaper kills it once the
         grace elapses (see ``DEFAULT_LEASE_SECONDS``). Omit it to keep a session
         that only ``kill``/``shutdown`` can end (the legacy, non-heartbeat path).
+
+        ``env`` defaults to this process's environment. The pty host passes the
+        daemon's, as the host may have been started by an older daemon.
         """
         expanded_cwd = os.path.abspath(os.path.expanduser(cwd or "~"))
         if not os.path.isdir(expanded_cwd):
@@ -156,15 +181,17 @@ class TerminalService:
             *target,
         ]
 
-        env = os.environ.copy()
-        env["TERM"] = "xterm-256color"
-        env["PWD"] = expanded_cwd
+        child_env = dict(env) if env is not None else os.environ.copy()
+        child_env["TERM"] = "xterm-256color"
+        child_env["PWD"] = expanded_cwd
 
-        pty_id = uuid.uuid4().hex
+        pty_id = pty_id or uuid.uuid4().hex
         manager = PTYManager(
             log_func=lambda msg, pid=pty_id: logger.debug("terminal %s: %s", pid, msg)
         )
-        session = _TerminalSession(pty_id=pty_id, manager=manager)
+        session = _TerminalSession(
+            pty_id=pty_id, manager=manager, cwd=expanded_cwd, cols=cols, rows=rows
+        )
         if lease_secs is not None:
             session.lease_deadline = time.monotonic() + _clamp_lease(lease_secs)
 
@@ -173,10 +200,12 @@ class TerminalService:
                 raise RuntimeError(
                     f"terminal session limit reached ({self._max_sessions})"
                 )
+            if pty_id in self._sessions:
+                raise ValueError(f"pty_id already in use: {pty_id}")
             self._sessions[pty_id] = session
 
         try:
-            manager.create_pty(wrapped, env=env)
+            manager.create_pty(wrapped, env=child_env)
             # create_pty sizes the PTY from the daemon's own terminal (or
             # 80x24); re-size to what the renderer actually asked for.
             manager._set_terminal_size(rows, cols)
@@ -214,7 +243,10 @@ class TerminalService:
 
     def resize(self, pty_id: str, cols: int, rows: int) -> None:
         """Resize a session's PTY (fires SIGWINCH in the child)."""
-        self._get(pty_id).manager._set_terminal_size(max(2, rows), max(2, cols))
+        session = self._get(pty_id)
+        session.cols = max(2, cols)
+        session.rows = max(2, rows)
+        session.manager._set_terminal_size(session.rows, session.cols)
 
     def kill(self, pty_id: str) -> None:
         """Terminate a session's child and close its PTY.
@@ -245,6 +277,66 @@ class TerminalService:
             self._ensure_reaper_started()
         return renewed
 
+    def attach(
+        self, pty_id: str, lease_secs: float | None = None, since: int | None = None
+    ) -> PtySnapshot:
+        """Renews the lease when ``lease_secs`` is given, so the new client owns
+        it from here. A ``since`` older than the scrollback starts at its oldest
+        byte.
+        """
+        session = self._get(pty_id)
+        if lease_secs is not None:
+            self.renew_leases([pty_id], lease_secs)
+        with session.output_lock:
+            body = bytes(session.scrollback)
+            offset = session.output_offset
+            if since is not None:
+                first = offset - len(body)
+                start = min(max(since, first), offset)
+                return PtySnapshot(
+                    pty_id=pty_id,
+                    data=body[start - first :],
+                    offset=offset,
+                    cols=session.cols,
+                    rows=session.rows,
+                    alt_screen=session.modes.alt_screen,
+                    start=start,
+                )
+            if session.scrollback_trimmed:
+                newline = body.find(b"\n", 0, _TRIM_ALIGN_BYTES)
+                if newline != -1:
+                    body = body[newline + 1 :]
+            data = (
+                session.modes.replay_prefix(body) + body + session.modes.replay_suffix()
+            )
+            alt_screen = session.modes.alt_screen
+        return PtySnapshot(
+            pty_id=pty_id,
+            data=data,
+            offset=offset,
+            cols=session.cols,
+            rows=session.rows,
+            alt_screen=alt_screen,
+        )
+
+    def following(self, pty_ids: Iterable[str]) -> list[str]:
+        with self._lock:
+            return [pty_id for pty_id in pty_ids if pty_id in self._sessions]
+
+    def list_ptys(self) -> list[PtyInfo]:
+        with self._lock:
+            sessions = list(self._sessions.values())
+        return [
+            PtyInfo(
+                pty_id=session.pty_id,
+                cwd=session.cwd,
+                cols=session.cols,
+                rows=session.rows,
+                created_at=session.created_at,
+            )
+            for session in sessions
+        ]
+
     def reap_expired(self) -> list[str]:
         """Kill every lease-managed session whose grace has elapsed; return the
         reaped ids. Called on a timer by the reaper thread (also a test hook)."""
@@ -273,6 +365,9 @@ class TerminalService:
         reaper = self._reaper_thread
         if reaper is not None:
             reaper.join(timeout=2.0)
+        self.kill_all()
+
+    def kill_all(self) -> None:
         with self._lock:
             sessions = list(self._sessions.values())
         for session in sessions:
@@ -364,7 +459,7 @@ class TerminalService:
                     break
                 if data == b"":
                     break
-                self._emit_output(session.pty_id, data)
+                self._emit_output(session, data)
         finally:
             # Reap first (close() would reap too, but then the code is lost),
             # then release the fd and report the exit exactly once — this
@@ -372,14 +467,25 @@ class TerminalService:
             exit_code = manager.wait_for_child(timeout=2.0)
             self._finalize(session, exit_code)
 
-    def _emit_output(self, pty_id: str, data: bytes) -> None:
+    def _emit_output(self, session: _TerminalSession, data: bytes) -> None:
+        with session.output_lock:
+            offset = session.output_offset
+            session.output_offset += len(data)
+            session.modes.feed(data)
+            session.scrollback.extend(data)
+            excess = len(session.scrollback) - self._scrollback_bytes
+            if excess > 0:
+                del session.scrollback[:excess]
+                session.scrollback_trimmed = True
         callback = self._on_output
         if callback is None:
             return
         try:
-            callback(pty_id, data)
+            callback(session.pty_id, data, offset)
         except Exception:
-            logger.exception("terminal session %s: output callback raised", pty_id)
+            logger.exception(
+                "terminal session %s: output callback raised", session.pty_id
+            )
 
     def _close_session(self, session: _TerminalSession, *, context: str) -> None:
         """Run PTYManager.close() exactly-once-at-a-time for this session.

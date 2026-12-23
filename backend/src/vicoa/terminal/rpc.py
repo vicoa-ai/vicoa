@@ -5,11 +5,13 @@ Used by BOTH the desktop local server (``vicoa/local_server/rpc.py``, over the
 terminals opened on this machine *from another device* through the relay).
 Keeping the dispatch here means the local and remote paths can never drift.
 
-Each handler drives a :class:`~vicoa.terminal.service.TerminalService`. Output
-does not flow through these calls — ``pty-spawn`` returns ``{"pty_id": …}`` and
-the bytes arrive asynchronously via the service's ``on_output``/``on_exit``
-callbacks (pushed as ``pty-output``/``pty-exit`` frames by whichever transport
-owns the service).
+Each handler drives a :class:`~vicoa.terminal.pty_types.TerminalBackend`.
+Output does not flow through these calls — ``pty-spawn`` returns
+``{"pty_id": …}`` and the bytes arrive asynchronously via the backend's
+``on_output``/``on_exit`` callbacks (pushed as ``pty-output``/``pty-exit``
+frames by whichever transport owns the backend). Each ``pty-output`` frame
+carries ``offset``, where its bytes start in the pty's output, so a client that
+replayed a ``pty-attach`` snapshot can drop what the snapshot already showed.
 """
 
 from __future__ import annotations
@@ -18,7 +20,7 @@ import base64
 import binascii
 from typing import Any
 
-from vicoa.terminal.service import TerminalService
+from vicoa.terminal.pty_types import TerminalBackend
 
 # The pty methods this module dispatches. Callers advertise these (local server
 # via ``LOCAL_ONLY_RPC_METHODS``, cloud daemon via ``_supported_rpc_methods``).
@@ -28,6 +30,8 @@ PTY_RPC_METHODS: tuple[str, ...] = (
     "pty-resize",
     "pty-kill",
     "pty-heartbeat",
+    "pty-attach",
+    "pty-list",
 )
 
 # Pty methods whose order at the daemon MUST match the order the client sent
@@ -44,7 +48,7 @@ PTY_ORDERED_METHODS: frozenset[str] = frozenset({"pty-write", "pty-resize", "pty
 
 
 def handle_pty_rpc(
-    terminal: TerminalService, method: str, params: dict[str, Any]
+    terminal: TerminalBackend, method: str, params: dict[str, Any]
 ) -> dict[str, Any] | None:
     """Handle a pty-* method, returning its result dict.
 
@@ -64,6 +68,10 @@ def handle_pty_rpc(
             return _pty_resize(terminal, params)
         if method == "pty-kill":
             return _pty_kill(terminal, params)
+        if method == "pty-attach":
+            return _pty_attach(terminal, params)
+        if method == "pty-list":
+            return _pty_list(terminal)
         return _pty_heartbeat(terminal, params)
     except KeyError as exc:
         return {"error": f"unknown pty_id: {exc.args[0] if exc.args else exc}"}
@@ -76,7 +84,7 @@ def handle_pty_rpc(
         return {"error": str(exc)}
 
 
-def _pty_spawn(terminal: TerminalService, params: dict[str, Any]) -> dict[str, Any]:
+def _pty_spawn(terminal: TerminalBackend, params: dict[str, Any]) -> dict[str, Any]:
     cwd = params.get("cwd")
     if not isinstance(cwd, str) or not cwd.strip():
         return {"error": "pty-spawn requires a cwd"}
@@ -97,7 +105,9 @@ def _pty_spawn(terminal: TerminalService, params: dict[str, Any]) -> dict[str, A
     # ordered path — the client then keeps the awaited, one-in-flight path so
     # their parallel RPC pool can't reorder keystrokes. Present here for both the
     # local server and the cloud daemon, which share this handler.
-    return {"pty_id": pty_id, "ordered_input": True}
+    # `attachable` tells the client it may keep the pty_id and `pty-attach` to
+    # it later (after a reload or a daemon restart); an older daemon omits it.
+    return {"pty_id": pty_id, "ordered_input": True, "attachable": True}
 
 
 def _lease_secs(params: dict[str, Any]) -> float | None:
@@ -110,7 +120,7 @@ def _lease_secs(params: dict[str, Any]) -> float | None:
     return float(raw) if raw > 0 else None
 
 
-def _pty_write(terminal: TerminalService, params: dict[str, Any]) -> dict[str, Any]:
+def _pty_write(terminal: TerminalBackend, params: dict[str, Any]) -> dict[str, Any]:
     pty_id = str(params.get("pty_id") or "")
     raw = params.get("data")
     if not isinstance(raw, str):
@@ -123,7 +133,7 @@ def _pty_write(terminal: TerminalService, params: dict[str, Any]) -> dict[str, A
     return {}
 
 
-def _pty_resize(terminal: TerminalService, params: dict[str, Any]) -> dict[str, Any]:
+def _pty_resize(terminal: TerminalBackend, params: dict[str, Any]) -> dict[str, Any]:
     terminal.resize(
         str(params.get("pty_id") or ""),
         cols=int(params.get("cols") or 80),
@@ -132,17 +142,67 @@ def _pty_resize(terminal: TerminalService, params: dict[str, Any]) -> dict[str, 
     return {}
 
 
-def _pty_kill(terminal: TerminalService, params: dict[str, Any]) -> dict[str, Any]:
+def _pty_kill(terminal: TerminalBackend, params: dict[str, Any]) -> dict[str, Any]:
     terminal.kill(str(params.get("pty_id") or ""))
     return {}
 
 
-def _pty_heartbeat(terminal: TerminalService, params: dict[str, Any]) -> dict[str, Any]:
+def _pty_heartbeat(terminal: TerminalBackend, params: dict[str, Any]) -> dict[str, Any]:
     """Renew the lease on the client's still-live ptys. ``renewed`` echoes the
-    ids the daemon still has, so a client can tell when one was already reaped."""
+    ids the daemon still has, so a client can tell when one was already reaped;
+    ``following`` the ones whose output this daemon passes on, so a client can
+    tell when a restarted daemon needs a ``pty-attach`` ``since`` to resume."""
     raw_ids = params.get("pty_ids")
     if not isinstance(raw_ids, list):
         return {"error": "pty-heartbeat requires a pty_ids list"}
     pty_ids = [x for x in raw_ids if isinstance(x, str) and x]
     renewed = terminal.renew_leases(pty_ids, lease_secs=_lease_secs(params))
-    return {"renewed": renewed}
+    return {"renewed": renewed, "following": terminal.following(renewed)}
+
+
+def _pty_attach(terminal: TerminalBackend, params: dict[str, Any]) -> dict[str, Any]:
+    """Snapshot a live pty for a client that lost its view of it, and send its
+    output to this transport from here on. ``offset`` is where the snapshot
+    ends in the pty's output; later ``pty-output`` frames say where they start.
+
+    With ``since`` (an offset the client already shows output up to), ``data``
+    is the output from there on and ``start`` where it begins: later than
+    ``since`` when the daemon no longer holds that much.
+    """
+    pty_id = str(params.get("pty_id") or "")
+    if not pty_id:
+        return {"error": "pty-attach requires a pty_id"}
+    since = params.get("since")
+    if since is not None and (
+        isinstance(since, bool) or not isinstance(since, int) or since < 0
+    ):
+        return {"error": "pty-attach since must be a non-negative integer"}
+    snapshot = terminal.attach(pty_id, lease_secs=_lease_secs(params), since=since)
+    reply: dict[str, Any] = {
+        "pty_id": snapshot.pty_id,
+        "data": base64.b64encode(snapshot.data).decode("ascii"),
+        "offset": snapshot.offset,
+        "cols": snapshot.cols,
+        "rows": snapshot.rows,
+        "alt_screen": snapshot.alt_screen,
+        "ordered_input": True,
+    }
+    if snapshot.start is not None:
+        reply["start"] = snapshot.start
+    return reply
+
+
+def _pty_list(terminal: TerminalBackend) -> dict[str, Any]:
+    """The live ptys, so a client restoring its tabs knows which still run."""
+    return {
+        "ptys": [
+            {
+                "pty_id": info.pty_id,
+                "cwd": info.cwd,
+                "cols": info.cols,
+                "rows": info.rows,
+                "created_at": info.created_at,
+            }
+            for info in terminal.list_ptys()
+        ]
+    }

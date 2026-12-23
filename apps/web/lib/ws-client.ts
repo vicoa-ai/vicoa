@@ -205,8 +205,10 @@ const CLOSE_UNAUTHORIZED = 4401;
 
 type UpdateListener = (payload: UpdatePayload) => void;
 type ConnectionListener = (connected: boolean) => void;
-/** `data` is the base64-encoded output chunk exactly as it arrived on the wire. */
-type PtyOutputListener = (ptyId: string, data: string) => void;
+/** `data` is the base64-encoded output chunk exactly as it arrived on the wire;
+ *  `offset` is where it starts in the pty's output (null from a daemon too old
+ *  to send it). */
+type PtyOutputListener = (ptyId: string, data: string, offset: number | null) => void;
 type PtyExitListener = (ptyId: string, exitCode: number | null) => void;
 /** A session this client watched was taken away (access revoked). */
 type WatchRevokedListener = (instanceId: string) => void;
@@ -703,14 +705,18 @@ class WsClient {
         return;
       }
       case 'pty-output': {
-        // Local-only push frame: {pty_id, data(base64)} (desktop-app v1 wire
+        // Push frame: {pty_id, data(base64), offset?} (desktop-app v1 wire
         // contract). Delivered as-is; the terminal transport decodes.
         const ptyId = typeof frame.pty_id === 'string' ? frame.pty_id : null;
         const data = typeof frame.data === 'string' ? frame.data : null;
         if (ptyId === null || data === null) return;
+        const offset =
+          typeof frame.offset === 'number' && Number.isSafeInteger(frame.offset)
+            ? frame.offset
+            : null;
         for (const listener of this.ptyOutputListeners) {
           try {
-            listener(ptyId, data);
+            listener(ptyId, data, offset);
           } catch (err) {
             console.error('[ws] pty-output listener threw:', err);
           }

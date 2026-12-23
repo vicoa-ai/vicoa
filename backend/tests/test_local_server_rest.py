@@ -57,6 +57,9 @@ class StubDaemon:
     def _capabilities(self) -> list[str]:
         return ["worktree"]
 
+    def kill_remote_terminals(self) -> None:
+        self.remote_terminals_killed = True
+
 
 @pytest.fixture
 def store(tmp_path: Path) -> Iterator[LocalStore]:
@@ -91,6 +94,33 @@ def _register(client: TestClient, instance_id: str | None = None) -> str:
 # ----------------------------------------------------------------------
 # Health + auth
 # ----------------------------------------------------------------------
+def test_stop_all_terminals_needs_the_nonce_and_ends_every_terminal(
+    store: LocalStore,
+) -> None:
+    killed: list[str] = []
+
+    class _Terminal(TerminalService):
+        def kill_all(self) -> None:
+            killed.append("local")
+
+    daemon = StubDaemon()
+    app = create_local_app(
+        daemon=daemon,
+        store=store,
+        nonce=NONCE,
+        allowed_origin=ORIGIN,
+        local_only=True,
+        terminal=_Terminal(),
+    )
+    with TestClient(app) as test_client:
+        assert test_client.post("/api/v1/terminals/stop-all").status_code == 401
+        assert killed == []
+        response = test_client.post("/api/v1/terminals/stop-all", headers=AUTH)
+        assert response.status_code == 200
+        assert killed == ["local"]
+    assert getattr(daemon, "remote_terminals_killed", False)
+
+
 def test_healthz_needs_no_auth(client: TestClient) -> None:
     response = client.get("/healthz")
     assert response.status_code == 200

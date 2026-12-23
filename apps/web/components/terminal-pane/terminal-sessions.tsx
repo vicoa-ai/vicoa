@@ -10,11 +10,14 @@ import {
   useState,
 } from 'react';
 import { getPtyRpc } from '@/lib/pty-rpc';
+import { RpcError } from '@/lib/ws-client';
 import { TerminalPane, createRpcPtyTransport } from '@/components/terminal-pane';
 import {
   clearWorkspaceLayout,
+  listSavedTerminalKeys,
   loadTerminals,
   saveTerminals,
+  type PersistedTerminal,
   type SavedTerminals,
 } from '@/components/files-git-panel/panel-storage';
 
@@ -38,13 +41,11 @@ import {
  * container remounts its children, which would kill the pty on every session
  * switch — the exact bug this exists to fix.
  *
- * Persistence (desktop): a session's terminal *layout* (which tabs, at which
- * cwd) is written to localStorage so it can be restored after an app quit. The
- * shell process itself dies with the daemon on quit, so restore re-spawns fresh
- * shells at the saved directories — scrollback and running commands are not
- * preserved. Only sessions that have been touched this app-run (restored via
- * `restoreSession` or mutated via `addTerminal`) are persisted, so a not-yet-
- * reopened session's saved layout is never clobbered by the empty initial map.
+ * Persistence: tabs are written to localStorage. Their ptys run in the daemon's
+ * pty host, so on load those still running are reattached and the rest (ended
+ * by a quit, say) are dropped. Only keys restored (`restoreTerminals`) or
+ * mutated (`addTerminal`) this app-run are written, so a saved layout is never
+ * clobbered by the empty initial map.
  */
 
 export interface TerminalTabInfo {
@@ -55,6 +56,8 @@ export interface TerminalTabInfo {
    *  `npm ci && npm run build\r`). Transient — deliberately excluded from
    *  `toSavedTerminals`, so it never persists or re-runs on a restore. */
   initialInput?: string;
+  /** The running pty, when the daemon can reattach it after a reload. */
+  ptyId?: string;
 }
 
 export interface SessionTerminals {
@@ -74,9 +77,54 @@ function toSavedTerminals(session: SessionTerminals | undefined): SavedTerminals
     ? session.terminals.findIndex((t) => t.id === session.activeId)
     : -1;
   return {
-    terminals: session.terminals.map((t) => ({ cwd: t.cwd, machineId: t.machineId })),
+    terminals: session.terminals.map((t) => {
+      const saved: PersistedTerminal = { cwd: t.cwd, machineId: t.machineId, id: t.id };
+      if (t.ptyId) saved.ptyId = t.ptyId;
+      return saved;
+    }),
     activeIndex,
   };
+}
+
+type Reattachable = PersistedTerminal & { id: string; ptyId: string };
+
+function reattachable(saved: SavedTerminals): Reattachable[] {
+  return saved.terminals.filter((t): t is Reattachable => Boolean(t.id && t.ptyId));
+}
+
+function keysToRestore(): string[] {
+  if (typeof window === 'undefined') return [];
+  return listSavedTerminalKeys(window.localStorage).filter(
+    (key) => reattachable(loadTerminals(window.localStorage, key)).length > 0,
+  );
+}
+
+// The daemon may still be starting when the app opens (after an update, say),
+// so a socket that isn't up yet is retried before giving the tabs up.
+const LIST_ATTEMPTS = 4;
+const LIST_RETRY_MS = 2_000;
+
+/** The ids of the ptys `machineId` runs; empty if it can't say. */
+async function listLivePtys(machineId: string): Promise<Set<string>> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      const result = await getPtyRpc(machineId).callRpc('pty-list', {});
+      const ptys = (result as { ptys?: unknown } | null)?.ptys;
+      const ids = new Set<string>();
+      if (Array.isArray(ptys)) {
+        for (const pty of ptys) {
+          const id = (pty as { pty_id?: unknown } | null)?.pty_id;
+          if (typeof id === 'string') ids.add(id);
+        }
+      }
+      return ids;
+    } catch (err) {
+      const transient =
+        err instanceof RpcError && (err.code === 'not_connected' || err.code === 'timeout');
+      if (!transient || attempt >= LIST_ATTEMPTS) return new Set();
+      await new Promise((resolve) => setTimeout(resolve, LIST_RETRY_MS));
+    }
+  }
 }
 
 interface Viewport {
@@ -98,10 +146,12 @@ interface TerminalSessionsApi {
   /** Close a tab: its pane unmounts and the pty is killed. */
   closeTerminal: (instanceId: string, terminalId: string) => void;
   setActiveTerminal: (instanceId: string, terminalId: string | null) => void;
-  /** Re-open a session's persisted terminals as fresh shells. Idempotent: the
-      first call for a session this app-run restores it; later calls no-op, so
-      re-opening the panel after a session switch never double-spawns. */
-  restoreSession: (instanceId: string, machineId: string) => void;
+  /** Bring back a key's saved tabs whose ptys still run, with their saved ids;
+      resolves to those ids. The first call for a key this app-run restores it;
+      later calls resolve to the same ids (while in flight) or none. */
+  restoreTerminals: (instanceId: string) => Promise<string[]>;
+  /** Keys whose saved tabs are being restored. */
+  restoring: ReadonlySet<string>;
   /** Tear a session down entirely (archived/deleted): every pane unmounts (so
       each pty is killed) and the session's persisted layout is dropped. */
   closeSession: (instanceId: string) => void;
@@ -138,6 +188,8 @@ export function TerminalSessionsProvider({ children }: { children: React.ReactNo
   // Per-terminal viewports, keyed `${instanceId}:${terminalId}`.
   const [terminalViewports, setTerminalViewports] = useState<ReadonlyMap<string, HTMLElement>>(() => new Map());
   const [measureTick, setMeasureTick] = useState(0);
+  const [restoring, setRestoring] = useState<ReadonlySet<string>>(() => new Set(keysToRestore()));
+  const restoresRef = useRef(new Map<string, Promise<string[]>>());
   const counterRef = useRef(0);
   // Live lookups for focusTerminal (which runs on retry timers, so it must
   // read current state, not a stale closure).
@@ -183,32 +235,79 @@ export function TerminalSessionsProvider({ children }: { children: React.ReactNo
     [],
   );
 
-  const restoreSession = useCallback((instanceId: string, machineId: string) => {
-    // First reopen of this session this app-run wins; a later remount of the
-    // panel (e.g. after switching away and back) must not re-spawn the shells
-    // that are already alive in the keep-alive layer.
-    if (hydratedRef.current.has(instanceId)) return;
-    hydratedRef.current.add(instanceId);
-    if (typeof window === 'undefined') return;
+  const restoreTerminals = useCallback((instanceId: string): Promise<string[]> => {
+    const inFlight = restoresRef.current.get(instanceId);
+    if (inFlight) return inFlight;
+    if (hydratedRef.current.has(instanceId) || typeof window === 'undefined') {
+      return Promise.resolve([]);
+    }
     const saved = loadTerminals(window.localStorage, instanceId);
-    if (saved.terminals.length === 0) return;
-    const terminals: TerminalTabInfo[] = saved.terminals.map((t) => {
-      counterRef.current += 1;
-      const id = `term-${counterRef.current}-${Math.random().toString(36).slice(2, 8)}`;
-      // Spawn on the session's current machine; the saved machineId is only a
-      // hint (a session can't move between machines), so `machineId` wins.
-      return { id, machineId, cwd: t.cwd };
-    });
-    const activeId =
-      saved.activeIndex >= 0 && saved.activeIndex < terminals.length
-        ? terminals[saved.activeIndex].id
-        : null;
-    setSessions((prev) => {
-      // Guard against a concurrent addTerminal having populated it already.
-      if (prev[instanceId] && prev[instanceId].terminals.length > 0) return prev;
-      return { ...prev, [instanceId]: { terminals, activeId } };
-    });
+    const candidates = reattachable(saved);
+    const done = (): void => {
+      restoresRef.current.delete(instanceId);
+      setRestoring((prev) => {
+        if (!prev.has(instanceId)) return prev;
+        const next = new Set(prev);
+        next.delete(instanceId);
+        return next;
+      });
+    };
+    const restore = (async (): Promise<string[]> => {
+      const machines = [...new Set(candidates.map((t) => t.machineId))];
+      const live = new Map(
+        await Promise.all(machines.map(async (m) => [m, await listLivePtys(m)] as const)),
+      );
+      const terminals: TerminalTabInfo[] = candidates
+        .filter((t) => live.get(t.machineId)?.has(t.ptyId))
+        .map((t) => ({ id: t.id, machineId: t.machineId, cwd: t.cwd, ptyId: t.ptyId }));
+      const savedActiveId = saved.terminals[saved.activeIndex]?.id;
+      const activeId = terminals.some((t) => t.id === savedActiveId) ? (savedActiveId ?? null) : null;
+      // From here the key is written through, which also drops the tabs that
+      // didn't come back from storage.
+      hydratedRef.current.add(instanceId);
+      setSessions((prev) => {
+        const current = prev[instanceId] ?? EMPTY_SESSION_TERMINALS;
+        const known = new Set(current.terminals.map((t) => t.id));
+        return {
+          ...prev,
+          [instanceId]: {
+            terminals: [...terminals.filter((t) => !known.has(t.id)), ...current.terminals],
+            activeId: current.activeId ?? activeId,
+          },
+        };
+      });
+      return terminals.map((t) => t.id);
+    })();
+    restoresRef.current.set(instanceId, restore);
+    setRestoring((prev) => (prev.has(instanceId) ? prev : new Set(prev).add(instanceId)));
+    void restore.finally(done);
+    return restore;
   }, []);
+
+  // All keys, not only the workspace on screen: a pty nobody reattaches is
+  // reaped when its lease runs out, running command and all.
+  useEffect(() => {
+    for (const key of keysToRestore()) void restoreTerminals(key);
+  }, [restoreTerminals]);
+
+  const setTerminalPtyId = useCallback(
+    (instanceId: string, terminalId: string, ptyId: string | null) => {
+      setSessions((prev) => {
+        const current = prev[instanceId];
+        const tab = current?.terminals.find((t) => t.id === terminalId);
+        if (!current || !tab || (tab.ptyId ?? null) === ptyId) return prev;
+        const terminals = current.terminals.map((t) => {
+          if (t.id !== terminalId) return t;
+          const next: TerminalTabInfo = { ...t };
+          if (ptyId) next.ptyId = ptyId;
+          else delete next.ptyId;
+          return next;
+        });
+        return { ...prev, [instanceId]: { ...current, terminals } };
+      });
+    },
+    [],
+  );
 
   const closeSession = useCallback((instanceId: string) => {
     hydratedRef.current.delete(instanceId);
@@ -305,7 +404,8 @@ export function TerminalSessionsProvider({ children }: { children: React.ReactNo
       addTerminal,
       closeTerminal,
       setActiveTerminal,
-      restoreSession,
+      restoreTerminals,
+      restoring,
       closeSession,
       attachViewport,
       attachTerminalViewport,
@@ -317,7 +417,8 @@ export function TerminalSessionsProvider({ children }: { children: React.ReactNo
       addTerminal,
       closeTerminal,
       setActiveTerminal,
-      restoreSession,
+      restoreTerminals,
+      restoring,
       closeSession,
       attachViewport,
       attachTerminalViewport,
@@ -336,6 +437,7 @@ export function TerminalSessionsProvider({ children }: { children: React.ReactNo
             <TerminalKeepAlive
               key={paneKey}
               info={info}
+              onPtyIdChange={(ptyId) => setTerminalPtyId(instanceId, info.id, ptyId)}
               registerEl={(el) => {
                 if (el === null) paneElsRef.current.delete(paneKey);
                 else paneElsRef.current.set(paneKey, el);
@@ -359,11 +461,13 @@ export function TerminalSessionsProvider({ children }: { children: React.ReactNo
     overlay tracking the registered viewport, display:none otherwise. */
 function TerminalKeepAlive({
   info,
+  onPtyIdChange,
   viewportEl,
   registerEl,
   measureTick,
 }: {
   info: TerminalTabInfo;
+  onPtyIdChange: (ptyId: string | null) => void;
   viewportEl: HTMLElement | null;
   registerEl: (el: HTMLElement | null) => void;
   /** Bumped when the viewports may have moved. */
@@ -432,6 +536,8 @@ function TerminalKeepAlive({
         createTransport={createTransport}
         cwd={info.cwd}
         initialInput={info.initialInput}
+        ptyId={info.ptyId}
+        onPtyIdChange={onPtyIdChange}
       />
     </div>
   );
