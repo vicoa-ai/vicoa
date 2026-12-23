@@ -2436,7 +2436,7 @@ _ToolMessageFormat _formatToolPattern(String content) {
     );
   }
 
-  final match = RegExp(r'(?:🔧\s*)?Using tool:\s*(?:\*\*)?([^*-]+?)(?:\*\*)?\s*(?:-\s*(.+))?$')
+  final match = RegExp(r'(?:🔧\s*)?Using tool:\s*(?:\*\*)?((?:[^*-]|-(?=\w))+?)(?:\*\*)?(?:\s+-\s*(.+))?$')
       .firstMatch(firstLine);
   if (match == null) {
     return const _ToolMessageFormat(

@@ -256,6 +256,21 @@ void main() {
       expect(tools.every((t) => t.hasDetail), isTrue);
     });
 
+    test('counts MCP calls together, across tools and servers', () {
+      final tools = [
+        sum('🔧 Using tool: Bash - `pwd`'),
+        sum('🔧 Using tool: mcp__issue-tracker__list_issues'),
+        sum('🔧 Using tool: mcp__calendar__list_events - `standup`'),
+        sum('🔧 Using tool: Read - `lib/c.dart`'),
+      ];
+      expect(describeToolRun(tools), 'Run a command, make 2 MCP calls, read a file');
+    });
+
+    test('counts an MCP call with a path argument as a call, not a file', () {
+      final tools = [sum('🔧 Using tool: mcp__drive__get_file - `docs/plan.md`')];
+      expect(describeToolRun(tools), 'Make an MCP call');
+    });
+
     test('falls back to "N tool uses" when nothing parses', () {
       final tools = [sum('Using tool: '), sum('Using tool: ')];
       expect(describeToolRun(tools), '2 tool uses');
@@ -269,6 +284,16 @@ void main() {
       expect(s.fileName, 'home.dart');
       expect(s.isFile, isTrue);
       expect(s.isShell, isFalse);
+    });
+
+    test('keeps a hyphen inside the tool name', () {
+      final bare = sum('🔧 Using tool: mcp__issue-tracker__list_issues');
+      expect(bare.name, 'mcp__issue-tracker__list_issues');
+      expect(bare.description, '');
+
+      final described = sum('🔧 Using tool: mcp__issue-tracker__search - `is:open - stale`');
+      expect(described.name, 'mcp__issue-tracker__search');
+      expect(described.description, 'is:open - stale');
     });
 
     test('treats a shell command (with spaces) as non-file', () {

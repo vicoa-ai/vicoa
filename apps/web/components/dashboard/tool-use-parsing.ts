@@ -42,6 +42,10 @@ export function parseToolUse(content: string, agentType: ToolUseAgentType): Pars
   return formatToolPattern(processedContent);
 }
 
+const TOOL_HEADER = String.raw`(?:🔧\s*)?Using tool:\s*(?:\*\*)?((?:[^*-]|-(?=\w))+?)(?:\*\*)?`;
+const TOOL_HEADER_LINE = new RegExp(String.raw`${TOOL_HEADER}(?:\s+-\s*(.+))?$`);
+const TOOL_HEADER_MULTILINE = new RegExp(String.raw`${TOOL_HEADER}(?:\s+-\s*([\s\S]*))?$`);
+
 function formatToolPattern(content: string): ParsedToolUse | null {
   const lines = content.split('\n');
   const firstLine = lines[0].trim();
@@ -108,7 +112,7 @@ function formatToolPattern(content: string): ParsedToolUse | null {
   }
 
   // Standard patterns: "Using tool: **Edit** - `/path`", "🔧 Using tool: Bash - `cmd`"
-  const match = firstLine.match(/(?:🔧\s*)?Using tool:\s*(?:\*\*)?([^*-]+?)(?:\*\*)?\s*(?:-\s*(.+))?$/);
+  const match = firstLine.match(TOOL_HEADER_LINE);
   if (!match) return null;
 
   toolName = match[1]?.trim() || '';
@@ -116,11 +120,9 @@ function formatToolPattern(content: string): ParsedToolUse | null {
 
   if (toolDescription.startsWith('`') && !toolDescription.endsWith('`')) {
     isMultilineDescription = true;
-    const fullContentMatch = content.match(
-      /(?:🔧\s*)?Using tool:\s*(?:\*\*)?[^*-]+?(?:\*\*)?\s*(?:-\s*([\s\S]*))?$/,
-    );
-    if (fullContentMatch && fullContentMatch[1]) {
-      toolDescription = fullContentMatch[1].trim();
+    const fullContentMatch = content.match(TOOL_HEADER_MULTILINE);
+    if (fullContentMatch && fullContentMatch[2]) {
+      toolDescription = fullContentMatch[2].trim();
       remainingContent = '';
     }
   }
@@ -199,8 +201,9 @@ export function computeDiffStatFromContent(content: string): string | null {
 /**
  * Header label for a run of tool uses: distinct tool actions in first-use
  * order, deduped, each with its count — commands run, or distinct files
- * touched ("a file"/"N files"). The whole label is sentence-cased: only the
- * very first letter is capitalized, later segments stay lowercase.
+ * touched ("a file"/"N files"), or MCP calls made. The whole label is
+ * sentence-cased: only the very first letter is capitalized, later segments
+ * stay lowercase.
  * e.g. "Run 2 commands, edit 2 files, read a file". Falls back to
  * "N tool uses" when nothing parses.
  */
@@ -228,10 +231,11 @@ export function describeToolRun(
     // Edits are surfaced as their own file chips, so callers can drop them from
     // the run label and keep only the other actions ("Run a command", …).
     if (options?.excludeFileEdits && isFileEditToolName(summary.name)) continue;
-    let aggregate = byName.get(summary.name);
+    const key = isMcpToolName(summary.name) ? MCP_TOOL_PREFIX : summary.name;
+    let aggregate = byName.get(key);
     if (!aggregate) {
-      aggregate = { name: summary.name, count: 0, files: new Set(), hasFile: false, commands: new Set() };
-      byName.set(summary.name, aggregate);
+      aggregate = { name: key, count: 0, files: new Set(), hasFile: false, commands: new Set() };
+      byName.set(key, aggregate);
       order.push(aggregate);
     }
     aggregate.count += 1;
@@ -250,6 +254,9 @@ export function describeToolRun(
     if (isShellToolName(aggregate.name)) {
       const commands = aggregate.commands.size;
       return commands > 1 ? `Run ${commands} commands` : 'Run a command';
+    }
+    if (isMcpToolName(aggregate.name)) {
+      return aggregate.count > 1 ? `Make ${aggregate.count} MCP calls` : 'Make an MCP call';
     }
     // File tools count the distinct files they touched.
     if (aggregate.hasFile) {
@@ -295,6 +302,12 @@ export function toolNamesInRun(contents: string[], agentType: ToolUseAgentType):
 export function isShellToolName(name: string): boolean {
   const normalized = name.toLowerCase().replace(/[^a-z]/g, '');
   return normalized === 'bash' || normalized === 'exec' || normalized === 'execute';
+}
+
+const MCP_TOOL_PREFIX = 'mcp__';
+
+function isMcpToolName(name: string): boolean {
+  return name.startsWith(MCP_TOOL_PREFIX);
 }
 
 /** True for the tools that create or modify a file (Edit/Write/MultiEdit,

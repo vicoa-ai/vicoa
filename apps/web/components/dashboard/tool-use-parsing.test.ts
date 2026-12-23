@@ -31,6 +31,20 @@ describe('parseToolUse', () => {
     expect(parsed.isMultilineDescription).toBe(false);
   });
 
+  it('keeps a hyphen inside the tool name', () => {
+    const bare = parseToolUse('🔧 Using tool: mcp__issue-tracker__list_issues', 'claude')!;
+    expect(bare.toolName).toBe('mcp__issue-tracker__list_issues');
+    expect(bare.toolDescription).toBe('');
+
+    const described = parseToolUse('🔧 Using tool: mcp__issue-tracker__search - `is:open - stale`', 'claude')!;
+    expect(described.toolName).toBe('mcp__issue-tracker__search');
+    expect(described.toolDescription).toBe('`is:open - stale`');
+
+    const multiline = parseToolUse('🔧 Using tool: mcp__issue-tracker__search - `is:open\nlabel:bug`', 'claude')!;
+    expect(multiline.toolName).toBe('mcp__issue-tracker__search');
+    expect(multiline.toolDescription).toBe('`is:open\nlabel:bug`');
+  });
+
   it('renames TodoWrite to Todos', () => {
     const parsed = parseToolUse('Using tool: TodoWrite - Todo List\n- [ ] a', 'claude')!;
     expect(parsed.toolName).toBe('Todos');
@@ -79,6 +93,21 @@ describe('describeToolRun', () => {
 
   it('labels a single shell call as "Run a command"', () => {
     expect(describeToolRun(['Using tool: **Bash** - `pwd`'], 'claude')).toBe('Run a command');
+  });
+
+  it('counts MCP calls together, across tools and servers', () => {
+    const contents = [
+      '🔧 Using tool: Bash - `pwd`',
+      '🔧 Using tool: mcp__issue-tracker__list_issues',
+      '🔧 Using tool: mcp__calendar__list_events - `standup`',
+      '🔧 Using tool: Read - `/p/c.ts`',
+    ];
+    expect(describeToolRun(contents, 'claude')).toBe('Run a command, make 2 MCP calls, read a file');
+  });
+
+  it('counts an MCP call with a path argument as a call, not a file', () => {
+    const contents = ['🔧 Using tool: mcp__drive__get_file - `/docs/plan.md`'];
+    expect(describeToolRun(contents, 'claude')).toBe('Make an MCP call');
   });
 
   it('says "a file" when the same path is touched repeatedly', () => {
