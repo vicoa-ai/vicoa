@@ -5,6 +5,19 @@ description: Release notes for the Vicoa desktop app (macOS, Windows) — new fe
 
 # Desktop App
 
+### v0.2.14
+23 December, 2026
+- Bundle Vicoa CLI daemon [v1.10.13](/docs/changelog/vicoa-cli#v11013)
+- Terminal tabs now keep running through a window reload, a daemon restart and app updates, and come back with their recent output. Updating to this version still closes the ones you have open, and quitting the app still ends them
+- Once a turn finishes, its thinking, tool runs and in-between replies fold into one "Worked for 1m 9s" row. Click it to open them again
+- A new rail down the left of a chat has a mark for each of your prompts. Hover a mark to preview the prompt and its reply, click it to jump there
+- File, link and `#` references are now lighter coloured text instead of framed chips, and a file shows just its name, with its path on hover. Drag one from the chat into the message box to use it again
+- Unsaved file edits now survive switching sessions, reloading and restarting the app, and closing a file's last tab asks whether to save
+- Fix Backspace ending an IME composition, such as pinyin, and leaving the letters behind in the message box or a task description
+- Fix a session started on one of the newest models showing a raw id in the chat's model chip
+- Fix a Windows session started in a worktree's subfolder showing its worktree as deleted beside an empty row
+- The setup checklist in the sidebar is shorter, and its titles are no longer cut off
+
 ### v0.2.13
 22 December, 2026
 - Bundle Vicoa CLI daemon [v1.10.12](/docs/changelog/vicoa-cli#v11012)
