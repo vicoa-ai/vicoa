@@ -1425,12 +1425,9 @@ export function SidebarSessions({
       // No one's session is in this project (withEmptyProjectGroups added
       // it): the row starts one there instead of collapsing nothing, and the
       // new-session page picks the project's folder per machine.
+      const teamSessionCount = section === null ? (teamByProject.get(key)?.length ?? 0) : 0;
       const empty =
-        section === null &&
-        isDraggableProject &&
-        !foreignProject &&
-        instances.length === 0 &&
-        (teamByProject.get(key)?.length ?? 0) === 0;
+        isDraggableProject && !foreignProject && instances.length === 0 && teamSessionCount === 0;
       // A project's sessions by machine. Two or more machines: each machine's
       // checkouts are rows of their own, and every row names its machine.
       const machineGroups =
@@ -1626,18 +1623,27 @@ export function SidebarSessions({
         .filter((m) => isMachineOnline(m, livenessNow))
         .map((m) => m.machine_id),
     );
+    const listedProjects = groupBy === 'project' ? loadedProjects ?? [] : [];
     return sessionsByMachine(
       recentInstances.filter((i) => !i.pinned_at),
       machineOrder,
+      listedProjects,
     )
       .map((section) => {
-        const entries = groupSessions(
-          section.instances,
-          statusFilter,
-          groupBy,
-          agentFilter,
+        const entries = withEmptyProjectGroups(
+          groupSessions(
+            section.instances,
+            statusFilter,
+            groupBy,
+            agentFilter,
+            projectOrder,
+            projectsById,
+          ),
+          listedProjects,
+          recentInstances,
           projectOrder,
-          projectsById,
+          activeOnly,
+          section.machineId,
         ).map((group) => buildEntry(group, { machineId: section.machineId }));
         return {
           machineId: section.machineId,
@@ -1646,10 +1652,11 @@ export function SidebarSessions({
             machineRows !== undefined &&
             !online.has(section.machineId),
           entries,
-          count: entries.reduce((n, entry) => n + entry.group.instances.length, 0),
         };
       })
-      .filter((section) => section.count > 0);
+      .filter((section) =>
+        section.entries.some((entry) => entry.empty || entry.group.instances.length > 0),
+      );
   }, [
     machinesViewOn,
     machineRows,
@@ -1661,6 +1668,8 @@ export function SidebarSessions({
     agentFilter,
     projectOrder,
     projectsById,
+    loadedProjects,
+    activeOnly,
     buildEntry,
   ]);
 

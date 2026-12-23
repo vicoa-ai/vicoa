@@ -45,6 +45,21 @@ String sessionProjectKey(Map session) {
   return basename.isEmpty ? _noProjectKey : basename;
 }
 
+String? sessionMachineId(dynamic session) {
+  if (session is! Map) return null;
+  final id = session['machine_id']?.toString() ?? '';
+  return id.isEmpty ? null : id;
+}
+
+Set<String> projectMachineIds(dynamic project) {
+  final dirs = project is Map ? project['directories'] : null;
+  if (dirs is! List) return const {};
+  return {
+    for (final dir in dirs)
+      if (dir is Map && dir['machine_id'] != null) dir['machine_id'].toString(),
+  };
+}
+
 String _folderBasename(Map session) {
   final raw = session['project']?.toString().trim() ?? '';
   if (raw.isEmpty) return '';
@@ -94,11 +109,13 @@ List<dynamic> withoutArchivedProjects(
 /// stays listed between sessions — the web sidebar's `withEmptyProjectGroups`.
 /// Only projects a session can be started in from here (see
 /// [_startsSessionsHere]); one whose sessions are only filtered out or pinned
-/// is not empty and stays hidden.
+/// is not empty and stays hidden. With [machineId] (a section of the Machines
+/// view), only that machine's folders and sessions count.
 List<SessionGroup> groupSessionsByProject(
   List<dynamic> sessions,
   List<dynamic> projects, {
   List<dynamic>? loaded,
+  String? machineId,
 }) {
   final byId = _projectsById(projects);
   final rank = <String, int>{};
@@ -121,9 +138,14 @@ List<SessionGroup> groupSessionsByProject(
     byKey.putIfAbsent(key, () => []).add(session);
   }
   if (loaded != null) {
-    final present = {...byKey.keys, for (final s in loaded) if (s is Map) sessionProjectKey(s)};
+    final present = {
+      ...byKey.keys,
+      for (final s in loaded)
+        if (s is Map && (machineId == null || sessionMachineId(s) == machineId)) sessionProjectKey(s),
+    };
     for (final entry in byId.entries) {
       if (present.contains(entry.key) || !_startsSessionsHere(entry.value)) continue;
+      if (machineId != null && !projectMachineIds(entry.value).contains(machineId)) continue;
       byKey[entry.key] = [];
       final name = entry.value['name']?.toString().trim() ?? '';
       labelByKey[entry.key] = name.isEmpty ? entry.key : name;

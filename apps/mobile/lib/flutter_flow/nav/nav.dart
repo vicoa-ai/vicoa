@@ -344,6 +344,7 @@ GoRouter createRouter(AppStateNotifier appStateNotifier) => GoRouter(
               annotationHandoff: ChatAnnotationHandoff.fromJson(params.getParam('annotationHandoff', ParamType.JSON)),
               // Home's row for a project with no session yet.
               projectId: params.getParam('projectId', ParamType.String),
+              machineId: params.getParam('machineId', ParamType.String),
               taskId: taskContext is Map
                   ? taskContext['taskId']?.toString()
                   : null,

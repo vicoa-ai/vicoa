@@ -167,6 +167,20 @@ void main() {
       expect(labels(grouped), ['Own', 'Team editor']);
     });
 
+    test("in one machine's section, reads that machine's folders and sessions alone", () {
+      final both = linked('both', 'Both', extra: {
+        'directories': [
+          {'machine_id': 'm1', 'local_path': '/x'},
+          {'machine_id': 'm2', 'local_path': '/y'},
+        ],
+      });
+      final projects = [both, linked('only-m1', 'Only m1')];
+      final running = {...session('s1', projectId: 'both', project: '/x'), 'machine_id': 'm1'};
+      List<String> empties(String machineId) => labels(groupSessionsByProject([], projects, loaded: [running], machineId: machineId));
+      expect(empties('m1'), ['Only m1']);
+      expect(empties('m2'), ['Both']);
+    });
+
     test('adds nothing without loaded', () {
       expect(groupSessionsByProject([], [linked('own', 'Own')]), isEmpty);
     });

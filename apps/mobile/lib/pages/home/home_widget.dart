@@ -31,6 +31,7 @@ import 'package:go_router/go_router.dart';
 import 'home_model.dart';
 import 'home_group_header.dart';
 import 'home_machine_header.dart';
+import 'machine_sections.dart' show HomeMachineSection;
 import 'project_groups.dart' show SessionGroup;
 import 'shared_with_me.dart' show SharedGroup;
 import '/components/principal_avatar/principal_avatar.dart';
@@ -250,7 +251,7 @@ class _HomeWidgetState extends State<HomeWidget>
   /// tap resets the stack with a `go`, and go_router drops pushed pages
   /// without completing their futures, so this one then never ends: a button
   /// must not wait on it (see the app-bar + button).
-  Future<void> _startNewSessionFlow({String? projectId}) async {
+  Future<void> _startNewSessionFlow({String? projectId, String? machineId}) async {
     logFirebaseEvent('HOME_PAGE_add_button_ON_TAP');
     HapticFeedback.mediumImpact();
     final result = await context.pushNamed(
@@ -262,6 +263,7 @@ class _HomeWidgetState extends State<HomeWidget>
           duration: Duration(milliseconds: 300),
         ),
         if (projectId != null) 'projectId': projectId,
+        if (machineId != null) 'machineId': machineId,
       },
     );
 
@@ -377,16 +379,17 @@ class _HomeWidgetState extends State<HomeWidget>
         _collapsible(
           collapsed: _model.isMachineCollapsed(section),
           child: Column(children: [
-            for (final group in section.groups) ..._buildGroup(group, scope: section.key),
+            for (final group in section.groups) ..._buildGroup(group, section: section),
           ]),
         ),
       ],
     ];
   }
 
-  /// A group's header and its sessions, folded away when collapsed. [scope] is
-  /// the machine section it sits in, in the Machines view.
-  List<Widget> _buildGroup(SessionGroup group, {String? scope}) {
+  /// A group's header and its sessions, folded away when collapsed. [section]
+  /// is null outside the Machines view.
+  List<Widget> _buildGroup(SessionGroup group, {HomeMachineSection? section}) {
+    final scope = section?.key;
     final groupBy = _model.selectedGroupBy;
     final useLargeHeader = groupBy == 'Project' || groupBy == 'Status';
     final isCollapsed = _model.isGroupCollapsed(group, scope: scope);
@@ -396,7 +399,7 @@ class _HomeWidgetState extends State<HomeWidget>
         collapsed: isCollapsed,
         large: useLargeHeader,
         onTap: group.isEmptyProject
-            ? () => _startNewSessionFlow(projectId: group.key)
+            ? () => _startNewSessionFlow(projectId: group.key, machineId: section?.machineId)
             : () {
                 setState(() => _model.toggleGroupCollapsed(group, scope: scope));
               },

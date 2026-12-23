@@ -27,7 +27,7 @@ import 'dart:convert';
 
 class NewSessionModel extends FlutterFlowModel<NewSessionWidget>
     with FileMentionMixin, SlashCommandMixin, ComposerReferenceMixin, ChatAnnotationsMixin {
-  NewSessionModel({this.forkContext, this.annotationHandoff, this.seedTaskId, String? seedProjectId})
+  NewSessionModel({this.forkContext, this.annotationHandoff, this.seedTaskId, String? seedProjectId, this.seedMachineId})
       : _pendingProjectId = seedProjectId {
     annotations = annotationHandoff?.annotations ?? const [];
   }
@@ -57,8 +57,11 @@ class NewSessionModel extends FlutterFlowModel<NewSessionWidget>
   bool _forkAgentApplied = false;
 
   /// The project Home's empty project row opened this screen on, until its
-  /// folder is applied (see [_applySeedProject]).
+  /// folder is applied (see [applySeedProject]).
   String? _pendingProjectId;
+
+  /// The machine that row was under, in the Machines view.
+  final String? seedMachineId;
 
   /// Ask where [project] lives on [machine] ("Set project location"): the
   /// screen opens the sheet and hands its answer to [replaceProject] and
@@ -67,7 +70,8 @@ class NewSessionModel extends FlutterFlowModel<NewSessionWidget>
 
   /// Whether [_loadMachines] has restored the machine and folder, which the
   /// seed project then overrides (the 30s refresh can fill [machines] first).
-  bool _machinesRestored = false;
+  @visibleForTesting
+  bool machinesRestored = false;
 
   List<dynamic> machines = [];
   bool isLoadingMachines = true;
@@ -391,24 +395,32 @@ class NewSessionModel extends FlutterFlowModel<NewSessionWidget>
   Future<void> loadProjects() async {
     final list = await actions.apiGetProjects();
     projects = list ?? [];
-    _applySeedProject();
+    applySeedProject();
     onStateChanged?.call();
   }
 
   /// Start in the seed project once both the machines and the projects have
-  /// loaded, over whatever was restored: on an online machine that has it, the
+  /// loaded, over whatever was restored: on [seedMachineId], even offline, when
+  /// the project has a folder there; else on an online machine that has it, the
   /// selected one first ([pickProjectMachine]), switching to it. Set up on no
   /// online machine: ask where it lives on one. Only on offline machines: its
   /// folder there, so the offline notice says why nothing can start.
-  void _applySeedProject() {
+  @visibleForTesting
+  void applySeedProject() {
     final projectId = _pendingProjectId;
-    if (projectId == null || !_machinesRestored || machines.isEmpty || projects.isEmpty) return;
+    if (projectId == null || !machinesRestored || machines.isEmpty || projects.isEmpty) return;
     _pendingProjectId = null;
     final project = projects.firstWhere(
       (p) => p is Map && p['id']?.toString() == projectId,
       orElse: () => null,
     );
     if (project is! Map) return;
+    final seedMachine = seedMachineId;
+    final seedPath = projectFolderOn(project, seedMachine);
+    if (seedMachine != null && seedPath != null && machineById(seedMachine) != null) {
+      useFolder(seedMachine, seedPath);
+      return;
+    }
     final choice = pickProjectMachine(project, machineAvailability, [selectedMachineId]);
     if (choice != null) _startProjectOn(Map<String, dynamic>.from(project), choice);
   }
@@ -802,8 +814,8 @@ class NewSessionModel extends FlutterFlowModel<NewSessionWidget>
       _reloadDirectoryDerivedState();
       unawaited(_loadMachineAgentModels(selectedMachineId));
       _maybeRefreshAgentModels();
-      _machinesRestored = true;
-      _applySeedProject();
+      machinesRestored = true;
+      applySeedProject();
     } catch (e) {
       debugPrint('Error loading machines: $e');
       machines = [];
