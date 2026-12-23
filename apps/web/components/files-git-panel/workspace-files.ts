@@ -8,7 +8,9 @@
  * Which files are open, in what order, and how each is shown (edit or diff,
  * preview, scroll position) is not kept here: that belongs to whoever shows
  * them. They `open` a path under a holder id and `release` it when its tab
- * closes; a buffer lives while any holder keeps it.
+ * goes away; a buffer lives while any holder keeps it, and an unsaved edit
+ * outlives its holders until it is saved or discarded. Unsaved edits are also
+ * kept on this device ({@link DraftStorage}), so a reload or restart finds them.
  *
  * A plain store (subscribe + immutable snapshot, like lib/message-store.ts),
  * so it runs and tests without React. `getWorkspaceFiles` hands out the one
@@ -29,6 +31,7 @@ import {
   type WriteConflict,
   type WriteFileResult,
 } from './rpc';
+import { z } from 'zod';
 import { PollBackoff, isDaemonUnreachable } from './stat-poll';
 import type { DiffBase, DiffBaseRef, OpenFile } from './file-tabs';
 import { RpcError } from '@/lib/ws-client';
@@ -37,6 +40,8 @@ import { RpcError } from '@/lib/ws-client';
 export const POLL_MS = 2500;
 /** Debounce before an autosave fires after the last keystroke. */
 export const AUTOSAVE_MS = 1000;
+/** At most this long between a keystroke and its draft reaching this device. */
+export const DRAFT_PERSIST_MS = 300;
 
 /** One open file's content and editing state. */
 export interface FileBuffer {
@@ -85,13 +90,29 @@ export interface WorkspaceFilesRpc {
   gitShowFile(path: string, ref: string): Promise<GitShowFileResult>;
 }
 
-/** Page signals and preferences, injectable so the store runs under test. */
+export interface StoredDraft {
+  draft: string;
+  baseHash: FileBuffer['baseHash'];
+}
+
+/** Where one workspace's unsaved edits are kept between runs, by path. */
+export interface DraftStorage {
+  read(path: string): StoredDraft | null;
+  write(path: string, stored: StoredDraft): void;
+  remove(path: string): void;
+}
+
+/** Page signals, preferences and draft storage, injectable so the store runs
+ *  under test. */
 export interface WorkspaceFilesEnv {
   /** True while nobody can see the page (the poll skips those ticks). */
   pageHidden(): boolean;
   /** Subscribe to the page becoming visible again; returns the unsubscribe. */
   onPageVisible(fn: () => void): () => void;
+  /** Subscribe to the page going away (reload, quit); returns the unsubscribe. */
+  onPageHide(fn: () => void): () => void;
   autosaveEnabled(): boolean;
+  drafts: DraftStorage;
 }
 
 export const EMPTY_WORKSPACE_FILES: WorkspaceFilesSnapshot = {
@@ -134,6 +155,7 @@ export class WorkspaceFiles {
   /** path → the holders showing it right now (polled even when read-only). */
   private readonly shown = new Map<string, Set<string>>();
   private readonly autosaveTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly draftTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly savingPaths = new Set<string>();
   private readonly resavePaths = new Set<string>();
   private readonly pollBackoff = new PollBackoff();
@@ -144,7 +166,9 @@ export class WorkspaceFiles {
   constructor(
     private readonly rpc: WorkspaceFilesRpc,
     private readonly env: WorkspaceFilesEnv,
-  ) {}
+  ) {
+    env.onPageHide(() => this.flushDrafts());
+  }
 
   // ── Subscription ─────────────────────────────────────────────────────────
 
@@ -246,11 +270,13 @@ export class WorkspaceFiles {
       void this.reload(path);
       return;
     }
-    if (fresh && !buffer.dirty && !buffer.saving) void this.quietReload(path);
+    if (fresh && !buffer.dirty && !buffer.saving) void this.takeDiskContent(path);
   }
 
-  /** `holder` no longer shows `path`. The last holder out drops the buffer,
-   *  its baselines and any pending autosave (closing a tab discards edits). */
+  /** `holder` no longer shows `path`. The last holder out drops the buffer
+   *  and its baselines, unless it holds unsaved edits or a save is in flight:
+   *  those stay, and the next `open` shows them again. To throw an edit away,
+   *  {@link discardDraft} first. */
   release(path: string, holder: string): void {
     this.setShown(path, holder, false);
     const set = this.holders.get(path);
@@ -258,13 +284,24 @@ export class WorkspaceFiles {
     set.delete(holder);
     if (set.size > 0) return;
     this.holders.delete(path);
+    this.dropIfUnused(path);
+    if (this.holders.size === 0) this.stopPolling();
+  }
+
+  heldOnlyBy(path: string, holder: string): boolean {
+    const set = this.holders.get(path);
+    return set?.size === 1 && set.has(holder);
+  }
+
+  private dropIfUnused(path: string): void {
+    const buffer = this.snap.buffers.get(path);
+    if (!buffer || this.holds(path) || buffer.dirty || buffer.saving) return;
     this.clearBookkeeping(path);
     const buffers = new Map(this.snap.buffers);
     buffers.delete(path);
     const bases = new Map(this.snap.bases);
     for (const ref of ['HEAD', 'index'] as const) bases.delete(baseKey(path, ref));
     this.commit({ buffers, bases });
-    if (this.holders.size === 0) this.stopPolling();
   }
 
   /** Whether `holder` has `path` on screen. A file on screen is polled for
@@ -281,12 +318,28 @@ export class WorkspaceFiles {
     return (this.holders.get(path)?.size ?? 0) > 0;
   }
 
-  /** Read `path` into its buffer, replacing the editing state with the file as
-   *  it is on disk. Editable text files open ready to edit. */
+  /** Read `path` into its buffer. Editable text files open ready to edit, on
+   *  top of the draft this device kept for them, if any. */
   private async load(path: string): Promise<void> {
     try {
       const result = await this.rpc.readFile(path);
       const editable = typeof result.content_hash === 'string';
+      const stored = editable ? this.env.drafts.read(path) : null;
+      if (stored && stored.draft !== result.content) {
+        this.patchBuffer(path, {
+          loading: false,
+          result,
+          error: null,
+          baseHash: stored.baseHash,
+          editing: true,
+          draft: stored.draft,
+          dirty: true,
+          externalChange: stored.baseHash !== result.content_hash,
+          saveError: null,
+        });
+        return;
+      }
+      if (stored) this.env.drafts.remove(path);
       this.patchBuffer(path, {
         loading: false,
         result,
@@ -312,7 +365,7 @@ export class WorkspaceFiles {
 
   /** Take the on-disk content in place, with no loading skeleton (a clean
    *  buffer the poll saw change, or the banner's Reload). */
-  quietReload = async (path: string): Promise<void> => {
+  takeDiskContent = async (path: string): Promise<void> => {
     try {
       const result = await this.rpc.readFile(path);
       const current = this.snap.buffers.get(path);
@@ -332,6 +385,7 @@ export class WorkspaceFiles {
             }
           : { result, error: null, loading: false, baseHash: base, externalChange: false },
       );
+      this.syncStoredDraft(path);
     } catch {
       // Transient (offline, momentarily gone): leave it; the poll retries.
     }
@@ -378,6 +432,8 @@ export class WorkspaceFiles {
     if (buffer.draft !== content || buffer.dirty !== dirty) {
       this.patchBuffer(path, { draft: content, dirty });
     }
+    if (dirty) this.syncStoredDraftSoon(path);
+    else this.syncStoredDraft(path);
     if (this.env.autosaveEnabled()) {
       this.clearAutosaveTimer(path);
       this.autosaveTimers.set(
@@ -426,6 +482,7 @@ export class WorkspaceFiles {
           // Keystrokes may have landed while the write was in flight.
           dirty: current.draft !== sent,
         });
+        this.syncStoredDraft(path);
       }
     } catch (err) {
       this.patchBuffer(path, { saving: false, saveError: errorCode(err) });
@@ -434,9 +491,61 @@ export class WorkspaceFiles {
       if (this.resavePaths.has(path)) {
         this.resavePaths.delete(path);
         void this.save(path, { force });
+      } else {
+        this.dropIfUnused(path);
       }
     }
   };
+
+  /** Throw away the unsaved edit: the buffer goes back to the file as last
+   *  read or saved, and this device forgets the draft. A buffer nobody holds
+   *  goes with it. */
+  discardDraft(path: string): void {
+    const buffer = this.snap.buffers.get(path);
+    this.clearAutosaveTimer(path);
+    if (buffer?.editing && buffer.result) {
+      this.patchBuffer(path, {
+        draft: buffer.result.content,
+        dirty: false,
+        baseHash: buffer.result.content_hash ?? null,
+        externalChange: false,
+        saveError: null,
+      });
+    }
+    this.syncStoredDraft(path);
+    this.dropIfUnused(path);
+  }
+
+  // ── Drafts on this device ─────────────────────────────────────────────────
+
+  private syncStoredDraftSoon(path: string): void {
+    if (this.draftTimers.has(path)) return;
+    this.draftTimers.set(
+      path,
+      setTimeout(() => {
+        this.draftTimers.delete(path);
+        this.syncStoredDraft(path);
+      }, DRAFT_PERSIST_MS),
+    );
+  }
+
+  private syncStoredDraft(path: string): void {
+    const timer = this.draftTimers.get(path);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      this.draftTimers.delete(path);
+    }
+    const buffer = this.snap.buffers.get(path);
+    if (buffer?.editing && buffer.dirty && buffer.draft != null) {
+      this.env.drafts.write(path, { draft: buffer.draft, baseHash: buffer.baseHash });
+    } else {
+      this.env.drafts.remove(path);
+    }
+  }
+
+  private flushDrafts(): void {
+    for (const path of [...this.draftTimers.keys()]) this.syncStoredDraft(path);
+  }
 
   private clearAutosaveTimer(path: string): void {
     const timer = this.autosaveTimers.get(path);
@@ -448,6 +557,9 @@ export class WorkspaceFiles {
 
   private clearBookkeeping(path: string): void {
     this.clearAutosaveTimer(path);
+    const draftTimer = this.draftTimers.get(path);
+    if (draftTimer !== undefined) clearTimeout(draftTimer);
+    this.draftTimers.delete(path);
     this.savingPaths.delete(path);
     this.resavePaths.delete(path);
   }
@@ -503,7 +615,7 @@ export class WorkspaceFiles {
         if (current.editing && current.dirty) {
           this.patchBuffer(buffer.path, { externalChange: true });
         } else {
-          void this.quietReload(buffer.path);
+          void this.takeDiskContent(buffer.path);
         }
       }
     } finally {
@@ -540,9 +652,46 @@ export function writeDiffBaseRefPref(ref: DiffBaseRef): void {
   storage()?.setItem(DIFF_BASE_REF_KEY, ref);
 }
 
+// ── Unsaved drafts in localStorage ─────────────────────────────────────────
+
+const DRAFT_KEY_PREFIX = 'vicoa.file-draft.';
+
+const savedDraftSchema = z.object({ draft: z.string(), baseHash: z.string().nullable() });
+
+/** One workspace's unsaved edits in localStorage, one key per file. */
+export function localDrafts(
+  machineId: string,
+  cwd: string,
+  getStorage: () => Storage | null = storage,
+): DraftStorage {
+  const key = (path: string) => DRAFT_KEY_PREFIX + JSON.stringify([machineId, cwd, path]);
+  return {
+    read: (path) => {
+      const raw = getStorage()?.getItem(key(path));
+      if (!raw) return null;
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(raw);
+      } catch {
+        return null; // Not ours to read: treated as no draft.
+      }
+      const result = savedDraftSchema.safeParse(parsed);
+      return result.success ? result.data : null;
+    },
+    write: (path, stored) => {
+      try {
+        getStorage()?.setItem(key(path), JSON.stringify(stored));
+      } catch {
+        // Storage full or blocked: the edit still lives in memory for this run.
+      }
+    },
+    remove: (path) => getStorage()?.removeItem(key(path)),
+  };
+}
+
 // ── One store per workspace ─────────────────────────────────────────────────
 
-const browserEnv: WorkspaceFilesEnv = {
+const browserEnv: Omit<WorkspaceFilesEnv, 'drafts'> = {
   pageHidden: () => typeof document !== 'undefined' && document.hidden,
   onPageVisible: (fn) => {
     if (typeof document === 'undefined') return () => {};
@@ -551,6 +700,11 @@ const browserEnv: WorkspaceFilesEnv = {
     };
     document.addEventListener('visibilitychange', onChange);
     return () => document.removeEventListener('visibilitychange', onChange);
+  },
+  onPageHide: (fn) => {
+    if (typeof window === 'undefined') return () => {};
+    window.addEventListener('pagehide', fn);
+    return () => window.removeEventListener('pagehide', fn);
   },
   autosaveEnabled: readAutosavePref,
 };
@@ -572,7 +726,7 @@ export function getWorkspaceFiles(machineId: string, cwd: string): WorkspaceFile
           rpcWriteFile(machineId, cwd, path, content, baseHash, force),
         gitShowFile: (path, ref) => rpcGitShowFile(machineId, cwd, path, ref),
       },
-      browserEnv,
+      { ...browserEnv, drafts: localDrafts(machineId, cwd) },
     );
     stores.set(key, store);
   }

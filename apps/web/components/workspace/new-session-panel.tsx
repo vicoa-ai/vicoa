@@ -228,7 +228,7 @@ export function NewSessionPanel({
     },
     [router],
   );
-  const { api, fileSearch } = useWorkspaceApi({
+  const { api, dialogs } = useWorkspaceApi({
     identity: panel.identity,
     key: panel.identity.key,
     instanceId: OLD_PANEL_ID,
@@ -246,7 +246,7 @@ export function NewSessionPanel({
   return (
     <WorkspaceProvider value={api}>
       {panel.shown && (width === 'wide' ? <WidePanel panel={panel} /> : <OverlayPanel panel={panel} />)}
-      {fileSearch}
+      {dialogs}
     </WorkspaceProvider>
   );
 }

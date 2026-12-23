@@ -5,12 +5,16 @@ import { FileSearchPalette } from '@/components/dashboard/file-search-palette';
 import { useDesktopWindows } from '@/components/desktop/window-chrome';
 import { useCommits } from '@/components/files-git-panel/use-commits';
 import { useGitTab } from '@/components/files-git-panel/use-git-tab';
+import { basename } from '@/components/files-git-panel/panel-parts';
 import { useWorkspaceFiles } from '@/components/files-git-panel/use-workspace-files';
 import { ancestorPaths } from '@/components/files-git-panel/tree';
 import { useTerminalSessions } from '@/components/terminal-pane/terminal-sessions';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { clearPromptDraft, newChatDraftKey } from '@/lib/new-session-draft';
+import { toast } from '@/lib/toast';
 import { getDesktopConfig } from '@/lib/runtime-config';
 import {
+  activateTab,
   allGroups,
   closeTab as closeLayoutTab,
   findTabById,
@@ -27,6 +31,10 @@ import { treeStorageKey } from '@/lib/workspace/persist';
 import type { WorkspaceIdentity } from '@/lib/workspace/workspace-key';
 import { useWorkspaceShortcuts } from './use-workspace-shortcuts';
 import type { FocusedDir, OpenOptions, RevealRequest, WorkspaceApi } from './workspace-context';
+
+function fileHolder(tabId: string): string {
+  return `ws-${tabId}`;
+}
 
 function readExpanded(key: string): Set<string> {
   try {
@@ -70,8 +78,8 @@ export interface WorkspaceRuntime {
   /** A new terminal tab beside `fromGroupId`, or in it with `here`; typed
    *  into first with `initialInput`. */
   openTerminal: (fromGroupId: string, opts?: { here?: boolean; initialInput?: string }) => void;
-  /** The file finder (⌘P), to draw beside the layout. */
-  fileSearch: React.ReactNode;
+  /** Dialogs to draw beside the layout. */
+  dialogs: React.ReactNode;
 }
 
 /**
@@ -186,7 +194,7 @@ export function useWorkspaceApi(input: WorkspaceApiInput): WorkspaceRuntime {
       for (const tab of group.tabs) {
         if (tab.ref.kind !== 'file') continue;
         const shown = visibleGroupIds.has(group.id) && group.activeTabId === tab.id;
-        next.set(`ws-${tab.id}`, { path: tab.ref.path, shown });
+        next.set(fileHolder(tab.id), { path: tab.ref.path, shown });
       }
     }
     const held = heldRef.current;
@@ -308,7 +316,7 @@ export function useWorkspaceApi(input: WorkspaceApiInput): WorkspaceRuntime {
   const clearReveal = useCallback(() => setReveal(null), []);
   const layoutRef = useRef(layout);
   layoutRef.current = layout;
-  const closeTab = useCallback(
+  const closeTabNow = useCallback(
     (tabId: string) => {
       const hit = findTabById(layoutRef.current.root, tabId);
       // Closing a terminal's tab ends its shell; closing a new chat drops
@@ -318,6 +326,43 @@ export function useWorkspaceApi(input: WorkspaceApiInput): WorkspaceRuntime {
       update((l) => closeLayoutTab(l, tabId));
     },
     [closeTerminal, terminalKey, update],
+  );
+  const [unsavedClose, setUnsavedClose] = useState<{ tabId: string; path: string } | null>(null);
+  const closeTab = useCallback(
+    (tabId: string) => {
+      const ref = findTabById(layoutRef.current.root, tabId)?.tab.ref;
+      if (
+        ref?.kind === 'file' &&
+        filesStore?.getSnapshot().buffers.get(ref.path)?.dirty &&
+        filesStore.heldOnlyBy(ref.path, fileHolder(tabId))
+      ) {
+        setUnsavedClose({ tabId, path: ref.path });
+        return;
+      }
+      closeTabNow(tabId);
+    },
+    [filesStore, closeTabNow],
+  );
+  const saveAndClose = useCallback(
+    async (tabId: string, path: string) => {
+      if (!filesStore) return;
+      await filesStore.save(path);
+      if (filesStore.getSnapshot().buffers.get(path)?.dirty === false) {
+        closeTabNow(tabId);
+        return;
+      }
+      // The tab stays, showing why (changed on disk, or the write failed).
+      update((l) => activateTab(l, tabId));
+      toast.error(`Couldn't save ${basename(path)}`);
+    },
+    [filesStore, closeTabNow, update],
+  );
+  const discardAndClose = useCallback(
+    (tabId: string, path: string) => {
+      filesStore?.discardDraft(path);
+      closeTabNow(tabId);
+    },
+    [filesStore, closeTabNow],
   );
 
   // ── File finder (⌘P) ──────────────────────────────────────────────────────
@@ -405,15 +450,36 @@ export function useWorkspaceApi(input: WorkspaceApiInput): WorkspaceRuntime {
 
   useWorkspaceShortcuts(api);
 
-  const fileSearch = identity.hasFolder ? (
-    <FileSearchPalette
-      open={fileSearchOpen}
-      onOpenChange={setFileSearchOpen}
-      machineId={wsMachineId}
-      projectPath={wsCwd ?? undefined}
-      onOpenFile={(path) => openFileAt(path, undefined, layout.focusedGroupId)}
-    />
-  ) : null;
+  const dialogs = (
+    <>
+      {identity.hasFolder && (
+        <FileSearchPalette
+          open={fileSearchOpen}
+          onOpenChange={setFileSearchOpen}
+          machineId={wsMachineId}
+          projectPath={wsCwd ?? undefined}
+          onOpenFile={(path) => openFileAt(path, undefined, layout.focusedGroupId)}
+        />
+      )}
+      {unsavedClose && (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setUnsavedClose(null);
+          }}
+          title={`Save changes to ${basename(unsavedClose.path)}?`}
+          description="Your changes will be lost if you don't save them."
+          confirmLabel="Save"
+          destructive={false}
+          onConfirm={() => void saveAndClose(unsavedClose.tabId, unsavedClose.path)}
+          alternative={{
+            label: "Don't save",
+            onSelect: () => discardAndClose(unsavedClose.tabId, unsavedClose.path),
+          }}
+        />
+      )}
+    </>
+  );
 
-  return { api, openTerminal, fileSearch };
+  return { api, openTerminal, dialogs };
 }

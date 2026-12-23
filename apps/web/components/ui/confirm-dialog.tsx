@@ -26,6 +26,7 @@ export function ConfirmDialog({
   confirmLabel = 'Delete',
   destructive = true,
   onConfirm,
+  alternative,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -38,6 +39,9 @@ export function ConfirmDialog({
   destructive?: boolean;
   /** Called after the dialog closes; the caller owns any pending/error state. */
   onConfirm: () => void;
+  /** A third answer besides Cancel and confirm (Don't save), on the left. Its
+   *  `onSelect` is called after the dialog closes. */
+  alternative?: { label: string; onSelect: () => void };
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -48,6 +52,18 @@ export function ConfirmDialog({
         </DialogHeader>
         {preview && <div className="rounded-md border bg-muted/50 p-3 text-sm">{preview}</div>}
         <DialogFooter>
+          {alternative && (
+            <Button
+              variant="outline"
+              className="sm:mr-auto"
+              onClick={() => {
+                onOpenChange(false);
+                alternative.onSelect();
+              }}
+            >
+              {alternative.label}
+            </Button>
+          )}
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
