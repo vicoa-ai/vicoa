@@ -17,15 +17,15 @@ export function ReferenceNodeView({ node, selected }: ReactNodeViewProps) {
 }
 
 /**
- * The reference node with its chip, for the editor. A chip is an object, not
+ * The reference node drawn as a link, for the editor. It is one object, not
  * text, so a plain click opens it, as everywhere else it appears; the caret
  * goes beside it, and Backspace takes it out whole.
  */
 export const ReferenceNodeWithChip = ReferenceNode.extend({
   addNodeView() {
     return ReactNodeViewRenderer(ReferenceNodeView, {
-      // The chip's link owns its pointer events. Left to ProseMirror, a press
-      // node-selects the chip and the click that follows never navigates.
+      // The link owns its pointer events. Left to ProseMirror, a press
+      // node-selects the reference and the click that follows never navigates.
       stopEvent: ({ event }) => /^(mouse|pointer|click|auxclick)/.test(event.type),
     });
   },

@@ -25,6 +25,7 @@ import {
 export type SearchableChatItem =
   | { type: 'separator' }
   | { type: 'thinking' }
+  | { type: 'work-fold' }
   | { type: 'message'; message: MessageResponse }
   | { type: 'tool-group'; messages: MessageResponse[] }
   | { type: 'subagent-group'; messages: MessageResponse[]; subagentType: string; description: string };
@@ -66,7 +67,7 @@ export function getChatItemSearchText(item: SearchableChatItem, agentType: ToolU
         .filter((part) => part.trim() !== '')
         .join('\n');
     default:
-      // Separators and the "thinking" indicator carry no searchable text.
+      // Separators, fold headers and the "thinking" indicator carry no searchable text.
       return '';
   }
 }

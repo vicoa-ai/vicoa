@@ -55,6 +55,7 @@
   --color-sidebar-ring: hsl(var(--sidebar-ring));
 
   --color-inline-code: hsl(var(--inline-code));
+  --color-reference: hsl(var(--reference));
   --color-message-text: hsl(var(--message-text));
 
   /* Menu / overlay surfaces — grayer than --popover, used by dropdowns,
@@ -209,6 +210,11 @@
     --composer: 0 0% 100%; /* pure white */
     --inline-code: 243 70% 56%; /* readable indigo on white (dark uses the pale
       #ABB0F4, which is far too light against a light surface) */
+    /* Files, links and # references in chat text: azure, the cyan end of the
+       logo, kept apart from --inline-code's indigo so a link never reads as a
+       code span. A quieter alternative, muted steel blue: 214 42% 46% here,
+       212 38% 72% in .dark. */
+    --reference: 203 90% 36%;
 
     /* Git commit-graph lane colors (used raw as var(--…), not HSL-wrapped).
        Light: darkened so 1px lanes and ref pills stay legible on the white
@@ -291,6 +297,7 @@
     --user-bubble: 205 23% 12.9%;
     --composer: 0 0% 18%;
     --inline-code: 236 77% 81.5%; /* #ABB0F4 — unchanged from before */
+    --reference: 200 80% 66%; /* azure; muted steel blue would be 212 38% 72% */
 
     /* Git commit-graph lane colors (dark) — the original panel palette. */
     --git-graph-ref: #3794ff;

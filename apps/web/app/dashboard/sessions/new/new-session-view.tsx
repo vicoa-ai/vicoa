@@ -29,7 +29,7 @@ import { TEAMS_KEY } from '@/lib/use-team-invitations';
 import { useProjects } from '@/lib/use-projects';
 import { TaskPickerPopover } from '@/components/dashboard/task-picker-popover';
 import { MentionTextarea } from '@/components/mention-textarea';
-import type { ChipTextareaHandle } from '@/components/chip-textarea/chip-textarea';
+import { appendMention, type ChipTextareaHandle } from '@/components/chip-textarea/chip-textarea';
 import { AgentTypeIcon, getAgentLogoSrc } from '@/components/dashboard/agent-type-icon';
 import { PrincipalAvatar } from '@/components/ui/principal-avatar';
 import { SavedAgentItems } from '@/components/dashboard/saved-agent-items';
@@ -142,7 +142,8 @@ import { DesktopCollapsedLead, DesktopWindowControlsSpacer } from '@/components/
 import { comboInline, getShortcutCombo, matchesShortcut } from '@/lib/desktop-shortcuts';
 import { getDesktopShellBridge } from '@/lib/desktop-shell';
 import { isEditableTarget } from '@/lib/editable-target';
-import { collectComposerDrop, folderPathToMention } from '@/lib/chat-drop';
+import { folderPathToMention } from '@/lib/chat-drop';
+import { ComposerDropOverlay, useComposerDropZone } from '@/components/composer-drop-zone';
 import { collectComposerPaste } from '@/lib/chat-paste';
 import { FolderRefChip } from '@/components/folder-ref-chip';
 import { ForkContextChip } from '@/components/dashboard/fork-context-chip';
@@ -158,7 +159,7 @@ import { postInstanceMessage } from '@/lib/agent-instance-api';
 import { toast, type ToastOptions } from '@/lib/toast';
 import { MAX_ATTACHMENTS_PER_MESSAGE, MAX_ATTACHMENT_BYTES, type ChatUploadedAttachment } from '@/components/chat-input';
 import { formatFileSize } from '@/components/chat-attachments';
-import { ChevronRight, GitBranch, File as FileIcon, FolderPlus } from 'lucide-react';
+import { ChevronRight, GitBranch, File as FileIcon } from 'lucide-react';
 
 const MACHINE_REFRESH_INTERVAL_MS = 30_000;
 
@@ -599,39 +600,6 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
   const [pendingFolderRefs, setPendingFolderRefs] = useState<string[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Drag-drop onto the composer (mirrors the chat page): dropped files/images
-  // become pending attachments and a dropped folder is referenced by @path/
-  // (desktop) or its files upload (web) — see `collectComposerDrop`.
-  // `dragDepthRef` counts enter/leave across nested children so the overlay
-  // doesn't flicker as the cursor crosses them.
-  const [isDropTarget, setIsDropTarget] = useState(false);
-  const dragDepthRef = useRef(0);
-  // Safety net: a drag that ends outside the page (Escape, dropped elsewhere,
-  // or dragged back to the file explorer) never fires our own leave/drop, so
-  // clear the overlay on any window-level end. `dragend`/`drop` cover a drop
-  // somewhere in the window, but an OS file drag that leaves WITHOUT dropping
-  // fires neither — `dragend` targets the drag's source node, which lives
-  // outside our document. The one event that does fire when the pointer exits
-  // the viewport is a window-level `dragleave` whose `relatedTarget` is null
-  // (an internal element-to-element move always carries the entered element).
-  useEffect(() => {
-    if (!isDropTarget) return;
-    const reset = () => {
-      dragDepthRef.current = 0;
-      setIsDropTarget(false);
-    };
-    const onWindowDragLeave = (e: DragEvent) => {
-      if (!e.relatedTarget) reset();
-    };
-    window.addEventListener('drop', reset);
-    window.addEventListener('dragend', reset);
-    window.addEventListener('dragleave', onWindowDragLeave);
-    return () => {
-      window.removeEventListener('drop', reset);
-      window.removeEventListener('dragend', reset);
-      window.removeEventListener('dragleave', onWindowDragLeave);
-    };
-  }, [isDropTarget]);
 
   // Revoke any leftover preview object URLs on unmount.
   useEffect(() => () => {
@@ -2408,38 +2376,16 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
   // Drag-drop is offered only while a session can actually be started (a
   // machine picked, online, a working directory set) — same gate as the "Add
   // files" affordance — so a drop never lands where it can't be sent.
-  const isFileDrag = (e: React.DragEvent) =>
-    Array.from(e.dataTransfer?.types ?? []).includes('Files');
-  const handleDropDragEnter = (e: React.DragEvent) => {
-    if (!canSubmit || !isFileDrag(e)) return;
-    e.preventDefault();
-    dragDepthRef.current += 1;
-    setIsDropTarget(true);
-  };
-  const handleDropDragOver = (e: React.DragEvent) => {
-    if (!canSubmit || !isFileDrag(e)) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = 'copy';
-  };
-  const handleDropDragLeave = (e: React.DragEvent) => {
-    if (!canSubmit || !isFileDrag(e)) return;
-    dragDepthRef.current -= 1;
-    if (dragDepthRef.current <= 0) {
-      dragDepthRef.current = 0;
-      setIsDropTarget(false);
-    }
-  };
-  const handleDropFiles = (e: React.DragEvent) => {
-    if (!canSubmit || !isFileDrag(e)) return;
-    e.preventDefault();
-    dragDepthRef.current = 0;
-    setIsDropTarget(false);
-    // Snapshots the transfer synchronously, then resolves across awaits.
-    void collectComposerDrop(e.dataTransfer).then(({ files, folderPaths }) => {
+  const drop = useComposerDropZone({
+    enabled: canSubmit,
+    onDropFiles: ({ files, folderPaths }) => {
       if (folderPaths.length > 0) addDroppedFolderRefs(folderPaths);
       if (files.length > 0) addPickedFiles(files);
-    });
-  };
+    },
+    onDropMention: (text) => {
+      if (textareaRef.current) appendMention(textareaRef.current, text);
+    },
+  });
 
   return (
     <div className="h-full flex">
@@ -2447,19 +2393,9 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
         className="relative h-full flex-1 flex flex-col min-w-0"
         onPointerDownCapture={panel.focusComposer}
         onFocusCapture={panel.focusComposer}
-        onDragEnter={handleDropDragEnter}
-        onDragOver={handleDropDragOver}
-        onDragLeave={handleDropDragLeave}
-        onDrop={handleDropFiles}
+        {...drop.handlers}
       >
-      {isDropTarget && (
-        <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center bg-background/70 backdrop-blur-[1px]">
-          <div className="flex flex-col items-center gap-2 rounded-2xl border-2 border-dashed border-primary/60 bg-background/80 px-8 py-6 text-center shadow-lg">
-            <FolderPlus className="h-7 w-7 text-primary" />
-            <span className="text-sm font-medium text-foreground">Drop to attach</span>
-          </div>
-        </div>
-      )}
+      {drop.dragging && <ComposerDropOverlay />}
       {/* Header. On desktop this is the window's top strip: a drag region that
           hosts the collapsed-sidebar lead (brand + expand — clears the macOS
           traffic lights when the sidebar is hidden) and reserves the Windows

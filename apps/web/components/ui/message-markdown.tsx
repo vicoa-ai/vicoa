@@ -5,12 +5,15 @@ import remarkGfm from 'remark-gfm';
 import 'highlight.js/styles/atom-one-dark.css';
 import { delimitBareUrls, diffLineBackgroundClass, formatDiffLines, formatTaskNotifications, normalizeCommandOutput } from '@/components/ui/message-markdown-utils';
 import { makeFindHighlightPlugin } from '@/lib/find-highlight';
-import { messageUrlTransform, parseMessageLink } from '@/lib/message-links';
+import { linkTextNamesFile, messageUrlTransform, parseMessageLink } from '@/lib/message-links';
 import { isTextSelectionClick } from '@/lib/text-selection';
 import { useFileLinks } from '@/components/dashboard/file-link-context';
 import { ReferenceChipLink } from '@/components/dashboard/reference-chip';
 import { InLink, LocalPath, useOpenLinkedPath } from '@/components/dashboard/local-path-link';
+import { FileRefLabel } from '@/components/dashboard/file-chip';
+import { INLINE_LINK_CLASS, PathTooltip } from '@/components/dashboard/inline-ref';
 import { parseReferenceHref } from '@/lib/reference-links';
+import { fileMentionText } from '@/lib/user-message-parts';
 import { barePath, inlineCodePath, LOCAL_PATH_PROPERTY, rehypeLocalPaths } from '@/lib/message-paths';
 
 type MessageAgentType = 'claude' | 'codex' | 'opencode';
@@ -33,13 +36,6 @@ interface MessageMarkdownProps {
 // for the rest of the UI. See app/globals.css for the token decision.
 const CHAT_CODE_FONT_FAMILY =
   'var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace';
-
-/**
- * Shared by the two clickable link presentations (web URL, workspace file).
- * `select-text` lets a drag that starts on the link select its text instead of
- * being refused (see lib/text-selection.ts).
- */
-const LINK_CLASS = 'text-blue-600 hover:text-blue-800 underline text-sm select-text';
 
 // Plain alphabetic sentinel: hljs's markdown highlighter parses `__x__` as
 // bold and `_x_` as italic, which fragments the placeholder across multiple
@@ -304,7 +300,7 @@ const MARKDOWN_COMPONENTS: Components = {
       );
       const path = inlineCodePath(text);
       return path ? (
-        <LocalPath candidate={path} showParent>
+        <LocalPath candidate={path}>
           {inline}
         </LocalPath>
       ) : (
@@ -430,7 +426,7 @@ const MARKDOWN_COMPONENTS: Components = {
       return (
         <a
           href={link.href}
-          className={LINK_CLASS}
+          className={INLINE_LINK_CLASS}
           target="_blank"
           rel="noopener noreferrer"
           draggable={false}
@@ -459,21 +455,33 @@ const MARKDOWN_COMPONENTS: Components = {
     // the description editor, with the item's current title.
     const target = link.kind === 'app' ? parseReferenceHref(link.href) : null;
     if (target) {
-      return <ReferenceChipLink kind={target.kind} id={target.id} label={flattenText(children)} />;
+      return <ReferenceChipLink kind={target.kind} id={target.id} label={flattenText(children)} dragToComposer />;
     }
     if (link.kind === 'file' && openLinkedPath) {
       const file = link.file;
+      const fullPath = file.line ? `${file.path}:${file.line}` : file.path;
+      const namesFile = linkTextNamesFile(flattenText(children), file.path);
       return (
-        <button
-          type="button"
-          onClick={(e) => {
-            if (!isTextSelectionClick(e)) openLinkedPath(file);
-          }}
-          title={file.line ? `Open ${file.path}:${file.line}` : `Open ${file.path}`}
-          className={`${LINK_CLASS} inline p-0 text-left align-baseline bg-transparent cursor-pointer`}
-        >
-          <InLink>{children}</InLink>
-        </button>
+        <PathTooltip path={fullPath}>
+          <button
+            type="button"
+            onClick={(e) => {
+              if (!isTextSelectionClick(e)) openLinkedPath(file);
+            }}
+            aria-label={`Open ${fullPath}`}
+            className={
+              namesFile
+                ? 'group/ref inline p-0 text-left bg-transparent cursor-pointer select-text outline-none'
+                : `${INLINE_LINK_CLASS} inline p-0 text-left align-baseline bg-transparent cursor-pointer`
+            }
+          >
+            {namesFile ? (
+              <FileRefLabel path={file.path} dir={false} dragText={fileMentionText(file.path)} />
+            ) : (
+              <InLink>{children}</InLink>
+            )}
+          </button>
+        </PathTooltip>
       );
     }
     return (
@@ -494,11 +502,7 @@ const MARKDOWN_COMPONENTS: Components = {
     const raw = node?.properties?.[LOCAL_PATH_PROPERTY];
     const path = typeof raw === 'string' ? barePath(raw) : null;
     if (path) {
-      return (
-        <LocalPath candidate={path} showParent>
-          {children}
-        </LocalPath>
-      );
+      return <LocalPath candidate={path}>{children}</LocalPath>;
     }
     return <span {...rest}>{children}</span>;
   },

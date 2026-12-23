@@ -65,7 +65,7 @@ import { AGENT_CATALOG_FALLBACK } from '@/lib/agent-catalog';
 import { activeTab, findGroup, hasChat, pinTab, tabKey, updateTabRef, type TabRef } from '@/lib/workspace/layout';
 import { WorkspaceLinksProvider, type WorkspaceLinks } from '@/lib/workspace/links-context';
 import { workspaceOfRow } from '@/lib/workspace/workspace-key';
-import { getMessageStore } from '@/lib/message-store';
+import { useMessageStoreEntry } from '@/lib/hooks/use-message-store-entry';
 import type { TabBodyProps } from './tab-kinds';
 import { useBodyCovered, useGroupId, useWorkspace, type WorkspaceApi } from './workspace-context';
 
@@ -79,14 +79,11 @@ function useWorkspaceRef(): React.MutableRefObject<WorkspaceApi> {
   return ref;
 }
 
-/** Links inside a tab open beside it: tasks and automations as tabs. A
- *  session still goes to its page (chats become tabs of their own later). */
+/** Links inside a tab open beside it, in the side panel: tasks, automations
+ *  and sessions, from any folder. */
 function useBesideLinks(): WorkspaceLinks {
   const wsRef = useWorkspaceRef();
   const groupId = useGroupId();
-  const { recentInstances } = useAgentDashboard();
-  const rowsRef = useRef(recentInstances);
-  rowsRef.current = recentInstances;
   return useMemo<WorkspaceLinks>(
     () => ({
       openReference: (kind: ReferenceKind, id: string) => {
@@ -99,11 +96,8 @@ function useBesideLinks(): WorkspaceLinks {
           ws.openBeside({ kind: 'automation', automationId: id }, groupId);
           return true;
         }
-        // A session of this workspace opens as a chat beside this one; any
-        // other goes to its own page, which brings its own workspace.
-        const row = rowsRef.current.find((r) => r.id === id) ?? getMessageStore().getSnapshot(id)?.instance ?? null;
-        if (!ws.chats || !row || workspaceOfRow(row).key !== ws.identity.key) return false;
-        ws.openBeside({ kind: 'chat', instanceId: id }, groupId);
+        if (!ws.chats) return false;
+        ws.openBeside({ kind: 'session', instanceId: id }, groupId);
         return true;
       },
     }),
@@ -129,13 +123,9 @@ export function useOpenFromTool(): (ref: TabRef, opts?: { preview?: boolean }) =
 
 // ── Chat ────────────────────────────────────────────────────────────────────
 
-export function ChatTabBody({ tab, actionsContainer }: TabBodyProps) {
+function useChatOpeners() {
   const wsRef = useWorkspaceRef();
-  const ws = useWorkspace();
   const groupId = useGroupId();
-  const links = useBesideLinks();
-  const instanceId = tab.ref.kind === 'chat' ? tab.ref.instanceId : '';
-  const hasFolder = ws.identity.hasFolder;
   const onOpenFile = useCallback(
     (path: string, line?: number) => wsRef.current.openFileAt(path, line, groupId),
     [wsRef, groupId],
@@ -151,14 +141,26 @@ export function ChatTabBody({ tab, actionsContainer }: TabBodyProps) {
     () => wsRef.current.openBeside({ kind: 'changes' }, groupId),
     [wsRef, groupId],
   );
+  return { onOpenFile, onOpenFolder, onShowChanges };
+}
+
+export function ChatTabBody({ tab, actionsContainer }: TabBodyProps) {
+  const wsRef = useWorkspaceRef();
+  const ws = useWorkspace();
+  const links = useBesideLinks();
+  const { onOpenFile, onOpenFolder, onShowChanges } = useChatOpeners();
+  const instanceId = tab.ref.kind === 'chat' ? tab.ref.instanceId : '';
+  const hasFolder = ws.identity.hasFolder;
   const onAgentWorkingChange = useCallback(
     (working: boolean) => wsRef.current.reportAgentWorking(instanceId, working),
     [wsRef, instanceId],
   );
-  // A new chat being written, when it is the tab in use, takes the window's
-  // shortcuts and paste; otherwise the chat the URL names does.
+  // A new chat being written, or a session in the side panel, when it is the
+  // tab in use, takes the window's shortcuts and paste; otherwise the chat the
+  // URL names does.
   const focusedGroup = findGroup(ws.layout.root, ws.layout.focusedGroupId);
-  const writingNewChat = (focusedGroup ? activeTab(focusedGroup) : null)?.ref.kind === 'new-chat';
+  const inUse = (focusedGroup ? activeTab(focusedGroup) : null)?.ref.kind;
+  const usedElsewhere = inUse === 'new-chat' || inUse === 'session';
   if (!instanceId) return null;
   return (
     <WorkspaceLinksProvider value={links}>
@@ -171,7 +173,36 @@ export function ChatTabBody({ tab, actionsContainer }: TabBodyProps) {
         onShowChanges={hasFolder ? onShowChanges : undefined}
         onAgentWorkingChange={onAgentWorkingChange}
         // The chat the URL names is the one in use (the last chat focused).
-        focused={instanceId === ws.instanceId && !writingNewChat}
+        focused={instanceId === ws.instanceId && !usedElsewhere}
+      />
+    </WorkspaceLinksProvider>
+  );
+}
+
+/** A session opened from a link, in the side panel. */
+export function SessionTabBody({ tab, actionsContainer }: TabBodyProps) {
+  const ws = useWorkspace();
+  const groupId = useGroupId();
+  const links = useBesideLinks();
+  const openers = useChatOpeners();
+  const instanceId = tab.ref.kind === 'session' ? tab.ref.instanceId : '';
+  const { recentInstances } = useAgentDashboard();
+  const entry = useMessageStoreEntry(instanceId);
+  const row = entry?.instance ?? recentInstances.find((r) => r.id === instanceId) ?? null;
+  const worksInThisFolder = ws.identity.hasFolder && row !== null && workspaceOfRow(row).key === ws.identity.key;
+  const group = findGroup(ws.layout.root, groupId);
+  const inUse = ws.layout.focusedGroupId === groupId && group?.activeTabId === tab.id;
+  if (!instanceId) return null;
+  return (
+    <WorkspaceLinksProvider value={links}>
+      <ChatView
+        key={instanceId}
+        instanceId={instanceId}
+        actionsContainer={actionsContainer}
+        onOpenFile={worksInThisFolder ? openers.onOpenFile : undefined}
+        onOpenFolder={worksInThisFolder ? openers.onOpenFolder : undefined}
+        onShowChanges={worksInThisFolder ? openers.onShowChanges : undefined}
+        focused={inUse}
       />
     </WorkspaceLinksProvider>
   );

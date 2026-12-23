@@ -7,7 +7,8 @@
 import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import { Extension } from '@tiptap/core';
 import { Placeholder } from '@tiptap/extensions';
-import { TextSelection } from '@tiptap/pm/state';
+import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
+import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
 import {
   EditorContent,
   NodeViewWrapper,
@@ -17,8 +18,10 @@ import {
 } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 
-import { FileChip } from '@/components/dashboard/file-chip';
+import { FileRefLabel } from '@/components/dashboard/file-chip';
+import { PathTooltip } from '@/components/dashboard/inline-ref';
 import { ReferenceNodeView } from '@/components/rich-markdown/reference-node-view';
+import { droppedMention, isMentionDrag, spacedMention } from '@/lib/mention-drag';
 import { cn } from '@/lib/utils';
 
 import {
@@ -68,10 +71,16 @@ export interface ChipTextareaProps {
 }
 
 function FileMentionView({ node }: ReactNodeViewProps) {
-  const path: unknown = node.attrs.path;
+  const attr: unknown = node.attrs.path;
+  const path = typeof attr === 'string' ? attr : '';
+  const dir = node.attrs.dir === true;
   return (
     <NodeViewWrapper as="span">
-      <FileChip path={typeof path === 'string' ? path : ''} dir={node.attrs.dir === true} />
+      <PathTooltip path={dir ? `${path}/` : path}>
+        <span>
+          <FileRefLabel path={path} dir={dir} />
+        </span>
+      </PathTooltip>
     </NodeViewWrapper>
   );
 }
@@ -79,7 +88,7 @@ function FileMentionView({ node }: ReactNodeViewProps) {
 const ReferenceChipNode = ComposerReferenceNode.extend({
   addNodeView() {
     return ReactNodeViewRenderer(ReferenceNodeView, {
-      // The chip is a link that opens the item; ProseMirror would otherwise
+      // The reference is a link that opens the item; ProseMirror would otherwise
       // take the press to place the caret and the click would never land.
       stopEvent: ({ event }) => /^(mouse|pointer|click|auxclick)/.test(event.type),
     });
@@ -89,6 +98,79 @@ const ReferenceChipNode = ComposerReferenceNode.extend({
 const FileChipNode = FileMentionNode.extend({
   addNodeView() {
     return ReactNodeViewRenderer(FileMentionView);
+  },
+});
+
+/** Where a reference or file dragged out of a chat goes in: the text
+ *  position nearest the pointer, never between two lines. */
+function mentionDropPos(view: EditorView, event: DragEvent): number | null {
+  const hit = view.posAtCoords({ left: event.clientX, top: event.clientY });
+  return hit ? TextSelection.near(view.state.doc.resolve(hit.pos)).from : null;
+}
+
+const dropCaretKey = new PluginKey<number | null>('mentionDropCaret');
+
+function showDropCaret(view: EditorView, pos: number | null): void {
+  if (dropCaretKey.getState(view.state) !== pos) view.dispatch(view.state.tr.setMeta(dropCaretKey, pos));
+}
+
+function dropCaret(): HTMLElement {
+  const caret = document.createElement('span');
+  caret.className = 'chip-textarea-drop-caret';
+  return caret;
+}
+
+/** A caret at `mentionDropPos` while a mention is dragged over the text.
+ *  Files from the computer get none: they attach wherever they drop. */
+const MentionDropCaret = Extension.create({
+  name: 'mentionDropCaret',
+  addProseMirrorPlugins() {
+    return [
+      new Plugin<number | null>({
+        key: dropCaretKey,
+        state: {
+          init: () => null,
+          apply: (tr, pos) => {
+            const next: unknown = tr.getMeta(dropCaretKey);
+            if (next === null || typeof next === 'number') return next;
+            return pos === null ? null : tr.mapping.map(pos);
+          },
+        },
+        props: {
+          decorations: (state) => {
+            const pos = dropCaretKey.getState(state);
+            return pos == null ? null : DecorationSet.create(state.doc, [Decoration.widget(pos, dropCaret, { key: 'drop-caret' })]);
+          },
+          handleDOMEvents: {
+            dragover: (view, event) => {
+              showDropCaret(view, view.editable && isMentionDrag(event.dataTransfer) ? mentionDropPos(view, event) : null);
+              return false;
+            },
+            dragleave: (view, event) => {
+              const into = event.relatedTarget;
+              if (!(into instanceof Node && view.dom.contains(into))) showDropCaret(view, null);
+              return false;
+            },
+            drop: (view) => {
+              showDropCaret(view, null);
+              return false;
+            },
+          },
+        },
+        // A drag cancelled over the text, or let go elsewhere, ends here.
+        view: (view) => {
+          const clear = () => showDropCaret(view, null);
+          window.addEventListener('dragend', clear);
+          window.addEventListener('drop', clear);
+          return {
+            destroy: () => {
+              window.removeEventListener('dragend', clear);
+              window.removeEventListener('drop', clear);
+            },
+          };
+        },
+      }),
+    ];
   },
 });
 
@@ -115,6 +197,11 @@ const ChipKeys = Extension.create({
   },
 });
 
+export function appendMention(field: ChipTextareaHandle, text: string): void {
+  const value = field.maskedValue();
+  field.replaceRange(value.length, value.length, spacedMention(text, value, ''));
+}
+
 export const ChipTextarea = forwardRef<ChipTextareaHandle, ChipTextareaProps>(function ChipTextarea(
   { value, onChange, onKeyDown, onPaste, placeholder = '', disabled = false, autoFocus = false, className },
   ref,
@@ -138,6 +225,7 @@ export const ChipTextarea = forwardRef<ChipTextareaHandle, ChipTextareaProps>(fu
   const [initialContent] = useState(() => docContent(value));
   const [extensions] = useState(() => [
     StarterKit.configure(COMPOSER_STARTER_KIT),
+    MentionDropCaret,
     ReferenceChipNode,
     FileChipNode,
     ChipKeys,
@@ -176,6 +264,21 @@ export const ChipTextarea = forwardRef<ChipTextareaHandle, ChipTextareaProps>(fu
         return true;
       },
       clipboardTextSerializer: (slice) => fragmentText(slice.content),
+      handleDrop: (view, event) => {
+        const text = droppedMention(event.dataTransfer);
+        const at = text && !disabledRef.current ? mentionDropPos(view, event) : null;
+        if (!text || at === null) return false;
+        event.preventDefault();
+        const { state } = view;
+        const value = docText(state.doc);
+        const offset = offsetAt(state.doc, at);
+        const inserted = spacedMention(text, value.slice(0, offset), value.slice(offset));
+        const tr = state.tr.replace(at, at, textSlice(state.schema, inserted));
+        tr.setSelection(TextSelection.near(tr.doc.resolve(tr.mapping.map(at, 1))));
+        view.dispatch(tr.scrollIntoView());
+        view.focus();
+        return true;
+      },
     },
     onCreate: ({ editor: created }) => {
       // As a textarea given a value: the caret waits at the end.

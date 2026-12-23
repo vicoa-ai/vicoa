@@ -1,0 +1,140 @@
+import { describe, expect, it } from 'vitest';
+import type { MessageResponse } from '@/lib/backend-api';
+import { groupMessagesByDate } from '@/lib/message-grouping';
+import { buildTranscriptItems, orderTranscriptMessages, type TranscriptItem } from './session-transcript';
+import { applyTurnFolds, computeTurnFolds, formatWorkDuration } from './turn-folds';
+
+let clock = 0;
+const at = (seconds = 1) => new Date(Date.UTC(2026, 0, 1, 0, 0, (clock += seconds))).toISOString();
+
+const agent = (
+  id: string,
+  content: string,
+  extra: Partial<MessageResponse> = {},
+  seconds = 1,
+): MessageResponse => ({
+  id,
+  content,
+  sender_type: 'agent',
+  created_at: at(seconds),
+  requires_user_input: false,
+  message_metadata: null,
+  ...extra,
+});
+const user = (id: string, content = 'go') => agent(id, content, { sender_type: 'user' });
+const tool = (id: string, path: string) => agent(id, `Using tool: **Read** - \`${path}\``);
+const thought = (id: string) => agent(id, 'hmm', { message_metadata: { thinking: { source: 'claude' } } });
+
+function build(messages: MessageResponse[]): TranscriptItem[] {
+  return buildTranscriptItems(groupMessagesByDate(orderTranscriptMessages(messages)), {
+    agentTypeName: 'claude code',
+  });
+}
+
+const keysOf = (items: TranscriptItem[]) => items.filter((item) => item.type !== 'separator').map((item) => item.key);
+
+describe('computeTurnFolds', () => {
+  it('folds everything before the last reply of a finished turn', () => {
+    const items = build([
+      user('u1'),
+      thought('th1'),
+      agent('a1', 'Looking at the config.'),
+      tool('t1', '/a'),
+      tool('t2', '/b'),
+      agent('a2', 'Done: fixed it.'),
+    ]);
+    const folds = computeTurnFolds(items, { lastTurnLive: false });
+    expect(folds).toHaveLength(1);
+    expect(folds[0].key).toBe('fold-u1');
+    expect(folds[0].afterKey).toBe('u1');
+    expect(folds[0].hiddenKeys).toEqual(['th1', 'a1', 'tools-t1']);
+  });
+
+  it('leaves the newest turn open while the agent is still working', () => {
+    const items = build([user('u1'), tool('t1', '/a'), agent('a1', 'one'), user('u2'), tool('t2', '/b'), agent('a2', 'two')]);
+    expect(computeTurnFolds(items, { lastTurnLive: true }).map((fold) => fold.key)).toEqual(['fold-u1']);
+    expect(computeTurnFolds(items, { lastTurnLive: false }).map((fold) => fold.key)).toEqual(['fold-u1', 'fold-u2']);
+  });
+
+  it('makes no fold for a turn that is only its reply, or that has no reply', () => {
+    const items = build([user('u1'), agent('a1', 'Sure.'), user('u2'), tool('t1', '/a'), tool('t2', '/b')]);
+    expect(computeTurnFolds(items, { lastTurnLive: false })).toEqual([]);
+  });
+
+  it('keeps work after the last reply on screen', () => {
+    const items = build([user('u1'), tool('t1', '/a'), agent('a1', 'Answer.'), tool('t2', '/b')]);
+    const [fold] = computeTurnFolds(items, { lastTurnLive: false });
+    expect(fold.hiddenKeys).toEqual(['tools-t1']);
+  });
+
+  it('never hides a message that asked the user something', () => {
+    const items = build([
+      user('u1'),
+      tool('t1', '/a'),
+      agent('p1', 'May I run `rm -rf build`?', { requires_user_input: true }),
+      tool('t2', '/b'),
+      agent('a1', 'Cleaned.'),
+    ]);
+    const [fold] = computeTurnFolds(items, { lastTurnLive: false });
+    expect(fold.hiddenKeys).toEqual(['tools-t1', 'tools-t2']);
+  });
+
+  it('measures from the prompt to the last reply', () => {
+    const items = build([user('u1'), tool('t1', '/a'), agent('a1', 'Done.', {}, 64)]);
+    const [fold] = computeTurnFolds(items, { lastTurnLive: false });
+    expect(fold.durationMs).toBe(65_000);
+  });
+
+  it('measures a queued prompt from when the agent took it up', () => {
+    const typed = user('u1');
+    const takenUp = new Date(Date.parse(typed.created_at) + 30_000).toISOString();
+    const prompt = { ...typed, message_metadata: { queue: { status: 'consumed', consumed_at: takenUp } } };
+    const items = build([prompt, agent('t1', 'Using tool: **Read** - `/a`', {}, 40), agent('a1', 'Done.', {}, 25)]);
+    const [fold] = computeTurnFolds(items, { lastTurnLive: false });
+    expect(fold.durationMs).toBe(35_000);
+  });
+
+  it('folds nothing before the first prompt', () => {
+    const items = build([tool('t1', '/a'), agent('a1', 'Earlier reply.'), user('u1'), agent('a2', 'Hi.')]);
+    expect(computeTurnFolds(items, { lastTurnLive: false })).toEqual([]);
+  });
+});
+
+describe('applyTurnFolds', () => {
+  const messages = () => [user('u1'), thought('th1'), tool('t1', '/a'), agent('a2', 'Done.')];
+
+  it('puts the header after the prompt and drops the hidden rows while shut', () => {
+    const items = build(messages());
+    const rows = applyTurnFolds(items, computeTurnFolds(items, { lastTurnLive: false }), new Set());
+    expect(keysOf(rows)).toEqual(['u1', 'fold-u1', 'a2']);
+    const header = rows.find((row) => row.type === 'work-fold');
+    expect(header?.type === 'work-fold' && header.expanded).toBe(false);
+  });
+
+  it('shows the hidden rows under the header, marked, once opened', () => {
+    const items = build(messages());
+    const rows = applyTurnFolds(items, computeTurnFolds(items, { lastTurnLive: false }), new Set(['fold-u1']));
+    expect(keysOf(rows)).toEqual(['u1', 'fold-u1', 'th1', 'tools-t1', 'a2']);
+    const marked = rows.filter((row) => 'inFold' in row && row.inFold).map((row) => row.key);
+    expect(marked).toEqual(['th1', 'tools-t1']);
+  });
+
+  it('returns the rows untouched when nothing folds', () => {
+    const items = build([user('u1'), agent('a1', 'Hi.')]);
+    expect(applyTurnFolds(items, [], new Set())).toBe(items);
+  });
+});
+
+describe('formatWorkDuration', () => {
+  it.each([
+    [850, '0.9s'],
+    [4_200, '4.2s'],
+    [42_000, '42s'],
+    [65_000, '1m 5s'],
+    [120_000, '2m'],
+    [3_723_000, '1h 2m'],
+    [7_200_000, '2h'],
+  ])('%i ms reads %s', (ms, label) => {
+    expect(formatWorkDuration(ms)).toBe(label);
+  });
+});

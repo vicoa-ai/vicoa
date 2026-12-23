@@ -19,8 +19,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
-import { ArrowDown, Loader2 } from 'lucide-react';
+import { ArrowDown, ChevronRight, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
+import { isTextSelectionClick } from '@/lib/text-selection';
 import type { MessageResponse, PrincipalResponse } from '@/lib/backend-api';
 import { groupMessagesByDate, messageSortKey } from '@/lib/message-grouping';
 import { computeTurnEnds, type TurnMessageEntry } from '@/lib/agent-turns';
@@ -43,19 +45,25 @@ import { FileLinkProvider } from '@/components/dashboard/file-link-context';
 import { extractChatAttachments } from '@/components/chat-attachments';
 import { descriptionPreview } from '@/lib/description-preview';
 import { parseUserMessage, userMessagePreview } from '@/lib/user-message-parts';
+import { applyTurnFolds, computeTurnFolds, formatWorkDuration } from '@/components/dashboard/turn-folds';
+
+interface FoldableRow {
+  inFold?: boolean;
+}
 
 export type TranscriptItem =
   | { type: 'separator'; date: string; key: string }
-  | { type: 'message'; message: MessageResponse; key: string }
-  | { type: 'tool-group'; messages: MessageResponse[]; key: string }
-  | {
+  | ({ type: 'message'; message: MessageResponse; key: string } & FoldableRow)
+  | ({ type: 'tool-group'; messages: MessageResponse[]; key: string } & FoldableRow)
+  | ({
       type: 'subagent-group';
       messages: MessageResponse[];
       subagentType: string;
       description: string;
       key: string;
-    }
-  | { type: 'thinking'; key: string };
+    } & FoldableRow)
+  | { type: 'thinking'; key: string }
+  | { type: 'work-fold'; key: string; durationMs: number | null; expanded: boolean };
 
 const USER_SENDER_TYPES = new Set(['user', 'human', 'USER', 'HUMAN']);
 
@@ -230,6 +238,8 @@ function rowMargins(item: TranscriptItem): RowSpacing {
       return { top: 12, bottom: 12 };
     case 'message':
       return isUserMessage(item.message) ? { top: 24, bottom: 24 } : { top: 0, bottom: 4 };
+    case 'work-fold':
+      return { top: 0, bottom: 8 };
     default:
       return { top: 0, bottom: 4 };
   }
@@ -287,8 +297,35 @@ export interface TranscriptRowProps {
 
 // flow-root keeps any margin inside the row's measured box (see computeTranscriptSpacing).
 const ROW_SHELL = 'max-w-4xl mx-auto px-6 flow-root';
+// The line down the left of the rows an open fold shows, under the start of
+// its "Worked for" label. The row's spacing goes inside it so it runs unbroken.
+const FOLD_RAIL = 'ml-4 border-l border-border/70 flow-root';
 
-/** One Virtuoso row: separator, thinking, a tool run, a sub-agent group, or a message. */
+function WorkFoldHeader({
+  durationMs,
+  expanded,
+  onToggle,
+}: {
+  durationMs: number | null;
+  expanded: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={(e) => {
+        if (!isTextSelectionClick(e)) onToggle();
+      }}
+      aria-expanded={expanded}
+      className="flex w-fit max-w-full cursor-pointer items-center gap-1 px-4 py-0.5 text-left text-sm leading-relaxed tabular-nums text-muted-foreground transition-colors select-text hover:text-foreground"
+    >
+      {durationMs === null ? 'Worked' : `Worked for ${formatWorkDuration(durationMs)}`}
+      <ChevronRight className={cn('h-3.5 w-3.5 shrink-0 transition-transform', expanded && 'rotate-90')} />
+    </button>
+  );
+}
+
+/** One Virtuoso row: separator, thinking, a fold header, a tool run, a sub-agent group, or a message. */
 export function TranscriptRow({
   item,
   agentTypeName,
@@ -308,85 +345,89 @@ export function TranscriptRow({
 }: TranscriptRowProps) {
   const agentType = resolveAgentType(agentTypeName || undefined);
   const shellStyle = { paddingTop: spacing?.top, paddingBottom: spacing?.bottom };
-  if (item.type === 'separator') {
-    return (
+  const inFold = 'inFold' in item && item.inFold === true;
+  const shell = (content: ReactNode) =>
+    inFold ? (
+      <div className={ROW_SHELL}>
+        <div className={FOLD_RAIL} style={shellStyle}>
+          {content}
+        </div>
+      </div>
+    ) : (
       <div className={ROW_SHELL} style={shellStyle}>
-        <DateSeparator date={item.date} />
+        {content}
       </div>
     );
-  }
-  if (item.type === 'thinking') {
-    return (
-      <div className={ROW_SHELL} style={shellStyle}>
-        <ThinkingIndicator vibingMessage={vibingMessage} />
-      </div>
+  if (item.type === 'separator') return shell(<DateSeparator date={item.date} />);
+  if (item.type === 'thinking') return shell(<ThinkingIndicator vibingMessage={vibingMessage} />);
+  if (item.type === 'work-fold') {
+    return shell(
+      <WorkFoldHeader
+        durationMs={item.durationMs}
+        expanded={item.expanded}
+        onToggle={() => onToggleExpanded(item.key)}
+      />,
     );
   }
   const groupShell = `rounded-xl px-4 py-0.5 flex-1 min-w-0 text-sm leading-relaxed font-mono ${
     findActiveKey === item.key ? 'find-active-message ring-2 ring-amber-400 dark:ring-amber-500' : ''
   }`;
   if (item.type === 'tool-group') {
-    return (
-      <div className={ROW_SHELL} style={shellStyle}>
-        <div className="flex justify-start">
-          <div className={groupShell}>
-            <ToolUseGroup
-              messages={item.messages}
-              agentType={agentType}
-              expanded={expandedKeys.has(item.key)}
-              onToggle={() => onToggleExpanded(item.key)}
-              projectPath={projectPath}
-            />
-          </div>
+    return shell(
+      <div className="flex justify-start">
+        <div className={groupShell}>
+          <ToolUseGroup
+            messages={item.messages}
+            agentType={agentType}
+            expanded={expandedKeys.has(item.key)}
+            onToggle={() => onToggleExpanded(item.key)}
+            projectPath={projectPath}
+          />
         </div>
-      </div>
+      </div>,
     );
   }
   if (item.type === 'subagent-group') {
-    return (
-      <div className={ROW_SHELL} style={shellStyle}>
-        <div className="flex justify-start">
-          <div className={groupShell}>
-            <SubagentGroup
-              messages={item.messages}
-              subagentType={item.subagentType}
-              description={item.description}
-              expanded={expandedKeys.has(item.key)}
-              onToggle={() => onToggleExpanded(item.key)}
-              agentType={agentType}
-              projectPath={projectPath}
-              renderMessage={(message) => (
-                <MessageItem
-                  message={message}
-                  onOptionClick={onOptionClick}
-                  onAskUserQuestionSubmit={onAskUserQuestionSubmit}
-                  onAskUserQuestionCancel={onAskUserQuestionCancel}
-                  agentTypeName={agentTypeName ?? undefined}
-                  projectPath={projectPath}
-                  compact
-                />
-              )}
-            />
-          </div>
+    return shell(
+      <div className="flex justify-start">
+        <div className={groupShell}>
+          <SubagentGroup
+            messages={item.messages}
+            subagentType={item.subagentType}
+            description={item.description}
+            expanded={expandedKeys.has(item.key)}
+            onToggle={() => onToggleExpanded(item.key)}
+            agentType={agentType}
+            projectPath={projectPath}
+            renderMessage={(message) => (
+              <MessageItem
+                message={message}
+                onOptionClick={onOptionClick}
+                onAskUserQuestionSubmit={onAskUserQuestionSubmit}
+                onAskUserQuestionCancel={onAskUserQuestionCancel}
+                agentTypeName={agentTypeName ?? undefined}
+                projectPath={projectPath}
+                compact
+              />
+            )}
+          />
         </div>
-      </div>
+      </div>,
     );
   }
-  return (
-    <div className={ROW_SHELL} style={shellStyle}>
-      <MessageItem
-        message={item.message}
-        onOptionClick={onOptionClick}
-        onAskUserQuestionSubmit={onAskUserQuestionSubmit}
-        onAskUserQuestionCancel={onAskUserQuestionCancel}
-        onFork={onFork}
-        forkBusy={forkingMessageId === item.message.id}
-        turnCopyText={turnCopyText?.get(item.message.id)}
-        agentTypeName={agentTypeName ?? undefined}
-        projectPath={projectPath}
-        byline={bylines?.get(item.message.id) ?? null}
-      />
-    </div>
+  return shell(
+    <MessageItem
+      message={item.message}
+      onOptionClick={onOptionClick}
+      onAskUserQuestionSubmit={onAskUserQuestionSubmit}
+      onAskUserQuestionCancel={onAskUserQuestionCancel}
+      onFork={onFork}
+      forkBusy={forkingMessageId === item.message.id}
+      turnCopyText={turnCopyText?.get(item.message.id)}
+      agentTypeName={agentTypeName ?? undefined}
+      projectPath={projectPath}
+      byline={bylines?.get(item.message.id) ?? null}
+    />,
   );
 }
 
@@ -511,13 +552,16 @@ export function SessionTranscript({
 }: SessionTranscriptProps) {
   const ordered = useMemo(() => orderTranscriptMessages(messages), [messages]);
   const grouped = useMemo(() => groupMessagesByDate(ordered), [ordered]);
-  const items = useMemo(
+  const transcript = useMemo(
     () => buildTranscriptItems(grouped, { agentTypeName, showThinking: thinking }),
     [grouped, agentTypeName, thinking],
   );
-  const turnCopyText = useMemo(() => computeTranscriptTurns(items), [items]);
-  const rowSpacing = useMemo(() => computeTranscriptSpacing(items), [items]);
   const [expandedKeys, toggleExpanded] = useExpandedTranscriptKeys();
+  const folds = useMemo(() => computeTurnFolds(transcript, { lastTurnLive: thinking }), [transcript, thinking]);
+  const items = useMemo(() => applyTurnFolds(transcript, folds, expandedKeys), [transcript, folds, expandedKeys]);
+  // Over every row, folded or not: copying a turn copies all of its prose.
+  const turnCopyText = useMemo(() => computeTranscriptTurns(transcript), [transcript]);
+  const rowSpacing = useMemo(() => computeTranscriptSpacing(items), [items]);
   const virtuosoRef = useRef<VirtuosoHandle>(null);
   const [atBottom, setAtBottom] = useState(startAt === 'bottom');
 

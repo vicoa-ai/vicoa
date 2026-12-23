@@ -2,53 +2,43 @@
 
 import { Folder } from 'lucide-react';
 
-import { CHIP_FRAME } from '@/components/dashboard/chip-frame';
+import { INLINE_REF_ICON_SLOT, INLINE_REF_UNDERLINE, MentionSpan } from '@/components/dashboard/inline-ref';
 import { FileTypeIcon } from '@/components/files-git-panel/file-type-icon';
 import { cn } from '@/lib/utils';
 
-function splitPath(path: string): { parent: string; name: string } {
+function baseName(path: string): string {
   const trimmed = path.replace(/[\\/]+$/, '');
   const cut = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'));
-  return cut < 0 ? { parent: '', name: trimmed || path } : { parent: trimmed.slice(0, cut + 1), name: trimmed.slice(cut + 1) };
+  return cut < 0 ? trimmed || path : trimmed.slice(cut + 1);
 }
 
-export function fileChipName(path: string): string {
-  return splitPath(path).name;
-}
-
-export function FileChip({
+/**
+ * A path drawn as part of a line of text: the file-type icon and the name
+ * alone. `link` is one that opens (the reference colour, with the underline
+ * its `group/ref` shows on hover); `plain` is one that doesn't. With
+ * `dragText`, it drags onto a composer as that text.
+ */
+export function FileRefLabel({
   path,
   dir,
-  line,
-  showParent = false,
-  title,
-  className,
+  tone = 'link',
+  dragText,
 }: {
-  /** As written, without a trailing separator. */
   path: string;
   dir: boolean;
-  line?: number;
-  /** Show the folders above the name too, dimmed. */
-  showParent?: boolean;
-  /** Defaults to the full path. */
-  title?: string;
-  className?: string;
+  tone?: 'link' | 'plain';
+  dragText?: string;
 }) {
-  const { parent, name } = splitPath(path);
+  const name = baseName(path);
+  const icon = dir ? (
+    <Folder className="block size-3.5 text-muted-foreground" />
+  ) : (
+    <FileTypeIcon fileName={name} size={14} className="align-top" />
+  );
   return (
-    <span className={cn(CHIP_FRAME, className)} title={title ?? (dir ? `${path}/` : path)}>
-      {dir ? (
-        <Folder className="size-3.5 shrink-0 self-center text-muted-foreground" />
-      ) : (
-        <FileTypeIcon fileName={name} size={14} className="self-center" />
-      )}
-      <span className="flex min-w-0 items-baseline">
-        {showParent && parent && <span className="min-w-0 truncate text-muted-foreground">{parent}</span>}
-        <span className={cn('truncate', showParent && parent && 'shrink-0')}>
-          {name}
-          {line ? <span className="text-muted-foreground">:{line}</span> : null}
-        </span>
-      </span>
-    </span>
+    <MentionSpan dragText={dragText} className={tone === 'link' ? 'text-reference' : 'text-foreground'}>
+      <span className={INLINE_REF_ICON_SLOT}>{icon}</span>
+      <span className={cn('whitespace-nowrap', tone === 'link' && INLINE_REF_UNDERLINE)}>{name}</span>
+    </MentionSpan>
   );
 }

@@ -23,3 +23,15 @@
   height: 0;
 }
 
+
+/* Where a dragged reference or file will go in. It takes no room, so the
+   line doesn't move under the pointer. */
+.chip-textarea-drop-caret {
+  display: inline-block;
+  width: 0;
+  height: 1.2em;
+  margin: 0 -1px;
+  border-left: 2px solid hsl(var(--foreground));
+  vertical-align: text-bottom;
+  pointer-events: none;
+}

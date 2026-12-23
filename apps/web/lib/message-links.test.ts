@@ -4,6 +4,7 @@ import Markdown from 'react-markdown';
 import { describe, test, expect } from 'vitest';
 import {
   classifyWorkspacePath,
+  linkTextNamesFile,
   messageUrlTransform,
   parseMessageLink,
   type MessageLink,
@@ -346,5 +347,17 @@ describe('agent mentions', () => {
   });
   test('a person mention parses as a person chip', () => {
     expect(resolve(`vicoa://user/${id}`)).toEqual({ kind: 'person', userId: id });
+  });
+});
+
+describe('linkTextNamesFile', () => {
+  test('a link with no text, the path or the name stands for the file', () => {
+    expect(linkTextNamesFile('', 'src/config.ts')).toBe(true);
+    expect(linkTextNamesFile(' src/config.ts ', 'src/config.ts')).toBe(true);
+    expect(linkTextNamesFile('config.ts', 'src/config.ts')).toBe(true);
+    expect(linkTextNamesFile('config.ts:12', 'src\\config.ts')).toBe(true);
+  });
+  test('a link with words of its own keeps them', () => {
+    expect(linkTextNamesFile('the config', 'src/config.ts')).toBe(false);
   });
 });
