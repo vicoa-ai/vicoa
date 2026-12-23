@@ -5,6 +5,12 @@ description: Release notes for the Vicoa CLI and daemon — new agent support, b
 
 # Vicoa CLI
 
+### v1.10.13
+23 December, 2026
+- Terminals you open from the app now keep running when the daemon restarts, crashes or is updated, and the app reconnects to them with their recent output. This starts with this version, so updating to it still ends the terminals open at that moment. A terminal that nothing comes back for ends after a few minutes
+- Fix a session started on one of the newest Claude models showing a raw id in the chat's model chip, with the model missing from the chip's list
+- Fix the same for a Codex session started on a hidden model
+
 ### v1.10.12
 22 December, 2026
 - An agent can archive its own session without being cut off. `vicoa session archive "$VICOA_AGENT_INSTANCE_ID"` now archives the session when the current turn ends, so the agent's last reply still reaches the chat, and any message from you cancels the request. A terminal session (`vicoa claude`) is still archived at once
