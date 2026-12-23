@@ -1,7 +1,7 @@
 """Claude's model list when the CLI itself can't be asked.
 
-Claude Code answers a ``list_models`` control request (and carries the same
-list in its ``initialize`` answer); ``model_discovery.claude_entries`` turns
+Claude Code answers a ``list_models`` control request (its ``initialize``
+answer carries only the models built into the CLI); ``model_discovery.claude_entries`` turns
 that into the machine's real list, with each model's efforts. This module is
 the fallback for when there is no answer: the static agent catalog merged with
 the custom models the user configured on this machine, the ``model`` field of

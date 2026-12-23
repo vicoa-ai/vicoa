@@ -1395,7 +1395,7 @@ async def test_discover_and_report_models_patches_available_models():
     async def script_model_list() -> None:
         msg = await session_to_codex.read_message()
         assert msg["method"] == "model/list"
-        assert msg["params"].get("includeHidden") is False
+        assert msg["params"].get("includeHidden") is True
         codex_to_session.feed_message(
             {
                 "jsonrpc": "2.0",
@@ -1409,6 +1409,11 @@ async def test_discover_and_report_models_patches_available_models():
                         },
                         {"id": "gpt-5.6-luna", "displayName": "GPT-5.6-Luna"},
                         {"id": "gpt-5.5", "displayName": "GPT-5.5"},
+                        {
+                            "id": "gpt-5.4-hidden",
+                            "displayName": "GPT-5.4",
+                            "hidden": True,
+                        },
                     ],
                     "nextCursor": None,
                 },
@@ -1438,6 +1443,68 @@ async def test_discover_and_report_models_patches_available_models():
     sc = vicoa_client.patch_calls[0]["session_config"]
     assert sc["available_models"] == session.available_models
     # No explicit spawn pick -> current_model reflects codex's own default.
+    assert sc["current_model"] == "gpt-5.6-terra"
+
+
+async def test_discover_models_reports_the_hidden_model_the_session_runs():
+    """A session started on a hidden model lists that one, and no other hidden
+    model, so the gear can name what it runs."""
+    session_to_codex = FakeCodexPipe()
+    codex_to_session = FakeCodexPipe()
+    transport = CodexTransport(reader=codex_to_session, writer=session_to_codex)
+    vicoa_client = FakeAsyncVicoaClient()
+
+    session = CodexAppServerSession(
+        vicoa_client=vicoa_client,
+        instance_id="inst-hidden",
+        cwd="/tmp/codex-cwd",
+        transport=transport,
+        model="gpt-5.6-terra",
+    )
+
+    async def script_model_list() -> None:
+        msg = await session_to_codex.read_message()
+        codex_to_session.feed_message(
+            {
+                "jsonrpc": "2.0",
+                "id": msg["id"],
+                "result": {
+                    "data": [
+                        {
+                            "id": "gpt-6-luna",
+                            "displayName": "GPT-6-Luna",
+                            "isDefault": True,
+                        },
+                        {
+                            "id": "gpt-5.6-terra",
+                            "displayName": "GPT-5.6-Terra",
+                            "hidden": True,
+                        },
+                        {
+                            "id": "gpt-5.4-hidden",
+                            "displayName": "GPT-5.4",
+                            "hidden": True,
+                        },
+                    ],
+                    "nextCursor": None,
+                },
+            }
+        )
+
+    await transport.start()
+    script_task = asyncio.create_task(script_model_list())
+    try:
+        await asyncio.wait_for(session.discover_and_report_models(), timeout=2.0)
+        await asyncio.wait_for(script_task, timeout=2.0)
+    finally:
+        if not script_task.done():
+            script_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await script_task
+        await session.aclose()
+
+    sc = vicoa_client.patch_calls[0]["session_config"]
+    assert [m["id"] for m in sc["available_models"]] == ["gpt-6-luna", "gpt-5.6-terra"]
     assert sc["current_model"] == "gpt-5.6-terra"
 
 

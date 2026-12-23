@@ -395,10 +395,7 @@ class CodexAppServerSession:
         cursor: Optional[str] = None
         try:
             for _ in range(20):  # bounded pagination guard
-                # Hidden models stay out of the gear: released apps list every
-                # entry they get. The daemon's probe caches them for the
-                # new-session picker, and this report can't remove them there.
-                params: Dict[str, Any] = {"includeHidden": False}
+                params: Dict[str, Any] = {"includeHidden": True}
                 if cursor:
                     params["cursor"] = cursor
                 result = await self.transport.send_request(
@@ -415,15 +412,17 @@ class CodexAppServerSession:
             )
             return
 
-        models = codex_entries(raw_models)
-        default_id = next((m["id"] for m in models if m.get("is_default")), None)
+        entries = codex_entries(raw_models)
+        default_id = next((m["id"] for m in entries if m.get("is_default")), None)
+        # The gear reads current_model (falling back to model).
+        current = self.model or default_id
+        # Released apps list every model they get, so of the hidden ones only
+        # the running one goes in.
+        models = [m for m in entries if not m.get("hidden") or m["id"] == current]
         self.available_models = models
         self.discovered_default_model = default_id
         if not models:
             return
-        # current_model: the user's explicit spawn pick if any, else codex's
-        # own default. The gear reads current_model (falling back to model).
-        current = self.model or default_id
         delta: Dict[str, Any] = {"available_models": models}
         if current:
             delta["current_model"] = current

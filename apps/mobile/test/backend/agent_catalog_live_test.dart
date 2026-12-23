@@ -281,6 +281,41 @@ void main() {
       expect(effortChoices(cursor, _model(cursor, 'gpt-x')).map((e) => e.id), ['low', 'high']);
       expect(effortChoices(cursor, _model(cursor, 'composer-2.5')), isEmpty);
     });
+
+    const machineClaude = [
+      ..._claudeLive,
+      CachedAgentEntry(id: 'claude-sonnet-9-1', label: 'Sonnet 9.1', efforts: ['low', 'high'], isDefault: true),
+    ];
+
+    test("adds the model the session runs from the machine's list when its own lacks it", () {
+      final session = _claudeLive.sublist(0, 3);
+      final claude = sessionGearAgent(agentCatalogFallback(), 'claude', session, runningModelId: 'claude-sonnet-9-1', machineModels: machineClaude)!;
+      expect(pickerModels(claude, 'claude-sonnet-9-1').map((m) => [m.id, m.label]), [
+        ['claude-sonnet-5-5', 'Sonnet 5.5'],
+        ['claude-opus-5-5', 'Opus 5.5'],
+        ['claude-haiku-4-5', 'Haiku 4.5'],
+        ['claude-sonnet-9-1', 'Sonnet 9.1'],
+      ]);
+      expect((effortChoices(claude, _model(claude, 'claude-sonnet-9-1')).map((e) => e.id).toList()..sort()), ['high', 'low']);
+    });
+
+    test("the added model doesn't take the session's default", () {
+      final claude = sessionGearAgent(agentCatalogFallback(), 'claude', _claudeLive.sublist(0, 3), runningModelId: 'claude-sonnet-9-1', machineModels: machineClaude)!;
+      expect(claude.models!.where((m) => m.isDefault).map((m) => m.id), ['claude-sonnet-5-5']);
+    });
+
+    test('adds it to the catalog list when the session reported none', () {
+      final claude = sessionGearAgent(agentCatalogFallback(), 'claude', const [], runningModelId: 'claude-sonnet-9-1', machineModels: machineClaude)!;
+      expect(_ids(claude), [..._ids(agentCatalogFallback().agentById('claude')!), 'claude-sonnet-9-1']);
+    });
+
+    test('leaves the list alone when the session lists the model, or the machine lacks it', () {
+      final session = _claudeLive.sublist(0, 3);
+      final listed = sessionGearAgent(agentCatalogFallback(), 'claude', session, runningModelId: 'claude-opus-5-5', machineModels: machineClaude)!;
+      expect(_ids(listed), [for (final e in session) e.id]);
+      final unknown = sessionGearAgent(agentCatalogFallback(), 'claude', session, runningModelId: 'claude-made-up', machineModels: machineClaude)!;
+      expect(_ids(unknown), [for (final e in session) e.id]);
+    });
   });
 
   group('spawn and summary', () {

@@ -3,6 +3,7 @@ import {
   buildModelControlMessage,
   buildEffortControlMessage,
   extractSessionConfigFromInstance,
+  runningModelUnlisted,
 } from './session-config-utils';
 
 describe('buildModelControlMessage', () => {
@@ -100,5 +101,26 @@ describe('extractSessionConfigFromInstance', () => {
     const result = extractSessionConfigFromInstance({ session_config: { model: 42, thinking_effort: true } });
     expect(result.model).toBeNull();
     expect(result.effort).toBeNull();
+  });
+});
+
+describe('runningModelUnlisted', () => {
+  const reported = [{ id: 'claude-opus-5-5', label: 'Opus 5.5' }];
+
+  test('is false while the running model is on the session\'s list', () => {
+    const instance = { session_config: { model: 'claude-opus-5-5', available_models: reported } };
+    expect(runningModelUnlisted(instance, null)).toBe(false);
+  });
+
+  test('is true for a model the list lacks, picked here or named by the config', () => {
+    const instance = { session_config: { model: 'claude-sonnet-5-6', available_models: reported } };
+    expect(runningModelUnlisted(instance, null)).toBe(true);
+    expect(runningModelUnlisted({ session_config: { model: 'claude-opus-5-5', available_models: reported } }, 'gpt-x')).toBe(true);
+  });
+
+  test('is true before the session reports a list, false with no model at all', () => {
+    expect(runningModelUnlisted({ session_config: { model: 'claude-opus-5-5' } }, null)).toBe(true);
+    expect(runningModelUnlisted({ session_config: {} }, null)).toBe(false);
+    expect(runningModelUnlisted(null, null)).toBe(false);
   });
 });

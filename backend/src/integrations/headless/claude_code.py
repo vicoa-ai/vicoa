@@ -156,6 +156,8 @@ _INTERRUPT_RESULT_TIMEOUT = 15.0
 # leave it hanging.
 _STOP_TASKS_TIMEOUT = 10.0
 
+_LIST_MODELS_TIMEOUT = 15.0
+
 # Status-only watchdog (``_run_status_watchdog``): when autonomous work
 # (background sub-agents, CLI-initiated turns) goes silent for this long with
 # no human reply pending, settle the *status row* to AWAITING_INPUT so the
@@ -1220,28 +1222,43 @@ class HeadlessClaudeRunner:
                 raise  # we were cancelled, not the report
 
     async def _live_models(self) -> list[dict]:
-        """The CLI's own model list, from the SDK's ``initialize`` answer."""
         client = self.claude_client
         if client is None:
             return []
-        try:
-            info = await client.get_server_info()
-        except Exception:
-            self.logger.debug("claude: no server info for models", exc_info=True)
-            return []
-        raw = info.get("models") if isinstance(info, dict) else None
+        raw = await self._request_model_list(client)
+        if raw is None:
+            try:
+                info = await client.get_server_info()
+            except Exception:
+                self.logger.debug("claude: no server info for models", exc_info=True)
+                return []
+            raw = info.get("models") if isinstance(info, dict) else None
         return live_claude_models(raw)
+
+    async def _request_model_list(self, client: ClaudeSDKClient) -> Optional[list]:
+        """The CLI's ``list_models`` answer, or ``None`` if it gave none.
+
+        The ``initialize`` answer carries only the models built into the CLI:
+        Claude Code 2.1.353 listed Opus 5.6 and Sonnet 5.6 in ``list_models``
+        alone. The SDK has no call for ``list_models``, so it goes out on the
+        SDK's own control channel, the one its public calls use.
+        """
+        send = getattr(getattr(client, "_query", None), "_send_control_request", None)
+        if send is None:
+            return None
+        try:
+            body = await send({"subtype": "list_models"}, timeout=_LIST_MODELS_TIMEOUT)
+        # The SDK raises a bare Exception for an error reply and for a timeout.
+        except Exception:
+            self.logger.debug("claude: no list_models answer", exc_info=True)
+            return None
+        models = body.get("models") if isinstance(body, dict) else None
+        return models if isinstance(models, list) else None
 
     async def discover_and_report_models(self) -> None:
         """Report Claude's available models onto ``session_config`` for the
         mid-session gear (and, through the servers process, the machine's
         cached list), mirroring codex's ``discover_and_report_models``.
-
-        The list is the one the CLI gave in its ``initialize`` answer, built
-        exactly as the daemon's probe builds it (``live_claude_models``), so
-        both describe each model with the efforts it takes. A CLI that sent
-        none falls back to the static catalog plus the machine's custom
-        models (``~/.claude/settings.json`` + ``ANTHROPIC_*_MODEL`` env).
 
         Best-effort: any failure leaves ``available_models`` unset and the
         static agent-catalog list stays the picker fallback.

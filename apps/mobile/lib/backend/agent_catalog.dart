@@ -847,6 +847,8 @@ class CachedAgentEntry {
     );
   }
 
+  CachedAgentEntry copyWith({bool? isDefault}) => CachedAgentEntry(id: id, label: label, efforts: efforts, defaultEffort: defaultEffort, isDefault: isDefault ?? this.isDefault, more: more, hidden: hidden, family: family, familyLabel: familyLabel, effort: effort);
+
   /// Every usable entry of a JSON list, in order.
   static List<CachedAgentEntry> listFromJson(Object? raw) => raw is List ? raw.map(CachedAgentEntry.fromJson).whereType<CachedAgentEntry>().toList() : const [];
 }
@@ -966,10 +968,21 @@ AgentCatalog catalogWithCachedModels(
 /// catalog's "let the agent pick" sentinel means nothing mid-session. The
 /// catalog's own entry when nothing was reported (older daemon); null when
 /// the catalog doesn't know the agent either.
-CatalogAgent? sessionGearAgent(AgentCatalog base, String agentId, List<CachedAgentEntry> live) {
-  if (live.isEmpty) return base.agentById(agentId);
-  final merged = catalogWithCachedModels(base, {agentId: live}).agentById(agentId);
+///
+/// When that list lacks [runningModelId] (an older daemon's can), it is added
+/// from [machineModels], the machine's cached list.
+CatalogAgent? sessionGearAgent(AgentCatalog base, String agentId, List<CachedAgentEntry> live, {String? runningModelId, List<CachedAgentEntry>? machineModels}) {
+  final catalogAgent = base.agentById(agentId);
+  final listedIds = live.isNotEmpty ? [for (final e in live) e.id] : [for (final m in catalogAgent?.models ?? const <CatalogModel>[]) m.id];
+  final running = runningModelId != null && !listedIds.contains(runningModelId) ? machineModels?.where((m) => m.id == runningModelId).firstOrNull?.copyWith(isDefault: false) : null;
+  if (live.isEmpty) {
+    if (catalogAgent == null || running == null) return catalogAgent;
+    final row = catalogWithCachedModels(base, {agentId: [running]}).agentById(agentId)?.models?.where((m) => m.id == running.id).firstOrNull;
+    return row == null ? catalogAgent : catalogAgent.copyWith(models: [...?catalogAgent.models, row]);
+  }
+  final entries = running == null ? live : [...live, running];
+  final merged = catalogWithCachedModels(base, {agentId: entries}).agentById(agentId);
   if (merged == null) return null;
-  final liveIds = {for (final e in live) e.id};
-  return merged.copyWith(models: [for (final m in merged.models ?? const <CatalogModel>[]) if (liveIds.contains(m.id)) m]);
+  final ids = {for (final e in entries) e.id};
+  return merged.copyWith(models: [for (final m in merged.models ?? const <CatalogModel>[]) if (ids.contains(m.id)) m]);
 }

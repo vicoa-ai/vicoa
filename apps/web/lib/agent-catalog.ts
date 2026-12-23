@@ -306,6 +306,39 @@ function cachedModesAsPermissionModes(modes: CachedAgentEntry[] | undefined): Ca
 }
 
 /**
+ * The agent a running session's model picker offers: the models the session
+ * reported, each with what the catalog knows about it, else the catalog's own
+ * list. The catalog's "let the agent pick" sentinel means nothing mid-session,
+ * so it is left out. When that list lacks `runningModelId` (an older daemon's
+ * can), it is added from `machineModels`, the machine's cached list.
+ */
+export function runningSessionAgent(
+  catalog: AgentCatalog,
+  agentId: string,
+  sessionModels: CachedAgentEntry[],
+  runningModelId: string | null | undefined,
+  machineModels: CachedAgentEntry[] | undefined,
+): CatalogAgent | undefined {
+  const base = agentById(catalog, agentId);
+  const listedIds = sessionModels.length > 0 ? sessionModels.map((m) => m.id) : (base?.models ?? []).map((m) => m.id);
+  const fromMachine = runningModelId && !listedIds.includes(runningModelId)
+    ? machineModels?.find((m) => m.id === runningModelId)
+    : undefined;
+  const running = fromMachine ? { ...fromMachine, is_default: undefined } : undefined;
+  if (sessionModels.length === 0) {
+    if (!base || !running) return base;
+    const row = agentById(catalogWithCachedModels(catalog, { [agentId]: [running] }), agentId)
+      ?.models?.find((m) => m.id === running.id);
+    return row ? { ...base, models: [...(base.models ?? []), row] } : base;
+  }
+  const entries = running ? [...sessionModels, running] : sessionModels;
+  const merged = agentById(catalogWithCachedModels(catalog, { [agentId]: entries }), agentId);
+  if (!merged) return undefined;
+  const ids = new Set(entries.map((m) => m.id));
+  return { ...merged, models: (merged.models ?? []).filter((m) => ids.has(m.id)) };
+}
+
+/**
  * Per-agent selected config. Persisted to localStorage per plan §3.5; built
  * into `metadata` on the spawn-session RPC per §3.6.
  */
