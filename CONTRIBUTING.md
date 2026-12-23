@@ -73,6 +73,22 @@ See [`backend/README.md`](./backend/README.md) and
 [`SELF_HOSTING.md`](./SELF_HOSTING.md) for the full list of environment
 variables and how to generate local auth keys.
 
+### The whole stack in one terminal
+
+`scripts/dev-up.sh` starts Postgres, the backend and server
+(`backend/dev-start.sh`), the web app and a daemon signed in to that backend,
+with each line of output tagged with the process it came from. Ctrl-C stops
+everything it started. It needs `make dev-install` (below) and `pnpm` on your
+PATH; `--help` lists the options.
+
+```bash
+scripts/dev-up.sh                    # web app on port 3000
+scripts/dev-up.sh --web-port 3002    # when 3000 is taken
+```
+
+A backend already running on ports 8000 and 8080 is used as it is and left
+running on the way out.
+
 ### Backend · CLI · daemon (Python)
 
 ```bash
