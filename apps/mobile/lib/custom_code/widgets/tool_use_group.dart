@@ -51,6 +51,7 @@ class ToolUseSummary {
   final DiffStat? diffStat;
 
   bool get isShell => name == 'Bash' || name == 'Exec';
+  bool get isMcp => name.startsWith('mcp__');
   bool get isFile => fileName != null && fileName!.isNotEmpty;
 }
 
@@ -169,8 +170,9 @@ bool isCollapsibleToolUseMessage({
 /// Builds the aggregate, sentence-cased label for a run of tool uses — e.g.
 /// "Run 2 commands, edit 2 files, read a file". Distinct tools are listed in
 /// first-use order; file tools count distinct paths; shell tools become
-/// "Run a command"/"Run N commands". Falls back to "N tool uses" when nothing
-/// parses. English-only (matches the vicoa-web source).
+/// "Run a command"/"Run N commands", and MCP calls "make N MCP calls". Falls
+/// back to "N tool uses" when nothing parses. English-only (matches the
+/// vicoa-web source).
 String describeToolRun(List<ToolUseSummary> tools) {
   if (tools.isEmpty) return '';
 
@@ -190,6 +192,10 @@ String describeToolRun(List<ToolUseSummary> tools) {
       key = 'shell';
       verbs[key] = 'run';
       nouns[key] = 'command';
+    } else if (t.isMcp) {
+      key = 'mcp';
+      verbs[key] = 'make';
+      nouns[key] = 'MCP call';
     } else if (t.isFile) {
       key = 'file:${t.name}';
       verbs[key] = t.name.toLowerCase();
@@ -218,7 +224,8 @@ String describeToolRun(List<ToolUseSummary> tools) {
       final n = noun == 'file'
           ? (distinctFiles[key]?.length ?? occurrences[key]!)
           : occurrences[key]!;
-      parts.add(n == 1 ? '$verb a $noun' : '$verb $n ${noun}s');
+      final article = noun == 'MCP call' ? 'an' : 'a';
+      parts.add(n == 1 ? '$verb $article $noun' : '$verb $n ${noun}s');
     }
   }
 
