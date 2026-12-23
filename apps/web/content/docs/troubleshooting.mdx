@@ -61,90 +61,18 @@ ERROR: Could not find a version that satisfies the requirement vicoa (from versi
 ERROR: No matching distribution found for vicoa
 ```
 
-This means your Python version is older than 3.10, which is required for Vicoa.
+This means your Python version is older than 3.10, which Vicoa needs.
 
-**Solution**: Check and upgrade your Python version:
-
-#### Step 1: Check your current Python version
-```bash
-python --version
-# or
-python3 --version
-```
-
-#### Step 2: Upgrade Python
-
-**On macOS**:
-```bash
-# Option 1: Using Homebrew (recommended)
-brew install python@3.11
-
-# Option 2: Using pyenv for version management
-brew install pyenv
-pyenv install 3.11.0
-pyenv global 3.11.0
-
-# Option 3: Download from python.org
-# Visit https://www.python.org/downloads/macos/
-```
-
-**On Ubuntu/Debian**: Ubuntu 22.04 and Debian 12 already come with Python 3.10 or newer. On Ubuntu 20.04 (Python 3.8) and Debian 11 (Python 3.9), let [uv](https://docs.astral.sh/uv/) download its own Python 3.12 and install Vicoa with it, in place of Step 3:
+**Solution**: You don't have to upgrade your Python. On Linux and on a Mac with Apple silicon, install Vicoa with [uv](https://docs.astral.sh/uv/), which downloads its own Python 3.12 for Vicoa and leaves the system's alone:
 ```bash
 curl -LsSf https://astral.sh/uv/install.sh | sh
 export PATH="$HOME/.local/bin:$PATH"
-uv tool install --python 3.12 --with 'caio<1' vicoa
+uv tool install --python 3.12 vicoa
 vicoa
 ```
-Why the `--with 'caio<1'` part: see [GLIBC version error on Linux](#glibc-version-error-on-linux).
+The same commands work on Ubuntu 20.04, Debian 11, Fedora and RHEL/Rocky 8 and 9, and need no C compiler.
 
-**On CentOS/RHEL/Fedora**:
-```bash
-# For Fedora
-sudo dnf install python3.11 python3.11-pip
-
-# For CentOS/RHEL (enable EPEL first)
-sudo yum install epel-release
-sudo yum install python311 python311-pip
-```
-
-**On Windows**:
-1. Go to [python.org/downloads](https://www.python.org/downloads/)
-2. Download Python 3.11 or later
-3. Run the installer and check "Add Python to PATH"
-4. Restart your command prompt
-
-#### Step 3: Verify installation and install Vicoa
-```bash
-# Check new Python version
-python3.11 --version
-
-# Install Vicoa with the new Python version
-python3.11 -m pip install vicoa
-
-# Run Vicoa
-python3.11 -m vicoa
-# or just
-vicoa
-```
-
-#### Alternative: Use pyenv (recommended for developers)
-```bash
-# Install pyenv
-curl https://pyenv.run | bash
-
-# Add to your shell profile (~/.bashrc, ~/.zshrc)
-echo 'export PATH="$HOME/.pyenv/bin:$PATH"' >> ~/.bashrc
-echo 'eval "$(pyenv init -)"' >> ~/.bashrc
-source ~/.bashrc
-
-# Install and use Python 3.11
-pyenv install 3.11.0
-pyenv global 3.11.0
-
-# Now install Vicoa
-pip install vicoa
-```
-
+On an Intel Mac or on Windows, install the npm package instead, which needs no Python at all: `npm i -g @vicoa/cli` (see [Set up Vicoa](/docs/getting-started)).
 
 ### Invalid requirement: '&&'
 
@@ -330,16 +258,14 @@ The pip package needs Python 3.10 or newer, and these systems come with an older
 ```bash
 curl -LsSf https://astral.sh/uv/install.sh | sh
 export PATH="$HOME/.local/bin:$PATH"
-uv tool install --python 3.12 --with 'caio<1' vicoa
+uv tool install --python 3.12 vicoa
 vicoa
 ```
-
-Keep the `--with 'caio<1'` part. Newer versions of that library have no pre-built package for glibc older than 2.34, so the install would have to compile it, which fails on a server without a C compiler.
 
 #### Alternative: Use pip directly
 If you already have Python 3.10 or newer with pip (on RHEL/Rocky 8 and 9, `sudo dnf install python3.12 python3.12-pip`):
 ```bash
-python3.12 -m pip install vicoa 'caio<1'
+python3.12 -m pip install vicoa
 vicoa
 ```
 
