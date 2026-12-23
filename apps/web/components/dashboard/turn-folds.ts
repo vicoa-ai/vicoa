@@ -67,6 +67,52 @@ function duration(prompt: MessageResponse, reply: MessageResponse): number | nul
   return Number.isFinite(ms) && ms >= 0 ? ms : null;
 }
 
+// Measured over about 600 turns: under 1% of progress notes reach 200, and a
+// closing remark after an answer mostly stays under 300.
+const CLOSING_REMARK_MAX_LENGTH = 300;
+const ANSWER_MIN_LENGTH = 200;
+const ANSWER_TO_REMARK_RATIO = 2;
+const MAX_TOOLS_BEFORE_REMARK = 3;
+
+const CJK_CHARACTER = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu;
+
+/** Length in Latin characters; a CJK character says about as much as three. */
+function readingLength(message: MessageResponse): number {
+  const text = getMessageVisibleText(message).trim();
+  return text.length + 2 * (text.match(CJK_CHARACTER)?.length ?? 0);
+}
+
+function toolCount(item: TranscriptItem): number {
+  if (item.type === 'tool-group' || item.type === 'subagent-group') return item.messages.length;
+  return item.type === 'message' && !parseThinkingPayload(item.message) ? 1 : 0;
+}
+
+function answerBeforeClosingRemark(
+  items: TranscriptItem[],
+  roles: RowRole[],
+  start: number,
+  lastReply: number,
+): number {
+  const remark = items[lastReply];
+  if (remark.type !== 'message') return -1;
+  const remarkLength = readingLength(remark.message);
+  if (remarkLength > CLOSING_REMARK_MAX_LENGTH) return -1;
+  const answerLength = Math.max(ANSWER_MIN_LENGTH, remarkLength * ANSWER_TO_REMARK_RATIO);
+  let tools = 0;
+  for (let index = lastReply - 1; index > start; index--) {
+    const item = items[index];
+    if (roles[index] === 'work') {
+      tools += toolCount(item);
+      if (tools > MAX_TOOLS_BEFORE_REMARK) return -1;
+    } else if (roles[index] === 'reply' && item.type === 'message') {
+      if (readingLength(item.message) >= answerLength) return index;
+    } else {
+      return -1;
+    }
+  }
+  return -1;
+}
+
 export function computeTurnFolds(items: TranscriptItem[], options: { lastTurnLive: boolean }): TurnFold[] {
   const roles = items.map(roleOf);
   const userIndices = roles.flatMap((role, index) => (role === 'user' ? [index] : []));
@@ -83,8 +129,10 @@ export function computeTurnFolds(items: TranscriptItem[], options: { lastTurnLiv
       }
     }
     if (lastReply < 0) return;
+    const answer = answerBeforeClosingRemark(items, roles, start, lastReply);
     const hiddenKeys: string[] = [];
     for (let index = start + 1; index < lastReply; index++) {
+      if (index === answer) continue;
       const item = items[index];
       const asked = item.type === 'message' && item.message.requires_user_input;
       if (roles[index] === 'work' || (roles[index] === 'reply' && !asked)) hiddenKeys.push(item.key);

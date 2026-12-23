@@ -79,6 +79,56 @@ describe('computeTurnFolds', () => {
     expect(fold.hiddenKeys).toEqual(['tools-t1', 'tools-t2']);
   });
 
+  describe('an answer followed by a short closing remark', () => {
+    const answer = agent('answer', 'The cookie expires before the refresh call runs. '.repeat(6));
+    const hidden = (...messages: MessageResponse[]) => {
+      const turn = [user('u1'), tool('t0', '/a'), ...messages].map((message) => ({ ...message, created_at: at() }));
+      return computeTurnFolds(build(turn), { lastTurnLive: false }).flatMap((fold) => fold.hiddenKeys);
+    };
+
+    it('stays on screen with the remark', () => {
+      expect(hidden(answer, agent('end', 'Saved.'))).toEqual(['tools-t0']);
+      expect(hidden(answer, thought('th1'), tool('t1', '/b'), agent('end', 'Saved.'))).toEqual([
+        'tools-t0',
+        'th1',
+        'tools-t1',
+      ]);
+    });
+
+    it('is found past a short note between the two', () => {
+      expect(hidden(answer, tool('t1', '/b'), agent('note', 'Saving it.'), tool('t2', '/c'), agent('end', 'Saved.'))).toEqual([
+        'tools-t0',
+        'tools-t1',
+        'note',
+        'tools-t2',
+      ]);
+    });
+
+    it('counts a Chinese answer by what it says, not by its characters', () => {
+      const chinese = agent('answer', '登录状态在刷新请求之前就过期了，所以用户会被登出。'.repeat(4));
+      expect(hidden(chinese, tool('t1', '/b'), agent('end', '已保存。'))).toEqual(['tools-t0', 'tools-t1']);
+    });
+
+    it('stays through three tool calls and folds after a fourth', () => {
+      const work = [tool('t1', '/b'), tool('t2', '/c'), tool('t3', '/d')];
+      const end = agent('end', 'Fixed.');
+      expect(hidden(answer, ...work, end)).toEqual(['tools-t0', 'tools-t1']);
+      expect(hidden(answer, ...work, tool('t4', '/e'), end)).toEqual(['tools-t0', 'answer', 'tools-t1']);
+    });
+
+    it('folds when the last reply is an answer of its own', () => {
+      const summary = agent('end', 'Logins now survive the refresh, and the test covers it. '.repeat(6));
+      expect(hidden(answer, tool('t1', '/b'), summary)).toEqual(['tools-t0', 'answer', 'tools-t1']);
+    });
+
+    it('does not mistake a progress note for one', () => {
+      expect(hidden(agent('note', 'Looking at how the session cookie is set.'), agent('end', 'Done.'))).toEqual([
+        'tools-t0',
+        'note',
+      ]);
+    });
+  });
+
   it('measures from the prompt to the last reply', () => {
     const items = build([user('u1'), tool('t1', '/a'), agent('a1', 'Done.', {}, 64)]);
     const [fold] = computeTurnFolds(items, { lastTurnLive: false });
