@@ -1,19 +1,14 @@
 'use client';
 
 /**
- * Settings → Providers: the coding agents one machine can run. Mounted by both
- * the web settings page and the desktop settings surface.
+ * Settings → Providers: the coding agents one machine can run.
  *
- * Two views, both addressed by the URL so they survive a reload and
- * back/forward: `?tab=providers` lists a machine's providers, one line each,
- * and `?tab=providers&agent=<id>` is one of them: whether it works, its
- * version, its models, and Remove. `&machine=<id>` picks the machine.
+ * `?tab=providers` lists one machine's providers, `&agent=<id>` opens one of
+ * them, `&machine=<id>` picks the machine. In the URL so a view survives a
+ * reload and back/forward.
  *
- * Install opens the agent's own guide. The daemon looks for each CLI only when
- * asked, so the page asks when it opens and whenever the user comes back to it.
- * Add writes a catalog entry's launch command into the machine's
- * `~/.vicoa/config.json`, and Check starts the agent once and runs the
- * handshake a session would.
+ * The daemon looks for each CLI only when asked, so the page asks when it opens
+ * and whenever the user comes back to it.
  */
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -68,11 +63,8 @@ import { RpcError } from '@/lib/ws-client';
 
 /** Heartbeats age: without a refetch an open page would show every machine offline. */
 const MACHINES_REFRESH_MS = 30_000;
-/** While a check or an update runs. */
 const STATUS_POLL_MS = 2_000;
-/** Coming back to the page looks for new CLIs at most this often. */
-const LOOK_AGAIN_MS = 10_000;
-/** After Install, the page keeps looking for this long. */
+const SCAN_AGAIN_MS = 10_000;
 const INSTALL_WAIT_MS = 10 * 60_000;
 
 /** `font-mono` is Geist Sans in this app (globals.css). */
@@ -115,7 +107,6 @@ function Row({
   label: string;
   problem?: boolean;
   hint?: ReactNode;
-  /** What a CLI printed; goes under the whole row. */
   output?: string;
   children?: ReactNode;
 }) {
@@ -148,8 +139,8 @@ export function ProvidersSettingsSection() {
   const providerId = searchParams.get('agent');
   const askedMachineId = searchParams.get('machine');
 
-  // The shared key, but not `useMachines`: that one fetches nothing in the
-  // logged-out desktop app, where the local daemon answers this for itself.
+  // Not `useMachines`: it fetches nothing in the logged-out desktop app, where
+  // the local daemon answers this for itself.
   const {
     data: machines,
     error: machinesError,
@@ -204,29 +195,29 @@ export function ProvidersSettingsSection() {
     [mutateMachines],
   );
 
-  const lookedAt = useRef(0);
-  const look = useCallback(async () => {
+  const scannedAt = useRef(0);
+  const scanAgents = useCallback(async () => {
     if (!canScan || !machineId) return;
-    lookedAt.current = Date.now();
+    scannedAt.current = Date.now();
     await applyAgents(machineId, await rpcScanAgents(machineId));
   }, [applyAgents, canScan, machineId]);
 
   useEffect(() => {
-    const lookQuietly = () => {
-      if (document.visibilityState !== 'visible' || Date.now() - lookedAt.current < LOOK_AGAIN_MS) return;
-      look().catch(() => {
-        // Nobody asked for this look; the list keeps what the machine last reported.
+    const scanQuietly = () => {
+      if (document.visibilityState !== 'visible' || Date.now() - scannedAt.current < SCAN_AGAIN_MS) return;
+      scanAgents().catch(() => {
+        // Nobody asked for this scan; the list keeps what the machine last reported.
       });
     };
-    lookedAt.current = 0;
-    lookQuietly();
-    window.addEventListener('focus', lookQuietly);
-    document.addEventListener('visibilitychange', lookQuietly);
+    scannedAt.current = 0;
+    scanQuietly();
+    window.addEventListener('focus', scanQuietly);
+    document.addEventListener('visibilitychange', scanQuietly);
     return () => {
-      window.removeEventListener('focus', lookQuietly);
-      document.removeEventListener('visibilitychange', lookQuietly);
+      window.removeEventListener('focus', scanQuietly);
+      document.removeEventListener('visibilitychange', scanQuietly);
     };
-  }, [look]);
+  }, [scanAgents]);
 
   const [refreshing, setRefreshing] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -261,7 +252,7 @@ export function ProvidersSettingsSection() {
   const refresh = async () => {
     setRefreshing(true);
     try {
-      await look();
+      await scanAgents();
       void mutateStatuses();
       void mutateModels();
     } catch (err) {
@@ -303,7 +294,7 @@ export function ProvidersSettingsSection() {
         listed={providers?.find((p) => p.id === providerId)}
         canConfigure={canConfigure}
         status={statuses?.[providerId]}
-        onLook={look}
+        onScanAgents={scanAgents}
         onStatus={canStatus ? () => mutateStatuses() : null}
         onModels={(models) =>
           void mutateModels(
@@ -483,25 +474,20 @@ function ProviderDetail({
   listed,
   canConfigure,
   status,
-  onLook,
+  onScanAgents,
   onStatus,
   onModels,
   onRemove,
 }: {
   machine: MachineSummary;
   online: boolean;
-  /** The provider as the machine lists it now. */
   listed: MachineProvider | undefined;
-  /** The machine's daemon answers Check and Remove. */
   canConfigure: boolean;
   status: AgentStatus | undefined;
-  /** Look for newly installed CLIs. */
-  onLook: () => Promise<void>;
+  onScanAgents: () => Promise<void>;
   /** Read `status` again; null when the machine's daemon reports none. */
   onStatus: (() => Promise<unknown>) | null;
-  /** A check listed the provider's models. */
   onModels: (models: CachedAgentEntry[]) => void;
-  /** Resolves to whether it was removed; the caller leaves this page then. */
   onRemove: (provider: MachineProvider) => Promise<boolean>;
 }) {
   // An older daemon answers a check directly and reports none afterwards.
@@ -532,7 +518,7 @@ function ProviderDetail({
   };
 
   const canCheck = !!provider?.installed && canConfigure && canProbeProvider(provider);
-  const waitForInstall = useInstallWait(provider?.installed ?? false, onLook, () => {
+  const waitForInstall = useInstallWait(provider?.installed ?? false, onScanAgents, () => {
     if (canCheck && provider) void runCheck(provider.id);
   });
 
@@ -643,15 +629,11 @@ function ProviderDetail({
   );
 }
 
-/**
- * Looks for the CLI every few seconds once Install was pressed, until it turns
- * up (`onFound`) or the wait runs out.
- */
-function useInstallWait(installed: boolean, onLook: () => Promise<void>, onFound: () => void) {
+function useInstallWait(installed: boolean, onScanAgents: () => Promise<void>, onFound: () => void) {
   const [waiting, setWaiting] = useState(false);
-  const latest = useRef({ onLook, onFound });
+  const latest = useRef({ onScanAgents, onFound });
   useEffect(() => {
-    latest.current = { onLook, onFound };
+    latest.current = { onScanAgents, onFound };
   });
   useEffect(() => {
     if (!waiting) return;
@@ -660,14 +642,14 @@ function useInstallWait(installed: boolean, onLook: () => Promise<void>, onFound
       latest.current.onFound();
       return;
     }
-    const look = window.setInterval(() => {
-      latest.current.onLook().catch(() => {
-        // The next look asks again.
+    const scan = window.setInterval(() => {
+      latest.current.onScanAgents().catch(() => {
+        // The next scan asks again.
       });
-    }, LOOK_AGAIN_MS);
+    }, SCAN_AGAIN_MS);
     const giveUp = window.setTimeout(() => setWaiting(false), INSTALL_WAIT_MS);
     return () => {
-      window.clearInterval(look);
+      window.clearInterval(scan);
       window.clearTimeout(giveUp);
     };
   }, [installed, waiting]);
@@ -796,7 +778,7 @@ function CheckRow({
       <Row
         label={failedCheckStage(check)}
         hint={check.error}
-        // The daemon's sentence already ends with the last line.
+        // `check.error` already ends with the last of these lines.
         output={check.stderr && check.stderr.length > 1 ? check.stderr.join('\n') : undefined}
       >
         {again}

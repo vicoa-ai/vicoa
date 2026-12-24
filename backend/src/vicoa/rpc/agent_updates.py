@@ -1,9 +1,7 @@
 """Which version of each agent CLI this machine runs, and updating it.
 
-Read when someone opens Settings → Providers (the ``agent-status`` RPC), never
-on a timer: a version is a subprocess and the newest release is a web request.
-Both are remembered, the version until the binary changes and the release for
-an hour.
+A version costs a subprocess and the newest release a web request, so both are
+remembered.
 
 An update runs the CLI's own updater (``codex update``), which knows how it was
 installed. It is offered only for a CLI the user installed: Vicoa's own copies
@@ -36,7 +34,6 @@ UPDATE_TIMEOUT_SECONDS = 15 * 60.0
 RELEASE_TIMEOUT_SECONDS = 5.0
 RELEASE_KEPT_SECONDS = 60 * 60.0
 RELEASE_RETRY_SECONDS = 5 * 60.0
-#: How long a finished update is still news.
 UPDATE_KEPT_SECONDS = 10 * 60.0
 _OUTPUT_LINES = 40
 
@@ -45,8 +42,6 @@ _VERSION_RE = re.compile(r"\d+(?:\.\d+)+(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?")
 
 @dataclass(frozen=True)
 class Updater:
-    """How one agent's CLI updates itself."""
-
     args: tuple[str, ...]
     npm_package: str
     #: Its updater also upgrades a Homebrew install.
@@ -66,17 +61,11 @@ UPDATERS: Mapping[str, Updater] = {
 
 
 def parse_version(text: str) -> Optional[str]:
-    """The version in a CLI's ``--version`` output."""
     match = _VERSION_RE.search(text)
     return match.group(0) if match else None
 
 
 def is_newer(candidate: str, installed: str) -> bool:
-    """Whether ``candidate`` is a later release than ``installed``.
-
-    A prerelease comes before the release with the same numbers.
-    """
-
     def key(version: str) -> tuple[list[int], bool]:
         numbers, _, prerelease = version.partition("-")
         return [int(n) for n in numbers.split(".")], not prerelease
@@ -85,7 +74,7 @@ def is_newer(candidate: str, installed: str) -> bool:
 
 
 def release_channel(agent: str) -> str:
-    """The npm tag ``agent``'s updater follows: Claude Code has a setting for it."""
+    """The npm tag ``agent``'s updater installs from; Claude Code has a setting for it."""
     if agent != "claude":
         return "latest"
     try:
@@ -97,10 +86,7 @@ def release_channel(agent: str) -> str:
 
 
 def release_url(agent: str, binary: str, *, channel: str = "latest") -> Optional[str]:
-    """Where to read the newest version ``agent``'s updater would install.
-
-    None when there is no updater for this install.
-    """
+    """None when ``agent``'s updater can't upgrade this install."""
     updater = UPDATERS.get(agent)
     if updater is None:
         return None
@@ -114,7 +100,7 @@ def release_url(agent: str, binary: str, *, channel: str = "latest") -> Optional
 
 
 def fetch_release(url: str) -> Optional[str]:
-    """The version a release feed names (npm and Homebrew both say ``version``)."""
+    """npm and Homebrew both put it under ``version``."""
     try:
         response = requests.get(
             url, headers={"User-Agent": "vicoa"}, timeout=RELEASE_TIMEOUT_SECONDS
@@ -143,13 +129,7 @@ class _Update:
 
 
 class AgentUpdates:
-    """Versions and updates for one daemon's agents. Thread-safe.
-
-    ``binary_for`` resolves the CLI whose version is the agent's (None when
-    there is none to ask), ``env_for`` the environment to run it with,
-    ``ships_with_vicoa`` whether a CLI is Vicoa's own copy, and ``on_updated``
-    is told when an updater finished.
-    """
+    """Thread-safe. ``binary_for`` returns None for an agent with no CLI of its own to ask."""
 
     def __init__(
         self,
@@ -173,8 +153,6 @@ class AgentUpdates:
         self._updates: dict[str, _Update] = {}
 
     def status(self, agent: str) -> dict[str, Any]:
-        """``version``, ``latest`` when an update can be started (never for
-        Vicoa's own copy), and ``update`` for the last one started."""
         update = self._updates.get(agent)
         if update is not None and update.phase == "running":
             # The CLI is being replaced under us; don't run it.
@@ -195,7 +173,6 @@ class AgentUpdates:
         return result
 
     def status_many(self, agents: Iterable[str]) -> dict[str, dict[str, Any]]:
-        """``status`` for each agent, asked at the same time."""
         wanted = list(dict.fromkeys(agents))
         if not wanted:
             return {}
@@ -288,7 +265,8 @@ class AgentUpdates:
     def _run(
         self, agent: str, command: list[str], binary: str, update: _Update
     ) -> None:
-        # Its own session, so a daemon restart doesn't cut an install in half.
+        # `terminate_tree` kills the whole process group, which would otherwise
+        # be the daemon's.
         own_session: dict[str, Any] = (
             {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)}
             if os.name == "nt"

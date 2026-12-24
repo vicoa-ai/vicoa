@@ -14,10 +14,6 @@ import { addableProviders } from '@/lib/provider-settings';
 
 const CUSTOM_AGENTS_GUIDE_URL = 'https://vicoa.ai/docs/agents/custom-agents';
 
-/**
- * The catalog of agents a machine doesn't have in its config yet, each with
- * Add. Render it only while it is open, which is what clears the search.
- */
 export function AddProviderDialog({
   catalog,
   machine,
@@ -27,7 +23,7 @@ export function AddProviderDialog({
 }: {
   catalog: AgentCatalog;
   machine: MachineSummary;
-  /** Resolves to whether the provider was added; the caller reports a failure. */
+  /** False when it failed, which the caller has already reported. */
   onAdd: (entry: AcpCatalogEntry) => Promise<boolean>;
   onAdded: (entry: AcpCatalogEntry) => void;
   onClose: () => void;
@@ -36,8 +32,7 @@ export function AddProviderDialog({
   const [addingId, setAddingId] = useState<string | null>(null);
   const addable = useMemo(() => addableProviders(catalog, machine, search), [catalog, machine, search]);
 
-  // An add can outlive the dialog. Going to the new provider's page then would
-  // pull the user off whatever they went back to.
+  // An add can outlive the dialog, and by then the user may be on another page.
   const openRef = useRef(false);
   useEffect(() => {
     openRef.current = true;

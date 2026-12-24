@@ -1,8 +1,3 @@
-/**
- * What Settings → Providers shows for one machine, worked out from the agent
- * catalog, the machine's own report of its agents, and its cached model lists.
- */
-
 import {
   customAgentLabel,
   isDeferModelId,
@@ -19,23 +14,18 @@ import { isMachineOnline } from '@/lib/session-liveness';
 export interface MachineProvider {
   id: string;
   label: string;
-  /** Built-in (Vicoa ships the integration) or added to this machine's config. */
   source: 'builtin' | 'config';
   installed: boolean;
-  /** Models the machine last listed for it, without the ones the agent hides. */
   models: CachedAgentEntry[];
-  /** The catalog entry it was added from, when there still is one. */
   entry?: AcpCatalogEntry;
 }
 
-/** The provider list for `machineId`; a provider's own page is `providerSetupHref`. */
 export function providersSettingsHref(machineId: string | null): string {
   const params = new URLSearchParams({ tab: 'providers' });
   if (machineId) params.set('machine', machineId);
   return `/dashboard/settings?${params.toString()}`;
 }
 
-/** The first of `preferred` that is still a machine, else the first one online. */
 export function pickMachine(
   machines: readonly MachineSummary[],
   preferred: readonly (string | null)[],
@@ -47,10 +37,7 @@ export function pickMachine(
   return machines.find((m) => isMachineOnline(m)) ?? machines[0] ?? null;
 }
 
-/**
- * The machine list with one machine's report of its agents replaced, so a row
- * changes as soon as the daemon answers. A null label drops that id's label.
- */
+/** A null label drops that id's label. */
 export function withMachineAgents(
   machines: readonly MachineSummary[],
   machineId: string,
@@ -73,12 +60,7 @@ export function withMachineAgents(
   });
 }
 
-/**
- * Every provider the machine has or could have: installed ones first, then the
- * ones someone added whose CLI is missing, then the built-ins it lacks. Null
- * when the machine never reported its agents (an old daemon), which is not the
- * same as having none.
- */
+/** Null when the machine never reported its agents (an old daemon), which is not the same as having none. */
 export function machineProviders(
   catalog: AgentCatalog,
   machine: MachineSummary,
@@ -110,7 +92,6 @@ export function machineProviders(
   ];
 }
 
-/** The line under a provider's name; `attention` when the user has something to fix. */
 export function providerSummary(
   provider: Pick<MachineProvider, 'installed' | 'models'>,
   status: AgentStatus | undefined,
@@ -135,12 +116,10 @@ export function failedCheckLabel(check: Pick<ProviderCheck, 'auth_required'>): s
   return check.auth_required ? 'Sign in needed' : 'Check failed';
 }
 
-/** Whether the daemon is still working on something `agent-status` reports. */
 export function isAgentStatusBusy(statuses: Record<string, AgentStatus> | undefined): boolean {
   return Object.values(statuses ?? {}).some((s) => s.check?.running || s.update?.phase === 'running');
 }
 
-/** Catalog entries the machine does not list yet, narrowed by the search text. */
 export function addableProviders(
   catalog: AgentCatalog,
   machine: MachineSummary,
@@ -156,18 +135,15 @@ export function addableProviders(
 }
 
 export interface InstallTarget {
-  /** Set when the agent itself downloads on first use and only its launcher is missing. */
+  /** npx and uvx download the agent themselves, so only they need installing. */
   launcher?: 'Node.js' | 'uv';
-  /** The install guide; absent for an agent written into the config by hand. */
   url?: string;
 }
 
-/** The agent's own setup guide: installing it and signing in. */
 export function setupGuideUrl(provider: Pick<MachineProvider, 'id' | 'entry'>): string | undefined {
   return installInfoFor(provider.id)?.docsUrl ?? provider.entry?.install_url;
 }
 
-/** What to install for a provider the machine lacks, and where its guide is. */
 export function installTarget(provider: Pick<MachineProvider, 'id' | 'entry'>): InstallTarget {
   const program = provider.entry?.command[0];
   if (program === 'npx') return { launcher: 'Node.js', url: 'https://nodejs.org/en/download' };

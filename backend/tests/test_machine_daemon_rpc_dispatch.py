@@ -931,7 +931,6 @@ def test_agent_update_dispatched(daemon: MachineDaemon, monkeypatch):
 def test_agent_cli_skips_a_provider_from_the_config(
     daemon: MachineDaemon, monkeypatch: pytest.MonkeyPatch
 ):
-    """`npx --version` is npm's version, not the agent's."""
     import dataclasses
 
     from integrations.headless.generic_acp import GENERIC_ACP_AGENTS

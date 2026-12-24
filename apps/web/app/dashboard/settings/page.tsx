@@ -164,8 +164,7 @@ function SettingsContent() {
 
   const getNavHref = (tabId: string) => {
     const params = new URLSearchParams(searchParams.toString());
-    // Drop the per-pane params so a static tab never carries a stale
-    // project id / section / team id / provider over from another pane.
+    // Drop the per-pane params so a static tab never carries one over from another pane.
     params.delete('projectId');
     params.delete('section');
     params.delete('teamId');

@@ -3153,8 +3153,8 @@ class MachineDaemon:
         matters because a restart would kill the machine's live sessions.
 
         Not cheap: `find_npm_cli` falls back to an `npm config get prefix`
-        subprocess per miss. Call it on an explicit user action or a finished
-        install, never on a timer.
+        subprocess per miss. Call it on an explicit user action, a finished
+        install, or for a limited time while waiting for one.
 
         Returns the fresh map directly so the caller doesn't need a cloud
         round-trip; the push to `machines.machine_metadata` is what lets *other*
@@ -3186,10 +3186,10 @@ class MachineDaemon:
         return {"agents": statuses}
 
     def _agent_cli(self, agent: str) -> str | None:
-        """The CLI whose version is ``agent``'s, on this machine.
+        """The CLI to ask for ``agent``'s version.
 
-        None for a provider from the user's config: its command may be a
-        launcher (`npx`) or a script, whose own version says nothing.
+        None for a provider from the user's config: `npx --version` is npm's
+        version, not the agent's.
         """
         spec = effective_acp_agents().get(agent)
         if spec is None:

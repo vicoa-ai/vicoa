@@ -279,7 +279,6 @@ def keep_traffic_local() -> None:
 
 
 def release_feeds() -> dict[str, str]:
-    """Release feed URL -> agent, for the agents this checkout can update."""
     try:
         from vicoa.rpc.agent_updates import UPDATERS
     except ImportError:  # a daemon from before versions were reported

@@ -476,10 +476,8 @@ def provider_probe(
 
 
 class ProviderChecks:
-    """The probes one daemon runs, and how each provider's last one went.
-
-    One probe per provider at a time: a second caller gets the first one's
-    answer, so opening a provider right after adding it doesn't start the agent
+    """One probe per provider at a time: a second caller gets the first one's
+    answer, so using a provider right after adding it doesn't start the agent
     twice. ``on_result`` sees every answer before anyone else does.
     """
 
@@ -513,15 +511,14 @@ class ProviderChecks:
             raise
         with self._lock:
             del self._running[provider_id]
-            # Not installed is the machine's to report, and it changes unseen.
+            # A missing CLI is not kept: `available_agents` already says so, and
+            # installing it later would not clear this.
             if result.get("installed"):
                 self._last[provider_id] = (self._clock(), result)
         mine.set_result(result)
         return result
 
     def start(self, provider_id: str) -> None:
-        """``run`` on a thread of its own; ``status`` follows it."""
-
         def _run() -> None:
             try:
                 self.run(provider_id)
@@ -537,7 +534,6 @@ class ProviderChecks:
             self._last.pop(provider_id, None)
 
     def status(self, provider_id: str) -> Optional[dict[str, Any]]:
-        """``{"running": True}``, the last answer's outcome, or None."""
         with self._lock:
             if provider_id in self._running:
                 return {"running": True}

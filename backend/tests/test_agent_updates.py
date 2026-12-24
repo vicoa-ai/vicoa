@@ -1,5 +1,3 @@
-"""Agent CLI versions and updates: what is asked, what is offered, what an update reports."""
-
 from __future__ import annotations
 
 import os
@@ -21,8 +19,6 @@ pytestmark = pytest.mark.skipif(
 
 
 def _cli(path: Path, version: str, update: str = "exit 0") -> Path:
-    """A CLI that answers ``--version`` from a file next to it, counts the
-    asks, and runs ``update`` for anything else."""
     path.parent.mkdir(parents=True, exist_ok=True)
     (path.parent / "version").write_text(version)
     path.write_text(
@@ -151,7 +147,9 @@ def test_homebrew_installs_follow_the_cask(tmp_path: Path) -> None:
         release_url("codex", str(link))
         == "https://formulae.brew.sh/api/cask/codex.json"
     )
-    # Homebrew's OpenCode is OpenCode 2, which Vicoa doesn't drive.
+
+
+def test_homebrew_opencode_2_gets_no_update(tmp_path: Path) -> None:
     formula = tmp_path / "Cellar" / "opencode" / "2.5.1" / "bin" / "opencode"
     assert release_url("opencode", str(_cli(formula, "2.5.1"))) is None
 

@@ -15,7 +15,6 @@ describe('machineSupportsProviderConfig', () => {
     expect(
       machineSupportsProviderConfig({ metadata: { capabilities: ['agent-scan', PROVIDER_CONFIG_CAPABILITY] } }),
     ).toBe(true);
-    // An old daemon: never offer an Add that would fail `no_handler`.
     expect(machineSupportsProviderConfig({ metadata: { capabilities: ['agent-scan'] } })).toBe(false);
     expect(machineSupportsProviderConfig({ metadata: null })).toBe(false);
     expect(machineSupportsProviderConfig(null)).toBe(false);

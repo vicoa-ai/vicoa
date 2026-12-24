@@ -1,12 +1,11 @@
 /**
- * Settings → Providers' Add / Remove / Check / Update: the `provider-*` and
- * `agent-*` daemon RPCs.
+ * The `provider-*`, `agent-status` and `agent-update` daemon RPCs behind
+ * Settings → Providers.
  *
  * A provider is machine-local — an entry in that machine's
  * `~/.vicoa/config.json` — so every call is routed to one machine, the way
  * `scan-agents` is. The daemon advertises `provider-config` in its
- * capabilities when these RPCs are routable (old daemons don't, and the page
- * then falls back to copy-the-install-command text). Mirrors
+ * capabilities when these RPCs are routable (old daemons don't). Mirrors
  * lib/desktop-agent-scan.ts; see backend `vicoa/rpc/provider_ops.py` for the
  * shapes.
  */
@@ -35,7 +34,7 @@ export function machineSupportsProviderConfig(machine: MachineLike): boolean {
   return Array.isArray(caps) && caps.some((c) => String(c) === PROVIDER_CONFIG_CAPABILITY);
 }
 
-/** The daemon routes `agent-status` and `agent-update` (backend `vicoa/rpc/agent_updates.py`). */
+/** The daemon routes `agent-status` and `agent-update`, and `provider-probe` takes `background`. */
 export const AGENT_STATUS_CAPABILITY = 'agent-status';
 
 export function machineSupportsAgentStatus(machine: MachineLike): boolean {
@@ -84,7 +83,6 @@ export interface ProviderProbeResult {
   auth_methods?: string[];
   models?: { id: string; label: string }[];
   modes?: { id: string; label: string }[];
-  /** It started, but needs signing in. */
   auth_required?: boolean;
   /** What to run in a terminal to sign in, when the agent names a command. */
   auth_command?: string;
@@ -92,7 +90,6 @@ export interface ProviderProbeResult {
   auth_message?: string;
 }
 
-/** How a provider's last check went, or that one is running. */
 export interface ProviderCheck
   extends Partial<
     Pick<
@@ -187,7 +184,6 @@ export async function rpcStartProviderCheck(machineId: string, providerId: strin
   unwrap(await getRpcClient(machineId).callRpc(machineId, 'provider-probe', params));
 }
 
-/** Versions, updates and last checks. Runs each CLI's `--version`, so not for a timer. */
 export async function rpcAgentStatus(machineId: string, agents: string[]): Promise<Record<string, AgentStatus>> {
   const result = await getRpcClient(machineId).callRpc(machineId, 'agent-status', { agents });
   return unwrap<{ agents?: Record<string, AgentStatus> }>(result).agents ?? {};
@@ -198,7 +194,6 @@ export async function rpcAgentUpdate(machineId: string, agent: string): Promise<
   unwrap(await getRpcClient(machineId).callRpc(machineId, 'agent-update', { agent }));
 }
 
-/** Where a failed check stopped; `check.error` has the daemon's reason. */
 export function failedCheckStage(check: Pick<ProviderCheck, 'stage'>): string {
   const stages: Record<ProviderProbeResult['stage'], string> = {
     binary: 'Not installed',
