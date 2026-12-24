@@ -698,16 +698,15 @@ class CodexNativeRunner:
                 "codex_native: control command setting=%s value=%s", setting, value
             )
             if setting == "interrupt":
-                # Post the notice BEFORE interrupting. Every agent-message
-                # POST runs through create_agent_message, which re-opens the
-                # row as ACTIVE whenever requires_user_input is False — so a
-                # notice sent afterwards would undo the AWAITING_INPUT that
-                # turn/completed (or interrupt() itself) is about to write.
+                had_goal = self.session.goal_status == GOAL_ACTIVE
+                interrupted = await self.session.interrupt()
                 notice = "Interrupted · What should Codex do instead?"
-                if self.session.goal_status == GOAL_ACTIVE:
+                if had_goal and self.session.goal_status != GOAL_ACTIVE:
                     notice += "\n\nThe goal is paused; `/goal resume` continues it."
                 await self._send_feedback_message(notice)
-                await self.session.interrupt()
+                # Posting the notice re-opened the row as ACTIVE.
+                if not interrupted or not self.session.turn_open:
+                    await self.session.mark_awaiting_input()
             elif setting == "model" and value:
                 # CodexAppServerSession reads .model on every turn/start, so
                 # mutating the field makes the next turn use the new model.

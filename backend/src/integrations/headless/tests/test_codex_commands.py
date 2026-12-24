@@ -451,6 +451,8 @@ class _CommandSession(_FakeSession):
         super().__init__()
         self.active_turn_id: Optional[str] = None
         self.goal_status: Optional[str] = None
+        self.can_pause = True
+        self.turn_open = False
         self.ran: List[str] = []
         self.steered: List[str] = []
 
@@ -458,8 +460,14 @@ class _CommandSession(_FakeSession):
         self.ran.append(text)
         await super().deliver_user_message(text, attachments)
 
-    async def interrupt(self) -> None:
+    async def interrupt(self) -> bool:
         self.ran.append("<interrupt>")
+        if self.goal_status == "active" and self.can_pause:
+            self.goal_status = "paused"
+        return True
+
+    async def mark_awaiting_input(self) -> None:
+        return None
 
     async def compact(self) -> None:
         self.ran.append("<compact>")
@@ -556,10 +564,13 @@ async def test_a_command_with_a_file_is_an_ordinary_message() -> None:
     assert runner._turn_queue.qsize() == 1
 
 
-async def test_stopping_a_goal_says_it_is_paused() -> None:
+@pytest.mark.parametrize("can_pause", [True, False])
+async def test_stop_says_the_goal_is_paused_only_when_it_is(can_pause: bool) -> None:
     session = _CommandSession()
     session.goal_status = "active"
+    session.can_pause = can_pause
     runner = _build_runner(session)
     await runner._route(json.dumps({"type": "control", "setting": "interrupt"}))
     assert session.ran == ["<interrupt>"]
-    assert "/goal resume" in runner.vicoa_client.sent_messages[0]["content"]
+    notice = runner.vicoa_client.sent_messages[0]["content"]
+    assert ("/goal resume" in notice) is can_pause

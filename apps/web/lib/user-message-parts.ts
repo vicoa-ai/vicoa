@@ -25,8 +25,6 @@ export interface ParsedUserMessage {
   body: UserMessagePart[];
   /** "Add to chat" passages sent under the message. */
   passages: PickedPassage[];
-  /** The reference details block, as sent (header included), or null. */
-  referenceContext: string | null;
 }
 
 const RULE = '\n\n---\n';
@@ -100,6 +98,15 @@ function slugify(label: string): string {
   return slug.slice(0, MAX_TOKEN_CHARS).replace(/-+$/, '');
 }
 
+function referenceEntries(block: string | null): string[] {
+  if (!block) return [];
+  return block
+    .slice(REFERENCE_BLOCK_HEADER.length)
+    .split(/\n\n(?=(?:Task|Session|Automation) )/)
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+}
+
 const UUID = /\bid: ([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b/i;
 
 /**
@@ -109,10 +116,7 @@ const UUID = /\bid: ([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
  */
 function tokensFromContext(block: string | null): Map<string, { kind: ReferenceKind; id: string }> {
   const tokens = new Map<string, { kind: ReferenceKind; id: string }>();
-  if (!block) return tokens;
-  const entries = block.slice(REFERENCE_BLOCK_HEADER.length).split(/\n\n(?=(?:Task|Session|Automation) )/);
-  for (const entry of entries) {
-    const text = entry.trim();
+  for (const text of referenceEntries(block)) {
     const id = UUID.exec(text)?.[1]?.toLowerCase();
     if (!id) continue;
     const keyed = /^Task ([A-Z][A-Z0-9]*-\d+): /.exec(text);
@@ -191,13 +195,29 @@ export function fileMentionText(path: string): string {
   return `@"${path.replace(/["\\]/g, '\\$&')}"`;
 }
 
+/** The bubble leaves out the reference details: they are for the agent. */
 export function parseUserMessage(text: string): ParsedUserMessage {
   const { body, passages, references } = splitBlocks(text);
+  if (references && !body && !passages) return { body: [{ kind: 'text', text: references }], passages: [] };
   return {
     body: parseUserBody(body, references),
     passages: passages ? parsePassages(passages) : [],
-    referenceContext: references,
   };
+}
+
+export function withoutReferenceDetails(text: string): string {
+  const { body, passages, references } = splitBlocks(text);
+  if (!references || (!body && !passages)) return text;
+  return text.slice(0, -(RULE.length + references.length));
+}
+
+/** Adds each reference's heading: its chip shows the title, but the link only
+ *  holds `#VIC-42`. */
+export function userMessageSearchText(text: string): string {
+  const shown = withoutReferenceDetails(text);
+  if (shown === text) return text;
+  const headings = referenceEntries(splitBlocks(text).references).map((entry) => entry.split('\n', 1)[0]);
+  return [shown, ...headings].join('\n');
 }
 
 /** What the person typed, for putting a queued message back in the composer. */

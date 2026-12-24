@@ -1,7 +1,15 @@
 import { describe, expect, it, test } from 'vitest';
 import { appendAnnotations, createAnnotation } from './chat-annotations';
 import { composeOutgoingMessage, type ComposerReference } from './composer-references';
-import { fileMentionText, parsePassages, parseUserBody, parseUserMessage, userMessageBody } from './user-message-parts';
+import {
+  fileMentionText,
+  parsePassages,
+  parseUserBody,
+  parseUserMessage,
+  userMessageBody,
+  userMessageSearchText,
+  withoutReferenceDetails,
+} from './user-message-parts';
 
 const TASK_ID = '11111111-2222-4333-8444-555555555555';
 const SESSION_ID = '66666666-7777-4888-9999-aaaaaaaaaaaa';
@@ -22,7 +30,7 @@ const sessionRef: ComposerReference = {
 };
 
 describe('parseUserMessage', () => {
-  test('a reference link becomes a chip and the details block is set aside', () => {
+  test('a reference link becomes a chip and the details block is left out', () => {
     const sent = composeOutgoingMessage(`look at [#VIC-42](/dashboard/tasks/${TASK_ID}) please`, [taskRef]);
     const parsed = parseUserMessage(sent);
     expect(parsed.body).toEqual([
@@ -35,7 +43,6 @@ describe('parseUserMessage', () => {
       },
       { kind: 'text', text: ' please' },
     ]);
-    expect(parsed.referenceContext?.startsWith('Referenced with # in Vicoa:')).toBe(true);
     expect(parsed.passages).toEqual([]);
   });
 
@@ -66,7 +73,11 @@ describe('parseUserMessage', () => {
       { quote: 'line one\nline two', comment: 'too long' },
       { quote: 'another', comment: '' },
     ]);
-    expect(parsed.referenceContext).not.toBeNull();
+  });
+
+  test('a message that is only reference details shows them', () => {
+    const sent = composeOutgoingMessage('', [taskRef]);
+    expect(parseUserMessage(sent)).toEqual({ body: [{ kind: 'text', text: sent }], passages: [] });
   });
 
   test('only passages, nothing typed', () => {
@@ -83,6 +94,37 @@ describe('parseUserMessage', () => {
   test('userMessageBody keeps only what was typed', () => {
     const sent = composeOutgoingMessage(appendAnnotations('hi', [createAnnotation('q')]), [taskRef]);
     expect(userMessageBody(sent)).toBe('hi');
+  });
+});
+
+describe('withoutReferenceDetails', () => {
+  test('leaves the typed text and the passages as sent', () => {
+    const typed = appendAnnotations(`fix [#VIC-42](/dashboard/tasks/${TASK_ID})`, [createAnnotation('q')]);
+    expect(withoutReferenceDetails(composeOutgoingMessage(typed, [taskRef, sessionRef]))).toBe(typed);
+  });
+
+  test('a message without references, or with nothing else, is unchanged', () => {
+    expect(withoutReferenceDetails('first\n\n---\nsecond')).toBe('first\n\n---\nsecond');
+    const onlyDetails = composeOutgoingMessage('', [taskRef]);
+    expect(withoutReferenceDetails(onlyDetails)).toBe(onlyDetails);
+  });
+});
+
+describe('userMessageSearchText', () => {
+  const text = userMessageSearchText(
+    composeOutgoingMessage(`look at [#VIC-42](/dashboard/tasks/${TASK_ID})`, [taskRef, sessionRef]),
+  );
+
+  test('finds what was typed and the titles on the chips', () => {
+    expect(text).toContain('look at');
+    expect(text).toContain('Fix the diff editor');
+    expect(text).toContain('Review the sidebar');
+  });
+
+  test('does not find the rest of the details', () => {
+    expect(text).not.toContain('status: todo');
+    expect(text).not.toContain('agent: claude');
+    expect(text).not.toContain('Referenced with');
   });
 });
 

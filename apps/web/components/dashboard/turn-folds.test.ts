@@ -56,6 +56,86 @@ describe('computeTurnFolds', () => {
     expect(computeTurnFolds(items, { lastTurnLive: false }).map((fold) => fold.key)).toEqual(['fold-u1', 'fold-u2']);
   });
 
+  describe('a turn the user stopped', () => {
+    const STOP = 'Stop current task. {"type":"control","setting":"interrupt"}';
+    const MODEL = 'Change the model to opus. {"type":"control","setting":"model","value":"opus"}';
+    const turn = () => [user('u1'), agent('a1', 'Looking.'), tool('t1', '/a'), agent('a2', 'Found it.'), tool('t2', '/b')];
+    const interrupted = () => agent('i1', 'Interrupted · What should Claude do instead?');
+    const foldsOf = (messages: MessageResponse[], lastTurnLive = false) =>
+      computeTurnFolds(build(messages), { lastTurnLive });
+
+    it('stays open from the press until the next prompt', () => {
+      expect(foldsOf([...turn(), user('s1', STOP)], true)).toEqual([]);
+      expect(foldsOf([...turn(), user('s1', STOP), interrupted()])).toEqual([]);
+      const [fold] = foldsOf([...turn(), user('s1', STOP), interrupted(), user('u2')], true);
+      expect(fold.key).toBe('fold-u1');
+      expect(fold.hiddenKeys).toEqual(['tools-t1']);
+    });
+
+    it('stays open through a settings change', () => {
+      expect(foldsOf([...turn(), user('s1', STOP), interrupted(), user('m1', MODEL)])).toEqual([]);
+      expect(foldsOf([...turn(), user('m1', MODEL)], true)).toEqual([]);
+    });
+
+    it('goes back only as far as the last question the user answered', () => {
+      const messages = [
+        ...turn(),
+        user('q1', 'Q: Which one?\nA: The first. {"type":"control","action":"persist_only"}'),
+        agent('a3', 'Taking the first.'),
+        tool('t3', '/c'),
+        agent('a4', 'Nearly there.'),
+        user('s1', STOP),
+      ];
+      expect(foldsOf(messages, true).map((fold) => fold.key)).toEqual(['fold-u1']);
+    });
+
+    it('leaves the turns before it folded', () => {
+      const earlier = [user('u0'), tool('t0', '/z'), agent('a0', 'Done.')];
+      expect(foldsOf([...earlier, ...turn(), user('s1', STOP), interrupted()]).map((fold) => fold.key)).toEqual([
+        'fold-u0',
+      ]);
+    });
+  });
+
+  describe('a message steered into a running turn', () => {
+    const steer = (id: string) =>
+      agent(id, 'I will do that part.', {
+        sender_type: 'user',
+        message_metadata: { queue: { status: 'consumed', steered: true, consumed_at: at() } },
+      });
+    const hidden = (messages: MessageResponse[]) =>
+      computeTurnFolds(build(messages), { lastTurnLive: false }).map((fold) => fold.hiddenKeys);
+    const work = () => [
+      user('u1'),
+      agent('a1', 'Both are committed.'),
+      thought('th1'),
+      tool('t1', '/a'),
+      agent('a2', 'Opening the browser.'),
+    ];
+
+    it('keeps the prose above it and the first reply below it', () => {
+      expect(
+        hidden([
+          ...work(),
+          steer('s1'),
+          tool('t2', '/b'),
+          agent('a3', 'OK, that part is yours.'),
+          tool('t3', '/c'),
+          agent('a4', 'Checking the draft.'),
+          tool('t4', '/d'),
+          agent('a5', 'Done.'),
+        ]),
+      ).toEqual([
+        ['th1', 'tools-t1'],
+        ['tools-t2', 'tools-t3', 'a4', 'tools-t4'],
+      ]);
+    });
+
+    it('folds the prose of a turn that ended before the next prompt', () => {
+      expect(hidden([...work(), user('u2'), agent('a3', 'Sure.')])).toEqual([['a1', 'th1', 'tools-t1']]);
+    });
+  });
+
   it('makes no fold for a turn that is only its reply, or that has no reply', () => {
     const items = build([user('u1'), agent('a1', 'Sure.'), user('u2'), tool('t1', '/a'), tool('t2', '/b')]);
     expect(computeTurnFolds(items, { lastTurnLive: false })).toEqual([]);

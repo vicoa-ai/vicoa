@@ -4,13 +4,13 @@
  * The find bar searches the in-memory transcript rather than the DOM, so it
  * must look at everything a row would show once fully expanded — otherwise
  * text that only appears after expanding a collapsed tool use / sub-agent /
- * thinking row is unfindable. `getMessageVisibleText` alone covers only the
+ * thinking row is unfindable. `getMessageFindText` alone covers only the
  * prose of a plain message; these helpers add the tool-use detail (command,
  * output, diff) and the grouped rows' children.
  */
 
 import type { MessageResponse } from '@/lib/backend-api';
-import { getInlineReasoning, getMessageVisibleText } from '@/components/dashboard/chat-message-item';
+import { getInlineReasoning, getMessageFindText } from '@/components/dashboard/chat-message-item';
 import {
   isToolUseContent,
   parseToolUse,
@@ -36,7 +36,7 @@ export type SearchableChatItem =
  * the collapsed row.
  */
 export function getMessageSearchText(message: MessageResponse, agentType: ToolUseAgentType): string {
-  const visible = getMessageVisibleText(message);
+  const visible = getMessageFindText(message);
   if (!isToolUseContent(visible)) {
     // A reply's inline reasoning sits in a Thinking card above it, which
     // opens on a match — so it is findable like a thinking row.

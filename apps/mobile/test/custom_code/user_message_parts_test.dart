@@ -30,8 +30,14 @@ void main() {
     });
   });
 
-  test('referenceDetailsText drops the header', () {
-    expect(referenceDetailsText(_block), startsWith('Task VIC-42: Fix the diff editor'));
+  group('userMessageShown', () {
+    test('leaves out the details, and still links a bare token they name', () {
+      expect(userMessageShown('look at #VIC-42\n\n---\n$_block'), 'look at [#VIC-42](/dashboard/tasks/$_task)');
+    });
+
+    test('a message that is only a block shows it', () {
+      expect(userMessageShown(_block), _block);
+    });
   });
 
   group('linkLegacyReferences', () {

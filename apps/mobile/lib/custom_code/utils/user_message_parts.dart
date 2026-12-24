@@ -16,9 +16,6 @@ const String _rule = '\n\n---\n';
   return (body: text.substring(0, at), references: text.substring(at + _rule.length));
 }
 
-/// The block's entries, without its header line.
-String referenceDetailsText(String block) => block.startsWith(referenceBlockHeader) ? block.substring(referenceBlockHeader.length).trim() : block.trim();
-
 const int _maxTokenChars = 32;
 
 /// The backend's `slugify_token`: how a message sent before references were
@@ -68,6 +65,13 @@ String linkLegacyReferences(String body, String? references) {
     final target = tokens[token] ?? tokens[token.toLowerCase()];
     return target == null ? m.group(0)! : referenceLinkMarkdown(target, m.group(0)!);
   });
+}
+
+/// The bubble leaves out the reference details: they are for the agent.
+String userMessageShown(String text) {
+  final split = splitReferenceBlock(text);
+  if (split.body.trim().isEmpty) return text;
+  return linkLegacyReferences(split.body, split.references);
 }
 
 /// The typed text with each reference link as its label, for a one-line

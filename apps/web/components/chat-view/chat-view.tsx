@@ -75,6 +75,8 @@ import { useArchiveSession } from '@/components/dashboard/archive-session';
 import { ShareLinkDialog } from '@/components/dashboard/share-link-dialog';
 import { useSessionOperations, useCopyToClipboard } from '@/lib/hooks/use-session-operations';
 import { useNow, useSessionLiveness } from '@/lib/hooks/use-session-liveness';
+import { useStopRequest } from '@/lib/hooks/use-stop-request';
+import { useMachines } from '@/lib/use-machines';
 import { toast } from '@/lib/toast';
 import { forgetSession, restoreSession } from '@/lib/session-cache';
 import { blocksSending, isClosedByDesign, liveStateHint } from '@/lib/session-liveness';
@@ -1255,21 +1257,6 @@ export function ChatView({
     });
   }, [postMessageToInstance]);
 
-  const handleInterrupt = useCallback(() => {
-    // Optimistic row first, same as a normal send: the Stop should land in
-    // the transcript the moment it's pressed, ahead of the POST round-trip,
-    // so the order the user sees matches the order things happened —
-    // "Stop current task." and then the agent's "Interrupted" reply.
-    const content = buildInterruptControlMessage();
-    const optimisticId = addOptimisticUserMessage(content);
-    postMessageToInstance(content).catch(err => {
-      console.error('Failed to send interrupt:', err);
-      // Nothing was delivered, so leaving the row would claim a stop that
-      // never happened.
-      removeOptimisticMessage(optimisticId);
-    });
-  }, [addOptimisticUserMessage, postMessageToInstance, removeOptimisticMessage]);
-
   const handleCopySessionId = useCallback(async () => {
     await copySessionId(instance?.id || instanceId);
   }, [instance?.id, instanceId, copySessionId]);
@@ -1339,7 +1326,9 @@ export function ChatView({
   // or archived session has no agent by design and already has its own
   // placeholder and disabled state — don't override either.
   const livenessNow = useNow();
-  const chatLiveState = useSessionLiveness(isStoredCopy ? null : instance);
+  const { machines } = useMachines(isOwner);
+  const machine = machines?.find((m) => m.machine_id === instance?.machine_id);
+  const chatLiveState = useSessionLiveness(isStoredCopy ? null : instance, machine);
   const chatSessionClosed = isClosedByDesign(instance?.status);
   const canResume = !isStoredCopy && canResumeSession(instance, chatLiveState);
   const resumeBlocked = resumeBlockedReason(instance, chatLiveState);
@@ -1403,13 +1392,38 @@ export function ChatView({
   // local mirror — it flips true the instant a message is sent, so Stop shows
   // without waiting for the server's ACTIVE write; the status check covers a
   // turn that was already running when the page loaded.
-  const agentIsWorking =
+  const turnOpen =
     isAgentThinking || instance?.status === 'ACTIVE' || instance?.status === 'STARTING';
+  const agentGone = livenessBlocksSending && !isResuming;
+  const agentIsWorking = turnOpen && !agentGone;
   const onAgentWorkingChangeRef = useRef(onAgentWorkingChange);
   onAgentWorkingChangeRef.current = onAgentWorkingChange;
   useEffect(() => {
     onAgentWorkingChangeRef.current?.(agentIsWorking);
   }, [agentIsWorking]);
+
+  const { stopping, begin: beginStop, cancel: cancelStop } = useStopRequest(agentIsWorking, () =>
+    toast.error("Couldn't stop the agent yet", {
+      description: "It hasn't answered. The stop will reach it once it reconnects.",
+    }),
+  );
+  const handleInterrupt = useCallback(() => {
+    beginStop();
+    // Optimistic row first, same as a normal send: the Stop should land in
+    // the transcript the moment it's pressed, ahead of the POST round-trip,
+    // so the order the user sees matches the order things happened —
+    // "Stop current task." and then the agent's "Interrupted" reply.
+    const content = buildInterruptControlMessage();
+    const optimisticId = addOptimisticUserMessage(content);
+    postMessageToInstance(content).catch(err => {
+      console.error('Failed to send interrupt:', err);
+      // Nothing was delivered, so leaving the row would claim a stop that
+      // never happened.
+      removeOptimisticMessage(optimisticId);
+      cancelStop();
+      toast.error("Couldn't stop the agent");
+    });
+  }, [addOptimisticUserMessage, postMessageToInstance, removeOptimisticMessage, beginStop, cancelStop]);
 
   const allMessages = useMemo(() => {
     const messages = instance?.messages ?? [];
@@ -1685,15 +1699,17 @@ export function ChatView({
   // preserve scroll position when older history is prepended. The "working…"
   // indicator is NOT a row here — it lives inside the list's fixed-height
   // Footer (see VIRTUOSO_COMPONENTS), so it never resizes the list.
-  const showVibing = showThinking && thinkingSettingEnabled !== false;
+  const showVibing = showThinking && thinkingSettingEnabled !== false && !agentGone;
 
   const unfoldedItems = useMemo<ChatItem[]>(
     () => buildTranscriptItems(groupedMessages, { agentTypeName: instance?.agent_type_name }),
     [groupedMessages, instance?.agent_type_name],
   );
   const turnFolds = useMemo(
-    () => computeTurnFolds(unfoldedItems, { lastTurnLive: agentIsWorking }),
-    [unfoldedItems, agentIsWorking],
+    // Not `agentIsWorking`: a computer that sleeps mid-turn would fold the turn
+    // away and unfold it on waking.
+    () => computeTurnFolds(unfoldedItems, { lastTurnLive: turnOpen }),
+    [unfoldedItems, turnOpen],
   );
 
   // Avatar + name over the first prompt of each run by one person, in a
@@ -2857,6 +2873,7 @@ export function ChatView({
                 controlSettingsReadOnly={!isOwner || resumeOnSend || isStoredCopy}
                 onInterrupt={handleInterrupt}
                 agentActive={agentIsWorking && !isStoredCopy}
+                stopping={stopping}
                 instanceId={instanceId}
                 agentType={agentType}
                 commandAgent={commandAgentId(instance.session_config?.agent, instance.agent_type_name)}

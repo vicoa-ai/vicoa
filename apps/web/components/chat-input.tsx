@@ -115,6 +115,7 @@ interface ChatInputProps {
   // (as long as the composer is empty) so stopping is one tap on the control
   // the thumb is already on.
   agentActive?: boolean;
+  stopping?: boolean;
   instanceId?: string | null;
   agentType?: AgentType;
   // The agent whose `/` commands to offer (`commandAgentId`). `agentType` would
@@ -199,6 +200,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
   controlSettingsReadOnly = false,
   onInterrupt,
   agentActive = false,
+  stopping = false,
   instanceId = null,
   agentType = 'claude',
   commandAgent,
@@ -359,6 +361,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
     hasComposerContent,
     disabled,
   });
+  const stopLabel = stopping ? 'Stopping' : 'Stop current task';
 
   // Revoke any leftover preview object URLs on unmount.
   useEffect(() => () => {
@@ -1024,8 +1027,8 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
             sending — typing always restores Send. */}
         <Button
           onClick={showStopButton ? onInterrupt : handleSendMessage}
-          title={showStopButton ? 'Stop current task' : undefined}
-          aria-label={showStopButton ? 'Stop current task' : 'Send message'}
+          title={showStopButton ? stopLabel : undefined}
+          aria-label={showStopButton ? stopLabel : 'Send message'}
           disabled={
             showStopButton
               ? false
@@ -1039,7 +1042,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
           size="icon"
           className="shrink-0 rounded-full w-7 h-7 p-0 border-0 focus:outline-none focus:ring-0 focus-visible:ring-0 focus-visible:border-transparent focus-visible:outline-none"
         >
-          {isSending ? (
+          {isSending || (showStopButton && stopping) ? (
             <RefreshCw className="w-3.5 h-3.5 animate-spin" />
           ) : showStopButton ? (
             // `size-*`, not `w-*`/`h-*`: the Button base class carries

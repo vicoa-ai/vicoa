@@ -65,6 +65,8 @@ const String _waitingForInputMessage = 'Waiting for your input...';
 const List<String> _webPreviewLinkKeywords = ['trycloudflare.com', 'ngrok'];
 final RegExp _webUrlRegex = RegExp(r'''https?://[^\s<>"'`]+''', caseSensitive: false);
 
+enum StopResult { stopped, unanswered, notSent }
+
 class AgentChatModel extends FlutterFlowModel<AgentChatWidget>
     with FileMentionMixin, SlashCommandMixin, ComposerReferenceMixin, ChatAnnotationsMixin {
   final Map<String, DebugDataField> debugGeneratorVariables = {};
@@ -1893,16 +1895,32 @@ String? latestWebPreviewUrl;
     }
   }
 
-  Future<void> sendInterrupt() async {
-    if (instanceId == null) return;
+  /// A reachable agent answers well inside this.
+  static const Duration stopAnswerTimeout = Duration(seconds: 5);
+  static const Duration _stopPollInterval = Duration(milliseconds: 250);
 
-    final requestMessage = _buildInterruptControlMessage();
+  bool _awaitingStopAnswer = false;
 
+  /// Sends a Stop and waits until the turn ends or [stopAnswerTimeout] passes.
+  /// Null for a repeat press: the first one reports the answer.
+  Future<StopResult?> sendInterrupt() async {
+    final id = instanceId;
+    if (id == null) return StopResult.notSent;
+
+    final sent = await actions.apiChatWithAgent(id, _buildInterruptControlMessage()) != null;
+    if (!sent) return StopResult.notSent;
+    if (_awaitingStopAnswer) return null;
+    _awaitingStopAnswer = true;
     try {
-      await actions.apiChatWithAgent(instanceId!, requestMessage);
-      debugPrint('Interrupt sent successfully');
-    } catch (e) {
-      debugPrint('Error sending interrupt: $e');
+      var waited = Duration.zero;
+      while (isAgentWorking) {
+        if (waited >= stopAnswerTimeout) return StopResult.unanswered;
+        await Future<void>.delayed(_stopPollInterval);
+        waited += _stopPollInterval;
+      }
+      return StopResult.stopped;
+    } finally {
+      _awaitingStopAnswer = false;
     }
   }
 
@@ -2585,6 +2603,8 @@ String? latestWebPreviewUrl;
   /// `agentIsWorking`; it turns the composer's Send button into Stop.
   bool get isAgentWorking {
     if (isWaitingForAgentResponse) return true;
+    final agentGone = actions.liveStateBlocksSending(liveState);
+    if (agentGone) return false;
     final status = instanceData?['status']?.toString().toUpperCase();
     return status == 'ACTIVE' || status == 'STARTING';
   }

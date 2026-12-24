@@ -336,9 +336,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get agentChatQueuedSheetTitle => 'Queued messages';
 
   @override
-  String get agentChatReferenceDetails => 'Reference details';
-
-  @override
   String get agentChatRenameFailed =>
       'Failed to rename session. Please try again.';
 
@@ -706,7 +703,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'Session is archived. Configs are read-only.';
 
   @override
+  String get chatInputStopFailed => 'Couldn\'t stop the agent';
+
+  @override
   String get chatInputStopTask => 'Stop current task';
+
+  @override
+  String get chatInputStopUnanswered =>
+      'The agent hasn\'t answered. The stop is saved and will reach it once it reconnects.';
 
   @override
   String get chatOptionsInfo => 'Info';

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:app_settings/app_settings.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -14,6 +16,7 @@ import '/pages/agent_chat/components/chat_usage_indicator.dart';
 import '/pages/agent_chat/components/composer_primary_button.dart';
 import '/pages/agent_chat/components/voice_dictation_bar.dart';
 import '/pages/agent_chat/components/voice_dictation_button.dart';
+import '/pages/common/session_actions.dart';
 import '/pages/new_session/components/agent_config_sheet.dart';
 import '/pages/snack_bar/snack_bar_widget.dart';
 
@@ -415,7 +418,18 @@ class ChatInputArea extends StatelessWidget {
             hasContent: model.messageController.text.trim().isNotEmpty || model.annotations.isNotEmpty || model.pendingAttachments.isNotEmpty),
         onStop: () async {
           HapticFeedback.mediumImpact();
-          await model.sendInterrupt();
+          final result = await model.sendInterrupt();
+          if (!context.mounted) return;
+          final l10n = AppLocalizations.of(context);
+          switch (result) {
+            case StopResult.stopped:
+            case null:
+              break;
+            case StopResult.unanswered:
+              unawaited(SessionActions.showSnack(context, l10n.chatInputStopUnanswered, waitTime: SessionActions.errorSnackMs));
+            case StopResult.notSent:
+              unawaited(SessionActions.showSnack(context, l10n.chatInputStopFailed, waitTime: SessionActions.errorSnackMs));
+          }
         },
         onSend: () async {
           HapticFeedback.mediumImpact();

@@ -1584,6 +1584,131 @@ async def test_interrupt_without_active_turn_settles_awaiting_input():
 
 
 # ---------------------------------------------------------------------------
+# A command that outlives its turn
+# ---------------------------------------------------------------------------
+
+
+def _finished_command(turn_id: str) -> Dict[str, Any]:
+    return {
+        "threadId": "thread-1",
+        "turnId": turn_id,
+        "item": {
+            "type": "commandExecution",
+            "id": "cmd-1",
+            "command": "sleep 12",
+            "status": "completed",
+            "exitCode": 0,
+            "aggregatedOutput": "finished",
+        },
+    }
+
+
+async def test_command_finishing_after_its_turn_leaves_the_session_idle():
+    session, vicoa_client = _idle_session()
+
+    await session._handle_notification("turn/started", {"turn": {"id": "turn-1"}})
+    await session._handle_notification(
+        "turn/completed", {"turn": {"id": "turn-1", "status": "interrupted"}}
+    )
+    vicoa_client.call_log.clear()
+    await session._handle_notification("item/completed", _finished_command("turn-1"))
+
+    assert vicoa_client.call_log == ["send_message", "status:AWAITING_INPUT"]
+    assert vicoa_client.turn_end_writes == []
+
+
+async def test_item_in_a_turn_codex_started_keeps_the_session_active():
+    session, vicoa_client = _idle_session()
+
+    await session._handle_notification("turn/started", {"turn": {"id": "turn-2"}})
+    await session._handle_notification("item/completed", _finished_command("turn-2"))
+
+    assert vicoa_client.call_log == ["status:ACTIVE", "send_message"]
+
+
+async def test_late_command_does_not_settle_the_next_turn():
+    session, vicoa_client = _idle_session()
+
+    session.thread_id = "thread-1"
+    turn = asyncio.create_task(session.on_user_message("next"))
+    await _wait_until(lambda: vicoa_client.call_log == ["status:ACTIVE"])
+    await session._handle_notification("item/completed", _finished_command("turn-1"))
+    turn.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await turn
+
+    assert vicoa_client.call_log == ["status:ACTIVE", "send_message"]
+
+
+async def _started_commands_ended_by_stop(
+    started: Dict[str, str], *, finished: tuple[str, ...] = (), refuse: bool = False
+) -> List[str]:
+    """Stop ``turn-2`` after ``started`` ({process id: turn id}) commands began;
+    return the process ids codex was asked to end."""
+    s2c, c2s = FakeCodexPipe(), FakeCodexPipe()
+    session = CodexAppServerSession(
+        vicoa_client=FakeAsyncVicoaClient(),
+        instance_id="inst-stop-commands",
+        cwd="/tmp/codex-stop-commands-cwd",
+        transport=CodexTransport(reader=c2s, writer=s2c),
+    )
+    ended: List[str] = []
+
+    async def codex() -> None:
+        while True:
+            msg = await s2c.read_message()
+            reply: Dict[str, Any] = {"jsonrpc": "2.0", "id": msg.get("id")}
+            if msg["method"] == "thread/backgroundTerminals/terminate":
+                ended.append(msg["params"]["processId"])
+                if refuse:
+                    c2s.feed_message(
+                        {**reply, "error": {"code": -32601, "message": "unknown"}}
+                    )
+                    continue
+            if msg["method"] == "thread/start":
+                c2s.feed_message({**reply, "result": {"thread": {"id": "thread-1"}}})
+            elif "id" in msg:
+                c2s.feed_message({**reply, "result": {}})
+
+    script = asyncio.create_task(codex())
+    try:
+        await asyncio.wait_for(session.start(), timeout=2.0)
+        session.active_turn_id = "turn-2"
+        for process_id, turn_id in started.items():
+            item = {
+                "type": "commandExecution",
+                "id": f"item-{process_id}",
+                "processId": process_id,
+                "command": "sleep 60",
+                "status": "inProgress",
+            }
+            params = {"threadId": "thread-1", "turnId": turn_id, "item": item}
+            await session._handle_notification("item/started", params)
+            if process_id in finished:
+                await session._handle_notification("item/completed", params)
+        assert await asyncio.wait_for(session.interrupt(), timeout=2.0)
+    finally:
+        script.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await script
+        await session.aclose()
+    return ended
+
+
+async def test_stop_ends_only_the_running_commands_of_the_stopped_turn():
+    ended = await _started_commands_ended_by_stop(
+        {"dev-server": "turn-1", "build": "turn-2", "ls": "turn-2"}, finished=("ls",)
+    )
+    assert ended == ["build"]
+
+
+async def test_stop_works_on_a_codex_that_cannot_end_commands():
+    assert await _started_commands_ended_by_stop({"build": "turn-2"}, refuse=True) == [
+        "build"
+    ]
+
+
+# ---------------------------------------------------------------------------
 # Reasoning items surface as a collapsed "thinking" card: the rendered text
 # still rides in ``content`` (so pre-card clients degrade to inline text) but
 # ``message_metadata.thinking`` marks the row so clients wrap it collapsed.

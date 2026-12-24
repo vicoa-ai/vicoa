@@ -247,7 +247,11 @@ export function resolveLiveState(
   // inventing a verdict. Falls back to `unknown` on a backend that predates
   // `live_state`, so a deploy skew stays silent instead of accusing every
   // session of being dead.
-  return instance.live_state ?? 'unknown';
+  const verdict = instance.live_state ?? 'unknown';
+  const age = ageMs(instance.last_heartbeat_at, now);
+  const snapshotWentStale = isReachable(verdict) && age !== null;
+  if (!snapshotWentStale) return verdict;
+  return age < LIVENESS_STALE_THRESHOLD_MS ? 'reconnecting' : 'unknown';
 }
 
 /** Whether a message sent right now has a live agent to receive it. */

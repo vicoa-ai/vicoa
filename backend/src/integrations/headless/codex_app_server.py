@@ -91,6 +91,7 @@ _STATUS_WATCHDOG_INTERVAL = 30.0
 # turn/start-sent and its response used to just settle status and miss the turn
 # actually starting. Short so Stop still feels responsive.
 _INTERRUPT_IDENTIFY_TIMEOUT = 5.0
+_END_COMMAND_TIMEOUT = 5.0
 
 
 logger = logging.getLogger(__name__)
@@ -256,6 +257,8 @@ class CodexAppServerSession:
         # them.
         self._completed_before_start: "set[Optional[str]]" = set()
         self.goal_status: Optional[str] = None
+        # Commands codex has running: item id -> (turn id, process id).
+        self._running_commands: Dict[str, tuple[str, str]] = {}
         # True between sending ``turn/start`` and it resolving (or failing).
         # ``interrupt`` consults this so a Stop that lands before the turn id
         # arrives waits for identification instead of mis-firing.
@@ -617,10 +620,7 @@ class CodexAppServerSession:
             if self._closed or self.stopping:
                 continue
             # Nothing to settle unless a turn is actually in flight.
-            turn_open = self.active_turn_id is not None or (
-                self._turn_completed is not None and not self._turn_completed.done()
-            )
-            if not turn_open:
+            if not self.turn_open:
                 continue
             # A pending human reply is a legitimate reason for codex to be quiet.
             if (
@@ -698,7 +698,7 @@ class CodexAppServerSession:
         self._auq_registry.cancel_all()
         await self.transport.aclose()
 
-    async def interrupt(self) -> None:
+    async def interrupt(self) -> bool:
         """Cooperatively cancel the in-flight turn (plan \xa712 Layers 1+2).
 
         Order:
@@ -706,6 +706,7 @@ class CodexAppServerSession:
              with ``decision: cancel`` instead of waiting on the user.
           2. Pause an active goal, or codex would start its next turn at once.
           3. Send ``turn/interrupt`` to codex.
+          4. End the commands that turn started: codex leaves them running.
 
         Layer 3 (SIGTERM/SIGKILL escalation when codex doesn't honor the
         interrupt) lives in ``CodexSubprocess.aclose`` at the daemon layer.
@@ -717,6 +718,8 @@ class CodexAppServerSession:
         ``turn/start`` being sent and its response arriving — used to return
         silently, leaving the dashboard stuck on "active" with no way to
         clear it.
+
+        Returns False when codex didn't take it: no ``turn/completed`` will follow.
         """
         # Cancel any pending permission prompts first: their handlers are
         # awaiting registry futures; cancelling unblocks them and they
@@ -747,13 +750,14 @@ class CodexAppServerSession:
                     _INTERRUPT_IDENTIFY_TIMEOUT,
                 )
 
-        if self.active_turn_id is None or self.thread_id is None:
-            await self._set_status(_STATUS_AWAITING_INPUT)
-            return
+        turn_id = self.active_turn_id
+        if turn_id is None or self.thread_id is None:
+            await self.mark_awaiting_input()
+            return True
         try:
             await self.transport.send_request(
                 "turn/interrupt",
-                {"threadId": self.thread_id, "turnId": self.active_turn_id},
+                {"threadId": self.thread_id, "turnId": turn_id},
                 timeout=_INTERRUPT_TIMEOUT,
             )
         except Exception as exc:
@@ -762,7 +766,40 @@ class CodexAppServerSession:
             logger.warning("codex turn/interrupt failed: %s", exc)
             # No turn/completed is coming if the request never landed, so
             # settle the status here instead of leaving the row on ACTIVE.
-            await self._set_status(_STATUS_AWAITING_INPUT)
+            await self.mark_awaiting_input()
+            return False
+        await self._end_commands(turn_id)
+        return True
+
+    async def _end_commands(self, turn_id: str) -> None:
+        async def end(process_id: str) -> None:
+            try:
+                await self.transport.send_request(
+                    "thread/backgroundTerminals/terminate",
+                    {"threadId": self.thread_id, "processId": process_id},
+                    timeout=_END_COMMAND_TIMEOUT,
+                )
+            except Exception as exc:
+                # A codex too old for this call, or one that is shutting down.
+                # The turn itself has stopped either way.
+                logger.warning("codex: could not end a running command: %s", exc)
+
+        await asyncio.gather(
+            *(
+                end(process_id)
+                for command_turn_id, process_id in self._running_commands.values()
+                if command_turn_id == turn_id
+            )
+        )
+
+    @property
+    def turn_open(self) -> bool:
+        return self.active_turn_id is not None or (
+            self._turn_completed is not None and not self._turn_completed.done()
+        )
+
+    async def mark_awaiting_input(self) -> None:
+        await self._set_status(_STATUS_AWAITING_INPUT)
 
     async def steer(
         self, text: str, attachments: "tuple[AttachmentRef, ...]" = ()
@@ -903,8 +940,8 @@ class CodexAppServerSession:
     async def settle_if_idle(self) -> None:
         """A posted message marks the session ACTIVE; undo that unless a turn is
         running."""
-        if self.active_turn_id is None and self._turn_completed is None:
-            await self._set_status(_STATUS_AWAITING_INPUT)
+        if not self.turn_open:
+            await self.mark_awaiting_input()
 
     def try_resolve_pending_reply(self, text: str) -> bool:
         """Resolve a pending permission prompt with ``text`` if one is open.
@@ -1106,8 +1143,13 @@ class CodexAppServerSession:
         return {"permissions": {}, "scope": "turn"}
 
     async def _handle_notification(self, method: str, params: Dict[str, Any]) -> None:
+        if method == "item/started":
+            self._track_command(params)
+            return
         if method == "item/completed":
-            await self._handle_item(params.get("item") or {})
+            item = params.get("item") or {}
+            self._running_commands.pop(item.get("id", ""), None)
+            await self._handle_item(item)
             return
         if method == "turn/started":
             await self._handle_turn_started(params)
@@ -1371,6 +1413,12 @@ class CodexAppServerSession:
         except Exception:
             logger.exception("codex session: vicoa send_message failed")
 
+    def _track_command(self, params: Dict[str, Any]) -> None:
+        item = params.get("item") or {}
+        turn_id, process_id = params.get("turnId"), item.get("processId")
+        if item.get("type") == "commandExecution" and turn_id and process_id:
+            self._running_commands[item["id"]] = (turn_id, process_id)
+
     async def _handle_item(self, item: Dict[str, Any]) -> None:
         item_type = item.get("type")
         content = render_item(item)
@@ -1393,3 +1441,6 @@ class CodexAppServerSession:
             build_thinking_metadata("codex") if item_type == "reasoning" else None
         )
         await self._post_agent_message(content, message_metadata)
+        # A command codex left running reports here after its turn ended, when no
+        # ``turn/completed`` will follow to settle the row.
+        await self.settle_if_idle()
