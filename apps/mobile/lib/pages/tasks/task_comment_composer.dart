@@ -322,7 +322,7 @@ class _TaskCommentComposerState extends State<TaskCommentComposer> {
                         ComposerPrimaryButton(
                           isSending: _sending,
                           showStop: false,
-                          onStop: () {},
+                          onStop: () async {},
                           onSend: () {
                             if (empty) return;
                             HapticFeedback.mediumImpact();

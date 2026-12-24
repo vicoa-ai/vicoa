@@ -1304,11 +1304,23 @@ abstract class AppLocalizations {
   /// **'Session is archived. Configs are read-only.'**
   String get chatInputSessionReadOnly;
 
+  /// No description provided for @chatInputStopFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t stop the agent'**
+  String get chatInputStopFailed;
+
   /// No description provided for @chatInputStopTask.
   ///
   /// In en, this message translates to:
   /// **'Stop current task'**
   String get chatInputStopTask;
+
+  /// No description provided for @chatInputStopUnanswered.
+  ///
+  /// In en, this message translates to:
+  /// **'The agent hasn\'t answered. The stop is saved and will reach it once it reconnects.'**
+  String get chatInputStopUnanswered;
 
   /// No description provided for @chatOptionsInfo.
   ///

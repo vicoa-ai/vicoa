@@ -3,7 +3,8 @@
 //     no longer decides once it has gone stale either way;
 //   - a session whose agent died offers "send to resume" instead of taking a
 //     message nothing will read; one on an offline computer refuses input;
-//   - a just-resumed session counts as live before its agent's first beat.
+//   - a just-resumed session counts as live before its agent's first beat;
+//   - a row still ACTIVE counts as working only while its agent is there.
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -47,6 +48,7 @@ void main() {
     expect(model.liveState, kLiveStateAgentStopped);
     expect(model.resumesOnSend, isTrue);
     expect(model.canSendMessages(), isTrue);
+    expect(model.isAgentWorking, isFalse);
   });
 
   test('an agent that came back after the row was fetched takes messages', () {
@@ -55,6 +57,7 @@ void main() {
     expect(model.liveState, kLiveStateLive);
     expect(model.resumesOnSend, isFalse);
     expect(model.canSendMessages(), isTrue);
+    expect(model.isAgentWorking, isTrue);
   });
 
   test('a session on a computer that went offline refuses input', () {
@@ -62,6 +65,7 @@ void main() {
     final model = chat(id: 'offline', heartbeat: ago(const Duration(minutes: 10)), stamped: 'live');
     expect(model.liveState, kLiveStateMachineOffline);
     expect(model.canSendMessages(), isFalse);
+    expect(model.isAgentWorking, isFalse);
   });
 
   test('a just-resumed session is live before its agent beats', () {

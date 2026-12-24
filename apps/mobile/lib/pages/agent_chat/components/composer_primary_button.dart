@@ -13,8 +13,8 @@ bool shouldShowComposerStop({required bool canSend, required bool agentWorking, 
 
 /// The round button at the composer's right edge: Send, doubling as Stop
 /// while a turn is running and nothing is typed. A spinner while a send is
-/// in flight.
-class ComposerPrimaryButton extends StatelessWidget {
+/// in flight, or while a Stop waits for the turn to end.
+class ComposerPrimaryButton extends StatefulWidget {
   const ComposerPrimaryButton({
     super.key,
     required this.isSending,
@@ -26,13 +26,31 @@ class ComposerPrimaryButton extends StatelessWidget {
   final bool isSending;
   final bool showStop;
   final VoidCallback onSend;
-  final VoidCallback onStop;
+  final Future<void> Function() onStop;
+
+  @override
+  State<ComposerPrimaryButton> createState() => _ComposerPrimaryButtonState();
+}
+
+class _ComposerPrimaryButtonState extends State<ComposerPrimaryButton> {
+  int _pendingStops = 0;
+
+  Future<void> _stop() async {
+    setState(() => _pendingStops++);
+    try {
+      await widget.onStop();
+    } finally {
+      if (mounted) setState(() => _pendingStops--);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = FlutterFlowTheme.of(context);
+    final showStop = widget.showStop;
+    final busy = widget.isSending || (showStop && _pendingStops > 0);
     final Widget child;
-    if (isSending) {
+    if (busy) {
       child = Center(
         child: SizedBox(
           width: 20.0,
@@ -56,12 +74,12 @@ class ComposerPrimaryButton extends StatelessWidget {
         color: Colors.transparent,
         child: InkWell(
           borderRadius: BorderRadius.circular(20.0),
-          onTap: isSending ? null : (showStop ? onStop : onSend),
+          onTap: widget.isSending ? null : (showStop ? _stop : widget.onSend),
           child: SizedBox(width: 40.0, height: 40.0, child: child),
         ),
       ),
     );
-    if (!showStop || isSending) return button;
+    if (!showStop || busy) return button;
     return Tooltip(message: AppLocalizations.of(context).chatInputStopTask, child: button);
   }
 }

@@ -215,6 +215,28 @@ describe('resolveLiveState', () => {
     ).toBe('machine_offline');
   });
 
+  it("does not trust a 'live' verdict on one's own session once its heartbeat is gone", () => {
+    const seen = (secondsAgo: number) =>
+      resolveLiveState(
+        { status: 'ACTIVE', last_heartbeat_at: ago(secondsAgo), machine_id: MACHINE, live_state: 'live' },
+        undefined,
+        NOW
+      );
+    expect(seen(10)).toBe('live');
+    expect(seen(120)).toBe('reconnecting');
+    expect(seen(600)).toBe('unknown');
+  });
+
+  it("keeps a 'live' verdict for a session whose heartbeat never reached this view", () => {
+    expect(
+      resolveLiveState(
+        { status: 'ACTIVE', last_heartbeat_at: null, machine_id: MACHINE, live_state: 'live' },
+        undefined,
+        NOW
+      )
+    ).toBe('live');
+  });
+
   it('stays silent when neither a heartbeat nor a server verdict exists', () => {
     // A backend predating `live_state` must not make every session look dead
     // during a deploy skew.

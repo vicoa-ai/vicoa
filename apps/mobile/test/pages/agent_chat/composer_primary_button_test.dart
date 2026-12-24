@@ -2,6 +2,8 @@
 // nothing is typed (the web's `shouldShowStopButton` rule). Typing mid-turn
 // must bring Send back so a follow-up can still be queued.
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vicoa/l10n/app_localizations.dart';
@@ -36,7 +38,7 @@ void main() {
         isSending: isSending,
         showStop: showStop,
         onSend: () => taps.add('send'),
-        onStop: () => taps.add('stop'),
+        onStop: () async => taps.add('stop'),
       )));
       await tester.tap(find.byType(ComposerPrimaryButton));
       return taps;
@@ -48,6 +50,35 @@ void main() {
       expect(find.byIcon(Icons.arrow_upward_rounded), findsNothing);
       expect(find.byTooltip('Stop current task'), findsOneWidget);
       expect(taps, ['stop']);
+    });
+
+    testWidgets('a Stop spins until it is answered and can be pressed again', (tester) async {
+      final answer = Completer<void>();
+      var stops = 0;
+      Future<void> pump({required bool showStop}) => tester.pumpWidget(_app(ComposerPrimaryButton(
+            isSending: false,
+            showStop: showStop,
+            onSend: () {},
+            onStop: () {
+              stops++;
+              return answer.future;
+            },
+          )));
+      await pump(showStop: true);
+      await tester.tap(find.byType(ComposerPrimaryButton));
+      await tester.pump();
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      await tester.tap(find.byType(ComposerPrimaryButton));
+      expect(stops, 2);
+
+      // Typing meanwhile still brings Send back.
+      await pump(showStop: false);
+      expect(find.byIcon(Icons.arrow_upward_rounded), findsOneWidget);
+
+      await pump(showStop: true);
+      answer.complete();
+      await tester.pump();
+      expect(find.byIcon(Icons.stop_rounded), findsOneWidget);
     });
 
     testWidgets('Send state shows the arrow and sends', (tester) async {
