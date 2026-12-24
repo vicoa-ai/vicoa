@@ -72,9 +72,9 @@ void main() {
     // 'copilot' contains 'pi'. A bare 'pi' entry placed before Copilot would
     // silently swallow it.
     test('Copilot and the Pi family each keep their own mark', () {
-      expect(agentTypeHasMark('Copilot'), isTrue);
-      expect(agentTypeHasMark('Oh My Pi'), isTrue);
-      expect(agentTypeHasMark('Pi'), isTrue);
+      expect(agentTypeHasLogo('Copilot'), isTrue);
+      expect(agentTypeHasLogo('Oh My Pi'), isTrue);
+      expect(agentTypeHasLogo('Pi'), isTrue);
     });
   });
 

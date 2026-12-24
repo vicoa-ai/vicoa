@@ -156,6 +156,7 @@ dependencies:
   webview_flutter_wkwebview: 3.22.0
   flutter_inappwebview: 6.1.5
   youtube_player_flutter: ^9.1.1
+  flutter_svg: ^2.0.9
   posthog_flutter: ^5.61.3
 
   # The following adds the Cupertino Icons font to your application.
@@ -229,6 +230,8 @@ flutter:
   assets:
     - assets/fonts/
     - assets/images/
+    - assets/images/integrations/
+    - assets/images/acp/
     - assets/videos/
     - assets/audios/
     - assets/rive_animations/

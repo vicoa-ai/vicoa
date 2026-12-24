@@ -8,6 +8,6 @@ void main() {
 
   test('the sample session carries Vicoa\'s own name and mark', () {
     expect(buildWelcomeDemoInstance()['agent_type_name'], 'Vicoa');
-    expect(agentTypeHasMark(kWelcomeDemoAgentName), isTrue);
+    expect(agentTypeHasLogo(kWelcomeDemoAgentName), isTrue);
   });
 }

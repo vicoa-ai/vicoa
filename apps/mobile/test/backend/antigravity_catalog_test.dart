@@ -37,7 +37,7 @@ void main() {
     });
 
     test('has a brand mark', () {
-      expect(agentTypeHasMark('Antigravity'), isTrue);
+      expect(agentTypeHasLogo('Antigravity'), isTrue);
     });
   });
 
