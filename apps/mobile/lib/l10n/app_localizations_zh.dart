@@ -327,9 +327,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get agentChatQueuedSheetTitle => '排队消息';
 
   @override
-  String get agentChatReferenceDetails => '引用详情';
-
-  @override
   String get agentChatRenameFailed => '重命名任务失败，请重试。';
 
   @override

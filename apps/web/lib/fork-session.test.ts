@@ -67,6 +67,16 @@ describe('buildForkTranscript', () => {
     expect(text).not.toContain('(tool)');
   });
 
+  test('a user message keeps the reference details its bubble leaves out', () => {
+    const { text } = buildForkTranscript({
+      messages: [user('u1', 'look at #VIC-42\n\n---\nReferenced with # in Vicoa:\n\nTask VIC-42: Fix it\nstatus: todo')],
+      boundaryMessageId: 'u1',
+      agentType: 'claude',
+    });
+    expect(text).toContain('look at #VIC-42');
+    expect(text).toContain('status: todo');
+  });
+
   test('an unknown boundary falls back to the whole timeline', () => {
     const { messageCount } = buildForkTranscript({
       messages: transcript,

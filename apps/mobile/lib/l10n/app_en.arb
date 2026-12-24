@@ -137,7 +137,6 @@
   },
   "agentChatQueuedLabel": "Queued",
   "agentChatQueuedSheetTitle": "Queued messages",
-  "agentChatReferenceDetails": "Reference details",
   "agentChatRenameFailed": "Failed to rename session. Please try again.",
   "agentChatSendFailed": "Couldn't send. Check your connection and try again.",
   "agentChatNotSentTapToRetry": "Not sent. Tap to retry.",

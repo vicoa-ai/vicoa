@@ -35,6 +35,19 @@ describe('getMessageSearchText', () => {
     );
   });
 
+  test('a user message is not matched on the reference details its bubble leaves out', () => {
+    const text = getMessageSearchText(
+      message({
+        id: 'u1',
+        sender_type: 'user',
+        content: 'look at #VIC-42\n\n---\nReferenced with # in Vicoa:\n\nTask VIC-42: Fix the diff editor\nstatus: todo',
+      }),
+      'claude',
+    );
+    expect(text).toContain('Fix the diff editor');
+    expect(text).not.toContain('status: todo');
+  });
+
   test('unparseable tool-ish content falls back to the raw text', () => {
     const odd = message({ id: 'm2', content: '🔧 nothing parseable here' });
     expect(getMessageSearchText(odd, 'claude')).toBe('🔧 nothing parseable here');
