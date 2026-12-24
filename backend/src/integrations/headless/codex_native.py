@@ -31,9 +31,14 @@ import sys
 import threading
 import uuid
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from integrations.headless import auq, control_command
+from integrations.headless.codex.commands import (
+    GOAL_ACTIVE,
+    CodexCommand,
+    parse_command,
+)
 from integrations.headless.codex.spawn import (
     CodexSubprocess,
     spawn_codex_app_server,
@@ -58,6 +63,9 @@ from vicoa.utils import derive_ws_url, get_project_path
 
 
 logger = logging.getLogger(__name__)
+
+# A user message on its way to a turn: text, attachments, message id.
+QueuedMessage = Tuple[str, Tuple[AttachmentRef, ...], Optional[str]]
 
 
 # Human-readable labels for the codex `permission_mode` wire slugs the
@@ -149,6 +157,7 @@ class CodexNativeRunner:
     _adopted_prompt_message_id: Optional[str] = None
     _prompt_post_task: Optional[asyncio.Task[None]] = None
     _thread_id_task: Optional[asyncio.Task[None]] = None
+    _held_command: Optional[QueuedMessage] = None
 
     def __init__(
         self,
@@ -213,7 +222,7 @@ class CodexNativeRunner:
         # concurrent-turn race on the session's single turn slot and the risk of
         # a dropped task reference stranding a message. Mirrors claude_code's
         # ``run()`` + ``_wait_for_user_input`` loop.
-        self._turn_queue: "asyncio.Queue[tuple[str, tuple[AttachmentRef, ...], Optional[str]]]" = asyncio.Queue()
+        self._turn_queue: "asyncio.Queue[QueuedMessage]" = asyncio.Queue()
         self._consumer_task: Optional[asyncio.Task[None]] = None
         # Ids of queued user messages the user cancelled before this wrapper
         # picked them up. The cancel arrives as a ``message-update`` WS event
@@ -664,7 +673,9 @@ class CodexNativeRunner:
              since AUQ replies are JSON-wrapped control messages and would
              otherwise be misrouted.
           3. Control commands (``interrupt``) — call session.interrupt.
-          4. Everything else — ``session.deliver_user_message`` (which
+          4. ``/goal`` — carried out at once: it takes no turn, and pausing a
+             goal must not wait for one.
+          5. Everything else — ``session.deliver_user_message`` (which
              handles pending permission FIFO + new turns internally).
         """
         assert self.session is not None
@@ -692,9 +703,10 @@ class CodexNativeRunner:
                 # row as ACTIVE whenever requires_user_input is False — so a
                 # notice sent afterwards would undo the AWAITING_INPUT that
                 # turn/completed (or interrupt() itself) is about to write.
-                await self._send_feedback_message(
-                    "Interrupted · What should Codex do instead?"
-                )
+                notice = "Interrupted · What should Codex do instead?"
+                if self.session.goal_status == GOAL_ACTIVE:
+                    notice += "\n\nThe goal is paused; `/goal resume` continues it."
+                await self._send_feedback_message(notice)
                 await self.session.interrupt()
             elif setting == "model" and value:
                 # CodexAppServerSession reads .model on every turn/start, so
@@ -726,6 +738,13 @@ class CodexNativeRunner:
                 await self._mark_awaiting_input_after_settings_change("permission_mode")
             # Unknown settings (thinking, etc.) are claude-specific or
             # legacy. Silently ignore.
+            if setting in ("model", "effort", "permission_mode") and value:
+                await self.session.settings_changed()
+            return
+        command = self._command_in(content, attachments)
+        if command is not None and command.name == "goal":
+            await self._mark_message_consumed(message_id)
+            await self._run_command(command)
             return
         # A permission reply must resolve inline — the turn awaiting it is what
         # drains the queue, so enqueuing it behind that turn would deadlock the
@@ -774,7 +793,8 @@ class CodexNativeRunner:
         self._steer_in_flight[message_id] = outcome
         steered = False
         try:
-            steered = await self.session.steer(content, attachments)
+            if self._command_in(content, attachments) is None:
+                steered = await self.session.steer(content, attachments)
         except asyncio.CancelledError:
             raise
         except Exception:
@@ -804,8 +824,54 @@ class CodexNativeRunner:
             logger.debug("codex_native: requeue_message failed", exc_info=True)
 
     @staticmethod
+    def _command_in(
+        content: str, attachments: "tuple[AttachmentRef, ...]"
+    ) -> Optional[CodexCommand]:
+        return None if attachments else parse_command(content)
+
+    async def _run_command(self, command: CodexCommand) -> None:
+        assert self.session is not None
+        logger.info("codex_native: running /%s", command.name)
+        if self._prompt_post_task is not None:
+            # The command came with the go line: answer below its own row.
+            await asyncio.wait([self._prompt_post_task])
+        if command.name == "goal":
+            answer = await self.session.run_goal_command(command.args)
+            await self._send_feedback_message(answer)
+            await self.session.settle_if_idle()
+        elif self.session.active_turn_id is not None:
+            # A turn codex started for its goal: these two would abort it.
+            await self._send_feedback_message(
+                f"`/{command.name}` can't run while Codex works on its goal. "
+                "Stop it first."
+            )
+        elif command.name == "compact":
+            await self.session.compact()
+        else:
+            await self.session.review(command.args)
+
+    async def _next_batch(self) -> "list[QueuedMessage]":
+        """Everything waiting, up to a slash command, which is a batch of its own."""
+        first = self._held_command
+        self._held_command = None
+        if first is None:
+            first = await asyncio.wait_for(self._turn_queue.get(), timeout=5.0)
+        batch = [first]
+        if self._command_in(first[0], first[1]) is not None:
+            return batch
+        while True:
+            try:
+                item = self._turn_queue.get_nowait()
+            except asyncio.QueueEmpty:
+                return batch
+            if self._command_in(item[0], item[1]) is not None:
+                self._held_command = item
+                return batch
+            batch.append(item)
+
+    @staticmethod
     def _coalesce_turn_batch(
-        batch: "list[tuple[str, tuple[AttachmentRef, ...], Optional[str]]]",
+        batch: "list[QueuedMessage]",
     ) -> "tuple[str, tuple[AttachmentRef, ...]]":
         """Merge a burst of queued user messages into one turn's input.
 
@@ -842,22 +908,17 @@ class CodexNativeRunner:
 
         Blocks on the next message, then drains everything else already waiting
         (non-blocking) and coalesces the batch into ONE turn — so a burst the
-        user sent while a turn was running runs together, not one turn each.
+        user sent while a turn was running runs together, not one turn each. A
+        slash command (``codex/commands.py``) runs on its own.
         The bounded ``wait_for`` lets the loop notice ``running`` flipping off
         during shutdown. Mirrors claude_code's ``_wait_for_user_input`` drain.
         """
         assert self.session is not None
         while self.running:
             try:
-                first = await asyncio.wait_for(self._turn_queue.get(), timeout=5.0)
+                batch = await self._next_batch()
             except asyncio.TimeoutError:
                 continue
-            batch = [first]
-            while True:
-                try:
-                    batch.append(self._turn_queue.get_nowait())
-                except asyncio.QueueEmpty:
-                    break
             # Drop messages the user cancelled while the prior turn ran. The
             # cancel arrived as a message-update after the row was enqueued, so
             # this drain is the first point we can honor it. A cancelled message
@@ -895,8 +956,12 @@ class CodexNativeRunner:
             for _content, _att, message_id in kept:
                 await self._mark_message_consumed(message_id)
             text, attachments = self._coalesce_turn_batch(kept)
+            command = self._command_in(text, attachments)
             try:
-                await self.session.deliver_user_message(text, attachments)
+                if command is not None:
+                    await self._run_command(command)
+                else:
+                    await self.session.deliver_user_message(text, attachments)
             except asyncio.CancelledError:
                 raise
             except Exception:

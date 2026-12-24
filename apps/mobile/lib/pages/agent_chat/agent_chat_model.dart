@@ -5,7 +5,7 @@ import '/pages/session_info_sheet/session_project_row.dart' show isOwnSession;
 import '/flutter_flow/flutter_flow_util.dart';
 import '/custom_code/actions/index.dart' as actions;
 import '/custom_code/actions/ws_protocol.dart' as ws_protocol;
-import '/backend/agent_catalog.dart' show AgentCatalog, CachedAgentEntry, agentCatalogFallback, normalizeModelLabel;
+import '/backend/agent_catalog.dart' show AgentCatalog, CachedAgentEntry, agentCatalogFallback, isPlanModeId, normalizeModelLabel;
 import '/backend/posthog/posthog_analytics.dart';
 import '/custom_code/utils/text_sanitizer.dart';
 import '/custom_code/utils/fetch_with_retry.dart';
@@ -14,13 +14,16 @@ import '/custom_code/utils/command_agent.dart';
 import '/custom_code/utils/composer_references.dart';
 import '/custom_code/utils/session_liveness.dart' show SessionLiveness;
 import '/custom_code/utils/file_mention_utils.dart';
+import '/custom_code/utils/fork_transcript.dart' show lastAgentMessage;
 import '/custom_code/utils/slash_command_utils.dart';
 import '/custom_code/widgets/reference_chip_controller.dart';
 import '/index.dart';
+import '/constants/slash_commands.dart' show AppCommand;
 import '/constants/welcome_demo_session.dart';
 import '/pages/agent_chat/components/voice_dictation_bar.dart';
 import '/pages/agent_chat/voice_transcription_provider.dart';
 import 'agent_chat_widget.dart' show AgentChatWidget;
+import 'components/chat_usage_indicator.dart' show SessionUsage;
 import 'components/pending_attachment.dart';
 import 'components/message_queue_status.dart';
 import '/flutter_flow/custom_functions.dart' as functions;
@@ -697,6 +700,45 @@ String? latestWebPreviewUrl;
         isCodexAgent() ||
         isOpencodeAgent() ||
         (isAcpAgent() && hasAcpControls());
+  }
+
+  @override
+  Set<AppCommand> resolveAppCommands() {
+    final canConfigure = canShowAgentConfigSheet() && canSendMessages() && !resumesOnSend;
+    final isClaudeOrCodex = supportsControlSettings() || isCodexAgent();
+    final models = liveModelEntries;
+    return {
+      if (canConfigure) ...{
+        if (isClaudeOrCodex || models.isNotEmpty) AppCommand.model,
+        if (isClaudeOrCodex || models.any((m) => m.effort != null || (m.efforts?.isNotEmpty ?? false))) AppCommand.effort,
+        if (isClaudeOrCodex || isOpencodeAgent() || acpAvailableModes.isNotEmpty) AppCommand.permissions,
+        if (supportsControlSettings() || isOpencodeAgent() || _acpPlanModeId != null) AppCommand.plan,
+      },
+      if (SessionUsage.fromInstanceData(instanceData) != null) AppCommand.usage,
+      if (isSessionOwner && !isWelcomeDemoInstance(instanceId)) ...{
+        AppCommand.newSession,
+        if (lastAgentMessage(messages) != null) AppCommand.fork,
+        AppCommand.rename,
+      },
+    };
+  }
+
+  String? get _acpPlanModeId {
+    for (final mode in acpAvailableModes) {
+      if (isPlanModeId(mode['id']!)) return mode['id'];
+    }
+    return null;
+  }
+
+  Future<void> switchToPlanMode() async {
+    final acpPlanModeId = _acpPlanModeId;
+    if (isAcpAgent() && acpPlanModeId != null) {
+      await requestPermissionModeChangeRaw(acpPlanModeId);
+    } else if (isOpencodeAgent()) {
+      await requestOpencodeAgentModeChange(OpencodeAgentMode.plan);
+    } else {
+      await requestPermissionModeChange(AgentPermissionMode.planMode);
+    }
   }
 
   /// Send a raw permission/mode change for an ACP agent — an arbitrary mode

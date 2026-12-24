@@ -369,14 +369,14 @@ class ChatUsageIndicator extends StatefulWidget {
   final bool fetchOnMount;
 
   @override
-  State<ChatUsageIndicator> createState() => _ChatUsageIndicatorState();
+  State<ChatUsageIndicator> createState() => ChatUsageIndicatorState();
 }
 
 // Client-side spacing between daemon fetches. The daemon caches for 30s too;
 // this just avoids pointless RPC round-trips on rapid re-taps.
 const Duration _fetchInterval = Duration(seconds: 30);
 
-class _ChatUsageIndicatorState extends State<ChatUsageIndicator> {
+class ChatUsageIndicatorState extends State<ChatUsageIndicator> {
   // Fresh windows from the daemon override the (possibly stale) in-band ones.
   List<UsageWindow>? _freshWindows;
   DateTime? _lastFetchAt;
@@ -442,6 +442,14 @@ class _ChatUsageIndicatorState extends State<ChatUsageIndicator> {
     }
   }
 
+  void openSheet() {
+    HapticFeedback.lightImpact();
+    FocusManager.instance.primaryFocus?.unfocus();
+    // Refresh in the background; the sheet reflects it live.
+    _refreshLimits();
+    _showUsageSheet(context);
+  }
+
   void _showUsageSheet(BuildContext context) {
     // Seed the sheet with the current snapshot before it builds; a pending
     // fetch pushes a fresher one through `_sheetUsage` while it stays open.
@@ -466,13 +474,7 @@ class _ChatUsageIndicatorState extends State<ChatUsageIndicator> {
       color: Colors.transparent,
       child: InkWell(
         borderRadius: BorderRadius.circular(20.0),
-        onTap: () {
-          HapticFeedback.lightImpact();
-          FocusManager.instance.primaryFocus?.unfocus();
-          // Refresh in the background; the sheet reflects it live.
-          _refreshLimits();
-          _showUsageSheet(context);
-        },
+        onTap: openSheet,
         child: Container(
           width: 40.0,
           height: 40.0,

@@ -21,6 +21,13 @@ function wordStartBefore(value: string, caret: number): number {
   return ws + 1;
 }
 
+function commandWordRange(value: string, caret: number): { start: number; end: number } {
+  const pos = Math.max(0, Math.min(caret, value.length));
+  let end = pos;
+  while (end < value.length && !/\s/.test(value[end])) end++;
+  return { start: wordStartBefore(value, pos), end };
+}
+
 /**
  * Decide whether the "/"-command menu should be open for the current input and,
  * if so, what to filter by. Caret-aware and token-scoped so it behaves the same
@@ -85,16 +92,19 @@ export function applySlashCommandSelection(
   command: string,
   caret: number,
 ): { value: string; cursor: number } {
-  const pos = Math.max(0, Math.min(caret, value.length));
-  const wordStart = wordStartBefore(value, pos);
-  // End of the command word: extend from the caret to the next whitespace.
-  let wordEnd = pos;
-  while (wordEnd < value.length && !/\s/.test(value[wordEnd])) wordEnd++;
-  const head = value.slice(0, wordStart);
-  const tail = value.slice(wordEnd);
+  const { start, end } = commandWordRange(value, caret);
+  const head = value.slice(0, start);
+  const tail = value.slice(end);
   const needsSpace = tail === '' || !/^\s/.test(tail);
   const separator = needsSpace ? ' ' : '';
   const next = `${head}${command}${separator}${tail}`;
   const cursor = head.length + command.length + separator.length;
   return { value: next, cursor };
+}
+
+/** The input without the command word the caret is in, nor the space that
+ *  followed it. */
+export function removeSlashCommand(value: string, caret: number): { value: string; cursor: number } {
+  const { start, end } = commandWordRange(value, caret);
+  return { value: value.slice(0, start) + value.slice(end).replace(/^\s/, ''), cursor: start };
 }

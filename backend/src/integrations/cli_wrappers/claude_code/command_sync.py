@@ -10,6 +10,8 @@ import codecs
 import os
 from pathlib import Path
 
+from integrations.headless.codex.commands import COMMAND_DESCRIPTIONS
+
 # YAML block-scalar indicators: `description: >` (or `|`, with optional
 # chomping +/-) puts the actual text on the following indented lines.
 _BLOCK_SCALARS = {">", "|", ">-", "|-", ">+", "|+"}
@@ -270,9 +272,13 @@ def scan_claude_commands(
 
 
 def scan_codex_commands(project_root: Path | None = None) -> dict:
-    """Scan Codex custom prompts and skills.
+    """Codex's custom prompts and skills, and the built-ins Vicoa carries out.
 
     Sources:
+        ``codex/commands.py``   built-ins, listed here because an older CLI
+                                can't run them. The session takes ``/name``
+                                first, so they win over a prompt of the same
+                                name.
         ~/.codex/prompts        custom prompts, surfaced as slash commands
         ~/.agents/skills        cross-agent skills dir (`npx skills add`)
         ~/.codex/skills         Codex-managed skills (`.system` excluded by
@@ -282,7 +288,11 @@ def scan_codex_commands(project_root: Path | None = None) -> dict:
     Codex invokes a skill with ``$name`` rather than ``/name``, so each skill
     entry carries an ``insert`` clients use verbatim on selection.
     """
-    commands = _scan_commands_dir(Path.home() / ".codex" / "prompts")
+    prompts = _scan_commands_dir(Path.home() / ".codex" / "prompts")
+    commands = prompts | {
+        name: {"description": description, "kind": "command"}
+        for name, description in COMMAND_DESCRIPTIONS.items()
+    }
 
     # Later dirs override earlier ones, so repo-scoped skills override same-named
     # global ones, matching Codex's own user < repo scope precedence.
@@ -290,9 +300,10 @@ def scan_codex_commands(project_root: Path | None = None) -> dict:
     for skills_dir, _scope in codex_skill_roots(project_root):
         skills.update(_scan_skills_dir(skills_dir))
 
-    # Keep explicit prompts authoritative when names collide.
+    # Keep explicit prompts authoritative when names collide. A skill takes a
+    # built-in's place: it is invoked as `$name`, which leaves `/name` working.
     for skill_name, skill_metadata in skills.items():
-        if skill_name in commands:
+        if skill_name in prompts:
             continue
         commands[skill_name] = {**skill_metadata, "insert": f"${skill_name}"}
 

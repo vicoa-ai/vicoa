@@ -96,16 +96,19 @@ import {
   type SetProjectLocationTarget,
 } from '@/components/dashboard/set-project-location-dialog';
 import { AddToChatMenu } from '@/components/dashboard/add-to-chat-menu';
-import { ChatUsageIndicator } from '@/components/chat-usage-indicator';
+import { ChatUsageIndicator, type ChatUsageHandle } from '@/components/chat-usage-indicator';
 import {
   fetchProviderUsageWindows,
   machineSupportsProviderUsage,
   providerHasUsageFetcher,
 } from '@/lib/provider-usage';
 import { SlashCommandSuggestions } from '@/components/dashboard/slash-command-suggestions';
+import type { SlashCommand } from '@/lib/constants/slash-commands';
 import { useSlashCommands } from '@/lib/hooks/use-slash-commands';
 import { useSlashMenu } from '@/lib/hooks/use-slash-menu';
+import { useAppCommands, type AppCommandTargets } from '@/lib/hooks/use-app-commands';
 import { applySlashCommandSelection, commandInsertText } from '@/lib/slash-command-utils';
+import { planModeOf } from '@/lib/session-modes';
 import { WorktreePickerPopover } from '@/components/dashboard/worktree-picker-popover';
 import {
   machineSupportsWorktree,
@@ -703,15 +706,13 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
   // against a genuinely old daemon.
   const slashMachine = machines.find((m) => m.machine_id === selectedMachineId) || null;
   const slashOnline = slashMachine ? isMachineOnlineShared(slashMachine) : false;
-  const { commands: slashCommands, refetch: refetchSlashCommands } = useSlashCommands({
+  const { commands: agentCommands, refetch: refetchSlashCommands } = useSlashCommands({
     agentType: sessionConfig.agent,
     machineId: slashOnline ? (slashMachine?.machine_id ?? null) : null,
     projectPath: toAbsolutePath(launchDirectory || undefined, slashMachine?.home_dir),
   });
-  const slashMenu = useSlashMenu({ value: prompt, commands: slashCommands, refetch: refetchSlashCommands });
-  const { track: trackSlashWord, close: closeSlashMenu } = slashMenu;
-  const hasSkills = sessionConfig.agent === 'claude' || sessionConfig.agent === 'opencode' || sessionConfig.agent === 'codex';
   const activeAgentDef = useMemo(() => agentById(effectiveCatalog, sessionConfig.agent), [effectiveCatalog, sessionConfig.agent]);
+  const hasSkills = sessionConfig.agent === 'claude' || sessionConfig.agent === 'opencode' || sessionConfig.agent === 'codex';
   const activeModelDef = useMemo<CatalogModel | undefined>(
     () => activeAgentDef?.models?.find((m) => m.id === sessionConfig.model),
     [activeAgentDef, sessionConfig.model],
@@ -947,6 +948,58 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
       return updated;
     });
   }, [activeAgent, selectedMachineId]);
+
+  // Live plan usage (rate-limit windows) for the selected machine, fetched from
+  // its daemon when the page opens — so limits are visible before committing
+  // to a session. Only for providers the daemon can read a credential for
+  // (Claude, Codex, Copilot). A daemon that predates `fetch-provider-usage`
+  // still answers the legacy Claude call; for the others it would only cost a
+  // `no_handler` wait, so the indicator stays hidden there.
+  const providerUsageFetch = useMemo(() => {
+    const provider = sessionConfig.agent;
+    if (!providerHasUsageFetcher(provider) || !selectedMachineId || !slashOnline) return undefined;
+    if (provider !== 'claude' && !machineSupportsProviderUsage(currentMachine)) return undefined;
+    const machineId = selectedMachineId;
+    return () => fetchProviderUsageWindows(machineId, provider);
+  }, [sessionConfig.agent, selectedMachineId, slashOnline, currentMachine]);
+
+  const usageRef = useRef<ChatUsageHandle>(null);
+
+  const setPromptAndDraft = useCallback((value: string) => {
+    setPrompt(value);
+    savePromptDraft(value, draftKey);
+  }, [draftKey]);
+
+  const canPickModel = (activeAgentDef?.models?.length ?? 0) > 0;
+  const canPickEffort = visibleEfforts.length > 0 || familyEfforts.length > 0;
+  const canPickMode = visiblePermission.length > 0 || visibleModes.length > 0;
+  const permissionPlanMode = planModeOf(visiblePermission.map(({ id }) => id));
+  const opencodePlanMode = planModeOf(visibleModes.map(({ id }) => id));
+  const canShowUsage = providerUsageFetch !== undefined;
+  const appCommandTargets = useMemo<AppCommandTargets>(
+    () => ({
+      model: canPickModel,
+      effort: canPickEffort,
+      permissions: canPickMode,
+      plan: permissionPlanMode
+        ? () => updateField({ permission_mode: permissionPlanMode })
+        : opencodePlanMode
+          ? () => updateField({ opencode_mode: opencodePlanMode })
+          : undefined,
+      usage: canShowUsage ? () => usageRef.current?.show() : undefined,
+    }),
+    [canPickModel, canPickEffort, canPickMode, permissionPlanMode, opencodePlanMode, canShowUsage, updateField],
+  );
+  const { commands: slashCommands, runCommand, runTypedCommand, chipControls } = useAppCommands({
+    agentType: sessionConfig.agent,
+    commands: agentCommands,
+    targets: appCommandTargets,
+    value: prompt,
+    onChange: setPromptAndDraft,
+    fieldRef: textareaRef,
+  });
+  const slashMenu = useSlashMenu({ value: prompt, commands: slashCommands, refetch: refetchSlashCommands });
+  const { track: trackSlashWord, close: closeSlashMenu } = slashMenu;
 
   // Switching agents is a different shape: the new agent has its own
   // remembered config, so just flip the active key.
@@ -1711,6 +1764,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
 
   const handleSubmit = useCallback(async () => {
     if (isSubmitting) return;
+    if (runTypedCommand()) return;
     // A blocked press is a real event, not a no-op. The reason is already on
     // screen, in the banner directly above the composer, so the press adds no new
     // UI — but the send button stays clickable rather than `disabled` so the
@@ -2009,23 +2063,24 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
       setErrorMessage(message);
       setIsSubmitting(false);
     }
-  }, [api, selectedMachineId, directory, sessionConfig, prompt, selectedTask, subtasks, pendingImages, pendingFolderRefs, referencesFor, forkContext, handoffAnnotations, machines, isSubmitting, worktreeSpawn, worktreeMode, launchDirectory, selectedProfile, selectedProfileId, persistSelection, refreshData, router, draftKey, embedded]);
+  }, [api, runTypedCommand, selectedMachineId, directory, sessionConfig, prompt, selectedTask, subtasks, pendingImages, pendingFolderRefs, referencesFor, forkContext, handoffAnnotations, machines, isSubmitting, worktreeSpawn, worktreeMode, launchDirectory, selectedProfile, selectedProfileId, persistSelection, refreshData, router, draftKey, embedded]);
 
-  // Insert the highlighted command into the prompt (vs. the chat input, which
-  // sends immediately — starting a session is heavier, so we let the user
-  // review before submitting).
-  const insertSelectedCommand = useCallback(() => {
-    const cmd = slashMenu.matches[slashMenu.selectedIndex];
+  // Into the prompt, where the chat sends a command on Enter: starting a session
+  // is heavier, so the user reviews it first.
+  const pickCommand = useCallback((cmd: SlashCommand | undefined) => {
     if (!cmd) return;
-    const { value: next, cursor } = applySlashCommandSelection(prompt, commandInsertText(cmd), currentCaret());
-    setPrompt(next);
-    savePromptDraft(next, draftKey);
     closeSlashMenu();
+    if (cmd.action) {
+      runCommand(cmd.action, currentCaret());
+      return;
+    }
+    const { value: next, cursor } = applySlashCommandSelection(prompt, commandInsertText(cmd), currentCaret());
+    setPromptAndDraft(next);
     requestAnimationFrame(() => {
       const el = textareaRef.current;
       if (el) { el.focus(); el.setSelectionRange(cursor, cursor); }
     });
-  }, [slashMenu.matches, slashMenu.selectedIndex, prompt, draftKey, currentCaret, closeSlashMenu]);
+  }, [prompt, setPromptAndDraft, currentCaret, closeSlashMenu, runCommand]);
 
   const handleKeyDown = (e: KeyboardEvent) => {
     if (slashMenu.open) {
@@ -2041,7 +2096,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
       }
       if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
         e.preventDefault();
-        insertSelectedCommand();
+        pickCommand(slashMenu.matches[slashMenu.selectedIndex]);
         return;
       }
       if (e.key === 'Escape') {
@@ -2184,20 +2239,6 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
     prewarmMetadata,
     selectedProfileId,
   ]);
-
-  // Live plan usage (rate-limit windows) for the selected machine, fetched from
-  // its daemon when the page opens — so limits are visible before committing
-  // to a session. Only for providers the daemon can read a credential for
-  // (Claude, Codex, Copilot). A daemon that predates `fetch-provider-usage`
-  // still answers the legacy Claude call; for the others it would only cost a
-  // `no_handler` wait, so the indicator stays hidden there.
-  const providerUsageFetch = useMemo(() => {
-    const provider = sessionConfig.agent;
-    if (!providerHasUsageFetcher(provider) || !selectedMachineId || !isOnline) return undefined;
-    if (provider !== 'claude' && !machineSupportsProviderUsage(currentMachine)) return undefined;
-    const machineId = selectedMachineId;
-    return () => fetchProviderUsageWindows(machineId, provider);
-  }, [sessionConfig.agent, selectedMachineId, isOnline, currentMachine]);
 
   // Current branch of the selected directory (worktree chip label). Best
   // effort: offline machine / not a repo / RPC error just keeps the fallback.
@@ -2670,16 +2711,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
                 commands={slashMenu.matches}
                 selectedIndex={slashMenu.selectedIndex}
                 listRef={commandListRef}
-                onSelect={(cmd) => {
-                  const { value: next, cursor } = applySlashCommandSelection(prompt, commandInsertText(cmd), currentCaret());
-                  setPrompt(next);
-                  savePromptDraft(next, draftKey);
-                  closeSlashMenu();
-                  requestAnimationFrame(() => {
-                    const el = textareaRef.current;
-                    if (el) { el.focus(); el.setSelectionRange(cursor, cursor); }
-                  });
-                }}
+                onSelect={pickCommand}
                 onHover={slashMenu.select}
               />
             )}
@@ -2888,6 +2920,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
                       <ChipDropdown
                         title="Model"
                         contentClassName={modelListWidthClass(modelEntries)}
+                        control={chipControls.model}
                         chip={
                           <span className="min-w-0 truncate">
                             {modelEntries.find((m) => m.id === sessionConfig.model)?.label ?? sessionConfig.model ?? 'Model'}
@@ -2907,6 +2940,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
                       <ChipDropdown
                         title="Effort"
                         contentClassName="w-44"
+                        control={chipControls.effort}
                         chip={
                           <span className="min-w-0 truncate">
                             {visibleEfforts.find((e) => e.id === (sessionConfig[activeEffortField] ?? ''))?.label ?? 'Effort'}
@@ -2930,6 +2964,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
                       <ChipDropdown
                         title="Effort"
                         contentClassName="w-44"
+                        control={chipControls.effort}
                         chip={
                           <span className="min-w-0 truncate">
                             {familyEfforts.find((e) => e.modelId === sessionConfig.model)?.label ?? 'Effort'}
@@ -2953,6 +2988,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
                       <ChipDropdown
                         title="Permission mode"
                         contentClassName={PERMISSION_LIST_WIDTH_CLASS}
+                        control={chipControls.permissions}
                         chip={
                           <>
                             <ModeIcon value={sessionConfig.permission_mode ?? 'default'} className="h-3.5 w-3.5 flex-shrink-0" />
@@ -2980,6 +3016,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
                       <ChipDropdown
                         title="Mode"
                         contentClassName="w-44"
+                        control={chipControls.permissions}
                         chip={
                           <>
                             <ModeIcon value={sessionConfig.opencode_mode ?? 'build'} className="h-3.5 w-3.5 flex-shrink-0" />
@@ -3011,6 +3048,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
                       agent so switching either resets the fetched snapshot. */}
                   {providerUsageFetch && (
                     <ChatUsageIndicator
+                      ref={usageRef}
                       key={`${selectedMachineId}:${sessionConfig.agent}`}
                       usage={null}
                       fetchLimits={providerUsageFetch}

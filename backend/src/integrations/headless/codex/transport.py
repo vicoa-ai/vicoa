@@ -35,6 +35,13 @@ class CodexTransportClosed(RuntimeError):
     exited instead of a bare "transport closed"."""
 
 
+class CodexRequestError(RuntimeError):
+    def __init__(self, error: Any) -> None:
+        super().__init__(f"codex error: {error}")
+        text = error.get("message") if isinstance(error, dict) else None
+        self.message = str(text or error)
+
+
 class _Readable(Protocol):
     async def readline(self) -> bytes: ...
 
@@ -283,7 +290,7 @@ class CodexTransport:
             fut = self._pending.get(msg["id"])
             if fut is not None and not fut.done():
                 if "error" in msg:
-                    fut.set_exception(RuntimeError(f"codex error: {msg['error']}"))
+                    fut.set_exception(CodexRequestError(msg["error"]))
                 else:
                     fut.set_result(msg.get("result") or {})
             return

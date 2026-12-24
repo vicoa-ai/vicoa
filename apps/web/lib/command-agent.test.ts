@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { AGENT_CATALOG_FALLBACK } from '@/lib/agent-catalog';
 import {
   CLAUDE_CODE_COMMANDS,
-  CODEX_COMMANDS,
   OPENCODE_COMMANDS,
   getDefaultCommands,
 } from '@/lib/constants/slash-commands';
@@ -48,12 +47,12 @@ describe('commandAgentId', () => {
 });
 
 describe('getDefaultCommands', () => {
-  it('has a built-in list for Claude, Codex and OpenCode only', () => {
+  it('has a built-in list for Claude and OpenCode only', () => {
     const lists = Object.fromEntries(
       AGENT_CATALOG_FALLBACK.agents
         .map(({ id }) => [id, getDefaultCommands(id)] as const)
         .filter(([, commands]) => commands.length > 0),
     );
-    expect(lists).toEqual({ claude: CLAUDE_CODE_COMMANDS, codex: CODEX_COMMANDS, opencode: OPENCODE_COMMANDS });
+    expect(lists).toEqual({ claude: CLAUDE_CODE_COMMANDS, opencode: OPENCODE_COMMANDS });
   });
 });

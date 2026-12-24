@@ -789,6 +789,9 @@ List<CatalogEnumEntry>? _cachedModesAsPermissionModes(List<Map<String, String>>?
   ];
 }
 
+/// ACP agents may name a mode by its spec URL (`…/session-modes#plan`).
+bool isPlanModeId(String id) => id == 'plan' || id.endsWith('#plan');
+
 /// One entry of a machine's `machine_agent_models` row, or of a running
 /// session's `available_models`: `{id, label}` plus whatever the agent's CLI
 /// told the daemon (backend `protocol/agent_models.py`; the [CatalogModel]

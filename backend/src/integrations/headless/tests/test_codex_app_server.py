@@ -436,7 +436,7 @@ async def _drive_permission_turn(
     c2s: FakeCodexPipe,
     *,
     agent_text: str = "ok",
-    thread_id: str = "thread-1",
+    thread_id: str = "fresh-thread-id",
     turn_id: str = "turn-1",
     approval_request_id: int = 1001,
 ) -> None:
@@ -619,7 +619,7 @@ async def test_command_approval_decline_sends_decline_decision():
                 "jsonrpc": "2.0",
                 "method": "turn/completed",
                 "params": {
-                    "threadId": "thread-1",
+                    "threadId": "fresh-thread-id",
                     "turn": {"id": "turn-1", "status": "completed"},
                 },
             }

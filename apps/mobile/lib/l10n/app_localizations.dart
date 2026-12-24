@@ -746,6 +746,54 @@ abstract class AppLocalizations {
   /// **'Show slash commands'**
   String get agentChatShowSlashCommands;
 
+  /// No description provided for @slashCommandModel.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose the model for this session'**
+  String get slashCommandModel;
+
+  /// No description provided for @slashCommandEffort.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose how much effort the model puts in'**
+  String get slashCommandEffort;
+
+  /// No description provided for @slashCommandPermissions.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose the permission mode'**
+  String get slashCommandPermissions;
+
+  /// No description provided for @slashCommandPlan.
+  ///
+  /// In en, this message translates to:
+  /// **'Switch to Plan mode'**
+  String get slashCommandPlan;
+
+  /// No description provided for @slashCommandUsage.
+  ///
+  /// In en, this message translates to:
+  /// **'Show context and rate limit usage'**
+  String get slashCommandUsage;
+
+  /// No description provided for @slashCommandNew.
+  ///
+  /// In en, this message translates to:
+  /// **'Start a new session in this project'**
+  String get slashCommandNew;
+
+  /// No description provided for @slashCommandFork.
+  ///
+  /// In en, this message translates to:
+  /// **'Continue this conversation in a new session'**
+  String get slashCommandFork;
+
+  /// No description provided for @slashCommandRename.
+  ///
+  /// In en, this message translates to:
+  /// **'Rename this session'**
+  String get slashCommandRename;
+
   /// No description provided for @agentChatStartingYourSession.
   ///
   /// In en, this message translates to:

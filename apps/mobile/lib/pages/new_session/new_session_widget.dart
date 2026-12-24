@@ -18,6 +18,7 @@ import 'fork_context_chip.dart';
 import '/components/agent_type_icon/agent_type_icon_widget.dart';
 import '/components/connect_computer/connect_computer_widget.dart';
 import '/backend/agent_catalog.dart';
+import '/constants/slash_commands.dart' show AppCommand;
 import '/pages/new_session/components/agent_config_sheet.dart';
 import '/pages/new_session/components/directory_picker_sheet.dart';
 import '/pages/new_session/components/set_project_location_sheet.dart';
@@ -641,6 +642,12 @@ class _NewSessionWidgetState extends State<NewSessionWidget>
           commands: _model.filteredSlashCommands,
           onCommandSelected: (command) async {
             HapticFeedback.lightImpact();
+            final appCommand = command.appCommand;
+            if (appCommand != null) {
+              setState(_model.removeSlashCommand);
+              await _runAppCommand(appCommand);
+              return;
+            }
             _model.insertSlashCommand(command.command, insertText: command.insert);
             setState(() {});
           },
@@ -860,7 +867,24 @@ class _NewSessionWidgetState extends State<NewSessionWidget>
     );
   }
 
+  Future<void> _runAppCommand(AppCommand command) async {
+    switch (command) {
+      case AppCommand.model || AppCommand.effort || AppCommand.permissions:
+        await _openAgentConfigSheet();
+      case AppCommand.plan:
+        _model.switchToPlanMode();
+      case AppCommand.usage || AppCommand.newSession || AppCommand.fork || AppCommand.rename:
+        break;
+    }
+  }
+
   Future<void> _submit() async {
+    final typedCommand = _model.typedAppCommand(_model.promptController.text);
+    if (typedCommand != null) {
+      setState(_model.promptController.clear);
+      await _runAppCommand(typedCommand);
+      return;
+    }
     setState(() => _isProcessing = true);
     // Capture before startSession()/clearDraftPrompt() touches the controller —
     // tells the chat whether to show its animated "first message loading" state.

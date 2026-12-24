@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type FocusEvent } from 'react';
 import {
   Check,
   ChevronDown,
@@ -13,6 +13,8 @@ import {
   SlidersHorizontal,
   Zap,
 } from 'lucide-react';
+import { DropdownMenu as DropdownMenuPrimitive } from 'radix-ui';
+import { keepMovedFocus } from '@/lib/menu-focus';
 import { cn } from '@/lib/utils';
 import {
   DropdownMenu,
@@ -61,7 +63,11 @@ export interface SessionConfigChipsProps {
    * render for any list that has entries, handler or not, and never open.
    */
   readOnly?: boolean;
+  controls?: Record<ConfigChip, ChipDropdownControl>;
 }
+
+/** `permissions` is the mode chip, whichever kind the agent has. */
+export type ConfigChip = 'model' | 'effort' | 'permissions';
 
 /** Leading icon for a permission / opencode mode value. */
 export function ModeIcon({ value, className }: { value: string; className?: string }) {
@@ -107,36 +113,45 @@ export function TickItem({
   muted?: boolean;
 }) {
   return (
-    <button
-      type="button"
-      title={sublabel ? `${label} — ${sublabel}` : label}
+    <DropdownMenuPrimitive.Item
+      asChild
+      role="menuitemradio"
+      aria-checked={isSelected}
       disabled={disabled}
-      onClick={onClick}
-      className="group/item relative flex w-full cursor-pointer select-none items-center gap-2 rounded-sm border-0 px-3 py-1.5 text-xs outline-none transition-colors duration-100 hover:bg-foreground/[0.06] dark:hover:bg-foreground/10 hover:text-foreground focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+      onSelect={onClick}
     >
-      {muted ? <span className="opacity-50">{leading}</span> : leading}
-      <span className="flex min-w-0 flex-1 items-baseline gap-1.5 overflow-hidden text-left">
-        {/* The name never shrinks — it's short and it's what you scan for.
-            The id takes whatever is left and ellipsizes; the full text is on
-            the button's title either way. */}
-        <span className={cn('flex-shrink-0', muted && 'text-muted-foreground')}>{label}</span>
-        {sublabel && (
-          <span className="min-w-0 truncate text-[10px] text-muted-foreground/60">
-            {sublabel}
-          </span>
+      <button
+        type="button"
+        title={sublabel ? `${label} — ${sublabel}` : label}
+        disabled={disabled}
+        // `scroll-mt-8` keeps a row reached with the arrow keys clear of the
+        // list's pinned title.
+        className="group/item relative flex w-full scroll-mt-8 cursor-pointer select-none items-center gap-2 rounded-sm border-0 px-3 py-1.5 text-xs outline-none transition-colors duration-100 hover:bg-foreground/[0.06] dark:hover:bg-foreground/10 hover:text-foreground focus:outline-none focus-visible:bg-foreground/[0.06] dark:focus-visible:bg-foreground/10 focus-visible:text-foreground disabled:cursor-not-allowed disabled:opacity-60"
+      >
+        {muted ? <span className="opacity-50">{leading}</span> : leading}
+        <span className="flex min-w-0 flex-1 items-baseline gap-1.5 overflow-hidden text-left">
+          {/* The name never shrinks — it's short and it's what you scan for.
+              The id takes whatever is left and ellipsizes; the full text is on
+              the button's title either way. */}
+          <span className={cn('flex-shrink-0', muted && 'text-muted-foreground')}>{label}</span>
+          {sublabel && (
+            <span className="min-w-0 truncate text-[10px] text-muted-foreground/60">
+              {sublabel}
+            </span>
+          )}
+        </span>
+        {trailing && (
+          <span className="flex-shrink-0 text-[11px] text-muted-foreground/60">{trailing}</span>
         )}
-      </span>
-      {trailing && (
-        <span className="flex-shrink-0 text-[11px] text-muted-foreground/60">{trailing}</span>
-      )}
-      <span className="flex w-4 flex-shrink-0 items-center justify-center">
-        {isPending ? (
-          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-        ) : isSelected ? (
-          <Check className="h-3.5 w-3.5" />
-        ) : null}
-      </span>
-    </button>
+        <span className="flex w-4 flex-shrink-0 items-center justify-center">
+          {isPending ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : isSelected ? (
+            <Check className="h-3.5 w-3.5" />
+          ) : null}
+        </span>
+      </button>
+    </DropdownMenuPrimitive.Item>
   );
 }
 
@@ -223,6 +238,25 @@ export function ModelListItems({
   );
 }
 
+/** Opens and closes a chip's list from outside the chip. */
+export interface ChipDropdownControl {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onCloseAutoFocus: (event: Event) => void;
+}
+
+/** Opens on the current choice, so an extra Enter changes nothing. Radix also
+ *  focuses the list when the pointer leaves a row, as on every scroll; that
+ *  focus comes from inside. */
+function focusCurrentChoice(event: FocusEvent<HTMLDivElement>) {
+  if (event.target !== event.currentTarget) return;
+  if (event.currentTarget.contains(event.relatedTarget)) return;
+  const current = event.currentTarget.querySelector<HTMLElement>('[aria-checked="true"]:not(:disabled)');
+  if (!current) return;
+  event.preventDefault();
+  current.focus();
+}
+
 /** One chip + its dropdown list. */
 export function ChipDropdown({
   chip,
@@ -232,6 +266,7 @@ export function ChipDropdown({
   contentClassName,
   side = 'top',
   readOnly = false,
+  control,
 }: {
   chip: React.ReactNode;
   title: string;
@@ -243,8 +278,11 @@ export function ChipDropdown({
   side?: 'top' | 'bottom';
   /** A plain label: no list, no chevron. */
   readOnly?: boolean;
+  control?: ChipDropdownControl;
 }) {
-  const [open, setOpen] = useState(false);
+  const [ownOpen, setOwnOpen] = useState(false);
+  const open = control?.open ?? ownOpen;
+  const setOpen = control?.onOpenChange ?? setOwnOpen;
   if (readOnly) {
     return (
       <span title={`${title} (set by the session's owner)`} className={STATIC_CHIP_CLASS}>
@@ -263,6 +301,8 @@ export function ChipDropdown({
       <DropdownMenuContent
         align="start"
         side={side}
+        onFocus={focusCurrentChoice}
+        onCloseAutoFocus={control?.onCloseAutoFocus ?? keepMovedFocus}
         className={cn(
           // Lifted border so the list clearly separates from the input surface.
           'max-h-72 overflow-y-auto rounded-xl border border-foreground/15 p-1 font-mono shadow-xl custom-scrollbar',
@@ -305,6 +345,7 @@ export function SessionConfigChips({
   pendingOpencodeMode,
   onOpencodeMode,
   readOnly = false,
+  controls,
 }: SessionConfigChipsProps) {
   const hasModels = models && models.length > 0 && (readOnly || !!onModelChange);
   const hasEfforts = efforts && efforts.length > 0 && (readOnly || !!onEffortChange);
@@ -338,6 +379,7 @@ export function SessionConfigChips({
           disabled={disabled}
           readOnly={readOnly}
           contentClassName={modelListWidthClass(models)}
+          control={controls?.model}
           chip={
             <>
               {pendingModel ? (
@@ -366,6 +408,7 @@ export function SessionConfigChips({
           disabled={disabled}
           readOnly={readOnly}
           contentClassName="w-44"
+          control={controls?.effort}
           chip={
             <>
               {pendingEffort && <Loader2 className="h-3.5 w-3.5 flex-shrink-0 animate-spin" />}
@@ -394,6 +437,7 @@ export function SessionConfigChips({
           disabled={disabled}
           readOnly={readOnly}
           contentClassName={PERMISSION_LIST_WIDTH_CLASS}
+          control={controls?.permissions}
           chip={
             <>
               {pendingPermissionMode ? (
@@ -427,6 +471,7 @@ export function SessionConfigChips({
           disabled={disabled}
           readOnly={readOnly}
           contentClassName="w-44"
+          control={controls?.permissions}
           chip={
             <>
               {pendingOpencodeMode ? (

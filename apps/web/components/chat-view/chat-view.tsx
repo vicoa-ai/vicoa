@@ -44,7 +44,7 @@ import {
 import { applyTurnFolds, computeTurnFolds, isTurnFoldKey } from '@/components/dashboard/turn-folds';
 import { PromptRail } from '@/components/chat-view/prompt-rail';
 import { getChatItemSearchText } from '@/lib/chat-search';
-import { buildForkTranscript, saveForkContext } from '@/lib/fork-session';
+import { buildForkTranscript, lastAgentMessage, saveForkContext } from '@/lib/fork-session';
 import { createAnnotation, saveAnnotationHandoff } from '@/lib/chat-annotations';
 import { SelectionActionsMenu } from '@/components/dashboard/selection-actions-menu';
 import { loadFullHistory } from '@/lib/fork-history';
@@ -223,6 +223,9 @@ export interface ChatViewProps {
   actionsContainer?: HTMLElement | null;
   /** Told whenever the agent starts or ends a turn. */
   onAgentWorkingChange?: (working: boolean) => void;
+  /** Starts a chat in the session's folder, for `/new`. Without it, `/new`
+   *  goes to the new-session page. */
+  onNewChat?: () => void;
   /** The chat in use, of those on screen: the window's shortcuts (⌘F, ⌘L,
    *  ⇧⌘A) and pastes with no target act on it alone. */
   focused?: boolean;
@@ -235,6 +238,7 @@ export function ChatView({
   onShowChanges,
   actionsContainer = null,
   onAgentWorkingChange,
+  onNewChat,
   focused = true,
 }: ChatViewProps) {
   const router = useRouter();
@@ -1632,6 +1636,23 @@ export function ChatView({
     [forkingMessageId, instance, instanceId, router],
   );
 
+  // Read through a ref: these change with every message, and the composer
+  // rebuilds its command list when its props change.
+  const startNewSession = () => {
+    if (onNewChat) onNewChat();
+    else if (instance) router.push(`/dashboard/sessions/new?${sameRunParams(instance).toString()}`);
+  };
+  const forkBoundary = useMemo(() => lastAgentMessage(orderedVisibleMessages), [orderedVisibleMessages]);
+  const forkSession = () => {
+    if (forkBoundary) void handleForkMessage(forkBoundary);
+  };
+  const sessionCommands = { startNewSession, forkSession, rename: handleOpenRenameDialog };
+  const sessionCommandsRef = useRef(sessionCommands);
+  sessionCommandsRef.current = sessionCommands;
+  const handleNewCommand = useCallback(() => sessionCommandsRef.current.startNewSession(), []);
+  const handleForkCommand = useCallback(() => sessionCommandsRef.current.forkSession(), []);
+  const handleRenameCommand = useCallback(() => sessionCommandsRef.current.rename(), []);
+
   // Selection menu → "Add to chat": the passage joins the composer's
   // annotation pill (components/dashboard/annotations-chip.tsx) at once; the
   // optional comment, and a ⌘⏎ send, follow from the menu's comment field.
@@ -2877,6 +2898,9 @@ export function ChatView({
                 // they are offered in the owner's own session only.
                 referencesEnabled={isOwner}
                 onReferenceTasks={handleReferenceTasks}
+                onNewSession={isOwner ? handleNewCommand : undefined}
+                onForkSession={isOwner && forkBoundary ? handleForkCommand : undefined}
+                onRenameSession={isOwner ? handleRenameCommand : undefined}
               />
             ) : (
               // A viewer reads along; sending is for the owner and editors.

@@ -49,6 +49,10 @@ class _FakeSession:
         self.model = model
         self.effort = effort
         self.permission_mode = permission_mode
+        self.goal_status: Optional[str] = None
+
+    async def settings_changed(self) -> None:
+        return None
 
     async def interrupt(self) -> None:  # not used in these tests
         return None

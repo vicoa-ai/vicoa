@@ -57,6 +57,17 @@ class SlashCommandTrigger extends StatelessWidget {
   }
 }
 
+String _appCommandDescription(AppLocalizations l10n, AppCommand command) => switch (command) {
+      AppCommand.model => l10n.slashCommandModel,
+      AppCommand.effort => l10n.slashCommandEffort,
+      AppCommand.permissions => l10n.slashCommandPermissions,
+      AppCommand.plan => l10n.slashCommandPlan,
+      AppCommand.usage => l10n.slashCommandUsage,
+      AppCommand.newSession => l10n.slashCommandNew,
+      AppCommand.fork => l10n.slashCommandFork,
+      AppCommand.rename => l10n.slashCommandRename,
+    };
+
 class SlashCommandSuggestions extends StatelessWidget {
   const SlashCommandSuggestions({
     super.key,
@@ -104,7 +115,10 @@ class SlashCommandSuggestions extends StatelessWidget {
         itemBuilder: (context, index) {
           final command = commands[index];
           final name = command.command;
-          final description = command.description;
+          final appCommand = command.appCommand;
+          final description = appCommand == null
+              ? command.description
+              : _appCommandDescription(AppLocalizations.of(context), appCommand);
           final isFirst = index == 0;
           final isLast = index == commands.length - 1;
           final itemRadius = isFirst

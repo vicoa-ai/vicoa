@@ -1,9 +1,10 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
 import { UsageRing } from '@/components/usage/usage-ring';
 import type { SessionUsage, SessionUsageWindow } from '@/lib/backend-api';
+import { toast } from '@/lib/toast';
 import {
   deriveUsageView,
   formatCost,
@@ -64,7 +65,12 @@ function WindowBar({ window }: { window: SessionUsageWindow }) {
   );
 }
 
+export interface ChatUsageHandle {
+  show: () => void;
+}
+
 export interface ChatUsageIndicatorProps {
+  ref?: Ref<ChatUsageHandle>;
   usage?: SessionUsage | null;
   /** Fetches fresh rate-limit windows from the machine's daemon; null = keep stale. */
   fetchLimits?: () => Promise<SessionUsageWindow[] | null>;
@@ -73,6 +79,7 @@ export interface ChatUsageIndicatorProps {
 }
 
 export function ChatUsageIndicator({
+  ref,
   usage,
   fetchLimits,
   fetchOnMount = false,
@@ -124,6 +131,16 @@ export function ChatUsageIndicator({
     setOpen(next);
     if (next) refreshLimits();
   };
+  useImperativeHandle(ref, () => ({ show: () => handleOpenChange(true) }));
+
+  // Left open, the card would pop up once a later turn reports some usage.
+  const nothingToShow = open && !isFetching && !view.hasAnything;
+  useEffect(() => {
+    if (!nothingToShow) return;
+    setOpen(false);
+    toast.error('No usage to show', { description: 'Nothing has been reported yet. Try again in a moment.' });
+  }, [nothingToShow]);
+
   // A touch screen has no hover, so there a tap opens and closes the card.
   const lastPointerRef = useRef<string>('mouse');
 

@@ -371,6 +371,30 @@ class AppLocalizationsEn extends AppLocalizations {
   String get agentChatShowSlashCommands => 'Show slash commands';
 
   @override
+  String get slashCommandModel => 'Choose the model for this session';
+
+  @override
+  String get slashCommandEffort => 'Choose how much effort the model puts in';
+
+  @override
+  String get slashCommandPermissions => 'Choose the permission mode';
+
+  @override
+  String get slashCommandPlan => 'Switch to Plan mode';
+
+  @override
+  String get slashCommandUsage => 'Show context and rate limit usage';
+
+  @override
+  String get slashCommandNew => 'Start a new session in this project';
+
+  @override
+  String get slashCommandFork => 'Continue this conversation in a new session';
+
+  @override
+  String get slashCommandRename => 'Rename this session';
+
+  @override
   String get agentChatStartingYourSession => 'Starting your session';
 
   @override

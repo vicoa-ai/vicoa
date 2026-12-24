@@ -20,6 +20,8 @@ from integrations.headless.command_index import (
 from integrations.headless.generic_acp import effective_acp_agents
 from vicoa.rpc import command_index
 
+CODEX_BUILT_INS = {"compact", "review", "goal"}
+
 
 @pytest.fixture()
 def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
@@ -190,7 +192,32 @@ def test_codex_scan_reads_prompts_and_all_skill_dirs(home: Path, tmp_path: Path)
 
 def test_codex_scan_skips_hidden_system_skills(home: Path):
     _write_skill(home / ".codex" / "skills" / ".system", "internal", "Hidden")
-    assert scan_codex_commands() == {}
+    assert "internal" not in scan_codex_commands()
+
+
+def test_codex_scan_lists_the_built_ins_vicoa_carries_out(home: Path):
+    scanned = scan_codex_commands()
+    assert set(scanned) == CODEX_BUILT_INS
+    assert all(
+        entry["kind"] == "command" and entry["description"]
+        for entry in scanned.values()
+    )
+
+
+def test_codex_built_ins_against_the_users_own(home: Path):
+    prompts = home / ".codex" / "prompts"
+    prompts.mkdir(parents=True)
+    (prompts / "compact.md").write_text("Never sent\n", encoding="utf-8")
+    _write_skill(home / ".codex" / "skills", "review", "My review")
+
+    scanned = scan_codex_commands()
+
+    assert scanned["compact"]["description"] != "Never sent"
+    assert scanned["review"] == {
+        "description": "My review",
+        "kind": "skill",
+        "insert": "$review",
+    }
 
 
 def test_agents_without_a_local_source_scan_empty(home: Path):
@@ -211,8 +238,10 @@ def test_scan_commands_returns_sorted_entries_with_hash(home: Path):
 
     result = command_index.scan_commands("codex")
 
-    assert [c["name"] for c in result["commands"]] == ["a-prompt", "b-skill"]
-    assert result["command_count"] == 2
+    assert [c["name"] for c in result["commands"]] == sorted(
+        {"a-prompt", "b-skill"} | CODEX_BUILT_INS
+    )
+    assert result["command_count"] == 2 + len(CODEX_BUILT_INS)
     assert result["hash"]
     assert result["scanned_at"] > 0
 
@@ -231,7 +260,7 @@ def test_scan_commands_missing_cwd_still_scans_globals(home: Path):
 
     result = command_index.scan_commands("codex", cwd="/does/not/exist")
 
-    assert result["command_count"] == 1
+    assert "foo" in [c["name"] for c in result["commands"]]
 
 
 def test_scan_commands_rejects_bad_agent_type(home: Path):
@@ -400,7 +429,7 @@ def test_claude_and_codex_still_scan_their_folders(
     for spelling in ("claude", "Claude", "Claude Code", "claude-code"):
         assert _scan_names(spelling, project) == ["claude-skill"]
     for spelling in ("codex", "Codex", "Codex CLI"):
-        assert _scan_names(spelling, project) == ["codex-skill"]
+        assert set(_scan_names(spelling, project)) == {"codex-skill"} | CODEX_BUILT_INS
 
 
 def test_a_user_provider_named_like_claude_or_codex_has_its_own_list(
