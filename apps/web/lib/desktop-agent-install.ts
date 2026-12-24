@@ -6,11 +6,6 @@
  * `lib/desktop-agent-install.test.ts` pins that alignment, so a new agent in
  * the catalog fails the suite until it is given install info here.
  *
- * Vicoa never installs an agent. This is copy-and-run text plus a docs link.
- * Auto-installing would mean spawning package managers with no log on disk to
- * diagnose the failures, which is a trade worth making only once desktop
- * logging exists.
- *
  * Each command is the agent's own documented installer, per OS: a `curl | bash`
  * line does nothing in PowerShell, which is where a Windows user pastes it.
  *
@@ -143,18 +138,26 @@ export function installStepFor(agentId: string, os: InstallOs): InstallStep | nu
   };
 }
 
+export interface PlanChoice {
+  id: string;
+  plan: string;
+  free?: true;
+  /** Offer Install: only where no sign-in from a terminal follows. */
+  oneClick?: true;
+}
+
 /**
  * The agents to lead with when a machine has none, in this order: the two that
  * run on a subscription the user may already pay for, then the one that needs
  * none. One is enough; the rest of the catalog sits behind "Show more".
  */
-export const PLAN_CHOICES: readonly { id: string; plan: string; free?: true; note?: string }[] = [
+export const PLAN_CHOICES: readonly PlanChoice[] = [
   { id: 'claude', plan: 'Uses your Claude Pro, Max or Team plan' },
   { id: 'codex', plan: 'Uses your ChatGPT Plus or Pro plan' },
   {
     id: 'opencode',
-    plan: 'No plan? Start with its free models',
+    plan: 'Start with its free models',
     free: true,
-    note: 'The free models are offered for a limited time.',
+    oneClick: true,
   },
 ];

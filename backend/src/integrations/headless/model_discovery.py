@@ -36,6 +36,10 @@ logger = logging.getLogger(__name__)
 #: The listings answer in well under a second; omp starts on Bun and takes about two.
 DEFAULT_PROBE_TIMEOUT_SECONDS = 20.0
 
+#: With no network ``opencode models --refresh`` hangs for over a minute; with
+#: one it takes a second or two.
+OPENCODE_REFRESH_TIMEOUT_SECONDS = 10.0
+
 _EXIT_GRACE_SECONDS = 3.0
 
 _DATED_ID = re.compile(r"^(?P<base>.+)-\d{8}$")
@@ -650,6 +654,34 @@ def probe_pi_family(
         if not isinstance(models, list):
             raise ProbeError("no model list in the answer")
         return models
+
+
+def refresh_opencode_models(
+    binary: str,
+    *,
+    env: Mapping[str, str],
+    cwd: Optional[str] = None,
+    timeout: float = OPENCODE_REFRESH_TIMEOUT_SECONDS,
+) -> bool:
+    """Have OpenCode download its model list into its cache; False if it couldn't.
+
+    A CLI that has never run lists the models built into its release, and the
+    free ones among them may have been withdrawn since.
+    """
+    try:
+        completed = subprocess.run(
+            [binary, "models", "--refresh"],
+            env=dict(env),
+            cwd=cwd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=timeout,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        logger.info("opencode models --refresh failed: %s", exc)
+        return False
+    return completed.returncode == 0
 
 
 def probe_opencode(

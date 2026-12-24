@@ -2,6 +2,7 @@
 
 import { RefreshCw } from 'lucide-react';
 import { AgentInstallChoices } from '@/components/dashboard/agent-install';
+import type { MachineSummary } from '@/lib/backend-api';
 import type { InstallOs } from '@/lib/desktop-agent-install';
 import { cn } from '@/lib/utils';
 
@@ -17,8 +18,10 @@ export function InstallAgentPanel({
   description,
   agents,
   os,
+  machine,
   selectedId,
   onSelect,
+  onInstalled,
   onRefresh,
   refreshing,
 }: {
@@ -27,9 +30,12 @@ export function InstallAgentPanel({
   /** Agents not installed on the machine, in picker order. */
   agents: { id: string; label: string }[];
   os: InstallOs;
+  /** Null while the machine is offline. */
+  machine: MachineSummary | null;
   /** The open row; null (nothing open) until the user picks one. */
   selectedId: string | null;
   onSelect: (agentId: string | null) => void;
+  onInstalled: () => void;
   /** Re-check the machine; null when its daemon can't (too old, offline). */
   onRefresh: (() => void) | null;
   refreshing: boolean;
@@ -53,7 +59,14 @@ export function InstallAgentPanel({
           </button>
         )}
       </div>
-      <AgentInstallChoices agents={agents} os={os} selectedId={selectedId} onSelect={onSelect} />
+      <AgentInstallChoices
+        agents={agents}
+        os={os}
+        machine={machine}
+        selectedId={selectedId}
+        onSelect={onSelect}
+        onInstalled={onInstalled}
+      />
     </div>
   );
 }

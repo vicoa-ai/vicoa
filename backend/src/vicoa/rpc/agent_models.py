@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping, Optional
 
 from protocol.agent_models import normalize_model_entries, visible_entries
+from vicoa.agent_install import is_managed_path
 
 logger = logging.getLogger(__name__)
 
@@ -107,6 +108,10 @@ def list_models(
 
         return md.antigravity_entries(agy.fetch_models(binary))
     if agent == "opencode":
+        # Only Vicoa's copy: its pinned version is known to take --refresh, and
+        # just after an install it has never run.
+        if is_managed_path(binary):
+            md.refresh_opencode_models(binary, env=env, cwd=cwd)
         return md.opencode_entries(md.probe_opencode(binary, env=env, cwd=cwd))
     raise md.ProbeError(f"no model listing for '{agent}'")
 

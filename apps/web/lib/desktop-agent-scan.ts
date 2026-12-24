@@ -176,6 +176,16 @@ export async function rpcScanAgents(machineId: string): Promise<Record<string, b
   return parsed && typeof parsed === 'object' ? parsed : {};
 }
 
+export type MachineCapabilitySource =
+  | (Pick<MachineSummary, 'metadata'> & { machine_metadata?: Record<string, unknown> | null })
+  | null
+  | undefined;
+
+export function machineHasCapability(machine: MachineCapabilitySource, capability: string): boolean {
+  const capabilities = (machine?.metadata ?? machine?.machine_metadata)?.capabilities;
+  return Array.isArray(capabilities) && capabilities.some((c) => String(c) === capability);
+}
+
 /**
  * Whether this machine's daemon advertises the `scan-agents` RPC.
  *
@@ -186,15 +196,6 @@ export async function rpcScanAgents(machineId: string): Promise<Record<string, b
  */
 export const AGENT_SCAN_CAPABILITY = 'agent-scan';
 
-export function machineSupportsAgentScan(
-  machine:
-    | (Pick<MachineSummary, 'metadata'> & { machine_metadata?: Record<string, unknown> | null })
-    | null
-    | undefined,
-): boolean {
-  if (!machine) return false;
-  const metadata = machine.metadata ?? machine.machine_metadata;
-  if (!metadata || typeof metadata !== 'object') return false;
-  const caps = (metadata as Record<string, unknown>).capabilities;
-  return Array.isArray(caps) && caps.some((c) => String(c) === AGENT_SCAN_CAPABILITY);
+export function machineSupportsAgentScan(machine: MachineCapabilitySource): boolean {
+  return machineHasCapability(machine, AGENT_SCAN_CAPABILITY);
 }

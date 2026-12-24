@@ -679,9 +679,13 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
   );
   // Which agents the selected machine reports installed. Unknown on a daemon
   // too old to report them, which then gates nothing.
-  const machineAvailability = useMemo(
-    () => agentAvailability(readAvailableAgents(currentMachine ?? { metadata: null })),
+  const machineAvailableAgents = useMemo(
+    () => readAvailableAgents(currentMachine ?? { metadata: null }),
     [currentMachine],
+  );
+  const machineAvailability = useMemo(
+    () => agentAvailability(machineAvailableAgents),
+    [machineAvailableAgents],
   );
   const selectedAgentMissing = machineAvailability.known && !machineAvailability.isInstalled(activeAgent);
   const selectedProfile = useMemo(
@@ -826,27 +830,37 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
   }, [api, selectedMachineId]);
 
   // Opening the page asks the machine to re-read its agent CLIs, once per
-  // machine per visit: an agent updated since the daemon started may offer
-  // models (or efforts) its cached list doesn't have. Nearly free when nothing
+  // machine per visit and again when its installed agents change: an agent
+  // updated or installed since may offer models (or efforts) the cached lists
+  // don't have. Nearly free when nothing
   // changed (the daemon compares each CLI's fingerprint); when something did,
   // the fresh list is already stored by the time the call returns, so one
   // refetch shows it. Old daemons can't, and keep the cached lists.
-  const refreshedMachinesRef = useRef<Set<string>>(new Set());
+  const refreshedMachinesRef = useRef<Map<string, string>>(new Map());
   const selectedMachineIdRef = useRef(selectedMachineId);
   selectedMachineIdRef.current = selectedMachineId;
   const currentMachineOnline = !!currentMachine && isMachineOnlineShared(currentMachine);
   const currentMachineRefreshes = machineSupportsAgentModelsRefresh(currentMachine);
+  const installedAgentsKey = Object.entries(machineAvailableAgents ?? {})
+    .filter(([, installed]) => installed)
+    .map(([id]) => id)
+    .sort()
+    .join(',');
   useEffect(() => {
     if (!api || !selectedMachineId || !currentMachineOnline || !currentMachineRefreshes) return;
-    if (refreshedMachinesRef.current.has(selectedMachineId)) return;
-    refreshedMachinesRef.current.add(selectedMachineId);
     const machineId = selectedMachineId;
+    const refreshedWith = refreshedMachinesRef.current.get(machineId);
+    if (refreshedWith === installedAgentsKey) return;
+    refreshedMachinesRef.current.set(machineId, installedAgentsKey);
+    const agentsChanged = refreshedWith !== undefined;
     setAgentModelsRefreshingFor(machineId);
     // No cleanup cancel, as with the auto-probe below: the result is applied
     // only if this machine is still the selected one when it lands.
     rpcRefreshAgentModels(machineId)
       .then((agents) => {
-        if (!Object.values(agents).some((a) => a.probed && a.models?.length)) return;
+        const cacheMayBeNewer =
+          agentsChanged || Object.values(agents).some((a) => a.probed && a.models?.length);
+        if (!cacheMayBeNewer) return;
         if (selectedMachineIdRef.current !== machineId) return;
         return api.getMachineAgentModels(machineId).then((cache) => {
           if (selectedMachineIdRef.current === machineId) setCachedAgentModels(cache);
@@ -856,7 +870,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
       .finally(() => {
         setAgentModelsRefreshingFor((current) => (current === machineId ? null : current));
       });
-  }, [api, selectedMachineId, currentMachineOnline, currentMachineRefreshes]);
+  }, [api, selectedMachineId, currentMachineOnline, currentMachineRefreshes, installedAgentsKey]);
 
   // Auto-probe: an ACP agent's models (and efforts) are only known once one
   // of its sessions has run, or something filled the machine's cache (a
@@ -2312,7 +2326,6 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
   // release before they are selectable would defeat the whole point of
   // letting a user add an agent by editing a file.
   const machineAgentLabels = readAgentLabels(currentMachine);
-  const machineAvailableAgents = readAvailableAgents(currentMachine ?? { metadata: null });
   const staticAgentIds = new Set(catalog.agents.map((a) => a.id));
   const agentEntries = [
     ...effectiveCatalog.agents
@@ -2452,8 +2465,10 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
                 description="Install one to start a session. Pick the one that matches a plan you already have."
                 agents={missingAgentEntries}
                 os={installOsForPlatform(currentMachine?.platform)}
+                machine={isOnline ? currentMachine : null}
                 selectedId={installPick}
                 onSelect={(agentId) => (agentId ? switchAgent(agentId) : setInstallPick(null))}
+                onInstalled={refreshAgents}
                 onRefresh={canRefreshAgents ? refreshAgents : null}
                 refreshing={refreshingAgents}
               />

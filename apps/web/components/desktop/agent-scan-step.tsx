@@ -34,11 +34,12 @@ import { cn } from '@/lib/utils';
  *
  * The daemon probes once at registration and posts the result to the cloud
  * machine row, so the first read is free. Refresh re-probes over RPC (only on an
- * explicit press — it is not cheap) and is hidden entirely unless the daemon
- * advertises the capability, because an older one answers `no_handler`.
+ * explicit press or after an install — it is not cheap) and is hidden entirely
+ * unless the daemon advertises the capability, because an older one answers
+ * `no_handler`.
  *
- * Vicoa never installs an agent: missing rows expand to a copy-able command and
- * a docs link. Skip is live in every phase — no onboarding step may trap a user.
+ * Missing rows expand to a copy-able command and a docs link. Skip is live in
+ * every phase — no onboarding step may trap a user.
  */
 
 /** How long to wait for the machine to appear before declaring the scan empty. */
@@ -334,13 +335,9 @@ export function AgentScanStep({
     void restartDesktopDaemon();
   }, []);
 
-  const refresh = useCallback(async () => {
+  const rescan = useCallback(async () => {
     if (!machine || refreshing) return;
     setRefreshing(true);
-    // Count at press time — the state the user was looking at when they decided
-    // to press ("I had none, I installed one, let me re-check"). Whether it
-    // worked is answered by installed_count on desktop_onboarding_completed.
-    trackScanRescanned(installedCount);
     try {
       const fresh = await rpcScanAgents(machine.machine_id);
       setAgents(buildScannedAgents(AGENT_CATALOG_FALLBACK.agents, fresh));
@@ -353,7 +350,16 @@ export function AgentScanStep({
     } finally {
       setRefreshing(false);
     }
-  }, [machine, refreshing, installedCount]);
+  }, [machine, refreshing]);
+
+  const refresh = useCallback(() => {
+    if (!machine || refreshing) return;
+    // Count at press time — the state the user was looking at when they decided
+    // to press ("I had none, I installed one, let me re-check"). Whether it
+    // worked is answered by installed_count on desktop_onboarding_completed.
+    trackScanRescanned(installedCount);
+    void rescan();
+  }, [machine, refreshing, installedCount, rescan]);
 
   const canRefresh = machineSupportsAgentScan(machine);
   const heading = headingFor(phase, installedCount, canRefresh, wait?.reason);
@@ -399,7 +405,14 @@ export function AgentScanStep({
         // Nothing installed: lead with the plan each agent runs on rather than
         // a list of ten names. Scrolls on its own for the same 560px reason.
         <div className="custom-scrollbar -mx-1 min-h-0 overflow-y-auto px-1">
-          <AgentInstallChoices agents={agents} os={os} selectedId={choiceId} onSelect={setChoiceId} />
+          <AgentInstallChoices
+            agents={agents}
+            os={os}
+            machine={machine}
+            selectedId={choiceId}
+            onSelect={setChoiceId}
+            onInstalled={rescan}
+          />
         </div>
       ) : phase === 'stuck' ? (
         // The server's own sentence (which limit, how many machines), quoted
