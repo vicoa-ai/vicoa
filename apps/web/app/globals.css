@@ -496,6 +496,12 @@
     word-break: break-word;
   }
 
+  /* break-word, not anywhere: in a table the column keeps the span's full
+     width and the table scrolls in its box. */
+  .prose :not(pre) > code {
+    overflow-wrap: break-word;
+  }
+
   /* Docs code blocks: ensure uniform background */
   .fd-scroll-container,
   :not(.prose) pre {
