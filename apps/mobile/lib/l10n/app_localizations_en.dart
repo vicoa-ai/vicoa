@@ -336,9 +336,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get agentChatQueuedSheetTitle => 'Queued messages';
 
   @override
-  String get agentChatReferenceDetails => 'Reference details';
-
-  @override
   String get agentChatRenameFailed =>
       'Failed to rename session. Please try again.';
 

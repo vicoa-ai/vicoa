@@ -9,7 +9,6 @@ import '/custom_code/utils/vibing_messages.dart';
 import '/custom_code/utils/session_liveness.dart' show SessionLiveness;
 import '/custom_code/utils/chat_annotations.dart';
 import '/custom_code/utils/user_message_parts.dart';
-import '/custom_code/widgets/reference_details.dart';
 import '/custom_code/utils/fork_transcript.dart';
 import '/custom_code/utils/message_time.dart';
 import '/pages/common/session_actions.dart';
@@ -1882,8 +1881,7 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
     bool toolUseIsLast = true,
     bool isCancelled = false,
   }) {
-    final split = isUser ? splitReferenceBlock(content) : (body: content, references: null);
-    final rendered = formatTaskNotifications(linkLegacyReferences(split.body, split.references));
+    final rendered = formatTaskNotifications(isUser ? userMessageShown(content) : content);
     Widget markdownContent = TranscriptSelectionArea(
       child: custom_widgets.buildMarkdownText(
         context,
@@ -1919,7 +1917,7 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
       );
     }
 
-    final body = _CollapsibleUserMessage(
+    return _CollapsibleUserMessage(
       fadeColor: Color.alphaBlend(
         FlutterFlowTheme.of(context).secondaryText.withValues(
           alpha: Theme.of(context).brightness == Brightness.light ? 0.08 : 0.15,
@@ -1928,16 +1926,6 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
       ),
       iconColor: FlutterFlowTheme.of(context).secondaryText,
       child: markdownContent,
-    );
-    final references = split.references;
-    if (references == null) return body;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (split.body.trim().isNotEmpty) ...[body, const SizedBox(height: 6.0)],
-        ReferenceDetails(details: referenceDetailsText(references)),
-      ],
     );
   }
 

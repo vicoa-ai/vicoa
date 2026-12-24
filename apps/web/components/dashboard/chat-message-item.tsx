@@ -14,6 +14,7 @@ import { CollapsibleUserMessage } from '@/components/dashboard/collapsible-user-
 import { UserMessageBody } from '@/components/dashboard/user-message-body';
 import { MessageActions } from '@/components/dashboard/message-actions';
 import { stripPermissionModeCommandTokens } from '@/lib/session-control-messages';
+import { userMessageSearchText, withoutReferenceDetails } from '@/lib/user-message-parts';
 import { isTextSelectionClick } from '@/lib/text-selection';
 import { CONTROL_COMMAND_JSON_REGEX, isControlEnvelope } from '@/lib/control-messages';
 import { useFindHighlight } from '@/components/dashboard/chat-find-context';
@@ -24,9 +25,8 @@ export type UiAgentType = 'claude' | 'codex' | 'opencode';
 const USER_SENDER_TYPES = new Set(['user', 'human', 'USER', 'HUMAN']);
 
 /**
- * The user-visible text of a message, after the same stripping/formatting
- * MessageItem applies. Shared with the find feature so the match set and the
- * highlighted text stay in lockstep.
+ * The text of a message, after the same stripping/formatting MessageItem
+ * applies.
  */
 export function getMessageVisibleText(message: MessageResponse): string {
   const { content } = extractMessageOptions(message.content);
@@ -38,6 +38,12 @@ export function getMessageVisibleText(message: MessageResponse): string {
   // its own Thinking card (see getInlineReasoning). A row that is nothing but
   // reasoning keeps its text — it renders as a thinking row.
   return splitInlineReasoning(text)?.answer || text;
+}
+
+/** Shared by the match set and the row's highlight, so the two stay in lockstep. */
+export function getMessageFindText(message: MessageResponse): string {
+  const text = getMessageVisibleText(message);
+  return USER_SENDER_TYPES.has(message.sender_type) ? userMessageSearchText(text) : text;
 }
 
 function agentText(content: string): string {
@@ -140,7 +146,7 @@ export const MessageItem = memo(function MessageItem({ message, onOptionClick, o
   // keystroke, but MessageMarkdown only re-parses when it actually matches —
   // non-matches keep `highlightQuery` undefined, so their memo holds.
   const { query: findQuery, activeKey } = useFindHighlight();
-  const findHit = !!findQuery && userVisibleContent.toLowerCase().includes(findQuery.toLowerCase());
+  const findHit = !!findQuery && getMessageFindText(message).toLowerCase().includes(findQuery.toLowerCase());
   const isFindActive = findHit && activeKey === message.id;
 
   const hasAnsi = isUser && hasAnsiCodes(userVisibleContent);
@@ -227,7 +233,7 @@ export const MessageItem = memo(function MessageItem({ message, onOptionClick, o
                   <CollapsibleUserMessage>
                     {hasAnsi ? (
                       <div className="whitespace-pre-wrap break-words overflow-wrap-anywhere">
-                        {parseAnsiToHtml(userVisibleContent)}
+                        {parseAnsiToHtml(withoutReferenceDetails(userVisibleContent))}
                       </div>
                     ) : (
                       <UserMessageBody text={userVisibleContent} findQuery={findHit ? findQuery : ''} />
@@ -280,7 +286,7 @@ export const MessageItem = memo(function MessageItem({ message, onOptionClick, o
           {showActions && (
             <MessageActions
               timestamp={message.created_at}
-              text={turnCopyText ?? userVisibleContent}
+              text={turnCopyText ?? (isUser ? withoutReferenceDetails(userVisibleContent) : userVisibleContent)}
               onFork={!isUser && onFork ? () => onFork(message) : undefined}
               forkBusy={forkBusy}
               align={isUser ? 'right' : 'left'}
