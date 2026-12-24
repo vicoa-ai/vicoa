@@ -5,10 +5,12 @@
  */
 
 import type { MessageResponse } from '@/lib/backend-api';
+import { isControlEnvelope, isInterruptControlMessage, isPersistOnlyMessage } from '@/lib/control-messages';
 import { messageSortKey, parseUTCTimestamp } from '@/lib/message-grouping';
 import { extractMessageOptions } from '@/components/ui/message-markdown-utils';
 import { parseAskUserQuestionPayload } from '@/components/dashboard/ask-user-question-panel';
 import { getMessageVisibleText } from '@/components/dashboard/chat-message-item';
+import { parseQueuePayload } from '@/components/dashboard/queue-status';
 import { parseThinkingPayload } from '@/components/dashboard/thinking-card';
 import { isToolUseContent } from '@/components/dashboard/tool-use-parsing';
 import type { TranscriptItem } from '@/components/dashboard/session-transcript';
@@ -113,14 +115,29 @@ function answerBeforeClosingRemark(
   return -1;
 }
 
+function startsTurn(item: TranscriptItem): boolean {
+  if (item.type !== 'message' || !isUserMessage(item.message)) return false;
+  const { content } = item.message;
+  return !isControlEnvelope(content) || isPersistOnlyMessage(content);
+}
+
+function isStop(item: TranscriptItem): boolean {
+  return item.type === 'message' && isUserMessage(item.message) && isInterruptControlMessage(item.message.content);
+}
+
+function isSteer(item: TranscriptItem): boolean {
+  return item.type === 'message' && isUserMessage(item.message) && parseQueuePayload(item.message)?.steered === true;
+}
+
 export function computeTurnFolds(items: TranscriptItem[], options: { lastTurnLive: boolean }): TurnFold[] {
   const roles = items.map(roleOf);
   const userIndices = roles.flatMap((role, index) => (role === 'user' ? [index] : []));
+  const newestTurn = items.findLastIndex(startsTurn);
+  const newestTurnOpen = options.lastTurnLive || items.findLastIndex(isStop) > newestTurn;
   const folds: TurnFold[] = [];
   userIndices.forEach((start, turn) => {
-    const isLast = turn === userIndices.length - 1;
-    if (isLast && options.lastTurnLive) return;
-    const end = isLast ? items.length : userIndices[turn + 1];
+    if (newestTurnOpen && start >= newestTurn) return;
+    const end = turn === userIndices.length - 1 ? items.length : userIndices[turn + 1];
     let lastReply = -1;
     for (let index = end - 1; index > start; index--) {
       if (roles[index] === 'reply') {
@@ -129,13 +146,17 @@ export function computeTurnFolds(items: TranscriptItem[], options: { lastTurnLiv
       }
     }
     if (lastReply < 0) return;
+    const turnEnd = userIndices.slice(turn + 1).find((index) => startsTurn(items[index]) || isStop(items[index]));
+    // No closing answer sums up a turn the user cut short, so all its prose stays.
+    const cutShort = turnEnd !== undefined && (isStop(items[turnEnd]) || isSteer(items[turnEnd]));
+    const steerReply = isSteer(items[start]) ? roles.indexOf('reply', start) : -1;
     const answer = answerBeforeClosingRemark(items, roles, start, lastReply);
     const hiddenKeys: string[] = [];
     for (let index = start + 1; index < lastReply; index++) {
-      if (index === answer) continue;
+      if (index === answer || index === steerReply) continue;
       const item = items[index];
       const asked = item.type === 'message' && item.message.requires_user_input;
-      if (roles[index] === 'work' || (roles[index] === 'reply' && !asked)) hiddenKeys.push(item.key);
+      if (roles[index] === 'work' || (roles[index] === 'reply' && !asked && !cutShort)) hiddenKeys.push(item.key);
     }
     if (hiddenKeys.length === 0) return;
     const prompt = items[start];
