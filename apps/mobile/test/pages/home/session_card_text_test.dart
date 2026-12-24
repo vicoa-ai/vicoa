@@ -30,6 +30,33 @@ Map<String, dynamic> session({
     };
 
 void main() {
+  group('agent type filter', () {
+    test('lists the types the user has sessions of, once each, by name', () {
+      final sessions = [
+        session(agentType: 'opencode'),
+        session(agentType: 'claude'),
+        session(agentType: 'Claude Code'),
+        session(agentType: 'my-bot'),
+        {'id': 'no type'},
+      ];
+      expect(agentTypeFilterOptions(sessions, 'All'), ['All', 'Claude Code', 'my-bot', 'opencode']);
+    });
+
+    test('with no sessions there is only All, plus a remembered pick', () {
+      expect(agentTypeFilterOptions(const [], 'All'), ['All']);
+      expect(agentTypeFilterOptions(const [], 'Codex'), ['All', 'Codex']);
+    });
+
+    test('a remembered pick matches whatever the case of the stored name', () {
+      expect(agentTypeFilterOptions([session(agentType: 'codex')], 'Codex'), ['All', 'codex']);
+      expect(matchesAgentTypeFilter(session(agentType: 'codex'), 'Codex'), isTrue);
+      expect(matchesAgentTypeFilter(session(agentType: 'claude'), 'Claude Code'), isTrue);
+      expect(matchesAgentTypeFilter(session(agentType: 'codex'), 'Claude Code'), isFalse);
+      expect(matchesAgentTypeFilter({'id': 'no type'}, 'Codex'), isFalse);
+      expect(matchesAgentTypeFilter({'id': 'no type'}, 'All'), isTrue);
+    });
+  });
+
   group('sessionWorktreeBranch', () {
     test('top-level worktree_name, else instance_metadata, else null', () {
       expect(sessionWorktreeBranch(session(worktreeName: 'feat/x')), 'feat/x');

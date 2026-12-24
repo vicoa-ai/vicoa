@@ -1404,7 +1404,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get introLandingPage3Item1 =>
-      'Works with Claude Code, Codex, and OpenCode';
+      'Works with the coding agents you already use';
 
   @override
   String get introLandingPage3Item2 => 'All your agent sessions in one place';
@@ -1439,7 +1439,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get landingHeadline => 'Remote AI coding\nfrom your phone';
 
   @override
-  String get landingSubtitle => 'Run dozens of coding agents anywhere';
+  String get landingSubtitle => 'Run a team of coding agents anywhere';
 
   @override
   String get landingSupports => 'Supports';
@@ -1772,7 +1772,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get onboardSlide1Body =>
-      'Start a task, let Claude Code, Codex, or OpenCode keep working while you focus elsewhere.';
+      'Start a task and let your coding agent keep working while you focus elsewhere.';
 
   @override
   String get onboardSlide2Body =>
@@ -1975,7 +1975,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get ratingTestimonialMarcus =>
-      'Vicoa changed how I work. Having OpenCode anywhere means I never miss opportunities to ship.';
+      'Vicoa changed how I work. Having my coding agents anywhere means I never miss opportunities to ship.';
 
   @override
   String get ratingTestimonialSarah =>
@@ -2033,7 +2033,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String referFriendsShareMessage(Object code) {
-    return 'Hey, have you heard of Vicoa? With this app, I can run Claude Code, Codex, or OpenCode anywhere on my phone. You will get 50 free messages using my referral code: $code. Download the app from https://apps.apple.com/app/id6751626168';
+    return 'Hey, have you heard of Vicoa? With this app, I can run my AI coding agents anywhere from my phone. You will get 50 free messages using my referral code: $code. Download the app from https://apps.apple.com/app/id6751626168';
   }
 
   @override
@@ -2301,7 +2301,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get setupReminderNotificationBody =>
-      'Download the Vicoa desktop app on your computer and sign in — start using Claude Code, Codex, and OpenCode on the go.';
+      'Download the Vicoa desktop app on your computer and sign in — start using your coding agents on the go.';
 
   @override
   String get setupReminderNotificationTitle =>
@@ -2838,7 +2838,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get welcomeDemoMsg9 =>
-      'Whichever you already use:\n| Agent | Models |\n| --- | --- |\n| Claude Code | e.g., Opus 4.8, Opus 4.7, Sonnet 4.6 |\n| Codex | e.g., GPT-5.5, GPT-5.4 |\n| OpenCode | e.g., Z.AI, Minimax, DeepSeek |\n| Gemini | e.g., Gemini 3 Pro, Gemini 2.5 Flash |\n| Cursor | e.g., Composer, Claude, GPT |\n| Copilot | e.g., Claude, GPT, Gemini |\n| Kimi | e.g., Kimi K2.5, K2.6, K2.7 Code |\n| Hermes | 50+ models |\n| Pi | many providers |\n| Oh My Pi | many providers |\n\n> You bring your own agent, Vicoa just connects it.\n\nCoding agents make changes, Vicoa show you in real-time: \n\n';
+      'Whichever you already use. Vicoa works with the coding agents installed on your computer:\n| You bring | Vicoa adds |\n| --- | --- |\n| Your coding agent and its plan | All your sessions in one place |\n| Your models and settings | Switching between them from your phone |\n| Your computer and your code | Approvals and replies from anywhere |\n\n> You bring your own agent, Vicoa just connects it.\n\nCoding agents make changes, Vicoa show you in real-time: \n\n';
 
   @override
   String get welcomeDemoNoComputerSubtitle => 'Tell us what you want instead';
@@ -3956,7 +3956,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get usageEmpty =>
-      'No plan limits to show. They appear once a machine signed in to Claude Code, Codex or Copilot is online.';
+      'No plan limits to show. They appear once a machine signed in to a supported coding agent is online.';
 
   @override
   String usagePercentUsed(int pct) {

@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/custom_code/widgets/index.dart';
 import 'home_model.dart';
+import 'session_card_text.dart' show agentTypeFilterOptions;
 
 const List<String> _kGroupByOptions = ['Project', 'Status', 'Time'];
 const Map<String, IconData> _kGroupByIcons = {
@@ -24,12 +25,6 @@ const List<String> _kDateRangeOptions = [
   'Today',
   'Last 7 Days',
   'Custom Range',
-];
-const List<String> _kAgentTypeOptions = [
-  'All',
-  'Claude Code',
-  'Codex',
-  'OpenCode',
 ];
 
 Future<void> showAgentFiltersPanel({
@@ -306,11 +301,10 @@ class _AgentFiltersPanelState extends State<AgentFiltersPanel> {
                             ),
                           _buildHorizontalDivider(),
                           _buildSectionHeader('AGENT TYPE'),
-                          for (final opt in _kAgentTypeOptions)
+                          for (final opt in agentTypeFilterOptions(widget.model.agentInstances, widget.model.selectedAgentType))
                             _buildOptionRow(
                               label: opt,
-                              isSelected:
-                                  widget.model.selectedAgentType == opt,
+                              isSelected: widget.model.selectedAgentType.toLowerCase() == opt.toLowerCase(),
                               onTap: () => _onAgentTypeSelected(opt),
                             ),
                           const SizedBox(height: 8.0),

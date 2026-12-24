@@ -1340,7 +1340,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get introLandingPage2Title => '代理在干活，\n你随时收到通知。';
 
   @override
-  String get introLandingPage3Item1 => '支持 Claude Code、Codex 和 OpenCode';
+  String get introLandingPage3Item1 => '支持你已经在用的 AI 编程 Agent';
 
   @override
   String get introLandingPage3Item2 => '所有代理任务集中管理';
@@ -1892,7 +1892,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get ratingTestimonialMarcus =>
-      'Vicoa 改变了我的工作方式。随时随地用上 OpenCode，让我再也不会错过交付的机会。';
+      'Vicoa 改变了我的工作方式。随时随地用上我的 AI 编程 Agent，让我再也不会错过交付的机会。';
 
   @override
   String get ratingTestimonialSarah =>
@@ -1947,7 +1947,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String referFriendsShareMessage(Object code) {
-    return '嘿，你听说过 Vicoa 吗？用这个 app，我可以在手机上随时随地运行 Claude Code、Codex 或 OpenCode。使用我的邀请码 $code 注册即可获得 50 条免费消息。从这里下载 app：https://apps.apple.com/app/id6751626168';
+    return '嘿，你听说过 Vicoa 吗？用这个 app，我可以在手机上随时随地运行我的 AI 编程 Agent。使用我的邀请码 $code 注册即可获得 50 条免费消息。从这里下载 app：https://apps.apple.com/app/id6751626168';
   }
 
   @override
@@ -2206,7 +2206,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get setupReminderNotificationBody =>
-      '在电脑上下载 Vicoa 桌面应用并登录，随时随地使用 Claude Code、Codex 和 OpenCode。';
+      '在电脑上下载 Vicoa 桌面应用并登录，随时随地使用你的 AI 编程 Agent。';
 
   @override
   String get setupReminderNotificationTitle => '把编程代理带到你的手机上 🚀';
@@ -2727,7 +2727,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get welcomeDemoMsg9 =>
-      '主流的 AI Agent：\n| Agent | 模型 |\n| --- | --- |\n| Claude Code | 如 Opus 4.8、Opus 4.7、Sonnet 4.6 |\n| Codex | 如 GPT-5.5、GPT-5.4 |\n| OpenCode | 如 Z.AI、Minimax、DeepSeek |\n| Gemini | 如 Gemini 3 Pro、Gemini 2.5 Flash |\n| Cursor | 如 Composer、Claude、GPT |\n| Copilot | 如 Claude、GPT、Gemini |\n| Kimi | 如 Kimi K2.5、K2.6、K2.7 Code |\n| Hermes | 50+ 个模型 |\n| Pi | 多家模型提供方 |\n| Oh My Pi | 多家模型提供方 |\n\n Vicoa 实时展示 AI Agent 做的改动：\n\n';
+      '你已经在用的都可以。Vicoa 连接你电脑上安装的 AI 编程 Agent：\n| 你自带 | Vicoa 提供 |\n| --- | --- |\n| 你的 Agent 和套餐 | 所有会话集中在一处 |\n| 你的模型和设置 | 在手机上随时切换 |\n| 你的电脑和代码 | 随时随地审批和回复 |\n\n Vicoa 实时展示 AI Agent 做的改动：\n\n';
 
   @override
   String get welcomeDemoNoComputerSubtitle => '告诉我们你想要什么';
@@ -3800,8 +3800,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get usageChecking => '正在查询你的机器…';
 
   @override
-  String get usageEmpty =>
-      '暂无额度可显示。登录了 Claude Code、Codex 或 Copilot 的机器上线后会显示在这里。';
+  String get usageEmpty => '暂无额度可显示。登录了受支持的 AI 编程 Agent 的机器上线后会显示在这里。';
 
   @override
   String usagePercentUsed(int pct) {

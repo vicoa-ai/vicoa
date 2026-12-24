@@ -444,9 +444,8 @@ class FCMNotificationService(NotificationServiceBase):
         question_text: str,
     ) -> bool:
         """Send FCM notification for new agent question"""
-        # Format agent name for display
-        display_name = agent_name.replace("_", " ").title()
-        title = f"{display_name} needs your input"
+        # Vicoa sends this, so the title speaks for the user's agent, not as a tool.
+        title = "Your agent needs your input"
 
         # Truncate question text for notification
         body = question_text
@@ -475,9 +474,7 @@ class FCMNotificationService(NotificationServiceBase):
         step_description: str,
     ) -> bool:
         """Send FCM notification for new agent step"""
-        # Format agent name for display
-        display_name = agent_name.replace("_", " ").title()
-        title = f"{display_name} - New Step"
+        title = "New step from your agent"
 
         # Truncate step description for notification
         body = step_description

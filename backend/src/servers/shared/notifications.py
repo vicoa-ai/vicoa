@@ -193,9 +193,7 @@ class PushNotificationService(NotificationServiceBase):
         question_text: str,
     ) -> bool:
         """Send notification for new agent question"""
-        # Format agent name for display
-        display_name = agent_name.replace("_", " ").title()
-        title = f"{display_name} needs your input"
+        title = "Your agent needs your input"
 
         # Truncate question text for notification
         body = question_text
@@ -224,9 +222,7 @@ class PushNotificationService(NotificationServiceBase):
         step_description: str,
     ) -> bool:
         """Send notification for new agent step"""
-        # Format agent name for display
-        display_name = agent_name.replace("_", " ").title()
-        title = f"{display_name} - New Step"
+        title = "New step from your agent"
 
         # Truncate step description for notification
         body = step_description

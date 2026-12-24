@@ -13,9 +13,13 @@ import 'package:flutter/material.dart';
 Future<int> codingMinutesPerYear() async {
   int hoursPerDay = 1;
 
-  if (FFAppState().surveys.length > 4 &&
-      FFAppState().surveys[4].answers.isNotEmpty) {
-    String duration = FFAppState().surveys[4].answers[0].toLowerCase();
+  // By question, not by position: the survey's length changes.
+  final dailyTime = FFAppState()
+      .surveys
+      .where((survey) => survey.question.contains('code with AI daily'))
+      .firstOrNull;
+  if (dailyTime != null && dailyTime.answers.isNotEmpty) {
+    String duration = dailyTime.answers[0].toLowerCase();
     switch (duration) {
       case '<1 hour':
         hoursPerDay = 1;

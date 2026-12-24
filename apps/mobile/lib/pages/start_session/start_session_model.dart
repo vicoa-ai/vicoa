@@ -34,11 +34,6 @@ class StartSessionModel extends FlutterFlowModel<StartSessionWidget> {
       'name': 'OpenCode',
       'isComingSoon': false,
     },
-    {
-      'id': 'gemini',
-      'name': 'Gemini',
-      'isComingSoon': true,
-    },
   ];
 
   @override

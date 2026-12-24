@@ -2615,7 +2615,7 @@ abstract class AppLocalizations {
   /// No description provided for @introLandingPage3Item1.
   ///
   /// In en, this message translates to:
-  /// **'Works with Claude Code, Codex, and OpenCode'**
+  /// **'Works with the coding agents you already use'**
   String get introLandingPage3Item1;
 
   /// No description provided for @introLandingPage3Item2.
@@ -2681,7 +2681,7 @@ abstract class AppLocalizations {
   /// No description provided for @landingSubtitle.
   ///
   /// In en, this message translates to:
-  /// **'Run dozens of coding agents anywhere'**
+  /// **'Run a team of coding agents anywhere'**
   String get landingSubtitle;
 
   /// No description provided for @landingSupports.
@@ -3275,7 +3275,7 @@ abstract class AppLocalizations {
   /// No description provided for @onboardSlide1Body.
   ///
   /// In en, this message translates to:
-  /// **'Start a task, let Claude Code, Codex, or OpenCode keep working while you focus elsewhere.'**
+  /// **'Start a task and let your coding agent keep working while you focus elsewhere.'**
   String get onboardSlide1Body;
 
   /// No description provided for @onboardSlide2Body.
@@ -3623,7 +3623,7 @@ abstract class AppLocalizations {
   /// No description provided for @ratingTestimonialMarcus.
   ///
   /// In en, this message translates to:
-  /// **'Vicoa changed how I work. Having OpenCode anywhere means I never miss opportunities to ship.'**
+  /// **'Vicoa changed how I work. Having my coding agents anywhere means I never miss opportunities to ship.'**
   String get ratingTestimonialMarcus;
 
   /// No description provided for @ratingTestimonialSarah.
@@ -3719,7 +3719,7 @@ abstract class AppLocalizations {
   /// No description provided for @referFriendsShareMessage.
   ///
   /// In en, this message translates to:
-  /// **'Hey, have you heard of Vicoa? With this app, I can run Claude Code, Codex, or OpenCode anywhere on my phone. You will get 50 free messages using my referral code: {code}. Download the app from https://apps.apple.com/app/id6751626168'**
+  /// **'Hey, have you heard of Vicoa? With this app, I can run my AI coding agents anywhere from my phone. You will get 50 free messages using my referral code: {code}. Download the app from https://apps.apple.com/app/id6751626168'**
   String referFriendsShareMessage(Object code);
 
   /// No description provided for @referFriendsShareSubject.
@@ -4205,7 +4205,7 @@ abstract class AppLocalizations {
   /// No description provided for @setupReminderNotificationBody.
   ///
   /// In en, this message translates to:
-  /// **'Download the Vicoa desktop app on your computer and sign in — start using Claude Code, Codex, and OpenCode on the go.'**
+  /// **'Download the Vicoa desktop app on your computer and sign in — start using your coding agents on the go.'**
   String get setupReminderNotificationBody;
 
   /// No description provided for @setupReminderNotificationTitle.
@@ -5141,7 +5141,7 @@ abstract class AppLocalizations {
   /// No description provided for @welcomeDemoMsg9.
   ///
   /// In en, this message translates to:
-  /// **'Whichever you already use:\n| Agent | Models |\n| --- | --- |\n| Claude Code | e.g., Opus 4.8, Opus 4.7, Sonnet 4.6 |\n| Codex | e.g., GPT-5.5, GPT-5.4 |\n| OpenCode | e.g., Z.AI, Minimax, DeepSeek |\n| Gemini | e.g., Gemini 3 Pro, Gemini 2.5 Flash |\n| Cursor | e.g., Composer, Claude, GPT |\n| Copilot | e.g., Claude, GPT, Gemini |\n| Kimi | e.g., Kimi K2.5, K2.6, K2.7 Code |\n| Hermes | 50+ models |\n| Pi | many providers |\n| Oh My Pi | many providers |\n\n> You bring your own agent, Vicoa just connects it.\n\nCoding agents make changes, Vicoa show you in real-time: \n\n'**
+  /// **'Whichever you already use. Vicoa works with the coding agents installed on your computer:\n| You bring | Vicoa adds |\n| --- | --- |\n| Your coding agent and its plan | All your sessions in one place |\n| Your models and settings | Switching between them from your phone |\n| Your computer and your code | Approvals and replies from anywhere |\n\n> You bring your own agent, Vicoa just connects it.\n\nCoding agents make changes, Vicoa show you in real-time: \n\n'**
   String get welcomeDemoMsg9;
 
   /// No description provided for @welcomeDemoNoComputerSubtitle.
@@ -6989,7 +6989,7 @@ abstract class AppLocalizations {
   /// No description provided for @usageEmpty.
   ///
   /// In en, this message translates to:
-  /// **'No plan limits to show. They appear once a machine signed in to Claude Code, Codex or Copilot is online.'**
+  /// **'No plan limits to show. They appear once a machine signed in to a supported coding agent is online.'**
   String get usageEmpty;
 
   /// No description provided for @usagePercentUsed.

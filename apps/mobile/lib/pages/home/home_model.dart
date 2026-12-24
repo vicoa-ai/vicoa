@@ -16,7 +16,7 @@ import 'saved_date_filter.dart';
 import 'session_status.dart';
 import 'shared_with_me.dart';
 import '/pages/usage/global_usage_source.dart';
-import 'session_card_text.dart' show sessionWorktreeBranch;
+import 'session_card_text.dart' show matchesAgentTypeFilter, sessionWorktreeBranch;
 import '/custom_code/actions/rpc_github.dart' show PrInfo, kPrCacheTtl;
 import 'dart:async';
 import 'dart:collection';
@@ -985,11 +985,7 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
       }
     }
 
-    bool agentMatches(dynamic instance) {
-      if (selectedAgentType == 'All') return true;
-      final agentTypeName = instance['agent_type_name']?.toString().toLowerCase() ?? '';
-      return agentTypeName == selectedAgentType.toLowerCase();
-    }
+    bool agentMatches(dynamic instance) => matchesAgentTypeFilter(instance, selectedAgentType);
 
     final now = DateTime.now();
     final todayStart = DateTime(now.year, now.month, now.day);

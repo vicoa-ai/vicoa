@@ -101,9 +101,9 @@ const List<SlashCommand> _claudeCommands = [
   SlashCommand(command: '/recap', description: 'Generate a one-line summary of the current session on demand'),
 
   // Task / workflow
-  SlashCommand(command: '/goal', description: 'Set a goal: Claude keeps working until the condition is met. No arg shows current goal; clear/stop removes it'),
+  SlashCommand(command: '/goal', description: 'Set a goal: the agent keeps working until the condition is met. No arg shows current goal; clear/stop removes it'),
   SlashCommand(command: '/loop', description: 'Run a prompt repeatedly while the session stays open. Omit interval for model self-pacing. Alias: /proactive'),
-  SlashCommand(command: '/schedule', description: 'Create, update, list, or run routines on Anthropic-managed cloud infrastructure. Alias: /routines'),
+  SlashCommand(command: '/schedule', description: 'Create, update, list, or run routines in the cloud. Alias: /routines'),
   SlashCommand(command: '/batch', description: 'Skill. Orchestrate large-scale changes across a codebase in parallel across up to 30 independent units'),
 
   // Code review / analysis
@@ -121,15 +121,15 @@ const List<SlashCommand> _claudeCommands = [
   SlashCommand(command: '/fewer-permission-prompts', description: 'Skill. Scan transcripts for common read-only tool calls and add an allowlist to reduce permission prompts'),
 
   // Setup / configuration
-  SlashCommand(command: '/init', description: 'Initialize project with a CLAUDE.md guide. Set CLAUDE_CODE_NEW_INIT=1 for interactive setup including skills, hooks, and personal memory'),
+  SlashCommand(command: '/init', description: 'Create a project guide for the agent'),
   SlashCommand(command: '/reload-plugins', description: 'Reload all active plugins to apply pending changes without restarting'),
   SlashCommand(command: '/reload-skills', description: 'Re-scan skill and command directories so new or changed skills become available. Added in v2.1.152'),
-  SlashCommand(command: '/doctor', description: 'Check the Claude Code setup and fix issues'),
+  SlashCommand(command: '/doctor', description: 'Check the setup and fix issues'),
   SlashCommand(command: '/run-skill-generator', description: "Skill. Teach /run and /verify how to build and launch your project's app. Requires v2.1.145+"),
 
   // Information
-  SlashCommand(command: '/insights', description: 'Generate a report analyzing your Claude Code sessions, including project areas, interaction patterns, and friction points'),
-  SlashCommand(command: '/team-onboarding', description: 'Generate a team onboarding guide from your Claude Code usage history (past 30 days)'),
+  SlashCommand(command: '/insights', description: 'Generate a report analyzing your sessions, including project areas, interaction patterns, and friction points'),
+  SlashCommand(command: '/team-onboarding', description: 'Generate a team onboarding guide from your usage history (past 30 days)'),
 ];
 
 /// The only built-in OpenCode takes over ACP: it drops an unknown command

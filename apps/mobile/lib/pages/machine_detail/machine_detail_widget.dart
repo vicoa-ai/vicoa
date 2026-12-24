@@ -14,6 +14,8 @@ import '/pages/common/machine_actions.dart';
 import 'machine_detail_model.dart';
 export 'machine_detail_model.dart';
 
+/// Names for the agents a machine can report. The page lists only the ones it
+/// has installed.
 const List<List<String>> _kAgents = [
   ['claude', 'Claude Code'],
   ['codex', 'Codex'],
@@ -334,10 +336,16 @@ class _MachineDetailWidgetState extends State<MachineDetailWidget> {
   }
 
   Widget _agentsSection(FlutterFlowTheme theme, dynamic machine) {
+    final l10n = AppLocalizations.of(context);
     final agents = mutils.parseAvailableAgents(machine);
-    return _section(theme, AppLocalizations.of(context).machineDetailAgents, [
-      for (final entry in _kAgents)
-        _agentRow(theme, entry[0], entry[1], _stateFor(agents, entry[0])),
+    final installed = [for (final entry in _kAgents) if (agents?[entry[0]] == true) entry];
+    return _section(theme, l10n.machineDetailAgents, [
+      for (final entry in installed) _agentRow(theme, entry[0], entry[1]),
+      if (installed.isEmpty)
+        _infoRow(theme,
+            label: l10n.machineDetailInstalled,
+            value: agents == null ? l10n.machineDetailUnknown : l10n.machineDetailAgentNotFound,
+            icon: Icons.smart_toy_outlined),
     ]);
   }
 
@@ -503,8 +511,7 @@ class _MachineDetailWidgetState extends State<MachineDetailWidget> {
     );
   }
 
-  Widget _agentRow(
-      FlutterFlowTheme theme, String agentKey, String name, _AgentDisplay d) {
+  Widget _agentRow(FlutterFlowTheme theme, String agentKey, String name) {
     return Padding(
       padding: const EdgeInsetsDirectional.fromSTEB(16.0, 14.0, 16.0, 14.0),
       child: Row(
@@ -528,28 +535,16 @@ class _MachineDetailWidgetState extends State<MachineDetailWidget> {
             ),
           ),
           Text(
-            d.label,
+            AppLocalizations.of(context).machineDetailInstalled,
             style: theme.labelMedium.override(
                 font: GoogleFonts.sourceSans3(),
-                color: d.color,
+                color: theme.success,
                 fontSize: 14.0,
                 letterSpacing: 0.0),
           ),
         ],
       ),
     );
-  }
-
-  _AgentDisplay _stateFor(Map<String, bool>? agents, String agent) {
-    final theme = FlutterFlowTheme.of(context);
-    final l10n = AppLocalizations.of(context);
-    if (agents == null || agents[agent] == null) {
-      return _AgentDisplay(l10n.machineDetailUnknown, theme.secondaryText);
-    }
-    if (agents[agent] == true) {
-      return _AgentDisplay(l10n.machineDetailInstalled, theme.success);
-    }
-    return _AgentDisplay(l10n.machineDetailAgentNotFound, theme.secondaryText);
   }
 
   String _valueOr(dynamic v) {
@@ -562,10 +557,4 @@ class _MachineDetailWidgetState extends State<MachineDetailWidget> {
     if (dt == null) return AppLocalizations.of(context).machineDetailUnknown;
     return dateTimeFormat("MMM d, y 'at' h:mm a", dt.toLocal());
   }
-}
-
-class _AgentDisplay {
-  const _AgentDisplay(this.label, this.color);
-  final String label;
-  final Color color;
 }
