@@ -20,8 +20,12 @@ is in a file".
 from __future__ import annotations
 
 import logging
+import re
+import shutil
+import threading
 import time
 from collections import deque
+from concurrent.futures import Future
 from pathlib import Path
 from typing import Any, Callable, Optional
 
@@ -56,6 +60,9 @@ _BUILTIN_IDS = frozenset(GENERIC_ACP_AGENTS)
 #: a probe that takes longer than this is a failure the user needs to see.
 DEFAULT_PROBE_TIMEOUT_SECONDS = 60.0
 MAX_PROBE_TIMEOUT_SECONDS = 600.0
+#: How long a failed check is still worth showing: the user may have fixed the
+#: cause (signed in) without Vicoa seeing it.
+FAILED_CHECK_KEPT_SECONDS = 10 * 60.0
 _STDERR_TAIL_LINES = 20
 
 
@@ -310,8 +317,10 @@ def provider_probe(
     ``spawn``        it is, but the process would not start
     ``initialize``   started, but never answered ``initialize`` (wrong flags,
                      not actually an ACP server, crashed — see ``stderr``)
-    ``session_new``  handshake fine, but no session: usually "log in with
-                     the agent's own CLI first"
+    ``session_new``  handshake fine, but no session. ``auth_required`` when
+                     it needs signing in, with ``auth_command`` (what to run
+                     in a terminal) or ``auth_message`` (the agent's own
+                     words) when the agent gave one
     ``ok``           the agent is usable; ``models`` / ``modes`` are what a
                      session would get. The model the session started on
                      carries the efforts the agent offered for it.
@@ -434,6 +443,7 @@ def provider_probe(
                         client, params, budget - (time.monotonic() - started)
                     )
                 except ACPError as auth_exc:
+                    result.update(_sign_in_needed(auth_exc, init_result))
                     result["error"] = _explain_failure(
                         f"needs authentication ({', '.join(auth_methods)}); "
                         f"log in with the agent's own CLI on this machine first. {auth_exc}",
@@ -442,6 +452,8 @@ def provider_probe(
                     )
                     return result
             else:
+                if is_auth_required_error(exc):
+                    result.update(_sign_in_needed(exc, init_result))
                 result["error"] = _explain_failure(str(exc), client, stderr_tail)
                 return result
 
@@ -461,6 +473,90 @@ def provider_probe(
             client.stop()
         except Exception:
             logger.debug("probe %s: stop failed", provider_id, exc_info=True)
+
+
+class ProviderChecks:
+    """One probe per provider at a time: a second caller gets the first one's
+    answer, so using a provider right after adding it doesn't start the agent
+    twice. ``on_result`` sees every answer before anyone else does.
+    """
+
+    def __init__(
+        self,
+        on_result: Callable[[dict[str, Any]], None],
+        *,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._on_result = on_result
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._running: dict[str, Future[dict[str, Any]]] = {}
+        self._last: dict[str, tuple[float, dict[str, Any]]] = {}
+
+    def run(self, provider_id: str, **options: Any) -> dict[str, Any]:
+        with self._lock:
+            running = self._running.get(provider_id)
+            if running is None:
+                mine: Future[dict[str, Any]] = Future()
+                self._running[provider_id] = mine
+        if running is not None:
+            return running.result()
+        try:
+            result = provider_probe(provider_id=provider_id, **options)
+            self._on_result(result)
+        except BaseException as exc:
+            with self._lock:
+                del self._running[provider_id]
+            mine.set_exception(exc)
+            raise
+        with self._lock:
+            del self._running[provider_id]
+            # A missing CLI is not kept: `available_agents` already says so, and
+            # installing it later would not clear this.
+            if result.get("installed"):
+                self._last[provider_id] = (self._clock(), result)
+        mine.set_result(result)
+        return result
+
+    def start(self, provider_id: str) -> None:
+        def _run() -> None:
+            try:
+                self.run(provider_id)
+            except Exception:  # noqa: BLE001 - nobody waits for this thread; the log is where it can be read
+                logger.warning("check of %s failed", provider_id, exc_info=True)
+
+        threading.Thread(
+            target=_run, name=f"vicoa-probe-{provider_id}", daemon=True
+        ).start()
+
+    def forget(self, provider_id: str) -> None:
+        with self._lock:
+            self._last.pop(provider_id, None)
+
+    def status(self, provider_id: str) -> Optional[dict[str, Any]]:
+        with self._lock:
+            if provider_id in self._running:
+                return {"running": True}
+            last = self._last.get(provider_id)
+        if last is None:
+            return None
+        at, result = last
+        if not result["ok"] and self._clock() - at > FAILED_CHECK_KEPT_SECONDS:
+            return None
+        kept = (
+            "ok",
+            "stage",
+            "error",
+            "stderr",
+            "auth_required",
+            "auth_command",
+            "auth_message",
+        )
+        status = {key: result[key] for key in kept if key in result}
+        version = (result.get("agent") or {}).get("version")
+        if version:
+            status["version"] = version
+        return status
 
 
 def _models_with_efforts(session: dict[str, Any]) -> list[dict[str, Any]]:
@@ -510,6 +606,41 @@ def _session_new(
     return session
 
 
+def _sign_in_needed(error: ACPError, init_result: dict[str, Any]) -> dict[str, Any]:
+    needed: dict[str, Any] = {"auth_required": True}
+    for method in init_result.get("authMethods") or []:
+        command = _terminal_sign_in(method)
+        if command:
+            needed["auth_command"] = command
+            break
+    message = re.sub(
+        r"^(ACP Error -?\d+: )?(Authentication required\b[.:]?\s*)?",
+        "",
+        str(error),
+        flags=re.IGNORECASE,
+    )
+    if message:
+        needed["auth_message"] = message
+    return needed
+
+
+def _terminal_sign_in(method: Any) -> Optional[str]:
+    """The command of an ACP auth method that is done in a terminal.
+
+    Read from ``_meta["terminal-auth"]``: the ``args`` of the method itself are
+    for the ACP command, not for the CLI a user would type.
+    """
+    meta = method.get("_meta") if isinstance(method, dict) else None
+    terminal = meta.get("terminal-auth") if isinstance(meta, dict) else None
+    if not isinstance(terminal, dict):
+        return None
+    command, args = terminal.get("command"), terminal.get("args") or []
+    if not isinstance(command, str) or not command or not isinstance(args, list):
+        return None
+    name = Path(command).name
+    return " ".join([name if shutil.which(name) else command, *map(str, args)])
+
+
 def _explain_failure(message: str, client: ACPClient, stderr_tail: deque[str]) -> str:
     """Attach the exit code and the last meaningful stderr line: that is where
     the real reason usually is ("command not found: acp", "run `x login`")."""
@@ -538,6 +669,7 @@ def config_path() -> Path:
 
 __all__ = [
     "DEFAULT_PROBE_TIMEOUT_SECONDS",
+    "ProviderChecks",
     "config_path",
     "provider_add",
     "provider_config_from_request",

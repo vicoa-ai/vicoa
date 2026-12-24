@@ -5,10 +5,9 @@ import {
   ACP_BUILTIN_AGENTS,
   PROVIDER_CONFIG_CAPABILITY,
   canProbeProvider,
-  describeProbe,
+  failedCheckStage,
   machineSupportsProviderConfig,
   readAgentLabels,
-  type ProviderProbeResult,
 } from './desktop-provider-config';
 
 describe('machineSupportsProviderConfig', () => {
@@ -16,8 +15,6 @@ describe('machineSupportsProviderConfig', () => {
     expect(
       machineSupportsProviderConfig({ metadata: { capabilities: ['agent-scan', PROVIDER_CONFIG_CAPABILITY] } }),
     ).toBe(true);
-    // An old daemon: the page must fall back to copy-the-command text, never
-    // offer an Add that would fail `no_handler`.
     expect(machineSupportsProviderConfig({ metadata: { capabilities: ['agent-scan'] } })).toBe(false);
     expect(machineSupportsProviderConfig({ metadata: null })).toBe(false);
     expect(machineSupportsProviderConfig(null)).toBe(false);
@@ -71,41 +68,10 @@ describe('readAgentLabels', () => {
   });
 });
 
-describe('describeProbe', () => {
-  const base: ProviderProbeResult = {
-    id: 'goose',
-    label: 'goose',
-    ok: false,
-    stage: 'binary',
-    installed: false,
-    command: ['goose', 'acp'],
-  };
-
-  it('summarises a working agent with who answered, model count and time', () => {
-    expect(
-      describeProbe({
-        ...base,
-        ok: true,
-        stage: 'ok',
-        installed: true,
-        agent: { name: 'goose', version: '1.33.1' },
-        models: [
-          { id: 'a', label: 'A' },
-          { id: 'b', label: 'B' },
-        ],
-        elapsed_ms: 1234,
-      }),
-    ).toBe('Works (goose 1.33.1) · 2 models · 1.2s');
-    expect(describeProbe({ ...base, ok: true, stage: 'ok', installed: true })).toBe('Works');
-  });
-
-  it('names the stage a failed probe stopped at, then the daemon’s reason', () => {
-    expect(describeProbe({ ...base, error: "'goose' is not installed. brew install goose" })).toBe(
-      "Not installed — 'goose' is not installed. brew install goose",
-    );
-    expect(describeProbe({ ...base, stage: 'initialize', installed: true, error: 'exited with code 2' })).toBe(
-      "Didn't answer the ACP handshake — exited with code 2",
-    );
-    expect(describeProbe({ ...base, stage: 'session_new', installed: true })).toBe("Couldn't open a session");
+describe('failedCheckStage', () => {
+  it('names the stage a failed check stopped at', () => {
+    expect(failedCheckStage({ stage: 'initialize' })).toBe("Didn't answer the ACP handshake");
+    expect(failedCheckStage({ stage: 'session_new' })).toBe("Couldn't open a session");
+    expect(failedCheckStage({})).toBe('Failed');
   });
 });

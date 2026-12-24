@@ -26,16 +26,17 @@ Provider ids must be lowercase and start with a letter (`^[a-z][a-z0-9-]*$`).
 
 ## From the catalog
 
-**Settings → Providers → More agents** lists ACP agents Vicoa knows how to
+**Settings → Providers → Add provider** lists ACP agents Vicoa knows how to
 launch — Cline, goose, Gemini-style `npx` packages, Factory Droid, Qwen Code,
-Kilo, Kiro, TRAE and more. **Add** writes the launch command into the chosen
-machine's config; nothing is downloaded or installed by Vicoa itself.
+Kilo, Kiro, TRAE and more. **Add** writes the launch command into the config of
+the machine picked at the top of the page; nothing is downloaded or installed by
+Vicoa itself.
 
 - Entries launched through `npx -y …` or `uvx --from …` work as soon as Node.js
   or uv is on that machine: the package downloads on the first session.
 - Entries with a bare binary (`goose acp`) need the agent's CLI installed
-  first — the row links to its install guide and stays under *Added, not
-  detected yet* until the daemon finds it.
+  first: the provider's page links to its setup guide and reads *Not installed*
+  until the daemon finds it.
 
 The same catalog is on the command line:
 
@@ -47,7 +48,7 @@ vicoa provider ls               # every provider on this machine + install state
 
 ## Check that it works
 
-An entry in a file proves nothing. **Check** (the button next to a provider,
+An entry in a file proves nothing. **Check** (on the provider's page,
 or `vicoa provider check <id>`) starts the agent once and runs the exact
 handshake a session would — `initialize`, then `session/new` — and tells you
 where it stopped:

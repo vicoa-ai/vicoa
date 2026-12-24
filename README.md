@@ -127,7 +127,7 @@ over the Agent Client Protocol (ACP).
 
 **30+ more via ACP.** Amp, Auggie, Cline, Devin, Factory Droid, goose, Grok, Junie, Kilo,
 Kiro, Mistral Vibe, Qwen Code, TRAE, and other ACP agents are in the built-in catalog: add
-one from **Settings → Providers → More agents** or `vicoa provider add <id>`. Any other
+one from **Settings → Providers → Add provider** or `vicoa provider add <id>`. Any other
 agent that speaks ACP works with your own launch command. See
 [custom agents](https://vicoa.ai/docs/agents/custom-agents).
 

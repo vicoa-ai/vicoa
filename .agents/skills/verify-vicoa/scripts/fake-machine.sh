@@ -8,6 +8,7 @@
 #   fake-machine.sh up NAME [--local] [--agents LIST] [--drop-cap CAP]... [--client DIR] [SPEC...]
 #   fake-machine.sh usage NAME SPEC...        # replace what NAME's vendors answer
 #   fake-machine.sh usage NAME --file FILE    # raw answers, see below
+#   fake-machine.sh version NAME AGENT=INSTALLED[/LATEST]...   # what the CLI says, and the newest release
 #   fake-machine.sh calls NAME                # the vendor calls NAME made, one JSON line each
 #   fake-machine.sh requests NAME             # the usage requests NAME got from clients, the same way
 #   fake-machine.sh stop NAME                 # SIGTERM
@@ -26,6 +27,11 @@
 #   --file      {"claude": {"status": 200, "body": {...vendor JSON...}}, ...}
 #   --agents    agents the machine has installed (default: the providers the SPECs
 #               name). The app asks a machine for usage only of installed agents.
+#               An agent is installed while bin/AGENT exists in the machine's
+#               folder: add or delete the file to install or remove one.
+#               `version` changes a running machine's stub: its update takes a few
+#               seconds and lands on LATEST. The daemon remembers a release for an
+#               hour, so set versions before the app first asks.
 #   --drop-cap  a capability the machine leaves out, to act as an older daemon
 #   --local     also serve the desktop app's local endpoint, as the daemon the
 #               desktop shell starts does; a desktop preview's `check` then uses
@@ -72,7 +78,7 @@ while [ $# -gt 0 ]; do
     *) ARGS+=("$1"); shift ;;
   esac
 done
-case $CMD in up | usage | calls | requests | stop | kill | ls | down) ;; -h | --help | help) usage ;; *) usage 2 ;; esac
+case $CMD in up | usage | version | calls | requests | stop | kill | ls | down) ;; -h | --help | help) usage ;; *) usage 2 ;; esac
 
 if [ -z "$REPO" ]; then
   REPO=$(git rev-parse --show-toplevel 2>/dev/null) || die "not inside a git checkout; pass --repo"
@@ -147,6 +153,40 @@ signal_fake() { # NAME SIGNAL
   echo "fake-machine: $1 stopped"
 }
 
+write_stub() { # AGENT
+  cat >"$DIR/bin/$1" <<'STUB'
+#!/bin/sh
+case $1 in
+  --version) cat "$0.version" 2>/dev/null || echo "0.0.0 (fake)"; exit 0 ;;
+  update | upgrade)
+    [ -f "$0.latest" ] || { echo "no newer release" >&2; exit 1; }
+    echo "Downloading $(cat "$0.latest")"
+    sleep 4
+    cp "$0.latest" "$0.version"
+    # A new binary is how the daemon notices a new version.
+    echo "# $(cat "$0.latest")" >>"$0"
+    echo "Installed $(cat "$0.latest")"
+    exit 0
+    ;;
+esac
+echo "$(basename "$0") is a stub on a fake machine" >&2
+exit 1
+STUB
+  chmod +x "$DIR/bin/$1"
+}
+
+cmd_version() {
+  local spec agent versions
+  for spec in "${SPECS[@]}"; do
+    agent=${spec%%=*} versions=${spec#*=}
+    [ "$agent" != "$spec" ] && [ -f "$DIR/bin/$agent" ] || die "bad version spec '$spec': expected AGENT=INSTALLED[/LATEST] for an agent $NAME has"
+    printf '%s' "${versions%%/*}" >"$DIR/bin/$agent.version"
+    rm -f "$DIR/bin/$agent.latest"
+    case $versions in */*) printf '%s' "${versions#*/}" >"$DIR/bin/$agent.latest" ;; esac
+    echo "# ${versions%%/*}" >>"$DIR/bin/$agent"
+  done
+}
+
 cmd_up() {
   local agent spec
   need_name
@@ -165,10 +205,7 @@ cmd_up() {
     fi
   fi
   for agent in ${AGENTS//,/ }; do
-    # shellcheck disable=SC2016  # $1 is the stub's own argument
-    printf '#!/bin/sh\n[ "$1" = --version ] && { echo "0.0.0 (fake)"; exit 0; }\necho "%s is a stub on a fake machine" >&2\nexit 1\n' \
-      "$agent" >"$DIR/bin/$agent"
-    chmod +x "$DIR/bin/$agent"
+    write_stub "$agent"
   done
   write_usage
   : >"$DIR/vendor.log"
@@ -222,6 +259,12 @@ case $CMD in
     [ ${#SPECS[@]} -gt 0 ] || [ -n "$FILE" ] || die "usage needs SPECs or --file"
     write_usage
     echo "fake-machine: $NAME usage replaced; the app shows it within 30s"
+    ;;
+  version)
+    need_name
+    [ -d "$DIR" ] || die "no fake machine $NAME (run: fake-machine.sh up $NAME)"
+    [ ${#SPECS[@]} -gt 0 ] || die "version needs AGENT=INSTALLED[/LATEST]"
+    cmd_version
     ;;
   calls) need_name; cat "$DIR/vendor.log" ;;
   requests) need_name; cat "$DIR/requests.log" ;;

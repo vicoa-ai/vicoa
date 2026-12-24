@@ -1,108 +1,82 @@
 'use client';
 
 /**
- * Settings → Providers: which coding agents Vicoa can drive, where they're
- * installed, and how to add one. Rendered by both the desktop settings surface
- * and the web settings page.
+ * Settings → Providers: the coding agents one machine can run.
  *
- * Vicoa has no AI of its own — each machine's daemon probes for agent CLIs and
- * reports `metadata.available_agents` (see lib/desktop-agent-scan.ts). An
- * agent is "connected" when at least one machine reports it installed.
+ * `?tab=providers` lists one machine's providers, `&agent=<id>` opens one of
+ * them, `&machine=<id>` picks the machine. In the URL so a view survives a
+ * reload and back/forward.
  *
- * "Add an agent" is the catalog the backend serves (`acp_catalog`): one click
- * writes the launch command into the chosen machine's `~/.vicoa/config.json`
- * through the daemon's `provider-add` RPC (lib/desktop-provider-config.ts).
- * It sits directly under the connected list, ahead of the built-ins Vicoa
- * ships but hasn't found — those are install *instructions*, and when they
- * came first under a heading that also said "Add an agent" the real one read
- * as absent. Vicoa never installs a binary itself (same posture as
- * onboarding's AgentScanStep): npx/uvx entries download on the first session,
- * the rest link to their install docs.
- *
- * The catalog section renders whenever a machine exists, even with nothing to
- * offer — an empty `acp_catalog` used to hide it outright, which is
- * indistinguishable from the feature not being deployed.
- *
- * "Check" is what makes an added agent trustworthy: the daemon spawns it once
- * and runs the real `initialize` → `session/new` handshake, and the row shows
- * where it stopped. Without it, "added" would only mean "the id is in a file".
- *
- * Refresh re-reads the cloud machine rows, then re-probes every online machine
- * whose daemon advertises the `scan-agents` RPC, merging each fresh result as
- * it lands (the RPC also pushes the result to the cloud row for other
- * clients). Machines on older daemons simply keep their registration-time
- * snapshot.
+ * The daemon looks for each CLI only when asked, so the page asks when it opens
+ * and whenever the user comes back to it.
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useRouter } from 'next/navigation';
-import {
-  ChevronDown,
-  ExternalLink,
-  Loader2,
-  PlugZap,
-  RefreshCw,
-  Search,
-  Trash2,
-} from 'lucide-react';
-import { cn } from '@/lib/utils';
-import { Button } from '@/components/ui/button';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import Link from 'next/link';
+import { useRouter, useSearchParams } from 'next/navigation';
+import useSWR from 'swr';
+import { ArrowLeft, ChevronRight, ExternalLink, Loader2, Plus, RefreshCw } from 'lucide-react';
+
+import { AddProviderDialog } from '@/components/dashboard/add-provider-dialog';
 import { AgentTypeIcon } from '@/components/dashboard/agent-type-icon';
-import {
-  AGENT_CATALOG_FALLBACK,
-  customAgentLabel,
-  type AcpCatalogEntry,
-  type AgentCatalog,
-} from '@/lib/agent-catalog';
-import type { MachineSummary } from '@/lib/backend-api';
-import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
-import {
-  machineSupportsAgentScan,
-  readAvailableAgents,
-  rpcScanAgents,
-} from '@/lib/desktop-agent-scan';
-import { AgentInstallSteps } from '@/components/dashboard/agent-install';
-import {
-  installInfoFor,
-  installOsForPlatform,
-  installOsForThisComputer,
-  type InstallOs,
-} from '@/lib/desktop-agent-install';
+import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { providerSetupHref } from '@/lib/agent-availability';
+import { AGENT_CATALOG_FALLBACK, type AcpCatalogEntry, type CachedAgentEntry } from '@/lib/agent-catalog';
+import { getBackendAPI, type MachineSummary } from '@/lib/backend-api';
+import { machineSupportsAgentScan, rpcScanAgents } from '@/lib/desktop-agent-scan';
 import {
   canProbeProvider,
-  describeProbe,
+  failedCheckStage,
+  machineSupportsAgentStatus,
   machineSupportsProviderConfig,
-  readAgentLabels,
+  rpcAgentStatus,
+  rpcAgentUpdate,
   rpcProviderAdd,
   rpcProviderProbe,
   rpcProviderRemove,
-  type ProviderProbeResult,
+  rpcStartProviderCheck,
+  type AgentStatus,
+  type ProviderCheck,
 } from '@/lib/desktop-provider-config';
-import { getLocalMachineId } from '@/lib/local-machine';
 import { lastSeenLabel, machineDisplayName } from '@/lib/machine-display';
 import { openExternalUrl } from '@/lib/open-external';
-import { isMachineOnline, sortMachinesOnlineFirst } from '@/lib/session-liveness';
+import {
+  failedCheckLabel,
+  installTarget,
+  isAgentStatusBusy,
+  machineProviders,
+  pickMachine,
+  providerSummary,
+  providersSettingsHref,
+  setupGuideUrl,
+  withMachineAgents,
+  type MachineProvider,
+} from '@/lib/provider-settings';
+import { isMachineOnline } from '@/lib/session-liveness';
+import { toast } from '@/lib/toast';
+import { useLocalMachineId } from '@/lib/use-is-local-machine';
+import { MACHINES_KEY } from '@/lib/use-machines';
+import { cn } from '@/lib/utils';
+import { RpcError } from '@/lib/ws-client';
 
-interface AgentRow {
-  id: string;
-  label: string;
-  /** Built-in (Vicoa ships the integration) or added to a machine's config. */
-  source: 'builtin' | 'config';
-  /** Machines reporting this agent installed, online first. */
-  machines: MachineSummary[];
-  /** Machines whose config lists the agent (installed or not), online first. */
-  addedOn: MachineSummary[];
-  /** The catalog entry it was added from, when we can tell. */
-  entry?: AcpCatalogEntry;
+/** Heartbeats age: without a refetch an open page would show every machine offline. */
+const MACHINES_REFRESH_MS = 30_000;
+const STATUS_POLL_MS = 2_000;
+const SCAN_AGAIN_MS = 10_000;
+const INSTALL_WAIT_MS = 10 * 60_000;
+
+/** `font-mono` is Geist Sans in this app (globals.css). */
+const CODE_FONT = 'font-[family-name:var(--font-geist-mono)]';
+
+/** The daemon refuses in sentences; the connection fails in codes (`timeout`, `no_handler`). */
+function failureReason(err: unknown): string {
+  if (err instanceof RpcError && err.code.includes(' ')) return err.code;
+  return "The machine didn't answer.";
 }
 
-interface ProbeState {
-  machineId: string;
-  result: ProviderProbeResult | null;
-  error: string | null;
-}
-
-function SectionCard({ children }: { children: React.ReactNode }) {
+function SectionCard({ children }: { children: ReactNode }) {
   return (
     <div className="divide-y divide-border/50 overflow-hidden rounded-xl border border-border/60 bg-foreground/[0.03]">
       {children}
@@ -110,786 +84,771 @@ function SectionCard({ children }: { children: React.ReactNode }) {
   );
 }
 
-/**
- * Show machine names inline while the list is short; past this, fold to a
- * count that expands to a per-machine list on click. Keeps a widely-installed
- * agent's row from growing into an unreadable `A · B · C · D · …` run.
- */
-const INLINE_MACHINE_LIMIT = 2;
+function SectionHeading({ children }: { children: ReactNode }) {
+  return <h2 className="mb-3 text-sm text-foreground/90">{children}</h2>;
+}
 
-function MachineList({ machines }: { machines: MachineSummary[] }) {
+function Notice({ children }: { children: ReactNode }) {
   return (
-    <div className="space-y-1.5 pb-3 pl-[46px] pr-4">
-      {machines.map((machine) => {
-        const online = isMachineOnline(machine);
-        return (
-          <div key={machine.machine_id} className="flex items-center gap-2 text-xs">
-            <span
-              className={cn(
-                'h-1.5 w-1.5 shrink-0 rounded-full',
-                online ? 'bg-green-500' : 'bg-border',
-              )}
-            />
-            <span className="truncate text-foreground/80">{machineDisplayName(machine)}</span>
-            <span className="shrink-0 text-muted-foreground/70">{lastSeenLabel(machine)}</span>
-          </div>
-        );
-      })}
-    </div>
+    <SectionCard>
+      <div className="flex items-center gap-2.5 px-4 py-5 text-sm text-muted-foreground">{children}</div>
+    </SectionCard>
   );
 }
 
-/** The result line under a row after Check ran (or while it runs). */
-function ProbeLine({ probe, running }: { probe: ProbeState | undefined; running: boolean }) {
-  if (running) {
-    return (
-      <div className="flex items-center gap-1.5 pb-3 pl-[46px] pr-4 text-xs text-muted-foreground">
-        <Loader2 className="h-3 w-3 animate-spin" />
-        Starting the agent and running the ACP handshake…
-      </div>
-    );
-  }
-  if (!probe) return null;
-  if (probe.error) {
-    return (
-      <div className="pb-3 pl-[46px] pr-4 text-xs text-warning">Check failed: {probe.error}</div>
-    );
-  }
-  if (!probe.result) return null;
-  const ok = probe.result.ok;
+/** The right edge holds one value or one button, never both: an action gets its own row. */
+function Row({
+  label,
+  problem,
+  hint,
+  output,
+  children,
+}: {
+  label: string;
+  problem?: boolean;
+  hint?: ReactNode;
+  output?: string;
+  children?: ReactNode;
+}) {
   return (
-    <div className={cn('pb-3 pl-[46px] pr-4 text-xs', ok ? 'text-muted-foreground' : 'text-warning')}>
-      <span className={cn('mr-1.5 inline-block h-1.5 w-1.5 rounded-full', ok ? 'bg-green-500' : 'bg-warning')} />
-      {describeProbe(probe.result)}
-      {ok && probe.result.models && probe.result.models.length > 0 && (
-        <div className="mt-1 truncate text-muted-foreground/70" title={probe.result.models.map((m) => m.id).join(', ')}>
-          {probe.result.models.map((m) => m.label).join(' · ')}
-        </div>
-      )}
-      {!ok && probe.result.stderr && probe.result.stderr.length > 0 && (
-        <pre className="custom-scrollbar mt-1 max-h-24 overflow-y-auto whitespace-pre-wrap rounded bg-muted/40 px-2 py-1 font-mono text-[11px] text-muted-foreground">
-          {probe.result.stderr.join('\n')}
-        </pre>
-      )}
-    </div>
-  );
-}
-
-interface RowActions {
-  /** Machine the Check / Remove buttons act on, if any online one can. */
-  actionMachine: MachineSummary | null;
-  probe: ProbeState | undefined;
-  probing: boolean;
-  removing: boolean;
-  onCheck: () => void;
-  onRemove: () => void;
-}
-
-function ConnectedAgentRow({ row, actions }: { row: AgentRow; actions: RowActions }) {
-  const [expanded, setExpanded] = useState(false);
-  const { machines } = row;
-  const foldable = machines.length > INLINE_MACHINE_LIMIT;
-  const summary = foldable
-    ? `On ${machines.length} machines`
-    : `On ${machines.map(machineDisplayName).join(' · ')}`;
-
-  return (
-    <div>
-      <div className="flex items-center gap-3 px-4 py-3">
-        <AgentTypeIcon agentTypeName={row.id} size={18} whiteForOpenAI />
+    <div className="px-4 py-2.5">
+      <div className="flex min-h-9 items-center gap-4">
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5 truncate text-[13px] text-foreground">
-            <span className="truncate">{row.label}</span>
-            {row.source === 'config' && (
-              <span className="shrink-0 rounded border border-border/60 px-1 py-px text-[10px] text-muted-foreground">
-                ACP
-              </span>
-            )}
-          </div>
-          {foldable ? (
-            <button
-              type="button"
-              onClick={() => setExpanded((cur) => !cur)}
-              className="inline-flex max-w-full cursor-pointer items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
-            >
-              <span className="truncate">{summary}</span>
-              <ChevronDown
-                className={cn('h-3 w-3 shrink-0 transition-transform', expanded && 'rotate-180')}
-              />
-            </button>
-          ) : (
-            <div className="truncate text-xs text-muted-foreground" title={summary}>
-              {summary}
-            </div>
-          )}
+          <div className={cn('text-[13px]', problem ? 'text-danger' : 'text-foreground')}>{label}</div>
+          {hint && <div className="mt-0.5 break-words text-xs text-muted-foreground">{hint}</div>}
         </div>
-        <RowButtons row={row} actions={actions} />
-        <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-          <span className="h-1.5 w-1.5 rounded-full bg-green-500" />
-          Ready
-        </span>
+        <div className="shrink-0 text-[13px] text-muted-foreground">{children}</div>
       </div>
-      {foldable && expanded && <MachineList machines={machines} />}
-      <ProbeLine probe={actions.probe} running={actions.probing} />
-    </div>
-  );
-}
-
-function RowButtons({ row, actions }: { row: AgentRow; actions: RowActions }) {
-  if (!actions.actionMachine) return null;
-  return (
-    <span className="flex shrink-0 items-center gap-1">
-      {canProbeProvider(row) && (
-        <button
-          type="button"
-          onClick={actions.onCheck}
-          disabled={actions.probing}
-          title={`Start ${row.label} on ${machineDisplayName(actions.actionMachine)} and run the ACP handshake`}
-          className="inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60"
+      {output && (
+        <div
+          className={cn(
+            CODE_FONT,
+            'custom-scrollbar mb-0.5 mt-1.5 max-h-32 overflow-y-auto whitespace-pre-wrap text-[11px] text-muted-foreground/80',
+          )}
         >
-          {actions.probing ? <Loader2 className="h-3 w-3 animate-spin" /> : <PlugZap className="h-3 w-3" />}
-          Check
-        </button>
-      )}
-      {row.source === 'config' && (
-        <button
-          type="button"
-          onClick={actions.onRemove}
-          disabled={actions.removing}
-          title={`Remove ${row.label} from ${machineDisplayName(actions.actionMachine)}'s config`}
-          className="inline-flex cursor-pointer items-center rounded-md p-1 text-muted-foreground/70 transition-colors hover:bg-muted/50 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60"
-          aria-label="Remove"
-        >
-          {actions.removing ? <Loader2 className="h-3 w-3 animate-spin" /> : <Trash2 className="h-3 w-3" />}
-        </button>
-      )}
-    </span>
-  );
-}
-
-/**
- * An agent added to a machine's config whose launcher the daemon could not
- * find: the ACP equivalent of InstallableAgentRow, with the catalog's install
- * link instead of a hardcoded command, plus Check / Remove.
- */
-function AddedAgentRow({
-  row,
-  actions,
-  expanded,
-  onToggle,
-}: {
-  row: AgentRow;
-  actions: RowActions;
-  expanded: boolean;
-  onToggle: () => void;
-}) {
-  const where = row.addedOn.map(machineDisplayName).join(' · ');
-  const command = row.entry?.command.join(' ');
-  return (
-    <div>
-      <div className="flex items-center gap-3 px-4 py-3">
-        <AgentTypeIcon agentTypeName={row.id} size={18} whiteForOpenAI />
-        <button type="button" onClick={onToggle} className="min-w-0 flex-1 cursor-pointer text-left">
-          <div className="truncate text-[13px] text-foreground">{row.label}</div>
-          <div className="truncate text-xs text-muted-foreground" title={where}>
-            Added on {where}
-          </div>
-        </button>
-        <RowButtons row={row} actions={actions} />
-        <button
-          type="button"
-          onClick={onToggle}
-          className="flex shrink-0 cursor-pointer items-center gap-1.5 text-xs text-muted-foreground/70"
-        >
-          <span className="h-1.5 w-1.5 rounded-full bg-border" />
-          Not detected
-          <ChevronDown className={cn('h-3.5 w-3.5 transition-transform', expanded && 'rotate-180')} />
-        </button>
-      </div>
-      {expanded && (
-        <div className="space-y-2 px-4 pb-3.5 pl-[46px] text-xs text-muted-foreground">
-          {command && (
-            <div>
-              Launches with <code className="rounded bg-muted/60 px-1 py-px font-mono text-[11px]">{command}</code>
-              {row.entry?.command[0] === 'npx' && ' — needs Node.js on that machine; the package downloads on first use.'}
-              {row.entry?.command[0] === 'uvx' && ' — needs uv on that machine; the package downloads on first use.'}
-            </div>
-          )}
-          {row.entry?.install_url && (
-            <button
-              type="button"
-              onClick={() => openExternalUrl(row.entry!.install_url)}
-              className="inline-flex cursor-pointer items-center gap-1 text-[11px] text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline"
-            >
-              Install guide
-              <ExternalLink className="h-3 w-3" />
-            </button>
-          )}
-          {!row.entry && <div>Install its CLI on that machine, then press Check.</div>}
-        </div>
-      )}
-      <ProbeLine probe={actions.probe} running={actions.probing} />
-    </div>
-  );
-}
-
-/** A not-yet-detected built-in agent: expands to its install command + setup guide. */
-function InstallableAgentRow({
-  row,
-  expanded,
-  onToggle,
-  os,
-}: {
-  row: AgentRow;
-  expanded: boolean;
-  onToggle: () => void;
-  os: InstallOs;
-}) {
-  const info = installInfoFor(row.id);
-  return (
-    <div>
-      <button
-        type="button"
-        disabled={!info}
-        onClick={onToggle}
-        className={cn(
-          'flex w-full items-center gap-3 px-4 py-3 text-left transition-colors',
-          info && 'cursor-pointer hover:bg-foreground/[0.02]',
-        )}
-      >
-        <AgentTypeIcon agentTypeName={row.id} size={18} whiteForOpenAI />
-        <span className="min-w-0 flex-1 truncate text-[13px] text-muted-foreground">
-          {row.label}
-        </span>
-        <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground/70">
-          <span className="h-1.5 w-1.5 rounded-full bg-border" />
-          Not detected
-          {info && (
-            <ChevronDown
-              className={cn('h-3.5 w-3.5 transition-transform', expanded && 'rotate-180')}
-            />
-          )}
-        </span>
-      </button>
-      {expanded && info && (
-        <div className="px-4 pb-3.5">
-          <AgentInstallSteps agentId={row.id} os={os} />
+          {output}
         </div>
       )}
     </div>
   );
-}
-
-/** One catalog entry the target machine does not have yet. */
-function CatalogRow({
-  entry,
-  adding,
-  onAdd,
-}: {
-  entry: AcpCatalogEntry;
-  adding: boolean;
-  onAdd: () => void;
-}) {
-  const launcher = entry.command[0];
-  const oneClick = launcher === 'npx' || launcher === 'uvx';
-  return (
-    <div className="flex items-center gap-3 px-4 py-3">
-      <AgentTypeIcon agentTypeName={entry.id} size={18} whiteForOpenAI />
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-1.5 text-[13px] text-foreground">
-          <span className="truncate">{entry.label}</span>
-          {entry.version && (
-            <span className="shrink-0 text-[11px] text-muted-foreground/70">{entry.version}</span>
-          )}
-        </div>
-        <div className="truncate text-xs text-muted-foreground" title={entry.description}>
-          {entry.description}
-        </div>
-      </div>
-      <button
-        type="button"
-        onClick={() => openExternalUrl(entry.install_url)}
-        title={oneClick ? `Runs via ${launcher}; docs` : 'Install instructions'}
-        className="inline-flex shrink-0 cursor-pointer items-center rounded-md p-1 text-muted-foreground/70 transition-colors hover:bg-muted/50 hover:text-foreground"
-        aria-label={`${entry.label} docs`}
-      >
-        <ExternalLink className="h-3 w-3" />
-      </button>
-      <Button
-        variant="outline"
-        size="sm"
-        className="h-7 shrink-0 cursor-pointer px-2.5 text-xs"
-        disabled={adding}
-        onClick={onAdd}
-      >
-        {adding ? <Loader2 className="h-3 w-3 animate-spin" /> : 'Add'}
-      </Button>
-    </div>
-  );
-}
-
-function matchesSearch(entry: AcpCatalogEntry, query: string): boolean {
-  const q = query.trim().toLowerCase();
-  if (!q) return true;
-  return [entry.id, entry.label, entry.description].some((v) => v.toLowerCase().includes(q));
-}
-
-/** Update one machine's cloud-row copy of `available_agents` / `agent_labels` in place. */
-function patchMachineAgents(
-  machines: MachineSummary[] | null,
-  machineId: string,
-  available: Record<string, boolean> | undefined,
-  labels: Record<string, string | null>,
-): MachineSummary[] | null {
-  if (!machines) return machines;
-  return machines.map((m) => {
-    if (m.machine_id !== machineId) return m;
-    const metadata = { ...(m.metadata ?? {}) };
-    if (available) metadata.available_agents = available;
-    const current = { ...readAgentLabels(m) };
-    for (const [id, label] of Object.entries(labels)) {
-      if (label === null) delete current[id];
-      else current[id] = label;
-    }
-    metadata.agent_labels = current;
-    return { ...m, metadata };
-  });
-}
-
-export function providerRows(catalog: AgentCatalog, machines: MachineSummary[] | null) {
-  const builtinIds = new Set(catalog.agents.map((a) => a.id));
-  const byCatalogId = new Map((catalog.acp_catalog ?? []).map((e) => [e.id, e] as const));
-  const all = machines ?? [];
-  const customIds = new Set<string>();
-  const labels: Record<string, string> = {};
-  for (const m of all) {
-    Object.assign(labels, readAgentLabels(m));
-    for (const id of Object.keys(readAvailableAgents(m) ?? {})) {
-      if (!builtinIds.has(id)) customIds.add(id);
-    }
-  }
-  const rowFor = (id: string, label: string, source: AgentRow['source']): AgentRow => ({
-    id,
-    label,
-    source,
-    machines: sortMachinesOnlineFirst(all.filter((m) => readAvailableAgents(m)?.[id] === true)),
-    addedOn: sortMachinesOnlineFirst(all.filter((m) => readAvailableAgents(m)?.[id] !== undefined)),
-    entry: byCatalogId.get(id),
-  });
-  const builtin = catalog.agents.map((a) => rowFor(a.id, a.label, 'builtin'));
-  const custom = [...customIds]
-    .sort()
-    .map((id) => rowFor(id, labels[id] ?? byCatalogId.get(id)?.label ?? customAgentLabel(id), 'config'));
-  const everything = [...builtin, ...custom];
-  return {
-    connected: everything.filter((row) => row.machines.length > 0),
-    addedMissing: custom.filter((row) => row.machines.length === 0),
-    others: builtin.filter((row) => row.machines.length === 0),
-  };
 }
 
 export function ProvidersSettingsSection() {
   const router = useRouter();
-  const { api } = useAgentDashboard();
-  const [catalog, setCatalog] = useState<AgentCatalog>(AGENT_CATALOG_FALLBACK);
-  const [machines, setMachines] = useState<MachineSummary[] | null>(null);
-  const [loadError, setLoadError] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
-  const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [search, setSearch] = useState('');
-  const [targetChoice, setTargetChoice] = useState<string | null>(null);
-  const [addingId, setAddingId] = useState<string | null>(null);
-  const [removingId, setRemovingId] = useState<string | null>(null);
-  const [probingId, setProbingId] = useState<string | null>(null);
-  const [probes, setProbes] = useState<Record<string, ProbeState>>({});
-  const [actionError, setActionError] = useState<string | null>(null);
+  const searchParams = useSearchParams();
+  const providerId = searchParams.get('agent');
+  const askedMachineId = searchParams.get('machine');
 
-  // Opened from the new-session agent picker (`providerSetupHref`): start on
-  // the machine the session was for and open that agent's install steps.
-  // Read once from the URL rather than through useSearchParams, so the
-  // desktop settings shell that also mounts this needs no Suspense boundary.
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const agent = params.get('agent');
-    const machine = params.get('machine');
-    if (agent) setExpandedId(agent);
-    if (machine) setTargetChoice(machine);
-  }, []);
+  // Not `useMachines`: it fetches nothing in the logged-out desktop app, where
+  // the local daemon answers this for itself.
+  const {
+    data: machines,
+    error: machinesError,
+    mutate: mutateMachines,
+  } = useSWR<MachineSummary[]>(MACHINES_KEY, () => getBackendAPI(true).listMachines(), {
+    refreshInterval: MACHINES_REFRESH_MS,
+  });
+  const { data: servedCatalog } = useSWR('agent-catalog', () => getBackendAPI(true).getAgentCatalog(), {
+    revalidateOnFocus: false,
+  });
+  const catalog = servedCatalog?.agents?.length ? servedCatalog : AGENT_CATALOG_FALLBACK;
 
-  // Live catalog, so agents added server-side appear without a web deploy.
+  // Settled once, so the page doesn't hop between machines as they come and go.
+  const localMachine = useLocalMachineId();
+  const [defaultMachineId, setDefaultMachineId] = useState<string | null>(null);
   useEffect(() => {
-    if (!api) return;
-    let cancelled = false;
-    api
-      .getAgentCatalog()
-      .then((fresh) => {
-        if (!cancelled && fresh?.agents?.length) setCatalog(fresh);
-      })
-      .catch(() => {
-        /* keep the baked-in fallback */
+    if (defaultMachineId || !machines || !localMachine.resolved) return;
+    setDefaultMachineId(pickMachine(machines, [localMachine.id])?.machine_id ?? null);
+  }, [defaultMachineId, localMachine.id, localMachine.resolved, machines]);
+  const machine =
+    machines && (askedMachineId || localMachine.resolved)
+      ? pickMachine(machines, [askedMachineId, defaultMachineId, localMachine.id])
+      : null;
+  const machineId = machine?.machine_id ?? null;
+
+  const { data: modelCache, mutate: mutateModels } = useSWR(
+    machineId ? ['machine-agent-models', machineId] : null,
+    () => getBackendAPI(true).getMachineAgentModels(machineId ?? ''),
+  );
+
+  const online = !!machine && isMachineOnline(machine);
+  const canScan = online && machineSupportsAgentScan(machine);
+  const canConfigure = online && machineSupportsProviderConfig(machine);
+  const canStatus = online && machineSupportsAgentStatus(machine);
+  const providers = machine && machineProviders(catalog, machine, modelCache?.models ?? {});
+
+  const installedIds = providers?.filter((p) => p.installed).map((p) => p.id) ?? [];
+  const { data: statuses, mutate: mutateStatuses } = useSWR(
+    canStatus && machineId ? ['agent-status', machineId, installedIds.join()] : null,
+    () => rpcAgentStatus(machineId ?? '', installedIds),
+    { refreshInterval: (latest) => (isAgentStatusBusy(latest) ? STATUS_POLL_MS : 0), keepPreviousData: true },
+  );
+  // A check or an update that ends can leave the machine with a new model list.
+  const busy = isAgentStatusBusy(statuses);
+  useEffect(() => {
+    if (!busy) void mutateModels();
+  }, [busy, mutateModels]);
+
+  const applyAgents = useCallback(
+    (id: string, available: Record<string, boolean> | undefined, labels?: Record<string, string | null>) =>
+      mutateMachines((list) => list && withMachineAgents(list, id, available, labels), { revalidate: false }),
+    [mutateMachines],
+  );
+
+  const scannedAt = useRef(0);
+  const scanAgents = useCallback(async () => {
+    if (!canScan || !machineId) return;
+    scannedAt.current = Date.now();
+    await applyAgents(machineId, await rpcScanAgents(machineId));
+  }, [applyAgents, canScan, machineId]);
+
+  useEffect(() => {
+    const scanQuietly = () => {
+      if (document.visibilityState !== 'visible' || Date.now() - scannedAt.current < SCAN_AGAIN_MS) return;
+      scanAgents().catch(() => {
+        // Nobody asked for this scan; the list keeps what the machine last reported.
       });
-    return () => {
-      cancelled = true;
     };
-  }, [api]);
+    scannedAt.current = 0;
+    scanQuietly();
+    window.addEventListener('focus', scanQuietly);
+    document.addEventListener('visibilitychange', scanQuietly);
+    return () => {
+      window.removeEventListener('focus', scanQuietly);
+      document.removeEventListener('visibilitychange', scanQuietly);
+    };
+  }, [scanAgents]);
 
-  const load = useCallback(async () => {
-    if (!api) return;
-    try {
-      setMachines(await api.listMachines());
-      setLoadError(false);
-    } catch {
-      setLoadError(true);
-      setMachines((prev) => prev ?? []);
-    }
-  }, [api]);
+  const [refreshing, setRefreshing] = useState(false);
+  const [adding, setAdding] = useState(false);
 
-  useEffect(() => {
-    void load();
-  }, [load]);
+  if (!machine) {
+    return (
+      <section>
+        <ListHeader />
+        <div className="mt-8">
+          {machines && machines.length === 0 ? (
+            <SectionCard>
+              <Row
+                label="No machines connected"
+                hint="Vicoa finds agents on computers running the desktop app or the Vicoa CLI."
+              >
+                <SoftButton onClick={() => router.push('/dashboard/settings?tab=machines')}>Add a machine</SoftButton>
+              </Row>
+            </SectionCard>
+          ) : machinesError && !machines ? (
+            <Notice>Couldn&apos;t load your machines. Check your connection.</Notice>
+          ) : (
+            <Notice>
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Looking for your agents…
+            </Notice>
+          )}
+        </div>
+      </section>
+    );
+  }
 
-  const refresh = useCallback(async () => {
-    if (!api || refreshing) return;
+  const refresh = async () => {
     setRefreshing(true);
     try {
-      const list = await api.listMachines();
-      setMachines(list);
-      setLoadError(false);
-      const scannable = list.filter(
-        (machine) => isMachineOnline(machine) && machineSupportsAgentScan(machine),
-      );
-      await Promise.allSettled(
-        scannable.map(async (machine) => {
-          const fresh = await rpcScanAgents(machine.machine_id);
-          setMachines((prev) => patchMachineAgents(prev, machine.machine_id, fresh, {}));
-        }),
-      );
-    } catch {
-      setLoadError(true);
+      await scanAgents();
+      void mutateStatuses();
+      void mutateModels();
+    } catch (err) {
+      toast.error(`Couldn't refresh ${machineDisplayName(machine)}`, { description: failureReason(err) });
     } finally {
       setRefreshing(false);
     }
-  }, [api, refreshing]);
+  };
 
-  // Machines whose daemon can edit its own provider config, online first.
-  // The Add target defaults to this machine (desktop) or the first of them.
-  const configurable = useMemo(
-    () =>
-      sortMachinesOnlineFirst(
-        (machines ?? []).filter((m) => isMachineOnline(m) && machineSupportsProviderConfig(m)),
-      ),
-    [machines],
-  );
-  const target = useMemo(() => {
-    if (configurable.length === 0) return null;
-    const chosen = targetChoice && configurable.find((m) => m.machine_id === targetChoice);
-    if (chosen) return chosen;
-    const local = getLocalMachineId();
-    return configurable.find((m) => m.machine_id === local) ?? configurable[0];
-  }, [configurable, targetChoice]);
+  const add = async (entry: AcpCatalogEntry): Promise<boolean> => {
+    try {
+      const result = await rpcProviderAdd(machine.machine_id, entry);
+      await applyAgents(machine.machine_id, result.available_agents, { [entry.id]: result.label ?? entry.label });
+      return true;
+    } catch (err) {
+      toast.error(`Couldn't add ${entry.label}`, { description: failureReason(err) });
+      return false;
+    }
+  };
 
-  const acpCatalog = useMemo(() => catalog.acp_catalog ?? [], [catalog]);
+  const remove = async (provider: MachineProvider): Promise<boolean> => {
+    try {
+      const result = await rpcProviderRemove(machine.machine_id, provider.id);
+      await applyAgents(machine.machine_id, result.available_agents, { [provider.id]: null });
+      router.replace(providersSettingsHref(machine.machine_id), { scroll: false });
+      return true;
+    } catch (err) {
+      toast.error(`Couldn't remove ${provider.label}`, { description: failureReason(err) });
+      return false;
+    }
+  };
 
-  const rows = useMemo(() => providerRows(catalog, machines), [catalog, machines]);
-
-  // Catalog entries the target machine does not list yet.
-  const addable = useMemo(() => {
-    const present = target ? new Set(Object.keys(readAvailableAgents(target) ?? {})) : new Set<string>();
-    return acpCatalog.filter((e) => !present.has(e.id)).filter((e) => matchesSearch(e, search));
-  }, [acpCatalog, search, target]);
-
-  const actionMachineFor = useCallback(
-    (row: AgentRow): MachineSummary | null => {
-      // Prefer the Add target when it knows the agent, so Check and Add agree
-      // on which machine they mean; else any online machine that has it.
-      const candidates = row.source === 'config' ? row.addedOn : row.machines;
-      const online = candidates.filter((m) => isMachineOnline(m) && machineSupportsProviderConfig(m));
-      if (target && online.some((m) => m.machine_id === target.machine_id)) return target;
-      return online[0] ?? null;
-    },
-    [target],
-  );
-
-  const check = useCallback(
-    async (row: AgentRow) => {
-      const machine = actionMachineFor(row);
-      if (!machine || probingId) return;
-      setProbingId(row.id);
-      setProbes((prev) => {
-        const next = { ...prev };
-        delete next[row.id];
-        return next;
-      });
-      try {
-        const result = await rpcProviderProbe(machine.machine_id, row.id);
-        setProbes((prev) => ({ ...prev, [row.id]: { machineId: machine.machine_id, result, error: null } }));
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        setProbes((prev) => ({ ...prev, [row.id]: { machineId: machine.machine_id, result: null, error: message } }));
-      } finally {
-        setProbingId((cur) => (cur === row.id ? null : cur));
-      }
-    },
-    [actionMachineFor, probingId],
-  );
-
-  const add = useCallback(
-    async (entry: AcpCatalogEntry) => {
-      if (!target || addingId) return;
-      setAddingId(entry.id);
-      setActionError(null);
-      try {
-        const result = await rpcProviderAdd(target.machine_id, entry);
-        setMachines((prev) =>
-          patchMachineAgents(prev, target.machine_id, result.available_agents, {
-            [entry.id]: result.label ?? entry.label,
-          }),
-        );
-      } catch (error) {
-        setActionError(error instanceof Error ? error.message : String(error));
-      } finally {
-        setAddingId((cur) => (cur === entry.id ? null : cur));
-      }
-    },
-    [addingId, target],
-  );
-
-  const remove = useCallback(
-    async (row: AgentRow) => {
-      const machine = actionMachineFor(row);
-      if (!machine || removingId) return;
-      setRemovingId(row.id);
-      setActionError(null);
-      try {
-        const result = await rpcProviderRemove(machine.machine_id, row.id);
-        setMachines((prev) =>
-          patchMachineAgents(prev, machine.machine_id, result.available_agents, { [row.id]: null }),
-        );
-        setProbes((prev) => {
-          const next = { ...prev };
-          delete next[row.id];
-          return next;
-        });
-      } catch (error) {
-        setActionError(error instanceof Error ? error.message : String(error));
-      } finally {
-        setRemovingId((cur) => (cur === row.id ? null : cur));
-      }
-    },
-    [actionMachineFor, removingId],
-  );
-
-  const actionsFor = (row: AgentRow): RowActions => ({
-    actionMachine: actionMachineFor(row),
-    probe: probes[row.id],
-    probing: probingId === row.id,
-    removing: removingId === row.id,
-    onCheck: () => void check(row),
-    onRemove: () => void remove(row),
-  });
-
-  const loading = machines === null;
-  const hasMachines = (machines?.length ?? 0) > 0;
+  if (providerId) {
+    return (
+      <ProviderDetail
+        key={`${machine.machine_id}:${providerId}`}
+        machine={machine}
+        online={online}
+        listed={providers?.find((p) => p.id === providerId)}
+        canConfigure={canConfigure}
+        status={statuses?.[providerId]}
+        onScanAgents={scanAgents}
+        onStatus={canStatus ? () => mutateStatuses() : null}
+        onModels={(models) =>
+          void mutateModels(
+            (cache) => ({ modes: cache?.modes ?? {}, models: { ...cache?.models, [providerId]: models } }),
+            { revalidate: false },
+          )
+        }
+        onRemove={remove}
+      />
+    );
+  }
 
   return (
     <section>
+      <ListHeader />
+      <div className="mt-8">
+        <div className="mb-3 flex min-h-7 items-center gap-2">
+          <MachinePicker
+            machines={machines ?? []}
+            machine={machine}
+            onPick={(id) => router.replace(providersSettingsHref(id), { scroll: false })}
+          />
+          {!online && (
+            <span className="min-w-0 truncate text-xs text-muted-foreground/70">{lastSeenLabel(machine)}</span>
+          )}
+          <div className="ml-auto flex shrink-0 items-center gap-1">
+            {canScan && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-9 shrink-0 cursor-pointer rounded-lg px-3 text-[13px] text-muted-foreground"
+                disabled={refreshing}
+                onClick={() => void refresh()}
+              >
+                <RefreshCw className={cn('size-3.5', refreshing && 'animate-spin')} />
+                <span className="max-sm:sr-only">Refresh</span>
+              </Button>
+            )}
+            {canConfigure && (
+              <SoftButton onClick={() => setAdding(true)}>
+                <Plus className="size-3.5" />
+                Add provider
+              </SoftButton>
+            )}
+          </div>
+        </div>
+        {providers ? (
+          <SectionCard>
+            {providers.map((provider) => (
+              <ProviderRow
+                key={provider.id}
+                provider={provider}
+                status={statuses?.[provider.id]}
+                machineId={machine.machine_id}
+              />
+            ))}
+          </SectionCard>
+        ) : (
+          <Notice>This machine hasn&apos;t reported its agents. Update Vicoa on it to see them here.</Notice>
+        )}
+        {providers && online && !canConfigure && (
+          <p className="mt-2 text-xs text-muted-foreground/70">Update Vicoa on this machine to add more providers.</p>
+        )}
+        {machinesError && (
+          <p className="mt-2 text-xs text-warning">Couldn&apos;t reach the server, so this list may be out of date.</p>
+        )}
+      </div>
+      {adding && canConfigure && (
+        <AddProviderDialog
+          catalog={catalog}
+          machine={machine}
+          onAdd={add}
+          onAdded={(entry) => {
+            setAdding(false);
+            router.push(providerSetupHref(entry.id, machine.machine_id), { scroll: false });
+          }}
+          onClose={() => setAdding(false)}
+        />
+      )}
+    </section>
+  );
+}
+
+function ListHeader() {
+  return (
+    <>
       <h1 className="text-2xl font-light tracking-tight text-foreground">Providers</h1>
+      <p className="mt-2 text-sm text-muted-foreground">The coding agents Vicoa can run on your machines.</p>
+    </>
+  );
+}
+
+function OnlineDot({ online }: { online: boolean }) {
+  return <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', online ? 'bg-green-500' : 'bg-border')} />;
+}
+
+function MachinePicker({
+  machines,
+  machine,
+  onPick,
+}: {
+  machines: readonly MachineSummary[];
+  machine: MachineSummary;
+  onPick: (machineId: string) => void;
+}) {
+  const option = (m: MachineSummary) => (
+    <span className="flex min-w-0 items-center gap-2">
+      <OnlineDot online={isMachineOnline(m)} />
+      <span className="truncate">{machineDisplayName(m)}</span>
+    </span>
+  );
+  if (machines.length < 2) return <h2 className="min-w-0 text-sm text-foreground/90">{option(machine)}</h2>;
+  return (
+    <Select value={machine.machine_id} onValueChange={onPick}>
+      <SelectTrigger
+        aria-label="Machine"
+        className="h-9 w-auto min-w-0 cursor-pointer gap-2 rounded-lg border-0 bg-foreground/[0.07] px-3.5 py-0 text-[13px] shadow-none hover:bg-foreground/[0.12] focus:ring-0 focus:ring-offset-0"
+      >
+        <SelectValue>{option(machine)}</SelectValue>
+      </SelectTrigger>
+      <SelectContent align="start" className="bg-menu font-mono">
+        {machines.map((m) => (
+          <SelectItem
+            key={m.machine_id}
+            value={m.machine_id}
+            className="cursor-pointer text-xs focus:bg-foreground/[0.06] focus:text-foreground dark:focus:bg-foreground/10"
+          >
+            {option(m)}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
+function ProviderRow({
+  provider,
+  status,
+  machineId,
+}: {
+  provider: MachineProvider;
+  status: AgentStatus | undefined;
+  machineId: string;
+}) {
+  const summary = providerSummary(provider, status);
+  return (
+    <Link
+      href={providerSetupHref(provider.id, machineId)}
+      scroll={false}
+      className="flex cursor-pointer items-center gap-3 px-4 py-3 transition-colors hover:bg-foreground/[0.04]"
+    >
+      <span className={cn('flex shrink-0', !provider.installed && 'opacity-50')}>
+        <AgentTypeIcon agentTypeName={provider.id} size={18} whiteForOpenAI />
+      </span>
+      <div className="min-w-0 flex-1">
+        <div className={cn('truncate text-[13px]', provider.installed ? 'text-foreground' : 'text-muted-foreground')}>
+          {provider.label}
+        </div>
+        <div
+          className={cn(
+            'mt-0.5 truncate text-xs',
+            summary.attention ? 'text-danger' : 'text-muted-foreground',
+            !provider.installed && 'opacity-70',
+          )}
+        >
+          {summary.text}
+        </div>
+      </div>
+      <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground/70" />
+    </Link>
+  );
+}
+
+function ProviderDetail({
+  machine,
+  online,
+  listed,
+  canConfigure,
+  status,
+  onScanAgents,
+  onStatus,
+  onModels,
+  onRemove,
+}: {
+  machine: MachineSummary;
+  online: boolean;
+  listed: MachineProvider | undefined;
+  canConfigure: boolean;
+  status: AgentStatus | undefined;
+  onScanAgents: () => Promise<void>;
+  /** Read `status` again; null when the machine's daemon reports none. */
+  onStatus: (() => Promise<unknown>) | null;
+  onModels: (models: CachedAgentEntry[]) => void;
+  onRemove: (provider: MachineProvider) => Promise<boolean>;
+}) {
+  // An older daemon answers a check directly and reports none afterwards.
+  const [directCheck, setDirectCheck] = useState<ProviderCheck | null>(null);
+  const [confirmingRemove, setConfirmingRemove] = useState(false);
+  // A removed provider leaves the list before the page does; keep drawing it.
+  const [removing, setRemoving] = useState<MachineProvider | null>(null);
+  const provider = listed ?? removing;
+  const machineName = machineDisplayName(machine);
+  const check = onStatus ? status?.check : (directCheck ?? undefined);
+  const version = status?.version ?? check?.version;
+
+  const runCheck = async (id: string) => {
+    try {
+      if (onStatus) {
+        await rpcStartProviderCheck(machine.machine_id, id);
+        await onStatus();
+        return;
+      }
+      setDirectCheck({ running: true });
+      const result = await rpcProviderProbe(machine.machine_id, id);
+      setDirectCheck({ ...result, version: result.agent?.version });
+      if (result.ok && result.models?.length) onModels(result.models);
+    } catch (err) {
+      setDirectCheck(null);
+      toast.error(`Couldn't check ${provider?.label ?? id}`, { description: failureReason(err) });
+    }
+  };
+
+  const canCheck = !!provider?.installed && canConfigure && canProbeProvider(provider);
+  const waitForInstall = useInstallWait(provider?.installed ?? false, onScanAgents, () => {
+    if (canCheck && provider) void runCheck(provider.id);
+  });
+
+  const update = async (target: MachineProvider) => {
+    try {
+      await rpcAgentUpdate(machine.machine_id, target.id);
+      await onStatus?.();
+    } catch (err) {
+      toast.error(`Couldn't update ${target.label}`, { description: failureReason(err) });
+    }
+  };
+
+  const backLink = (
+    <Link
+      href={providersSettingsHref(machine.machine_id)}
+      scroll={false}
+      className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground"
+    >
+      <ArrowLeft className="h-3.5 w-3.5" />
+      All providers
+    </Link>
+  );
+
+  if (!provider) {
+    return (
+      <section>
+        {backLink}
+        <p className="mt-6 text-sm text-muted-foreground">{machineName} doesn&apos;t have this provider.</p>
+      </section>
+    );
+  }
+
+  return (
+    <section>
+      {backLink}
+      <div className="mt-6 flex items-center gap-3">
+        <AgentTypeIcon agentTypeName={provider.id} size={24} whiteForOpenAI />
+        <h1 className="min-w-0 truncate text-2xl font-light tracking-tight text-foreground">{provider.label}</h1>
+      </div>
       <p className="mt-2 text-sm text-muted-foreground">
-        Vicoa runs coding agents installed on your machines. Agents detected on a connected machine appear here automatically; You just need one to get started.
+        On {machineName}
+        {!online && `. ${lastSeenLabel(machine)}`}
       </p>
 
       <div className="mt-8">
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-sm text-foreground/90">Connected agents</h2>
-          {hasMachines && (
-            <button
-              type="button"
-              onClick={() => void refresh()}
-              disabled={refreshing}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground disabled:opacity-60"
-            >
-              <RefreshCw className={cn('h-3 w-3', refreshing && 'animate-spin')} />
-              {refreshing ? 'Refreshing…' : 'Refresh'}
-            </button>
-          )}
-        </div>
         <SectionCard>
-          {loading ? (
-            <div className="flex items-center gap-2.5 px-4 py-5 text-sm text-muted-foreground">
-              <Loader2 className="h-4 w-4 animate-spin" />
-              Looking for your agents…
-            </div>
-          ) : !hasMachines ? (
-            <div className="flex flex-col items-start gap-3 px-4 py-5 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <div className="text-[13px] text-foreground">No machines connected</div>
-                <div className="mt-0.5 text-xs text-muted-foreground">
-                  Vicoa detects agents on machines running the desktop app or the Vicoa CLI.
-                </div>
-              </div>
-              <Button
-                variant="outline"
-                size="sm"
-                className="shrink-0 text-xs"
-                onClick={() => router.push('/dashboard/settings?tab=machines')}
-              >
-                Add a machine
-              </Button>
-            </div>
-          ) : rows.connected.length === 0 ? (
-            <div className="px-4 py-5 text-sm text-muted-foreground">
-              No agents detected on your machines yet — install one below, then press Refresh.
-            </div>
-          ) : (
-            rows.connected.map((row) => (
-              <ConnectedAgentRow key={row.id} row={row} actions={actionsFor(row)} />
-            ))
+          <Row label="Status">
+            <StatusValue provider={provider} online={online} check={check} />
+          </Row>
+          {!provider.installed && <InstallRow provider={provider} machineName={machineName} wait={waitForInstall} />}
+          {canCheck && (
+            <CheckRow
+              provider={provider}
+              machineName={machineName}
+              check={check}
+              onCheck={() => void runCheck(provider.id)}
+            />
+          )}
+          {provider.installed && version && <Row label="Version">{version}</Row>}
+          {provider.installed && status && (
+            <UpdateRow provider={provider} status={status} onUpdate={() => void update(provider)} />
           )}
         </SectionCard>
-        {loadError && (
-          <p className="mt-2 text-xs text-warning">
-            Couldn’t reach the server — this list may be out of date.
-          </p>
-        )}
-        {actionError && <p className="mt-2 text-xs text-warning">{actionError}</p>}
       </div>
 
-      {rows.addedMissing.length > 0 && (
+      {provider.installed && provider.models.length > 0 && (
         <div className="mt-8">
-          <h2 className="mb-3 text-sm text-foreground/90">Added, not detected yet</h2>
-          <SectionCard>
-            {rows.addedMissing.map((row) => (
-              <AddedAgentRow
-                key={row.id}
-                row={row}
-                actions={actionsFor(row)}
-                expanded={expandedId === row.id}
-                onToggle={() => setExpandedId((cur) => (cur === row.id ? null : row.id))}
-              />
-            ))}
-          </SectionCard>
-          <p className="mt-2 text-xs text-muted-foreground/70">
-            These are in a machine’s config but their launcher wasn’t found there. Install it, then press Check.
-          </p>
-        </div>
-      )}
-
-      {hasMachines && (
-        <div className="mt-8">
-          <div className="mb-3 flex items-center justify-between gap-3">
-            <h2 className="text-sm text-foreground/90">Add an agent</h2>
-            {target && configurable.length > 1 && (
-              <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                Add to
-                <select
-                  value={target.machine_id}
-                  onChange={(e) => setTargetChoice(e.target.value)}
-                  className="cursor-pointer rounded-md border border-border/60 bg-transparent px-1.5 py-0.5 text-xs text-foreground"
-                >
-                  {configurable.map((m) => (
-                    <option key={m.machine_id} value={m.machine_id}>
-                      {machineDisplayName(m)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            {target && configurable.length === 1 && (
-              <span className="text-xs text-muted-foreground">Add to {machineDisplayName(target)}</span>
-            )}
-          </div>
-          {acpCatalog.length === 0 ? (
-            <SectionCard>
-              <div className="px-4 py-4 text-xs text-muted-foreground">
-                This server doesn’t publish an agent catalog yet, so there’s nothing to install from here.
-                You can still add any ACP agent by hand in{' '}
-                <code className="rounded bg-muted/60 px-1 py-px font-mono text-[11px]">~/.vicoa/config.json</code>{' '}
-                — see the{' '}
-                <button
-                  type="button"
-                  onClick={() => openExternalUrl('https://vicoa.ai/docs/agents/custom-agents')}
-                  className="cursor-pointer underline underline-offset-4 transition-colors hover:text-foreground"
-                >
-                  custom agents guide
-                </button>
-                .
-              </div>
-            </SectionCard>
-          ) : !target ? (
-            <SectionCard>
-              <div className="px-4 py-4 text-xs text-muted-foreground">
-                {configurable.length === 0 && (machines?.length ?? 0) > 0
-                  ? 'None of your machines is online with a daemon new enough to edit its own agent config. Update the Vicoa CLI or desktop app on one, then reopen this page.'
-                  : 'Connect a machine to add an agent to it.'}{' '}
-                You can also add agents by hand in{' '}
-                <code className="rounded bg-muted/60 px-1 py-px font-mono text-[11px]">~/.vicoa/config.json</code>.
-              </div>
-            </SectionCard>
-          ) : (
-            <>
-              <div className="mb-2 flex items-center gap-2 rounded-lg border border-border/60 bg-foreground/[0.02] px-3">
-                <Search className="h-3.5 w-3.5 shrink-0 text-muted-foreground/70" />
-                <input
-                  type="text"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search agents"
-                  className="h-8 min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground/60"
-                  autoCapitalize="none"
-                  autoCorrect="off"
-                  spellCheck={false}
-                />
-              </div>
-              <div className="custom-scrollbar max-h-[420px] overflow-y-auto rounded-xl border border-border/60 bg-foreground/[0.03]">
-                {addable.length === 0 ? (
-                  <div className="px-4 py-4 text-xs text-muted-foreground">
-                    {search ? 'No agents match.' : 'Every catalog agent is already on this machine.'}
-                  </div>
-                ) : (
-                  <div className="divide-y divide-border/50">
-                    {addable.map((entry) => (
-                      <CatalogRow
-                        key={entry.id}
-                        entry={entry}
-                        adding={addingId === entry.id}
-                        onAdd={() => void add(entry)}
-                      />
-                    ))}
-                  </div>
+          <SectionHeading>Models</SectionHeading>
+          <div className="custom-scrollbar max-h-80 divide-y divide-border/50 overflow-y-auto rounded-xl border border-border/60 bg-foreground/[0.03]">
+            {provider.models.map((model) => (
+              <div key={model.id} className="flex items-baseline gap-4 px-4 py-2.5">
+                <span className="min-w-0 flex-1 truncate text-[13px] text-foreground">{model.label}</span>
+                {model.id !== model.label && (
+                  <span className="min-w-0 truncate text-[11px] text-muted-foreground/70">{model.id}</span>
                 )}
               </div>
-              <p className="mt-2 text-xs text-muted-foreground/70">
-                Add writes the launch command to that machine’s config; Vicoa doesn’t install anything. npx/uvx
-                agents download on first use, the rest need their CLI installed. Press Check afterwards to be
-                sure it works.
-              </p>
-            </>
-          )}
-        </div>
-      )}
-      {rows.others.length > 0 && (
-        <div className="mt-8">
-          <h2 className="mb-3 text-sm text-foreground/90">Install on a machine yourself</h2>
-          <SectionCard>
-            {rows.others.map((row) => (
-              <InstallableAgentRow
-                key={row.id}
-                row={row}
-                expanded={expandedId === row.id}
-                onToggle={() => setExpandedId((cur) => (cur === row.id ? null : row.id))}
-                // The Add target's OS when there is one, else this computer's:
-                // these rows aren't tied to a machine.
-                os={target ? installOsForPlatform(target.platform) : installOsForThisComputer()}
-              />
             ))}
-          </SectionCard>
-          <p className="mt-2 text-xs text-muted-foreground/70">
-            Vicoa ships support for these but hasn’t found them on any of your machines. Run the install
-            command in a terminal there, then press Refresh.
-          </p>
+          </div>
         </div>
       )}
 
+      {provider.source === 'config' && canConfigure && (
+        <div className="mt-8">
+          <SectionCard>
+            <Row
+              label="Remove provider"
+              hint={`Takes it out of the Vicoa config on ${machineName}.${provider.installed ? ' Its CLI stays installed.' : ''}`}
+            >
+              <SoftButton disabled={removing !== null} onClick={() => setConfirmingRemove(true)}>
+                {removing ? 'Removing' : 'Remove'}
+              </SoftButton>
+            </Row>
+          </SectionCard>
+          <ConfirmDialog
+            open={confirmingRemove}
+            onOpenChange={setConfirmingRemove}
+            title={`Remove ${provider.label}`}
+            description={`New sessions on ${machineName} can't use it until you add it again.`}
+            confirmLabel="Remove"
+            onConfirm={() => {
+              setRemoving(provider);
+              void onRemove(provider).then((removed) => !removed && setRemoving(null));
+            }}
+          />
+        </div>
+      )}
     </section>
   );
+}
+
+function useInstallWait(installed: boolean, onScanAgents: () => Promise<void>, onFound: () => void) {
+  const [waiting, setWaiting] = useState(false);
+  const latest = useRef({ onScanAgents, onFound });
+  useEffect(() => {
+    latest.current = { onScanAgents, onFound };
+  });
+  useEffect(() => {
+    if (!waiting) return;
+    if (installed) {
+      setWaiting(false);
+      latest.current.onFound();
+      return;
+    }
+    const scan = window.setInterval(() => {
+      latest.current.onScanAgents().catch(() => {
+        // The next scan asks again.
+      });
+    }, SCAN_AGAIN_MS);
+    const giveUp = window.setTimeout(() => setWaiting(false), INSTALL_WAIT_MS);
+    return () => {
+      window.clearInterval(scan);
+      window.clearTimeout(giveUp);
+    };
+  }, [installed, waiting]);
+  return { waiting, start: () => setWaiting(true) };
+}
+
+function SoftButton({
+  disabled,
+  onClick,
+  children,
+}: {
+  disabled?: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <Button
+      variant="soft"
+      className="cursor-pointer gap-1.5 rounded-lg px-4 text-[13px] has-[>svg]:px-3.5"
+      disabled={disabled}
+      onClick={onClick}
+    >
+      {children}
+    </Button>
+  );
+}
+
+function InstallRow({
+  provider,
+  machineName,
+  wait,
+}: {
+  provider: MachineProvider;
+  machineName: string;
+  wait: { waiting: boolean; start: () => void };
+}) {
+  const { launcher, url } = installTarget(provider);
+  return (
+    <Row
+      label={`Install ${launcher ?? provider.label}`}
+      hint={
+        wait.waiting ? (
+          <span className="flex items-center gap-1.5">
+            <Loader2 className="h-3 w-3 shrink-0 animate-spin" />
+            Waiting for it to show up on {machineName}
+          </span>
+        ) : launcher ? (
+          `${provider.label} runs on ${launcher}, which ${machineName} doesn't have.`
+        ) : (
+          `It shows up here once ${machineName} has it.`
+        )
+      }
+    >
+      {url && (
+        <SoftButton
+          onClick={() => {
+            openExternalUrl(url);
+            wait.start();
+          }}
+        >
+          Install
+          <ExternalLink className="size-3.5" />
+        </SoftButton>
+      )}
+    </Row>
+  );
+}
+
+function StatusValue({
+  provider,
+  online,
+  check,
+}: {
+  provider: MachineProvider;
+  online: boolean;
+  check: ProviderCheck | undefined;
+}) {
+  if (!provider.installed) return 'Not installed';
+  if (check?.running) {
+    return (
+      <span className="flex items-center gap-2">
+        <Loader2 className="h-3 w-3 animate-spin" />
+        Checking
+      </span>
+    );
+  }
+  if (check?.ok === false) {
+    return (
+      <span className="flex items-center gap-2 text-danger">
+        <span className="h-1.5 w-1.5 rounded-full bg-danger" />
+        {failedCheckLabel(check)}
+      </span>
+    );
+  }
+  return (
+    <span className="flex items-center gap-2">
+      <OnlineDot online={online} />
+      {check?.ok || provider.models.length > 0 ? 'Ready' : 'Installed'}
+    </span>
+  );
+}
+
+function CheckRow({
+  provider,
+  machineName,
+  check,
+  onCheck,
+}: {
+  provider: MachineProvider;
+  machineName: string;
+  check: ProviderCheck | undefined;
+  onCheck: () => void;
+}) {
+  if (check?.ok !== false) {
+    return (
+      <Row label="Check that it works" hint={`Starts ${provider.label} once on ${machineName}.`}>
+        <SoftButton disabled={check?.running} onClick={onCheck}>
+          Check
+        </SoftButton>
+      </Row>
+    );
+  }
+  const again = <SoftButton onClick={onCheck}>Check again</SoftButton>;
+  if (!check.auth_required) {
+    return (
+      <Row
+        label={failedCheckStage(check)}
+        hint={check.error}
+        // `check.error` already ends with the last of these lines.
+        output={check.stderr && check.stderr.length > 1 ? check.stderr.join('\n') : undefined}
+      >
+        {again}
+      </Row>
+    );
+  }
+  const guideUrl = check.auth_command ? undefined : setupGuideUrl(provider);
+  return (
+    <>
+      <Row
+        label={`Sign in to ${provider.label}`}
+        hint={
+          check.auth_command ? (
+            <>
+              Run <code className={cn(CODE_FONT, 'text-foreground')}>{check.auth_command}</code> on {machineName}, then
+              check again.
+            </>
+          ) : (
+            (check.auth_message ?? `Use its CLI on ${machineName}, then check again.`)
+          )
+        }
+      >
+        {again}
+      </Row>
+      {guideUrl && (
+        <Row label="Setup guide">
+          <SoftButton onClick={() => openExternalUrl(guideUrl)}>
+            Open
+            <ExternalLink className="size-3.5" />
+          </SoftButton>
+        </Row>
+      )}
+    </>
+  );
+}
+
+function UpdateRow({
+  provider,
+  status,
+  onUpdate,
+}: {
+  provider: MachineProvider;
+  status: AgentStatus;
+  onUpdate: () => void;
+}) {
+  const { latest, update } = status;
+  if (update?.phase === 'running') {
+    return (
+      <Row label={`Updating ${provider.label}`} hint="This can take a few minutes.">
+        <Loader2 className="size-4 animate-spin" />
+      </Row>
+    );
+  }
+  if (update?.phase === 'failed') {
+    return (
+      <Row label="Couldn't update" problem hint={update.error} output={update.output}>
+        {latest && <SoftButton onClick={onUpdate}>Try again</SoftButton>}
+      </Row>
+    );
+  }
+  if (latest) {
+    return (
+      <Row
+        label="Update available"
+        hint={update ? `The updater finished, but it didn't install ${latest}.` : latest}
+        output={update?.output}
+      >
+        <SoftButton onClick={onUpdate}>Update</SoftButton>
+      </Row>
+    );
+  }
+  return update ? <Row label="Updated" hint="Running sessions keep the version they started with." /> : null;
 }

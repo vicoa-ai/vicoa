@@ -23,9 +23,7 @@ function withInlineCode(text: string): ReactNode {
 
 /**
  * How to install one agent on one OS: where to run it, the command with a copy
- * button, the setup guide, and what comes after (sign in). Shared by the
- * onboarding scan, the new-session page and Settings → Providers, so a command
- * only ever lives in `lib/desktop-agent-install.ts`.
+ * button, the setup guide, and what comes after (sign in).
  */
 export function AgentInstallSteps({
   agentId,

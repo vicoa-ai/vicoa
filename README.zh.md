@@ -122,7 +122,7 @@ Vicoa 启动的是你早就装好并登录过的智能体 CLI，跑在你的机�
 Claude Code、Codex、Pi、Oh My Pi 和 Antigravity 是原生集成，其余通过 Agent Client Protocol（ACP）接入。
 
 **还有 30+ 个通过 ACP 支持。** Amp、Auggie、Cline、Devin、Factory Droid、goose、Grok、Junie、Kilo、Kiro、
-Mistral Vibe、Qwen Code、TRAE 等 ACP 智能体都在内置目录里：在 **设置 → Providers → 更多智能体** 中添加，
+Mistral Vibe、Qwen Code、TRAE 等 ACP 智能体都在内置目录里：在 **设置 → Providers → Add provider** 中添加，
 或运行 `vicoa provider add <id>`。其他任何支持 ACP 的智能体，填上启动命令即可使用。详见
 [自定义智能体](https://vicoa.ai/docs/agents/custom-agents)。
 

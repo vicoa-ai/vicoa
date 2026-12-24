@@ -117,12 +117,6 @@ export function installOsForPlatform(platform: string | null | undefined): Insta
   return machinePlatformLabel(platform)?.toLowerCase() === 'windows' ? 'windows' : 'unix';
 }
 
-/** The OS of the computer this page runs on, for copy not tied to one machine. */
-export function installOsForThisComputer(): InstallOs {
-  if (typeof navigator === 'undefined') return 'unix';
-  return /windows/i.test(navigator.userAgent) ? 'windows' : 'unix';
-}
-
 /** Everything needed to show how to install one agent on one OS. */
 export interface InstallStep {
   /** The one-liner, or null when this OS has none and the setup guide is the way. */

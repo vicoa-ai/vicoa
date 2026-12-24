@@ -871,11 +871,7 @@ def test_provider_add_probes_in_the_background(
     )
     daemon.machine_id = "m-1"
     started: list[str] = []
-    monkeypatch.setattr(
-        daemon,
-        "_probe_and_cache_agent_models_background",
-        lambda agent_id: started.append(agent_id),
-    )
+    monkeypatch.setattr(daemon._provider_checks, "start", started.append)
     result = daemon._handle_rpc_request(
         {"method": "provider-add", "params": {"entry": {"id": "qwen"}}}
     )
@@ -888,6 +884,67 @@ def test_provider_add_probes_in_the_background(
         {"method": "provider-add", "params": {"entry": {"id": "x"}}}
     )
     assert started == ["qwen"]
+
+
+def test_a_background_probe_answers_at_once_and_shows_in_agent_status(
+    daemon: MachineDaemon, monkeypatch: pytest.MonkeyPatch
+):
+    started: list[str] = []
+    monkeypatch.setattr(daemon._provider_checks, "start", started.append)
+    params = {"provider_id": "gemini", "background": True}
+    assert daemon._handle_rpc_request(
+        {"method": "provider-probe", "params": params}
+    ) == {"started": True}
+    assert started == ["gemini"]
+
+    monkeypatch.setattr(
+        daemon._agent_updates,
+        "status_many",
+        lambda agents: {a: {"version": "1.0.0"} for a in agents},
+    )
+    monkeypatch.setattr(
+        daemon._provider_checks,
+        "status",
+        lambda agent: {"running": True} if agent == "gemini" else None,
+    )
+    asked = {"agents": ["gemini", "codex", "not-an-agent", 3]}
+    assert daemon._handle_rpc_request({"method": "agent-status", "params": asked}) == {
+        "agents": {
+            "gemini": {"version": "1.0.0", "check": {"running": True}},
+            "codex": {"version": "1.0.0"},
+        }
+    }
+    assert "agent-status" in daemon._capabilities()
+    methods = daemon._supported_rpc_methods()
+    assert "agent-status" in methods and "agent-update" in methods
+
+
+def test_agent_update_dispatched(daemon: MachineDaemon, monkeypatch):
+    monkeypatch.setattr(
+        daemon._agent_updates, "start", lambda agent: {"update": {"phase": agent}}
+    )
+    assert daemon._handle_rpc_request(
+        {"method": "agent-update", "params": {"agent": "codex"}}
+    ) == {"update": {"phase": "codex"}}
+
+
+def test_agent_cli_skips_a_provider_from_the_config(
+    daemon: MachineDaemon, monkeypatch: pytest.MonkeyPatch
+):
+    import dataclasses
+
+    from integrations.headless.generic_acp import GENERIC_ACP_AGENTS
+    from vicoa import machine_daemon
+
+    gemini = GENERIC_ACP_AGENTS["gemini"]
+    custom = dataclasses.replace(gemini, catalog_id="qwen", binaries=("npx",))
+    agents = {"gemini": gemini, "qwen": custom}
+    monkeypatch.setattr(machine_daemon, "effective_acp_agents", lambda: agents)
+    monkeypatch.setattr(
+        machine_daemon, "_find_cli_in_common_locations", lambda name: f"/bin/{name}"
+    )
+    assert daemon._agent_cli("gemini") == "/bin/gemini"
+    assert daemon._agent_cli("qwen") is None
 
 
 def test_startup_sweep_reclaims_a_trashed_worktree_left_by_an_earlier_daemon(

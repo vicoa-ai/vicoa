@@ -224,7 +224,7 @@ def _popen_kwargs() -> dict[str, Any]:
     return {"start_new_session": True}
 
 
-def _terminate_tree(proc: subprocess.Popen[Any]) -> None:
+def terminate_tree(proc: subprocess.Popen[Any]) -> None:
     """Best-effort kill of the process and everything it spawned."""
     if proc.poll() is not None:
         return
@@ -380,11 +380,11 @@ def _run_one(
         now = time.monotonic()
         if abort is not None and abort.is_set():
             aborted = True
-            _terminate_tree(proc)
+            terminate_tree(proc)
             break
         if now >= cmd_deadline:
             timed_out = True
-            _terminate_tree(proc)
+            terminate_tree(proc)
             break
         # Short sleep keeps abort/timeout responsive without busy-spinning.
         time.sleep(0.05)

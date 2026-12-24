@@ -247,7 +247,7 @@ const codingAgentsFaqs: FAQItem[] = [
     question: 'How do I add one of the 30+ ACP agents?',
     answer: (
       <span>
-        In the app, open Settings → Providers → More agents and click Add, or run{' '}
+        In the app, open Settings → Providers → Add provider and pick it, or run{' '}
         <code className="rounded bg-muted px-1 py-0.5 text-sm">vicoa provider add cline</code> on the machine that
         runs your agents. Vicoa writes the launch command; agents distributed through npx or uvx download on the first
         session, others need their CLI installed first. Run{' '}
@@ -260,7 +260,7 @@ const codingAgentsFaqs: FAQItem[] = [
       </span>
     ),
     answerText:
-      'In the app, open Settings → Providers → More agents and click Add, or run `vicoa provider add <id>` on the machine that runs your agents. Vicoa writes the launch command; npx/uvx agents download on the first session, others need their CLI installed first. Run `vicoa provider check <id>` to confirm it works. See the Custom agents guide at /docs/agents/custom-agents.'
+      'In the app, open Settings → Providers → Add provider and pick it, or run `vicoa provider add <id>` on the machine that runs your agents. Vicoa writes the launch command; npx/uvx agents download on the first session, others need their CLI installed first. Run `vicoa provider check <id>` to confirm it works. See the Custom agents guide at /docs/agents/custom-agents.'
   },
   {
     question: 'How do I start a session with Codex or OpenCode?',
@@ -422,7 +422,7 @@ export default function CodingAgentsPage() {
                 </div>
                 <p className="text-sm text-muted-foreground">
                   Any agent that speaks the Agent Client Protocol (ACP) plugs straight into Vicoa. Pick one in
-                  Settings → Providers → More agents, or run{' '}
+                  Settings → Providers → Add provider, or run{' '}
                   <code className="rounded bg-muted px-1 py-0.5 text-xs">vicoa provider add &lt;id&gt;</code>, sign
                   in with the agent&apos;s own account, and it behaves like every built-in agent: run it in parallel
                   on its own worktree, steer it from your phone, review its diffs, and get pinged when it needs you.
