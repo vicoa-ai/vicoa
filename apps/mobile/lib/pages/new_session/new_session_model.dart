@@ -1,4 +1,5 @@
 import '/backend/agent_catalog.dart';
+import '/constants/slash_commands.dart' show AppCommand;
 import '/flutter_flow/flutter_flow_util.dart';
 import '/flutter_flow/custom_functions.dart' as functions;
 import '/custom_code/actions/index.dart' as actions;
@@ -578,6 +579,38 @@ class NewSessionModel extends FlutterFlowModel<NewSessionWidget>
     } finally {
       isLoadingCatalog = false;
     }
+  }
+
+  @override
+  Set<AppCommand> resolveAppCommands() {
+    final agent = _pickerAgent;
+    if (agent == null) return const {};
+    final models = agent.models ?? const [];
+    return {
+      if (models.isNotEmpty) AppCommand.model,
+      if (agent.thinkingEfforts.isNotEmpty || agent.reasoningEfforts.isNotEmpty || models.any((m) => m.effort != null || (m.efforts?.isNotEmpty ?? false)))
+        AppCommand.effort,
+      if (agent.permissionModes.isNotEmpty || agent.modes.isNotEmpty) AppCommand.permissions,
+      if (_planModeIn(agent.permissionModes) != null || _planModeIn(agent.modes) != null) AppCommand.plan,
+    };
+  }
+
+  CatalogAgent? get _pickerAgent => pickerCatalog?.agentById(_selectedAgentType ?? '');
+
+  String? _planModeIn(List<CatalogEnumEntry> modes) {
+    for (final mode in modes) {
+      if (isPlanModeId(mode.id)) return mode.id;
+    }
+    return null;
+  }
+
+  void switchToPlanMode() {
+    final agent = _pickerAgent;
+    if (agent == null) return;
+    setSessionConfig(storedConfigFor(agent.id).merged(
+      permissionMode: _planModeIn(agent.permissionModes),
+      opencodeMode: _planModeIn(agent.modes),
+    ));
   }
 
   /// Replace the active agent's stored config and persist. The active agent

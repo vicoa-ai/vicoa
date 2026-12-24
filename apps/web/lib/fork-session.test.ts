@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import {
   buildForkTranscript,
   extractEditedPaths,
+  lastAgentMessage,
   MAX_EDITED_PATHS,
   MAX_ENTRY_CHARS,
   MAX_TOTAL_CHARS,
@@ -276,5 +277,16 @@ describe('extractEditedPaths', () => {
 
   test('JSON argument dumps are not paths', () => {
     expect(extractEditedPaths('`{"content":"x"}`')).toEqual([]);
+  });
+});
+
+describe('lastAgentMessage', () => {
+  test('is the latest one, past a question still waiting for its answer', () => {
+    expect(lastAgentMessage([...transcript, user('m6', 'and the logout?')])?.id).toBe('m5');
+  });
+
+  test('is null before the agent has said anything', () => {
+    expect(lastAgentMessage([user('m1', 'hello')])).toBeNull();
+    expect(lastAgentMessage([])).toBeNull();
   });
 });

@@ -32,6 +32,8 @@ class ChatInputArea extends StatelessWidget {
     required this.onOpenWebPreview,
     this.onOpenFiles,
     this.showYoloMode = false,
+    this.configPillKey,
+    this.usageKey,
   }) : super(key: key);
 
   final AgentChatModel model;
@@ -43,6 +45,9 @@ class ChatInputArea extends StatelessWidget {
   // button (e.g. legacy sessions that pre-date the machine_id column).
   final VoidCallback? onOpenFiles;
   final bool showYoloMode;
+  /// For the page to open these two controls' sheets from a slash command.
+  final GlobalKey<AgentConfigPillState>? configPillKey;
+  final GlobalKey<ChatUsageIndicatorState>? usageKey;
 
   @override
   Widget build(BuildContext context) {
@@ -261,7 +266,7 @@ class ChatInputArea extends StatelessWidget {
             // permission_mode are mid-session editable via the Rust bridge
             // (plans/inprogress/mid-session-mode-switching.md).
             if (model.canShowAgentConfigSheet()) ...[
-              _AgentConfigPill(model: model, showYoloMode: showYoloMode),
+              AgentConfigPill(key: configPillKey, model: model, showYoloMode: showYoloMode),
               SizedBox(width: controlButtonGap),
             ],
             // Folder icon ALWAYS renders — it's the primary FilesScreen
@@ -326,6 +331,7 @@ class ChatInputArea extends StatelessWidget {
               // Session/Weekly rate-limit windows from the machine's daemon
               // (the in-band ones only update at end of turn).
               ChatUsageIndicator(
+                  key: usageKey,
                   usage: SessionUsage.fromInstanceData(model.instanceData),
                   fetchLimits: _usageFetch()),
               Expanded(
@@ -464,10 +470,10 @@ class ChatInputArea extends StatelessWidget {
 /// **NOT IN USE — kept for a future switch.**
 ///
 /// The gear icon currently routes to `showAgentConfigSheet` (the dropdown
-/// bottom sheet) via `_openSheet`. This floating-overlay implementation —
+/// bottom sheet) via `openSheet`. This floating-overlay implementation —
 /// `_toggle` / `_show` / `_remove` / `_entry` plus the `ChatAgentConfigBody`
 /// it renders — stays on disk so we can flip back by changing
-/// `onTap: _openSheet` to `onTap: _toggle` in `build()` below.
+/// `onTap: openSheet` to `onTap: _toggle` in `build()` below.
 ///
 /// Original notes: replaces ControlSettingsSelector with a plain settings
 /// icon (same 40×40 footprint). Tap opens a floating overlay dialog above
@@ -475,16 +481,16 @@ class ChatInputArea extends StatelessWidget {
 /// Horizontal extent is inset 16px from each screen edge (chat input box
 /// sits at 12px outer + inner margin, so the panel reads as its own
 /// surface).
-class _AgentConfigPill extends StatefulWidget {
-  const _AgentConfigPill({required this.model, required this.showYoloMode});
+class AgentConfigPill extends StatefulWidget {
+  const AgentConfigPill({super.key, required this.model, required this.showYoloMode});
   final AgentChatModel model;
   final bool showYoloMode;
 
   @override
-  State<_AgentConfigPill> createState() => _AgentConfigPillState();
+  State<AgentConfigPill> createState() => AgentConfigPillState();
 }
 
-class _AgentConfigPillState extends State<_AgentConfigPill> {
+class AgentConfigPillState extends State<AgentConfigPill> {
   final GlobalKey _buttonKey = GlobalKey();
   OverlayEntry? _entry;
 
@@ -495,7 +501,7 @@ class _AgentConfigPillState extends State<_AgentConfigPill> {
   }
 
   // Preserved alongside _show/_remove for a future switch back to the overlay
-  // panel. Currently the gear icon routes to _openSheet instead.
+  // panel. Currently the gear icon routes to openSheet instead.
   // ignore: unused_element
   void _toggle() {
     HapticFeedback.lightImpact();
@@ -537,7 +543,7 @@ class _AgentConfigPillState extends State<_AgentConfigPill> {
   /// when the session reported them; for Antigravity a switch between the
   /// model's ids, sent as a model change), permission mode for Claude/Codex,
   /// opencode mode for OpenCode. The agent itself can't change mid-session.
-  Future<void> _openSheet() async {
+  Future<void> openSheet() async {
     HapticFeedback.lightImpact();
     // ACP agents (cursor/gemini/copilot/kimi/hermes) source their modes from
     // the live session, not the catalog: render those instead.
@@ -745,7 +751,7 @@ class _AgentConfigPillState extends State<_AgentConfigPill> {
         // Tap routes to the dropdown sheet for now; the overlay panel infra
         // (_toggle / _show / _remove / _entry) is preserved so we can switch
         // back without restoring the wiring.
-        onTap: _openSheet,
+        onTap: openSheet,
         child: Container(
           width: 40.0,
           height: 40.0,

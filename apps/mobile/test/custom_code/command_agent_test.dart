@@ -41,12 +41,12 @@ void main() {
     expect(getDefaultCommands('spicyagent'), isEmpty);
   });
 
-  test('only Claude, Codex and OpenCode have a built-in list', () {
+  test('only Claude and OpenCode have a built-in list', () {
     final withList = [
       for (final agent in agentCatalogFallback().agents)
         if (getDefaultCommands(agent.id).isNotEmpty) agent.id,
     ];
-    expect(withList, unorderedEquals(['claude', 'codex', 'opencode']));
+    expect(withList, unorderedEquals(['claude', 'opencode']));
     expect(getDefaultCommands('claude').map((c) => c.command), contains('/compact'));
   });
 }

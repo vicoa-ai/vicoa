@@ -21,6 +21,7 @@ import '/custom_code/widgets/reference_suggestions.dart';
 import '/custom_code/widgets/transcript_selection.dart';
 import '/constants/slash_commands.dart';
 import '/pages/agent_chat/components/chat_input_area.dart';
+import '/pages/agent_chat/components/chat_usage_indicator.dart' show ChatUsageIndicatorState;
 import '/pages/agent_chat/components/annotations_chip.dart';
 import '/pages/agent_chat/components/ask_user_question_panel.dart';
 import '/pages/agent_chat/components/session_unavailable_state.dart';
@@ -154,6 +155,8 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
   bool _previousSendingState = false;
   bool _previousIndicatorState = false;
   AgentPermissionMode _previousPermissionMode = AgentPermissionMode.defaultMode;
+  final _configPillKey = GlobalKey<AgentConfigPillState>();
+  final _usageKey = GlobalKey<ChatUsageIndicatorState>();
   bool _previousShowSlashCommands = false;
   int _previousSlashCommandCount = 0;
   bool _previousShowFileMentions = false;
@@ -2990,8 +2993,33 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
       return;
     }
 
+    final appCommand = command.appCommand;
+    if (appCommand != null) {
+      _model.removeSlashCommand();
+      safeSetState(() {});
+      await _runAppCommand(appCommand);
+      return;
+    }
     _model.insertSlashCommand(command.command, insertText: command.insert);
     if (mounted) safeSetState(() {});
+  }
+
+  Future<void> _runAppCommand(AppCommand command) async {
+    switch (command) {
+      case AppCommand.model || AppCommand.effort || AppCommand.permissions:
+        await _configPillKey.currentState?.openSheet();
+      case AppCommand.plan:
+        await _model.switchToPlanMode();
+      case AppCommand.usage:
+        _usageKey.currentState?.openSheet();
+      case AppCommand.newSession:
+        final place = ChatAnnotationHandoff(annotations: const [], machineId: _forkMachineId(), directory: _forkDirectory(), agentType: _forkAgentId());
+        await _openNewSessionFromHere(<String, dynamic>{'annotationHandoff': place.toJson()});
+      case AppCommand.fork:
+        await _forkFromMessage(lastAgentMessage(_model.messages));
+      case AppCommand.rename:
+        await _showRenameDialog();
+    }
   }
 
   // The machine this session's files live on, or null when the session
@@ -3572,6 +3600,14 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
                       supportsControlSettings: supportsControlSettings,
                       showYoloMode: showYoloMode,
                       onSendMessage: (message) async {
+                        final typedCommand = _model.typedAppCommand(message);
+                        if (typedCommand != null) {
+                          _model.isSendingMessage = false;
+                          _model.messageController.clear();
+                          safeSetState(() {});
+                          await _runAppCommand(typedCommand);
+                          return;
+                        }
                         logFirebaseEvent('AGENT_CHAT_send_message');
                         safeSetState(() {});
                         await _model.sendMessage(context, message);
@@ -3580,6 +3616,8 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
                       onRequestAutoScroll: _requestAutoScrollForNextMessages,
                       onOpenWebPreview: _openLatestWebPreview,
                       onOpenFiles: _openFilesCallback(),
+                      configPillKey: _configPillKey,
+                      usageKey: _usageKey,
                     ),
                   ),
                 // Additional bottom space

@@ -436,7 +436,7 @@ async def _drive_permission_turn(
     c2s: FakeCodexPipe,
     *,
     agent_text: str = "ok",
-    thread_id: str = "thread-1",
+    thread_id: str = "fresh-thread-id",
     turn_id: str = "turn-1",
     approval_request_id: int = 1001,
 ) -> None:
@@ -619,7 +619,7 @@ async def test_command_approval_decline_sends_decline_decision():
                 "jsonrpc": "2.0",
                 "method": "turn/completed",
                 "params": {
-                    "threadId": "thread-1",
+                    "threadId": "fresh-thread-id",
                     "turn": {"id": "turn-1", "status": "completed"},
                 },
             }
@@ -1623,7 +1623,7 @@ async def test_item_in_a_turn_codex_started_keeps_the_session_active():
     await session._handle_notification("turn/started", {"turn": {"id": "turn-2"}})
     await session._handle_notification("item/completed", _finished_command("turn-2"))
 
-    assert vicoa_client.call_log == ["send_message"]
+    assert vicoa_client.call_log == ["status:ACTIVE", "send_message"]
 
 
 async def test_late_command_does_not_settle_the_next_turn():

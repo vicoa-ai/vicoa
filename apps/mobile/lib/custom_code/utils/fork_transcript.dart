@@ -31,6 +31,13 @@ const int kForkMaxEditedPaths = 20;
 
 const Set<String> _userSenderTypes = {'user', 'human'};
 
+Map<dynamic, dynamic>? lastAgentMessage(List<dynamic> messages) {
+  for (final message in messages.reversed) {
+    if (message is Map && !_userSenderTypes.contains(message['sender_type']?.toString().toLowerCase())) return message;
+  }
+  return null;
+}
+
 /// The rendered block plus what the composer chip says about it.
 class ForkTranscript {
   const ForkTranscript({

@@ -6,10 +6,11 @@ JSON-RPC NDJSON transport. Scope of this slice (tracer bullet):
 - bring-up: ``initialize`` -> ``initialized`` -> ``thread/start``
 - one turn: ``turn/start`` -> ``item/completed(agentMessage)`` -> ``turn/completed``
 - write one vicoa ``messages`` row per non-intercepted item
+- ``/compact``, ``/review`` and ``/goal`` (``codex/commands.py``)
 
 Out of scope here (subsequent slices, all numbered in
 ``plans/todos/native-codex-app-server.md``): permission flow, plan mode,
-slash commands, thread resume, cancel/interrupt, more item variants,
+thread resume, cancel/interrupt, more item variants,
 token-usage snapshots, ``skills/changed`` invalidation, subprocess spawn,
 crash-loop detector.
 """
@@ -24,6 +25,13 @@ from typing import Any, Dict, List, Optional
 from integrations.headless import auq
 from integrations.headless import usage as usage_mod
 from integrations.headless.usage import UsageState
+from integrations.headless.codex.commands import (
+    GOAL_ACTIVE,
+    NO_GOAL,
+    describe_goal,
+    goal_end_notice,
+    review_target,
+)
 from integrations.headless.codex.item_renderer import render_item
 from integrations.headless.codex.permission import (
     DECISION_CANCEL,
@@ -33,6 +41,7 @@ from integrations.headless.codex.permission import (
 )
 from integrations.headless.model_discovery import codex_entries
 from integrations.headless.codex.transport import (
+    CodexRequestError,
     CodexTransport,
     CodexTransportClosed,
 )
@@ -66,6 +75,8 @@ _TURN_START_TIMEOUT = 90.0
 _MODEL_LIST_TIMEOUT = 10.0
 _INTERRUPT_TIMEOUT = 10.0
 _STEER_TIMEOUT = 10.0
+_GOAL_TIMEOUT = 10.0
+_SETTINGS_TIMEOUT = 10.0
 
 # Silence watchdog (``_run_status_watchdog``): if codex sends *nothing at all*
 # for this long while a turn is open — no deltas, no completion — settle the
@@ -234,12 +245,18 @@ class CodexAppServerSession:
         # Set by the runner when the session is closed from another client, so
         # a racing in-flight turn can't re-open the row via _set_status.
         self.stopping = False
+        # The turn codex is running, ours or one it started by itself.
         self.active_turn_id: Optional[str] = None
         # One in-flight turn at a time in v1. The future resolves when the
         # matching ``turn/completed`` notification arrives.
         self._turn_completed: Optional["asyncio.Future[None]"] = None
-        # Unlike ``active_turn_id``, also covers turns codex starts on its own.
-        self._running_turn_id: Optional[str] = None
+        # Id of the turn ``_turn_completed`` waits for, once its request is
+        # answered; ``thread/compact/start`` answers without one.
+        self._own_turn_id: Optional[str] = None
+        # Turns that completed before that answer was read; ours may be among
+        # them.
+        self._completed_before_start: "set[Optional[str]]" = set()
+        self.goal_status: Optional[str] = None
         # Commands codex has running: item id -> (turn id, process id).
         self._running_commands: Dict[str, tuple[str, str]] = {}
         # True between sending ``turn/start`` and it resolving (or failing).
@@ -452,19 +469,7 @@ class CodexAppServerSession:
     ) -> None:
         if self.thread_id is None:
             raise RuntimeError("session not started")
-        # Register the completion future and flip status BEFORE awaiting
-        # turn/start. The transport's reader can race ahead and process
-        # turn/completed before this coroutine resumes from send_request;
-        # setting status here keeps the transition monotonic
-        # (awaiting_input -> active -> awaiting_input).
-        completed: "asyncio.Future[None]" = asyncio.get_running_loop().create_future()
-        self._turn_completed = completed
-        # Mark a turn/start in flight and clear the identification gate so an
-        # interrupt racing this send waits for the turn id rather than missing
-        # the turn about to start.
-        self._turn_start_pending = True
-        self._turn_identified.clear()
-        await self._set_status(_STATUS_ACTIVE)
+        completed = await self._open_turn()
         logger.info(
             "codex session: starting turn (thread=%s, model=%s, user_text=%r)",
             self.thread_id,
@@ -485,10 +490,60 @@ class CodexAppServerSession:
         if self.effort:
             params["effort"] = self.effort
         params.update(self._permission_mode_overrides())
+        await self._run_open_turn(
+            completed, "turn/start", params, failure="Codex turn failed to start"
+        )
+
+    async def compact(self) -> None:
+        completed = await self._open_turn()
+        await self._run_open_turn(
+            completed,
+            "thread/compact/start",
+            {"threadId": self.thread_id},
+            failure="Codex couldn't compact the conversation",
+        )
+
+    async def review(self, instructions: str) -> None:
+        """The result arrives as an ordinary agent message."""
+        completed = await self._open_turn()
+        await self._push_thread_settings()
+        await self._run_open_turn(
+            completed,
+            "review/start",
+            {"threadId": self.thread_id, "target": review_target(instructions)},
+            failure="Codex couldn't start the review",
+        )
+
+    async def _open_turn(self) -> "asyncio.Future[None]":
+        """Get ready for a turn of ours; the future resolves when it completes.
+
+        Call it before sending the request that starts the turn: the reader can
+        process turn/completed before the sender resumes from send_request.
+        """
+        completed: "asyncio.Future[None]" = asyncio.get_running_loop().create_future()
+        self._turn_completed = completed
+        self._own_turn_id = None
+        self._completed_before_start.clear()
+        # Mark a turn/start in flight and clear the identification gate so an
+        # interrupt racing this send waits for the turn id rather than missing
+        # the turn about to start.
+        self._turn_start_pending = True
+        self._turn_identified.clear()
+        await self._set_status(_STATUS_ACTIVE)
+        return completed
+
+    async def _run_open_turn(
+        self,
+        completed: "asyncio.Future[None]",
+        method: str,
+        params: Dict[str, Any],
+        *,
+        failure: str,
+    ) -> None:
         try:
             try:
                 result = await self.transport.send_request(
-                    "turn/start", params, timeout=_TURN_START_TIMEOUT
+                    method, params, timeout=_TURN_START_TIMEOUT
                 )
             except asyncio.CancelledError:
                 raise
@@ -496,7 +551,7 @@ class CodexAppServerSession:
                 # codex is gone. ``_on_transport_closed`` already reported the
                 # death (with stderr) and settles the row; just unwind quietly
                 # and make sure the row isn't left ACTIVE for this attempt.
-                logger.warning("codex session: turn/start aborted — transport closed")
+                logger.warning("codex session: %s aborted — transport closed", method)
                 await self._set_status(_STATUS_AWAITING_INPUT)
                 return
             except Exception as exc:
@@ -506,30 +561,41 @@ class CodexAppServerSession:
                 # forever and the message is silently lost. Surface the reason
                 # BEFORE settling — an agent-message POST re-opens the row as
                 # ACTIVE, so the order matters (mirrors _handle_turn_completed).
-                logger.warning("codex session: turn/start failed: %s", exc)
-                await self._send_error_to_vicoa(
-                    {"message": str(exc)}, prefix="Codex turn failed to start"
-                )
+                logger.warning("codex session: %s failed: %s", method, exc)
+                await self._send_error_to_vicoa({"message": str(exc)}, prefix=failure)
                 await self._set_status(_STATUS_AWAITING_INPUT)
                 return
             # Real shape (codex 0.144.5 TurnStartResponse): {turn: {id,
             # status, ...}}. Plan said turnId at the top level — wrong;
             # corrected after observing live wire trace.
+            # When codex was already running a turn it had started by itself,
+            # this is that turn: the message went into it.
             turn = result.get("turn") or {}
-            self.active_turn_id = turn.get("id")
-            logger.info("codex session: turn started (turnId=%s)", self.active_turn_id)
-            # Turn identified: release any interrupt waiting on the id.
+            own_id = turn.get("id")
+            self._own_turn_id = own_id
             self._turn_start_pending = False
-            self._turn_identified.set()
+            logger.info("codex session: turn started (turnId=%s)", own_id)
+            if own_id in self._completed_before_start or (
+                own_id is None and self._completed_before_start
+            ):
+                return
+            if own_id is not None:
+                self.active_turn_id = own_id
+                # Turn identified: release any interrupt waiting on the id.
+                self._turn_identified.set()
+            # ``thread/compact/start`` answers without a turn; ``turn/started``
+            # names it.
             await completed
-            logger.info("codex session: turn complete (turnId=%s)", self.active_turn_id)
+            logger.info("codex session: turn complete (turnId=%s)", own_id)
         finally:
             # Unblock any interrupt waiter even when turn/start raised (timeout,
             # transport closed) — it will see active_turn_id is None and settle.
             self._turn_start_pending = False
             self._turn_identified.set()
             self._turn_completed = None
-            self.active_turn_id = None
+            if self.active_turn_id == self._own_turn_id:
+                self.active_turn_id = None
+            self._own_turn_id = None
 
     async def _run_status_watchdog(self) -> None:
         """Settle the status row when codex goes silent mid-turn.
@@ -554,10 +620,7 @@ class CodexAppServerSession:
             if self._closed or self.stopping:
                 continue
             # Nothing to settle unless a turn is actually in flight.
-            turn_open = self.active_turn_id is not None or (
-                self._turn_completed is not None and not self._turn_completed.done()
-            )
-            if not turn_open:
+            if not self.turn_open:
                 continue
             # A pending human reply is a legitimate reason for codex to be quiet.
             if (
@@ -588,6 +651,7 @@ class CodexAppServerSession:
         """
         if self._closed:
             return
+        self.active_turn_id = None
         fut = self._turn_completed
         if fut is not None and not fut.done():
             fut.set_result(None)
@@ -614,6 +678,7 @@ class CodexAppServerSession:
         session accepts the next message. A ``turn/completed`` that arrives
         afterwards is harmless — the future is already done and gets cleared.
         """
+        self.active_turn_id = None
         await self._set_status(_STATUS_AWAITING_INPUT)
         await self._flush_usage()
         fut = self._turn_completed
@@ -639,8 +704,9 @@ class CodexAppServerSession:
         Order:
           1. Cancel pending permission/AUQ futures so their handlers reply
              with ``decision: cancel`` instead of waiting on the user.
-          2. Send ``turn/interrupt`` to codex.
-          3. End the commands that turn started: codex leaves them running.
+          2. Pause an active goal, or codex would start its next turn at once.
+          3. Send ``turn/interrupt`` to codex.
+          4. End the commands that turn started: codex leaves them running.
 
         Layer 3 (SIGTERM/SIGKILL escalation when codex doesn't honor the
         interrupt) lives in ``CodexSubprocess.aclose`` at the daemon layer.
@@ -661,6 +727,12 @@ class CodexAppServerSession:
         # resolve with empty answers (codex's cancel signal).
         self._permission_registry.cancel_all()
         self._auq_registry.cancel_all()
+
+        if self.goal_status == GOAL_ACTIVE:
+            try:
+                await self._set_goal({"status": "paused"})
+            except Exception as exc:
+                logger.warning("codex interrupt: couldn't pause the goal: %s", exc)
 
         # If a turn/start is mid-flight, its id hasn't landed yet. Wait briefly
         # for identification so we interrupt the turn that's actually starting
@@ -722,7 +794,9 @@ class CodexAppServerSession:
 
     @property
     def turn_open(self) -> bool:
-        return self._running_turn_id is not None or self._turn_start_pending
+        return self.active_turn_id is not None or (
+            self._turn_completed is not None and not self._turn_completed.done()
+        )
 
     async def mark_awaiting_input(self) -> None:
         await self._set_status(_STATUS_AWAITING_INPUT)
@@ -786,6 +860,88 @@ class CodexAppServerSession:
             return False
         logger.info("codex session: steered turn %s (user_text=%r)", turn_id, text[:80])
         return True
+
+    async def run_goal_command(self, args: str) -> str:
+        """Returns what to tell the user. Setting or resuming a goal starts no
+        turn here: codex starts turns by itself until the goal is done."""
+        action = args.lower()
+        try:
+            if action in ("pause", "resume"):
+                if await self._get_goal() is None:
+                    return NO_GOAL
+                if action == "pause":
+                    await self._set_goal({"status": "paused"})
+                    return "Goal paused. `/goal resume` continues it."
+                await self._push_thread_settings()
+                await self._set_goal({"status": GOAL_ACTIVE})
+                return "Goal resumed."
+            if action == "clear":
+                return "Goal cleared." if await self._clear_goal() else NO_GOAL
+            goal = await self._get_goal()
+            if not args:
+                return describe_goal(goal) if goal else NO_GOAL
+            if goal is not None:
+                # A new objective on the old goal would keep its token count.
+                await self._clear_goal()
+            await self._push_thread_settings()
+            await self._set_goal({"objective": args, "status": GOAL_ACTIVE})
+            return "Goal set. Codex works until it is done; `/goal pause` pauses it."
+        except CodexRequestError as exc:
+            return f"⚠️ Codex couldn't change the goal: {exc.message}"
+        except (CodexTransportClosed, TimeoutError) as exc:
+            return f"⚠️ Codex couldn't change the goal: {exc}"
+
+    async def _get_goal(self) -> Optional[Dict[str, Any]]:
+        result = await self.transport.send_request(
+            "thread/goal/get", {"threadId": self.thread_id}, timeout=_GOAL_TIMEOUT
+        )
+        return result.get("goal")
+
+    async def _set_goal(self, change: Dict[str, str]) -> None:
+        await self.transport.send_request(
+            "thread/goal/set",
+            {"threadId": self.thread_id, "origin": "user", **change},
+            timeout=_GOAL_TIMEOUT,
+        )
+        self.goal_status = change["status"]
+
+    async def _clear_goal(self) -> bool:
+        result = await self.transport.send_request(
+            "thread/goal/clear",
+            {"threadId": self.thread_id, "origin": "user"},
+            timeout=_GOAL_TIMEOUT,
+        )
+        self.goal_status = None
+        return bool(result.get("cleared"))
+
+    async def _push_thread_settings(self) -> None:
+        """These otherwise ride on ``turn/start``, which a review and the turns
+        codex starts for a goal don't have. Best-effort."""
+        settings: Dict[str, Any] = dict(self._permission_mode_overrides())
+        if self.model:
+            settings["model"] = self.model
+        if self.effort:
+            settings["effort"] = self.effort
+        if not settings:
+            return
+        try:
+            await self.transport.send_request(
+                "thread/settings/update",
+                {"threadId": self.thread_id, **settings},
+                timeout=_SETTINGS_TIMEOUT,
+            )
+        except Exception as exc:
+            logger.warning("codex thread/settings/update failed: %s", exc)
+
+    async def settings_changed(self) -> None:
+        if self.goal_status == GOAL_ACTIVE:
+            await self._push_thread_settings()
+
+    async def settle_if_idle(self) -> None:
+        """A posted message marks the session ACTIVE; undo that unless a turn is
+        running."""
+        if not self.turn_open:
+            await self.mark_awaiting_input()
 
     def try_resolve_pending_reply(self, text: str) -> bool:
         """Resolve a pending permission prompt with ``text`` if one is open.
@@ -996,11 +1152,17 @@ class CodexAppServerSession:
             await self._handle_item(item)
             return
         if method == "turn/started":
-            self._running_turn_id = (params.get("turn") or {}).get("id")
+            await self._handle_turn_started(params)
             return
         if method == "turn/completed":
-            self._running_turn_id = None
             await self._handle_turn_completed(params)
+            return
+        if method == "thread/goal/updated":
+            await self._handle_goal_updated(params)
+            return
+        if method == "thread/goal/cleared":
+            if self._is_this_thread(params):
+                self.goal_status = None
             return
         if method == "thread/tokenUsage/updated":
             # Per-conversation context window. Fires several times per turn;
@@ -1024,10 +1186,41 @@ class CodexAppServerSession:
         # lines. With --debug, they're still available.
         logger.debug("codex session: ignoring notification method=%s", method)
 
+    def _is_this_thread(self, params: Dict[str, Any]) -> bool:
+        """False for a sub-agent's thread, whose events come the same way."""
+        return params.get("threadId") in (None, self.thread_id)
+
+    async def _handle_turn_started(self, params: Dict[str, Any]) -> None:
+        """For an active goal codex starts turns by itself; Stop, Steer and the
+        watchdog need their id."""
+        turn_id = (params.get("turn") or {}).get("id")
+        if turn_id is None or not self._is_this_thread(params):
+            return
+        self.active_turn_id = turn_id
+        self._turn_identified.set()
+        if self.status != _STATUS_ACTIVE:
+            await self._set_status(_STATUS_ACTIVE)
+
+    async def _handle_goal_updated(self, params: Dict[str, Any]) -> None:
+        status = (params.get("goal") or {}).get("status")
+        if not isinstance(status, str) or not self._is_this_thread(params):
+            return
+        notice = goal_end_notice(self.goal_status, status)
+        self.goal_status = status
+        if notice is None:
+            return
+        await self._post_agent_message(notice)
+        await self.settle_if_idle()
+
     async def _handle_turn_completed(self, params: Dict[str, Any]) -> None:
+        if not self._is_this_thread(params):
+            return
         # Real shape: {threadId, turn: {id, status, error, ...}}. Plan said
         # {threadId, turnId} — wrong; this corrects after live trace.
         turn = params.get("turn") or {}
+        turn_id = turn.get("id")
+        if turn_id is None or turn_id == self.active_turn_id:
+            self.active_turn_id = None
         status = turn.get("status")
         error = turn.get("error")
         if status == "failed" and error:
@@ -1036,12 +1229,18 @@ class CodexAppServerSession:
             # not allowed on the user's auth tier) — without this, the user
             # types a message and nothing happens, ever.
             await self._send_error_to_vicoa(error, prefix="Codex turn failed")
-        await self._set_status(_STATUS_AWAITING_INPUT, turn_end=status == "completed")
+        # With an active goal codex goes straight on to its next turn.
+        turn_end = status == "completed" and self.goal_status != GOAL_ACTIVE
+        await self._set_status(_STATUS_AWAITING_INPUT, turn_end=turn_end)
         # Flush the context window captured from tokenUsage notifications
         # during this turn (rate limits flush eagerly on their own event).
         await self._flush_usage()
         fut = self._turn_completed
-        if fut is not None and not fut.done():
+        if fut is None or fut.done():
+            return
+        if self._turn_start_pending:
+            self._completed_before_start.add(turn_id)
+        elif turn_id is None or self._own_turn_id in (None, turn_id):
             fut.set_result(None)
 
     async def _persist_thread_id(self) -> None:
@@ -1200,6 +1399,20 @@ class CodexAppServerSession:
                 "codex session: failed to surface error to vicoa: %s", message
             )
 
+    async def _post_agent_message(
+        self, content: str, message_metadata: Optional[Dict[str, Any]] = None
+    ) -> None:
+        try:
+            await self._wait_agent_post_gate()
+            await self.vicoa_client.send_message(
+                content=content,
+                agent_type=self.agent_type,
+                agent_instance_id=self.instance_id,
+                message_metadata=message_metadata,
+            )
+        except Exception:
+            logger.exception("codex session: vicoa send_message failed")
+
     def _track_command(self, params: Dict[str, Any]) -> None:
         item = params.get("item") or {}
         turn_id, process_id = params.get("turnId"), item.get("processId")
@@ -1227,19 +1440,7 @@ class CodexAppServerSession:
         message_metadata = (
             build_thinking_metadata("codex") if item_type == "reasoning" else None
         )
-        try:
-            await self._wait_agent_post_gate()
-            await self.vicoa_client.send_message(
-                content=content,
-                agent_type=self.agent_type,
-                agent_instance_id=self.instance_id,
-                message_metadata=message_metadata,
-            )
-        except Exception:
-            logger.exception(
-                "codex session: vicoa send_message failed for item %s", item_type
-            )
+        await self._post_agent_message(content, message_metadata)
         # A command codex left running reports here after its turn ended, when no
         # ``turn/completed`` will follow to settle the row.
-        if not self.turn_open:
-            await self.mark_awaiting_input()
+        await self.settle_if_idle()

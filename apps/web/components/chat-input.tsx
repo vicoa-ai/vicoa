@@ -7,9 +7,10 @@ import { formatFileSize } from '@/components/chat-attachments';
 import { useMessageDraft } from '@/lib/hooks/use-message-draft';
 import { useSlashCommands } from '@/lib/hooks/use-slash-commands';
 import { useSlashMenu } from '@/lib/hooks/use-slash-menu';
+import { useAppCommands, type AppCommandTargets } from '@/lib/hooks/use-app-commands';
 import { MentionTextarea } from '@/components/mention-textarea';
 import { appendMention, type ChipTextareaHandle } from '@/components/chip-textarea/chip-textarea';
-import type { AgentType } from '@/lib/constants/slash-commands';
+import type { AgentType, SlashCommand } from '@/lib/constants/slash-commands';
 import { SessionConfigChips } from '@/components/dashboard/session-config-dropdown';
 import { AddToChatMenu } from '@/components/dashboard/add-to-chat-menu';
 import {
@@ -17,12 +18,14 @@ import {
   usePluginComposerMenuItems,
 } from '@/components/plugins/plugin-composer-actions';
 import type { ComposerContext } from '@/lib/plugins/composer';
-import { ChatUsageIndicator } from '@/components/chat-usage-indicator';
+import { ChatUsageIndicator, type ChatUsageHandle } from '@/components/chat-usage-indicator';
 import { fetchProviderUsageWindows, providerHasUsageFetcher } from '@/lib/provider-usage';
+import { deriveUsageView } from '@/lib/usage-view';
 import type { SessionUsage } from '@/lib/backend-api';
 import { SlashCommandSuggestions } from '@/components/dashboard/slash-command-suggestions';
 import { QueuedMessagesBar, type QueuedMessageItem } from '@/components/dashboard/queue-status';
 import { applySlashCommandSelection, commandInsertText } from '@/lib/slash-command-utils';
+import { planModeOf } from '@/lib/session-modes';
 import { shouldShowStopButton } from '@/lib/chat-composer';
 import { composeOutgoingMessage, referencedTaskIds } from '@/lib/composer-references';
 import { getBackendAPI, type ReferenceKind } from '@/lib/backend-api';
@@ -167,6 +170,11 @@ interface ChatInputProps {
   // instance id the call needs. A reference never files the session under a
   // task or moves the task's status.
   onReferenceTasks?: (taskIds: string[]) => void;
+  /** What `/new`, `/fork` and `/rename` do; without one its command isn't
+   *  offered. Keep them stable: the command list is rebuilt when they change. */
+  onNewSession?: () => void;
+  onForkSession?: () => void;
+  onRenameSession?: () => void;
   /** The window's keys and pastes with no target come here (⌘L, a pasted
    *  screenshot). False for a composer beside the one in use, so only one
    *  of several on screen answers. */
@@ -222,6 +230,9 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
   canSteer = false,
   referencesEnabled = false,
   onReferenceTasks,
+  onNewSession,
+  onForkSession,
+  onRenameSession,
   windowInputs = true,
 }: ChatInputProps, ref) {
   const { draft: message, setDraft: setMessage, clearDraft } = useMessageDraft({
@@ -232,7 +243,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
 
   // Fetch slash commands + skills (defaults + the machine's installed set,
   // live from the daemon when available, else the CLI-synced DB copy).
-  const { commands: slashCommands, refetch: refetchSlashCommands } = useSlashCommands({
+  const { commands: agentCommands, refetch: refetchSlashCommands } = useSlashCommands({
     agentType: commandAgent,
     machineId,
     projectPath,
@@ -252,6 +263,49 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
     if (!providerHasUsageFetcher(provider) || !machineId) return undefined;
     return () => fetchProviderUsageWindows(machineId, provider);
   }, [usageProviderId, agentType, machineId]);
+  const usageRef = useRef<ChatUsageHandle>(null);
+
+  const permissionModes = isOpencodeAgent ? undefined : sessionPermissionModes;
+  const opencodeModes = isOpencodeAgent ? (sessionOpencodeModes ?? opencodeAgentModes) : undefined;
+  // The lists hold plain strings: ACP agents name their own modes.
+  const changePermissionMode = onPermissionModeChange as ((mode: string) => void) | undefined;
+  const changeOpencodeMode = onOpencodeAgentModeChange as ((mode: string) => void) | undefined;
+  const chipsWork = showControlSettings && !controlSettingsReadOnly;
+  const canPickModel = chipsWork && !!onModelChange && !!sessionModels?.length;
+  const canPickEffort = chipsWork && !!onEffortChange && !!sessionEfforts?.length;
+  const canPickPermission = chipsWork && !!changePermissionMode && !!permissionModes?.length;
+  const canPickOpencodeMode = chipsWork && !!changeOpencodeMode && !!opencodeModes?.length;
+  const planMode = canPickPermission ? planModeOf(permissionModes?.map(({ value }) => value)) : null;
+  const opencodePlanMode = canPickOpencodeMode ? planModeOf(opencodeModes?.map(({ value }) => value)) : null;
+  const canShowUsage = !!usageFetchLimits || deriveUsageView(usage).hasAnything;
+  const appCommandTargets = useMemo<AppCommandTargets>(
+    () => ({
+      model: canPickModel,
+      effort: canPickEffort,
+      permissions: canPickPermission || canPickOpencodeMode,
+      plan: planMode
+        ? () => changePermissionMode?.(planMode)
+        : opencodePlanMode
+          ? () => changeOpencodeMode?.(opencodePlanMode)
+          : undefined,
+      usage: canShowUsage ? () => usageRef.current?.show() : undefined,
+      new: onNewSession,
+      fork: onForkSession,
+      rename: onRenameSession,
+    }),
+    [
+      canPickModel, canPickEffort, canPickPermission, canPickOpencodeMode, planMode, opencodePlanMode,
+      canShowUsage, changePermissionMode, changeOpencodeMode, onNewSession, onForkSession, onRenameSession,
+    ],
+  );
+  const { commands: slashCommands, runCommand, runTypedCommand, chipControls } = useAppCommands({
+    agentType: commandAgent,
+    commands: agentCommands,
+    targets: appCommandTargets,
+    value: message,
+    onChange: setMessage,
+    fieldRef: textareaRef,
+  });
   // The trigger list the field advertises, so `#` is discoverable from the
   // same place `@` and `/` are. Callers that pass their own copy (the
   // closed-session / offline hints) win.
@@ -576,7 +630,10 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
     });
   }, [message, projectPath, referencesFor, onReferenceTasks, onSendMessage, clearAnnotations, clearDraft, focusTextarea]);
 
-  const handleSendMessage = useCallback(() => sendComposer(annotationsRef.current), [sendComposer]);
+  const handleSendMessage = useCallback(() => {
+    if (runTypedCommand()) return;
+    sendComposer(annotationsRef.current);
+  }, [runTypedCommand, sendComposer]);
 
   // The same gate the Send button applies, for sends that don't go through it.
   const canSendNow = !disabled && canSendMessage && !isSending;
@@ -644,6 +701,20 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
   );
   const pluginMenuItems = usePluginComposerMenuItems(composerCtx);
 
+  const pickCommand = useCallback((cmd: SlashCommand) => {
+    closeSlashMenu();
+    if (cmd.action) {
+      runCommand(cmd.action, currentCaret());
+      return;
+    }
+    const { value: next, cursor } = applySlashCommandSelection(message, commandInsertText(cmd), currentCaret());
+    setMessage(next);
+    requestAnimationFrame(() => {
+      const el = textareaRef.current;
+      if (el) { el.focus(); el.setSelectionRange(cursor, cursor); }
+    });
+  }, [message, setMessage, currentCaret, closeSlashMenu, runCommand]);
+
   const handleKeyDown = useCallback((e: KeyboardEvent) => {
     // Handle slash command navigation
     if (slashMenu.open) {
@@ -658,19 +729,9 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
         return;
       }
       if (e.key === 'Tab') {
-        // Tab inserts the command in place of the leading "/…" token, keeping
-        // any draft that followed it, and parks the caret after the command.
         e.preventDefault();
         const cmd = slashMenu.matches[slashMenu.selectedIndex];
-        if (cmd) {
-          const { value: next, cursor } = applySlashCommandSelection(message, commandInsertText(cmd), currentCaret());
-          setMessage(next);
-          closeSlashMenu();
-          requestAnimationFrame(() => {
-            const el = textareaRef.current;
-            if (el) { el.focus(); el.setSelectionRange(cursor, cursor); }
-          });
-        }
+        if (cmd) pickCommand(cmd);
         return;
       }
       if (e.key === 'Enter' && !e.shiftKey) {
@@ -678,7 +739,9 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
         // preserved draft so content is never dropped.
         e.preventDefault();
         const cmd = slashMenu.matches[slashMenu.selectedIndex];
-        if (cmd) {
+        if (cmd?.action) {
+          pickCommand(cmd);
+        } else if (cmd) {
           const toSend = applySlashCommandSelection(message, commandInsertText(cmd), currentCaret()).value.trim();
           onSendMessage(toSend);
           clearDraft();
@@ -710,7 +773,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
       e.preventDefault();
       handleSendMessage();
     }
-  }, [handleSendMessage, slashMenu, onSendMessage, clearDraft, message, setMessage, currentCaret]);
+  }, [handleSendMessage, pickCommand, slashMenu, onSendMessage, clearDraft, message, setMessage, currentCaret]);
 
   // Scroll selected command into view on keyboard navigation
   useEffect(() => {
@@ -782,15 +845,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
           commands={slashMenu.matches}
           selectedIndex={slashMenu.selectedIndex}
           listRef={commandListRef}
-          onSelect={(cmd) => {
-            const { value: next, cursor } = applySlashCommandSelection(message, commandInsertText(cmd), currentCaret());
-            setMessage(next);
-            closeSlashMenu();
-            requestAnimationFrame(() => {
-              const el = textareaRef.current;
-              if (el) { el.focus(); el.setSelectionRange(cursor, cursor); }
-            });
-          }}
+          onSelect={pickCommand}
           onHover={slashMenu.select}
         />
       )}
@@ -939,15 +994,16 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
               currentEffort={currentEffort}
               pendingEffort={pendingEffort}
               onEffortChange={onEffortChange}
-              permissionModes={isOpencodeAgent ? undefined : sessionPermissionModes}
+              permissionModes={permissionModes}
               currentPermissionMode={permissionMode}
               pendingPermissionMode={pendingPermissionMode}
-              onPermissionModeChange={onPermissionModeChange as ((mode: string) => void) | undefined}
-              opencodeModes={isOpencodeAgent ? (sessionOpencodeModes ?? opencodeAgentModes) : undefined}
+              onPermissionModeChange={changePermissionMode}
+              opencodeModes={opencodeModes}
               currentOpencodeMode={opencodeAgentMode}
               pendingOpencodeMode={pendingOpencodeAgentMode}
-              onOpencodeMode={onOpencodeAgentModeChange as ((mode: string) => void) | undefined}
+              onOpencodeMode={changeOpencodeMode}
               singleColumnModels={singleColumnModels}
+              controls={chipControls}
             />
           )}
 
@@ -955,7 +1011,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
               has no usage to show. Opening the card on a Claude / Codex /
               Copilot session refreshes the rate-limit windows from the
               machine's daemon (`fetch-provider-usage`). */}
-          <ChatUsageIndicator usage={usage} fetchLimits={usageFetchLimits} />
+          <ChatUsageIndicator ref={usageRef} usage={usage} fetchLimits={usageFetchLimits} />
 
           {/* Standalone toolbar buttons contributed by plugins (Tier 1). */}
           <PluginComposerActions ctx={composerCtx} disabled={disabled || !canSendMessage} />

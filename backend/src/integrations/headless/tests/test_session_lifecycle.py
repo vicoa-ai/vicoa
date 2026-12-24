@@ -177,6 +177,9 @@ async def test_codex_interrupted_turn_is_not_a_turn_end():
     from integrations.headless.codex_app_server import CodexAppServerSession
 
     s = CodexAppServerSession.__new__(CodexAppServerSession)
+    s.thread_id = "thread-1"
+    s.active_turn_id = "t"
+    s.goal_status = None
     s._turn_completed = None
     s._set_status = AsyncMock()
     s._flush_usage = AsyncMock()

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   applySlashCommandSelection,
   detectSlashCommand,
+  removeSlashCommand,
   slashCommandMatches,
 } from './slash-command-utils';
 import type { SlashCommand } from '@/lib/constants/slash-commands';
@@ -99,5 +100,23 @@ describe('slashCommandMatches', () => {
     expect(slashCommandMatches(cmd('/Review'), 'rev')).toBe(true);
     expect(slashCommandMatches(cmd('/review'), '')).toBe(true);
     expect(slashCommandMatches(cmd('/compact'), 'rev')).toBe(false);
+  });
+});
+
+describe('removeSlashCommand', () => {
+  it('leaves an empty input when the command was all there was', () => {
+    expect(removeSlashCommand('/mod', 4)).toEqual({ value: '', cursor: 0 });
+  });
+
+  it('gives back the draft that followed the "/"', () => {
+    expect(removeSlashCommand('/ fix the bug', 1)).toEqual({ value: 'fix the bug', cursor: 0 });
+  });
+
+  it('takes the whole word out of the middle of a draft', () => {
+    expect(removeSlashCommand('fix /model now', 8)).toEqual({ value: 'fix now', cursor: 4 });
+  });
+
+  it('keeps the lines around it apart', () => {
+    expect(removeSlashCommand('one\n/model\ntwo', 10)).toEqual({ value: 'one\ntwo', cursor: 4 });
   });
 });

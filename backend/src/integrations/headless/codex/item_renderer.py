@@ -29,6 +29,8 @@ def render_item(item: Dict[str, Any]) -> Optional[str]:
         return _render_command_execution(item)
     if item_type == "fileChange":
         return _render_file_change(item)
+    if item_type == "contextCompaction":
+        return "Context compacted"
     # Variants not yet handled fall through to None so the session drops the
     # item rather than emitting an empty/garbled row. Subsequent slices will
     # add cases here one at a time.

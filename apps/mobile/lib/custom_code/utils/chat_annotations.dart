@@ -129,17 +129,18 @@ class ChatAnnotationHandoff {
         if (agentType != null) 'agentType': agentType,
       };
 
-  /// Reads the map back, or null when it carries no text to continue from.
+  /// Reads the map back, or null when it carries neither annotations nor a folder.
   static ChatAnnotationHandoff? fromJson(dynamic raw) {
     if (raw is! Map) return null;
     final annotations = parseAnnotations(raw['annotations']);
-    if (annotations.isEmpty) return null;
     String? str(String key) {
       final value = raw[key]?.toString().trim();
       return value == null || value.isEmpty ? null : value;
     }
 
-    return ChatAnnotationHandoff(annotations: annotations, machineId: str('machineId'), directory: str('directory'), agentType: str('agentType'));
+    final directory = str('directory');
+    if (annotations.isEmpty && directory == null) return null;
+    return ChatAnnotationHandoff(annotations: annotations, machineId: str('machineId'), directory: directory, agentType: str('agentType'));
   }
 }
 

@@ -151,6 +151,10 @@ function proseText(message: MessageResponse): string | null {
   return text;
 }
 
+export function lastAgentMessage(messages: readonly MessageResponse[]): MessageResponse | null {
+  return messages.findLast(({ sender_type }) => !USER_SENDER_TYPES.has(sender_type)) ?? null;
+}
+
 interface TranscriptEntry {
   text: string;
   /** Counts toward the chip's "N messages" (a standalone edited line does not). */

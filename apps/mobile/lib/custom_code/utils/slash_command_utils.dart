@@ -45,6 +45,19 @@ mixin SlashCommandMixin {
   /// commands of their own to list.
   String? resolveSlashCommandProjectPath();
 
+  /// The app's own commands this composer can carry out now.
+  Set<AppCommand> resolveAppCommands() => const {};
+
+  List<SlashCommand> get _allCommands => withAppCommands(slashCommands, resolveSlashCommandAgentId() ?? '', resolveAppCommands());
+
+  AppCommand? typedAppCommand(String message) {
+    final typed = message.trim();
+    for (final command in _allCommands) {
+      if (command.command == typed) return command.appCommand;
+    }
+    return null;
+  }
+
   SlashCommandScope? get _currentScope {
     final agentId = resolveSlashCommandAgentId();
     if (agentId == null || agentId.isEmpty) return null;
@@ -124,7 +137,7 @@ mixin SlashCommandMixin {
     }
 
     final commandPart = input.substring(1).split(' ').first.toLowerCase();
-    filteredSlashCommands = slashCommands.where((cmd) {
+    filteredSlashCommands = _allCommands.where((cmd) {
       final commandName = cmd.command.startsWith('/')
           ? cmd.command.substring(1).toLowerCase()
           : cmd.command.toLowerCase();
@@ -151,6 +164,12 @@ mixin SlashCommandMixin {
     final command = (insertText != null && insertText.isNotEmpty)
         ? insertText
         : (commandName.startsWith('/') ? commandName : '/$commandName');
+    _replaceSlashWord(command);
+  }
+
+  void removeSlashCommand() => _replaceSlashWord('');
+
+  void _replaceSlashWord(String command) {
     final text = slashCommandTextController.text;
     final selection = slashCommandTextController.selection;
     final cursorPos = selection.isValid && selection.baseOffset >= 0
@@ -174,9 +193,11 @@ mixin SlashCommandMixin {
     }
 
     final beforeSlash = text.substring(0, slashIndex);
-    final afterWord = text.substring(wordEnd);
-    final needsSpace = afterWord.isEmpty ||
-        (afterWord[0] != ' ' && afterWord[0] != '\n' && afterWord[0] != '\t');
+    var afterWord = text.substring(wordEnd);
+    if (command.isEmpty && afterWord.startsWith(' ')) afterWord = afterWord.substring(1);
+    final needsSpace = command.isNotEmpty &&
+        (afterWord.isEmpty ||
+            (afterWord[0] != ' ' && afterWord[0] != '\n' && afterWord[0] != '\t'));
     final separator = needsSpace ? ' ' : '';
     final newText = '$beforeSlash$command$separator$afterWord';
     final newCursorPos =

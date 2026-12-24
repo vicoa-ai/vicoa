@@ -357,6 +357,30 @@ class AppLocalizationsZh extends AppLocalizations {
   String get agentChatShowSlashCommands => '显示斜杠命令';
 
   @override
+  String get slashCommandModel => '选择这个会话的模型';
+
+  @override
+  String get slashCommandEffort => '选择模型的投入程度';
+
+  @override
+  String get slashCommandPermissions => '选择权限模式';
+
+  @override
+  String get slashCommandPlan => '切换到计划模式';
+
+  @override
+  String get slashCommandUsage => '查看上下文和额度用量';
+
+  @override
+  String get slashCommandNew => '在这个项目里新建会话';
+
+  @override
+  String get slashCommandFork => '在新会话里继续这段对话';
+
+  @override
+  String get slashCommandRename => '重命名这个会话';
+
+  @override
   String get agentChatStartingYourSession => '正在启动任务';
 
   @override

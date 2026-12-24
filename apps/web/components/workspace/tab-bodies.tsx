@@ -62,7 +62,7 @@ import { comboInline, matchesShortcut } from '@/lib/desktop-shortcuts';
 import { useFileMentions } from '@/lib/hooks/use-file-mentions';
 import { useProjects } from '@/lib/use-projects';
 import { AGENT_CATALOG_FALLBACK } from '@/lib/agent-catalog';
-import { activeTab, findGroup, hasChat, pinTab, tabKey, updateTabRef, type TabRef } from '@/lib/workspace/layout';
+import { activeTab, findGroup, hasChat, openNewChat, pinTab, tabKey, updateTabRef, type TabRef } from '@/lib/workspace/layout';
 import { WorkspaceLinksProvider, type WorkspaceLinks } from '@/lib/workspace/links-context';
 import { workspaceOfRow } from '@/lib/workspace/workspace-key';
 import { useMessageStoreEntry } from '@/lib/hooks/use-message-store-entry';
@@ -141,14 +141,18 @@ function useChatOpeners() {
     () => wsRef.current.openBeside({ kind: 'changes' }, groupId),
     [wsRef, groupId],
   );
-  return { onOpenFile, onOpenFolder, onShowChanges };
+  const onNewChat = useCallback(
+    () => wsRef.current.update((layout) => openNewChat(layout, groupId)),
+    [wsRef, groupId],
+  );
+  return { onOpenFile, onOpenFolder, onShowChanges, onNewChat };
 }
 
 export function ChatTabBody({ tab, actionsContainer }: TabBodyProps) {
   const wsRef = useWorkspaceRef();
   const ws = useWorkspace();
   const links = useBesideLinks();
-  const { onOpenFile, onOpenFolder, onShowChanges } = useChatOpeners();
+  const { onOpenFile, onOpenFolder, onShowChanges, onNewChat } = useChatOpeners();
   const instanceId = tab.ref.kind === 'chat' ? tab.ref.instanceId : '';
   const hasFolder = ws.identity.hasFolder;
   const onAgentWorkingChange = useCallback(
@@ -172,6 +176,7 @@ export function ChatTabBody({ tab, actionsContainer }: TabBodyProps) {
         onOpenFolder={hasFolder ? onOpenFolder : undefined}
         onShowChanges={hasFolder ? onShowChanges : undefined}
         onAgentWorkingChange={onAgentWorkingChange}
+        onNewChat={hasFolder && ws.chats ? onNewChat : undefined}
         // The chat the URL names is the one in use (the last chat focused).
         focused={instanceId === ws.instanceId && !usedElsewhere}
       />
@@ -202,6 +207,7 @@ export function SessionTabBody({ tab, actionsContainer }: TabBodyProps) {
         onOpenFile={worksInThisFolder ? openers.onOpenFile : undefined}
         onOpenFolder={worksInThisFolder ? openers.onOpenFolder : undefined}
         onShowChanges={worksInThisFolder ? openers.onShowChanges : undefined}
+        onNewChat={worksInThisFolder && ws.chats ? openers.onNewChat : undefined}
         focused={inUse}
       />
     </WorkspaceLinksProvider>
