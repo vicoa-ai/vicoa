@@ -8,6 +8,30 @@ String displayAgentType(String? raw) {
   return raw;
 }
 
+/// The "Agent type" filter's options: 'All', then each type the user has a
+/// session of, by name. [selected] stays listed when none is loaded, so a
+/// remembered filter can always be seen and undone.
+List<String> agentTypeFilterOptions(Iterable<dynamic> instances, String selected) {
+  final byKey = <String, String>{};
+  for (final instance in instances) {
+    final raw = (instance is Map ? instance['agent_type_name'] : null)?.toString().trim() ?? '';
+    if (raw.isEmpty) continue;
+    final name = displayAgentType(raw);
+    byKey.putIfAbsent(name.toLowerCase(), () => name);
+  }
+  if (selected != 'All') byKey.putIfAbsent(selected.toLowerCase(), () => selected);
+  final names = byKey.values.toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+  return ['All', ...names];
+}
+
+/// Whether [instance] is of the type picked in the filter (one of
+/// [agentTypeFilterOptions]).
+bool matchesAgentTypeFilter(dynamic instance, String selected) {
+  if (selected == 'All') return true;
+  final raw = (instance is Map ? instance['agent_type_name'] : null)?.toString().trim() ?? '';
+  return raw.isNotEmpty && displayAgentType(raw).toLowerCase() == selected.toLowerCase();
+}
+
 bool sessionHasTitle(Map<String, dynamic> instance) =>
     instance['name']?.toString().isNotEmpty == true;
 

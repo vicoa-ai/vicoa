@@ -1,14 +1,10 @@
 // Leading icon shown in front of a tool-use row / collapsed tool-use group /
 // sub-agent group header. Mirrors vicoa-web's per-tool icon table
 // (`iconForToolName` + `TOOL_RANK` in `components/dashboard/tool-use-display.tsx`):
-// every tool gets a generic, single-color glyph — there are no per-tool
-// "rounded logos" on web either. The one exception is the Task/Agent tool
-// (and its sub-agent group): when the underlying agent type is known, it
-// shows that agent's actual rounded brand logo (`AgentTypeIconWidget`)
-// instead of a generic robot glyph — that logo already exists in the app for
-// agent branding and is threaded through as `agentTypeName` everywhere a
-// tool row is built, so it's "available" exactly where web has nothing to
-// show.
+// every tool gets a generic, single-color glyph. The one exception is the
+// Task/Agent tool (and its sub-agent group): when the underlying agent type is
+// known, it shows the same mark the session list does (`AgentTypeIconWidget`)
+// instead of a generic robot glyph.
 
 import 'package:flutter/material.dart';
 
@@ -79,9 +75,9 @@ String representativeToolName(Iterable<String> toolNames) {
   return best ?? '';
 }
 
-/// Leading icon for a tool-use row or its collapsed group header. Rounded
-/// agent-brand logo for the Task/Agent tool when [agentTypeName] resolves to
-/// one; a generic glyph (`iconForToolName`) otherwise.
+/// Leading icon for a tool-use row or its collapsed group header. The agent's
+/// mark for the Task/Agent tool when [agentTypeName] resolves to one; a generic
+/// glyph (`iconForToolName`) otherwise.
 class ToolIcon extends StatelessWidget {
   const ToolIcon({
     super.key,
@@ -96,7 +92,7 @@ class ToolIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (isAgentToolName(toolName) && agentTypeHasLogo(agentTypeName)) {
+    if (isAgentToolName(toolName) && agentTypeHasMark(agentTypeName)) {
       return AgentTypeIconWidget(agentTypeName: agentTypeName, size: size);
     }
     return Icon(

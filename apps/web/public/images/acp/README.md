@@ -2,7 +2,7 @@
 
 The brand marks for the ACP agents in `backend/src/protocol/acp_catalog.py`,
 shown in Settings → Providers and anywhere a session of one of those agents is
-listed. Mirrored byte-for-byte in `apps/mobile/assets/images/acp/`.
+listed in the web and desktop apps. The mobile app draws letter tiles instead.
 
 Each name, logo and trademark belongs to its respective owner. They appear here
 only to identify the agent a user is choosing to run — Vicoa is not affiliated
@@ -17,8 +17,8 @@ will. Sources, all normalised to `fill="currentColor"`:
 
 ## Adding one
 
-Drop a `<id>.svg` in **both** directories, named exactly as the catalog id,
-then regenerate the lookup index:
+Drop a `<id>.svg` here, named exactly as the catalog id, then regenerate the
+lookup index:
 
 ```bash
 python backend/scripts/gen_acp_icons.py
@@ -28,9 +28,8 @@ Constraints, all enforced by `apps/web/lib/acp-provider-icons.test.ts` and by
 the generator:
 
 - **Monochrome, `fill="currentColor"`.** The mark is painted as a CSS mask over
-  `currentColor` (web) or tinted with `BlendMode.srcIn` (mobile), so it follows
-  the theme with no light/dark variants. A hardcoded colour is flattened into a
-  silhouette and fails the test.
+  `currentColor`, so it follows the theme with no light/dark variants. A
+  hardcoded colour is flattened into a silhouette and fails the test.
 - **Self-contained.** No `<script>`, no event handlers, no remote `href`. A
   mask never enters the DOM, but the next person to use these files somewhere
   that parses them shouldn't have to re-audit them.

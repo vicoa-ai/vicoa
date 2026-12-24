@@ -75,7 +75,7 @@ class WelcomeDemoCard extends StatelessWidget {
                   height: 36.0,
                   child: Center(
                     child: AgentTypeIconWidget(
-                      agentTypeName: welcomeDemoIconKey(),
+                      agentTypeName: kWelcomeDemoAgentName,
                       size: 16.0,
                       withBackground: true,
                     ),

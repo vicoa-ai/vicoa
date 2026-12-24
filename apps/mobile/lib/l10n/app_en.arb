@@ -607,7 +607,7 @@
   "introLandingPage2Item3": "Chat with your agents on the go",
   "introLandingPage2Subtitle": "Get instant alerts when your agent needs input and keep building without touching your laptop.",
   "introLandingPage2Title": "Your Agent Works.\nYou Stay Notified.",
-  "introLandingPage3Item1": "Works with Claude Code, Codex, and OpenCode",
+  "introLandingPage3Item1": "Works with the coding agents you already use",
   "introLandingPage3Item2": "All your agent sessions in one place",
   "introLandingPage3Item3": "Browse past conversations",
   "introLandingPage3Subtitle": "Monitor all your agents across projects, browse history, and more-all in one place.",
@@ -618,7 +618,7 @@
   "introLandingPage4Subtitle": "A few clicks and you're ready to manage desktop projects right from your phone.",
   "introLandingPage4Title": "Connect in Seconds",
   "landingHeadline": "Remote AI coding\nfrom your phone",
-  "landingSubtitle": "Run dozens of coding agents anywhere",
+  "landingSubtitle": "Run a team of coding agents anywhere",
   "landingSupports": "Supports",
   "languageAutomatic": "Automatic",
   "languageChinese": "中文",
@@ -778,7 +778,7 @@
   "onboardGetStarted": "Get Started",
   "onboardNoMoreIdleWaiting": "No more idle waiting.",
   "onboardPickUpWhereLeftOff": "Pick up where you left off.",
-  "onboardSlide1Body": "Start a task, let Claude Code, Codex, or OpenCode keep working while you focus elsewhere.",
+  "onboardSlide1Body": "Start a task and let your coding agent keep working while you focus elsewhere.",
   "onboardSlide2Body": "Take AI coding agents anywhere, continue your coding on your phone.",
   "onboardSlide3Body": "Get a ping when AI coding agents needs input, continue coding with a tap.",
   "openSourceCardBody": "Desktop app, mobile app, website, backend, and CLI is open source on Github. Star to follow along.",
@@ -863,7 +863,7 @@
   "ratingDevelopersLike": "+100 developers like Vicoa",
   "ratingLetsGetStarted": "Let's get started",
   "ratingMadeForYou": "Vicoa was made for \npeople like you",
-  "ratingTestimonialMarcus": "Vicoa changed how I work. Having OpenCode anywhere means I never miss opportunities to ship.",
+  "ratingTestimonialMarcus": "Vicoa changed how I work. Having my coding agents anywhere means I never miss opportunities to ship.",
   "ratingTestimonialSarah": "Finally! I can run my coding agents from my phone. I can code during my commute and fix bugs on the go.",
   "ratingTestimonialTom": "Perfect for developers on the move. Debug, refactor, and build new features from my phone - amazing!",
   "ratingTitle": "Give us a rating",
@@ -893,7 +893,7 @@
     }
   },
   "referFriendsOnlyRegisteredUsers": "Only registered users can invite friends.",
-  "referFriendsShareMessage": "Hey, have you heard of Vicoa? With this app, I can run Claude Code, Codex, or OpenCode anywhere on my phone. You will get 50 free messages using my referral code: {code}. Download the app from https://apps.apple.com/app/id6751626168",
+  "referFriendsShareMessage": "Hey, have you heard of Vicoa? With this app, I can run my AI coding agents anywhere from my phone. You will get 50 free messages using my referral code: {code}. Download the app from https://apps.apple.com/app/id6751626168",
   "@referFriendsShareMessage": {
     "placeholders": {
       "code": {
@@ -1032,7 +1032,7 @@
   "sessionInfoWorktree": "Worktree",
   "sessionListClosed": "Session archived",
   "sessionListDeleted": "Session deleted successfully",
-  "setupReminderNotificationBody": "Download the Vicoa desktop app on your computer and sign in — start using Claude Code, Codex, and OpenCode on the go.",
+  "setupReminderNotificationBody": "Download the Vicoa desktop app on your computer and sign in — start using your coding agents on the go.",
   "setupReminderNotificationTitle": "Bring coding agents to your phone 🚀",
   "shareLinkAudience": "Who can open it",
   "shareLinkAudienceAuthenticated": "Vicoa users only",
@@ -1262,7 +1262,7 @@
   "welcomeDemoMsg4": "What can I do?",
   "welcomeDemoMsg5": "- 💬 Chat with your agent\n- 🔔 Get notified when tasks done\n- ✅ Approve actions\n- 👀 See code changes\n- And many more...",
   "welcomeDemoMsg8": "Which agents work with Vicoa?",
-  "welcomeDemoMsg9": "Whichever you already use:\n| Agent | Models |\n| --- | --- |\n| Claude Code | e.g., Opus 4.8, Opus 4.7, Sonnet 4.6 |\n| Codex | e.g., GPT-5.5, GPT-5.4 |\n| OpenCode | e.g., Z.AI, Minimax, DeepSeek |\n| Gemini | e.g., Gemini 3 Pro, Gemini 2.5 Flash |\n| Cursor | e.g., Composer, Claude, GPT |\n| Copilot | e.g., Claude, GPT, Gemini |\n| Kimi | e.g., Kimi K2.5, K2.6, K2.7 Code |\n| Hermes | 50+ models |\n| Pi | many providers |\n| Oh My Pi | many providers |\n\n> You bring your own agent, Vicoa just connects it.\n\nCoding agents make changes, Vicoa show you in real-time: \n\n",
+  "welcomeDemoMsg9": "Whichever you already use. Vicoa works with the coding agents installed on your computer:\n| You bring | Vicoa adds |\n| --- | --- |\n| Your coding agent and its plan | All your sessions in one place |\n| Your models and settings | Switching between them from your phone |\n| Your computer and your code | Approvals and replies from anywhere |\n\n> You bring your own agent, Vicoa just connects it.\n\nCoding agents make changes, Vicoa show you in real-time: \n\n",
   "welcomeDemoNoComputerSubtitle": "Tell us what you want instead",
   "welcomeDemoNoComputerTitle": "I don't have a computer with me",
   "welcomeDemoSetupCliSubtitle": "Email me a get-started link",
@@ -1783,7 +1783,7 @@
   "usageLimitNoData": "The limit you chose has no data right now.",
   "usageMostUsed": "With more than one account, the ring shows the one used most.",
   "usageChecking": "Checking your machines…",
-  "usageEmpty": "No plan limits to show. They appear once a machine signed in to Claude Code, Codex or Copilot is online.",
+  "usageEmpty": "No plan limits to show. They appear once a machine signed in to a supported coding agent is online.",
   "usagePercentUsed": "{pct}% used",
   "@usagePercentUsed": {
     "placeholders": { "pct": { "type": "int" } }

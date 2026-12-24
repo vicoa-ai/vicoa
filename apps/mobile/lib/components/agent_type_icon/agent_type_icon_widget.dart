@@ -1,10 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 
-import '/backend/acp_provider_icons.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 
-// Luminance-weighted grayscale; paired with 50% opacity to gray out the logo of
+// Luminance-weighted grayscale; paired with 50% opacity to gray out the mark of
 // a closed/archived session (mirrors the web's `opacity-50 grayscale`).
 const List<double> _grayscaleMatrix = <double>[
   0.2126, 0.7152, 0.0722, 0, 0, //
@@ -13,57 +11,51 @@ const List<double> _grayscaleMatrix = <double>[
   0, 0, 0, 1, 0, //
 ];
 
-const _agentLogos = [
-  _AgentLogo(match: 'claude', asset: 'assets/images/integrations/claude-color.svg', invertInDark: false),
-  _AgentLogo(match: 'codex', asset: 'assets/images/integrations/openai.svg', invertInDark: true),
-  _AgentLogo(match: 'opencode', asset: 'assets/images/integrations/opencode.svg', lightAsset: 'assets/images/integrations/opencode-logo-light.svg', invertInDark: false),
-  _AgentLogo(match: 'gemini', asset: 'assets/images/integrations/gemini-color.svg', invertInDark: false),
-  _AgentLogo(match: 'cursor', asset: 'assets/images/integrations/cursor.svg', invertInDark: true),
-  _AgentLogo(match: 'copilot', asset: 'assets/images/integrations/copilot.svg', invertInDark: true),
-  _AgentLogo(match: 'kimi', asset: 'assets/images/integrations/kimi-color.svg', invertInDark: false),
-  // Hermes is a dark `currentColor` glyph: render it as-is (dark, no
-  // background) in light mode, and on a white rounded-square chip in dark mode
-  // — instead of inverting it to a bare white glyph that loses its detail.
-  _AgentLogo(match: 'hermes', asset: 'assets/images/integrations/hermes.svg', invertInDark: false, boxedWhiteInDark: true),
-  _AgentLogo(match: 'antigravity', asset: 'assets/images/integrations/antigravity.svg', invertInDark: true),
-  // ORDER MATTERS BELOW. Matching is `name.contains(logo.match)` over this list
-  // in order, and 'pi' is a substring of 'copilot' — a bare 'pi' entry placed
-  // any earlier would swallow Copilot. Keep 'omp'/'oh my pi' ahead of it, and
-  // keep 'pi' LAST. Mirrors the same ordering rule in the web's AGENT_LOGOS.
-  _AgentLogo(match: 'oh my pi', asset: 'assets/images/integrations/omp.svg', invertInDark: true),
-  _AgentLogo(match: 'omp', asset: 'assets/images/integrations/omp.svg', invertInDark: true),
-  _AgentLogo(match: 'pi', asset: 'assets/images/integrations/pi.svg', invertInDark: true),
-  // Vicoa's own mark (a PNG, not an SVG). Last, so no real agent name is shadowed.
-  _AgentLogo(match: 'vicoa', asset: 'assets/images/vicoa-logo-no-bg.png', invertInDark: false, raster: true),
+// Vicoa draws every agent itself: a two-letter tile for the ones it knows, a
+// generated initial for the rest. No third-party artwork ships in the app.
+//
+// ORDER MATTERS. Matching is `name.contains(mark.match)` over this list in
+// order, and 'pi' is a substring of 'copilot', so a bare 'pi' entry placed any
+// earlier would swallow Copilot. Keep 'omp'/'oh my pi' ahead of it.
+const _agentMarks = [
+  _AgentMark(match: 'claude', letters: 'CC', color: Color(0xFF368080)),
+  _AgentMark(match: 'codex', letters: 'CX', color: Color(0xFF8F7838)),
+  _AgentMark(match: 'opencode', letters: 'OC', color: Color(0xFF7A6AA8)),
+  _AgentMark(match: 'gemini', letters: 'GM', color: Color(0xFF388068)),
+  _AgentMark(match: 'cursor', letters: 'CU', color: Color(0xFFB05C80)),
+  _AgentMark(match: 'copilot', letters: 'CP', color: Color(0xFFA4673A)),
+  _AgentMark(match: 'kimi', letters: 'KM', color: Color(0xFF6A70B8)),
+  _AgentMark(match: 'hermes', letters: 'HM', color: Color(0xFFB06260)),
+  _AgentMark(match: 'antigravity', letters: 'AG', color: Color(0xFF3D7EA6)),
+  _AgentMark(match: 'oh my pi', letters: 'OP', color: Color(0xFF5179B0)),
+  _AgentMark(match: 'omp', letters: 'OP', color: Color(0xFF5179B0)),
+  _AgentMark(match: 'pi', letters: 'PI', color: Color(0xFF7A6AA8)),
 ];
 
-class _AgentLogo {
+const String _vicoaMark = 'assets/images/vicoa-logo-no-bg.png';
+
+class _AgentMark {
   final String match;
-  final String asset;
-  final String? lightAsset;
-  final bool invertInDark;
-  // When true, in dark mode the (non-inverted) glyph is centered on a white
-  // rounded square so a dark logo stays legible against the dark UI.
-  final bool boxedWhiteInDark;
-  // The asset is a bitmap with transparent padding, not an SVG.
-  final bool raster;
-  const _AgentLogo({required this.match, required this.asset, this.lightAsset, required this.invertInDark, this.boxedWhiteInDark = false, this.raster = false});
+  final String letters;
+  final Color color;
+  const _AgentMark({required this.match, required this.letters, required this.color});
 }
 
-_AgentLogo? _getLogo(String? agentTypeName) {
+bool _isVicoa(String? agentTypeName) => agentTypeName?.trim().toLowerCase() == 'vicoa';
+
+_AgentMark? _getMark(String? agentTypeName) {
   if (agentTypeName == null) return null;
   final name = agentTypeName.toLowerCase();
-  for (final logo in _agentLogos) {
-    if (name.contains(logo.match)) return logo;
+  for (final mark in _agentMarks) {
+    if (name.contains(mark.match)) return mark;
   }
   return null;
 }
 
-// Generated fallback for a user-defined provider (`agents.providers` in
-// ~/.vicoa/config.json). Those agents have no brand mark and never will — the
-// point of the feature is that adding one costs no client release. Palette and
-// hash mirror `apps/web/lib/project-icons.ts` exactly, so the same custom agent
-// gets the same colour on web and mobile.
+// Generated fallback for every other agent: catalog-added ones and user-defined
+// providers (`agents.providers` in ~/.vicoa/config.json). Palette and hash
+// mirror `apps/web/lib/project-icons.ts` exactly, so the same custom agent gets
+// the same colour on web and mobile.
 const List<Color> _generatedAvatarPalette = <Color>[
   Color(0xFF7A6AA8), // violet
   Color(0xFF3D7EA6), // sky
@@ -95,16 +87,14 @@ String _generatedInitial(String name) {
   return trimmed.isEmpty ? '\u00B7' : String.fromCharCode(trimmed.runes.first).toUpperCase();
 }
 
-/// Whether [AgentTypeIconWidget] has an actual rounded logo for
-/// [agentTypeName] — i.e. whether it would render something rather than
-/// [SizedBox.shrink]. Lets callers fall back to a generic icon instead of
-/// rendering nothing when the agent type is unknown.
-bool agentTypeHasLogo(String? agentTypeName) =>
-    _getLogo(agentTypeName) != null || acpIconAsset(agentTypeName) != null;
+/// Whether [AgentTypeIconWidget] has a mark of its own for [agentTypeName],
+/// rather than the generated initial. Lets callers fall back to a generic icon
+/// when the agent type is unknown.
+bool agentTypeHasMark(String? agentTypeName) => _isVicoa(agentTypeName) || _getMark(agentTypeName) != null;
 
-/// Displays an agent type logo (Claude, Codex, OpenCode).
+/// Displays an agent type's mark: Vicoa's logo, or a letter tile.
 /// Pass [spinning] = true for active sessions to render a thin rotating arc
-/// around the logo. Pass [withBackground] = true to wrap the logo in a subtle
+/// around the mark. Pass [withBackground] = true to wrap the mark in a subtle
 /// circular avatar background; the ring (when spinning) hugs that circle's edge.
 /// Pass [muted] = true to gray out the glyph (grayscale + 50% opacity) for a
 /// closed/archived session.
@@ -129,102 +119,52 @@ class AgentTypeIconWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Catalog agents first, and by EXACT key: `_agentLogos` matches on
-    // `name.contains`, which is fine for ten hand-picked marks and would not be
-    // for another thirty — `kilo`/`kiro`, `nova` and `grok` are all substrings
-    // waiting to collide.
-    final acpAsset = acpIconAsset(agentTypeName);
-    if (acpAsset != null) {
-      // Single-colour glyphs authored with `fill="currentColor"`, which
-      // flutter_svg renders black; tint them with the body text colour so they
-      // read on both themes, matching the web's CSS-mask treatment.
+    if (_isVicoa(agentTypeName)) {
+      // The bitmap carries ~1/3 transparent padding, so scale it up to fill `size`.
       return _buildWrapped(
         context,
-        SvgPicture.asset(
-          acpAsset,
-          width: size,
-          height: size,
-          colorFilter: ColorFilter.mode(
-            FlutterFlowTheme.of(context).primaryText,
-            BlendMode.srcIn,
-          ),
-        ),
+        Transform.scale(scale: 1.45, child: Image.asset(_vicoaMark, width: size, height: size)),
       );
     }
 
-    final logo = _getLogo(agentTypeName);
-    if (logo == null) {
-      final name = agentTypeName;
-      if (name == null || name.trim().isEmpty) return const SizedBox.shrink();
-      return _buildWrapped(
-        context,
-        Container(
-          width: size,
-          height: size,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: _generatedAvatarColor(name.toLowerCase()),
-            borderRadius: BorderRadius.circular(size * 0.24),
-          ),
-          child: Text(
-            _generatedInitial(name),
-            style: TextStyle(
-              color: Colors.white,
-              fontWeight: FontWeight.w600,
-              fontSize: size * 0.56,
-              height: 1,
-            ),
-          ),
-        ),
-      );
-    }
-
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final needsInvert = logo.invertInDark && isDark;
-    final boxedWhite = logo.boxedWhiteInDark && isDark;
-    final resolvedAsset = (!isDark && logo.lightAsset != null) ? logo.lightAsset! : logo.asset;
-
-    // Shrink the glyph inside the white chip so it keeps a little breathing
-    // room from the rounded edges; otherwise the logo fills `size` as usual.
-    final glyphSize = boxedWhite ? size * 0.82 : size;
-
-    // The bitmap mark carries ~1/3 transparent padding, so scale it up to fill `size`.
-    final Widget rawSvg = logo.raster
-        ? Transform.scale(scale: 1.45, child: Image.asset(resolvedAsset, width: glyphSize, height: glyphSize))
-        : SvgPicture.asset(
-            resolvedAsset,
-            width: glyphSize,
-            height: glyphSize,
-            colorFilter: needsInvert
-                ? const ColorFilter.matrix([
-                    -1, 0, 0, 0, 255,
-                    0, -1, 0, 0, 255,
-                    0, 0, -1, 0, 255,
-                    0, 0, 0, 1, 0,
-                  ])
-                : null,
-          );
-
-    final baseSvg = boxedWhite
-        ? Container(
-            width: size,
-            height: size,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(size * 0.24),
-            ),
-            child: rawSvg,
-          )
-        : rawSvg;
-
-    return _buildWrapped(context, baseSvg);
+    final name = agentTypeName;
+    if (name == null || name.trim().isEmpty) return const SizedBox.shrink();
+    final mark = _getMark(name);
+    return _buildWrapped(
+      context,
+      _letterTile(
+        mark?.letters ?? _generatedInitial(name),
+        mark?.color ?? _generatedAvatarColor(name.toLowerCase()),
+      ),
+    );
   }
 
+  Widget _letterTile(String letters, Color color) => Container(
+        width: size,
+        height: size,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: color,
+          borderRadius: BorderRadius.circular(size * 0.24),
+        ),
+        child: Text(
+          letters,
+          maxLines: 1,
+          softWrap: false,
+          // Part of the drawing, so it does not grow with the system font size.
+          textScaler: TextScaler.noScaling,
+          style: TextStyle(
+            color: Colors.white,
+            fontWeight: FontWeight.w600,
+            fontSize: size * (letters.length > 1 ? 0.48 : 0.56),
+            letterSpacing: 0,
+            height: 1,
+          ),
+        ),
+      );
+
   /// Applies the shared presentation — muted grayscale, the avatar circle and
-  /// the spinning ring — to [glyph]. Shared by the real logos and by the
-  /// generated initial-square a user-defined provider falls back to, so the two
-  /// can never drift apart.
+  /// the spinning ring — to [glyph].
   Widget _buildWrapped(BuildContext context, Widget glyph) {
     final svg = muted
         ? Opacity(

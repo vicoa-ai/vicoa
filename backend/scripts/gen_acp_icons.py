@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Regenerate the web + mobile lookup tables for catalog agent icons.
+"""Regenerate the web lookup table for catalog agent icons.
 
-The marks themselves are plain files (`apps/web/public/images/acp/<id>.svg`,
-`apps/mobile/assets/images/acp/<id>.svg`); this only emits the *index* the
-clients need — which ids have a mark, and what a session's display name maps
-back to. Both are derived from `protocol.acp_catalog`, so the index can never
-drift from the catalog the backend serves (plus the `RETIRED` entries below).
+The marks themselves are plain files (`apps/web/public/images/acp/<id>.svg`);
+this only emits the *index* the client needs — which ids have a mark, and what a
+session's display name maps back to. It is derived from `protocol.acp_catalog`,
+so the index can never drift from the catalog the backend serves (plus the
+`RETIRED` entries below). The mobile app draws its own letter tiles and ships no
+agent artwork.
 
 Why an index at all: a client renders an agent from whatever string it has,
 which is the provider id in the picker (`cline`) but the display *label* on a
@@ -13,11 +14,11 @@ running session (`Cline`, `Factory Droid`). Both have to find the same file,
 and a miss must be detectable so the caller can fall back to the generated
 initial-square rather than draw nothing.
 
-    python backend/scripts/gen_acp_icons.py         # rewrite both files
+    python backend/scripts/gen_acp_icons.py         # rewrite the file
     python backend/scripts/gen_acp_icons.py --check # CI: fail if stale
 
 Run it after adding a catalog entry or dropping in a new SVG. The icon only
-reaches users with the next web deploy / app release — deliberately: a catalog
+reaches users with the next web deploy — deliberately: a catalog
 entry works the moment the backend has it, the mark is cosmetic and degrades
 to the initial-square.
 """
@@ -31,13 +32,11 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 WEB_ICONS = REPO / "apps/web/public/images/acp"
-MOBILE_ICONS = REPO / "apps/mobile/assets/images/acp"
 WEB_OUT = REPO / "apps/web/lib/acp-provider-icons.ts"
-MOBILE_OUT = REPO / "apps/mobile/lib/backend/acp_provider_icons.dart"
 
-#: Agents Vicoa ships with hand-tuned brand marks in `AGENT_LOGOS` /
-#: `_AGENT_LOGOS`. A generated key must never shadow one of these: the
-#: generated map is consulted first, and it has no light/dark treatment.
+#: Agents Vicoa ships with hand-tuned brand marks in `AGENT_LOGOS`. A generated
+#: key must never shadow one of these: the generated map is consulted first, and
+#: it has no light/dark treatment.
 RESERVED = {
     "claude",
     "claude code",
@@ -76,12 +75,6 @@ def build_index() -> dict[str, str]:
     from protocol.acp_catalog import ACP_CATALOG
 
     available = {p.stem for p in WEB_ICONS.glob("*.svg")}
-    mobile_available = {p.stem for p in MOBILE_ICONS.glob("*.svg")}
-    if available != mobile_available:
-        raise SystemExit(
-            f"web and mobile icon sets differ: only web {sorted(available - mobile_available)}, "
-            f"only mobile {sorted(mobile_available - available)}"
-        )
 
     entries = [
         *ACP_CATALOG,
@@ -146,31 +139,13 @@ def render_ts(index: dict[str, str]) -> str:
     )
 
 
-def render_dart(index: dict[str, str]) -> str:
-    body = "\n".join(f"  '{key}': '{icon}'," for key, icon in index.items())
-    return (
-        # Plain `//`, not `///`: a doc comment with no declaration under it
-        # trips the analyzer's dangling_library_doc_comments lint.
-        comment("// ", "assets/images/acp/")
-        + "\n\nconst Map<String, String> kAcpIconByKey = {\n"
-        + body
-        + "\n};\n\n"
-        + "/// Asset path of the mark for [key], or null when there is none.\n"
-        + "String? acpIconAsset(String? key) {\n"
-        + "  if (key == null) return null;\n"
-        + "  final icon = kAcpIconByKey[key.trim().toLowerCase()];\n"
-        + "  return icon == null ? null : 'assets/images/acp/$icon.svg';\n"
-        + "}\n"
-    )
-
-
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="fail if a file is stale")
     args = parser.parse_args()
 
     index = build_index()
-    outputs = {WEB_OUT: render_ts(index), MOBILE_OUT: render_dart(index)}
+    outputs = {WEB_OUT: render_ts(index)}
 
     stale = [
         p for p, text in outputs.items() if not p.exists() or p.read_text() != text
@@ -186,7 +161,7 @@ def main() -> int:
 
     for path, text in outputs.items():
         path.write_text(text)
-    print(f"wrote {len(index)} keys to {WEB_OUT.name} and {MOBILE_OUT.name}")
+    print(f"wrote {len(index)} keys to {WEB_OUT.name}")
     return 0
 
 
