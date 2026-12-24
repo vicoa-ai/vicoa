@@ -148,6 +148,9 @@ class AppStateNotifier extends ChangeNotifier {
   }
 }
 
+/// The paths whose route below builds [MainTabsWidget]; keep them in step.
+final mainTabsPaths = {'/', HomeWidget.routePath, TasksWidget.routePath, AutomationsWidget.routePath};
+
 GoRouter createRouter(AppStateNotifier appStateNotifier) => GoRouter(
       initialLocation: '/',
       debugLogDiagnostics: true,

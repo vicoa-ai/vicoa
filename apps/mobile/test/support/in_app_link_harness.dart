@@ -44,12 +44,19 @@ class _FakeTabsState extends State<FakeTabs> {
   Widget build(BuildContext context) => widget.child;
 }
 
-GoRouter linkTestRouter({required Widget tabs, Map<String, String> messageBySessionId = const {}, String initialLocation = '/'}) => GoRouter(
+GoRouter linkTestRouter({
+  required Widget tabs,
+  Map<String, String> messageBySessionId = const {},
+  String initialLocation = '/',
+  bool tabsTakeRequests = false,
+}) {
+  Widget shell() => tabsTakeRequests ? tabs : FakeTabs(child: tabs);
+  return GoRouter(
       navigatorKey: appNavigatorKey,
       initialLocation: initialLocation,
       routes: [
-        GoRoute(path: '/', builder: (_, __) => FakeTabs(child: tabs)),
-        GoRoute(name: HomeWidget.routeName, path: HomeWidget.routePath, builder: (_, __) => FakeTabs(child: tabs)),
+        GoRoute(path: '/', builder: (_, __) => shell()),
+        GoRoute(name: HomeWidget.routeName, path: HomeWidget.routePath, builder: (_, __) => shell()),
         GoRoute(name: StartSessionWidget.routeName, path: StartSessionWidget.routePath, builder: (_, __) => const Scaffold(body: Text('start session'))),
         GoRoute(
           name: WebPreviewWidget.routeName,
@@ -73,6 +80,7 @@ GoRouter linkTestRouter({required Widget tabs, Map<String, String> messageBySess
         ),
       ],
     );
+}
 
 Future<void> pumpRouter(WidgetTester tester, GoRouter router) async {
   await tester.pumpWidget(ChangeNotifierProvider.value(
