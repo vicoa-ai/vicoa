@@ -236,3 +236,29 @@ def test_rpc_agents_param() -> None:
         "pi",
     ]
     assert rpc_agents_param({"agents": "codex"}) == list(am.PROBED_AGENTS)
+
+
+@pytest.mark.parametrize("managed", [True, False])
+def test_only_vicoas_opencode_refreshes_its_list_before_it_is_read(
+    monkeypatch: pytest.MonkeyPatch, managed: bool
+) -> None:
+    from integrations.headless import model_discovery as md
+
+    ran: list[str] = []
+
+    def failing_refresh(binary: str, **_: Any) -> bool:
+        ran.append("refresh")
+        return False
+
+    def listing(binary: str, **_: Any) -> str:
+        ran.append("list")
+        return "opencode/big-pickle\n"
+
+    monkeypatch.setattr(am, "is_managed_path", lambda path: managed)
+    monkeypatch.setattr(md, "refresh_opencode_models", failing_refresh)
+    monkeypatch.setattr(md, "probe_opencode", listing)
+
+    assert am.list_models("opencode", "/x/opencode", {}, "/tmp") == [
+        {"id": "opencode/big-pickle", "label": "opencode/big-pickle"}
+    ]
+    assert ran == (["refresh", "list"] if managed else ["list"])

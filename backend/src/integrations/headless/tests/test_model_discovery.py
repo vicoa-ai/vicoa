@@ -414,3 +414,21 @@ def test_probe_of_a_missing_binary_is_a_probe_error(tmp_path: Path) -> None:
         md.probe_pi_family(
             str(tmp_path / "absent"), env=dict(os.environ), cwd=str(tmp_path)
         )
+
+
+def test_opencode_refresh_asks_the_cli_and_reports_how_it_went(tmp_path: Path) -> None:
+    asked = tmp_path / "asked"
+    binary = _script(
+        tmp_path,
+        f"import pathlib, sys\npathlib.Path({str(asked)!r}).write_text(' '.join(sys.argv[1:]))\n",
+    )
+    assert md.refresh_opencode_models(binary, env=os.environ) is True
+    assert asked.read_text() == "models --refresh"
+
+    failing = _script(tmp_path, "raise SystemExit(1)")
+    assert md.refresh_opencode_models(failing, env=os.environ) is False
+
+
+def test_opencode_refresh_gives_up_on_a_cli_that_hangs(tmp_path: Path) -> None:
+    binary = _script(tmp_path, "import time\ntime.sleep(60)")
+    assert md.refresh_opencode_models(binary, env=os.environ, timeout=0.5) is False

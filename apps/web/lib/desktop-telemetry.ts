@@ -108,6 +108,14 @@ type EventMap = {
   };
   desktop_onboarding_scan_rescanned: { installed_count: number };
   desktop_onboarding_scan_continued: { skipped: boolean };
+  /** Install pressed, in onboarding or on the new-session screen: `$current_url` tells them apart. */
+  agent_install_started: { agent: string };
+  /** `error_code` is a stable code, the daemon's or one from `agent-install-rpc.ts`, never a message. */
+  agent_install_finished: {
+    agent: string;
+    outcome: 'installed' | 'failed';
+    error_code?: string;
+  };
   desktop_onboarding_completed: { installed_count: number };
 
   // ── Shared business events (existing names, split by the `source` super
@@ -333,6 +341,22 @@ export function trackScanRescanned(installedCount: number): void {
 
 export function trackScanContinued(skipped: boolean): void {
   capture('desktop_onboarding_scan_continued', { skipped });
+}
+
+export function trackAgentInstallStarted(agent: string): void {
+  capture('agent_install_started', { agent });
+}
+
+export function trackAgentInstallFinished(
+  agent: string,
+  outcome: 'installed' | 'failed',
+  errorCode?: string | null,
+): void {
+  capture('agent_install_finished', {
+    agent,
+    outcome,
+    ...(errorCode ? { error_code: errorCode } : {}),
+  });
 }
 
 // ── Paywall + checkout ──────────────────────────────────────────────────────
