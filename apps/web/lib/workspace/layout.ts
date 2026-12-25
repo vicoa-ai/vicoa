@@ -20,8 +20,9 @@ export const LAYOUT_VERSION = 1;
 export type TabRef =
   | { kind: 'chat'; instanceId: string }
   /** A new chat being written: the new-session composer, until its session
-   *  starts and the tab becomes that session's chat. */
-  | { kind: 'new-chat'; draftId: string; taskId?: string; subtaskIds?: string[] }
+   *  starts and the tab becomes that session's chat. With `side` it is part
+   *  of the side panel instead, and becomes a `session` tab. */
+  | { kind: 'new-chat'; draftId: string; taskId?: string; subtaskIds?: string[]; side?: true; agent?: string }
   | { kind: 'changes' }
   | { kind: 'files' }
   /** The project's tasks, as a board or a list. */
@@ -210,9 +211,10 @@ export function activeTab(group: Group): Tab | null {
   return group.tabs.find((t) => t.id === group.activeTabId) ?? null;
 }
 
-/** A chat, or a new one being written: both live where chats live. */
+/** Lives where chats live: a chat, or a new one not written in the side
+ *  panel. */
 export function isChatRef(ref: TabRef): boolean {
-  return ref.kind === 'chat' || ref.kind === 'new-chat';
+  return ref.kind === 'chat' || (ref.kind === 'new-chat' && !ref.side);
 }
 
 export function showsChat(ref: TabRef): ref is Extract<TabRef, { kind: 'chat' | 'session' }> {
@@ -714,8 +716,9 @@ function groupBeside(layout: WorkspaceLayout, source: Group): Group | null {
  *  - already open somewhere: show it there (a session open as a chat too);
  *  - a group on the source's right (else below it), chats or not: a tab
  *    there;
- *  - none, the source being the right-hand one: a tab in the source;
- *  - the source alone: a new group on its right.
+ *  - none, the source being the right-hand one or in the side panel: a tab in
+ *    the source;
+ *  - a chat's group alone: a new group on its right.
  * A hidden side panel comes back. A chat opens as a second chat group beside
  * the source.
  */
@@ -732,7 +735,8 @@ export function openBeside(
   const source = findGroup(layout.root, fromGroupId) ?? findGroup(layout.root, layout.focusedGroupId);
   if (!source) return openTab(layout, ref, opts);
   if (isChatRef(ref)) return splitWith(layout, source.id, 'right', ref).layout;
-  const target = groupBeside(layout, source) ?? (allGroups(layout.root).length > 1 ? source : null);
+  const takesTab = allGroups(layout.root).length > 1 || isSideGroup(source);
+  const target = groupBeside(layout, source) ?? (takesTab ? source : null);
   if (target) {
     const next = openTab(layout, ref, { ...opts, groupId: target.id });
     return isSideGroup(target) ? { ...next, sideHidden: false } : next;
@@ -820,18 +824,18 @@ export function openNewChat(
 export function showNewChat(layout: WorkspaceLayout, hasDraft: (draftId: string) => boolean): WorkspaceLayout {
   const blank = findTab(
     layout.root,
-    ({ ref }) => ref.kind === 'new-chat' && !ref.taskId && !hasDraft(ref.draftId),
+    ({ ref }) => ref.kind === 'new-chat' && !ref.side && !ref.taskId && !hasDraft(ref.draftId),
   );
   const next = blank ? activateTab(layout, blank.tab.id) : openNewChat(layout, layout.focusedGroupId);
   return next.maximizedGroupId === next.focusedGroupId ? next : setMaximized(next, null);
 }
 
-/** The new chat in `tabId` started its session: the tab becomes its chat, in
- *  place. */
+/** The new chat in `tabId` started its session: the tab becomes that session,
+ *  in place. */
 export function startChat(layout: WorkspaceLayout, tabId: string, instanceId: string): WorkspaceLayout {
   const hit = findTabById(layout.root, tabId);
   if (hit?.tab.ref.kind !== 'new-chat') return layout;
-  return updateTabRef(layout, tabId, { kind: 'chat', instanceId });
+  return updateTabRef(layout, tabId, { kind: hit.tab.ref.side ? 'session' : 'chat', instanceId });
 }
 
 /** The same tree with fresh ids, to join another layout. */

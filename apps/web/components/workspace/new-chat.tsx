@@ -57,7 +57,8 @@ export function useNewChatTarget(): NewSessionTarget | null {
  * workspace's folder. Once its session starts the tab becomes that session's
  * chat, in place. A session started somewhere else (another folder, a new
  * worktree) belongs to another workspace: the tab closes and that workspace
- * opens on it.
+ * opens on it. In the side panel, which shows sessions of any folder, only a
+ * new worktree's does: its setup commands run in its own workspace.
  */
 export function NewChatTabBody({ tab }: TabBodyProps) {
   const ws = useWorkspace();
@@ -68,6 +69,8 @@ export function NewChatTabBody({ tab }: TabBodyProps) {
   const draftId = tab.ref.kind === 'new-chat' ? tab.ref.draftId : '';
   const taskId = tab.ref.kind === 'new-chat' ? (tab.ref.taskId ?? null) : null;
   const subtasks = tab.ref.kind === 'new-chat' ? (tab.ref.subtaskIds ?? []).join(',') : '';
+  const agent = tab.ref.kind === 'new-chat' ? (tab.ref.agent ?? null) : null;
+  const inSidePanel = tab.ref.kind === 'new-chat' && tab.ref.side === true;
   const query = useMemo(() => {
     if (!target) return null;
     const params = newSessionParams(target);
@@ -75,8 +78,9 @@ export function NewChatTabBody({ tab }: TabBodyProps) {
     // sub-tasks) picked.
     if (taskId) params.set('taskId', taskId);
     if (taskId && subtasks) params.set('subtasks', subtasks);
+    if (agent) params.set('agent', agent);
     return params.toString();
-  }, [target, taskId, subtasks]);
+  }, [target, taskId, subtasks, agent]);
   const params = useMemo(() => new URLSearchParams(query ?? ''), [query]);
   const group = findGroup(ws.layout.root, ws.layout.focusedGroupId);
   const focused = (group ? activeTab(group)?.id : null) === tab.id;
@@ -89,14 +93,14 @@ export function NewChatTabBody({ tab }: TabBodyProps) {
         identity.hasFolder &&
         startedIn.machineId === identity.machineId &&
         canonicalPath(startedIn.cwd, startedIn.homeDir ?? identity.homeDir) === identity.cwd;
-      if (here) {
+      if (here || (inSidePanel && startedIn !== null)) {
         update((layout) => startChat(layout, tab.id, instanceId));
         return;
       }
       closeTab(tab.id);
       router.push(`/dashboard/sessions/${encodeURIComponent(instanceId)}`);
     },
-    [router, tab.id],
+    [router, tab.id, inSidePanel],
   );
 
   const embed = useMemo<NewSessionEmbed>(

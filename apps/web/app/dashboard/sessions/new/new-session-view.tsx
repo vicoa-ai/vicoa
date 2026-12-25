@@ -152,7 +152,7 @@ import { ComposerDropOverlay, useComposerDropZone } from '@/components/composer-
 import { collectComposerPaste } from '@/lib/chat-paste';
 import { FolderRefChip } from '@/components/folder-ref-chip';
 import { ForkContextChip } from '@/components/dashboard/fork-context-chip';
-import { AnnotationsChip } from '@/components/dashboard/annotations-chip';
+import { AnnotationChips } from '@/components/dashboard/annotation-chips';
 import {
   appendAnnotations,
   clearAnnotationHandoff,
@@ -379,7 +379,8 @@ export interface StartedIn {
  *  session handed to `onStarted` instead of navigated to. */
 export interface NewSessionEmbed {
   /** The same keys the page reads off its URL (`directory`, `machineId`,
-   *  `worktreePath`, `worktreeBranch`). Keep it the same object across renders. */
+   *  `worktreePath`, `worktreeBranch`, `agent`). Keep it the same object
+   *  across renders. */
   params: URLSearchParams;
   draftKey: string;
   /** This composer is the one in use: the window-wide shortcut and paste go
@@ -1427,20 +1428,17 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
     clearForkContext();
   }, []);
 
-  // The handoff belongs to the page's draft; a new chat tab has its own.
-  useEffect(() => {
-    if (!embedded) setHandoffAnnotations(loadAnnotationHandoff());
-  }, [embedded]);
+  useEffect(() => setHandoffAnnotations(loadAnnotationHandoff(draftKey)), [draftKey]);
 
   const updateHandoffAnnotations = useCallback(
     (update: (annotations: ChatAnnotation[]) => ChatAnnotation[]) => {
       setHandoffAnnotations((prev) => {
         const next = update(prev);
-        if (!embedded) saveAnnotationHandoff(next);
+        saveAnnotationHandoff(next, draftKey);
         return next;
       });
     },
-    [embedded],
+    [draftKey],
   );
   const updateHandoffComment = useCallback(
     (id: string, comment: string) =>
@@ -1461,8 +1459,8 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
   );
   const clearHandoffAnnotations = useCallback(() => {
     setHandoffAnnotations([]);
-    if (!embedded) clearAnnotationHandoff();
-  }, [embedded]);
+    clearAnnotationHandoff(draftKey);
+  }, [draftKey]);
 
   // A worktree selection is tied to a specific machine + directory; clear it
   // whenever either changes so a stale path can't carry into a different repo.
@@ -1852,7 +1850,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
       const refs = referencesFor(trimmedPrompt).filter(
         (r) => !(r.kind === 'task' && r.id === selectedTask?.id),
       );
-      // Text carried over by "Continue in new session" sits under the prompt,
+      // Text carried over by "Ask in new chat" sits under the prompt,
       // as annotations do in the chat input.
       const typedPrompt = composeOutgoingMessage(
         appendAnnotations([composedPrompt, folderText].filter(Boolean).join(' '), handoffAnnotations),
@@ -1916,7 +1914,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
       // The forked history and carried-over text are consumed by this spawn.
       clearForkContext();
       setForkContext(null);
-      if (!embedded) clearAnnotationHandoff();
+      clearAnnotationHandoff(draftKey);
       setHandoffAnnotations([]);
       // The task is consumed by this spawn — forget it so the next visit starts
       // task-free (machine/directory/worktree intentionally persist as context).
@@ -2094,7 +2092,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
       setErrorMessage(message);
       setIsSubmitting(false);
     }
-  }, [api, runTypedCommand, selectedMachineId, directory, sessionConfig, prompt, selectedTask, subtasks, pendingImages, pendingFolderRefs, referencesFor, forkContext, handoffAnnotations, machines, isSubmitting, worktreeSpawn, worktreeMode, launchDirectory, selectedProfile, selectedProfileId, persistSelection, refreshData, router, draftKey, embedded]);
+  }, [api, runTypedCommand, selectedMachineId, directory, sessionConfig, prompt, selectedTask, subtasks, pendingImages, pendingFolderRefs, referencesFor, forkContext, handoffAnnotations, machines, isSubmitting, worktreeSpawn, worktreeMode, launchDirectory, selectedProfile, selectedProfileId, persistSelection, refreshData, router, draftKey]);
 
   // Into the prompt, where the chat sends a command on Enter: starting a session
   // is heavier, so the user reviews it first.
@@ -2762,7 +2760,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
               {(pendingImages.length > 0 || pendingFolderRefs.length > 0 || !!forkContext || handoffAnnotations.length > 0) && (
                 <div className="flex items-center gap-2 mb-2 flex-wrap">
                   {handoffAnnotations.length > 0 && (
-                    <AnnotationsChip
+                    <AnnotationChips
                       annotations={handoffAnnotations}
                       onUpdateComment={updateHandoffComment}
                       onRemove={removeHandoffAnnotation}
@@ -2827,20 +2825,23 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
               />
 
               <div className="group/newprompt relative flex items-center gap-2 w-full mb-0.5">
-                {/* Right-aligned placeholder-side hint; gone once typing. On
+                {/* Right-aligned placeholder-side hint; gone once typing, and
+                    in a box too narrow to hold it beside the placeholder. On
                     desktop it advertises the focus shortcut while unfocused,
                     then swaps to the send hint once the field has focus. */}
                 {!prompt && (
-                  <span className="pointer-events-none absolute right-2 top-[18px] -translate-y-1/2 font-mono text-xs text-muted-foreground/40">
-                    {showFocusHint ? (
-                      <>
-                        <span className="group-focus-within/newprompt:hidden">{comboInline(getShortcutCombo('focus-chat'))} to focus</span>
-                        <span className="hidden group-focus-within/newprompt:inline">⏎ start · ⇧⏎ new line</span>
-                      </>
-                    ) : (
-                      '⏎ start · ⇧⏎ new line'
-                    )}
-                  </span>
+                  <div className="@container pointer-events-none absolute inset-x-2 top-[18px]">
+                    <span className="absolute right-0 hidden -translate-y-1/2 font-mono text-xs text-muted-foreground/40 @xl:block">
+                      {showFocusHint ? (
+                        <>
+                          <span className="group-focus-within/newprompt:hidden">{comboInline(getShortcutCombo('focus-chat'))} to focus</span>
+                          <span className="hidden group-focus-within/newprompt:inline">⏎ start · ⇧⏎ new line</span>
+                        </>
+                      ) : (
+                        '⏎ start · ⇧⏎ new line'
+                      )}
+                    </span>
+                  </div>
                 )}
                 <MentionTextarea
                   ref={textareaRef}

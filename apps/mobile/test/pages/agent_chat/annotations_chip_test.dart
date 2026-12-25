@@ -1,4 +1,4 @@
-// The composer's "N annotations" pill and the sheets it hangs off.
+// The composer's "N quotes" pill and the sheets it hangs off.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -42,12 +42,12 @@ Future<void> _openList(WidgetTester tester, String label) async {
 void main() {
   testWidgets('counts its annotations, in the singular too', (tester) async {
     await _pump(tester, ['one']);
-    expect(find.text('1 annotation'), findsOneWidget);
+    expect(find.text('1 quote'), findsOneWidget);
   });
 
   testWidgets('the × drops them all', (tester) async {
     final composer = await _pump(tester, ['one', 'two']);
-    expect(find.text('2 annotations'), findsOneWidget);
+    expect(find.text('2 quotes'), findsOneWidget);
 
     await tester.tap(find.byIcon(Icons.close_rounded));
     await tester.pumpAndSettle();
@@ -58,7 +58,7 @@ void main() {
 
   testWidgets('the list shows each quote; a comment is added in place and saved', (tester) async {
     final composer = await _pump(tester, ['first quote', 'second quote']);
-    await _openList(tester, '2 annotations');
+    await _openList(tester, '2 quotes');
 
     expect(find.text('first quote'), findsOneWidget);
     expect(find.text('second quote'), findsOneWidget);
@@ -79,7 +79,7 @@ void main() {
     final composer = await _pump(tester, ['quote']);
     composer.updateAnnotationComment(composer.annotations.single.id, 'old note');
     await tester.pump();
-    await _openList(tester, '1 annotation');
+    await _openList(tester, '1 quote');
 
     await tester.tap(find.text('old note'));
     await tester.pumpAndSettle();
@@ -94,7 +94,7 @@ void main() {
 
   testWidgets('starting another row keeps the edit in progress', (tester) async {
     final composer = await _pump(tester, ['one', 'two']);
-    await _openList(tester, '2 annotations');
+    await _openList(tester, '2 quotes');
 
     await tester.tap(find.text('Add comment').first);
     await tester.pumpAndSettle();
@@ -108,7 +108,7 @@ void main() {
 
   testWidgets('deleting a row removes it; deleting the last closes the sheet', (tester) async {
     final composer = await _pump(tester, ['one', 'two']);
-    await _openList(tester, '2 annotations');
+    await _openList(tester, '2 quotes');
 
     await tester.tap(find.byIcon(Icons.delete_outline_rounded).first);
     await tester.pumpAndSettle();
@@ -128,7 +128,7 @@ void main() {
     tester.view.viewInsets = const FakeViewPadding(bottom: 1000.0);
     addTearDown(tester.view.reset);
     final composer = await _pump(tester, [for (var i = 0; i < 12; i++) 'quote number $i is long enough to wrap onto a second line of the sheet']);
-    await _openList(tester, '${composer.annotations.length} annotations');
+    await _openList(tester, '${composer.annotations.length} quotes');
 
     await tester.tap(find.text('Add comment').first);
     await tester.pumpAndSettle();

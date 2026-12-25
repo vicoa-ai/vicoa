@@ -39,6 +39,8 @@ const tabRefSchema: z.ZodType<TabRef> = z.discriminatedUnion('kind', [
     draftId: id,
     taskId: id.optional(),
     subtaskIds: z.array(id).max(200).optional(),
+    side: z.literal(true).optional(),
+    agent: id.optional(),
   }),
   z.object({ kind: z.literal('changes') }),
   z.object({ kind: z.literal('files') }),

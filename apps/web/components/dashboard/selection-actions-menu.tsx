@@ -85,7 +85,7 @@ async function copyText(text: string): Promise<void> {
 
 /**
  * The menu that opens on a text selection in the transcript: Copy, Add to
- * chat and Continue in new session.
+ * chat and Ask in new chat.
  *
  * Add to chat puts the passage in the composer at once, then turns the menu
  * into the one-line comment field (annotation-comment-field.tsx): ⏎ adds the
@@ -101,7 +101,7 @@ async function copyText(text: string): Promise<void> {
  * the comment field has focus the native selection is gone, so the passage
  * stays marked with a CSS Custom Highlight instead.
  *
- * Omit `onAddToChat` / `onContinueInNewSession` to hide those rows. A task
+ * Omit `onAddToChat` / `onAskInNewChat` to hide those rows. A task
  * comment thread mounts one too, with `addLabel="Add to reply"`: the passage
  * goes into that thread's reply box instead of a chat composer.
  *
@@ -115,7 +115,7 @@ export function SelectionActionsMenu({
   onAddToChat,
   onCommentAnnotation,
   canSend = true,
-  onContinueInNewSession,
+  onAskInNewChat,
   readQuote,
 }: {
   /** Selections outside it are ignored. */
@@ -128,7 +128,7 @@ export function SelectionActionsMenu({
   onCommentAnnotation?: (id: string, comment: string, send: boolean) => void;
   /** The comment field offers to send the message too. */
   canSend?: boolean;
-  onContinueInNewSession?: (quote: string) => void;
+  onAskInNewChat?: (quote: string) => void;
   /** Quotes a selection in a file, whose text the DOM may not have whole.
    *  `host` is the element the selection is in; null when it has no quote. */
   readQuote?: (selection: Selection, host: Element) => string | null;
@@ -267,12 +267,12 @@ export function SelectionActionsMenu({
     [onCommentAnnotation, close],
   );
 
-  const handleContinue = useCallback(() => {
+  const handleAskInNewChat = useCallback(() => {
     const current = snapshotRef.current;
-    if (!current || !onContinueInNewSession) return;
+    if (!current || !onAskInNewChat) return;
     close();
-    onContinueInNewSession(current.quote);
-  }, [onContinueInNewSession, close]);
+    onAskInNewChat(current.quote);
+  }, [onAskInNewChat, close]);
 
   return (
     <Popover
@@ -290,7 +290,7 @@ export function SelectionActionsMenu({
         {SOURCE_HIGHLIGHT_CSS}
       </style>
       <PopoverAnchor virtualRef={anchorRef} />
-      {/* Unmounted, not animated out: after Copy or Continue the menu has to
+      {/* Unmounted, not animated out: after Copy or Ask the menu has to
           be gone at once, not fade over the text it just acted on. */}
       {snapshot && (
         <PopoverContent
@@ -341,10 +341,10 @@ export function SelectionActionsMenu({
                   {addLabel}
                 </button>
               )}
-              {onContinueInNewSession && (
-                <button type="button" role="menuitem" onClick={handleContinue} className={ITEM_CLASS}>
+              {onAskInNewChat && (
+                <button type="button" role="menuitem" onClick={handleAskInNewChat} className={ITEM_CLASS}>
                   <MessageCirclePlus />
-                  Continue in new session
+                  Ask in new chat
                 </button>
               )}
             </div>

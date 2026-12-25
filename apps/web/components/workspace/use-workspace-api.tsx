@@ -9,6 +9,7 @@ import { useWorkspaceFiles } from '@/components/files-git-panel/use-workspace-fi
 import { ancestorPaths } from '@/components/files-git-panel/tree';
 import { useTerminalSessions } from '@/components/terminal-pane/terminal-sessions';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { clearAnnotationHandoff } from '@/lib/chat-annotations';
 import { clearPromptDraft, newChatDraftKey } from '@/lib/new-session-draft';
 import { toast } from '@/lib/toast';
 import { getDesktopConfig } from '@/lib/runtime-config';
@@ -354,7 +355,11 @@ export function useWorkspaceApi(input: WorkspaceApiInput): WorkspaceRuntime {
       // Closing a terminal's tab ends its shell; closing a new chat drops
       // what was written in it.
       if (hit?.tab.ref.kind === 'terminal') closeTerminal(terminalKey, hit.tab.ref.terminalId);
-      if (hit?.tab.ref.kind === 'new-chat') clearPromptDraft(newChatDraftKey(hit.tab.ref.draftId));
+      if (hit?.tab.ref.kind === 'new-chat') {
+        const draftKey = newChatDraftKey(hit.tab.ref.draftId);
+        clearPromptDraft(draftKey);
+        clearAnnotationHandoff(draftKey);
+      }
       update((l) => closeLayoutTab(l, tabId));
     },
     [closeTerminal, terminalKey, update],

@@ -74,6 +74,14 @@ describe('layout persistence', () => {
     expect(refs.some((r) => r.kind === 'tasks')).toBe(true);
   });
 
+  it('keeps a new chat in the side panel there, with its agent', () => {
+    const storage = memoryStorage();
+    const base = defaultLayout('a');
+    const layout = openBeside(base, { kind: 'new-chat', draftId: 'd1', side: true, agent: 'codex' }, base.root.id);
+    saveLayout(storage, 'm1:/code/app', layout);
+    expect(loadLayout(storage, 'm1:/code/app')).toEqual(layout);
+  });
+
   it('does not keep the maximized group', () => {
     const layout = sample();
     const maxed = setMaximized(layout, layout.root.type === 'split' ? layout.focusedGroupId : layout.root.id);

@@ -606,7 +606,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get chatAnnotationCommentHint => '添加评论（可选）...';
 
   @override
-  String get chatAnnotationDelete => '删除批注';
+  String get chatAnnotationDelete => '删除引用';
 
   @override
   String get chatAnnotationEditComment => '编辑评论';
@@ -619,13 +619,13 @@ class AppLocalizationsZh extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count 条批注',
+      other: '$count 条引用',
     );
     return '$_temp0';
   }
 
   @override
-  String get chatAnnotationsRemoveAll => '移除全部批注';
+  String get chatAnnotationsRemoveAll => '移除全部引用';
 
   @override
   String get chatErrorLoadMessagesFailed => '加载消息失败，请检查网络连接。';

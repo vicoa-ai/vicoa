@@ -32,7 +32,7 @@ function primaryModifierHeld(event: { metaKey: boolean; ctrlKey: boolean }): boo
 
 /**
  * The rounded comment field an annotation is written in: in the transcript's
- * selection menu when it is added, and in place in the composer pill's list
+ * selection menu when it is added, and in place in the composer chip's card
  * when it is edited. ⏎ or the round ✓ button submits; ⇧⏎ breaks the line.
  *
  * Short text sits on one line in a pill, the button at its end. Once the text

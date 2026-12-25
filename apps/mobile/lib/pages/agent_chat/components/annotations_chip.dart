@@ -17,7 +17,7 @@ import '/custom_code/utils/chat_annotations.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/l10n/app_localizations.dart';
 
-/// The "N annotations" pill. Tapping it opens the list; the × drops them all.
+/// The "N quotes" pill. Tapping it opens the list; the × drops them all.
 class AnnotationsChip extends StatelessWidget {
   const AnnotationsChip({super.key, required this.composer});
 

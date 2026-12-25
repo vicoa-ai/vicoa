@@ -1229,7 +1229,7 @@ abstract class AppLocalizations {
   /// No description provided for @chatAnnotationDelete.
   ///
   /// In en, this message translates to:
-  /// **'Delete annotation'**
+  /// **'Delete quote'**
   String get chatAnnotationDelete;
 
   /// No description provided for @chatAnnotationEditComment.
@@ -1247,13 +1247,13 @@ abstract class AppLocalizations {
   /// No description provided for @chatAnnotationsCount.
   ///
   /// In en, this message translates to:
-  /// **'{count, plural, =1{1 annotation} other{{count} annotations}}'**
+  /// **'{count, plural, =1{1 quote} other{{count} quotes}}'**
   String chatAnnotationsCount(int count);
 
   /// No description provided for @chatAnnotationsRemoveAll.
   ///
   /// In en, this message translates to:
-  /// **'Remove all annotations'**
+  /// **'Remove all quotes'**
   String get chatAnnotationsRemoveAll;
 
   /// No description provided for @chatErrorLoadMessagesFailed.

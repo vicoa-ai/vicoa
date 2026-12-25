@@ -258,10 +258,10 @@
   "chatAnnotationAdd": "Add",
   "chatAnnotationAddComment": "Add comment",
   "chatAnnotationCommentHint": "Add optional comment ...",
-  "chatAnnotationDelete": "Delete annotation",
+  "chatAnnotationDelete": "Delete quote",
   "chatAnnotationEditComment": "Edit comment",
   "chatAnnotationSend": "Send",
-  "chatAnnotationsCount": "{count, plural, =1{1 annotation} other{{count} annotations}}",
+  "chatAnnotationsCount": "{count, plural, =1{1 quote} other{{count} quotes}}",
   "@chatAnnotationsCount": {
     "placeholders": {
       "count": {
@@ -269,7 +269,7 @@
       }
     }
   },
-  "chatAnnotationsRemoveAll": "Remove all annotations",
+  "chatAnnotationsRemoveAll": "Remove all quotes",
   "chatErrorLoadMessagesFailed": "Failed to load messages. Please check your connection.",
   "chatInputAddToChat": "Add to chat",
   "chatInputAgentStopped": "Agent stopped. Tap the menu in the top right and choose Resume.",

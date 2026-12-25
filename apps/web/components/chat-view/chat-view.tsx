@@ -144,7 +144,7 @@ function isHeadlessSpawnedSession(instance: { instance_metadata?: SessionInstanc
 /**
  * New-session query params that start a run like this one: the same folder,
  * machine and agent. A fork needs them because its carried-over history names
- * paths on that machine; "Continue in new session" uses them for the owner.
+ * paths on that machine; "Ask in new chat" uses them for the owner.
  */
 function sameRunParams(detail: AgentInstanceDetail): URLSearchParams {
   const query = new URLSearchParams();
@@ -231,6 +231,9 @@ export interface ChatViewProps {
   /** Starts a chat in the session's folder, for `/new`. Without it, `/new`
    *  goes to the new-session page. */
   onNewChat?: () => void;
+  /** Opens a new chat on a passage selected in the transcript, beside this one
+   *  and on its agent. Without it, the passage goes to the new-session page. */
+  onAskInNewChat?: (quote: string, agent: string | null) => void;
   /** The chat in use, of those on screen: the window's shortcuts (⌘F, ⌘L,
    *  ⇧⌘A) and pastes with no target act on it alone. */
   focused?: boolean;
@@ -244,6 +247,7 @@ export function ChatView({
   actionsContainer = null,
   onAgentWorkingChange,
   onNewChat,
+  onAskInNewChat,
   focused = true,
 }: ChatViewProps) {
   const router = useRouter();
@@ -1681,7 +1685,7 @@ export function ChatView({
   const handleRenameCommand = useCallback(() => sessionCommandsRef.current.rename(), []);
 
   // Selection menu → "Add to chat": the passage joins the composer's
-  // annotation pill (components/dashboard/annotations-chip.tsx) at once; the
+  // annotation chips (components/dashboard/annotation-chips.tsx) at once; the
   // optional comment, and a ⌘⏎ send, follow from the menu's comment field.
   const getTranscriptScroller = useCallback(() => scrollerElRef.current, []);
   const handleAddAnnotation = useCallback(
@@ -1692,19 +1696,23 @@ export function ChatView({
     chatInputRef.current?.commentAnnotation(id, comment, { send });
   }, []);
 
-  // Selection menu → "Continue in new session": only the selected text goes
+  // Selection menu → "Ask in new chat": only the selected text goes
   // along, as an annotation in the new session's composer — not the history
   // (that is what the footer's fork is for). The owner lands on this session's
   // machine, folder and agent like a fork; anyone else starts from their own.
-  const handleContinueInNewSession = useCallback(
+  const handleAskInNewChat = useCallback(
     (quote: string) => {
       const detail = instance;
       if (!detail) return;
+      const run = sameRunParams(detail);
+      if (onAskInNewChat) {
+        onAskInNewChat(quote, run.get('agent'));
+        return;
+      }
       saveAnnotationHandoff([createAnnotation(quote)]);
-      const query = isOwner ? `?${sameRunParams(detail).toString()}` : '';
-      router.push(`/dashboard/sessions/new${query}`);
+      router.push(`/dashboard/sessions/new${isOwner ? `?${run.toString()}` : ''}`);
     },
-    [instance, instanceId, isOwner, router],
+    [instance, isOwner, onAskInNewChat, router],
   );
 
   // Flatten groups into a single list of items for Virtuoso. `key` is stable
@@ -1985,11 +1993,14 @@ export function ChatView({
   // Auto-focus chat input once per session. Depending on the whole `instance`
   // object would re-fire this effect on every WS-driven store write (i.e.
   // every streamed message), which cancels and re-arms the 100ms timer and
-  // also steals focus while the user is typing.
+  // also steals focus while the user is typing. A split opening beside a chat
+  // mounts it again, so only the chat in use takes the caret.
+  const focusedRef = useRef(focused);
+  focusedRef.current = focused;
   useEffect(() => {
     if (isLoading || isStoredCopy) return;
     const timer = setTimeout(() => {
-      chatInputRef.current?.focus({ preventScroll: true });
+      if (focusedRef.current) chatInputRef.current?.focus({ preventScroll: true });
     }, 100);
     return () => clearTimeout(timer);
   }, [isLoading, isStoredCopy, instanceId]);
@@ -2717,13 +2728,13 @@ export function ChatView({
           />
         )}
 
-        {/* Copy / Add to chat / Continue in new session on a text selection. */}
+        {/* Copy / Add to chat / Ask in new chat on a text selection. */}
         {hasMessageItems && (
           <SelectionActionsMenu
             getContainer={getTranscriptScroller}
             onAddToChat={canPrompt && !composerClosed ? handleAddAnnotation : undefined}
             onCommentAnnotation={handleCommentAnnotation}
-            onContinueInNewSession={handleContinueInNewSession}
+            onAskInNewChat={handleAskInNewChat}
           />
         )}
 
