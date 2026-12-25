@@ -59,9 +59,10 @@ import { MachineBadge } from '@/components/dashboard/machine-badge';
 import type { AgentInstanceResponse, ProjectResponse } from '@/lib/backend-api';
 import { ProjectIcon } from '@/components/dashboard/task-ui';
 import { projectSettingsHref as settingsHrefForProject } from '@/lib/project-settings-route';
-import { newProjectFolder } from '@/lib/project-paths';
+import { canonicalPath, newProjectFolder, relativeSubpath } from '@/lib/project-paths';
 import { useProjects } from '@/lib/use-projects';
-import { requestOpenSession } from '@/lib/workspace/session-signals';
+import { sessionForNewChat, type MachineFolder } from '@/lib/workspace/new-chat-session';
+import { arriveWithNewChat, requestNewChat, requestOpenSession } from '@/lib/workspace/session-signals';
 import { focusedChatId } from '@/lib/workspace/layout';
 import { loadLayout } from '@/lib/workspace/persist';
 import { rollupOf } from '@/lib/workspace/rollup';
@@ -224,6 +225,11 @@ interface ProjectGitView {
   prsFetchedAt: number;
 }
 
+interface NewSessionStart {
+  workspaceFolders: readonly MachineFolder[];
+  fallbackHref: string;
+}
+
 /** One rendered row-group under a project: the main folder or a worktree. */
 interface RenderedSubGroup {
   key: string;
@@ -232,16 +238,12 @@ interface RenderedSubGroup {
       not a plain branch (detached, or mid-rebase). */
   checkoutRef?: CheckoutRef;
   instances: AgentInstanceResponse[];
-  /** Target of this group's "+" — the project's folder (the repo's main
-      checkout, never the worktree) — or null to hide it. */
-  directory: string | null;
-  /** The machine this checkout is on (null: its sessions carry none). The "+"
-      starts there, since `directory` is a path on that machine. */
-  machineId: string | null;
-  /** Its name, shown when the project's checkouts span machines. */
+  newSession: NewSessionStart | null;
+  /** Absolute path. Null when the checkout is on someone else's machine;
+      `machineId` is null when its sessions carry none. */
+  folder: { machineId: string | null; path: string } | null;
+  /** Null unless the project's checkouts span machines. */
   machineLabel: string | null;
-  /** Preselect this worktree on the new-session page; absent for main. */
-  worktreePath?: string;
   worktreeBranch?: string;
   /** Git no longer has a checkout at this folder (see WorktreeSessionGroup). */
   missing: boolean;
@@ -1016,11 +1018,9 @@ export function SidebarSessions({
     lastStatusRef.current = next;
   }, [recentInstances, requestProjectRefresh]);
 
-  // Right-click "Delete worktree" confirmation. Held null until a deletion needs
-  // confirming (a live session or uncommitted changes); a clean, session-free
-  // worktree is removed immediately without this dialog. Confirming closes it
-  // at once — the removal runs behind the sidebar — and a failure brings it
-  // back with the error, so the user can retry or give up.
+  // Set while a worktree deletion waits for confirmation. Confirming clears it
+  // at once and the removal runs in the background; a failure sets it again
+  // with the error.
   const [worktreeDelete, setWorktreeDelete] = useState<{
     machineId: string;
     repoDir: string;
@@ -1119,18 +1119,26 @@ export function SidebarSessions({
     });
   }, [projectGitViews, removingWorktrees, worktreeTargets]);
 
-  const requestWorktreeDelete = useCallback(
+  const deleteOrConfirmWorktree = useCallback(
     async (target: {
       machineId: string;
       repoDir: string;
       path: string;
       checkoutRef: CheckoutRef;
       missing: boolean;
-      instances: AgentInstanceResponse[];
     }) => {
-      const { machineId, repoDir, path, checkoutRef, missing, instances } = target;
-      const sessions = instances
-        .filter((i) => !CLOSED_STATUSES.has(i.status))
+      const { machineId, repoDir, path, missing } = target;
+      let checkoutRef = target.checkoutRef;
+      // Not the row's own sessions: pinned ones and ones the filters hide run
+      // here too.
+      const sessions = recentInstances
+        .filter(
+          (i) =>
+            !i.owner &&
+            i.machine_id === machineId &&
+            !CLOSED_STATUSES.has(i.status) &&
+            relativeSubpath(i.project ?? '', path, i.home_dir) !== null,
+        )
         .map((i) => ({ id: i.id, task_id: i.task_id ?? null }));
       const hasSession = sessions.length > 0;
       let isDirty = false;
@@ -1142,13 +1150,18 @@ export function SidebarSessions({
           const status = await rpcGitStatus(machineId, path);
           isDirty =
             status.staged.length + status.unstaged.length + status.untracked.length > 0;
+          // The row is only as fresh as the last look at the repo.
+          const current = checkoutRefOfStatus(status);
+          if (current.kind !== 'branch') checkoutRef = current;
           statusKnown = true;
         } catch {
           statusKnown = false;
         }
       }
+      // Off a branch, commits (or a rebase) can exist nowhere but here.
+      const losesCommits = !missing && checkoutRef.kind !== 'branch';
       let error: string | null = null;
-      if (!hasSession && statusKnown && !isDirty) {
+      if (!hasSession && statusKnown && !isDirty && !losesCommits) {
         try {
           await performWorktreeRemove(machineId, repoDir, path, false, missing);
           return;
@@ -1170,7 +1183,22 @@ export function SidebarSessions({
         error,
       });
     },
-    [performWorktreeRemove],
+    [performWorktreeRemove, recentInstances],
+  );
+
+  const deletesInFlightRef = useRef(new Set<string>());
+  const requestWorktreeDelete = useCallback(
+    async (target: Parameters<typeof deleteOrConfirmWorktree>[0]) => {
+      const key = checkoutKey(target.machineId, target.path);
+      if (deletesInFlightRef.current.has(key)) return;
+      deletesInFlightRef.current.add(key);
+      try {
+        await deleteOrConfirmWorktree(target);
+      } finally {
+        deletesInFlightRef.current.delete(key);
+      }
+    },
+    [deleteOrConfirmWorktree],
   );
 
   const confirmWorktreeDelete = useCallback(async () => {
@@ -1315,10 +1343,17 @@ export function SidebarSessions({
     if (!instance.owner) onSessionOpened?.(instance);
   }, [navigatingId, router, onSessionOpened]);
 
-  // A workspace row's name opens the newest session in it waiting for you,
-  // the one its blue dot is about. With none waiting, the workspace opens as
-  // it was left: the chat it had in front, while that session is still listed
-  // and open, else the session that moved last.
+  const lastFocusedChatOr = useCallback(
+    (latest: AgentInstanceResponse): AgentInstanceResponse => {
+      const storage = typeof window === 'undefined' ? null : window.localStorage;
+      const layout = storage ? loadLayout(storage, workspaceOfRow(latest).key) : null;
+      const savedId = layout ? focusedChatId(layout) : null;
+      const saved = savedId ? recentInstances.find((i) => i.id === savedId) : undefined;
+      return saved && !CLOSED_STATUSES.has(saved.status) ? saved : latest;
+    },
+    [recentInstances],
+  );
+
   const openWorkspace = useCallback(
     ({ waiting, latest }: { waiting: AgentInstanceResponse | null; latest: AgentInstanceResponse }) => {
       // A session waiting for you is what the row's blue dot points at: the
@@ -1327,13 +1362,9 @@ export function SidebarSessions({
         openSession(waiting);
         return;
       }
-      const storage = typeof window === 'undefined' ? null : window.localStorage;
-      const layout = storage ? loadLayout(storage, workspaceOfRow(latest).key) : null;
-      const savedId = layout ? focusedChatId(layout) : null;
-      const saved = savedId ? recentInstances.find((i) => i.id === savedId) : undefined;
-      openSession(saved && !CLOSED_STATUSES.has(saved.status) ? saved : latest);
+      openSession(lastFocusedChatOr(latest));
     },
-    [recentInstances, openSession],
+    [lastFocusedChatOr, openSession],
   );
 
   // Clear the navigation spinner once the route lands on the opened session.
@@ -1381,6 +1412,23 @@ export function SidebarSessions({
     anyProjectSpansMachines || machinesViewOn,
   );
   const machineLabel = useMemo(() => machineLabeler(machineRows), [machineRows]);
+
+  // Not `openSession`: the new chat is what shows, so the session the workspace
+  // opens through was not looked at and keeps its blue dot.
+  const startSession = useCallback(
+    ({ workspaceFolders, fallbackHref }: NewSessionStart) => {
+      const session = sessionForNewChat(recentInstances, workspaceFolders, machineRows ?? [], Date.now());
+      if (!session) {
+        router.push(fallbackHref);
+        return;
+      }
+      if (requestNewChat(workspaceOfRow(session).key)) return;
+      const { id } = lastFocusedChatOr(session);
+      arriveWithNewChat(id);
+      router.push(`/dashboard/sessions/${id}`);
+    },
+    [recentInstances, machineRows, router, lastFocusedChatOr],
+  );
 
   // The order of the Machines view's sections. The machine list carries it
   // (`PUT /machines/order`, the owner's drag), so it is the same on every
@@ -1445,13 +1493,29 @@ export function SidebarSessions({
       const multiMachine = machineGroups.length > 1;
       // In a machine's section (the Machines view), "+" starts on that
       // machine: in the project's folder there, else its newest session's.
-      const sectionTarget = (fallback: string | null): string | null => {
+      const sectionStart = (fallback: string | null): NewSessionStart | null => {
         if (!section?.machineId || !isDraggableProject || foreignProject) return null;
-        const linked = dbProject?.directories.find(
-          (d) => d.machine_id === section.machineId,
-        )?.local_path;
+        const { machineId } = section;
+        const linked = dbProject?.directories.find((d) => d.machine_id === machineId)?.local_path;
         const directory = linked ?? fallback;
-        return directory ? newSessionHref({ directory, machineId: section.machineId }) : null;
+        if (!directory) return null;
+        return {
+          fallbackHref: newSessionHref({ directory, machineId }),
+          workspaceFolders: [{ machineId, path: directory }],
+        };
+      };
+      const projectStart = (directory: string | null, machineId: string | null): NewSessionStart | null => {
+        if (!directory) return null;
+        if (linkedAnywhere) {
+          return {
+            fallbackHref: newSessionHref({ projectId: key, recentMachineId: instances[0]?.machine_id }),
+            workspaceFolders: dbProject.directories.map((d) => ({ machineId: d.machine_id, path: d.local_path })),
+          };
+        }
+        return {
+          fallbackHref: newSessionHref({ directory, machineId }),
+          workspaceFolders: machineId ? [{ machineId, path: directory }] : [],
+        };
       };
       const notSplit = {
         group,
@@ -1460,17 +1524,11 @@ export function SidebarSessions({
         empty,
         // Flat rows of a project that spans machines say which machine.
         machineBadges: multiMachine,
-        newSessionTarget: section
-          ? sectionTarget(flatDirectory)
+        newSession: section
+          ? sectionStart(flatDirectory)
           : empty
-          ? newSessionHref({ projectId: key })
-          : flatDirectory
-            ? newSessionHref(
-                linkedAnywhere
-                  ? { projectId: key, recentMachineId: instances[0]?.machine_id }
-                  : { directory: flatDirectory, machineId: instances[0]?.machine_id },
-              )
-            : null,
+            ? { fallbackHref: newSessionHref({ projectId: key }), workspaceFolders: [] }
+            : projectStart(flatDirectory, instances[0]?.machine_id ?? null),
         subs: [] as RenderedSubGroup[],
       };
 
@@ -1519,6 +1577,24 @@ export function SidebarSessions({
         // that also holds sessions of another repo it can be that repo, which
         // has none of these worktrees to remove or to start a session in.
         const repoDirectory = worktreeListingTarget(machineInstances).repoRoot ?? mainDirectory;
+        const homeDir = machineInstances.find((i) => i.home_dir)?.home_dir;
+        const folderAt = (path: string | null) =>
+          path && !foreignProject ? { machineId, path: canonicalPath(path, homeDir) } : null;
+        const startAt = (
+          directory: string | null,
+          worktree?: { path: string; branch?: string },
+        ): NewSessionStart | null => {
+          if (!directory || foreignProject) return null;
+          return {
+            fallbackHref: newSessionHref({
+              directory,
+              machineId,
+              worktreePath: worktree?.path,
+              worktreeBranch: worktree?.branch,
+            }),
+            workspaceFolders: machineId ? [{ machineId, path: worktree?.path ?? directory }] : [],
+          };
+        };
         const prs = view?.prs ?? {};
         const mainRef = view?.mainRef ?? null;
         if (mainInstances.length > 0) {
@@ -1527,8 +1603,8 @@ export function SidebarSessions({
             label: mainRef ? checkoutRefLabel(mainRef) : 'main',
             checkoutRef: mainRef ?? undefined,
             instances: mainInstances,
-            directory: foreignProject ? null : mainDirectory,
-            machineId,
+            newSession: startAt(mainDirectory),
+            folder: folderAt(mainDirectory),
             machineLabel: rowMachineLabel,
             missing: false,
             remove: null,
@@ -1550,14 +1626,11 @@ export function SidebarSessions({
             label: checkoutRefLabel(checkoutRef),
             checkoutRef,
             instances: w.instances,
-            // The "+" starts at the PROJECT's folder with this worktree
-            // preselected; the new-session page derives the cwd. No "+" on a
-            // folder that is gone — there is nowhere to start in — and none
-            // without a known main checkout to anchor the project chip on.
-            directory: w.missing || foreignProject ? null : repoDirectory,
-            machineId,
+            newSession: w.missing
+              ? null
+              : startAt(repoDirectory, { path: w.path, branch: branch || undefined }),
+            folder: folderAt(w.path),
             machineLabel: rowMachineLabel,
-            worktreePath: w.missing ? undefined : w.path,
             worktreeBranch: branch || undefined,
             missing: w.missing,
             // Any real linked worktree is removable (the daemon confines
@@ -1584,21 +1657,17 @@ export function SidebarSessions({
       // in the repo's main checkout (falling back to any session's cwd).
       const splitSource = instances.find((i) => !i.worktree_name) ?? instances[0];
       const splitDirectory = foreignProject ? null : splitSource?.project ?? null;
+      const splitStart = section
+        ? sectionStart(splitDirectory)
+        : projectStart(splitDirectory, splitSource?.machine_id ?? null);
       return {
         group,
         isDraggableProject,
         split: true,
         empty: false,
         machineBadges: false,
-        newSessionTarget: section
-          ? sectionTarget(splitDirectory)
-          : splitDirectory
-          ? newSessionHref(
-              linkedAnywhere
-                ? { projectId: key, recentMachineId: instances[0]?.machine_id }
-                : { directory: splitDirectory, machineId: splitSource?.machine_id },
-            )
-          : null,
+        // This row names no checkout, so its "+" always opens the new-session page.
+        newSession: splitStart && { ...splitStart, workspaceFolders: [] },
         subs,
       };
     },
@@ -2128,8 +2197,7 @@ export function SidebarSessions({
   // (dragging to reorder, the Team row).
   const renderEntry = (entry: LayoutEntry, scope: string | null): ReactNode => {
     const { key, label, instances } = entry.group;
-    const { isDraggableProject, split, empty, machineBadges, newSessionTarget, subs } =
-      entry;
+    const { isDraggableProject, split, empty, machineBadges, newSession, subs } = entry;
     // Reordering is by project, once in the list: not inside a machine's
     // section, where a project can sit under several machines.
     const canDrag = isDraggableProject && scope === null;
@@ -2228,8 +2296,8 @@ export function SidebarSessions({
         <button
           type="button"
           onClick={
-            empty && newSessionTarget
-              ? () => router.push(newSessionTarget)
+            empty && newSession
+              ? () => startSession(newSession)
               : (openRow ?? (() => toggleGroupCollapsed(groupKey, workspaceRow)))
           }
           aria-expanded={empty || openRow ? undefined : !isGroupCollapsed}
@@ -2368,13 +2436,7 @@ export function SidebarSessions({
             </DropdownMenuContent>
           </DropdownMenu>
         )}
-        {newSessionTarget && (
-          <NewSessionButton
-            href={newSessionTarget}
-            label={label}
-            onNavigate={router.push}
-          />
-        )}
+        {newSession && <NewSessionButton label={label} onClick={() => startSession(newSession)} />}
       </div>
     ) : null;
     return (
@@ -2435,7 +2497,7 @@ export function SidebarSessions({
                   const subCurrent =
                     workspaceRows && rsub.instances.some((i) => i.id === selectedInstanceId);
                   const toggleSub = () => toggleGroupCollapsed(subKey, workspaceRows);
-                  const remove = rsub.remove;
+                  const { remove, newSession: start } = rsub;
                   return (
                     <div key={rsub.key}>
                       <WorktreeSubGroupHeader
@@ -2454,23 +2516,17 @@ export function SidebarSessions({
                         }
                         rollup={subRollup}
                         current={subCurrent}
-                        newSessionDirectory={rsub.directory}
-                        machineId={rsub.machineId}
+                        onNewSession={start && (() => startSession(start))}
+                        folder={rsub.folder}
                         machineLabel={rsub.machineLabel}
-                        worktreePath={rsub.worktreePath}
                         worktreeBranch={rsub.worktreeBranch}
                         empty={rsub.instances.length === 0}
                         missing={rsub.missing}
                         pr={rsub.pr}
-                        onNavigate={router.push}
                         onRequestDelete={
                           remove
                             ? () =>
-                                void requestWorktreeDelete({
-                                  ...remove,
-                                  missing: rsub.missing,
-                                  instances: rsub.instances,
-                                })
+                                void requestWorktreeDelete({ ...remove, missing: rsub.missing })
                             : undefined
                         }
                       />

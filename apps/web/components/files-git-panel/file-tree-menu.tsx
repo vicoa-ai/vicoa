@@ -1,21 +1,17 @@
 'use client';
 
 import { useState, type MouseEvent, type PointerEvent, type ReactElement } from 'react';
-import { AtSign, ChevronRight, Copy, Download, ExternalLink, GitCompareArrows, SquarePlus } from 'lucide-react';
+import { AtSign, Copy, Download, GitCompareArrows, SquarePlus } from 'lucide-react';
 import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuSeparator,
-  ContextMenuSub,
-  ContextMenuSubContent,
-  ContextMenuSubTrigger,
   ContextMenuTrigger,
 } from '@/components/ui/context-menu';
-import { toast } from '@/lib/toast';
-import { OpenAppIcon } from './open-in-app-icons';
+import { copyText } from '@/lib/copy-text';
+import { OpenInContextSubMenu } from './open-in-menu';
 import { absolutePath } from './tree';
-import { useOpenIn } from './use-open-in';
 
 export interface TreeTarget {
   /** Project-relative. */
@@ -40,16 +36,6 @@ function targetAt(node: EventTarget): TreeTarget | null {
   const row = node instanceof Element ? node.closest<HTMLElement>('[data-tree-path]') : null;
   const path = row?.dataset.treePath;
   return path ? { path, isDir: row?.dataset.treeType === 'dir' } : null;
-}
-
-async function copyText(text: string, what: string): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(text);
-    toast.success(`Copied ${what}`);
-  } catch {
-    // The clipboard says only that it refused (no permission, page not focused).
-    toast.error(`Couldn't copy ${what}`);
-  }
 }
 
 const ITEM = 'text-xs';
@@ -103,7 +89,7 @@ export function FileTreeMenu({
               )}
             </>
           )}
-          <OpenInSub machineId={machineId} cwd={cwd} target={target} />
+          <OpenInContextSubMenu machineId={machineId} cwd={cwd} path={target.path} isDir={target.isDir} />
           <ContextMenuItem className={ITEM} onSelect={() => onAddToChat(target)}>
             <AtSign className={ICON} />
             Add to chat
@@ -131,38 +117,5 @@ export function FileTreeMenu({
         </ContextMenuContent>
       )}
     </ContextMenu>
-  );
-}
-
-function OpenInSub({
-  machineId,
-  cwd,
-  target,
-}: {
-  machineId: string | null;
-  cwd: string | null;
-  target: TreeTarget;
-}) {
-  const { groups, ready, openWith } = useOpenIn({ machineId, cwd, path: target.path, isDir: target.isDir });
-  if (!ready) return null;
-  return (
-    <ContextMenuSub>
-      <ContextMenuSubTrigger className={ITEM}>
-        <ExternalLink className={ICON} />
-        Open in
-        <ChevronRight className="ml-auto h-3 w-3" />
-      </ContextMenuSubTrigger>
-      <ContextMenuSubContent className="font-mono">
-        {groups.flatMap((group, index) => [
-          ...(index > 0 ? [<ContextMenuSeparator key={`sep-${group.kind}`} />] : []),
-          ...group.apps.map((app) => (
-            <ContextMenuItem key={app.id} className={ITEM} onSelect={() => openWith(app.id)}>
-              <OpenAppIcon app={app} />
-              {app.label}
-            </ContextMenuItem>
-          )),
-        ])}
-      </ContextMenuSubContent>
-    </ContextMenuSub>
   );
 }

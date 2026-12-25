@@ -8,10 +8,23 @@ import {
   loadPanelSessionView,
   loadPanelState,
 } from '@/components/files-git-panel/panel-storage';
-import { defaultLayout, ensureChat, pruneTabs, type TabRef, type WorkspaceLayout } from '@/lib/workspace/layout';
+import { loadPromptDraft, newChatDraftKey } from '@/lib/new-session-draft';
+import {
+  defaultLayout,
+  ensureChat,
+  pruneTabs,
+  showNewChat,
+  type TabRef,
+  type WorkspaceLayout,
+} from '@/lib/workspace/layout';
 import { layoutFromLegacyPanel } from '@/lib/workspace/legacy-panel';
 import { loadLayout, saveLayout, treeStorageKey } from '@/lib/workspace/persist';
-import { onOpenSessionRequest } from '@/lib/workspace/session-signals';
+import {
+  arrived,
+  arrivesWithNewChat,
+  onNewChatRequest,
+  onOpenSessionRequest,
+} from '@/lib/workspace/session-signals';
 import type { WorkspaceIdentity } from '@/lib/workspace/workspace-key';
 
 interface State {
@@ -53,6 +66,15 @@ function fromLegacyPanel(store: Storage, instanceId: string): WorkspaceLayout | 
   });
 }
 
+function hasDraft(draftId: string): boolean {
+  return loadPromptDraft(newChatDraftKey(draftId)) !== '';
+}
+
+function arriveOn(layout: WorkspaceLayout, instanceId: string): WorkspaceLayout {
+  const withChat = ensureChat(layout, instanceId);
+  return arrivesWithNewChat(instanceId) ? showNewChat(withChat, hasDraft) : withChat;
+}
+
 function load(identity: WorkspaceIdentity | null, instanceId: string): WorkspaceLayout {
   const store = storage();
   const saved = identity && store ? loadLayout(store, identity.key) : null;
@@ -60,7 +82,7 @@ function load(identity: WorkspaceIdentity | null, instanceId: string): Workspace
   const legacy = !saved && identity?.hasFolder && store ? fromLegacyPanel(store, instanceId) : null;
   let layout = saved ?? legacy ?? defaultLayout(instanceId);
   if (identity && !identity.hasFolder) layout = pruneTabs(layout, allowedWithoutFolder);
-  return ensureChat(layout, instanceId);
+  return identity ? arriveOn(layout, instanceId) : ensureChat(layout, instanceId);
 }
 
 /**
@@ -86,9 +108,13 @@ export function useWorkspaceLayout(identity: WorkspaceIdentity | null, instanceI
   } else if (state.instanceId !== instanceId) {
     // Only on arrival: closing the tab of the session the URL still names
     // must not bring it straight back.
-    current = { ...state, instanceId, layout: ensureChat(state.layout, instanceId) };
+    current = { ...state, instanceId, layout: arriveOn(state.layout, instanceId) };
     setState(current);
   }
+
+  useEffect(() => {
+    if (current.key !== null) arrived();
+  }, [current.key, current.instanceId]);
 
   useEffect(() => {
     if (current.key === null) return;
@@ -133,6 +159,16 @@ export function useWorkspaceLayout(identity: WorkspaceIdentity | null, instanceI
         if (id === instanceIdRef.current) update((layout) => ensureChat(layout, id));
       }),
     [update],
+  );
+
+  useEffect(
+    () =>
+      onNewChatRequest((workspaceKey) => {
+        if (workspaceKey !== key) return false;
+        update((layout) => showNewChat(layout, hasDraft));
+        return true;
+      }),
+    [key, update],
   );
 
   return { key: current.key, layout: current.layout, update };

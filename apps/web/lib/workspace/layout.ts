@@ -815,6 +815,17 @@ export function openNewChat(
   return openWhereChatsGo(layout, ref, fromGroupId);
 }
 
+/** Unlike {@link openNewChat}, goes back to an open new chat with nothing
+ *  written in it when there is one. */
+export function showNewChat(layout: WorkspaceLayout, hasDraft: (draftId: string) => boolean): WorkspaceLayout {
+  const blank = findTab(
+    layout.root,
+    ({ ref }) => ref.kind === 'new-chat' && !ref.taskId && !hasDraft(ref.draftId),
+  );
+  const next = blank ? activateTab(layout, blank.tab.id) : openNewChat(layout, layout.focusedGroupId);
+  return next.maximizedGroupId === next.focusedGroupId ? next : setMaximized(next, null);
+}
+
 /** The new chat in `tabId` started its session: the tab becomes its chat, in
  *  place. */
 export function startChat(layout: WorkspaceLayout, tabId: string, instanceId: string): WorkspaceLayout {

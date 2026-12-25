@@ -22,6 +22,7 @@ import {
   pruneTabs,
   resizeSplit,
   setMaximized,
+  showNewChat,
   sideVisible,
   splitWith,
   splitWithTab,
@@ -551,6 +552,37 @@ describe('new chats', () => {
     let layout = openNewChat(base, base.root.id);
     layout = closeTab(layout, rootGroup(layout).tabs[0].id);
     expect(rootGroup(layout).main).toBe(true);
+  });
+
+  it('shows a blank new chat again instead of opening another', () => {
+    const written = new Set<string>();
+    const hasDraft = (draftId: string) => written.has(draftId);
+    let layout = showNewChat(defaultLayout('a'), hasDraft);
+    const first = rootGroup(layout).tabs[1];
+    layout = showNewChat(ensureChat(layout, 'a'), hasDraft);
+    expect(kinds(rootGroup(layout))).toEqual(['chat', 'new-chat']);
+    expect(rootGroup(layout).activeTabId).toBe(first.id);
+
+    if (first.ref.kind !== 'new-chat') throw new Error('expected a new chat');
+    written.add(first.ref.draftId);
+    layout = showNewChat(layout, hasDraft);
+    expect(kinds(rootGroup(layout))).toEqual(['chat', 'new-chat', 'new-chat']);
+    expect(rootGroup(layout).activeTabId).not.toBe(first.id);
+  });
+
+  it('leaves a new chat started from a task to that task', () => {
+    const base = defaultLayout('a');
+    const layout = showNewChat(openNewChat(base, base.root.id, { taskId: 't1' }), () => false);
+    expect(kinds(rootGroup(layout))).toEqual(['chat', 'new-chat', 'new-chat']);
+  });
+
+  it('comes out from behind a maximized side panel', () => {
+    const base = defaultLayout('a');
+    let layout = openBeside(base, task('t1'), base.root.id);
+    layout = setMaximized(layout, groupOf(layout, 'task:t1').id);
+    layout = showNewChat(layout, () => false);
+    expect(layout.maximizedGroupId).toBeUndefined();
+    expect(kinds(groupOf(layout, 'chat:a'))).toEqual(['chat', 'new-chat']);
   });
 
   it("becomes the session's chat in place once it starts", () => {

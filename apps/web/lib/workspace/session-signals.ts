@@ -34,11 +34,47 @@ const gone = channel<string>();
  * URL already names changes nothing there; this still brings its tab back.
  */
 export function requestOpenSession(instanceId: string): void {
+  arrivingWithNewChat = null;
   opened.emit(instanceId);
 }
 
 export function onOpenSessionRequest(listener: Listener<string>): () => void {
   return opened.listen(listener);
+}
+
+/** Returns whether it showed the new chat, which it does only for its own workspace. */
+type NewChatHandler = (workspaceKey: string) => boolean;
+
+const newChatHandlers = new Set<NewChatHandler>();
+let arrivingWithNewChat: string | null = null;
+
+/** Show a new chat in the workspace in view, if that is `workspaceKey`. False
+ *  when it isn't: open it through one of its sessions, after
+ *  {@link arriveWithNewChat}. */
+export function requestNewChat(workspaceKey: string): boolean {
+  return [...newChatHandlers].some((handle) => handle(workspaceKey));
+}
+
+export function onNewChatRequest(handler: NewChatHandler): () => void {
+  newChatHandlers.add(handler);
+  return () => {
+    newChatHandlers.delete(handler);
+  };
+}
+
+/** Call just before navigating to `instanceId`: its workspace then opens with a
+ *  new chat in front. */
+export function arriveWithNewChat(instanceId: string): void {
+  arrivingWithNewChat = instanceId;
+}
+
+/** Only a read, as a render can run more than once: {@link arrived} ends it. */
+export function arrivesWithNewChat(instanceId: string): boolean {
+  return arrivingWithNewChat === instanceId;
+}
+
+export function arrived(): void {
+  arrivingWithNewChat = null;
 }
 
 /** The session was archived or deleted here: its tab closes. */
