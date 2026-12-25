@@ -1,6 +1,14 @@
 'use client';
 
-import { ChevronDown, ExternalLink } from 'lucide-react';
+import type { ComponentType, ReactNode } from 'react';
+import { ChevronDown, ChevronRight, ExternalLink } from 'lucide-react';
+import {
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
+} from '@/components/ui/context-menu';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -11,6 +19,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { DROPDOWN_SUB_TRIGGER_CLASS } from '@/components/dashboard/session-actions-menu';
 import { rememberOpenApp, useLastOpenApp } from './last-open-app';
 import { openActionLabel, primaryOpenApp, type OpenAppGroup } from './open-in-apps';
 import { OpenAppIcon } from './open-in-app-icons';
@@ -26,28 +35,41 @@ import { useOpenIn, type OpenInTarget } from './use-open-in';
  * platform branching here), and `open-path` launches it. The client never
  * sends a command — only an app id the daemon looks up in its own catalog.
  *
- * Two presentations share all of that (via {@link useOpenIn}): {@link OpenInMenu},
- * the open file's toolbar control, and {@link OpenInSubMenu}, a submenu to nest
- * inside the session's three-dot menu. Both render nothing when the machine
- * can't be reached or its daemon predates the `open-in` RPCs, so an old daemon
- * shows no dead affordance.
+ * Every presentation renders nothing when the machine can't be reached or its
+ * daemon predates the `open-in` RPCs, so an old daemon shows no dead affordance.
  */
 
 export type { OpenInTarget } from './use-open-in';
 
-/** The app rows themselves, identical in a menu and in a submenu. */
-function OpenInRows({ groups, openWith }: { groups: OpenAppGroup[]; openWith: (appId: string) => void }) {
+interface MenuParts {
+  Item: ComponentType<{ className?: string; onSelect?: () => void; children?: ReactNode }>;
+  Separator: ComponentType;
+  itemClass: string;
+}
+
+const DROPDOWN_PARTS: MenuParts = {
+  Item: DropdownMenuItem,
+  Separator: DropdownMenuSeparator,
+  itemClass: 'cursor-pointer gap-2.5 px-2 py-1 text-xs',
+};
+const CONTEXT_PARTS: MenuParts = { Item: ContextMenuItem, Separator: ContextMenuSeparator, itemClass: 'text-xs' };
+
+function OpenInRows({
+  groups,
+  openWith,
+  parts: { Item, Separator, itemClass },
+}: {
+  groups: OpenAppGroup[];
+  openWith: (appId: string) => void;
+  parts: MenuParts;
+}) {
   return groups.flatMap((group, index) => [
-    ...(index > 0 ? [<DropdownMenuSeparator key={`sep-${group.kind}`} />] : []),
+    ...(index > 0 ? [<Separator key={`sep-${group.kind}`} />] : []),
     ...group.apps.map((app) => (
-      <DropdownMenuItem
-        key={app.id}
-        className="cursor-pointer gap-2.5 px-2 py-1 text-xs"
-        onSelect={() => openWith(app.id)}
-      >
+      <Item key={app.id} className={itemClass} onSelect={() => openWith(app.id)}>
         <OpenAppIcon app={app} />
         {app.label}
-      </DropdownMenuItem>
+      </Item>
     )),
   ]);
 }
@@ -76,7 +98,7 @@ export function OpenInMenu(target: OpenInTarget) {
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="min-w-[8.5rem] font-mono">
-          <OpenInRows groups={groups} openWith={openWith} />
+          <OpenInRows groups={groups} openWith={openWith} parts={DROPDOWN_PARTS} />
         </DropdownMenuContent>
       </DropdownMenu>
     </div>
@@ -106,14 +128,31 @@ export function OpenInSubMenu({
     <>
       {separatorBefore && <DropdownMenuSeparator />}
       <DropdownMenuSub>
-        <DropdownMenuSubTrigger className="cursor-pointer gap-2 px-2 py-1 text-xs">
-          <ExternalLink className="h-3 w-3" />
+        <DropdownMenuSubTrigger className={DROPDOWN_SUB_TRIGGER_CLASS}>
+          <ExternalLink />
           Open in
         </DropdownMenuSubTrigger>
         <DropdownMenuSubContent className="min-w-[8.5rem] font-mono">
-          <OpenInRows groups={groups} openWith={openWith} />
+          <OpenInRows groups={groups} openWith={openWith} parts={DROPDOWN_PARTS} />
         </DropdownMenuSubContent>
       </DropdownMenuSub>
     </>
+  );
+}
+
+export function OpenInContextSubMenu(target: OpenInTarget) {
+  const { groups, ready, openWith } = useOpenIn(target);
+  if (!ready) return null;
+  return (
+    <ContextMenuSub>
+      <ContextMenuSubTrigger className="text-xs">
+        <ExternalLink className="h-3 w-3 text-muted-foreground" />
+        Open in
+        <ChevronRight className="ml-auto h-3 w-3" />
+      </ContextMenuSubTrigger>
+      <ContextMenuSubContent className="font-mono">
+        <OpenInRows groups={groups} openWith={openWith} parts={CONTEXT_PARTS} />
+      </ContextMenuSubContent>
+    </ContextMenuSub>
   );
 }

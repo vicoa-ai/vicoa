@@ -2,11 +2,11 @@
 
 import { Plus } from 'lucide-react';
 
-/** What a "+" starts a session in: a folder (optionally with one of its
-    worktrees preselected) on `machineId`, the machine that folder is on, or a
-    project, whose machine and folder the new-session page picks
-    (`pickProjectMachine`), with `recentMachineId` — the machine of the
-    project's newest session — as a hint. */
+/** What a "+" starts a session in: a project folder on `machineId`, with the
+    worktree to preselect in its own fields (as `directory`, a removed worktree
+    would leave a dangling project behind); or a project, whose machine and
+    folder the new-session page picks (`pickProjectMachine`), with the machine
+    of its newest session as a hint. */
 export type NewSessionTarget =
   | {
       directory: string;
@@ -16,9 +16,6 @@ export type NewSessionTarget =
     }
   | { projectId: string; recentMachineId?: string | null };
 
-/** Where a project or worktree header's "+" goes. Shared with the header rows
-    themselves: an empty project or worktree row navigates here on click, since
-    it has nothing to collapse. */
 export function newSessionHref(target: NewSessionTarget): string {
   return `/dashboard/sessions/new?${newSessionParams(target).toString()}`;
 }
@@ -38,31 +35,17 @@ export function newSessionParams(target: NewSessionTarget): URLSearchParams {
   return params;
 }
 
-/** Hover-revealed "+" on a project or worktree header: starts a session in that
-    group's project folder. On a worktree header, `worktreePath` + `worktreeBranch`
-    ride along so the new-session page opens on the project's root with that
-    worktree preselected — the folder chip is always the project, never the
-    worktree, so a removed worktree can't leave a dangling "project" behind.
-
-    Reveal is driven by the parent header's `group/label` hover, so it must be
-    rendered inside such a group. */
-export function NewSessionButton({
-  href,
-  label,
-  onNavigate,
-}: {
-  /** From `newSessionHref`. */
-  href: string;
-  label: string;
-  onNavigate: (href: string) => void;
-}) {
+/** Must be rendered inside a `group/label` element, whose hover reveals it. */
+export function NewSessionButton({ label, onClick }: { label: string; onClick: () => void }) {
   return (
     <button
       type="button"
-      onClick={() => onNavigate(href)}
+      // The new chat may already be in front: its composer keeps the caret.
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={onClick}
       title={`New session in ${label}`}
       aria-label={`New session in ${label}`}
-      className="shrink-0 rounded p-0.5 text-muted-foreground/50 opacity-0 transition-opacity hover:text-muted-foreground focus-visible:opacity-100 group-hover/label:opacity-100"
+      className="shrink-0 cursor-pointer rounded p-0.5 text-muted-foreground/50 opacity-0 transition-opacity hover:text-muted-foreground focus-visible:opacity-100 group-hover/label:opacity-100"
     >
       <Plus className="h-3 w-3" />
     </button>

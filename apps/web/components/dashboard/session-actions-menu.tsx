@@ -229,7 +229,7 @@ const SUBMENU_CONTENT_CLASS = 'font-mono max-w-64 max-h-72 overflow-y-auto custo
 
 // The dropdown's sub-trigger primitive is styled apart from its items (no icon
 // gap, accent highlight, arrow cursor); match the items so it reads as one.
-const DROPDOWN_SUB_TRIGGER_CLASS =
+export const DROPDOWN_SUB_TRIGGER_CLASS =
   "gap-2 text-xs cursor-pointer focus:bg-foreground/[0.06] dark:focus:bg-foreground/10 data-[state=open]:bg-foreground/[0.06] dark:data-[state=open]:bg-foreground/10 focus:text-foreground data-[state=open]:text-foreground [&_svg:not([class*='text-'])]:text-muted-foreground [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4";
 
 function SessionActionChoiceContent({ choice }: { choice: SessionActionChoice }) {

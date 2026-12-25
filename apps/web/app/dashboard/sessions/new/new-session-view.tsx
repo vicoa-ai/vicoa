@@ -1378,10 +1378,6 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
     return () => clearInterval(id);
   }, [silentRefreshMachines]);
 
-  useEffect(() => {
-    if (textareaRef.current) textareaRef.current.focus();
-  }, []);
-
   // Restore an unsent prompt drafted on a previous visit; re-run the auto-resize
   // so a multi-line draft isn't clipped to one row. A `?prompt=` seed (e.g. the
   // Skills tab's "install/create a skill" button) takes precedence and is
@@ -2848,6 +2844,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
                 )}
                 <MentionTextarea
                   ref={textareaRef}
+                  autoFocus={windowInputs}
                   value={prompt}
                   onChange={handlePromptChange}
                   projectPath={toAbsolutePath(launchDirectory || undefined, currentMachine?.home_dir)}
