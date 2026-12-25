@@ -6,6 +6,7 @@ import type { useCommits } from '@/components/files-git-panel/use-commits';
 import type { WorkspaceFiles, WorkspaceFilesSnapshot } from '@/components/files-git-panel/workspace-files';
 import type { TabRef, WorkspaceLayout } from '@/lib/workspace/layout';
 import type { WorkspaceIdentity } from '@/lib/workspace/workspace-key';
+import type { WorkspaceRepo } from './use-workspace-git';
 
 /** The Files tree's state, one per workspace (two chats in a worktree see the
  *  same folders open). */
@@ -74,6 +75,9 @@ export interface WorkspaceApi {
   tree: WorkspaceTree;
   git: UseGitTabApi;
   commits: ReturnType<typeof useCommits>;
+  /** The repository `git` and `commits` are about, and its branch view. */
+  gitRepo: WorkspaceRepo;
+  refreshGit: () => void;
   /** Working-tree status letter per changed path. */
   changedStatus: ReadonlyMap<string, string>;
   /** Folders holding a change (tinted in the tree). */

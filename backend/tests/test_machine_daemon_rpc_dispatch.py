@@ -644,6 +644,26 @@ def test_git_commit_diff_dispatched_to_handler(
     assert result["is_binary"] is False
 
 
+def test_branch_compare_methods_are_dispatched_and_advertised(
+    daemon: MachineDaemon, committed_repo: Path
+):
+    cwd = str(committed_repo)
+    merge_base = _head(committed_repo)
+    calls = {
+        "git-repos": ({"cwd": cwd}, "repos"),
+        "git-branches": ({"cwd": cwd}, "branches"),
+        "git-compare": ({"cwd": cwd, "base": "refs/heads/main"}, "files"),
+        "git-compare-diff": (
+            {"cwd": cwd, "merge_base": merge_base, "path": "seed.txt"},
+            "hunks",
+        ),
+    }
+    for method, (params, field) in calls.items():
+        assert method in daemon._supported_rpc_methods()
+        result = daemon._handle_rpc_request({"method": method, "params": params})
+        assert field in result, (method, result)
+
+
 def test_commit_history_methods_are_advertised(daemon: MachineDaemon):
     advertised = daemon._supported_rpc_methods()
     assert "git-log" in advertised

@@ -545,25 +545,30 @@ def git_status(cwd: str) -> dict[str, Any]:
     return result
 
 
+_FILE_HEADER_PREFIXES = (
+    "diff --git",
+    "index ",
+    "--- ",
+    "+++ ",
+    "new file",
+    "deleted file",
+    "similarity",
+    "rename ",
+    "old mode",
+    "new mode",
+)
+
+
 def _parse_unified_diff(text: str) -> list[dict[str, Any]]:
     """Parse unified-diff text into typed hunks. Skips file headers."""
     hunks: list[dict[str, Any]] = []
     current: dict[str, Any] | None = None
+    # Lines the current hunk still owes, per side. A removed SQL comment
+    # (`-- x`) reads as `--- x`, so only the counts tell it from a file header.
+    old_left = new_left = 0
     for line in text.splitlines():
-        if line.startswith(
-            (
-                "diff --git",
-                "index ",
-                "--- ",
-                "+++ ",
-                "new file",
-                "deleted file",
-                "similarity",
-                "rename ",
-                "old mode",
-                "new mode",
-            )
-        ):
+        in_hunk = old_left > 0 or new_left > 0
+        if not in_hunk and line.startswith(_FILE_HEADER_PREFIXES):
             continue
         m = _HUNK_HEADER_RE.match(line)
         if m:
@@ -571,6 +576,7 @@ def _parse_unified_diff(text: str) -> list[dict[str, Any]]:
             old_count = int(m.group(2)) if m.group(2) else 1
             new_start = int(m.group(3))
             new_count = int(m.group(4)) if m.group(4) else 1
+            old_left, new_left = old_count, new_count
             current = {
                 "header": line,
                 "old_start": old_start,
@@ -586,14 +592,20 @@ def _parse_unified_diff(text: str) -> list[dict[str, Any]]:
         if not line:
             # Empty line inside a hunk = context line with empty content.
             current["lines"].append({"type": "context", "content": ""})
+            old_left -= 1
+            new_left -= 1
             continue
         marker, content = line[0], line[1:]
         if marker == "+":
             current["lines"].append({"type": "add", "content": content})
+            new_left -= 1
         elif marker == "-":
             current["lines"].append({"type": "remove", "content": content})
+            old_left -= 1
         elif marker == " ":
             current["lines"].append({"type": "context", "content": content})
+            old_left -= 1
+            new_left -= 1
         elif marker == "\\":
             # "\ No newline at end of file" — drop, the renderer doesn't show it.
             continue

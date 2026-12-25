@@ -32,6 +32,24 @@ describe('layout persistence', () => {
     expect(loadLayout(storage, 'm1:/code/other')).toBeNull();
   });
 
+  it('keeps which branch and repository a diff was opened against', () => {
+    const storage = memoryStorage();
+    const base = defaultLayout('a');
+    const layout = openBeside(
+      base,
+      {
+        kind: 'file',
+        path: 'web/src/new.ts',
+        mode: 'diff',
+        repo: 'web',
+        baseRef: { commit: 'abc1234', branch: 'origin/main', path: 'src/old.ts' },
+      },
+      base.root.id,
+    );
+    saveLayout(storage, 'm1:/code/app', layout);
+    expect(loadLayout(storage, 'm1:/code/app')).toEqual(layout);
+  });
+
   it('keeps the place of a closed last chat', () => {
     const storage = memoryStorage();
     const layout = sample();

@@ -496,9 +496,9 @@ describe('WorkspaceFiles', () => {
     const store = new WorkspaceFiles(
       {
         ...disk.rpc,
-        gitShowFile: async (path, ref) => {
+        gitShowFile: async (path, ref, repo) => {
           shows.push(`${ref}:${path}`);
-          return disk.rpc.gitShowFile(path, ref);
+          return disk.rpc.gitShowFile(path, ref, repo);
         },
       },
       env(),
@@ -515,6 +515,34 @@ describe('WorkspaceFiles', () => {
     expect(bases.get(baseKey('a.ts', 'index'))?.content).toBe('index:a.ts');
     expect(bases.get(baseKey('new.ts', 'HEAD'))).toEqual({ loading: false, content: '', error: null });
     expect(shows).toEqual(['HEAD:a.ts', ':a.ts', 'HEAD:new.ts']);
+  });
+
+  it('reads a baseline from the repository holding the file, and forgets it with the file', async () => {
+    const disk = fakeDisk({ 'web/a.ts': 'one', 'web/new-name.ts': 'two' });
+    const shows: string[] = [];
+    const store = new WorkspaceFiles(
+      {
+        ...disk.rpc,
+        gitShowFile: async (path, ref, repo) => {
+          shows.push(`${repo}@${ref}:${path}`);
+          return { content: `${ref}:${path}` };
+        },
+      },
+      env(),
+    );
+    const branch = { commit: 'abc1234', branch: 'origin/main' };
+    const renamed = { ...branch, path: 'old-name.ts' };
+    store.open('web/a.ts', 'tab-1');
+    store.open('web/new-name.ts', 'tab-1');
+    await flush();
+    store.ensureBase('web/a.ts', 'HEAD', 'web');
+    store.ensureBase('web/a.ts', branch, 'web');
+    store.ensureBase('web/new-name.ts', renamed, 'web');
+    await flush();
+    expect(shows).toEqual(['web@HEAD:a.ts', 'web@abc1234:a.ts', 'web@abc1234:old-name.ts']);
+    expect(store.getSnapshot().bases.get(baseKey('web/a.ts', branch, 'web'))?.content).toBe('abc1234:a.ts');
+    store.release('web/a.ts', 'tab-1');
+    expect([...store.getSnapshot().bases.keys()]).toEqual([baseKey('web/new-name.ts', renamed, 'web')]);
   });
 });
 

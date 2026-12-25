@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { getRpcClient, RpcError } from '@/lib/ws-client';
 import { base64ToBytes } from '@/components/terminal-pane/base64';
 import type { PrInfo } from '@/components/dashboard/pr-status';
@@ -775,6 +776,133 @@ export async function rpcGitCommitDiff(
     throw new RpcError(result.error);
   }
   return result as unknown as GitDiffResult;
+}
+
+// ── Other repositories and branches (git-repos / git-branches / git-compare) ──
+// Older daemons have none of these and fail `no_handler`.
+
+const gitRepoSchema = z.object({
+  /** From the workspace's folder; `''` for the repository the folder is in. */
+  path: z.string(),
+  name: z.string(),
+  /** The branch checked out, or a short commit when none is. */
+  branch: z.string(),
+});
+export type GitRepo = z.infer<typeof gitRepoSchema>;
+
+const gitBranchSchema = z.object({
+  /** The full ref name, which `git-compare` takes as its base. */
+  ref: z.string(),
+  name: z.string(),
+  remote: z.boolean(),
+});
+export type GitBranch = z.infer<typeof gitBranchSchema>;
+
+const gitBranchesSchema = z.object({
+  /** Newest commit first. */
+  branches: z.array(gitBranchSchema),
+  default_base: z.string().nullable(),
+});
+export type GitBranchesResult = z.infer<typeof gitBranchesSchema>;
+
+const compareFileSchema = z.object({
+  path: z.string(),
+  old_path: z.string().optional(),
+  status: z.string(),
+  additions: z.number(),
+  deletions: z.number(),
+  is_submodule: z.boolean().optional(),
+});
+export type CompareFile = z.infer<typeof compareFileSchema>;
+
+const gitCompareSchema = z.object({
+  base: z.string(),
+  base_name: z.string(),
+  merge_base: z.string(),
+  ahead: z.number(),
+  behind: z.number(),
+  files: z.array(compareFileSchema),
+  did_hit_limit: z.boolean().optional(),
+  file_count: z.number().optional(),
+});
+export type GitCompareResult = z.infer<typeof gitCompareSchema>;
+
+const gitDiffSchema: z.ZodType<GitDiffResult> = z.object({
+  path: z.string(),
+  hunks: z.array(
+    z.object({
+      header: z.string(),
+      old_start: z.number(),
+      old_count: z.number(),
+      new_start: z.number(),
+      new_count: z.number(),
+      lines: z.array(z.object({ type: z.enum(['add', 'remove', 'context']), content: z.string() })),
+    }),
+  ),
+  is_binary: z.boolean(),
+  truncated: z.boolean(),
+  size: z.number().optional(),
+  old_size: z.number().optional(),
+  new_size: z.number().optional(),
+});
+
+async function callParsed<T>(
+  machineId: string,
+  method: string,
+  params: Record<string, unknown>,
+  schema: z.ZodType<T>,
+): Promise<T> {
+  const result = await getRpcClient(machineId).callRpc(machineId, method, params);
+  if (typeof result.error === 'string') throw new RpcError(result.error);
+  const parsed = schema.safeParse(result);
+  if (!parsed.success) throw new RpcError('rpc_failed');
+  return parsed.data;
+}
+
+/** The repository `cwd` is in, then the ones inside `cwd`. */
+export async function rpcGitRepos(machineId: string, cwd: string): Promise<GitRepo[]> {
+  const schema = z.object({ repos: z.array(gitRepoSchema) });
+  return (await callParsed(machineId, 'git-repos', { cwd }, schema)).repos;
+}
+
+export function rpcGitBranches(machineId: string, cwd: string): Promise<GitBranchesResult> {
+  return callParsed(machineId, 'git-branches', { cwd }, gitBranchesSchema);
+}
+
+/**
+ * Everything the checkout at `cwd` changes compared with the branch `base` (a
+ * full ref name; null picks the repository's default branch), uncommitted and
+ * untracked files included. Rejects with `no_base`, `unknown_base`,
+ * `no_merge_base` or `no_commits` when there is nothing to compare.
+ */
+export function rpcGitCompare(
+  machineId: string,
+  cwd: string,
+  base: string | null,
+): Promise<GitCompareResult> {
+  return callParsed(machineId, 'git-compare', { cwd, base }, gitCompareSchema);
+}
+
+/** One file of a {@link rpcGitCompare} result, from that result's merge base. */
+export function rpcGitCompareDiff(
+  machineId: string,
+  cwd: string,
+  mergeBase: string,
+  file: Pick<CompareFile, 'path' | 'old_path'>,
+  ignoreWhitespace: boolean,
+): Promise<GitDiffResult> {
+  return callParsed(
+    machineId,
+    'git-compare-diff',
+    {
+      cwd,
+      merge_base: mergeBase,
+      path: file.path,
+      old_path: file.old_path ?? null,
+      ignore_whitespace: ignoreWhitespace,
+    },
+    gitDiffSchema,
+  );
 }
 
 // ── Open in… (list-open-apps / open-path) ────────────────────────────────────

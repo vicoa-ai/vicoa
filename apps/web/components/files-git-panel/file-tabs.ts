@@ -1,9 +1,11 @@
+import type { FileBaseRef } from '@/lib/workspace/layout';
 import type { ReadFileResult } from './rpc';
 
 /** The baseline ("original") side of the diff view, loaded lazily the first
  * time a tab enters diff mode. Which revision it holds is the tab's
- * {@link OpenFile.baseRef}: `HEAD` (all uncommitted changes) or the staged
- * index blob (unstaged changes only). `content` is `''` for a file not present
+ * {@link OpenFile.baseRef}: `HEAD` (all uncommitted changes), the staged
+ * index blob (unstaged changes only), or the merge base with another branch
+ * (everything the branch changes). `content` is `''` for a file not present
  * at the ref (a new/untracked file — an all-added diff). `error` is set when the
  * baseline can't back an editable diff (binary/truncated/old daemon without the
  * `git-base` capability), and the viewer then falls back to the read-only
@@ -14,7 +16,7 @@ export interface DiffBase {
   error: string | null;
 }
 
-/** Which git revision the diff's read-only baseline is taken from:
+/** The baseline a diff opens with when nothing else was asked for:
  * - `'HEAD'` — the committed version, so the diff shows every uncommitted change
  *   (staged + unstaged). The default.
  * - `'index'` — the staged blob (`git show :<path>`), so the diff shows only the
@@ -37,7 +39,7 @@ export interface OpenFile {
   base: DiffBase | null;
   /** Which revision {@link base} is diffed against. Defaults to `'HEAD'`; the
    * toolbar's staged-file toggle flips it to `'index'`. */
-  baseRef: DiffBaseRef;
+  baseRef: FileBaseRef;
   /** A transient "preview" tab (opened by a single click). At most one exists;
    * the next single-click reuses its slot. A double-click, or editing it, makes
    * it permanent (`preview: false`). Shown in italic in the tab strip. */

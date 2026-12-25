@@ -2946,6 +2946,22 @@ class MachineDaemon:
             from vicoa.rpc import git_ops
 
             return git_ops.git_show_file(**(frame.get("params") or {}))
+        if method == "git-repos":
+            from vicoa.rpc import git_compare
+
+            return git_compare.git_repos(**(frame.get("params") or {}))
+        if method == "git-branches":
+            from vicoa.rpc import git_compare
+
+            return git_compare.git_branches(**(frame.get("params") or {}))
+        if method == "git-compare":
+            from vicoa.rpc import git_compare
+
+            return git_compare.git_compare(**(frame.get("params") or {}))
+        if method == "git-compare-diff":
+            from vicoa.rpc import git_compare
+
+            return git_compare.git_compare_diff(**(frame.get("params") or {}))
         if method == "git-stage":
             from vicoa.rpc import git_ops
 
@@ -3115,6 +3131,10 @@ class MachineDaemon:
             "git-commit-files",
             "git-commit-diff",
             "git-show-file",
+            "git-repos",
+            "git-branches",
+            "git-compare",
+            "git-compare-diff",
             "git-stage",
             "git-unstage",
             "git-commit",

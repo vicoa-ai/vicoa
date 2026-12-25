@@ -193,6 +193,12 @@ function subscribePrefs(listener: () => void): () => void {
   };
 }
 
+/** One dragged width for the tree beside a file and beside the Changes tab's
+ *  diffs. */
+export function useTreeWidth(): number {
+  return useSyncExternalStore(subscribePrefs, () => readPrefs().width, () => DEFAULT_PREFS.width);
+}
+
 export interface FileTreePaneState {
   shown: boolean;
   /** The column's width, or null where it lies over the file instead: the
@@ -243,9 +249,15 @@ export function useFileTreePane(containerRef: React.RefObject<HTMLDivElement | n
   };
 }
 
-/** Where the pane is drawn: the open file's grid (see `FileTabBody`), whose
+/** Where the pane is drawn: a tab's `data-file-grid` (see `FileTabBody`), whose
  *  second column is `--tree-width` wide. */
-export function FileTreePane({ pane, children }: { pane: FileTreePaneState; children: React.ReactNode }) {
+export function FileTreePane({
+  pane,
+  children,
+}: {
+  pane: Pick<FileTreePaneState, 'shown' | 'column' | 'dismiss'>;
+  children: React.ReactNode;
+}) {
   const overRef = useRef<HTMLDivElement>(null);
   const { shown, column, dismiss } = pane;
   const over = shown && column === null;

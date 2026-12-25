@@ -35,6 +35,9 @@ import { z } from 'zod';
 import { PollBackoff, isDaemonUnreachable } from './stat-poll';
 import { mediaMimeType } from './file-icon';
 import type { DiffBase, DiffBaseRef, OpenFile } from './file-tabs';
+import { submoduleCwd } from './concurrency';
+import { repoPath } from './git-repos';
+import type { FileBaseRef } from '@/lib/workspace/layout';
 import { RpcError } from '@/lib/ws-client';
 
 /** How often open editable files are stat-polled for an on-disk change. */
@@ -88,7 +91,9 @@ export interface WorkspaceFilesRpc {
     baseHash: string | null,
     force: boolean,
   ): Promise<WriteFileResult | WriteConflict>;
-  gitShowFile(path: string, ref: string): Promise<GitShowFileResult>;
+  /** `path` at `ref` in the repository at `repo` (a folder of the workspace,
+   *  `''` for the workspace's own), named from that repository's root. */
+  gitShowFile(path: string, ref: string, repo: string): Promise<GitShowFileResult>;
 }
 
 export interface StoredDraft {
@@ -124,8 +129,9 @@ export const EMPTY_WORKSPACE_FILES: WorkspaceFilesSnapshot = {
   bases: new Map(),
 };
 
-export function baseKey(path: string, ref: DiffBaseRef): string {
-  return `${ref}\u0000${path}`;
+export function baseKey(path: string, ref: FileBaseRef, repo = ''): string {
+  const revision = typeof ref === 'string' ? ref : `${ref.commit}\u0000${ref.path ?? ''}`;
+  return `${revision}\u0000${repo}\u0000${path}`;
 }
 
 function loadingBuffer(path: string): FileBuffer {
@@ -204,10 +210,10 @@ export class WorkspaceFiles {
     this.commit({ buffers });
   }
 
-  private setBase(path: string, ref: DiffBaseRef, base: DiffBase): void {
+  private setBase(path: string, key: string, base: DiffBase): void {
     if (!this.snap.buffers.has(path)) return;
     const bases = new Map(this.snap.bases);
-    bases.set(baseKey(path, ref), base);
+    bases.set(key, base);
     this.commit({ bases });
   }
 
@@ -314,8 +320,7 @@ export class WorkspaceFiles {
     this.clearBookkeeping(path);
     const buffers = new Map(this.snap.buffers);
     buffers.delete(path);
-    const bases = new Map(this.snap.bases);
-    for (const ref of ['HEAD', 'index'] as const) bases.delete(baseKey(path, ref));
+    const bases = new Map([...this.snap.bases].filter(([key]) => !key.endsWith(`\u0000${path}`)));
     this.commit({ buffers, bases });
   }
 
@@ -409,20 +414,23 @@ export class WorkspaceFiles {
   // ── Diff baselines ───────────────────────────────────────────────────────
 
   /** Load the baseline unless it's loading or loaded; a failed one retries. */
-  ensureBase(path: string, ref: DiffBaseRef): void {
-    const base = this.snap.bases.get(baseKey(path, ref));
+  ensureBase(path: string, ref: FileBaseRef, repo = ''): void {
+    const base = this.snap.bases.get(baseKey(path, ref, repo));
     if (base && (base.loading || base.error === null)) return;
-    void this.fetchBase(path, ref);
+    void this.fetchBase(path, ref, repo);
   }
 
-  /** Load `path` at `ref` as the diff's read-only original: HEAD, or the staged
-   *  index blob. A path absent there (new, untracked, nothing staged) is an
-   *  empty original; binary/truncated/old-daemon answers set `error`, and the
-   *  viewer falls back to the read-only inline diff. */
-  fetchBase = async (path: string, ref: DiffBaseRef): Promise<void> => {
-    this.setBase(path, ref, { loading: true, content: '', error: null });
+  /** Load `path` at `ref` as the diff's read-only original. A path absent there
+   *  (new, untracked, nothing staged) is an empty original; binary/truncated/
+   *  old-daemon answers set `error`, and the viewer falls back to the read-only
+   *  inline diff. */
+  fetchBase = async (path: string, ref: FileBaseRef, repo = ''): Promise<void> => {
+    const key = baseKey(path, ref, repo);
+    this.setBase(path, key, { loading: true, content: '', error: null });
+    const branch = typeof ref === 'object' ? ref : null;
+    const revision = branch ? branch.commit : ref === 'index' ? '' : 'HEAD';
     try {
-      const res = await this.rpc.gitShowFile(path, ref === 'index' ? '' : 'HEAD');
+      const res = await this.rpc.gitShowFile(branch?.path ?? repoPath(repo, path), revision, repo);
       let base: DiffBase;
       if (res.not_in_ref) {
         base = { loading: false, content: '', error: null };
@@ -431,9 +439,9 @@ export class WorkspaceFiles {
       } else {
         base = { loading: false, content: res.content, error: null };
       }
-      this.setBase(path, ref, base);
+      this.setBase(path, key, base);
     } catch (err) {
-      this.setBase(path, ref, { loading: false, content: '', error: errorCode(err) });
+      this.setBase(path, key, { loading: false, content: '', error: errorCode(err) });
     }
   };
 
@@ -740,7 +748,8 @@ export function getWorkspaceFiles(machineId: string, cwd: string): WorkspaceFile
         statFile: (path) => rpcStatFile(machineId, cwd, path),
         writeFile: (path, content, baseHash, force) =>
           rpcWriteFile(machineId, cwd, path, content, baseHash, force),
-        gitShowFile: (path, ref) => rpcGitShowFile(machineId, cwd, path, ref),
+        gitShowFile: (path, ref, repo) =>
+          rpcGitShowFile(machineId, repo ? submoduleCwd(cwd, repo) : cwd, path, ref),
       },
       { ...browserEnv, drafts: localDrafts(machineId, cwd) },
     );
@@ -758,7 +767,8 @@ export interface FileView {
   viewMode: 'edit' | 'diff';
   /** Which revision the diff compares against; null until the view first
    *  shows a diff (it then adopts the remembered HEAD-vs-staged choice). */
-  baseRef: DiffBaseRef | null;
+  baseRef: FileBaseRef | null;
+  repo?: string;
   preview: boolean;
   scrollLine?: number;
   scrollOffset?: number;
@@ -779,7 +789,7 @@ export function fileViewState(
     result: buffer.result,
     error: buffer.error,
     viewMode: view.viewMode,
-    base: view.baseRef === null ? null : (bases.get(baseKey(view.path, ref)) ?? null),
+    base: view.baseRef === null ? null : (bases.get(baseKey(view.path, ref, view.repo)) ?? null),
     baseRef: ref,
     preview: view.preview,
     editing: buffer.editing,
