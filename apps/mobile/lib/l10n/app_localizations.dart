@@ -452,6 +452,12 @@ abstract class AppLocalizations {
   /// **'Delete Account?'**
   String get accountDeleteDialogTitle;
 
+  /// No description provided for @accountDeleteFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Your account was not deleted. Please try again.'**
+  String get accountDeleteFailed;
+
   /// No description provided for @accountEmail.
   ///
   /// In en, this message translates to:

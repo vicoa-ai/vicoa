@@ -10,12 +10,29 @@ import 'package:flutter/material.dart';
 // Begin custom action code
 // DO NOT REMOVE OR MODIFY THE CODE ABOVE!
 
-Future apiDeleteUser() async {
+/// Past the server's 300 s bound on the delete transaction
+/// (`ACCOUNT_DELETE_STATEMENT_TIMEOUT_MS`), so its own answer arrives first.
+const accountDeleteTimeout = Duration(seconds: 330);
+
+final ValueNotifier<bool> accountDeleteInFlight = ValueNotifier(false);
+
+Future<bool>? _pendingDelete;
+
+/// True on any 2xx, including the 200 whose body says 207: the data is gone,
+/// only the identity provider's copy failed.
+Future<bool> apiDeleteUser() => _pendingDelete ??= _deleteUser();
+
+Future<bool> _deleteUser() async {
+  accountDeleteInFlight.value = true;
   try {
-    final response = await vicoaApiRequest('delete', '/api/v1/auth/me', null);
-    print('User deleted successfully: $response');
-    return response;
+    await vicoaApiRequest('delete', '/api/v1/auth/me', null,
+        timeout: accountDeleteTimeout);
+    return true;
   } catch (e) {
-    print('Failed to delete user via API: $e');
+    debugPrint('Failed to delete user via API: $e');
+    return false;
+  } finally {
+    _pendingDelete = null;
+    accountDeleteInFlight.value = false;
   }
 }

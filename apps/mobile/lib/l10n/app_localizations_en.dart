@@ -189,6 +189,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get accountDeleteDialogTitle => 'Delete Account?';
 
   @override
+  String get accountDeleteFailed =>
+      'Your account was not deleted. Please try again.';
+
+  @override
   String get accountEmail => 'Email';
 
   @override

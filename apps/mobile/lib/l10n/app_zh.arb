@@ -59,6 +59,7 @@
   "accountDeleteAccount": "删除账号",
   "accountDeleteDialogBody": "你的所有数据将被永久删除。确定要继续吗？",
   "accountDeleteDialogTitle": "确认删除账号？",
+  "accountDeleteFailed": "账号未删除，请重试。",
   "accountEmail": "邮箱",
   "accountLogOut": "退出登录",
   "accountName": "名称",

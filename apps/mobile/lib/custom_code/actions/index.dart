@@ -27,7 +27,7 @@ export 'supabase_sync_down.dart' show supabaseSyncDown;
 export 'supabase_refresh_credit_balance.dart' show supabaseRefreshCreditBalance;
 export 'supabase_sync.dart' show supabaseSync;
 export 'vicoa_api_request.dart' show vicoaApiRequest, vicoaApiRequestComputed, AuthenticationException, NetworkException, ServiceUnavailableException, ApiException;
-export 'api_delete_user.dart' show apiDeleteUser;
+export 'api_delete_user.dart' show apiDeleteUser, accountDeleteInFlight;
 export 'api_kit_subscription.dart' show apiKitSubscription;
 export 'api_reconcile_superwall_subscription.dart' show apiReconcileSuperwallSubscription;
 export 'api_get_agents.dart' show apiGetAgents;
