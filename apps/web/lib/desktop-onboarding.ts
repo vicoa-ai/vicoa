@@ -5,8 +5,8 @@
  *
  *  - INTRO   — the pre-auth welcome/value slides. Seen once, then the app rests
  *              on /desktop-welcome (sign-in) on every later signed-out launch.
- *  - SETUP   — the post-auth agent scan. Done once, then the app goes straight
- *              to /dashboard.
+ *  - SETUP   — the post-auth color scheme choice and agent scan. Done once, then
+ *              the app goes straight to /dashboard.
  *  - PAYWALL — the plan offer, which setup only arms. Shown once, as the upgrade
  *              dialog, on the first launch after a message was sent. An install
  *              that finished setup before this existed was never armed, so it
