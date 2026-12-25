@@ -1,7 +1,7 @@
 /**
- * What a collapsed workspace row in the sidebar says about the sessions under
- * it: the states a session row shows (a working loader, the blue "awaiting
- * input" dot), and how many there are.
+ * What a collapsed workspace or project row in the sidebar says about the
+ * sessions under it: the states a session row shows (a working loader, the
+ * blue "awaiting input" dot), and how many there are.
  *
  * Computed from the rows the sidebar holds, so only sessions that pass the
  * sidebar's filters and have been loaded count.
