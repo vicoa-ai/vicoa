@@ -2183,11 +2183,15 @@ export function ChatView({
   const dropEnabled = !composerClosed && canSendMessage && canPrompt;
   const drop = useComposerDropZone({
     enabled: dropEnabled,
+    inUse: focused,
     onDropFiles: ({ files, folderPaths }) => {
       if (folderPaths.length > 0) chatInputRef.current?.addFolderRefs(folderPaths);
       if (files.length > 0) chatInputRef.current?.addFiles(files);
     },
     onDropMention: (text) => chatInputRef.current?.addMention(text),
+    onAddAnnotation: handleAddAnnotation,
+    onCommentAnnotation: handleCommentAnnotation,
+    sendsComments: true,
   });
 
   if (isLoading) {

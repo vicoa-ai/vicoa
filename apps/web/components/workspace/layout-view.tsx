@@ -7,10 +7,10 @@ import {
   FileDiff,
   Files as FilesIcon,
   ListTodo,
-  Maximize,
+  Maximize2,
   Menu,
   MessageCircle,
-  Minimize,
+  Minimize2,
   PanelRight,
   Plus,
   Terminal as TerminalIcon,
@@ -73,7 +73,8 @@ import {
 } from './tab-dnd';
 import { ChatTabMenu } from './chat-tab-menu';
 import { useNewChatTarget } from './new-chat';
-import { tabKind } from './tab-kinds';
+import { ResizeHandle } from './resize-handle';
+import { bodyKey, tabKind } from './tab-kinds';
 import { useWorkspaceSession } from './use-workspace-session';
 import { useWorkspaceWidth } from './use-workspace-width';
 import { BodyCoveredProvider, GroupIdProvider, useWorkspace } from './workspace-context';
@@ -198,32 +199,6 @@ function SplitView({ split, corner, multi }: { split: Split; corner: Corner; mul
   );
 }
 
-/** The line between two groups, dragged to share their room differently. */
-export function ResizeHandle({
-  row,
-  onPointerDown,
-}: {
-  row: boolean;
-  onPointerDown: (event: ReactPointerEvent) => void;
-}) {
-  return (
-    <div
-      role="separator"
-      aria-orientation={row ? 'vertical' : 'horizontal'}
-      aria-label="Resize"
-      onPointerDown={onPointerDown}
-      // Above the keep-alive terminal layer (z-45), below dialogs.
-      className={cn(
-        "relative z-[46] shrink-0 bg-border transition-colors hover:bg-muted-foreground/60 before:absolute before:content-['']",
-        row
-          ? 'w-px cursor-col-resize before:inset-y-0 before:-left-1 before:-right-1'
-          : 'h-px cursor-row-resize before:inset-x-0 before:-top-1 before:-bottom-1',
-      )}
-      style={NO_DRAG}
-    />
-  );
-}
-
 function GroupView({
   group,
   corner,
@@ -266,7 +241,7 @@ function GroupView({
           onActionsEl={setActionsEl}
         />
         <div ref={bodyDropRef} className="relative min-h-0 flex-1">
-          {tab && Body ? <Body key={tab.id} tab={tab} actionsContainer={actionsEl} /> : <EmptyGroup group={group} />}
+          {tab && Body ? <Body key={bodyKey(tab)} tab={tab} actionsContainer={actionsEl} /> : <EmptyGroup group={group} />}
           <BodyDropIndicator zone={dropZone} />
         </div>
       </GroupIdProvider>
@@ -381,7 +356,7 @@ function TabStrip({
           label={maximized ? 'Restore' : 'Maximize'}
           onClick={() => ws.update((l) => setMaximized(l, maximized ? null : group.id))}
         >
-          {maximized ? <Minimize className="h-3.5 w-3.5" /> : <Maximize className="h-3.5 w-3.5" />}
+          {maximized ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
         </StripButton>
       )}
       {topRight && <SidePanelToggle />}

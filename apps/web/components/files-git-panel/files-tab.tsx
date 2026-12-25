@@ -2,7 +2,10 @@
 
 import * as React from 'react';
 import { ChevronRight, Folder, FolderOpen, Loader2, Search, Terminal, WifiOff, X } from 'lucide-react';
-import { flattenTree, type TreeRow } from './tree';
+import { startMentionDrag } from '@/lib/mention-drag';
+import { fileMentionText } from '@/lib/user-message-parts';
+import { cn } from '@/lib/utils';
+import { flattenTree, treeKeyAction, type TreeRow } from './tree';
 import { FileTypeIcon } from './file-type-icon';
 import { rankFileMatches } from './file-search';
 import type { FileEntry } from './rpc';
@@ -24,6 +27,30 @@ interface FilesTabProps {
   changedDirs?: ReadonlySet<string>;
   /** A folder to scroll to and mark for a moment (a folder link in the chat). */
   focused?: FocusedDir | null;
+  /** The file open beside the tree: marked, and scrolled to when it changes. */
+  activePath?: string | null;
+  /** The row a menu is open for. */
+  menuPath?: string | null;
+}
+
+function rowSurface(path: string, activePath?: string | null, menuPath?: string | null): string {
+  if (path === activePath) return 'bg-foreground/[0.08]';
+  if (path === menuPath) return 'bg-foreground/[0.05]';
+  return 'hover:bg-muted/40';
+}
+
+const ROW_FOCUS = 'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring';
+
+/** What makes a row a file or folder to the chat's composer (dragged there as
+ *  an `@` mention) and to the right-click menu. */
+function rowProps(path: string, type: TreeRow['type']) {
+  return {
+    draggable: true,
+    onDragStart: (event: React.DragEvent) =>
+      startMentionDrag(event.dataTransfer, fileMentionText(type === 'dir' ? `${path}/` : path)),
+    'data-tree-path': path,
+    'data-tree-type': type,
+  };
 }
 
 interface FocusedDir {
@@ -37,15 +64,46 @@ const FOCUS_FLASH_MS = 1600;
  *  was opened for some other reason. */
 const FOCUS_FRESH_MS = 5000;
 
+function findRow(container: HTMLElement | null, path: string): HTMLElement | null {
+  return container?.querySelector<HTMLElement>(`[data-tree-path="${CSS.escape(path)}"]`) ?? null;
+}
+
+/** Bring the open file's row into view once it is drawn, then leave the
+ *  scrolling to the user. */
+function useActiveRow(
+  containerRef: React.RefObject<HTMLDivElement | null>,
+  activePath: string | null | undefined,
+  rowCount: number,
+  /** The tree is showing a folder it was pointed at: that wins. */
+  flashing: boolean,
+): void {
+  const shownPath = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    if (!activePath || shownPath.current === activePath) return;
+    if (flashing) {
+      shownPath.current = activePath;
+      return;
+    }
+    const container = containerRef.current;
+    const row = findRow(container, activePath);
+    if (!container || !row) return;
+    shownPath.current = activePath;
+    const view = container.getBoundingClientRect();
+    const box = row.getBoundingClientRect();
+    if (box.top >= view.top && box.bottom <= view.bottom) return;
+    container.scrollTop += box.top - view.top - (view.height - box.height) / 2;
+  }, [containerRef, activePath, rowCount, flashing]);
+}
+
 /**
  * Scrolls the focused folder's row into view once it is drawn: its parents may
  * still be loading when the request comes in.
  */
 function useFocusedRow(
+  containerRef: React.RefObject<HTMLDivElement | null>,
   request: FocusedDir | null | undefined,
   rowCount: number,
-): { containerRef: React.RefObject<HTMLDivElement | null>; flashPath: string | null } {
-  const containerRef = React.useRef<HTMLDivElement | null>(null);
+): string | null {
   const [flashPath, setFlashPath] = React.useState<string | null>(null);
   const scrolledNonce = React.useRef<number | null>(null);
   const [mountedAt] = React.useState(() => Date.now());
@@ -58,14 +116,12 @@ function useFocusedRow(
   }, [focused]);
   React.useEffect(() => {
     if (!focused || scrolledNonce.current === focused.nonce) return;
-    const row = containerRef.current?.querySelector<HTMLElement>(
-      `[data-tree-path="${CSS.escape(focused.path)}"]`,
-    );
+    const row = findRow(containerRef.current, focused.path);
     if (!row) return;
     scrolledNonce.current = focused.nonce;
     row.scrollIntoView({ block: 'center' });
-  }, [focused, rowCount]);
-  return { containerRef, flashPath };
+  }, [containerRef, focused, rowCount]);
+  return flashPath;
 }
 
 /** Text color for a git status letter (VSCode convention). `''` = no change. */
@@ -234,11 +290,15 @@ export function FileSearchResults({
   query,
   loading,
   onOpenFile,
+  activePath,
+  menuPath,
 }: {
   files: string[];
   query: string;
   loading: boolean;
   onOpenFile: (path: string, opts?: { newTab?: boolean }) => void;
+  activePath?: string | null;
+  menuPath?: string | null;
 }) {
   const matches = React.useMemo(() => rankFileMatches(files, query), [files, query]);
 
@@ -275,7 +335,12 @@ export function FileSearchResults({
             onClick={() => onOpenFile(path)}
             onDoubleClick={() => onOpenFile(path, { newTab: true })}
             title={path}
-            className="flex w-full items-center gap-2 px-3 py-1 text-left text-xs font-mono hover:bg-muted/40"
+            {...rowProps(path, 'file')}
+            className={cn(
+              'flex w-full cursor-pointer items-center gap-2 px-3 py-1 text-left text-xs font-mono',
+              ROW_FOCUS,
+              rowSurface(path, activePath, menuPath),
+            )}
           >
             {fileIconFor(base)}
             <span className="truncate">
@@ -299,9 +364,22 @@ export function FilesTab({
   statuses,
   changedDirs,
   focused,
+  activePath,
+  menuPath,
 }: FilesTabProps) {
   const rows = flattenTree(listings, expanded);
-  const { containerRef, flashPath } = useFocusedRow(focused, rows.length);
+  const containerRef = React.useRef<HTMLDivElement | null>(null);
+  const flashPath = useFocusedRow(containerRef, focused, rows.length);
+  useActiveRow(containerRef, activePath, rows.length, flashPath !== null);
+  const onKeyDown = (event: React.KeyboardEvent) => {
+    if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+    const path = event.target instanceof HTMLElement ? event.target.dataset.treePath : undefined;
+    const action = path ? treeKeyAction(rows, path, event.key) : null;
+    if (!action) return;
+    event.preventDefault();
+    if ('toggle' in action) onToggleDir(action.toggle);
+    else findRow(containerRef.current, action.focus)?.focus();
+  };
   const rootListing = listings.get('');
   const hasCachedRoot = Array.isArray(rootListing);
 
@@ -340,7 +418,7 @@ export function FilesTab({
   }
 
   return (
-    <div ref={containerRef} className={`h-full overflow-auto py-2 ${SCROLL_STYLE}`}>
+    <div ref={containerRef} onKeyDown={onKeyDown} className={`h-full overflow-auto py-2 ${SCROLL_STYLE}`}>
       {rootError && <OfflineBanner code={rootError} />}
       {rows.map((row) => {
         // Changed files get the status color + a right-edge letter; folders that
@@ -360,10 +438,15 @@ export function FilesTab({
             onDoubleClick={
               row.type === 'file' ? () => onOpenFile(row.path, { newTab: true }) : undefined
             }
-            data-tree-path={row.path}
-            className={`flex items-center w-full px-3 py-1 text-xs font-mono hover:bg-muted/40 text-left transition-colors duration-500 ${
-              flashPath === row.path ? 'bg-accent' : ''
-            }`}
+            {...rowProps(row.path, row.type)}
+            aria-current={row.path === activePath || undefined}
+            aria-expanded={row.type === 'dir' ? row.expanded : undefined}
+            title={row.path}
+            className={cn(
+              'flex w-full cursor-pointer items-center px-3 py-1 text-left text-xs font-mono transition-colors',
+              ROW_FOCUS,
+              flashPath === row.path ? 'bg-accent' : rowSurface(row.path, activePath, menuPath),
+            )}
             style={{ paddingLeft: 12 + row.depth * 14 }}
           >
             {row.type === 'dir' ? (
@@ -375,7 +458,7 @@ export function FilesTab({
             ) : (
               <span className="inline-block w-3 mr-1" />
             )}
-            <span className="mr-2">{rowIcon(row)}</span>
+            <span className="mr-2 flex flex-shrink-0">{rowIcon(row)}</span>
             <span className={`truncate flex-1 ${nameColor}`}>{row.name}</span>
             {fileStatus !== undefined && (
               <span className={`ml-2 flex-shrink-0 text-[10px] ${gitStatusColor(fileStatus)}`}>

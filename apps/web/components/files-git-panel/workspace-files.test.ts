@@ -248,6 +248,27 @@ describe('WorkspaceFiles', () => {
     expect(store.getSnapshot().buffers.get('a.ts')?.externalChange).toBe(false);
   });
 
+  it('reports a save once it is on disk, and not one the disk refused', async () => {
+    const disk = fakeDisk({ 'a.ts': 'one' });
+    const store = new WorkspaceFiles(disk.rpc, env());
+    const onDisk: Array<string | undefined> = [];
+    const stop = store.onSaved(() => onDisk.push(disk.files.get('a.ts')));
+    store.open('a.ts', 'tab');
+    await flush();
+    store.updateDraft('a.ts', 'two');
+    await store.save('a.ts');
+    expect(onDisk).toEqual(['two']);
+
+    disk.files.set('a.ts', 'theirs');
+    store.updateDraft('a.ts', 'mine');
+    await store.save('a.ts');
+    expect(onDisk).toEqual(['two']);
+
+    stop();
+    await store.save('a.ts', { force: true });
+    expect(onDisk).toEqual(['two']);
+  });
+
   it('autosaves after the debounce when the preference is on', async () => {
     const disk = fakeDisk({ 'a.ts': 'one' });
     const store = new WorkspaceFiles(disk.rpc, env({ autosaveEnabled: () => true }));
@@ -435,6 +456,38 @@ describe('WorkspaceFiles', () => {
     await store.fetchListing('src');
     expect(store.getSnapshot().listings.has('src')).toBe(false);
     expect(store.getSnapshot().listingErrors.get('src')).toBe('timeout');
+  });
+
+  it('refreshes a root that was asked for, also when its first read failed', async () => {
+    const disk = fakeDisk({ 'a.ts': 'one' });
+    let offline = true;
+    const listed: string[] = [];
+    const store = new WorkspaceFiles(
+      {
+        ...disk.rpc,
+        listFiles: async (path) => {
+          listed.push(path);
+          if (offline) throw new RpcError('timeout');
+          return disk.rpc.listFiles(path);
+        },
+      },
+      env(),
+    );
+    store.refreshListings(['src']);
+    expect(listed).toEqual(['src']);
+    await store.fetchListing('');
+    expect(store.getSnapshot().rootError).toBe('timeout');
+    offline = false;
+    store.refreshListings([]);
+    await vi.waitFor(() => expect(store.getSnapshot().rootError).toBeNull());
+    expect(store.getSnapshot().listings.get('')).toEqual([{ name: 'a.ts', type: 'file' }]);
+  });
+
+  it('never opens a PDF for editing, even one the machine read as text', async () => {
+    const store = new WorkspaceFiles(fakeDisk({ 'invoice.pdf': '%PDF-1.4' }).rpc, env());
+    store.open('invoice.pdf', 'tab-1');
+    await vi.waitFor(() => expect(store.getSnapshot().buffers.get('invoice.pdf')?.loading).toBe(false));
+    expect(store.getSnapshot().buffers.get('invoice.pdf')?.editing).toBe(false);
   });
 
   it('loads diff baselines per revision and only once', async () => {

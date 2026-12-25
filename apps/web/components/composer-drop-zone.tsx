@@ -4,26 +4,50 @@ import { useEffect, useRef, useState, type DragEvent } from 'react';
 import { FolderPlus } from 'lucide-react';
 
 import { collectComposerDrop, composerDropKind, type CollectedDrop } from '@/lib/chat-drop';
+import { registerComposer, type ComposerTarget } from '@/lib/composer-target';
 import { droppedMention } from '@/lib/mention-drag';
 
 /**
  * A panel around a composer that takes drops: files and images to attach, and
- * a reference or file dragged out of a chat. `dragging` is whether one is over
- * it, for `ComposerDropOverlay`.
+ * a reference or file dragged out of a chat or the file tree. `dragging` is
+ * whether one is over it, for `ComposerDropOverlay`. While it takes drops, it
+ * is also a composer the file panel can add to (lib/composer-target.ts).
  */
 export function useComposerDropZone({
   enabled,
+  inUse = false,
   onDropFiles,
   onDropMention,
+  onAddAnnotation,
+  onCommentAnnotation,
+  sendsComments = false,
 }: {
   enabled: boolean;
+  /** The chat in use, when several are on screen. */
+  inUse?: boolean;
   onDropFiles: (drop: CollectedDrop) => void;
   /** A mention let go outside the composer's text, which places its own. */
   onDropMention: (text: string) => void;
+  onAddAnnotation: ComposerTarget['addAnnotation'];
+  onCommentAnnotation: ComposerTarget['commentAnnotation'];
+  sendsComments?: boolean;
 }) {
   const [dragging, setDragging] = useState(false);
   // Enter and leave fire for every child the pointer crosses.
   const depthRef = useRef(0);
+
+  const addRef = useRef({ onDropMention, onAddAnnotation, onCommentAnnotation });
+  addRef.current = { onDropMention, onAddAnnotation, onCommentAnnotation };
+  useEffect(() => {
+    if (!enabled) return;
+    return registerComposer({
+      inUse,
+      sendsComments,
+      addMention: (text) => addRef.current.onDropMention(text),
+      addAnnotation: (quote) => addRef.current.onAddAnnotation(quote),
+      commentAnnotation: (id, comment, send) => addRef.current.onCommentAnnotation(id, comment, send),
+    });
+  }, [enabled, inUse, sendsComments]);
 
   // A drag that ends outside the panel (Escape, dropped elsewhere, or dragged
   // back to the file explorer) never fires our own leave or drop. An OS file

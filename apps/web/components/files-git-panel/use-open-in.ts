@@ -1,8 +1,10 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { rpcOpenPath, type OpenApp } from './rpc';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { toast } from '@/lib/toast';
 import { appsForTarget, groupOpenApps, loadOpenApps, openErrorMessage } from './open-in-apps';
+import { basename } from './panel-parts';
+import { rpcOpenPath, type OpenApp } from './rpc';
 
 export interface OpenInTarget {
   machineId: string | null;
@@ -10,31 +12,26 @@ export interface OpenInTarget {
   cwd: string | null;
   /** Project-relative path to open. `''` (the default) is the project root. */
   path?: string;
+  /** `path` is a folder. Defaults to true for the project root. */
+  isDir?: boolean;
 }
 
 /**
- * Loads the machine's app list and launches one — the state behind every
- * "Open in…" surface (the two menus and the binary-file placeholder).
+ * Loads the machine's app list and launches one: the state behind every
+ * "Open in" surface.
  *
- * `apps` is null while loading and when there is nothing to offer — callers
+ * `apps` is empty while loading and when there is nothing to offer — callers
  * render nothing in both cases. File-only apps are already dropped when the
- * target is the project root (see `appsForTarget`).
+ * target is a folder (see `appsForTarget`).
  *
- * `onOpened` fires only on a confirmed launch, so a caller that controls menu
- * state can leave the menu open to show `error` instead of closing on failure.
+ * A launch that fails says so in a toast. `onOpened` gets the app's id once
+ * the machine has confirmed the launch.
  */
-export function useOpenIn({ machineId, cwd, path = '' }: OpenInTarget, onOpened: () => void) {
+export function useOpenIn(
+  { machineId, cwd, path = '', isDir = path === '' }: OpenInTarget,
+  onOpened?: (appId: string) => void,
+) {
   const [loaded, setLoaded] = useState<OpenApp[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  // Survives the async open: a menu unmounted mid-flight must not setState.
-  const mounted = useRef(true);
-
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
 
   useEffect(() => {
     setLoaded(null);
@@ -52,18 +49,16 @@ export function useOpenIn({ machineId, cwd, path = '' }: OpenInTarget, onOpened:
     (appId: string) => {
       if (!machineId || !cwd) return;
       rpcOpenPath(machineId, cwd, path, appId)
-        .then(() => {
-          if (mounted.current) onOpened();
-        })
+        .then(() => onOpened?.(appId))
         .catch((err: unknown) => {
-          if (mounted.current) setError(openErrorMessage(err));
+          toast.error(`Couldn't open ${basename(path || cwd)}`, { description: openErrorMessage(err) });
         });
     },
     [machineId, cwd, path, onOpened],
   );
 
-  const apps = useMemo(() => appsForTarget(loaded ?? [], path), [loaded, path]);
+  const apps = useMemo(() => appsForTarget(loaded ?? [], isDir), [loaded, isDir]);
   const groups = useMemo(() => groupOpenApps(apps), [apps]);
   const ready = !!machineId && !!cwd && apps.length > 0;
-  return { apps, groups, ready, error, setError, openWith };
+  return { apps, groups, ready, openWith };
 }

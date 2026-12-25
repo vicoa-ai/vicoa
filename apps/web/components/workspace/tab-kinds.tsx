@@ -57,6 +57,9 @@ export interface TabKindDef {
   Label: ComponentType<TabLabelProps>;
   /** What the group shows while the tab is active. */
   Body: ComponentType<TabBodyProps>;
+  /** A group's tabs of this kind share one Body, which stays mounted from one
+   *  of them to the next. */
+  sharedBody?: boolean;
 }
 
 const ICON = 'h-3.5 w-3.5 shrink-0 text-muted-foreground';
@@ -230,7 +233,7 @@ export const TAB_KINDS: Record<TabKind, TabKindDef> = {
   changes: { Label: ChangesLabel, Body: ChangesTabBody },
   files: { Label: FilesLabel, Body: FilesTabBody },
   tasks: { Label: TasksLabel, Body: TasksTabBody },
-  file: { Label: FileLabel, Body: FileTabBody },
+  file: { Label: FileLabel, Body: FileTabBody, sharedBody: true },
   terminal: { Label: TerminalLabel, Body: TerminalTabBody },
   task: { Label: TaskLabel, Body: TaskTabBody },
   automation: { Label: AutomationLabel, Body: AutomationTabBody },
@@ -239,4 +242,8 @@ export const TAB_KINDS: Record<TabKind, TabKindDef> = {
 
 export function tabKind(ref: TabRef): TabKindDef {
   return TAB_KINDS[ref.kind];
+}
+
+export function bodyKey(tab: Tab): string {
+  return tabKind(tab.ref).sharedBody ? tab.ref.kind : tab.id;
 }

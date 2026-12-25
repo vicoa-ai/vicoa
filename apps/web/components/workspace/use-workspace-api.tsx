@@ -107,44 +107,54 @@ export function useWorkspaceApi(input: WorkspaceApiInput): WorkspaceRuntime {
   const git = useGitTab({ machineId: needsGit ? wsMachineId : null, cwd: needsGit ? wsCwd : null });
   const commits = useCommits({ machineId: needsGit ? wsMachineId : null, cwd: needsGit ? wsCwd : null });
 
-  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
-  useEffect(() => {
-    setExpanded(key ? readExpanded(key) : new Set());
-  }, [key]);
+  const [expansion, setExpansion] = useState<{ key: string | null; dirs: ReadonlySet<string> }>(() => ({
+    key: null,
+    dirs: new Set(),
+  }));
+  // Set during render: child effects run first, so an effect here would undo
+  // the folders a file tab opens in the tree as it mounts.
+  let currentExpansion = expansion;
+  if (expansion.key !== key) {
+    currentExpansion = { key, dirs: key ? readExpanded(key) : new Set() };
+    setExpansion(currentExpansion);
+  }
+  const expanded = currentExpansion.dirs;
   const expandedRef = useRef(expanded);
   expandedRef.current = expanded;
+  const changeExpanded = useCallback((change: (dirs: Set<string>) => void) => {
+    setExpansion((prev) => {
+      const dirs = new Set(prev.dirs);
+      change(dirs);
+      if (prev.key) writeExpanded(prev.key, dirs);
+      return { ...prev, dirs };
+    });
+  }, []);
   const filesStore = files.store;
   const toggleDir = useCallback(
     (path: string) => {
-      setExpanded((prev) => {
-        const next = new Set(prev);
-        if (next.has(path)) next.delete(path);
-        else {
-          next.add(path);
-          void filesStore?.fetchListing(path);
-        }
-        if (key) writeExpanded(key, next);
-        return next;
+      const opening = !expandedRef.current.has(path);
+      changeExpanded((dirs) => {
+        if (opening) dirs.add(path);
+        else dirs.delete(path);
       });
+      if (opening) void filesStore?.fetchListing(path);
     },
-    [filesStore, key],
+    [filesStore, changeExpanded],
   );
   const revealDir = useCallback(
     (dirPath: string) => {
       const prefixes = ancestorPaths(dirPath);
       if (prefixes.length === 0) return;
-      setExpanded((prev) => {
-        const next = new Set(prev);
-        for (const p of prefixes) next.add(p);
-        if (key) writeExpanded(key, next);
-        return next;
+      changeExpanded((dirs) => {
+        for (const p of prefixes) dirs.add(p);
       });
       for (const p of prefixes) {
         if (!Array.isArray(filesStore?.getSnapshot().listings.get(p))) void filesStore?.fetchListing(p);
       }
     },
-    [filesStore, key],
+    [filesStore, changeExpanded],
   );
+  const collapseAll = useCallback(() => changeExpanded((dirs) => dirs.clear()), [changeExpanded]);
   const [focused, setFocused] = useState<FocusedDir | null>(null);
   const focusDir = useCallback(
     (dirPath: string) => {
@@ -220,8 +230,7 @@ export function useWorkspaceApi(input: WorkspaceApiInput): WorkspaceRuntime {
   const refreshAll = useCallback(() => {
     const store = filesStore;
     if (store) {
-      if (store.getSnapshot().listings.has('')) void store.fetchListing('');
-      for (const path of expandedRef.current) void store.fetchListing(path);
+      store.refreshListings(expandedRef.current);
       // A file mid-edit is never refetched: that would drop the unsaved buffer
       // (the poll keeps editing buffers fresh without that).
       for (const { path, shown } of heldRef.current.values()) {
@@ -236,6 +245,10 @@ export function useWorkspaceApi(input: WorkspaceApiInput): WorkspaceRuntime {
   refreshAllRef.current = refreshAll;
   const needsGitRef = useRef(needsGit);
   needsGitRef.current = needsGit;
+
+  const refreshGitRef = useRef(git.refresh);
+  refreshGitRef.current = git.refresh;
+  useEffect(() => filesStore?.onSaved(() => refreshGitRef.current()), [filesStore]);
 
   // The end of an agent's turn is when its edits and commits have landed;
   // nothing else says "the repo changed". A hidden page waits for visibility.
@@ -402,7 +415,7 @@ export function useWorkspaceApi(input: WorkspaceApiInput): WorkspaceRuntime {
       clearReveal,
       files: files.store,
       filesSnapshot: files.snapshot,
-      tree: { expanded, toggleDir, revealDir, focused, focusDir },
+      tree: { expanded, toggleDir, revealDir, collapseAll, focused, focusDir },
       git,
       commits,
       changedStatus,
@@ -439,6 +452,7 @@ export function useWorkspaceApi(input: WorkspaceApiInput): WorkspaceRuntime {
       expanded,
       toggleDir,
       revealDir,
+      collapseAll,
       focused,
       focusDir,
       git,

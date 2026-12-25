@@ -13,6 +13,7 @@ export interface WorkspaceTree {
   expanded: ReadonlySet<string>;
   toggleDir: (path: string) => void;
   revealDir: (dirPath: string) => void;
+  collapseAll: () => void;
   /** The folder a link in the chat last pointed at: the tree scrolls to it
    *  and marks it for a moment. `nonce` repeats it for the same folder. */
   focused: FocusedDir | null;

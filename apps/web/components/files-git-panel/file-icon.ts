@@ -85,6 +85,29 @@ export function imageMimeType(name: string): string | null {
   return IMAGE_MIME[extOf(name)] ?? null;
 }
 
+const CSV_EXTS = new Set(['csv', 'tsv']);
+
+export function isCsvPath(name: string): boolean {
+  return CSV_EXTS.has(extOf(name));
+}
+
+/** What the browser itself can open, given the whole file. */
+const MEDIA_MIME: Record<string, string> = {
+  pdf: 'application/pdf',
+  mp3: 'audio/mpeg',
+  m4a: 'audio/mp4',
+  aac: 'audio/aac',
+  wav: 'audio/wav',
+  ogg: 'audio/ogg',
+  oga: 'audio/ogg',
+  opus: 'audio/ogg',
+  flac: 'audio/flac',
+};
+
+export function mediaMimeType(name: string): string | null {
+  return MEDIA_MIME[extOf(name)] ?? null;
+}
+
 export function iconKindForFile(entry: { name: string; type: 'dir' | 'file' }): IconKind {
   if (entry.type === 'dir') return 'folder';
   const ext = extOf(entry.name);

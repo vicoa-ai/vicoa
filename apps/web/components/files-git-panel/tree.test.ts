@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { ancestorPaths, flattenTree, joinPath, parentPath } from './tree';
+import { absolutePath, ancestorPaths, flattenTree, joinPath, parentPath, treeKeyAction } from './tree';
 import type { FileEntry } from './rpc';
 
 const dir = (name: string): FileEntry => ({ name, type: 'dir' });
@@ -81,5 +81,62 @@ describe('flattenTree', () => {
   test('empty root listing returns no rows', () => {
     const rows = flattenTree(new Map([['', []]]), new Set());
     expect(rows).toEqual([]);
+  });
+});
+
+describe('treeKeyAction', () => {
+  const rows = flattenTree(
+    new Map<string, FileEntry[]>([
+      ['', [dir('docs'), dir('src'), file('README.md')]],
+      ['src', [dir('lib'), file('index.ts')]],
+      ['src/lib', []],
+    ]),
+    new Set(['src', 'src/lib']),
+  );
+  const act = (path: string, key: string) => treeKeyAction(rows, path, key);
+
+  test('up and down walk the rows on screen, and stop at the ends', () => {
+    expect(act('docs', 'ArrowDown')).toEqual({ focus: 'src' });
+    expect(act('src/index.ts', 'ArrowDown')).toEqual({ focus: 'README.md' });
+    expect(act('src', 'ArrowUp')).toEqual({ focus: 'docs' });
+    expect(act('docs', 'ArrowUp')).toBeNull();
+    expect(act('README.md', 'ArrowDown')).toBeNull();
+  });
+
+  test('right opens a closed folder, then steps into it', () => {
+    expect(act('docs', 'ArrowRight')).toEqual({ toggle: 'docs' });
+    expect(act('src', 'ArrowRight')).toEqual({ focus: 'src/lib' });
+    expect(act('README.md', 'ArrowRight')).toBeNull();
+  });
+
+  test('right on an open, empty folder stays put', () => {
+    expect(act('src/lib', 'ArrowRight')).toBeNull();
+  });
+
+  test('left closes an open folder, else goes to the parent', () => {
+    expect(act('src', 'ArrowLeft')).toEqual({ toggle: 'src' });
+    expect(act('src/index.ts', 'ArrowLeft')).toEqual({ focus: 'src' });
+    expect(act('README.md', 'ArrowLeft')).toBeNull();
+  });
+
+  test('home and end go to the first and last row', () => {
+    expect(act('src', 'Home')).toEqual({ focus: 'docs' });
+    expect(act('src', 'End')).toEqual({ focus: 'README.md' });
+  });
+
+  test('a row that is gone, or any other key, does nothing', () => {
+    expect(act('gone.ts', 'ArrowDown')).toBeNull();
+    expect(act('src', 'Enter')).toBeNull();
+  });
+});
+
+describe('absolutePath', () => {
+  test('joins with the separator the root uses', () => {
+    expect(absolutePath('/home/me/app', 'src/index.ts')).toBe('/home/me/app/src/index.ts');
+    expect(absolutePath('C:\\me\\app', 'src/index.ts')).toBe('C:\\me\\app\\src\\index.ts');
+  });
+  test('a root that ends in its separator does not double it', () => {
+    expect(absolutePath('/', 'etc/hosts')).toBe('/etc/hosts');
+    expect(absolutePath('C:\\', 'a.txt')).toBe('C:\\a.txt');
   });
 });

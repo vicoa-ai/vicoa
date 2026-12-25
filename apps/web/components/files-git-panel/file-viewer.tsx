@@ -1,19 +1,23 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import dynamic from 'next/dynamic';
 import hljs from 'highlight.js';
-import { Download, ExternalLink } from 'lucide-react';
+import { Download } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import type { FileViewState } from './use-files-tab';
-import type { OpenApp } from './rpc';
 import type { DiffNav } from './diff-editor';
-import { imageMimeType, isHtmlPath, isMarkdownPath, languageForFile } from './file-icon';
+import { CsvTable } from './csv-table';
+import { imageMimeType, isCsvPath, isHtmlPath, isMarkdownPath, languageForFile, mediaMimeType } from './file-icon';
 import { HtmlPreview } from './html-preview';
 import { FileTypeIcon } from './file-type-icon';
 import { MarkdownPreview } from './markdown-preview';
+import { openActionLabel } from './open-in-apps';
+import { OpenAppIcon } from './open-in-app-icons';
 import { PANEL_BG, SCROLL_STYLE } from './styles';
 import { SCROLL_PERSIST_MS } from './cm-scroll';
+import { useFileBlob } from './use-file-blob';
 import { useOpenIn } from './use-open-in';
 
 // CodeMirror is loaded only when a file is actually edited, keeping it out of
@@ -51,82 +55,41 @@ function basename(path: string): string {
   return i < 0 ? path : path.slice(i + 1);
 }
 
-/**
- * What a tab shows when Vicoa has no way to render the file — the `.xlsx` the
- * agent just generated, a 40 MB log. This is the moment the user wants the
- * file *somewhere else*, so the two ways out sit right here instead of in a
- * menu: hand it to the OS's default app, or reveal it in the file manager.
- * Pure — `UnviewablePlaceholder` below supplies the apps from the machine.
- */
-function UnviewableCard({
-  path,
-  message,
-  size,
-  defaultApp,
-  fileManager,
-  error,
-  onOpen,
-  onDownload,
+/** One way out of {@link UnviewablePlaceholder}: a short word on the button, the
+ *  whole sentence in its tooltip. */
+function CardAction({
+  icon,
+  text,
+  label,
+  onClick,
 }: {
-  path: string;
-  message: string;
-  size?: number;
-  /** The machine's rows of each kind; absent when it offers none (no machine,
-   * or a daemon without `open-in`), which leaves just the message. */
-  defaultApp?: OpenApp;
-  fileManager?: OpenApp;
-  error: string | null;
-  onOpen: (appId: string) => void;
-  /** Save the file to this device. Absent when the panel can't offer it. */
-  onDownload?: () => void;
+  icon: ReactNode;
+  text: string;
+  label: string;
+  onClick: () => void;
 }) {
-  const name = basename(path);
   return (
-    <div className="flex h-full flex-col items-center justify-center gap-3 px-4 text-center font-mono">
-      <FileTypeIcon fileName={name} size={40} />
-      <div className="min-w-0 max-w-full">
-        <div className="truncate text-sm text-foreground">{name}</div>
-        <div className="text-xs text-muted-foreground">
-          {message}
-          {size !== undefined && ` · ${formatBytes(size)}`}
-        </div>
-      </div>
-      {(defaultApp || fileManager || onDownload) && (
-        <div className="mt-1 flex flex-col items-center gap-1">
-          {defaultApp && (
-            <Button size="sm" onClick={() => onOpen(defaultApp.id)}>
-              <ExternalLink />
-              Open with default app
-            </Button>
-          )}
-          {onDownload && (
-            // The default app opens on the session's machine, which is no help
-            // from a phone or a browser on another computer; the download is
-            // the way out that always lands the file on this device.
-            <Button size="sm" variant={defaultApp ? 'outline' : 'default'} onClick={onDownload}>
-              <Download />
-              Download
-            </Button>
-          )}
-          {fileManager && (
-            <Button
-              size="sm"
-              variant="link"
-              className="text-xs font-normal text-muted-foreground"
-              onClick={() => onOpen(fileManager.id)}
-            >
-              Reveal in {fileManager.label}
-            </Button>
-          )}
-        </div>
-      )}
-      {error && <div className="text-[11px] text-red-600 dark:text-red-400">{error}</div>}
-    </div>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button size="sm" variant="soft" className="text-xs font-normal" aria-label={label} onClick={onClick}>
+          {icon}
+          {text}
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent side="bottom" className="border border-menu-border bg-menu text-menu-foreground shadow-md">
+        {label}
+      </TooltipContent>
+    </Tooltip>
   );
 }
 
-/** {@link UnviewableCard} wired to the session's machine — the same daemon
- * RPCs as the "Open in ▾" menu, so an old daemon degrades to the message. */
+/**
+ * What a tab shows when Vicoa has no way to render the file — the `.xlsx` the
+ * agent just generated, a 40 MB log. This is the moment the user wants the
+ * file *somewhere else*, so the ways out sit right here, side by side: hand it
+ * to the default app, save it, or reveal it in the file manager. A machine
+ * without `open-in` offers only the download.
+ */
 function UnviewablePlaceholder({
   path,
   message,
@@ -140,24 +103,93 @@ function UnviewablePlaceholder({
   size?: number;
   machineId: string | null;
   cwd: string | null;
+  /** Save the file to this device. Absent when the panel can't offer it. */
   onDownload?: () => void;
 }) {
-  const noop = useCallback(() => {}, []);
-  const { apps, error, setError, openWith } = useOpenIn({ machineId, cwd, path }, noop);
+  const { apps, openWith } = useOpenIn({ machineId, cwd, path });
+  const defaultApp = apps.find((app) => app.kind === 'default');
+  const fileManager = apps.find((app) => app.kind === 'file-manager');
+  const name = basename(path);
   return (
-    <UnviewableCard
-      path={path}
-      message={message}
-      size={size}
-      defaultApp={apps.find((app) => app.kind === 'default')}
-      fileManager={apps.find((app) => app.kind === 'file-manager')}
-      error={error}
-      onOpen={(appId) => {
-        setError(null);
-        openWith(appId);
-      }}
-      onDownload={onDownload}
-    />
+    <div className="flex h-full flex-col items-center justify-center gap-3 px-4 text-center font-mono">
+      <FileTypeIcon fileName={name} size={40} />
+      <div className="min-w-0 max-w-full">
+        <div className="truncate text-sm text-foreground">{name}</div>
+        <div className="mt-0.5 text-xs text-muted-foreground">
+          {message}
+          {size !== undefined && ` · ${formatBytes(size)}`}
+        </div>
+      </div>
+      <div className="mt-2 flex flex-wrap justify-center gap-2 empty:hidden">
+        {defaultApp && (
+          <CardAction
+            icon={<OpenAppIcon app={defaultApp} />}
+            text="Open"
+            label={openActionLabel(defaultApp)}
+            onClick={() => openWith(defaultApp.id)}
+          />
+        )}
+        {onDownload && (
+          <CardAction
+            icon={<Download className="text-muted-foreground" />}
+            text="Download"
+            label="Download to this device"
+            onClick={onDownload}
+          />
+        )}
+        {fileManager && (
+          <CardAction
+            icon={<OpenAppIcon app={fileManager} />}
+            text={fileManager.label}
+            label={openActionLabel(fileManager)}
+            onClick={() => openWith(fileManager.id)}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** A project image, or the open-elsewhere card when the browser can't draw it
+ *  (a damaged file, a format it doesn't know). */
+function ImagePreview({
+  path,
+  src,
+  size,
+  machineId,
+  cwd,
+  onDownload,
+}: {
+  path: string;
+  src: string;
+  size: number;
+  machineId: string | null;
+  cwd: string | null;
+  onDownload?: () => void;
+}) {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  if (failedSrc === src) {
+    return (
+      <UnviewablePlaceholder
+        path={path}
+        message="Can't show this image here"
+        size={size}
+        machineId={machineId}
+        cwd={cwd}
+        onDownload={onDownload}
+      />
+    );
+  }
+  return (
+    <div className={`flex flex-col items-center justify-center h-full p-4 gap-3 overflow-auto ${SCROLL_STYLE}`}>
+      <img
+        src={src}
+        alt={basename(path)}
+        className="max-w-full max-h-[90%] object-contain"
+        onError={() => setFailedSrc(src)}
+      />
+      <div className="text-xs text-muted-foreground font-mono">{formatBytes(size)}</div>
+    </div>
   );
 }
 
@@ -210,6 +242,66 @@ function VideoPreview({
   );
 }
 
+/** A PDF or an audio file, drawn by the browser from the whole file. */
+function MediaPreview({
+  path,
+  mime,
+  version,
+  machineId,
+  cwd,
+  onDownload,
+}: {
+  path: string;
+  mime: string;
+  version: object | null;
+  machineId: string | null;
+  cwd: string | null;
+  onDownload?: () => void;
+}) {
+  const blob = useFileBlob({ machineId, cwd, path, mime, version });
+  const isPdf = mime === 'application/pdf';
+  const [failed, setFailed] = useState(false);
+  const url = blob.kind === 'ready' ? blob.url : null;
+  useEffect(() => setFailed(false), [url]);
+
+  if (blob.kind === 'loading') {
+    return (
+      <div className="flex h-full items-center justify-center font-mono text-xs text-muted-foreground">
+        {blob.total === null ? 'Loading…' : `Loading ${formatBytes(blob.received)} of ${formatBytes(blob.total)}`}
+      </div>
+    );
+  }
+  if (blob.kind !== 'ready' || failed || (isPdf && !navigator.pdfViewerEnabled)) {
+    const message =
+      blob.kind === 'too_large'
+        ? 'Too large to preview here'
+        : blob.kind === 'error'
+          ? `Couldn't load this file: ${blob.message}`
+          : isPdf
+            ? "This browser can't show a PDF here"
+            : "Can't play this audio here";
+    return (
+      <UnviewablePlaceholder
+        path={path}
+        message={message}
+        size={blob.kind === 'error' ? undefined : blob.size}
+        machineId={machineId}
+        cwd={cwd}
+        onDownload={onDownload}
+      />
+    );
+  }
+  if (isPdf) return <iframe title={basename(path)} src={blob.url} className="h-full w-full border-0" />;
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-3 p-4 font-mono">
+      <FileTypeIcon fileName={basename(path)} size={40} />
+      <div className="max-w-full truncate text-sm text-foreground">{basename(path)}</div>
+      <audio src={blob.url} controls className="w-full max-w-md dark:[color-scheme:dark]" onError={() => setFailed(true)} />
+      <div className="text-xs text-muted-foreground">{formatBytes(blob.size)}</div>
+    </div>
+  );
+}
+
 function ErrorMessage({ code }: { code: string }) {
   const messageByCode: Record<string, string> = {
     path_not_found: 'File no longer exists',
@@ -231,8 +323,7 @@ function ErrorMessage({ code }: { code: string }) {
 export function FileViewer({
   state,
   wrap,
-  markdownSource = false,
-  htmlSource = false,
+  source = false,
   diffSideBySide = false,
   revealLine,
   onRevealed,
@@ -246,9 +337,8 @@ export function FileViewer({
 }: {
   state: FileViewState;
   wrap: boolean;
-  markdownSource?: boolean;
-  /** Show an HTML file as its source instead of the rendered page. */
-  htmlSource?: boolean;
+  /** Show a file that has a rendered form (markdown, HTML, CSV) as its source. */
+  source?: boolean;
   /** The session's machine and project directory — lets a file Vicoa can't
    * render offer "open with default app" / "reveal" on that machine. Either
    * `null` (no machine, or not wired) hides those. */
@@ -279,6 +369,22 @@ export function FileViewer({
    * meaningful in diff mode; `null` on any other surface / teardown). */
   onDiffNav?: (nav: DiffNav | null) => void;
 }) {
+  // Ahead of the loading skeleton: a refresh must not take away the PDF being
+  // read or the audio being played.
+  const media = mediaMimeType(basename(state.path));
+  if (media && !state.error) {
+    return (
+      <MediaPreview
+        key={state.path}
+        path={state.path}
+        mime={media}
+        version={state.result}
+        machineId={machineId}
+        cwd={cwd}
+        onDownload={onDownload}
+      />
+    );
+  }
   if (state.loading) {
     return (
       <div className="h-full p-3 space-y-2 animate-pulse">
@@ -328,14 +434,14 @@ export function FileViewer({
   if (result.is_binary && result.encoding === 'base64') {
     const mime = imageMimeType(state.path) ?? 'application/octet-stream';
     return (
-      <div className={`flex flex-col items-center justify-center h-full p-4 gap-3 overflow-auto ${SCROLL_STYLE}`}>
-        <img
-          src={`data:${mime};base64,${result.content}`}
-          alt={basename(state.path)}
-          className="max-w-full max-h-[90%] object-contain"
-        />
-        <div className="text-xs text-muted-foreground font-mono">{formatBytes(result.size)}</div>
-      </div>
+      <ImagePreview
+        path={state.path}
+        src={`data:${mime};base64,${result.content}`}
+        size={result.size}
+        machineId={machineId}
+        cwd={cwd}
+        onDownload={onDownload}
+      />
     );
   }
 
@@ -355,14 +461,14 @@ export function FileViewer({
   const isSvg = state.path.toLowerCase().endsWith('.svg');
   if (isSvg) {
     return (
-      <div className={`flex flex-col items-center justify-center h-full p-4 gap-3 overflow-auto ${SCROLL_STYLE}`}>
-        <img
-          src={`data:image/svg+xml,${encodeURIComponent(result.content)}`}
-          alt={basename(state.path)}
-          className="max-w-full max-h-[90%] object-contain"
-        />
-        <div className="text-xs text-muted-foreground font-mono">{formatBytes(result.size)}</div>
-      </div>
+      <ImagePreview
+        path={state.path}
+        src={`data:image/svg+xml,${encodeURIComponent(result.content)}`}
+        size={result.size}
+        machineId={machineId}
+        cwd={cwd}
+        onDownload={onDownload}
+      />
     );
   }
 
@@ -405,11 +511,17 @@ export function FileViewer({
     // else fall through to the editor (editable) / read-only source below.
   }
 
-  if (isHtmlPath(basename(state.path)) && !htmlSource && state.viewMode !== 'diff') {
+  if (isCsvPath(basename(state.path)) && !source && state.viewMode !== 'diff') {
+    return (
+      <CsvTable name={basename(state.path)} content={state.draft ?? result.content} truncated={result.truncated} />
+    );
+  }
+
+  if (isHtmlPath(basename(state.path)) && !source && state.viewMode !== 'diff') {
     return <HtmlPreview content={state.draft ?? result.content} path={state.path} machineId={machineId} cwd={cwd} />;
   }
 
-  if (isMarkdownPath(basename(state.path)) && !markdownSource) {
+  if (isMarkdownPath(basename(state.path)) && !source) {
     // Editable markdown → the live-preview editor: edit the rendered document in
     // place, no source↔preview toggle. The buffer stays exact markdown, so the
     // same draft/save engine drives it. Non-editable markdown (truncated file /

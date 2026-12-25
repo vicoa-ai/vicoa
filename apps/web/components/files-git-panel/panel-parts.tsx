@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { AlertTriangle, Check, ChevronDown, ChevronRight, Loader2, RotateCcw } from 'lucide-react';
 import { NO_DRAG } from '@/lib/app-region';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -91,7 +91,7 @@ export function GitMenuItem({
     <button
       type="button"
       onClick={onClick}
-      className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-foreground hover:bg-muted/40"
+      className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-xs text-foreground hover:bg-muted/40"
     >
       <span className="text-muted-foreground">{icon}</span>
       <span className="flex-1">{label}</span>
@@ -101,8 +101,8 @@ export function GitMenuItem({
 }
 
 /** The open file's project-relative path as clickable folder crumbs + filename.
- *  Left-truncates (filename stays visible): the crumb row is right-anchored and
- *  clips its overflow on the left. Folder crumbs reveal that folder. */
+ *  A path too long for the row is scrolled to its end, so the filename is what
+ *  stays visible. Folder crumbs reveal that folder. */
 export function FileBreadcrumb({
   path,
   onOpenDir,
@@ -111,8 +111,24 @@ export function FileBreadcrumb({
   onOpenDir: (dirPath: string) => void;
 }) {
   const segments = path.split('/').filter(Boolean);
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    const toEnd = () => {
+      el.scrollLeft = el.scrollWidth;
+    };
+    toEnd();
+    const observer = new ResizeObserver(toEnd);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [path]);
   return (
-    <div className={`flex min-w-0 flex-1 items-center overflow-x-auto ${TAB_SCROLL_STYLE}`} style={NO_DRAG}>
+    <div
+      ref={scrollerRef}
+      className={`flex min-w-0 flex-1 items-center overflow-x-auto ${TAB_SCROLL_STYLE}`}
+      style={NO_DRAG}
+    >
       <div className="flex items-center gap-1 whitespace-nowrap text-xs font-mono">
         {segments.map((seg, i) => {
           const isLast = i === segments.length - 1;
@@ -126,7 +142,7 @@ export function FileBreadcrumb({
                 <button
                   type="button"
                   onClick={() => onOpenDir(dirPath)}
-                  className="flex-shrink-0 text-muted-foreground hover:text-foreground"
+                  className="flex-shrink-0 cursor-pointer text-muted-foreground hover:text-foreground"
                   title={`Reveal ${dirPath}`}
                 >
                   {seg}
@@ -137,6 +153,52 @@ export function FileBreadcrumb({
         })}
       </div>
     </div>
+  );
+}
+
+export function DownloadBanner({
+  download,
+  onCancel,
+  onDismiss,
+}: {
+  download: FileDownloadStatus;
+  onCancel: () => void;
+  onDismiss: () => void;
+}) {
+  return (
+    <>
+      {download.kind === 'downloading' && (
+        <div className="flex items-center gap-2 border-b border-border bg-muted/40 px-3 py-1.5 text-xs text-foreground flex-shrink-0">
+          <Loader2 className="h-3.5 w-3.5 flex-shrink-0 animate-spin" />
+          <span className="min-w-0 flex-1 truncate">
+            Downloading {basename(download.path)}
+            {download.total
+              ? ` · ${Math.floor((download.received / download.total) * 100)}%`
+              : '…'}
+          </span>
+          <button
+            onClick={onCancel}
+            className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-muted"
+          >
+            Cancel
+          </button>
+        </div>
+      )}
+      {download.kind === 'error' && (
+        <div className="flex items-center gap-2 border-b border-red-300 bg-red-100 px-3 py-1.5 text-xs text-red-900 flex-shrink-0 dark:border-red-500/40 dark:bg-red-950/40 dark:text-red-200">
+          <AlertTriangle className="h-3.5 w-3.5 flex-shrink-0" />
+          <span className="min-w-0 flex-1">
+            Couldn’t download {basename(download.path)}: {download.message}
+          </span>
+          <button
+            onClick={onDismiss}
+            className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-red-500/20"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -183,37 +245,7 @@ export function FileBanners({
           <span className="min-w-0 flex-1">Couldn’t save: {saveErrorMessage(file.saveError)}</span>
         </div>
       )}
-      {download.kind === 'downloading' && (
-        <div className="flex items-center gap-2 border-b border-border bg-muted/40 px-3 py-1.5 text-xs text-foreground flex-shrink-0">
-          <Loader2 className="h-3.5 w-3.5 flex-shrink-0 animate-spin" />
-          <span className="min-w-0 flex-1 truncate">
-            Downloading {basename(download.path)}
-            {download.total
-              ? ` · ${Math.floor((download.received / download.total) * 100)}%`
-              : '…'}
-          </span>
-          <button
-            onClick={onCancelDownload}
-            className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-muted"
-          >
-            Cancel
-          </button>
-        </div>
-      )}
-      {download.kind === 'error' && (
-        <div className="flex items-center gap-2 border-b border-red-300 bg-red-100 px-3 py-1.5 text-xs text-red-900 flex-shrink-0 dark:border-red-500/40 dark:bg-red-950/40 dark:text-red-200">
-          <AlertTriangle className="h-3.5 w-3.5 flex-shrink-0" />
-          <span className="min-w-0 flex-1">
-            Couldn’t download {basename(download.path)}: {download.message}
-          </span>
-          <button
-            onClick={onDismissDownload}
-            className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-red-500/20"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
+      <DownloadBanner download={download} onCancel={onCancelDownload} onDismiss={onDismissDownload} />
     </>
   );
 }
