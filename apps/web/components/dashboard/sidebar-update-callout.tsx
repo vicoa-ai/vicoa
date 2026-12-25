@@ -132,7 +132,10 @@ function descriptionLinesFor(view: UpdateBannerView): string[] {
   return [`${formatVersion(view.version)} is ready to install.`, UPGRADE_WARNING];
 }
 
-/** What's New (bordered secondary) + the state's primary action, two equal columns. */
+/**
+ * What's New (bordered secondary) + the state's primary action: two equal
+ * columns, or full-width rows when the sidebar is too narrow for both labels.
+ */
 function CalloutActions({
   primaryLabel,
   onPrimary,
@@ -141,7 +144,7 @@ function CalloutActions({
   onPrimary: () => void;
 }) {
   return (
-    <div className="flex gap-2">
+    <div className="flex flex-wrap gap-2">
       <Button
         variant="outline"
         size="sm"
