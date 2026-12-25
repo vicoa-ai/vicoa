@@ -31,6 +31,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import useSWR from 'swr';
 import { Bot, ChevronDown, Loader2, Plus } from 'lucide-react';
 
+import { LoadError } from '@/components/dashboard/load-error';
 import { DesktopCollapsedLead } from '@/components/desktop/window-chrome';
 import { Button } from '@/components/ui/button';
 import {
@@ -55,10 +56,12 @@ import {
 } from '@/lib/agent-catalog';
 import { nextAgentName } from '@/lib/agent-owners';
 import { DRAG_REGION, NO_DRAG } from '@/lib/app-region';
-import type { AgentProfile, TeamSummary } from '@/lib/backend-api';
+import { refusalReason, type AgentProfile, type TeamSummary } from '@/lib/backend-api';
+import { useRetryingLoad } from '@/lib/hooks/use-retrying-load';
 import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
 import { isDesktopLocal } from '@/lib/runtime-config';
 import { canManageTeam } from '@/lib/team-settings';
+import { toast } from '@/lib/toast';
 import { TEAMS_KEY } from '@/lib/use-team-invitations';
 import { AgentDetailPanel } from './components/agent-detail-panel';
 import { AgentList } from './components/agent-list';
@@ -83,7 +86,6 @@ function AgentsPageInner() {
   const [profiles, setProfiles] = useState<AgentProfile[]>([]);
   const [catalog, setCatalog] = useState<AgentCatalog>(AGENT_CATALOG_FALLBACK);
   const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<AgentProfile | null>(null);
@@ -95,26 +97,19 @@ function AgentsPageInner() {
   // Teams whose list the caller may add to (owner/admin).
   const adminTeams = useMemo(() => (teams ?? []).filter((t) => canManageTeam(t.role)), [teams]);
 
+  const load = useCallback(async () => {
+    if (!api) return;
+    // No auto-select: the list is the landing view, same as automations.
+    // At full width each row carries its config, description and run count,
+    // which is the overview you want before picking one.
+    setProfiles(await api.listAgentProfiles());
+    setIsLoading(false);
+  }, [api]);
+  const { failure: loadFailure, retry: retryLoad } = useRetryingLoad(load);
+
   useEffect(() => {
     if (!api) return;
     let cancelled = false;
-    (async () => {
-      try {
-        const list = await api.listAgentProfiles();
-        if (cancelled) return;
-        setProfiles(list);
-        // No auto-select: the list is the landing view, same as automations.
-        // At full width each row carries its config, description and run count,
-        // which is the overview you want before picking one.
-        setError(null);
-      } catch (err) {
-        if (!cancelled) {
-          setError(err instanceof Error ? err.message : 'Failed to load agents.');
-        }
-      } finally {
-        if (!cancelled) setIsLoading(false);
-      }
-    })();
     api
       .getAgentCatalog()
       .then((fresh) => !cancelled && setCatalog(fresh))
@@ -144,7 +139,6 @@ function AgentsPageInner() {
   const handleCreate = useCallback(async (teamId: string | null = null) => {
     if (!api) return;
     setCreating(true);
-    setError(null);
     try {
       // Named "New agent 2", "New agent 3"… because the name is unique per
       // owner and a second unnamed create would otherwise 409.
@@ -157,7 +151,8 @@ function AgentsPageInner() {
       setProfiles((prev) => [...prev, created]);
       setSelectedId(created.id);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create agent.');
+      console.error('Failed to create agent:', err);
+      toast.error("Couldn't create the agent", { description: refusalReason(err) });
     } finally {
       setCreating(false);
     }
@@ -177,8 +172,9 @@ function AgentsPageInner() {
     try {
       await api.deleteAgentProfile(target.id);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to delete agent.');
+      console.error('Failed to delete agent:', err);
       setProfiles(before);
+      toast.error(`Couldn't delete “${target.name}”`, { description: refusalReason(err) });
     }
   }, [api, deleteTarget, profiles]);
 
@@ -295,13 +291,9 @@ function AgentsPageInner() {
           </div>
         </div>
 
-        {error && (
-          <div className="border-b border-border bg-destructive/10 px-4 py-2 text-sm text-destructive">
-            {error}
-          </div>
-        )}
-
-        {isLoading ? (
+        {isLoading && loadFailure ? (
+          <LoadError title="Couldn't load your agents" failure={loadFailure} onRetry={retryLoad} />
+        ) : isLoading ? (
           <div className="flex flex-1 items-center justify-center text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin" />
           </div>

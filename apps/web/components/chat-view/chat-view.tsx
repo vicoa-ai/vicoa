@@ -18,8 +18,10 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
 import { AgentInstanceDetail, MessageResponse, SessionInstanceMetadata } from '@/lib/backend-api';
 import { getInstanceDetail, postInstanceMessage } from '@/lib/agent-instance-api';
+import { recordLoadFailure, shouldShowLoadFailure, type LoadFailure } from '@/lib/load-failure';
 import { getMessageStore } from '@/lib/message-store';
 import { useMessageStoreEntry } from '@/lib/hooks/use-message-store-entry';
+import { useScheduledRetry } from '@/lib/hooks/use-retrying-load';
 import { useMessageStream, type MessageDelivery } from '@/lib/hooks/use-ws-stream';
 import { getWsClient, type InstanceBody, type UpdatePayload } from '@/lib/ws-client';
 import { extractMessageOptions, formatTaskNotifications } from '@/components/ui/message-markdown-utils';
@@ -43,6 +45,7 @@ import {
 } from '@/components/dashboard/session-transcript';
 import { applyTurnFolds, computeTurnFolds, isTurnFoldKey } from '@/components/dashboard/turn-folds';
 import { PromptRail } from '@/components/chat-view/prompt-rail';
+import { LoadError } from '@/components/dashboard/load-error';
 import { getChatItemSearchText } from '@/lib/chat-search';
 import { buildForkTranscript, lastAgentMessage, saveForkContext } from '@/lib/fork-session';
 import { createAnnotation, saveAnnotationHandoff } from '@/lib/chat-annotations';
@@ -278,10 +281,12 @@ export function ChatView({
   const [accessLost, setAccessLost] = useState(false);
   useEffect(() => setAccessLost(false), [instanceId]);
   const hasOlderMessages = storeEntry?.hasOlder ?? false;
-  const [error, setError] = useState<string | null>(null);
+  const [loadFailure, setLoadFailure] = useState<LoadFailure | null>(null);
+  useEffect(() => setLoadFailure(null), [instanceId]);
+  const shownFailure = loadFailure && shouldShowLoadFailure(loadFailure) ? loadFailure : null;
   // Loading = nothing to paint yet and no failure to report. Derived, not
   // state: a cached session is never "loading", even before its revalidate.
-  const isLoading = !instance && !error && !accessLost;
+  const isLoading = !instance && !shownFailure && !accessLost;
   // What a stored copy says about the agent (running, waiting for an answer)
   // may be hours old, so nothing acts on it until the server has answered.
   const isStoredCopy = !!instance && storeEntry?.lastFetchedAt === 0;
@@ -917,8 +922,8 @@ export function ChatView({
     // instead of bleeding into the one now on screen.
     const targetId = instanceId;
     const load = async () => {
+      const startedAt = Date.now();
       try {
-        setError(null);
         const detail = await getInstanceDetail(targetId, {
           messageLimit: INITIAL_MESSAGE_PAGE_SIZE,
         });
@@ -932,6 +937,7 @@ export function ChatView({
           hasOlder: messages.length >= INITIAL_MESSAGE_PAGE_SIZE,
         });
         if (currentInstanceIdRef.current !== targetId) return;
+        setLoadFailure(null);
         if (detail.status === 'STARTING' || detail.status === 'ACTIVE') {
           setIsAgentThinking(true);
         }
@@ -942,10 +948,12 @@ export function ChatView({
         if (isGone) {
           // Not ours to see (any more): unshared, or deleted meanwhile.
           setAccessLost(true);
+          setLoadFailure(null);
           return;
         }
         console.error('Failed to fetch instance:', err);
-        setError(err instanceof Error ? err.message : 'Failed to fetch instance');
+        const failedAt = Date.now();
+        setLoadFailure((previous) => recordLoadFailure(previous, { error: err, startedAt, failedAt }));
       }
     };
     const fetch = { instanceId: targetId, done: load() };
@@ -954,6 +962,11 @@ export function ChatView({
     if (detailFetchRef.current === fetch) detailFetchRef.current = null;
   }, [instanceId]);
   refetchDetailRef.current = fetchInstanceDetail;
+
+  const retryFetch = useCallback(() => {
+    if (detailFetchRef.current?.instanceId !== instanceId) void fetchInstanceDetail();
+  }, [instanceId, fetchInstanceDetail]);
+  useScheduledRetry(loadFailure, retryFetch);
 
   // Someone else's session: a change to our access (a grant or share edited
   // or removed) or the relay evicting us from its watcher room means the role
@@ -2219,7 +2232,7 @@ export function ChatView({
   // longer the viewer's to read, and nothing on it would work.
   if (accessLost) {
     return (
-      <div className="flex h-64 flex-col items-center justify-center gap-1 text-center">
+      <div className="flex h-full flex-col items-center justify-center gap-1 p-6 pb-[12vh] text-center">
         <p className="text-sm text-foreground">This session is no longer available to you.</p>
         <p className="text-xs text-muted-foreground">
           It was deleted, or it is no longer shared with you.
@@ -2230,12 +2243,12 @@ export function ChatView({
 
   // Only a session with nothing to paint surfaces the error screen — when a
   // cached conversation is already on screen, a failed background revalidate
-  // must not blank it (the cache stays valid; the next fetch clears `error`).
+  // must not blank it (the cache stays valid).
   if (!instance) {
     return (
-      <div className="flex items-center justify-center h-64">
-        <div className="text-red-600">Error: {error || 'Instance not found'}</div>
-      </div>
+      shownFailure && (
+        <LoadError title="Couldn't load this session" failure={shownFailure} onRetry={fetchInstanceDetail} />
+      )
     );
   }
 
@@ -2829,7 +2842,7 @@ export function ChatView({
                 </button>
               </div>
             )}
-            {isStoredCopy && error && (
+            {isStoredCopy && loadFailure && (
               <div className="mb-2 text-xs text-yellow-600">
                 This is the copy saved on this device.{' '}
                 <button

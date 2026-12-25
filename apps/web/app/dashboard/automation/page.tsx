@@ -4,7 +4,9 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Check, Folders, ListFilter, Plus, Repeat } from 'lucide-react';
 import { AutomationIcon } from '@/components/dashboard/automation-icon';
+import { LoadError } from '@/components/dashboard/load-error';
 import { Button } from '@/components/ui/button';
+import { useRetryingLoad } from '@/lib/hooks/use-retrying-load';
 import {
   Dialog,
   DialogContent,
@@ -35,11 +37,14 @@ import {
 } from '@/lib/agent-catalog';
 import { useAgentProfiles } from '@/lib/use-agent-profiles';
 import { useProjects } from '@/lib/use-projects';
+import { machineDisplayName } from '@/lib/machine-display';
+import { toast } from '@/lib/toast';
 import { resolveWorktreeSpawn } from '@/lib/worktree-selection';
-import type {
-  AutomationResponse,
-  MachineSummary,
-  ProjectResponse,
+import {
+  refusalReason,
+  type AutomationResponse,
+  type MachineSummary,
+  type ProjectResponse,
 } from '@/lib/backend-api';
 import { DRAG_REGION, NO_DRAG } from '@/lib/app-region';
 import { DesktopCollapsedLead } from '@/components/desktop/window-chrome';
@@ -161,10 +166,6 @@ function AutomationPageInner() {
     () => getAutomationCache()?.catalog ?? AGENT_CATALOG_FALLBACK,
   );
   const [isLoading, setIsLoading] = useState(() => getAutomationCache() === null);
-  const [error, setError] = useState<string | null>(null);
-  // True while this mount has no cached rows — a background revalidate over
-  // already-painted cached rows must not raise a blocking error.
-  const coldStartRef = useRef(getAutomationCache() === null);
   const fromServerRef = useRef(getAutomationCache() !== null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [selection, setSelection] = useState<Selection>(null);
@@ -221,6 +222,7 @@ function AutomationPageInner() {
     fromServerRef.current = true;
     setAutomations(automationList);
     setMachines(sortMachinesOnlineFirst(machineList));
+    setIsLoading(false);
     return automationList;
   }, [api]);
 
@@ -238,15 +240,13 @@ function AutomationPageInner() {
   }, [api]);
 
   useEffect(() => {
-    if (!coldStartRef.current) return;
+    if (fromServerRef.current) return;
     let cancelled = false;
     void readStoredAutomations().then((stored) => {
       if (cancelled || !stored || fromServerRef.current) return;
-      coldStartRef.current = false;
       setAutomations(stored.automations);
       setMachines(stored.machines);
       setCatalog(stored.catalog);
-      setError(null);
       setIsLoading(false);
     });
     return () => {
@@ -254,35 +254,16 @@ function AutomationPageInner() {
     };
   }, []);
 
-  useEffect(() => {
-    if (!api) return;
-    let cancelled = false;
-    (async () => {
-      try {
-        // `isLoading` already reflects cache presence (skeleton only on a cold
-        // visit); this pass just revalidates without flipping back to loading.
-        setError(null);
-        await refresh();
-        api
-          .getAgentCatalog()
-          .then((fresh) => !cancelled && setCatalog(fresh))
-          .catch(() => {});
-      } catch (err) {
-        // Only surface the load error on a cold start; over cached rows the
-        // error banner would flash despite good data still being on screen.
-        if (!cancelled && coldStartRef.current) {
-          setError(err instanceof Error ? err.message : 'Failed to load automations');
-        } else if (!cancelled) {
-          console.error('Failed to revalidate automations:', err);
-        }
-      } finally {
-        if (!cancelled) setIsLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
+  const load = useCallback(async () => {
+    await refresh();
+    api
+      ?.getAgentCatalog()
+      .then(setCatalog)
+      .catch(() => {
+        /* the cached or baked-in catalog is already in state */
+      });
   }, [api, refresh]);
+  const { failure: loadFailure, retry: retryLoad } = useRetryingLoad(load);
 
   // Poll the machine list so liveness stays fresh while the tab is open.
   useEffect(() => {
@@ -401,6 +382,9 @@ function AutomationPageInner() {
         setSelection((sel) => (sel !== 'new' && sel?.id === updated.id ? updated : sel));
       } catch (err) {
         console.error('Failed to toggle automation:', err);
+        setAutomations((prev) => prev.map((x) => (x.id === a.id ? a : x)));
+        setSelection((sel) => (sel !== 'new' && sel?.id === a.id ? a : sel));
+        toast.error(`Couldn't ${next ? 'resume' : 'pause'} “${a.title}”`, { description: refusalReason(err) });
         void refresh();
       }
     },
@@ -409,7 +393,8 @@ function AutomationPageInner() {
 
   // Drag-to-reorder: `rendered` is one group's on-screen rows in their new
   // order. Move them now, then save the whole order (it is the viewer's own,
-  // so a collaborator's rows move too). On failure refetch rather than guess.
+  // so a collaborator's rows move too). On failure refetch too: the save may
+  // have landed.
   const reorder = useCallback(
     (rendered: string[]) => {
       if (!api) return;
@@ -420,6 +405,8 @@ function AutomationPageInner() {
         .catch((err) => {
           console.error('Failed to save automation order:', err);
           orderSaveRef.current = null;
+          setAutomations(automations);
+          toast.error("Couldn't save the new order", { description: refusalReason(err) });
           void refresh();
         })
         .finally(() => {
@@ -441,6 +428,7 @@ function AutomationPageInner() {
       } catch (err) {
         console.error('Failed to delete automation:', err);
         setAutomations(before);
+        toast.error(`Couldn't delete “${a.title}”`, { description: refusalReason(err) });
       }
     },
     [api, automations],
@@ -471,7 +459,6 @@ function AutomationPageInner() {
       const machineId = a.machine_id;
       if (!api || !machineId) return;
       setBusyId(a.id);
-      setError(null);
       // Open this automation's panel (if not already) so the run surfaces in
       // its Run history.
       setSelection((sel) => (sel !== 'new' && sel?.id === a.id ? sel : a));
@@ -515,7 +502,8 @@ function AutomationPageInner() {
           await api
             .recordAutomationRun(a.id, { status: 'failed', detail: String(result.error) })
             .catch(() => {});
-          setError(String(result.error));
+          console.error('Failed to run automation:', result.error);
+          toast.error(`Couldn't run “${a.title}”`);
           setHistoryKey((k) => k + 1);
           void refresh();
           return;
@@ -557,14 +545,21 @@ function AutomationPageInner() {
             detail: code,
           })
           .catch(() => {});
-        setError(offline ? 'Machine is offline — run could not start.' : `Run failed: ${code}`);
+        console.error('Failed to run automation:', err);
+        const machine = machines.find((m) => m.machine_id === machineId);
+        toast.error(`Couldn't run “${a.title}”`, {
+          description:
+            code === 'no_handler'
+              ? `${machine ? machineDisplayName(machine) : 'Its machine'} is offline.`
+              : refusalReason(err),
+        });
         setHistoryKey((k) => k + 1);
         void refresh();
       } finally {
         setBusyId(null);
       }
     },
-    [api, refresh, agentProfiles, continueSession],
+    [api, refresh, agentProfiles, machines, continueSession],
   );
 
   const selectedId = selection && selection !== 'new' ? selection.id : null;
@@ -824,13 +819,9 @@ function AutomationPageInner() {
           </div>
         </div>
 
-        {error && (
-          <div className="border-b border-border bg-destructive/10 px-4 py-2 text-sm text-destructive">
-            {error}
-          </div>
-        )}
-
-        {isLoading ? (
+        {isLoading && loadFailure ? (
+          <LoadError title="Couldn't load your automations" failure={loadFailure} onRetry={retryLoad} />
+        ) : isLoading ? (
           <AutomationListSkeleton />
         ) : projectFilter.size === 0 && automations.length === 0 ? (
           <AutomationEmptyState
