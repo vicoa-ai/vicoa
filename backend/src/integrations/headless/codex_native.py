@@ -1063,6 +1063,7 @@ class CodexNativeRunner:
         if self.session is None:
             return
         try:
+            await self.session.load_custom_model_server()
             await self.session.discover_and_report_models()
         except asyncio.CancelledError:
             raise

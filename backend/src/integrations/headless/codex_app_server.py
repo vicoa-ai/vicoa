@@ -32,6 +32,11 @@ from integrations.headless.codex.commands import (
     goal_end_notice,
     review_target,
 )
+from integrations.headless.codex.errors import (
+    RETRY_NOTICE,
+    custom_model_server,
+    model_server_note,
+)
 from integrations.headless.codex.item_renderer import render_item
 from integrations.headless.codex.permission import (
     DECISION_CANCEL,
@@ -73,6 +78,7 @@ _AUQ_TIMEOUT_SECONDS = 24 * 60 * 60
 # control RPCs. A stall in any of them used to hang the caller forever.
 _TURN_START_TIMEOUT = 90.0
 _MODEL_LIST_TIMEOUT = 10.0
+_CONFIG_READ_TIMEOUT = 10.0
 _INTERRUPT_TIMEOUT = 10.0
 _STEER_TIMEOUT = 10.0
 _GOAL_TIMEOUT = 10.0
@@ -257,6 +263,10 @@ class CodexAppServerSession:
         # them.
         self._completed_before_start: "set[Optional[str]]" = set()
         self.goal_status: Optional[str] = None
+        self._model_provider: Optional[str] = None
+        self._custom_model_server: Optional[str] = None
+        self._retry_noted_turn_id: Optional[str] = None
+        self._shown_turn_error: Optional[tuple[Optional[str], Optional[str]]] = None
         # Commands codex has running: item id -> (turn id, process id).
         self._running_commands: Dict[str, tuple[str, str]] = {}
         # True between sending ``turn/start`` and it resolving (or failing).
@@ -349,6 +359,7 @@ class CodexAppServerSession:
                     {"threadId": self.thread_id, "cwd": self.cwd},
                 )
                 self.thread_id = result.get("thread", {}).get("id", self.thread_id)
+                self._model_provider = result.get("modelProvider")
                 # Resuming can hand back a different id; persist so the *next*
                 # resume targets the thread codex actually continued.
                 if report:
@@ -369,6 +380,7 @@ class CodexAppServerSession:
 
         result = await self.transport.send_request("thread/start", {"cwd": self.cwd})
         self.thread_id = result["thread"]["id"]
+        self._model_provider = result.get("modelProvider")
         if report:
             await self.report_started()
 
@@ -397,6 +409,20 @@ class CodexAppServerSession:
                 raise  # we were cancelled, not the POST
         except Exception:  # noqa: BLE001, S110 - a failed display POST must not block replies
             pass
+
+    async def load_custom_model_server(self) -> None:
+        """Asked ahead of time: the read loop waits for each notification's
+        handler, so a request sent while handling a failed turn would never see
+        its answer."""
+        try:
+            result = await self.transport.send_request(
+                "config/read", {"cwd": self.cwd}, timeout=_CONFIG_READ_TIMEOUT
+            )
+            self._custom_model_server = custom_model_server(
+                self._model_provider, result.get("config") or {}
+            )
+        except Exception as exc:
+            logger.info("codex session: config/read unavailable (%s)", exc)
 
     async def discover_and_report_models(self) -> None:
         """Query codex ``model/list`` and PATCH the machine's real models onto
@@ -491,7 +517,7 @@ class CodexAppServerSession:
             params["effort"] = self.effort
         params.update(self._permission_mode_overrides())
         await self._run_open_turn(
-            completed, "turn/start", params, failure="Codex turn failed to start"
+            completed, "turn/start", params, failure="Codex couldn't start"
         )
 
     async def compact(self) -> None:
@@ -1228,7 +1254,7 @@ class CodexAppServerSession:
             # arrive because the request was rejected upstream (e.g. model
             # not allowed on the user's auth tier) — without this, the user
             # types a message and nothing happens, ever.
-            await self._send_error_to_vicoa(error, prefix="Codex turn failed")
+            await self._show_turn_error(turn_id, error)
         # With an active goal codex goes straight on to its next turn.
         turn_end = status == "completed" and self.goal_status != GOAL_ACTIVE
         await self._set_status(_STATUS_AWAITING_INPUT, turn_end=turn_end)
@@ -1356,17 +1382,38 @@ class CodexAppServerSession:
             )
 
     async def _handle_error_notification(self, params: Dict[str, Any]) -> None:
-        # codex emits the raw error mid-turn before turn/completed; if it
-        # will retry we don't want to spam the chat, so check willRetry.
-        if params.get("willRetry"):
-            logger.info(
-                "codex session: error notification (will retry): %s",
-                params.get("error"),
-            )
+        error = params.get("error") or {}
+        turn_id = params.get("turnId")
+        if not self._is_this_thread(params):
+            logger.info("codex session: error in a sub-agent's thread: %s", error)
             return
-        await self._send_error_to_vicoa(params.get("error") or {}, prefix="Codex error")
+        if params.get("willRetry"):
+            logger.info("codex session: error notification (will retry): %s", error)
+            if turn_id != self._retry_noted_turn_id:
+                self._retry_noted_turn_id = turn_id
+                await self._post_agent_message(RETRY_NOTICE)
+            return
+        await self._show_turn_error(turn_id, error)
 
-    async def _send_error_to_vicoa(self, error: Dict[str, Any], *, prefix: str) -> None:
+    async def _show_turn_error(
+        self, turn_id: Optional[str], error: Dict[str, Any]
+    ) -> None:
+        """Codex sends a failed turn's error twice, in ``error`` and again in
+        ``turn/completed``; the chat gets it once."""
+        shown = (turn_id, error.get("message"))
+        if shown == self._shown_turn_error:
+            return
+        self._shown_turn_error = shown
+        server = self._custom_model_server
+        await self._send_error_to_vicoa(
+            error,
+            prefix="Codex error",
+            note=model_server_note(server) if server else None,
+        )
+
+    async def _send_error_to_vicoa(
+        self, error: Dict[str, Any], *, prefix: str, note: Optional[str] = None
+    ) -> None:
         message = error.get("message") if isinstance(error, dict) else None
         if not message:
             message = str(error)
@@ -1385,7 +1432,9 @@ class CodexAppServerSession:
                 message = inner
         except (ValueError, TypeError):
             pass
-        body = f"⚠️ **{prefix}**\n\n{message}"
+        body = f"⚠️ **{prefix}:** {message}"
+        if note:
+            body += f"\n\n{note}"
         logger.warning("codex session: surfacing error to vicoa: %s", message)
         try:
             await self._wait_agent_post_gate()
