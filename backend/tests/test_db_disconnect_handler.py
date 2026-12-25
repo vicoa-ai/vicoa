@@ -85,7 +85,7 @@ def test_http_disconnect_answers_503_with_retry_after(client: TestClient) -> Non
     assert response.status_code == 503
     assert response.headers["Retry-After"] == "1"
     assert response.json() == {
-        "detail": "Database temporarily unavailable, please retry."
+        "detail": "Service temporarily unavailable. Please try again."
     }
 
 

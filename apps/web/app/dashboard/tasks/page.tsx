@@ -14,6 +14,7 @@ import {
   Settings,
   Share,
 } from 'lucide-react';
+import { LoadError } from '@/components/dashboard/load-error';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -63,6 +64,7 @@ import { TaskFilterMenu, hasActiveFilters, type TaskFilterState } from './task-f
 import { useAgentProfiles } from '@/lib/use-agent-profiles';
 import { useTaskLiveRefresh } from '@/lib/use-task-live-refresh';
 import { useCurrentUserId, useCurrentUserPrincipal } from '@/lib/hooks/use-current-user-id';
+import { useRetryingLoad } from '@/lib/hooks/use-retrying-load';
 import { TaskBoardSkeleton, TaskListSkeleton } from './task-skeleton';
 import { getTasksCache, readStoredTasks, setTasksCache } from './task-cache';
 import {
@@ -120,11 +122,6 @@ function TasksPageInner() {
   );
   const [tasks, setTasks] = useState<TaskResponse[]>(() => getTasksCache()?.tasks ?? []);
   const [isLoading, setIsLoading] = useState(() => getTasksCache() === null);
-  const [error, setError] = useState<string | null>(null);
-  // True while this mount has no cached rows — a background revalidate over
-  // already-painted cached rows must not blank them with an error screen
-  // (mirrors the chat page's cached-conversation handling).
-  const coldStartRef = useRef(getTasksCache() === null);
   const fromServerRef = useRef(getTasksCache() !== null);
   // Saved views (local, per device). `views` is empty until the first
   // client-side load resolves; the active view drives mode/filter/collapse.
@@ -160,7 +157,9 @@ function TasksPageInner() {
     setProjects(projectList);
     setTasks(taskList);
     setLabels(labelList);
+    setIsLoading(false);
   }, [api]);
+  const { failure: loadFailure, retry: retryLoad } = useRetryingLoad(refresh);
 
   // The board's chips ("Queued", "<agent> working") follow their agents: a
   // dispatch on its way is fetched again until it has a session, and a turn
@@ -169,47 +168,19 @@ function TasksPageInner() {
   useTaskLiveRefresh({ dispatches, sessionIds: NO_SESSION_IDS, reload: refresh });
 
   useEffect(() => {
-    if (!coldStartRef.current) return;
+    if (fromServerRef.current) return;
     let cancelled = false;
     void readStoredTasks().then((stored) => {
       if (cancelled || !stored || fromServerRef.current) return;
-      coldStartRef.current = false;
       setProjects(stored.projects);
       setTasks(stored.tasks);
       setLabels(stored.labels);
-      setError(null);
       setIsLoading(false);
     });
     return () => {
       cancelled = true;
     };
   }, []);
-
-  useEffect(() => {
-    if (!api) return;
-    let cancelled = false;
-    (async () => {
-      try {
-        // `isLoading` already reflects cache presence (skeleton only on a cold
-        // visit); this pass just revalidates without flipping back to loading.
-        setError(null);
-        await refresh();
-      } catch (err) {
-        // Only surface the error screen on a cold start. Over cached rows, keep
-        // them on screen and let the next revalidate clear the failure.
-        if (!cancelled && coldStartRef.current) {
-          setError(err instanceof Error ? err.message : 'Failed to load tasks');
-        } else if (!cancelled) {
-          console.error('Failed to revalidate tasks:', err);
-        }
-      } finally {
-        if (!cancelled) setIsLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [api, refresh]);
 
   // `?task=new` still opens the create dialog. `?task={id}` is the old deep
   // link shape — it now forwards to the task's own route so older links (and
@@ -920,15 +891,10 @@ function TasksPageInner() {
       />
 
       {/* Body */}
-      {isLoading ? (
+      {isLoading && loadFailure ? (
+        <LoadError title="Couldn't load your tasks" failure={loadFailure} onRetry={retryLoad} />
+      ) : isLoading ? (
         view === 'board' ? <TaskBoardSkeleton /> : <TaskListSkeleton />
-      ) : error ? (
-        <div className="flex flex-1 flex-col items-center justify-center gap-3 text-sm text-muted-foreground">
-          <span>{error}</span>
-          <Button variant="outline" size="sm" onClick={() => void refresh()}>
-            Retry
-          </Button>
-        </div>
       ) : visibleTasks.length === 0 ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-2 text-muted-foreground">
           <ListTodo className="h-10 w-10 text-muted-foreground/40" />

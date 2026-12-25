@@ -58,5 +58,5 @@ async def on_db_disconnect(
     return JSONResponse(
         status_code=503,
         headers={"Retry-After": "1"},
-        content={"detail": "Database temporarily unavailable, please retry."},
+        content={"detail": "Service temporarily unavailable. Please try again."},
     )
