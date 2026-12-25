@@ -84,3 +84,45 @@ export function flattenTree(listings: Listings, expanded: ReadonlySet<string>): 
   walk('', 0);
   return out;
 }
+
+export type TreeKeyAction = { focus: string } | { toggle: string };
+
+export function treeKeyAction(rows: readonly TreeRow[], path: string, key: string): TreeKeyAction | null {
+  const index = rows.findIndex((row) => row.path === path);
+  const row = rows[index];
+  if (!row) return null;
+  const focusAt = (i: number): TreeKeyAction | null => {
+    const target = rows[i];
+    return target && i !== index ? { focus: target.path } : null;
+  };
+  switch (key) {
+    case 'ArrowDown':
+      return focusAt(index + 1);
+    case 'ArrowUp':
+      return focusAt(index - 1);
+    case 'Home':
+      return focusAt(0);
+    case 'End':
+      return focusAt(rows.length - 1);
+    case 'ArrowRight': {
+      if (row.type !== 'dir') return null;
+      if (!row.expanded) return { toggle: path };
+      return (rows[index + 1]?.depth ?? 0) > row.depth ? focusAt(index + 1) : null;
+    }
+    case 'ArrowLeft': {
+      if (row.type === 'dir' && row.expanded) return { toggle: path };
+      const parent = parentPath(path);
+      return parent ? focusAt(rows.findIndex((r) => r.path === parent)) : null;
+    }
+    default:
+      return null;
+  }
+}
+
+/** `path` under `root`, with the separator the root uses. */
+export function absolutePath(root: string, path: string): string {
+  const windows = root.includes('\\');
+  const separator = windows ? '\\' : '/';
+  const base = root.endsWith(separator) ? root.slice(0, -1) : root;
+  return `${base}${separator}${windows ? path.replaceAll('/', '\\') : path}`;
+}

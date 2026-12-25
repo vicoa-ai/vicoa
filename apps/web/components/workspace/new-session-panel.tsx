@@ -16,7 +16,8 @@ import {
 import { emptyPanel, fixPanel, panelLayoutKey } from '@/lib/workspace/new-session-panel';
 import { loadLayout, saveLayout, tabCount } from '@/lib/workspace/persist';
 import { workspaceFor, type WorkspaceIdentity } from '@/lib/workspace/workspace-key';
-import { LayoutView, ResizeHandle, type Corner } from './layout-view';
+import { LayoutView, type Corner } from './layout-view';
+import { ResizeHandle } from './resize-handle';
 import { useWorkspaceApi } from './use-workspace-api';
 import { useWorkspaceWidth } from './use-workspace-width';
 import { WorkspaceProvider } from './workspace-context';

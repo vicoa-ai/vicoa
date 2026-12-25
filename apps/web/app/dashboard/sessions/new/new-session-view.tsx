@@ -154,6 +154,7 @@ import { AnnotationsChip } from '@/components/dashboard/annotations-chip';
 import {
   appendAnnotations,
   clearAnnotationHandoff,
+  createAnnotation,
   loadAnnotationHandoff,
   saveAnnotationHandoff,
   type ChatAnnotation,
@@ -501,8 +502,8 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
   // Chat history carried over by a fork, shown as a removable composer chip and
   // prepended to the first message on submit.
   const [forkContext, setForkContext] = useState<ForkContext | null>(null);
-  // Text selected in another session, shown as the annotation pill and folded
-  // under the first message on submit.
+  // Text selected in another session or an open file, shown as the annotation
+  // pill and folded under the first message on submit.
   const [handoffAnnotations, setHandoffAnnotations] = useState<ChatAnnotation[]>([]);
   // Task seeding this session (plan §6): its title/description + chosen sub-tasks
   // top the first prompt, and the spawned instance is linked back via task_id.
@@ -1427,15 +1428,23 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
     (update: (annotations: ChatAnnotation[]) => ChatAnnotation[]) => {
       setHandoffAnnotations((prev) => {
         const next = update(prev);
-        saveAnnotationHandoff(next);
+        if (!embedded) saveAnnotationHandoff(next);
         return next;
       });
     },
-    [],
+    [embedded],
   );
   const updateHandoffComment = useCallback(
     (id: string, comment: string) =>
       updateHandoffAnnotations((list) => list.map((a) => (a.id === id ? { ...a, comment: comment.trim() } : a))),
+    [updateHandoffAnnotations],
+  );
+  const addAnnotation = useCallback(
+    (quote: string) => {
+      const annotation = createAnnotation(quote);
+      updateHandoffAnnotations((list) => [...list, annotation]);
+      return annotation.id;
+    },
     [updateHandoffAnnotations],
   );
   const removeHandoffAnnotation = useCallback(
@@ -1444,8 +1453,8 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
   );
   const clearHandoffAnnotations = useCallback(() => {
     setHandoffAnnotations([]);
-    clearAnnotationHandoff();
-  }, []);
+    if (!embedded) clearAnnotationHandoff();
+  }, [embedded]);
 
   // A worktree selection is tied to a specific machine + directory; clear it
   // whenever either changes so a stale path can't carry into a different repo.
@@ -2439,6 +2448,8 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
     onDropMention: (text) => {
       if (textareaRef.current) appendMention(textareaRef.current, text);
     },
+    onAddAnnotation: addAnnotation,
+    onCommentAnnotation: updateHandoffComment,
   });
 
   return (

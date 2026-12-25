@@ -10,7 +10,9 @@ const {
   appsForTarget,
   groupOpenApps,
   loadOpenApps,
+  openActionLabel,
   openErrorMessage,
+  primaryOpenApp,
   resetOpenAppCache,
 } = await import('./open-in-apps');
 
@@ -60,15 +62,46 @@ describe('appsForTarget', () => {
   const apps = [app('default', 'default'), app('finder', 'file-manager'), app('zed', 'editor')];
 
   it('offers everything for a file', () => {
-    expect(appsForTarget(apps, 'report.xlsx').map((a) => a.id)).toEqual([
+    expect(appsForTarget(apps, false).map((a) => a.id)).toEqual([
       'default',
       'finder',
       'zed',
     ]);
   });
 
-  it('drops file-only apps for the project root', () => {
-    expect(appsForTarget(apps, '').map((a) => a.id)).toEqual(['finder', 'zed']);
+  it('drops file-only apps for a folder', () => {
+    expect(appsForTarget(apps, true).map((a) => a.id)).toEqual(['finder', 'zed']);
+  });
+});
+
+describe('primaryOpenApp', () => {
+  const apps = [
+    app('ghostty', 'terminal'),
+    app('finder', 'file-manager'),
+    app('zed', 'editor'),
+    app('default', 'default'),
+  ];
+
+  it('is the app last used', () => {
+    expect(primaryOpenApp(apps, 'ghostty')?.id).toBe('ghostty');
+  });
+
+  it('is the first editor when none was used, or this machine lacks it', () => {
+    expect(primaryOpenApp(apps, null)?.id).toBe('zed');
+    expect(primaryOpenApp(apps, 'windows-terminal')?.id).toBe('zed');
+  });
+
+  it('is the top of the menu on a machine without an editor', () => {
+    expect(primaryOpenApp(apps.filter((a) => a.kind !== 'editor'), null)?.id).toBe('default');
+    expect(primaryOpenApp([], 'zed')).toBeNull();
+  });
+});
+
+describe('openActionLabel', () => {
+  it('names what happens to the file', () => {
+    expect(openActionLabel(app('Zed', 'editor'))).toBe('Open in Zed');
+    expect(openActionLabel(app('Finder', 'file-manager'))).toBe('Reveal in Finder');
+    expect(openActionLabel(app('Default app', 'default'))).toBe('Open with default app');
   });
 });
 

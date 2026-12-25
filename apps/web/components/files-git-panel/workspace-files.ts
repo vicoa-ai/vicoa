@@ -33,6 +33,7 @@ import {
 } from './rpc';
 import { z } from 'zod';
 import { PollBackoff, isDaemonUnreachable } from './stat-poll';
+import { mediaMimeType } from './file-icon';
 import type { DiffBase, DiffBaseRef, OpenFile } from './file-tabs';
 import { RpcError } from '@/lib/ws-client';
 
@@ -150,6 +151,7 @@ function errorCode(err: unknown): string {
 export class WorkspaceFiles {
   private snap: WorkspaceFilesSnapshot = EMPTY_WORKSPACE_FILES;
   private readonly listeners = new Set<() => void>();
+  private readonly saveListeners = new Set<() => void>();
   /** path → the holders keeping its buffer open. */
   private readonly holders = new Map<string, Set<string>>();
   /** path → the holders showing it right now (polled even when read-only). */
@@ -180,6 +182,13 @@ export class WorkspaceFiles {
   };
 
   getSnapshot = (): WorkspaceFilesSnapshot => this.snap;
+
+  onSaved(listener: () => void): () => void {
+    this.saveListeners.add(listener);
+    return () => {
+      this.saveListeners.delete(listener);
+    };
+  }
 
   private commit(patch: Partial<WorkspaceFilesSnapshot>): void {
     this.snap = { ...this.snap, ...patch };
@@ -243,6 +252,12 @@ export class WorkspaceFiles {
       this.commit(patch);
     }
   };
+
+  /** Read again the root, once something has asked for it, and `dirs`. */
+  refreshListings(dirs: Iterable<string>): void {
+    if (this.snap.listings.has('') || this.snap.rootError !== null) void this.fetchListing('');
+    for (const path of dirs) void this.fetchListing(path);
+  }
 
   // ── Buffers ──────────────────────────────────────────────────────────────
 
@@ -323,7 +338,7 @@ export class WorkspaceFiles {
   private async load(path: string): Promise<void> {
     try {
       const result = await this.rpc.readFile(path);
-      const editable = typeof result.content_hash === 'string';
+      const editable = typeof result.content_hash === 'string' && mediaMimeType(path) === null;
       const stored = editable ? this.env.drafts.read(path) : null;
       if (stored && stored.draft !== result.content) {
         this.patchBuffer(path, {
@@ -484,6 +499,7 @@ export class WorkspaceFiles {
         });
         this.syncStoredDraft(path);
       }
+      for (const listener of this.saveListeners) listener();
     } catch (err) {
       this.patchBuffer(path, { saving: false, saveError: errorCode(err) });
     } finally {

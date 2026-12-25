@@ -25,14 +25,25 @@ export function groupOpenApps(apps: readonly OpenApp[]): OpenAppGroup[] {
   );
 }
 
-/**
- * The apps that apply to `path`. `''` is the project root — a directory — and
- * file-only apps (the default app) are meaningless for it: a folder's "default
- * app" is the file manager, which has its own row. Every other target the
- * menus are given is an open file tab.
- */
-export function appsForTarget(apps: readonly OpenApp[], path: string): OpenApp[] {
-  return path ? [...apps] : apps.filter((app) => app.target !== 'file');
+/** A folder gets no file-only apps (the default app): its "default app" is the
+ *  file manager, which has its own row. */
+export function appsForTarget(apps: readonly OpenApp[], isDir: boolean): OpenApp[] {
+  return isDir ? apps.filter((app) => app.target !== 'file') : [...apps];
+}
+
+/** The app a one-click "Open in" goes to. */
+export function primaryOpenApp(apps: readonly OpenApp[], lastUsedId: string | null): OpenApp | null {
+  return (
+    apps.find((app) => app.id === lastUsedId) ??
+    apps.find((app) => app.kind === 'editor') ??
+    groupOpenApps(apps)[0]?.apps[0] ??
+    null
+  );
+}
+
+export function openActionLabel(app: OpenApp): string {
+  if (app.kind === 'default') return 'Open with default app';
+  return app.kind === 'file-manager' ? `Reveal in ${app.label}` : `Open in ${app.label}`;
 }
 
 const ERROR_MESSAGES: Record<string, string> = {

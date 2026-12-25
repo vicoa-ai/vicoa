@@ -5,6 +5,9 @@ import { Copy, MessageCirclePlus, MessageSquareQuote } from 'lucide-react';
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover';
 import { AnnotationCommentField } from '@/components/dashboard/annotation-comment-field';
 import { normalizeSelectedText } from '@/lib/chat-annotations';
+import { cn } from '@/lib/utils';
+
+const TEXT_FIELD_SELECTOR = 'input, textarea, select';
 
 /** CSS Custom Highlight name for the passage a comment is being written for. */
 const SOURCE_HIGHLIGHT = 'vicoa-annotation-source';
@@ -101,15 +104,21 @@ async function copyText(text: string): Promise<void> {
  * Omit `onAddToChat` / `onContinueInNewSession` to hide those rows. A task
  * comment thread mounts one too, with `addLabel="Add to reply"`: the passage
  * goes into that thread's reply box instead of a chat composer.
+ *
+ * An open file mounts one with `readQuote`. A selection there is usually the
+ * start of an edit, so the menu has no Copy row and opens only on a selection
+ * made with the pointer.
  */
 export function SelectionActionsMenu({
   getContainer,
   addLabel = 'Add to chat',
   onAddToChat,
   onCommentAnnotation,
+  canSend = true,
   onContinueInNewSession,
+  readQuote,
 }: {
-  /** The transcript scroller; selections outside it are ignored. */
+  /** Selections outside it are ignored. */
   getContainer: () => HTMLElement | null;
   /** The add row's label, for the composer it adds to. */
   addLabel?: string;
@@ -117,7 +126,12 @@ export function SelectionActionsMenu({
   onAddToChat?: (quote: string) => string | null;
   /** Comment on the annotation just added; `send` sends the message too. */
   onCommentAnnotation?: (id: string, comment: string, send: boolean) => void;
+  /** The comment field offers to send the message too. */
+  canSend?: boolean;
   onContinueInNewSession?: (quote: string) => void;
+  /** Quotes a selection in a file, whose text the DOM may not have whole.
+   *  `host` is the element the selection is in; null when it has no quote. */
+  readQuote?: (selection: Selection, host: Element) => string | null;
 }) {
   const [snapshot, setSnapshot] = useState<SelectionSnapshot | null>(null);
   // Set once the passage is in the composer: the menu is the comment field.
@@ -129,6 +143,8 @@ export function SelectionActionsMenu({
   commentRef.current = comment;
   const snapshotRef = useRef(snapshot);
   snapshotRef.current = snapshot;
+  const readQuoteRef = useRef(readQuote);
+  readQuoteRef.current = readQuote;
   const contentRef = useRef<HTMLDivElement>(null);
   const lastRectRef = useRef<DOMRect>(new DOMRect());
   const anchorRef = useRef<VirtualAnchor>({ getBoundingClientRect: () => lastRectRef.current });
@@ -151,12 +167,15 @@ export function SelectionActionsMenu({
     // A selection inside a text field reports the field's parent as its host,
     // so the focused element is what tells the two apart.
     const active = document.activeElement;
-    const inField = !!host?.closest(EDITABLE_SELECTOR) || (active instanceof Element && active.matches(EDITABLE_SELECTOR));
+    const read = readQuoteRef.current;
+    const inField = read
+      ? !!active?.matches(TEXT_FIELD_SELECTOR)
+      : !!host?.closest(EDITABLE_SELECTOR) || !!active?.matches(EDITABLE_SELECTOR);
     // The text is read only for a selection this menu owns: a task page mounts
     // one menu per thread, and each would otherwise stringify every selection.
     const ours = !!selection && !!container && !!host && container.contains(host) && !inField;
     const raw = ours && selection ? selection.toString() : '';
-    const quote = normalizeSelectedText(raw);
+    const quote = read ? (ours && host && read(selection, host)) || '' : normalizeSelectedText(raw);
     if (!selection || !range || !ours || !quote) {
       if (snapshotRef.current) close();
       return;
@@ -182,8 +201,12 @@ export function SelectionActionsMenu({
     const insideMenu = (target: EventTarget | null) =>
       target instanceof Node && !!contentRef.current?.contains(target);
 
+    // A click on an editor's toolbar leaves the editor's selection in place.
+    const startsSelection = (target: EventTarget | null) =>
+      !readQuoteRef.current || (target instanceof Node && !!getContainer()?.contains(target));
+
     const onPointerDown = (event: PointerEvent) => {
-      if (!insideMenu(event.target)) pointerDown = true;
+      if (!insideMenu(event.target) && startsSelection(event.target)) pointerDown = true;
     };
     const onPointerUp = (event: PointerEvent) => {
       if (!pointerDown) return;
@@ -195,7 +218,7 @@ export function SelectionActionsMenu({
     // Keyboard extension (shift+arrows) and touch selection handles move the
     // selection with no pointer gesture to end on; wait for them to settle.
     const onSelectionChange = () => {
-      if (pointerDown) return;
+      if (pointerDown || (readQuoteRef.current && !snapshotRef.current)) return;
       if (settleTimer) clearTimeout(settleTimer);
       settleTimer = setTimeout(evaluate, SELECTION_SETTLE_MS);
     };
@@ -211,7 +234,7 @@ export function SelectionActionsMenu({
       document.removeEventListener('pointercancel', onPointerUp, true);
       document.removeEventListener('selectionchange', onSelectionChange);
     };
-  }, [evaluate]);
+  }, [evaluate, getContainer]);
 
   useEffect(() => () => setSourceHighlight(null), []);
 
@@ -290,7 +313,7 @@ export function SelectionActionsMenu({
           className={
             annotationId
               ? 'w-80 rounded-full border-0 bg-transparent p-0 shadow-none'
-              : 'w-auto min-w-[12rem] bg-menu p-1 text-menu-foreground'
+              : cn('w-auto bg-menu p-1 text-menu-foreground', !readQuote && 'min-w-[12rem]')
           }
         >
           {annotationId ? (
@@ -299,17 +322,19 @@ export function SelectionActionsMenu({
               onChange={setComment}
               onSubmit={submitComment}
               submitLabel="Add"
-              sendable
+              sendable={canSend}
               className="shadow-lg"
             />
           ) : (
             // A press on a row must not collapse the selection before the click
             // lands (and the legacy copy fallback needs it live).
             <div role="menu" aria-label="Selection actions" onMouseDown={(e) => e.preventDefault()}>
-              <button type="button" role="menuitem" onClick={handleCopy} className={ITEM_CLASS}>
-                <Copy />
-                Copy
-              </button>
+              {!readQuote && (
+                <button type="button" role="menuitem" onClick={handleCopy} className={ITEM_CLASS}>
+                  <Copy />
+                  Copy
+                </button>
+              )}
               {onAddToChat && (
                 <button type="button" role="menuitem" onClick={handleAddToChat} className={ITEM_CLASS}>
                   <MessageSquareQuote />

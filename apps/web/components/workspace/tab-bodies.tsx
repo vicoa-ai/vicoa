@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import useSWR from 'swr';
 import {
@@ -14,8 +14,8 @@ import {
   Copy,
   Download,
   Eye,
-  FileDiff,
   FileText,
+  FolderTree,
   FolderGit2,
   GitCompareArrows,
   Link as LinkIcon,
@@ -32,11 +32,10 @@ import { TaskDetail } from '@/app/dashboard/tasks/[taskId]/task-detail';
 import { DetailPanel } from '@/app/dashboard/automation/components/detail-panel';
 import { SharedDetailPanel } from '@/app/dashboard/automation/components/shared-detail-panel';
 import type { DiffNav } from '@/components/files-git-panel/diff-editor';
-import { isHtmlPath, isMarkdownPath } from '@/components/files-git-panel/file-icon';
+import { SelectionActionsMenu } from '@/components/dashboard/selection-actions-menu';
+import { imageMimeType, isCsvPath, isHtmlPath, isMarkdownPath, mediaMimeType } from '@/components/files-git-panel/file-icon';
 import { FileFindBar } from '@/components/files-git-panel/file-find-bar';
-import { isEditable } from '@/components/files-git-panel/file-tabs';
 import { FileViewer } from '@/components/files-git-panel/file-viewer';
-import { FileSearchResults, FileSearchRow, FilesTab } from '@/components/files-git-panel/files-tab';
 import { BranchInfo, GitTab } from '@/components/files-git-panel/git-tab';
 import { OpenInMenu } from '@/components/files-git-panel/open-in-menu';
 import {
@@ -51,21 +50,28 @@ import { PANEL_BG } from '@/components/files-git-panel/styles';
 import { useCmFind } from '@/components/files-git-panel/use-cm-find';
 import { useFileDownload } from '@/components/files-git-panel/use-file-download';
 import { useInFileFind, type FindOptions } from '@/components/files-git-panel/use-in-file-find';
+import { useSelectionQuote } from '@/components/files-git-panel/use-selection-quote';
 import { fileViewState, readDiffBaseRefPref } from '@/components/files-git-panel/workspace-files';
 import { useTerminalSessions } from '@/components/terminal-pane/terminal-sessions';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { NO_DRAG } from '@/lib/app-region';
 import type { ReferenceKind } from '@/lib/backend-api';
+import { currentComposer, onComposersChange, type ComposerTarget } from '@/lib/composer-target';
 import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
 import { comboInline, matchesShortcut } from '@/lib/desktop-shortcuts';
-import { useFileMentions } from '@/lib/hooks/use-file-mentions';
 import { useProjects } from '@/lib/use-projects';
 import { AGENT_CATALOG_FALLBACK } from '@/lib/agent-catalog';
-import { activeTab, findGroup, hasChat, openNewChat, pinTab, tabKey, updateTabRef, type TabRef } from '@/lib/workspace/layout';
+import { activeTab, findGroup, hasChat, openNewChat, pinTab, tabKey, updateTabRef, type Tab, type TabRef } from '@/lib/workspace/layout';
 import { WorkspaceLinksProvider, type WorkspaceLinks } from '@/lib/workspace/links-context';
 import { workspaceOfRow } from '@/lib/workspace/workspace-key';
 import { useMessageStoreEntry } from '@/lib/hooks/use-message-store-entry';
+import { FileTree, FileTreePane, useFileTreePane } from './file-tree';
 import type { TabBodyProps } from './tab-kinds';
 import { useBodyCovered, useGroupId, useWorkspace, type WorkspaceApi } from './workspace-context';
 
@@ -376,66 +382,12 @@ export function ChangesTabBody() {
 // ── Files ───────────────────────────────────────────────────────────────────
 
 export function FilesTabBody() {
-  const ws = useWorkspace();
+  const { identity } = useWorkspace();
   const openFromTool = useOpenFromTool();
-  const { files, filesSnapshot, tree, identity } = ws;
-  const [query, setQuery] = useState('');
-  const { files: index, isLoading: indexLoading } = useFileMentions({
-    projectPath: identity.cwd ?? undefined,
-    machineId: identity.machineId,
-    enabled: identity.hasFolder,
-  });
-
-  // The tree reads what is cached and fetches the rest once it shows.
-  useEffect(() => {
-    if (!files) return;
-    const cached = files.getSnapshot().listings;
-    if (!Array.isArray(cached.get(''))) void files.fetchListing('');
-    for (const path of tree.expanded) if (!Array.isArray(cached.get(path))) void files.fetchListing(path);
-    // Once per mount (and per workspace): later expansions fetch as they open.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [files]);
-
   if (!identity.hasFolder) return <NoFolder />;
-  const open = (path: string, opts?: { newTab?: boolean }) =>
-    openFromTool({ kind: 'file', path, mode: 'edit' }, { preview: !opts?.newTab });
-
   return (
     <TooltipProvider delayDuration={300}>
-      <div className="flex h-full min-h-0 flex-col" style={{ backgroundColor: PANEL_BG }}>
-        <div className="flex items-center">
-          <div className="min-w-0 flex-1">
-            <FileSearchRow query={query} onChange={setQuery} />
-          </div>
-          <div className="flex h-full items-center border-b border-border/60 pr-1.5">
-            <TipButton label="Refresh" onClick={ws.refreshAll}>
-              <RefreshCw className="h-4 w-4" />
-            </TipButton>
-          </div>
-        </div>
-        {query.trim() ? (
-          <FileSearchResults
-            files={index.map((f) => f.path)}
-            query={query}
-            loading={indexLoading}
-            onOpenFile={open}
-          />
-        ) : (
-          <div className="min-h-0 flex-1">
-            <FilesTab
-              listings={filesSnapshot.listings}
-              expanded={tree.expanded}
-              rootError={filesSnapshot.rootError}
-              onToggleDir={tree.toggleDir}
-              onOpenFile={open}
-              dirtyPaths={ws.dirtyPaths}
-              statuses={ws.changedStatus}
-              changedDirs={ws.changedDirs}
-              focused={tree.focused}
-            />
-          </div>
-        )}
-      </div>
+      <FileTree onOpen={openFromTool} />
     </TooltipProvider>
   );
 }
@@ -446,11 +398,12 @@ export function FilesTabBody() {
  *  Kept for the app run, by tab. */
 const scrollAnchors = new Map<string, { line: number; offset: number }>();
 
-function readFlag(key: string): boolean {
+function readFlag(key: string, fallback = false): boolean {
   try {
-    return window.localStorage.getItem(key) === '1';
+    const saved = window.localStorage.getItem(key);
+    return saved === null ? fallback : saved === '1';
   } catch {
-    return false; // Storage blocked: the default.
+    return fallback; // Storage blocked.
   }
 }
 
@@ -462,10 +415,86 @@ function writeFlag(key: string, on: boolean): void {
   }
 }
 
+const WRAP_FLAG = 'vicoa:files:word-wrap';
+
+/** A file, and the tree beside it. The group's file tabs share this body, so
+ *  the tree keeps its place, its search and its scroll from one to the next. */
 export function FileTabBody({ tab }: TabBodyProps) {
+  const { identity, files, tree } = useWorkspace();
+  const openFromTool = useOpenFromTool();
+  const gridRef = useRef<HTMLDivElement>(null);
+  const pane = useFileTreePane(gridRef);
+  const [wrap, setWrap] = useState(true);
+  useEffect(() => setWrap(readFlag(WRAP_FLAG, true)), []);
+  if (tab.ref.kind !== 'file') return null;
+  const column = pane.shown ? pane.column : null;
+  return (
+    <TooltipProvider delayDuration={300}>
+      <div
+        ref={gridRef}
+        data-file-grid
+        className="relative grid h-full min-h-0"
+        style={{
+          backgroundColor: PANEL_BG,
+          gridTemplateRows: 'auto minmax(0, 1fr)',
+          gridTemplateColumns: column === null ? 'minmax(0, 1fr)' : 'minmax(0, 1fr) var(--tree-width)',
+          ...(column === null ? {} : { '--tree-width': `${column}px` }),
+        }}
+      >
+        {!identity.hasFolder || !files ? (
+          <div className="row-span-full">
+            <NoFolder />
+          </div>
+        ) : (
+          <>
+            <FileView
+              key={tab.id}
+              tab={tab}
+              wrap={wrap}
+              onToggleWrap={() => {
+                writeFlag(WRAP_FLAG, !wrap);
+                setWrap(!wrap);
+              }}
+              treeShown={pane.shown}
+              onToggleTree={pane.toggle}
+              onRevealDir={(dir) => {
+                pane.show();
+                tree.focusDir(dir);
+              }}
+            />
+            <FileTreePane pane={pane}>
+              <FileTree
+                activePath={tab.ref.path}
+                onOpen={(ref, opts) => {
+                  pane.dismiss();
+                  openFromTool(ref, opts);
+                }}
+              />
+            </FileTreePane>
+          </>
+        )}
+      </div>
+    </TooltipProvider>
+  );
+}
+
+function FileView({
+  tab,
+  wrap,
+  onToggleWrap,
+  treeShown,
+  onToggleTree,
+  onRevealDir,
+}: {
+  tab: Tab;
+  wrap: boolean;
+  onToggleWrap: () => void;
+  treeShown: boolean;
+  onToggleTree: () => void;
+  onRevealDir: (dirPath: string) => void;
+}) {
   const ws = useWorkspace();
   const wsRef = useWorkspaceRef();
-  const groupId = useGroupId();
   const { files, filesSnapshot, identity } = ws;
   const ref = tab.ref.kind === 'file' ? tab.ref : null;
   const path = ref?.path ?? '';
@@ -539,22 +568,38 @@ export function FileTabBody({ tab }: TabBodyProps) {
   useEffect(() => setFindOpen(false), [mode]);
 
   const reveal = ws.reveal && ws.reveal.tabKey === tabKey(tab.ref) ? ws.reveal : null;
-  // A link to a line of a page means its source: the rendered page has no lines.
-  const revealsHtmlLine = !!reveal && isHtmlPath(basename(path));
+  // A link to a line opens the source: the rendered page and the table don't
+  // scroll to one.
+  const revealsSourceLine = !!reveal && (isHtmlPath(basename(path)) || isCsvPath(basename(path)));
   useEffect(() => {
-    if (revealsHtmlLine) setSourceView(true);
-  }, [revealsHtmlLine, reveal?.nonce]);
+    if (revealsSourceLine) setSourceView(true);
+  }, [revealsSourceLine, reveal?.nonce]);
 
-  if (!ref) return null;
-  if (!identity.hasFolder || !files) return <NoFolder />;
+  const composer = useSyncExternalStore(onComposersChange, currentComposer, () => null);
+  // The composer that took the quote takes its comment, whatever is in use by then.
+  const quotedIn = useRef<ComposerTarget | null>(null);
+  const readQuote = useSelectionQuote(path);
+  const viewerRef = useRef<HTMLDivElement>(null);
+  const getViewer = useCallback(() => viewerRef.current, []);
+
+  if (!ref || !files) return null;
 
   const name = basename(path);
   const isMarkdown = isMarkdownPath(name);
   const isHtml = isHtmlPath(name);
-  const canEditHere = isEditable(state);
+  const isCsv = isCsvPath(name);
+  const hasRendered = isMarkdown || isHtml || isCsv;
+  const unsaved = state.editing && (state.dirty || state.saving);
   const changed = ws.changedStatus.has(path);
   const staged = ws.stagedPaths.has(path);
   const inDiff = mode === 'diff';
+  const rendered = hasRendered && !inDiff && !sourceView;
+  const showsLines =
+    !rendered &&
+    !!state.result &&
+    !state.result.is_binary &&
+    imageMimeType(name) === null &&
+    mediaMimeType(name) === null;
 
   const setMode = (next: 'edit' | 'diff') => {
     wsRef.current.update((l) => updateTabRef(l, tab.id, { ...ref, mode: next }));
@@ -572,29 +617,21 @@ export function FileTabBody({ tab }: TabBodyProps) {
   };
 
   return (
-    <TooltipProvider delayDuration={300}>
-      <div ref={rootRef} className="flex h-full min-h-0 flex-col" style={{ backgroundColor: PANEL_BG }}>
+    // No box of its own: its toolbar and body are rows of the grid it shares
+    // with the tree.
+    <div ref={rootRef} className="contents">
+      <div className="col-span-full row-start-1 min-w-0">
         <ToolRow>
-          <FileBreadcrumb
-            path={path}
-            onOpenDir={(dir) => {
-              ws.tree.revealDir(dir);
-              ws.openBeside({ kind: 'files' }, groupId);
-            }}
-          />
+          <FileBreadcrumb path={path} onOpenDir={onRevealDir} />
           <div className="flex flex-shrink-0 items-center gap-0.5">
-            {state.editing &&
-              (canEditHere || state.dirty) &&
+            {unsaved &&
               (state.saving ? (
                 <TipButton label="Saving" onClick={() => {}}>
                   <Loader2 className="h-4 w-4 animate-spin" />
                 </TipButton>
               ) : (
                 <TipButton
-                  label={
-                    state.dirty ? `Save (${comboInline({ code: 'KeyS', meta: true, shift: false, alt: false })})` : 'Saved'
-                  }
-                  extraClass={state.dirty ? undefined : 'opacity-40'}
+                  label={`Save (${comboInline({ code: 'KeyS', meta: true, shift: false, alt: false })})`}
                   onClick={() => void files.save(path)}
                 >
                   <Save className="h-4 w-4" />
@@ -615,26 +652,19 @@ export function FileTabBody({ tab }: TabBodyProps) {
                 </TipButton>
               </>
             )}
-            {(isMarkdown || isHtml) && !inDiff && (
+            {hasRendered && !inDiff && (
               <TipButton
-                label={sourceView ? (isHtml ? 'Preview' : 'Formatted view') : 'Source view'}
+                label={sourceView ? (isHtml ? 'Preview' : isCsv ? 'Table view' : 'Formatted view') : 'Source view'}
                 active={sourceView}
                 onClick={() => setSourceView((v) => !v)}
               >
                 {sourceView ? <Eye className="h-4 w-4" /> : <Code className="h-4 w-4" />}
               </TipButton>
             )}
-            {ws.changedStatus.size > 0 && (
-              <TipButton label="Changes" onClick={() => ws.openBeside({ kind: 'changes' }, groupId)}>
-                <FileDiff className="h-4 w-4" />
-              </TipButton>
-            )}
-            <OpenInMenu
-              machineId={identity.machineId}
-              cwd={identity.cwd}
-              path={path}
-              tooltip={`Open ${name} in`}
-            />
+            <OpenInMenu machineId={identity.machineId} cwd={identity.cwd} path={path} />
+            <TipButton label={treeShown ? 'Hide file tree' : 'Show file tree'} active={treeShown} onClick={onToggleTree}>
+              <FolderTree className="h-4 w-4" />
+            </TipButton>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <button
@@ -670,6 +700,15 @@ export function FileTabBody({ tab }: TabBodyProps) {
                     }
                   />
                 )}
+                {showsLines && (
+                  <GitMenuItem
+                    icon={<WrapText className="h-3.5 w-3.5" />}
+                    label="Word wrap"
+                    active={wrap}
+                    onClick={onToggleWrap}
+                  />
+                )}
+                {(inDiff || showsLines) && <DropdownMenuSeparator />}
                 <GitMenuItem
                   icon={copied === 'contents' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
                   label={copied === 'contents' ? 'Copied' : 'Copy file contents'}
@@ -689,62 +728,73 @@ export function FileTabBody({ tab }: TabBodyProps) {
             </DropdownMenu>
           </div>
         </ToolRow>
-        <div ref={bodyRef} className="relative flex min-h-0 flex-1 flex-col">
-          {findOpen && (
-            <FileFindBar
-              query={findQuery}
-              onQueryChange={setFindQuery}
-              matchCount={find.matchCount}
-              activeOrdinal={find.activeOrdinal}
-              regexError={find.regexError}
-              onNext={find.goNext}
-              onPrev={find.goPrev}
-              onClose={() => setFindOpen(false)}
-              caseSensitive={findCase}
-              onToggleCase={() => setFindCase((v) => !v)}
-              wholeWord={findWord}
-              onToggleWholeWord={() => setFindWord((v) => !v)}
-              regexp={findRegex}
-              onToggleRegexp={() => setFindRegex((v) => !v)}
+      </div>
+      <div ref={bodyRef} className="relative col-start-1 row-start-2 flex min-h-0 min-w-0 flex-col">
+        {findOpen && (
+          <FileFindBar
+            query={findQuery}
+            onQueryChange={setFindQuery}
+            matchCount={find.matchCount}
+            activeOrdinal={find.activeOrdinal}
+            regexError={find.regexError}
+            onNext={find.goNext}
+            onPrev={find.goPrev}
+            onClose={() => setFindOpen(false)}
+            caseSensitive={findCase}
+            onToggleCase={() => setFindCase((v) => !v)}
+            wholeWord={findWord}
+            onToggleWholeWord={() => setFindWord((v) => !v)}
+            regexp={findRegex}
+            onToggleRegexp={() => setFindRegex((v) => !v)}
+          />
+        )}
+        <FileBanners
+          file={state}
+          onReload={() => void files.takeDiskContent(path)}
+          onOverwrite={() => void files.save(path, { force: true })}
+          download={download.status}
+          onCancelDownload={download.cancel}
+          onDismissDownload={download.dismiss}
+        />
+        <div ref={viewerRef} className="relative min-h-0 flex-1">
+          <FileViewer
+            key={`${tab.id}:${mode}`}
+            state={state}
+            wrap={rendered || wrap}
+            machineId={identity.machineId}
+            cwd={identity.cwd}
+            onDownload={() => void download.start(path)}
+            source={sourceView}
+            diffSideBySide={diffSideBySide}
+            revealLine={reveal ? { line: reveal.line, nonce: reveal.nonce } : undefined}
+            onRevealed={ws.clearReveal}
+            onDraftChange={(content) => {
+              // Editing a preview tab keeps it: the next single click must
+              // not reuse its slot and drop the edit.
+              if (files.updateDraft(path, content) && tab.preview) wsRef.current.update((l) => pinTab(l, tab.id));
+            }}
+            onSave={() => void files.save(path)}
+            onScrollAnchor={(_path, line, offset) => {
+              if (line > 1) scrollAnchors.set(tab.id, { line, offset });
+              else scrollAnchors.delete(tab.id);
+            }}
+            onDiffNav={setDiffNav}
+          />
+          {composer && (
+            <SelectionActionsMenu
+              getContainer={getViewer}
+              readQuote={readQuote}
+              canSend={composer.sendsComments}
+              onAddToChat={(quote) => {
+                quotedIn.current = composer;
+                return composer.addAnnotation(quote);
+              }}
+              onCommentAnnotation={(id, comment, send) => quotedIn.current?.commentAnnotation(id, comment, send)}
             />
           )}
-          <FileBanners
-            file={state}
-            onReload={() => void files.takeDiskContent(path)}
-            onOverwrite={() => void files.save(path, { force: true })}
-            download={download.status}
-            onCancelDownload={download.cancel}
-            onDismissDownload={download.dismiss}
-          />
-          <div className="relative min-h-0 flex-1">
-            <FileViewer
-              key={`${tab.id}:${mode}`}
-              state={state}
-              wrap={true}
-              machineId={identity.machineId}
-              cwd={identity.cwd}
-              onDownload={() => void download.start(path)}
-              markdownSource={sourceView}
-              htmlSource={sourceView}
-              diffSideBySide={diffSideBySide}
-              revealLine={reveal ? { line: reveal.line, nonce: reveal.nonce } : undefined}
-              onRevealed={ws.clearReveal}
-              onDraftChange={(content) => {
-                // Editing a preview tab keeps it: the next single click must
-                // not reuse its slot and drop the edit.
-                if (files.updateDraft(path, content) && tab.preview) wsRef.current.update((l) => pinTab(l, tab.id));
-              }}
-              onSave={() => void files.save(path)}
-              onScrollAnchor={(_path, line, offset) => {
-                if (line > 1) scrollAnchors.set(tab.id, { line, offset });
-                else scrollAnchors.delete(tab.id);
-              }}
-              onDiffNav={setDiffNav}
-            />
-          </div>
         </div>
       </div>
-    </TooltipProvider>
+    </div>
   );
 }
 
