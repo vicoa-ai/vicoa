@@ -5,6 +5,19 @@ description: Release notes for the Vicoa desktop app (macOS, Windows) — new fe
 
 # Desktop App
 
+### v0.2.16
+26 December, 2026
+- Bundle Vicoa CLI daemon [v1.10.15](/docs/changelog/vicoa-cli#v11015)
+- Each passage you pick with "Add to chat" is now its own chip in the message box, showing its text and your comment. "Ask in new chat" opens a chat in the side panel on the same agent, computer and folder with the passage attached, so the one you're reading stays where it is
+- The file tree now stays beside an open file, as a column you can resize or hide. Selected lines in a file, diff or preview can be quoted into the chat, and CSV, PDF and audio files open in the panel
+- The Changes tab has a Branch view of everything your branch changes against its base, committed or not, and a picker for the other repositories in the folder. Both need CLI 1.10.15 on that computer
+- Worktree rows in the sidebar gain a delete icon, "Open in" and "Copy path", and "+" opens a new chat in that folder's workspace when a session is open there. A collapsed project now shows what is running or waiting inside it
+- Signing in opens the app at once instead of waiting for the daemon, so a slow start no longer ends in "Daemon did not become healthy within 30s". Setup now also asks for a color scheme: System, Light or Dark
+- When Vicoa can't start on your computer, the app says why in plain words, with a Restart button and, if that doesn't help, Report issue. Fix a new daemon on Windows being unable to replace the one already running
+- A session, Tasks, Agents or Automations page that fails to load now retries on its own and says so, instead of stopping on a red error
+- Codex sub-agents get their own group, MCP tool calls and web searches show as tool rows, and a failed turn's error appears once instead of twice
+- Fix Cline and Minion Code failing at their first session when added from the agent catalog. If you added one before, remove it and add it again in Settings, Providers
+
 ### v0.2.15
 25 December, 2026
 - Bundle Vicoa CLI daemon [v1.10.14](/docs/changelog/vicoa-cli#v11014)
