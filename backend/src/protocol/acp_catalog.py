@@ -65,7 +65,18 @@ ACP_CATALOG: list[dict[str, Any]] = [
         "id": "cline",
         "label": "Cline",
         "description": "Autonomous coding agent CLI - capable of creating/editing files, running commands, using the browser, and more",
-        "command": ["npx", "-y", "cline@3.0.46", "--acp"],
+        # The package and its platform binary package both declare a `cline`
+        # bin, and npm 9 and 10 link neither when npx hoists them; a shallow
+        # install keeps the platform package nested. `=3.0.46` is the same
+        # version under a new npx cache key, so a cache folder the plain spec
+        # left without the link is not reused.
+        "command": [
+            "npx",
+            "--install-strategy=shallow",
+            "-y",
+            "cline@=3.0.46",
+            "--acp",
+        ],
         "install_url": "https://cline.bot/cli",
         "version": "3.0.46",
     },
@@ -225,7 +236,18 @@ ACP_CATALOG: list[dict[str, Any]] = [
         "id": "minion-code",
         "label": "Minion Code",
         "description": "An enhanced AI code assistant built on the Minion framework with rich development tools",
-        "command": ["uvx", "--from", "minion-code==0.1.44", "minion-code", "acp"],
+        # minion-code asks for agent-client-protocol>=0.7.0 with no upper bound,
+        # and the newest releases fail its imports; 0.8.1 was current when
+        # 0.1.44 came out.
+        "command": [
+            "uvx",
+            "--from",
+            "minion-code==0.1.44",
+            "--with",
+            "agent-client-protocol==0.8.1",
+            "minion-code",
+            "acp",
+        ],
         "install_url": "https://github.com/femto/minion-code",
         "version": "0.1.44",
     },
