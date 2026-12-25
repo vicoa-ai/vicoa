@@ -4,6 +4,7 @@ import {
   buildScannedAgents,
   machineSupportsAgentScan,
   readAvailableAgents,
+  scanPhase,
 } from './desktop-agent-scan';
 
 const CATALOG = [
@@ -105,5 +106,49 @@ describe('machineSupportsAgentScan', () => {
         machine_metadata: { capabilities: [AGENT_SCAN_CAPABILITY] },
       })
     ).toBe(true);
+  });
+});
+
+describe('scanPhase', () => {
+  const waiting = {
+    found: false,
+    daemon: 'running' as const,
+    retrying: false,
+    reason: 'not_connected' as const,
+    hasTimedOut: false,
+    waitedTooLong: false,
+  };
+
+  it('keeps waiting for a daemon that is still starting, however long it takes', () => {
+    for (const daemon of ['idle', 'starting', 'restarting', 'stopped'] as const) {
+      const state = { ...waiting, daemon, reason: 'not_started' as const };
+      expect(scanPhase(state), daemon).toBe('scanning');
+      expect(scanPhase({ ...state, hasTimedOut: true, waitedTooLong: true }), daemon).toBe('empty');
+    }
+  });
+
+  it('says so while the app tries a second time', () => {
+    const state = { ...waiting, daemon: 'starting' as const, retrying: true };
+    expect(scanPhase({ ...state, hasTimedOut: true, waitedTooLong: true })).toBe('retrying');
+  });
+
+  it('stops waiting as soon as the app gives up', () => {
+    expect(scanPhase({ ...waiting, daemon: 'failed', reason: null })).toBe('stuck');
+  });
+
+  it('gives a running daemon its time to connect', () => {
+    expect(scanPhase({ ...waiting, hasTimedOut: true })).toBe('empty');
+    expect(scanPhase({ ...waiting, hasTimedOut: true, waitedTooLong: true })).toBe('stuck');
+    expect(scanPhase({ ...waiting, reason: 'machine_limit' })).toBe('stuck');
+  });
+
+  it('goes by the wait alone where no shell reports the daemon', () => {
+    const state = { ...waiting, daemon: null, reason: 'not_started' as const, hasTimedOut: true };
+    expect(scanPhase(state)).toBe('empty');
+    expect(scanPhase({ ...state, waitedTooLong: true })).toBe('stuck');
+  });
+
+  it('shows the agents whatever the daemon does next', () => {
+    expect(scanPhase({ ...waiting, found: true, daemon: 'failed' })).toBe('found');
   });
 });

@@ -4,6 +4,8 @@ import json
 from argparse import Namespace
 from pathlib import Path
 import signal
+import subprocess
+import sys
 from typing import Any
 
 import pytest
@@ -437,6 +439,45 @@ def test_stop_background_daemon_clears_saved_pid(monkeypatch, tmp_path):
     assert entry["machine_id"] == "mac-123"
 
 
+def test_stop_background_daemon_that_exits_before_the_signal(monkeypatch, tmp_path):
+    """Windows reports that as a plain OSError, not ProcessLookupError."""
+    state_path = _recorded(tmp_path, {HOSTED_API_URL: 456})
+    alive = {456: "vicoa.exe daemon"}
+    _fake_processes(monkeypatch, alive)
+
+    def fake_kill(pid: int, _sig: int) -> None:
+        del alive[pid]
+        raise OSError(22, "The parameter is incorrect")
+
+    monkeypatch.setattr(machine_daemon.os, "kill", fake_kill)
+
+    stopped, _message = machine_daemon.stop_background_daemon(
+        base_url=HOSTED_API_URL, state_path=state_path
+    )
+
+    assert stopped is True
+
+
+def test_windows_leaves_a_process_it_cannot_read_alone(monkeypatch, tmp_path):
+    state_path = _recorded(tmp_path, {HOSTED_API_URL: 456})
+    _fake_processes(monkeypatch, {})
+    monkeypatch.setattr(machine_daemon, "_pid_exists", lambda pid: pid == 456)
+    monkeypatch.setattr(machine_daemon.sys, "platform", "win32")
+
+    assert machine_daemon.find_running_daemon_pid(HOSTED_API_URL, state_path) is None
+
+
+def test_read_process_command_of_a_running_process():
+    with subprocess.Popen(
+        [sys.executable, "-c", "import sys; sys.stdin.read()", "a vicoa argument"],
+        stdin=subprocess.PIPE,
+    ) as child:
+        command = machine_daemon._read_process_command(child.pid)
+
+    assert command is not None
+    assert "a vicoa argument" in command
+
+
 # --- telling the daemon apart from everything else in `ps` -------------------
 #
 # A headless session carries its initial prompt (or a fork's whole chat
@@ -459,6 +500,10 @@ def test_stop_background_daemon_clears_saved_pid(monkeypatch, tmp_path):
         "/usr/lib/node_modules/@vicoa/cli/node_modules/@vicoa/cli-linux-x64/bin/vicoa "
         "daemon --api-key SECRET",
         "vicoa daemon",
+        r'"C:\Users\Ann Lee\Programs\Vicoa\resources\daemon\vicoa.exe" daemon --takeover',
+        r"C:\Vicoa\resources\daemon\vicoa.exe daemon --takeover",
+        r'"C:\Program Files\Python312\python.exe" -m vicoa.cli daemon',
+        r'"C:\Python312\python.exe" "C:\Users\Ann Lee\Scripts\vicoa.exe" daemon',
     ],
 )
 def test_command_looks_like_vicoa_daemon_accepts_daemons(command: str) -> None:
@@ -479,6 +524,9 @@ def test_command_looks_like_vicoa_daemon_accepts_daemons(command: str) -> None:
         "claude -p restart vicoa daemon",
         "/usr/bin/sshd -D",
         "",
+        r'"C:\Program Files\nodejs\node.exe" "C:\npm\vicoa" daemon',
+        r'"C:\Vicoa\vicoa.exe" headless --prompt "C:\Vicoa\vicoa.exe" daemon',
+        r'"C:\Windows\notepad.exe" "C:\notes\vicoa daemon"',
     ],
 )
 def test_command_looks_like_vicoa_daemon_rejects_others(command: str) -> None:

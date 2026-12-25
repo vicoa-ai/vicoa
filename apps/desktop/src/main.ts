@@ -145,7 +145,6 @@ let localPort = 0;
 let localNonce = '';
 let isQuitting = false;
 let quitCleanupDone = false;
-let failureDialogOpen = false;
 /** What the renderer is told about the daemon and its cloud link; see publishCloudState. */
 interface DaemonCloudState {
   daemon: DaemonStatus;
@@ -155,6 +154,7 @@ interface DaemonCloudState {
   failure: DaemonFailure | null;
   /** The raw error behind a failure, with the home directory (a user name) removed. */
   error: string;
+  retryingAfterTimeout: boolean;
 }
 let latestCloudState: DaemonCloudState = {
   daemon: 'idle',
@@ -162,6 +162,7 @@ let latestCloudState: DaemonCloudState = {
   detail: '',
   failure: null,
   error: '',
+  retryingAfterTimeout: false,
 };
 
 // ---------------------------------------------------------------------------
@@ -397,6 +398,11 @@ function logRendererServer(message: string): void {
 function logDaemonEnv(message: string): void {
   console.log(`[daemon] ${message}`);
   appendUserDataLog('daemon-env.log', message);
+}
+
+function logDaemon(message: string): void {
+  console.log(`[daemon] ${message}`);
+  appendUserDataLog('daemon.log', message);
 }
 
 /** The last good login-shell PATH, kept across launches (see resolveDaemonEnv). */
@@ -662,7 +668,7 @@ async function ensureDaemonProvisioned(): Promise<boolean> {
       `Couldn't download the Vicoa agent.\n${err instanceof Error ? err.message : String(err)}\n` +
         'Check your connection and reopen Vicoa.',
     );
-    // Leave the error visible briefly, then dismiss so the degraded window/dialog shows through.
+    // Leave the error visible briefly, then dismiss so the degraded window shows through.
     setTimeout(() => {
       splash.close();
       provisioningWindow = null;
@@ -684,17 +690,29 @@ function warmManagedDaemon(): void {
   });
 }
 
+/**
+ * The daemon's first run on a computer is the slowest, most of all on Windows,
+ * which scans each file the first time it is opened.
+ */
+function warmBundledDaemon(): void {
+  const daemon = isBundled() ? bundledDaemonPath() : null;
+  if (daemon === null) return;
+  const startedAt = Date.now();
+  execFile(daemon, ['--version'], { timeout: 120_000, windowsHide: true }, (err) => {
+    logDaemon(
+      `warm-up took ${Date.now() - startedAt} ms${err === null ? '' : `, failed: ${err.message}`}`,
+    );
+  });
+}
+
 function onDaemonState(state: DaemonState): void {
   updateTrayDaemonState(state);
   publishCloudState(state);
-  if (state.status === 'running') {
+  if (state.status === 'running' || state.status === 'failed') {
     // The window normally opens before the daemon is healthy (bootstrap); this
     // covers the paths that don't — a tray "Restart daemon" or supervisor
     // recovery when the window was never created. Idempotent.
     ensureMainWindow();
-  }
-  if (state.status === 'failed') {
-    showDaemonFailedDialog(state);
   }
 }
 
@@ -703,10 +721,7 @@ function onDaemonState(state: DaemonState): void {
  * as a Vicoa dialog.
  *
  * Not `dialog.showMessageBox`: a native box is drawn by Electron in its own
- * chrome, ignores the theme, and reads as a different product — the same
- * reason `apps/web/AGENTS.md` bans `window.confirm`. The daemon-failed dialog
- * stays native because it can fire before a window exists; this one cannot,
- * since the cloud status only arrives once the daemon is up and polled.
+ * chrome, ignores the theme, and reads as a different product.
  *
  * Pushed on change and also readable synchronously, so a renderer that
  * finishes loading after the daemon gave up still sees it on first paint.
@@ -719,13 +734,15 @@ function publishCloudState(state: DaemonState): void {
     detail: state.cloudDetail ?? '',
     failure: failed ? (state.failure ?? null) : null,
     error: failed ? (state.lastError ?? '').replaceAll(os.homedir(), '~') : '',
+    retryingAfterTimeout: state.retryingAfterTimeout ?? false,
   };
   if (
     next.daemon === latestCloudState.daemon &&
     next.status === latestCloudState.status &&
     next.detail === latestCloudState.detail &&
     next.failure === latestCloudState.failure &&
-    next.error === latestCloudState.error
+    next.error === latestCloudState.error &&
+    next.retryingAfterTimeout === latestCloudState.retryingAfterTimeout
   ) {
     return;
   }
@@ -743,6 +760,12 @@ async function restartDaemon(): Promise<boolean> {
   return (await daemonManager?.restart(!hasWriteKey(daemonBaseUrl))) ?? false;
 }
 
+async function restartDaemonOrShowFailure(): Promise<void> {
+  if (!(await restartDaemon())) {
+    focusOrCreateWindow();
+  }
+}
+
 function reportDaemonMissing(lastError: string): void {
   const missing: DaemonState = {
     status: 'failed',
@@ -753,72 +776,6 @@ function reportDaemonMissing(lastError: string): void {
   updateTrayDaemonState(missing);
   publishCloudState(missing);
   ensureMainWindow();
-  showDaemonMissingDialog();
-}
-
-function showDaemonFailedDialog(state: DaemonState): void {
-  if (failureDialogOpen || isQuitting) {
-    return;
-  }
-  failureDialogOpen = true;
-  const message = 'The Vicoa daemon failed to start.';
-  const detail =
-    (state.lastError ?? 'Unknown error') +
-    '\n\nCheck that the `vicoa` CLI is installed (or VICOA_DAEMON_CMD is set), then restart the daemon.';
-  const options = {
-    type: 'error' as const,
-    title: 'Vicoa',
-    message,
-    detail,
-    buttons: ['Restart daemon', 'Dismiss'],
-    defaultId: 0,
-    cancelId: 1,
-  };
-  const dialogPromise =
-    mainWindow !== null && !mainWindow.isDestroyed()
-      ? dialog.showMessageBox(mainWindow, options)
-      : dialog.showMessageBox(options);
-  void dialogPromise.then(({ response }) => {
-    failureDialogOpen = false;
-    if (response === 0) {
-      void restartDaemon();
-    }
-  });
-}
-
-/**
- * No daemon executable anywhere (no bundled binary, nothing on PATH, no
- * override): the app stays open in a degraded state — window + tray work,
- * sessions can't start — and tells the user how to install the CLI.
- */
-function showDaemonMissingDialog(): void {
-  if (failureDialogOpen || isQuitting) {
-    return;
-  }
-  failureDialogOpen = true;
-  // A de-bundled build downloads its own daemon, so a missing daemon there means
-  // the download did not complete — a network/retry story, not "install the CLI".
-  const managed = usesManagedDaemon();
-  const options = {
-    type: 'warning' as const,
-    title: 'Vicoa',
-    message: managed ? 'The Vicoa agent could not be downloaded.' : 'The Vicoa CLI was not found.',
-    detail: managed
-      ? 'Vicoa downloads its agent runtime on first launch, but the download did not complete.\n\n' +
-        'Check your internet connection, then use "Restart daemon" from the tray menu to try again.'
-      : 'Install the Vicoa CLI: npm i -g @vicoa/cli\n\n' +
-        'The app will stay open, but coding sessions cannot start until the CLI is installed. ' +
-        'After installing, use "Restart daemon" from the tray menu.',
-    buttons: ['OK'],
-    defaultId: 0,
-  };
-  const dialogPromise =
-    mainWindow !== null && !mainWindow.isDestroyed()
-      ? dialog.showMessageBox(mainWindow, options)
-      : dialog.showMessageBox(options);
-  void dialogPromise.then(() => {
-    failureDialogOpen = false;
-  });
 }
 
 // ---------------------------------------------------------------------------
@@ -1001,14 +958,11 @@ function registerIpcHandlers(): void {
     // first-run auto-install for a de-bundled build whose binary didn't exist at
     // boot. No-op once the one-time marker is set. See autoInstallCliLinkOnce.
     void autoInstallCliLinkOnce();
-    logDeepLinkEvent('setApiKey: restarting daemon in cloud mode');
-    const healthy = await daemonManager.restart(false);
-    if (!healthy) {
-      const error = daemonManager.state.lastError ?? 'Daemon did not become healthy';
-      logDeepLinkEvent(`setApiKey: daemon restart FAILED: ${error}`);
-      return { ok: false, error };
-    }
-    logDeepLinkEvent('setApiKey: daemon healthy, reloading renderer');
+    // Not restart(): the reloaded page must not reach the previous account's
+    // daemon, and sign-in doesn't wait for the new one to be healthy.
+    await daemonManager.stop();
+    logDeepLinkEvent('setApiKey: starting daemon in cloud mode, reloading renderer');
+    void daemonManager.start(false);
     reloadRenderer();
     return { ok: true };
   });
@@ -1264,6 +1218,7 @@ async function bootstrap(): Promise<void> {
     managedDaemonPath: managedDaemonPathForManager(),
     envResolution: daemonEnvResolution,
     savedShellPathFile: savedShellPathFile(),
+    log: logDaemon,
     envLog: logDaemonEnv,
     // The same server the daemon would resolve from VICOA_API_URL; on its
     // command line it tells a CLI daemon for another server this one isn't its.
@@ -1273,7 +1228,7 @@ async function bootstrap(): Promise<void> {
 
   createTray({
     onOpen: focusOrCreateWindow,
-    onRestartDaemon: () => void restartDaemon(),
+    onRestartDaemon: () => void restartDaemonOrShowFailure(),
     onQuit: () => {
       app.quit();
     },
@@ -1291,8 +1246,7 @@ async function bootstrap(): Promise<void> {
   // (Previously: const localOnly = !hasWriteKey(); daemonManager.start(localOnly);)
   if (!hasWriteKey(daemonBaseUrl)) {
     ensureMainWindow();
-    // No daemon is spawned while logged out; the managed daemon (de-bundled
-    // builds) is fetched at sign-in — see the setApiKey handler.
+    warmBundledDaemon();
     return;
   }
 
@@ -1319,12 +1273,9 @@ async function bootstrap(): Promise<void> {
   // side channel, and every consumer of it already tolerates "daemon still
   // booting" (fetchLocalHealth → null, WsClient reconnect backoff). So the
   // page load (~1s) overlaps the daemon's cold start (~2s PyInstaller import)
-  // instead of following it, and the first frame lands ~3s earlier. Also
-  // gives a failure dialog a parent window instead of a bare tray icon.
+  // instead of following it, and the first frame lands ~3s earlier.
   ensureMainWindow();
   await daemonManager.start(false);
-  // On failure onDaemonState('failed') has already surfaced the tray status +
-  // dialog; the user can retry from either.
 }
 
 app.on('activate', () => {

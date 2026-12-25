@@ -2562,6 +2562,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
                   cause={offlineCause}
                   failure={daemonState.failure}
                   error={daemonState.error}
+                  retrying={daemonState.retryingAfterTimeout}
                 />
               ) : blockedNotice ? (
                 <ComposerNotice {...blockedNotice} />

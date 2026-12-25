@@ -83,7 +83,7 @@ describe('agent scan copy', () => {
   });
 
   it('gives every state a non-empty title and body', () => {
-    for (const phase of ['scanning', 'found', 'empty'] as const) {
+    for (const phase of ['scanning', 'found', 'empty', 'retrying'] as const) {
       for (const count of [0, 1, 5]) {
         for (const canRefresh of [true, false]) {
           const { title, body } = headingFor(phase, count, canRefresh);

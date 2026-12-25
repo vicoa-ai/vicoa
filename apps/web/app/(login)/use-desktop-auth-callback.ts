@@ -124,10 +124,8 @@ export function useDesktopAuthCallback(
           }
           const result = await bridge.setApiKey(apiKey);
           if (!result.ok) {
-            // Keep the nonces: they are only burned on SUCCESS. A failed
-            // daemon start (e.g. --takeover colliding with a user-run
-            // daemon) surfaces its real error, and a replayed callback or
-            // "Try again" re-validates and re-runs the whole handoff.
+            // Keep the nonces, so a replayed callback or "Try again" can
+            // re-run the whole handoff.
             handoffInFlight = false;
             reportOutcome('error', url);
             onStatusRef.current({

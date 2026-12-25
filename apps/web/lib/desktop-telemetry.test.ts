@@ -162,6 +162,14 @@ describe('step events', () => {
     }
   });
 
+  it('daemon_start_failed names the cause, also when the shell has none', () => {
+    t.trackDaemonStartFailed('timed_out');
+    expect(onlyCapture()).toEqual(['desktop_daemon_start_failed', { failure: 'timed_out' }]);
+    mockPosthog.capture.mockClear();
+    t.trackDaemonStartFailed(null);
+    expect(onlyCapture()).toEqual(['desktop_daemon_start_failed', { failure: 'unknown' }]);
+  });
+
   it('scan_viewed carries no payload', () => {
     t.trackScanViewed();
     expect(onlyCapture()).toEqual(['desktop_onboarding_scan_viewed', undefined]);

@@ -5,20 +5,24 @@ import { ChevronDown, Loader2, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { AgentInstallChoices, AgentInstallSteps } from '@/components/dashboard/agent-install';
 import { AgentTypeIcon } from '@/components/dashboard/agent-type-icon';
+import { ReportIssueDialog } from '@/components/dashboard/report-issue-dialog';
+import { daemonReport } from '@/components/desktop/daemon-offline-notice';
 import { AGENT_CATALOG_FALLBACK } from '@/lib/agent-catalog';
 import { getBackendAPI, type MachineSummary } from '@/lib/backend-api';
 import {
   buildScannedAgents,
   fetchLocalHealth,
-  isFinalStuckReason,
+  isDaemonComingUp,
   machineSupportsAgentScan,
   probeThisMachine,
   readAvailableAgents,
   rpcScanAgents,
+  scanPhase,
+  type ScanPhase,
   type ScanStuckReason,
   type ScannedAgent,
 } from '@/lib/desktop-agent-scan';
-import { restartDesktopDaemon } from '@/lib/desktop-daemon';
+import { restartDesktopDaemon, useDaemonCloudState } from '@/lib/desktop-daemon';
 import { getDesktopConfig } from '@/lib/runtime-config';
 import { installInfoFor, installOsForPlatform, type InstallOs } from '@/lib/desktop-agent-install';
 import {
@@ -26,6 +30,7 @@ import {
   trackScanRescanned,
   trackScanViewed,
 } from '@/lib/desktop-telemetry';
+import { getAppVersion } from '@/lib/desktop-updates';
 import { cn } from '@/lib/utils';
 
 /**
@@ -45,17 +50,15 @@ import { cn } from '@/lib/utils';
 /** How long to wait for the machine to appear before declaring the scan empty. */
 const EMPTY_TIMEOUT_MS = 5000;
 /**
- * How long "Starting up…" may spin before the step says what is wrong and
- * offers Try again. Of the desktop users whose machine showed up after the
- * 5s mark (Aug to Nov 2026), 9 in 10 had it within 18s on Windows and 13s on
- * Mac, and about 1 in 30 took longer than 30s. Those few see the message
+ * How long a running daemon may take to connect before the step says what is
+ * wrong and offers Try again. Of the desktop users whose machine showed up
+ * after the 5s mark (Aug to Nov 2026), 9 in 10 had it within 18s on Windows and
+ * 13s on Mac, and about 1 in 30 took longer than 30s. Those few see the message
  * briefly; the poll keeps running, so it still turns into the agent list.
  */
 const STUCK_TIMEOUT_MS = 30_000;
 /** Poll cadence while waiting for the daemon to finish cloud registration. */
 const POLL_INTERVAL_MS = 2000;
-
-type Phase = 'scanning' | 'found' | 'empty' | 'stuck';
 
 /**
  * Copy for a step that has stopped waiting. Each one says what is going on
@@ -105,12 +108,19 @@ function stuckHeading(reason: ScanStuckReason): { title: string; body: string } 
  * plainly that one is enough, and never imply the list is a checklist.
  */
 export function headingFor(
-  phase: Phase,
+  phase: ScanPhase,
   installedCount: number,
   canRefresh: boolean,
   stuckReason: ScanStuckReason = 'not_started'
 ): { title: string; body: string } {
   if (phase === 'stuck') return stuckHeading(stuckReason);
+
+  if (phase === 'retrying') {
+    return {
+      title: 'Vicoa is taking longer than usual to start',
+      body: 'It didn\'t start within 30 seconds, so it\'s trying again now. You can wait here, or skip this step and check later in Settings → Providers.',
+    };
+  }
 
   if (phase === 'scanning') {
     return {
@@ -141,7 +151,7 @@ export function headingFor(
   }
 
   return {
-    title: "You're ready to go",
+    title: "You're all set",
     body:
       installedCount === 1
         ? 'Vicoa will run with this agent on your computer, so you can start a session here and pick it up on your phone.'
@@ -231,14 +241,21 @@ export function AgentScanStep({
   /** (epoch:phase) pairs already reported, so a re-render can't double-fire. */
   const reportedPhases = useRef<Set<string>>(new Set());
 
+  const [report, setReport] = useState<string | null>(null);
+  const daemonState = useDaemonCloudState();
+  const daemonComingUp = isDaemonComingUp(daemonState.daemon);
+  const daemonFailed = daemonState.daemon === 'failed';
+
   const installedCount = agents?.filter((a) => a.installed).length ?? 0;
-  const phase: Phase = agents
-    ? 'found'
-    : wait && (waitedTooLong || isFinalStuckReason(wait.reason))
-      ? 'stuck'
-      : hasTimedOut
-        ? 'empty'
-        : 'scanning';
+  const phase = scanPhase({
+    found: agents !== null,
+    daemon: daemonState.daemon,
+    retrying: daemonState.retryingAfterTimeout,
+    reason: wait?.reason ?? null,
+    hasTimedOut,
+    waitedTooLong,
+  });
+  const stuckReason = daemonFailed ? 'not_started' : wait?.reason;
 
   useEffect(() => {
     trackScanViewed();
@@ -256,12 +273,12 @@ export function AgentScanStep({
   // reports 'empty' and later 'found'. Both are true; 'found' is the
   // authoritative outcome.
   useEffect(() => {
-    if (phase === 'scanning') return;
+    if (phase === 'scanning' || phase === 'retrying') return;
     const key = `${scanEpoch}:${phase}`;
     if (reportedPhases.current.has(key)) return;
     reportedPhases.current.add(key);
-    trackScanCompleted(agents, phase, phase === 'stuck' ? wait?.reason : undefined);
-  }, [phase, agents, scanEpoch, wait]);
+    trackScanCompleted(agents, phase, phase === 'stuck' ? stuckReason : undefined);
+  }, [phase, agents, scanEpoch, stuckReason]);
 
   // Poll until the machine appears. The daemon restarts right after sign-in
   // (setApiKey → restart → reload), so the renderer can easily beat its cloud
@@ -317,14 +334,16 @@ export function AgentScanStep({
   useEffect(() => {
     if (machine) return;
     setHasTimedOut(false);
-    setWaitedTooLong(false);
     const empty = window.setTimeout(() => setHasTimedOut(true), EMPTY_TIMEOUT_MS);
-    const stuck = window.setTimeout(() => setWaitedTooLong(true), STUCK_TIMEOUT_MS);
-    return () => {
-      window.clearTimeout(empty);
-      window.clearTimeout(stuck);
-    };
+    return () => window.clearTimeout(empty);
   }, [machine, scanEpoch]);
+
+  useEffect(() => {
+    if (machine || daemonComingUp) return;
+    setWaitedTooLong(false);
+    const stuck = window.setTimeout(() => setWaitedTooLong(true), STUCK_TIMEOUT_MS);
+    return () => window.clearTimeout(stuck);
+  }, [machine, scanEpoch, daemonComingUp]);
 
   // Try again: restart the daemon and wait from the top. Restarting is what a
   // retry can actually change here; the poll was already looking the whole
@@ -334,6 +353,9 @@ export function AgentScanStep({
     setScanEpoch((n) => n + 1);
     void restartDesktopDaemon();
   }, []);
+
+  const openReport = async () =>
+    setReport(daemonReport(daemonState.failure, daemonState.error, await getAppVersion()));
 
   const rescan = useCallback(async () => {
     if (!machine || refreshing) return;
@@ -362,7 +384,7 @@ export function AgentScanStep({
   }, [machine, refreshing, installedCount, rescan]);
 
   const canRefresh = machineSupportsAgentScan(machine);
-  const heading = headingFor(phase, installedCount, canRefresh, wait?.reason);
+  const heading = headingFor(phase, installedCount, canRefresh, stuckReason);
   const os = installOsForPlatform(machine?.platform);
 
   return (
@@ -424,10 +446,10 @@ export function AgentScanStep({
           {phase === 'scanning' &&
             Array.from({ length: 4 }).map((_, i) => <SkeletonRow key={i} isFirst={i === 0} />)}
 
-          {phase === 'empty' && (
+          {(phase === 'empty' || phase === 'retrying') && (
             <div className="flex items-center gap-2.5 px-4 py-6 text-sm text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin" />
-              Starting up…
+              {phase === 'retrying' ? 'Trying again…' : 'Starting up…'}
             </div>
           )}
 
@@ -443,7 +465,12 @@ export function AgentScanStep({
           so the label carries the situation instead. It always advances, so
           this step can never trap anyone. */}
       <div className="flex items-center justify-end gap-3">
-        {phase === 'stuck' && wait?.reason !== 'not_desktop' && (
+        {daemonFailed && phase === 'stuck' && (
+          <Button variant="ghost" onClick={() => void openReport()}>
+            Report issue
+          </Button>
+        )}
+        {phase === 'stuck' && stuckReason !== 'not_desktop' && (
           <Button variant="outline" onClick={retry}>
             <RefreshCw className="h-3.5 w-3.5" />
             Try again
@@ -457,6 +484,9 @@ export function AgentScanStep({
           {installedCount > 0 ? 'Continue' : "I'll do this later"}
         </Button>
       </div>
+      {report !== null && (
+        <ReportIssueDialog open initialMessage={report} onOpenChange={() => setReport(null)} />
+      )}
     </div>
   );
 }

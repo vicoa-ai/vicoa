@@ -59,6 +59,7 @@ export interface DaemonState {
   lastError?: string;
   /** Meaningful only when status === 'failed'; undefined when the cause isn't known. */
   failure?: DaemonFailure;
+  retryingAfterTimeout?: boolean;
 }
 
 export interface DaemonManagerOptions {
@@ -330,6 +331,7 @@ export class DaemonManager {
   private generation = 0;
   private consecutiveRapidFailures = 0;
   private restartTimer: NodeJS.Timeout | null = null;
+  private retriedAfterTimeout = false;
   private lastSpawnAt = 0;
   private stopping = false;
 
@@ -358,6 +360,8 @@ export class DaemonManager {
       cloudDetail: this.cloudDetail,
       lastError: this.lastError,
       failure: this.failure,
+      retryingAfterTimeout:
+        this.retriedAfterTimeout && (this.status === 'starting' || this.status === 'restarting'),
     };
   }
 
@@ -414,13 +418,15 @@ export class DaemonManager {
   }
 
   /**
-   * Spawn the daemon and wait for healthz. Resolves true when healthy within
-   * 30s, false otherwise (state moves to 'failed' on spawn error/timeouts).
+   * Spawn the daemon and wait for healthz. Resolves true once it is healthy.
+   * One that doesn't answer within 30s is replaced once before the state moves
+   * to 'failed'.
    */
   async start(localOnly: boolean): Promise<boolean> {
     this.stopping = false;
     this.localOnly = localOnly;
     this.consecutiveRapidFailures = 0;
+    this.retriedAfterTimeout = false;
     this.lastError = undefined;
     this.failure = undefined;
     // A deliberate (re)start after a failed or incomplete probe (the
@@ -580,19 +586,29 @@ export class DaemonManager {
       return false; // superseded mid-wait
     }
     if (healthy) {
+      this.retriedAfterTimeout = false;
       this.setState('running');
       this.scheduleCloudPoll(generation);
       return true;
     }
     // Spawned but never became healthy within the deadline: treat as failure.
     if (this.status === 'starting') {
-      this.lastError = this.lastError ?? `Daemon did not become healthy within ${this.healthzTimeoutMs / 1000}s`;
+      this.lastError = `Daemon did not become healthy within ${this.healthzTimeoutMs / 1000}s`;
       this.failure = 'timed_out';
       this.log(this.lastError);
-      const { superseded } = await this.stopChildOnly();
-      if (!superseded) {
-        this.setState('failed');
+      const retry = !this.retriedAfterTimeout;
+      if (retry) {
+        this.retriedAfterTimeout = true;
+        this.setState('starting');
       }
+      const { superseded } = await this.stopChildOnly();
+      if (superseded) {
+        return false;
+      }
+      if (retry) {
+        return this.spawnAndAwaitReady();
+      }
+      this.setState('failed');
     }
     return false;
   }

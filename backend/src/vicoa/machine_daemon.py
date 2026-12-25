@@ -6,6 +6,7 @@ import base64
 import enum
 import getpass
 import logging
+import ntpath
 import os
 import platform
 import re
@@ -404,6 +405,14 @@ def _pid_exists(pid: int) -> bool:
     return True
 
 
+# Windows puts quotes around an argument with a space in it.
+_COMMAND_TOKEN = re.compile(r'"([^"]*)"|(\S+)')
+
+
+def _split_command(command: str) -> list[str]:
+    return [quoted or bare for quoted, bare in _COMMAND_TOKEN.findall(command)]
+
+
 def _vicoa_subcommand(command: str) -> str | None:
     """Return the subcommand a ``vicoa`` command line runs, or ``None``.
 
@@ -420,12 +429,12 @@ def _vicoa_subcommand(command: str) -> str | None:
     prompt there (``--prompt <text>``), so a prompt that says "vicoa daemon"
     must never make the session look like a daemon.
     """
-    parts = command.lower().split()
+    parts = _split_command(command.lower())
     if not parts:
         return None
-    is_python = os.path.basename(parts[0]).startswith("python")
+    is_python = ntpath.basename(parts[0]).startswith("python")
     for idx, part in enumerate(parts):
-        is_entry = os.path.basename(part) in ("vicoa", "vicoa.exe") or (
+        is_entry = ntpath.basename(part) in ("vicoa", "vicoa.exe") or (
             part == "vicoa.cli" and idx > 0 and parts[idx - 1] == "-m"
         )
         if is_entry:
@@ -441,8 +450,8 @@ def _command_looks_like_vicoa_daemon(command: str) -> bool:
     # Exclude processes where Node.js is the interpreter (first token). The npm
     # wrapper launches as `node <script>`, while the frozen binary and Python
     # entry-point are invoked directly — their argv[0] is never `node`.
-    parts = command.lower().split()
-    if parts and (parts[0] == "node" or parts[0].endswith("/node")):
+    parts = _split_command(command.lower())
+    if parts and ntpath.basename(parts[0]) in ("node", "node.exe"):
         return False
     return _vicoa_subcommand(command) == "daemon"
 
@@ -474,7 +483,55 @@ def _read_process_command(pid: int) -> str | None:
         command = result.stdout.strip()
         return command or None
 
-    return None
+    return _read_windows_process_command(pid)
+
+
+def _read_windows_process_command(pid: int) -> str | None:
+    """Asked of Windows directly: PowerShell takes a second or more each time, and
+    a starting daemon checks this more than once."""
+    if sys.platform != "win32":
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    class UnicodeString(ctypes.Structure):
+        _fields_ = [
+            ("length", wintypes.USHORT),
+            ("maximum_length", wintypes.USHORT),
+            ("text", ctypes.c_void_p),
+        ]
+
+    process_query_limited_information = 0x1000
+    process_command_line_information = 60
+
+    kernel32 = ctypes.WinDLL("kernel32")
+    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    query = ctypes.WinDLL("ntdll").NtQueryInformationProcess
+    query.argtypes = [
+        wintypes.HANDLE,
+        ctypes.c_int,
+        ctypes.c_void_p,
+        wintypes.ULONG,
+        ctypes.c_void_p,
+    ]
+
+    process = kernel32.OpenProcess(process_query_limited_information, False, pid)
+    if not process:
+        return None
+    try:
+        # The header, then the text it points at: at most 32,767 characters.
+        buffer = ctypes.create_string_buffer(ctypes.sizeof(UnicodeString) + 65_536)
+        status = query(
+            process, process_command_line_information, buffer, len(buffer), None
+        )
+        if status != 0:
+            return None
+        header = UnicodeString.from_buffer(buffer)
+        return ctypes.wstring_at(header.text, header.length // 2).strip() or None
+    finally:
+        kernel32.CloseHandle(process)
 
 
 def _extract_base_url_from_command(command: str) -> str | None:
@@ -587,15 +644,17 @@ def _daemon_base_url(pid: int, command: str, recorded: dict[int, str]) -> str:
 def _recorded_pid_is_live_daemon(base_url: str, pid: object) -> bool:
     """Whether the PID the state file holds for ``base_url`` is that daemon.
 
-    It has to be alive and look like a vicoa daemon (a command we can't read
-    is trusted, as before). One whose own process names another server is a
-    stale entry whose PID now belongs to someone else's daemon.
+    It has to be alive and look like a vicoa daemon. A command we can't read is
+    trusted, except on Windows, which shows us every process of our own user
+    and soon gives a freed PID to another program. One whose own process names
+    another server is a stale entry whose PID now belongs to someone else's
+    daemon.
     """
     if isinstance(pid, bool) or not isinstance(pid, int) or not _pid_exists(pid):
         return False
     command = _read_process_command(pid)
     if command is None:
-        return True
+        return sys.platform != "win32"
     if not _command_looks_like_vicoa_daemon(command):
         return False
     own_url = _daemon_own_url(pid, command)
@@ -920,19 +979,12 @@ def stop_background_daemon(
         return False, "No active Vicoa connection."
 
     try:
-        if os.name == "nt":
-            subprocess.run(
-                ["taskkill", "/PID", str(daemon_pid), "/T"],
-                capture_output=True,
-                check=False,
-                text=True,
-            )
-        else:
-            os.kill(daemon_pid, signal.SIGTERM)
-    except ProcessLookupError:
-        pass
-    except Exception as exc:
-        return False, f"Failed to stop Vicoa connection: {exc}"
+        # On Windows this ends the process at once. `taskkill` without `/F` only
+        # asks a window to close, and the daemon has none.
+        os.kill(daemon_pid, signal.SIGTERM)
+    except OSError as exc:
+        if _pid_exists(daemon_pid):
+            return False, f"Failed to stop Vicoa connection: {exc}"
 
     deadline = time.time() + timeout_seconds
     while time.time() < deadline:

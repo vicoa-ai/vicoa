@@ -26,6 +26,12 @@ export const DAEMON_OFFLINE_COPY: Record<KnownOfflineCause, ComposerNoticeCopy> 
   },
 };
 
+const RETRYING_COPY: ComposerNoticeCopy = {
+  tone: 'progress',
+  title: 'Vicoa is taking longer than usual to start',
+  description: 'Trying again now.',
+};
+
 const STILL_FAILING_COPY: Record<DaemonFailure | 'unknown', string> = {
   crashed: 'Its background service keeps crashing. Try quitting and reopening the app.',
   timed_out: 'Its background service isn\'t responding. Try quitting and reopening the app.',
@@ -77,6 +83,7 @@ function ActionButton({
 export function DaemonOfflineNoticeView({
   cause,
   failure,
+  retrying,
   restarting,
   restartFailed,
   onRestart,
@@ -84,19 +91,22 @@ export function DaemonOfflineNoticeView({
 }: {
   cause: KnownOfflineCause;
   failure: DaemonFailure | null;
+  retrying: boolean;
   restarting: boolean;
   restartFailed: boolean;
   onRestart: () => void;
   onReport: () => void;
 }) {
   const stillFailing = cause === 'stopped' && restartFailed;
+  const startingCopy = retrying ? RETRYING_COPY : DAEMON_OFFLINE_COPY.starting;
+  const calmCopy = cause === 'starting' ? startingCopy : DAEMON_OFFLINE_COPY[cause];
   const copy: ComposerNoticeCopy = stillFailing
     ? {
         tone: 'warning',
         title: 'Vicoa still can\'t start',
         description: STILL_FAILING_COPY[failure ?? 'unknown'],
       }
-    : DAEMON_OFFLINE_COPY[cause];
+    : calmCopy;
   const canRestart = cause === 'starting' || cause === 'stopped';
   return (
     <ComposerNotice
@@ -122,10 +132,12 @@ export function DaemonOfflineNotice({
   cause,
   failure,
   error,
+  retrying,
 }: {
   cause: KnownOfflineCause;
   failure: DaemonFailure | null;
   error: string;
+  retrying: boolean;
 }) {
   const [restarting, setRestarting] = useState(false);
   const [restartFailed, setRestartFailed] = useState(false);
@@ -141,6 +153,7 @@ export function DaemonOfflineNotice({
       <DaemonOfflineNoticeView
         cause={cause}
         failure={failure}
+        retrying={retrying}
         restarting={restarting}
         restartFailed={restartFailed}
         onRestart={onRestart}

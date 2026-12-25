@@ -23,10 +23,11 @@ projects don't cross-contaminate (different module systems, different
    with env `VICOA_LOCAL_NONCE=<nonce>`, `VICOA_LOCAL_ORIGIN=<renderer origin>`.
    `--local-only` is passed when `~/.vicoa/credentials.json` has no key for the
    daemon's server.
-4. Waits for `http://127.0.0.1:<P>/healthz` → 200 (30s deadline) before
-   creating the window. Unexpected daemon exits restart with jittered
-   exponential backoff (1s→30s); 5 consecutive rapid failures → "Daemon:
-   failed" in the tray + an error dialog with a Restart button. On quit the
+4. Opens the window and waits for `http://127.0.0.1:<P>/healthz` → 200. A
+   daemon that doesn't answer within 30s is replaced once. Unexpected exits
+   restart with jittered exponential backoff (1s→30s). A second timeout, or 5
+   consecutive rapid failures → "Daemon: failed" in the tray, and the window
+   says so and offers a restart. On quit the
    daemon gets SIGTERM, then SIGKILL after 5s — never orphaned.
 5. Injects runtime config into the renderer (see contract below), persists
    window bounds (validated against attached displays, debounced writes),
@@ -200,7 +201,8 @@ sign-in replaces it.
   `<userData>/login-shell-path.json` and merged in when this launch only got the
   non-interactive answer (which never reads `~/.zshrc`) or none; a deliberate
   restart then asks the shell again. Each start logs where the env came from to
-  `<userData>/daemon-env.log`. See `src/resolve-path.ts`.
+  `<userData>/daemon-env.log`. See `src/resolve-path.ts`. What the daemon then
+  prints, and how its start went, is in `<userData>/daemon.log`.
 - **macOS lifecycle (v1 choice):** closing the window keeps the app, tray,
   and daemon alive (standard macOS convention); reopen via the dock icon or
   the tray's "Open Vicoa". On Windows/Linux, closing the window quits the app
@@ -276,8 +278,8 @@ port, `utilityProcess.fork(Resources/renderer/server.js)` with
 `PORT`/`HOSTNAME=127.0.0.1`/`NODE_ENV=production`, wait for HTTP 200, then
 spawn the daemon (bundled `Resources/daemon/vicoa` → PATH `vicoa` →
 `VICOA_DAEMON_CMD` overrides all) and load the window. If no daemon
-executable exists anywhere, the app opens in a degraded state with an
-"Install the Vicoa CLI" dialog instead of crashing. Credentialed (cloud)
+executable exists anywhere, the app opens in a degraded state and the window
+says so instead of crashing. Credentialed (cloud)
 daemon spawns add `--takeover`; the tray reflects the daemon's `/healthz`
 `cloud` field (`connecting` / `connected` / `auth_failed`), falling back to
 the legacy label for daemons that don't report it.
