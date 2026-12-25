@@ -19,8 +19,11 @@ export const INLINE_LINK_CLASS =
   'text-reference underline decoration-transparent decoration-1 underline-offset-[0.2em] transition-colors hover:decoration-current focus-visible:decoration-current select-text';
 
 /** Where the icon of a file or reference sits in a line of text. Inline
- *  boxes only: a flex row there would copy as a line of its own. */
-export const INLINE_REF_ICON_SLOT = 'mr-1 inline-block align-[-0.125em] leading-none';
+ *  boxes only: a flex row there would copy as a line of its own.
+ *  `overflow-hidden` puts the baseline at the bottom edge whatever the icon is;
+ *  0.31em is the mean of half Geist's cap height and half its x-height. */
+export const INLINE_REF_ICON_SLOT =
+  'mr-1 inline-block size-3.5 overflow-hidden align-[calc(0.31em-0.4375rem)]';
 
 const PATH_FONT_FAMILY = 'var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace';
 
