@@ -133,6 +133,8 @@ import { defaultDirectoryOf, isLaunchFolder } from '@/lib/start-directory';
 import { useLocalMachineId } from '@/lib/use-is-local-machine';
 import { getLocalMachineId } from '@/lib/local-machine';
 import { useDaemonCloudState } from '@/lib/desktop-daemon';
+import { ComposerNotice, type ComposerNoticeCopy } from '@/components/dashboard/composer-notice';
+import { DAEMON_OFFLINE_COPY, DaemonOfflineNotice } from '@/components/desktop/daemon-offline-notice';
 import { desktopOfflineCause, type DesktopOfflineCause } from '@/lib/desktop-offline-cause';
 import { ProjectIcon } from '@/components/dashboard/task-ui';
 import { loadPromptDraft, savePromptDraft, clearPromptDraft } from '@/lib/new-session-draft';
@@ -264,39 +266,49 @@ async function uploadImageAttachment(instanceId: string, file: File): Promise<st
  * is bundled and supervised by Electron. The user has no such command and
  * should never need one.
  */
-const SUBMIT_BLOCKED_COPY: Record<SubmitBlockedReason, { web: string; desktop: string }> = {
+const SUBMIT_BLOCKED_COPY: Record<
+  SubmitBlockedReason,
+  { web: ComposerNoticeCopy; desktop: ComposerNoticeCopy }
+> = {
   // Never shown as a banner: the not-installed notice and install panel say it
   // with the actions attached. Here so the record stays complete.
   agent_not_installed: {
-    web: 'The selected agent is not installed on this machine.',
-    desktop: 'The selected agent is not installed on this machine.',
+    web: { tone: 'info', title: 'The selected agent is not installed on this machine' },
+    desktop: { tone: 'info', title: 'The selected agent is not installed on this machine' },
   },
   no_api: {
-    web: 'Unable to reach the API. Check that you are still signed in.',
-    desktop: 'Unable to reach the API. Check that you are still signed in.',
+    web: {
+      tone: 'warning',
+      title: 'Unable to reach the API',
+      description: 'Check that you are still signed in.',
+    },
+    desktop: {
+      tone: 'warning',
+      title: 'Unable to reach the API',
+      description: 'Check that you are still signed in.',
+    },
   },
   no_machine: {
-    web: 'No machines connected. Run `vicoa daemon` on a machine to connect it.',
-    desktop: 'Waiting for this machine to connect. The Vicoa daemon is still starting up.',
+    web: {
+      tone: 'info',
+      title: 'No machines connected',
+      description: (
+        <>
+          Run <code className="rounded bg-foreground/[0.06] px-1 py-0.5">vicoa daemon</code> or
+          download the desktop app on the machine you want to connect.
+        </>
+      ),
+    },
+    desktop: DAEMON_OFFLINE_COPY.starting,
   },
   machine_offline: {
-    web: 'This machine is offline. Sessions can only be started on online machines.',
-    desktop: 'This machine is offline. Sessions can only be started on online machines.',
+    web: { tone: 'warning', title: 'This machine is offline' },
+    desktop: { tone: 'warning', title: 'This machine is offline' },
   },
   no_directory: {
-    web: 'Choose a folder to work in before starting a session.',
-    desktop: 'Choose a folder to work in before starting a session.',
+    web: { tone: 'info', title: 'Choose a folder to work in before starting a session' },
+    desktop: { tone: 'info', title: 'Choose a folder to work in before starting a session' },
   },
-};
-
-const DESKTOP_OFFLINE_COPY: Record<Exclude<DesktopOfflineCause, 'unknown'>, string> = {
-  starting: SUBMIT_BLOCKED_COPY.no_machine.desktop,
-  reconnecting:
-    'This machine lost its connection to Vicoa. It reconnects on its own once it is back on the internet.',
-  stopped:
-    'This machine is offline because the Vicoa daemon stopped. Restarting Vicoa reconnects it.',
-  signed_out:
-    'Vicoa couldn\'t confirm your sign-in on this machine. Sign out and sign back in to reconnect it.',
 };
 
 /** Setup chips above the prompt box (machine · directory · worktree).
@@ -2202,15 +2214,17 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
   })();
   submitBlockedRef.current = submitBlockedReason;
   const offlineCause: DesktopOfflineCause =
-    submitBlockedReason === 'machine_offline'
-      ? desktopOfflineCause(daemonState, selectedMachineId, localMachineId ?? getLocalMachineId())
+    submitBlockedReason === 'machine_offline' || submitBlockedReason === 'no_machine'
+      ? desktopOfflineCause(
+          daemonState,
+          selectedMachineId || null,
+          localMachineId ?? getLocalMachineId(),
+        )
       : 'unknown';
-  const blockedMessage =
+  const blockedNotice =
     submitBlockedReason === null || submitBlockedReason === 'agent_not_installed'
       ? null
-      : offlineCause !== 'unknown'
-        ? DESKTOP_OFFLINE_COPY[offlineCause]
-        : SUBMIT_BLOCKED_COPY[submitBlockedReason][isDesktop ? 'desktop' : 'web'];
+      : SUBMIT_BLOCKED_COPY[submitBlockedReason][isDesktop ? 'desktop' : 'web'];
   const canSubmit = !isSubmitting && !!api && !!selectedMachineId && !!directory.trim() && isOnline;
 
   // Start this session's agent while the user types its first message; the
@@ -2525,24 +2539,22 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
               is usually about. It used to sit at the top of the scrolling pane,
               a full viewport away from the control it explains — on a short
               window the composer looked dead with the reason off-screen. */}
-          {(errorMessage || blockedMessage) && (
+          {(errorMessage || blockedNotice) && (
             <div className="mb-3 space-y-2">
               {errorMessage && (
                 <div className="bg-destructive/10 text-destructive text-sm px-3 py-2 rounded-lg font-mono">
                   {errorMessage}
                 </div>
               )}
-              {blockedMessage && (
-                <div
-                  className={
-                    submitBlockedReason === 'machine_offline' && offlineCause !== 'starting'
-                      ? 'bg-orange-500/10 text-orange-600 dark:text-orange-500 text-sm px-3 py-2 rounded-lg font-mono'
-                      : 'bg-muted text-muted-foreground text-sm px-3 py-2 rounded-lg font-mono'
-                  }
-                >
-                  {blockedMessage}
-                </div>
-              )}
+              {offlineCause !== 'unknown' ? (
+                <DaemonOfflineNotice
+                  cause={offlineCause}
+                  failure={daemonState.failure}
+                  error={daemonState.error}
+                />
+              ) : blockedNotice ? (
+                <ComposerNotice {...blockedNotice} />
+              ) : null}
             </div>
           )}
           {/* The agent came from a fork link or a preset and this machine

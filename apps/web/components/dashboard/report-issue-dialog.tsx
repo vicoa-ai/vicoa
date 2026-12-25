@@ -24,10 +24,16 @@ interface ReportIssueDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   userEmail?: string;
+  initialMessage?: string;
 }
 
-export function ReportIssueDialog({ open, onOpenChange, userEmail }: ReportIssueDialogProps) {
-  const [message, setMessage] = useState('');
+export function ReportIssueDialog({
+  open,
+  onOpenChange,
+  userEmail,
+  initialMessage = '',
+}: ReportIssueDialogProps) {
+  const [message, setMessage] = useState(initialMessage);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);

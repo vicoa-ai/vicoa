@@ -9,12 +9,14 @@ import * as path from 'node:path';
 import { isOlderVersion, launcherTargetIsStale, parseCliVersionOutput } from './cli-link';
 import { getWriteKey, normalizeBaseUrl, withoutWriteKey, withWriteKey } from './credentials';
 import {
+  DaemonManager,
   backoffDelayMs,
   buildDaemonArgs,
   buildSpawnEnv,
   parseCloudDetail,
   parseCloudStatus,
   resolveDaemonCommand,
+  spawnFailure,
 } from './daemon-manager';
 import {
   mergeDaemonPath,
@@ -259,6 +261,14 @@ assert.equal(
     }
   }
 }
+
+// --- spawnFailure -------------------------------------------------------------
+assert.equal(spawnFailure(Object.assign(new Error('spawn'), { code: 'ENOENT' })), 'missing');
+assert.equal(
+  spawnFailure(Object.assign(new Error('spawn'), { code: 'EACCES' })),
+  undefined,
+  'a refused spawn is not a missing file',
+);
 
 // --- mergeDaemonPath ----------------------------------------------------------
 {
@@ -519,7 +529,31 @@ async function checkLoginShellProbe(): Promise<void> {
   }
 }
 
-void checkLoginShellProbe().then(
+// --- DaemonManager: a daemon that never answers ---------------------------------
+async function checkUnresponsiveDaemon(): Promise<void> {
+  if (process.platform === 'win32') {
+    return; // the stand-in daemon is a shell script
+  }
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vicoa-check-'));
+  try {
+    const manager = new DaemonManager({
+      port: 9, // discard: nothing answers /healthz here
+      nonce: 'check',
+      origin: 'http://localhost',
+      env: { PATH: '/usr/bin:/bin', VICOA_DAEMON_CMD: writeFakeShell(tmp, 'hang', 'exec sleep 60') },
+      envResolution: resolveDaemonEnv({ PATH: '/usr/bin:/bin', SHELL: '/nonexistent' }),
+      log: () => {},
+      healthzTimeoutMs: 300,
+    });
+    assert.equal(await manager.start(false), false);
+    assert.equal(manager.state.status, 'failed', 'given up on, not left starting');
+    assert.equal(manager.state.failure, 'timed_out');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+void Promise.all([checkLoginShellProbe(), checkUnresponsiveDaemon()]).then(
   () => console.log('vicoa-desktop check: all assertions passed'),
   (err: unknown) => {
     console.error(err);

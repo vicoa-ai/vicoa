@@ -32,14 +32,28 @@ export const DAEMON_PROCESS_STATUSES = [
 
 export type DaemonProcessStatus = (typeof DAEMON_PROCESS_STATUSES)[number];
 
+export const DAEMON_FAILURES = ['crashed', 'timed_out', 'missing', 'download_failed'] as const;
+
+export type DaemonFailure = (typeof DAEMON_FAILURES)[number];
+
 export interface DaemonCloudState {
   /** Null where no shell reports it. */
   daemon: DaemonProcessStatus | null;
   status: DaemonCloudStatus;
   detail: string;
+  /** Null unless `daemon` is `failed` and the shell knows the cause. */
+  failure: DaemonFailure | null;
+  /** The raw error behind a failure, for a bug report. Not for the UI. */
+  error: string;
 }
 
-const UNKNOWN: DaemonCloudState = { daemon: null, status: null, detail: '' };
+const UNKNOWN: DaemonCloudState = {
+  daemon: null,
+  status: null,
+  detail: '',
+  failure: null,
+  error: '',
+};
 
 interface DesktopDaemonBridge {
   getCloudState: () => DaemonCloudState;
