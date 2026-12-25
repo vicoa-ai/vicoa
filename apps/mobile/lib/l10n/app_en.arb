@@ -59,6 +59,7 @@
   "accountDeleteAccount": "Delete Account",
   "accountDeleteDialogBody": "All your data will be permanently deleted. Are you sure to proceed?",
   "accountDeleteDialogTitle": "Delete Account?",
+  "accountDeleteFailed": "Your account was not deleted. Please try again.",
   "accountEmail": "Email",
   "accountLogOut": "Log Out",
   "accountName": "Name",

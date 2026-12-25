@@ -186,6 +186,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get accountDeleteDialogTitle => '确认删除账号？';
 
   @override
+  String get accountDeleteFailed => '账号未删除，请重试。';
+
+  @override
   String get accountEmail => '邮箱';
 
   @override

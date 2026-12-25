@@ -49,6 +49,8 @@ class PushNotificationsHandler with WidgetsBindingObserver {
   late final NotificationTapGate _tapGate = NotificationTapGate(isReady: _readyToNavigate, deliver: _navigateFromNotification);
 
   String? get fcmToken => _fcmToken;
+  @visibleForTesting
+  set fcmTokenForTesting(String? token) => _fcmToken = token;
   bool get initialized => _initialized;
 
   Future<void> initialize() async {

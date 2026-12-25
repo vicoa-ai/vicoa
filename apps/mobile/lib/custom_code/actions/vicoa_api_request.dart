@@ -92,8 +92,9 @@ Future<bool> _hasInternetReachability() async {
 Future<http.Response> _vicoaSendRequest(
   String method,
   String endpoint,
-  dynamic body,
-) async {
+  dynamic body, {
+  required Duration timeout,
+}) async {
   final isPublic = _isPublicEndpoint(endpoint);
   String? userToken;
 
@@ -155,7 +156,7 @@ Future<http.Response> _vicoaSendRequest(
     // One deadline for the whole exchange (connect + send + receive), so a
     // stalled request becomes a TimeoutException the handlers below can
     // categorize instead of a future that never completes.
-    final response = await pending.timeout(_requestTimeout);
+    final response = await pending.timeout(timeout);
 
     if (response.statusCode == 401) {
       debugPrint('Received 401 Unauthorized for $endpoint: ${response.body}');
@@ -212,9 +213,10 @@ Object? _encodeFallback(Object? object) {
 Future<dynamic> vicoaApiRequest(
   String method, // 'get', 'post', 'put', 'patch', 'delete'
   String endpoint,
-  dynamic body,
-) async {
-  final response = await _vicoaSendRequest(method, endpoint, body);
+  dynamic body, {
+  Duration timeout = _requestTimeout,
+}) async {
+  final response = await _vicoaSendRequest(method, endpoint, body, timeout: timeout);
   final decoded = json.decode(utf8.decode(response.bodyBytes));
   if (response.statusCode >= 200 && response.statusCode < 300) {
     return decoded;
@@ -251,7 +253,7 @@ Future<T> vicoaApiRequestComputed<T>(
   dynamic body,
   T Function(String responseBody) parser,
 ) async {
-  final response = await _vicoaSendRequest(method, endpoint, body);
+  final response = await _vicoaSendRequest(method, endpoint, body, timeout: _requestTimeout);
   final responseBody = utf8.decode(response.bodyBytes);
   if (response.statusCode < 200 || response.statusCode >= 300) {
     throw ApiException(

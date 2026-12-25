@@ -10,6 +10,7 @@ import '/components/principal_avatar/self_avatar.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import '/flutter_flow/flutter_flow_widgets.dart';
 import '/l10n/app_localizations.dart';
+import '/pages/common/session_actions.dart';
 import '/pages/confirm_dialog/confirm_dialog_widget.dart';
 import 'dart:math';
 import 'dart:ui';
@@ -300,6 +301,31 @@ class _AccountWidgetState extends State<AccountWidget>
   @override
   void didPushNext() {
     _model.isRouteVisible = false;
+  }
+
+  /// Takes what it needs from [context] before the request: the page may be
+  /// gone when the answer lands.
+  Future<void> _deleteAccount(BuildContext context) async {
+    final router = GoRouter.of(context);
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final notDeleted = AppLocalizations.of(context).accountDeleteFailed;
+
+    if (loggedIn && !await actions.apiDeleteUser()) {
+      await SessionActions.showSnack(
+          context.mounted ? context : navigator.context, notDeleted,
+          waitTime: SessionActions.errorSnackMs);
+      return;
+    }
+
+    // Backend cascade-deletes the push_tokens row; just drop the local
+    // Firebase token so this device stops receiving pushes.
+    await notificationHandler.clearFCMToken();
+    router.prepareAuthEvent();
+    await actions.signOutAndClearLocalData();
+    router.clearRedirectLocation();
+    if (!router.shouldRedirect(false)) {
+      router.goNamed(unauthedHomeRoute());
+    }
   }
 
   @override
@@ -1193,6 +1219,10 @@ class _AccountWidgetState extends State<AccountWidget>
                                           hoverColor: Colors.transparent,
                                           highlightColor: Colors.transparent,
                                           onTap: () async {
+                                            if (actions
+                                                .accountDeleteInFlight.value) {
+                                              return;
+                                            }
                                             logFirebaseEvent(
                                                 'ACCOUNT_PAGE_Container_oaelpq0n_ON_TAP');
                                             HapticFeedback.mediumImpact();
@@ -1235,27 +1265,9 @@ class _AccountWidgetState extends State<AccountWidget>
                                             ).then((value) => safeSetState(() =>
                                                 _model.confirmed = value));
 
-                                            if (_model.confirmed!) {
-                                              if (loggedIn) {
-                                                // Backend cascade-deletes the
-                                                // push_tokens row; just drop the
-                                                // local Firebase token so this
-                                                // device stops receiving pushes.
-                                                await notificationHandler.clearFCMToken();
-
-                                                await actions.apiDeleteUser();
-                                              }
-                                              GoRouter.of(context).prepareAuthEvent();
-                                              await actions.signOutAndClearLocalData();
-                                              GoRouter.of(context).clearRedirectLocation();
-                                              safeSetState(() {});
-
-                                              context.goNamedAuth(
-                                                  unauthedHomeRoute(),
-                                                  context.mounted);
+                                            if (_model.confirmed == true) {
+                                              await _deleteAccount(context);
                                             }
-
-                                            safeSetState(() {});
                                           },
                                           child: Container(
                                             width: double.infinity,
@@ -1355,13 +1367,38 @@ class _AccountWidgetState extends State<AccountWidget>
                                                       ),
                                                     ],
                                                   ),
-                                                  Icon(
-                                                    Icons
-                                                        .keyboard_arrow_right_rounded,
-                                                    color: FlutterFlowTheme.of(
-                                                            context)
-                                                        .secondaryText,
-                                                    size: 24.0,
+                                                  ValueListenableBuilder<bool>(
+                                                    valueListenable: actions
+                                                        .accountDeleteInFlight,
+                                                    builder: (context, deleting,
+                                                            _) =>
+                                                        deleting
+                                                            ? Padding(
+                                                                padding:
+                                                                    EdgeInsets
+                                                                        .all(
+                                                                            3.0),
+                                                                child: SizedBox(
+                                                                  width: 18.0,
+                                                                  height: 18.0,
+                                                                  child:
+                                                                      CircularProgressIndicator(
+                                                                    strokeWidth:
+                                                                        2.0,
+                                                                    color: FlutterFlowTheme.of(
+                                                                            context)
+                                                                        .secondaryText,
+                                                                  ),
+                                                                ),
+                                                              )
+                                                            : Icon(
+                                                                Icons
+                                                                    .keyboard_arrow_right_rounded,
+                                                                color: FlutterFlowTheme.of(
+                                                                        context)
+                                                                    .secondaryText,
+                                                                size: 24.0,
+                                                              ),
                                                   ),
                                                 ],
                                               ),

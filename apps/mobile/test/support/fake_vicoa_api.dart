@@ -25,6 +25,9 @@ class FakeVicoaApi {
   final Map<String, Object> failures = {};
   final List<String> gets = [];
 
+  /// Every request, keyed as in [responses].
+  final List<String> requests = [];
+
   int getsOf(String path) => gets.where((p) => p == path).length;
 
   Future<void> run(Future<void> Function() body) => http.runWithClient(body, () => MockClient(_answer));
@@ -33,6 +36,7 @@ class FakeVicoaApi {
     final path = request.url.path;
     if (request.method == 'GET') gets.add(path);
     final key = request.method == 'GET' ? path : '${request.method} $path';
+    requests.add(key);
     final failure = failures[key];
     if (failure is int) return http.Response('{"detail": "Failed"}', failure);
     if (failure != null) throw failure;
@@ -77,6 +81,10 @@ Future<void> signInForTests() async {
       autoRefreshToken: false,
     ),
   );
+  await restoreTestSession();
+}
+
+Future<void> restoreTestSession() async {
   await Supabase.instance.client.auth.recoverSession(jsonEncode({
     'access_token': _jwt({'sub': 'ada', 'exp': 4102444800}),
     'token_type': 'bearer',
