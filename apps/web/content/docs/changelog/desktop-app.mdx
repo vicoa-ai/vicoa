@@ -5,6 +5,20 @@ description: Release notes for the Vicoa desktop app (macOS, Windows) — new fe
 
 # Desktop App
 
+### v0.2.15
+25 December, 2026
+- Bundle Vicoa CLI daemon [v1.10.14](/docs/changelog/vicoa-cli#v11014)
+- The `/` menu has commands for the app's own controls: `/model`, `/effort` and `/permissions` open the matching list, `/plan` switches to plan mode, and `/usage`, `/new`, `/fork` and `/rename` do what the app already can. None of them sends a message, and your draft stays
+- Codex's `/compact`, `/review` and `/goal` now run in Codex instead of being sent to the model as plain text. Claude Code's list loses the commands that did nothing in a Vicoa session and gains `/autocompact` and `/doctor`
+- Settings, Providers shows one computer at a time: a list of its agents, a page for each with its status and version, Install, and Update for Claude Code, Codex, OpenCode, Pi, Oh My Pi and Copilot, plus a dialog to add an agent from the catalog. Versions and updates need CLI 1.10.14 on that computer
+- Stop is offered only while the agent is there, so a session whose agent died or whose computer went offline no longer shows a Stop that reaches nobody. A Stop shows as in progress until the turn ends, can be pressed again, and says so when nothing answers in 5 seconds. In Codex it also ends the commands the stopped turn started
+- A turn you stop or steer keeps all its text, with tool runs and thinking still folded, and a short closing remark such as "Saved." no longer hides the answer before it
+- A sent message no longer shows a "Reference details" row under it, because the reference already names the item. A collapsed tool run counts MCP calls together ("make 4 MCP calls") instead of listing each by name
+- The model pickers list the newest model first within each Claude family, so Opus 5.6 and Sonnet 5.6 are no longer last
+- A computer with no coding agent offers an Install button for OpenCode, on the agent scan and the New Session page. It starts with OpenCode's free models and needs no account
+- A project with no session stays in the Machines view, under each machine that has a session or a folder for it, and clicking it starts a session there
+- Fix Install & Restart running past the update card and the sidebar's edge when the sidebar is dragged narrow. The card's buttons now stack, What's New first, when they don't fit side by side
+
 ### v0.2.14
 23 December, 2026
 - Bundle Vicoa CLI daemon [v1.10.13](/docs/changelog/vicoa-cli#v11013)
