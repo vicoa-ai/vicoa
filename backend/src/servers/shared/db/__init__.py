@@ -21,6 +21,7 @@ from .queries import (
     wait_for_answer,
     update_session_title_if_needed,
     # High-level functions
+    is_agent_message_stored,
     send_agent_message,
 )
 
@@ -45,5 +46,6 @@ __all__ = [
     "wait_for_answer",
     "update_session_title_if_needed",
     # High-level functions
+    "is_agent_message_stored",
     "send_agent_message",
 ]

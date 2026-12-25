@@ -6,7 +6,7 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from shared import access
 from shared.database import (
@@ -647,6 +647,7 @@ def create_agent_message(
     content: str,
     requires_user_input: bool = False,
     message_metadata: dict | None = None,
+    message_id: UUID | None = None,
 ) -> Message:
     """Create a new agent message without committing"""
     instance = db.query(AgentInstance).filter(AgentInstance.id == instance_id).first()
@@ -659,6 +660,7 @@ def create_agent_message(
         instance.last_heartbeat_at = datetime.now(timezone.utc)
 
     message = Message(
+        id=message_id or uuid4(),
         agent_instance_id=instance_id,
         sender_type=SenderType.AGENT,
         content=content,
@@ -939,6 +941,24 @@ def requeue_user_message(db: Session, message_id: UUID) -> Message | None:
     return db.query(Message).filter(Message.id == message_id).first()
 
 
+def is_agent_message_stored(
+    db: Session, message_id: UUID, agent_instance_id: str, user_id: str
+) -> bool:
+    instance = get_agent_instance(db, agent_instance_id)
+    if instance is None or str(instance.user_id) != user_id:
+        return False
+    return (
+        db.query(Message.id)
+        .filter(
+            Message.id == message_id,
+            Message.agent_instance_id == instance.id,
+            Message.sender_type == SenderType.AGENT,
+        )
+        .first()
+        is not None
+    )
+
+
 def send_agent_message(
     db: Session,
     agent_instance_id: str,
@@ -948,6 +968,7 @@ def send_agent_message(
     requires_user_input: bool = False,
     git_diff: str | None = None,
     message_metadata: dict | None = None,
+    message_id: UUID | None = None,
 ) -> tuple[str, str, list[Message]]:
     """High-level function to send an agent message and get queued user messages.
 
@@ -971,6 +992,7 @@ def send_agent_message(
         requires_user_input: Whether this is a question requiring response
         git_diff: Optional git diff to update on the instance
         message_metadata: Optional metadata for the message
+        message_id: Optional id to store the message under
 
     Returns:
         Tuple of (agent_instance_id, message_id, list of queued user message contents)
@@ -999,6 +1021,7 @@ def send_agent_message(
         content=content,
         requires_user_input=requires_user_input,
         message_metadata=message_metadata,
+        message_id=message_id,
     )
 
     # Handle the None case (shouldn't happen here since we just created the message)

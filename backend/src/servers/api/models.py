@@ -399,6 +399,14 @@ class CreateMessageRequest(BaseModel):
             "Base64-encoded values are automatically detected and decoded."
         ),
     )
+    message_id: UUID | None = Field(
+        None,
+        description=(
+            "Id to store the message under, chosen by the sender. A message "
+            "already stored under it in this session is not stored, broadcast "
+            "or notified again, and `queued_user_messages` comes back empty."
+        ),
+    )
     message_metadata: dict | None = Field(
         None,
         description="Optional metadata to store with the message",

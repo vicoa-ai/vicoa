@@ -233,6 +233,7 @@ class FakeAsyncVicoaClient:
         git_diff: Optional[str] = None,
         message_metadata: Optional[Dict[str, Any]] = None,
         poll_for_reply: Optional[bool] = None,
+        message_id: Optional[str] = None,
     ) -> CreateMessageResponse:
         call = {
             "content": content,
@@ -247,11 +248,12 @@ class FakeAsyncVicoaClient:
             "git_diff": git_diff,
             "message_metadata": message_metadata,
             "poll_for_reply": poll_for_reply,
+            "message_id": message_id,
         }
         self.sent_messages.append(call)
         self.call_log.append("send_message")
         self.message_id_seq += 1
-        message_id = f"msg-{self.message_id_seq}"
+        message_id = message_id or f"msg-{self.message_id_seq}"
 
         queued: List[str] = []
         if self._send_message_handler is not None:
