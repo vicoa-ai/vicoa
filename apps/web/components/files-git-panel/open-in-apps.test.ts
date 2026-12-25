@@ -8,7 +8,7 @@ vi.mock('./rpc', () => ({ rpcListOpenApps: listOpenApps }));
 const {
   FAILURE_TTL_MS,
   appsForTarget,
-  groupOpenApps,
+  inMenuOrder,
   loadOpenApps,
   openActionLabel,
   openErrorMessage,
@@ -26,35 +26,17 @@ beforeEach(() => {
   listOpenApps.mockReset();
 });
 
-describe('groupOpenApps', () => {
-  it('buckets apps into menu order regardless of the order the daemon sent', () => {
-    const groups = groupOpenApps([
+describe('inMenuOrder', () => {
+  it('orders apps by kind and keeps the daemon order within a kind', () => {
+    const ordered = inMenuOrder([
       app('ghostty', 'terminal'),
       app('vscode', 'editor'),
       app('finder', 'file-manager'),
       app('zed', 'editor'),
+      app('default', 'default'),
     ]);
 
-    expect(groups.map((g) => g.kind)).toEqual(['file-manager', 'editor', 'terminal']);
-    expect(groups[1].apps.map((a) => a.id)).toEqual(['vscode', 'zed']);
-  });
-
-  it('drops kinds this machine has none of, so no stray separator is rendered', () => {
-    // A Linux box with no xdg-open and no terminal emulator installed.
-    const groups = groupOpenApps([app('vscode', 'editor')]);
-
-    expect(groups).toHaveLength(1);
-    expect(groups[0].kind).toBe('editor');
-  });
-
-  it('returns nothing for an empty app list', () => {
-    expect(groupOpenApps([])).toEqual([]);
-  });
-
-  it('puts the default app first, on its own', () => {
-    const groups = groupOpenApps([app('finder', 'file-manager'), app('default', 'default')]);
-
-    expect(groups.map((g) => g.kind)).toEqual(['default', 'file-manager']);
+    expect(ordered.map((a) => a.id)).toEqual(['default', 'finder', 'vscode', 'zed', 'ghostty']);
   });
 });
 

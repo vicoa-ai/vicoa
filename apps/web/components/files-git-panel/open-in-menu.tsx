@@ -4,7 +4,6 @@ import type { ComponentType, ReactNode } from 'react';
 import { ChevronDown, ChevronRight, ExternalLink } from 'lucide-react';
 import {
   ContextMenuItem,
-  ContextMenuSeparator,
   ContextMenuSub,
   ContextMenuSubContent,
   ContextMenuSubTrigger,
@@ -21,9 +20,10 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { DROPDOWN_SUB_TRIGGER_CLASS } from '@/components/dashboard/session-actions-menu';
 import { rememberOpenApp, useLastOpenApp } from './last-open-app';
-import { openActionLabel, primaryOpenApp, type OpenAppGroup } from './open-in-apps';
+import { openActionLabel, primaryOpenApp } from './open-in-apps';
 import { OpenAppIcon } from './open-in-app-icons';
 import { TipButton } from './panel-parts';
+import type { OpenApp } from './rpc';
 import { useOpenIn, type OpenInTarget } from './use-open-in';
 
 /**
@@ -43,41 +43,36 @@ export type { OpenInTarget } from './use-open-in';
 
 interface MenuParts {
   Item: ComponentType<{ className?: string; onSelect?: () => void; children?: ReactNode }>;
-  Separator: ComponentType;
   itemClass: string;
 }
 
 const DROPDOWN_PARTS: MenuParts = {
   Item: DropdownMenuItem,
-  Separator: DropdownMenuSeparator,
   itemClass: 'cursor-pointer gap-2.5 px-2 py-1 text-xs',
 };
-const CONTEXT_PARTS: MenuParts = { Item: ContextMenuItem, Separator: ContextMenuSeparator, itemClass: 'text-xs' };
+const CONTEXT_PARTS: MenuParts = { Item: ContextMenuItem, itemClass: 'text-xs' };
 
 function OpenInRows({
-  groups,
+  apps,
   openWith,
-  parts: { Item, Separator, itemClass },
+  parts: { Item, itemClass },
 }: {
-  groups: OpenAppGroup[];
+  apps: OpenApp[];
   openWith: (appId: string) => void;
   parts: MenuParts;
 }) {
-  return groups.flatMap((group, index) => [
-    ...(index > 0 ? [<Separator key={`sep-${group.kind}`} />] : []),
-    ...group.apps.map((app) => (
-      <Item key={app.id} className={itemClass} onSelect={() => openWith(app.id)}>
-        <OpenAppIcon app={app} />
-        {app.label}
-      </Item>
-    )),
-  ]);
+  return apps.map((app) => (
+    <Item key={app.id} className={itemClass} onSelect={() => openWith(app.id)}>
+      <OpenAppIcon app={app} />
+      {app.label}
+    </Item>
+  ));
 }
 
 /** The open file's "Open in": the last used app's own icon opens the file
  *  there at once, the arrow beside it lists every app. */
 export function OpenInMenu(target: OpenInTarget) {
-  const { apps, groups, ready, openWith } = useOpenIn(target, rememberOpenApp);
+  const { apps, ready, openWith } = useOpenIn(target, rememberOpenApp);
   const primary = primaryOpenApp(apps, useLastOpenApp());
 
   if (!ready || !primary) return null;
@@ -98,7 +93,7 @@ export function OpenInMenu(target: OpenInTarget) {
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="min-w-[8.5rem] font-mono">
-          <OpenInRows groups={groups} openWith={openWith} parts={DROPDOWN_PARTS} />
+          <OpenInRows apps={apps} openWith={openWith} parts={DROPDOWN_PARTS} />
         </DropdownMenuContent>
       </DropdownMenu>
     </div>
@@ -120,7 +115,7 @@ export function OpenInSubMenu({
   path = '',
   separatorBefore = false,
 }: OpenInTarget & { separatorBefore?: boolean }) {
-  const { groups, ready, openWith } = useOpenIn({ machineId, cwd, path });
+  const { apps, ready, openWith } = useOpenIn({ machineId, cwd, path });
 
   if (!ready) return null;
 
@@ -133,7 +128,7 @@ export function OpenInSubMenu({
           Open in
         </DropdownMenuSubTrigger>
         <DropdownMenuSubContent className="min-w-[8.5rem] font-mono">
-          <OpenInRows groups={groups} openWith={openWith} parts={DROPDOWN_PARTS} />
+          <OpenInRows apps={apps} openWith={openWith} parts={DROPDOWN_PARTS} />
         </DropdownMenuSubContent>
       </DropdownMenuSub>
     </>
@@ -141,7 +136,7 @@ export function OpenInSubMenu({
 }
 
 export function OpenInContextSubMenu(target: OpenInTarget) {
-  const { groups, ready, openWith } = useOpenIn(target);
+  const { apps, ready, openWith } = useOpenIn(target);
   if (!ready) return null;
   return (
     <ContextMenuSub>
@@ -151,7 +146,7 @@ export function OpenInContextSubMenu(target: OpenInTarget) {
         <ChevronRight className="ml-auto h-3 w-3" />
       </ContextMenuSubTrigger>
       <ContextMenuSubContent className="font-mono">
-        <OpenInRows groups={groups} openWith={openWith} parts={CONTEXT_PARTS} />
+        <OpenInRows apps={apps} openWith={openWith} parts={CONTEXT_PARTS} />
       </ContextMenuSubContent>
     </ContextMenuSub>
   );
