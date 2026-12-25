@@ -5,6 +5,16 @@ description: Release notes for the Vicoa CLI and daemon — new agent support, b
 
 # Vicoa CLI
 
+### v1.10.15
+26 December, 2026
+- What a Codex sub-agent says and runs now goes into its own "Sub-agent" group instead of the main conversation, and MCP tool calls, web searches and sub-agent launches show as tool rows instead of being dropped. A sub-agent's token use no longer replaces the main session's in the context meter
+- Fix a Codex message showing up more than once after a lost response made the CLI send it again
+- Fix a failed Codex turn showing its error twice. It now appears once and names your model server if your Codex config points at one of its own, and a request Codex is retrying leaves a line in the chat instead of nothing
+- The daemon can compare a branch with its base and list the repositories inside a folder, which the app's Changes tab now uses
+- Fix diffs leaving out removed lines that start with `-- ` and added lines that start with `++ `
+- Fix Cline and Minion Code failing at their first session when added from the agent catalog. If you added one before, run `vicoa provider add <id> --overwrite` to pick up the fix
+- Fix a new daemon on Windows being unable to replace one already running. An unrelated program that has since taken over the old process ID is now left alone
+
 ### v1.10.14
 25 December, 2026
 - The daemon now reports each agent's installed version, whether a newer release exists and when it was last checked, and can run the agent's own updater for Claude Code, Codex, OpenCode, Pi, Oh My Pi and Copilot. A check that stopped at sign-in returns the sign-in command the agent names
