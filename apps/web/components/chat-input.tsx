@@ -36,7 +36,7 @@ import { comboInline, getShortcutCombo, matchesShortcut } from '@/lib/desktop-sh
 import { folderPathToMention } from '@/lib/chat-drop';
 import { collectComposerPaste } from '@/lib/chat-paste';
 import { FolderRefChip } from '@/components/folder-ref-chip';
-import { AnnotationsChip } from '@/components/dashboard/annotations-chip';
+import { AnnotationChips } from '@/components/dashboard/annotation-chips';
 import { useChatAnnotations } from '@/lib/hooks/use-chat-annotations';
 import { appendAnnotations, createAnnotation, type ChatAnnotation } from '@/lib/chat-annotations';
 import { getDesktopShellBridge } from '@/lib/desktop-shell';
@@ -855,12 +855,12 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
         <div className="mb-2 text-[11px] text-destructive">{attachmentError}</div>
       )}
 
-      {/* Pending annotations (one pill) + attachments (uploads) + folder
+      {/* Pending annotations + attachments (uploads) + folder
           references (path chips) */}
       {(annotations.length > 0 || pendingUploads.length > 0 || pendingFolderRefs.length > 0) && (
         <div className="flex items-center gap-2 mb-2 flex-wrap">
           {annotations.length > 0 && (
-            <AnnotationsChip
+            <AnnotationChips
               annotations={annotations}
               onUpdateComment={updateAnnotationComment}
               onRemove={removeAnnotation}

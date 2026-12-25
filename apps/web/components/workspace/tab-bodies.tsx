@@ -70,9 +70,11 @@ import {
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { NO_DRAG } from '@/lib/app-region';
 import type { ReferenceKind } from '@/lib/backend-api';
+import { createAnnotation, saveAnnotationHandoff } from '@/lib/chat-annotations';
 import { currentComposer, onComposersChange, type ComposerTarget } from '@/lib/composer-target';
 import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
 import { comboInline, matchesShortcut } from '@/lib/desktop-shortcuts';
+import { newChatDraftKey } from '@/lib/new-session-draft';
 import { useProjects } from '@/lib/use-projects';
 import { AGENT_CATALOG_FALLBACK } from '@/lib/agent-catalog';
 import { changesTreeColumn } from '@/lib/workspace/file-tree-width';
@@ -80,6 +82,7 @@ import {
   activeTab,
   findGroup,
   hasChat,
+  newId,
   openNewChat,
   pinTab,
   tabKey,
@@ -172,14 +175,22 @@ function useChatOpeners() {
     () => wsRef.current.update((layout) => openNewChat(layout, groupId)),
     [wsRef, groupId],
   );
-  return { onOpenFile, onOpenFolder, onShowChanges, onNewChat };
+  const onAskInNewChat = useCallback(
+    (quote: string, agent: string | null) => {
+      const draftId = newId('d');
+      saveAnnotationHandoff([createAnnotation(quote)], newChatDraftKey(draftId));
+      wsRef.current.openBeside({ kind: 'new-chat', draftId, side: true, ...(agent ? { agent } : {}) }, groupId);
+    },
+    [wsRef, groupId],
+  );
+  return { onOpenFile, onOpenFolder, onShowChanges, onNewChat, onAskInNewChat };
 }
 
 export function ChatTabBody({ tab, actionsContainer }: TabBodyProps) {
   const wsRef = useWorkspaceRef();
   const ws = useWorkspace();
   const links = useBesideLinks();
-  const { onOpenFile, onOpenFolder, onShowChanges, onNewChat } = useChatOpeners();
+  const { onOpenFile, onOpenFolder, onShowChanges, onNewChat, onAskInNewChat } = useChatOpeners();
   const instanceId = tab.ref.kind === 'chat' ? tab.ref.instanceId : '';
   const hasFolder = ws.identity.hasFolder;
   const onAgentWorkingChange = useCallback(
@@ -204,6 +215,7 @@ export function ChatTabBody({ tab, actionsContainer }: TabBodyProps) {
         onShowChanges={hasFolder ? onShowChanges : undefined}
         onAgentWorkingChange={onAgentWorkingChange}
         onNewChat={hasFolder && ws.chats ? onNewChat : undefined}
+        onAskInNewChat={hasFolder && ws.chats ? onAskInNewChat : undefined}
         // The chat the URL names is the one in use (the last chat focused).
         focused={instanceId === ws.instanceId && !usedElsewhere}
       />
@@ -235,6 +247,7 @@ export function SessionTabBody({ tab, actionsContainer }: TabBodyProps) {
         onOpenFolder={worksInThisFolder ? openers.onOpenFolder : undefined}
         onShowChanges={worksInThisFolder ? openers.onShowChanges : undefined}
         onNewChat={worksInThisFolder && ws.chats ? openers.onNewChat : undefined}
+        onAskInNewChat={worksInThisFolder && ws.chats ? openers.onAskInNewChat : undefined}
         focused={inUse}
       />
     </WorkspaceLinksProvider>

@@ -626,7 +626,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get chatAnnotationCommentHint => 'Add optional comment ...';
 
   @override
-  String get chatAnnotationDelete => 'Delete annotation';
+  String get chatAnnotationDelete => 'Delete quote';
 
   @override
   String get chatAnnotationEditComment => 'Edit comment';
@@ -639,14 +639,14 @@ class AppLocalizationsEn extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count annotations',
-      one: '1 annotation',
+      other: '$count quotes',
+      one: '1 quote',
     );
     return '$_temp0';
   }
 
   @override
-  String get chatAnnotationsRemoveAll => 'Remove all annotations';
+  String get chatAnnotationsRemoveAll => 'Remove all quotes';
 
   @override
   String get chatErrorLoadMessagesFailed =>

@@ -576,6 +576,16 @@ describe('new chats', () => {
     expect(kinds(rootGroup(layout))).toEqual(['chat', 'new-chat', 'new-chat']);
   });
 
+  it('leaves a new chat in the side panel to the passage it was opened on', () => {
+    const base = defaultLayout('a');
+    const layout = showNewChat(
+      openBeside(base, { kind: 'new-chat', draftId: 'd1', side: true }, base.root.id),
+      () => false,
+    );
+    expect(kinds(groupOf(layout, 'chat:a'))).toEqual(['chat', 'new-chat']);
+    expect(layout.focusedGroupId).toBe(groupOf(layout, 'chat:a').id);
+  });
+
   it('comes out from behind a maximized side panel', () => {
     const base = defaultLayout('a');
     let layout = openBeside(base, task('t1'), base.root.id);
@@ -595,6 +605,36 @@ describe('new chats', () => {
     expect(focusedChatId(layout)).toBe('b');
     // Only a new chat becomes one.
     expect(startChat(layout, draft.id, 'c')).toBe(layout);
+  });
+});
+
+describe('a new chat in the side panel (Ask in new chat)', () => {
+  const ask = (draftId: string): TabRef => ({ kind: 'new-chat', draftId, side: true, agent: 'claude' });
+
+  it('opens a side panel, or a tab in the one already there', () => {
+    const base = defaultLayout('a');
+    let layout = openBeside(base, ask('d1'), base.root.id);
+    expect(shape(layout.root)).toEqual({ row: [['chat:a'], ['new-chat:d1']] });
+    expect(isSideGroup(groupOf(layout, 'new-chat:d1'))).toBe(true);
+    layout = openBeside(layout, ask('d2'), chatGroupId(layout));
+    expect(shape(layout.root)).toEqual({ row: [['chat:a'], ['new-chat:d1', 'new-chat:d2']] });
+  });
+
+  it('is put away and brought back with the side panel', () => {
+    const base = defaultLayout('a');
+    let layout = toggleSide(openBeside(base, ask('d1'), base.root.id));
+    expect(shape(visibleRoot(layout))).toEqual(['chat:a']);
+    layout = toggleSide(layout);
+    expect(shape(visibleRoot(layout))).toEqual({ row: [['chat:a'], ['new-chat:d1']] });
+  });
+
+  it('becomes the session shown there once it starts, the chat it came from still the one in use', () => {
+    const base = defaultLayout('a');
+    let layout = openBeside(base, ask('d1'), base.root.id);
+    layout = startChat(layout, groupOf(layout, 'new-chat:d1').tabs[0].id, 'b');
+    expect(shape(layout.root)).toEqual({ row: [['chat:a'], ['session:b']] });
+    expect(sideVisible(layout)).toBe(true);
+    expect(focusedChatId(layout)).toBe('a');
   });
 });
 

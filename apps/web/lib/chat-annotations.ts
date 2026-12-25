@@ -15,10 +15,9 @@
  *
  * Two surfaces hold them in the chat. The composer keeps a list per session in
  * sessionStorage, so switching sessions and coming back keeps them, like the
- * draft. "Continue in new session" hands one quote to the new-session page
- * through a sessionStorage handoff, which stays part of that page's draft until
- * the session spawns, the chip is removed or a `?prompt=` link replaces the
- * draft.
+ * draft. "Ask in new chat" hands one quote to a new-session composer, where it
+ * is part of the draft until the session spawns, the chip is removed or a
+ * `?prompt=` link replaces the draft.
  *
  * Lives outside the components so it can be unit-tested — the vitest setup
  * runs in the `node` environment and cannot render components.
@@ -123,21 +122,23 @@ export function parseAnnotations(raw: unknown): ChatAnnotation[] {
   return out;
 }
 
-function readJson(key: string): unknown {
+type StorageArea = 'sessionStorage' | 'localStorage';
+
+function readJson(key: string, area: StorageArea = 'sessionStorage'): unknown {
   if (typeof window === 'undefined') return null;
   try {
-    const raw = window.sessionStorage.getItem(key);
+    const raw = window[area].getItem(key);
     return raw ? (JSON.parse(raw) as unknown) : null;
   } catch {
     return null;
   }
 }
 
-function writeJson(key: string, value: unknown | null): void {
+function writeJson(key: string, value: unknown | null, area: StorageArea = 'sessionStorage'): void {
   if (typeof window === 'undefined') return;
   try {
-    if (value === null) window.sessionStorage.removeItem(key);
-    else window.sessionStorage.setItem(key, JSON.stringify(value));
+    if (value === null) window[area].removeItem(key);
+    else window[area].setItem(key, JSON.stringify(value));
   } catch {
     /* ignore quota errors — the annotations just don't survive a reload */
   }
@@ -153,17 +154,24 @@ export function saveSessionAnnotations(instanceId: string, annotations: ChatAnno
   writeJson(sessionKey(instanceId), annotations.length > 0 ? annotations : null);
 }
 
-/** What "Continue in new session" leaves for the new-session page. */
 const HANDOFF_KEY = 'vicoa:annotation-handoff';
 
-export function saveAnnotationHandoff(annotations: ChatAnnotation[]): void {
-  writeJson(HANDOFF_KEY, annotations.length > 0 ? annotations : null);
+/** With `draftKey` (`newChatDraftKey`), a new chat tab's quotes: they outlive
+ *  the window, as its prompt draft does. Without it, the page's, which don't. */
+function handoffSlot(draftKey: string | undefined): [key: string, area: StorageArea] {
+  return draftKey ? [`${HANDOFF_KEY}:${draftKey}`, 'localStorage'] : [HANDOFF_KEY, 'sessionStorage'];
 }
 
-export function loadAnnotationHandoff(): ChatAnnotation[] {
-  return parseAnnotations(readJson(HANDOFF_KEY));
+export function saveAnnotationHandoff(annotations: ChatAnnotation[], draftKey?: string): void {
+  const [key, area] = handoffSlot(draftKey);
+  writeJson(key, annotations.length > 0 ? annotations : null, area);
 }
 
-export function clearAnnotationHandoff(): void {
-  writeJson(HANDOFF_KEY, null);
+export function loadAnnotationHandoff(draftKey?: string): ChatAnnotation[] {
+  const [key, area] = handoffSlot(draftKey);
+  return parseAnnotations(readJson(key, area));
+}
+
+export function clearAnnotationHandoff(draftKey?: string): void {
+  saveAnnotationHandoff([], draftKey);
 }

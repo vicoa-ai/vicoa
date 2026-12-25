@@ -215,7 +215,7 @@ function GroupView({
   const [actionsEl, setActionsEl] = useState<HTMLDivElement | null>(null);
   // A chat, or the place one goes (the workspace's last chat closed), draws
   // on the chat's surface; everything else on the panel's.
-  const chatActive = tab ? isChatRef(tab.ref) || showsChat(tab.ref) : !isSideGroup(group);
+  const chatActive = tab ? tab.ref.kind === 'new-chat' || showsChat(tab.ref) : !isSideGroup(group);
   const Body = tab ? tabKind(tab.ref).Body : null;
   const bodyDropRef = useBodyDrop(group.id);
   const dropZone = useDropTarget(group.id);

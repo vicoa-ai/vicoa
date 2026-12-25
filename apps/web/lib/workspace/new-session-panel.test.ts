@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { allGroups, closeTab, openTab, tabKey, type TabRef, type WorkspaceLayout } from './layout';
+import {
+  allGroups,
+  closeTab,
+  openBeside,
+  openTab,
+  sideVisible,
+  splitWithTab,
+  tabKey,
+  type TabRef,
+  type WorkspaceLayout,
+} from './layout';
 import { emptyPanel, fixPanel } from './new-session-panel';
 
 const keys = (layout: WorkspaceLayout): string[] =>
@@ -30,5 +40,41 @@ describe('the new-session panel', () => {
     let panel = fixPanel(openTab(emptyPanel(false), { kind: 'files' }));
     panel = fixPanel(openTab(panel, chat));
     expect(keys(panel)).toEqual(['files']);
+  });
+
+  const COMPOSER_OUTSIDE_LAYOUT = 'composer';
+  const terminal = (terminalId: string): TabRef => ({ kind: 'terminal', terminalId });
+  const groupKeys = (layout: WorkspaceLayout): string[][] =>
+    allGroups(layout.root).map((g) => g.tabs.map((t) => tabKey(t.ref)));
+
+  it('opens beside the composer as a tab in the panel, not a second column', () => {
+    let panel = fixPanel(openTab(emptyPanel(false), { kind: 'files' }));
+    panel = fixPanel(openBeside(panel, terminal('1'), COMPOSER_OUTSIDE_LAYOUT));
+    expect(groupKeys(panel)).toEqual([['files', 'terminal:1']]);
+    panel = fixPanel(openBeside(panel, terminal('2'), allGroups(panel.root)[0].id));
+    expect(groupKeys(panel)).toEqual([['files', 'terminal:1', 'terminal:2']]);
+  });
+
+  it('fills the empty panel, shown or put away', () => {
+    for (const hidden of [false, true]) {
+      const panel = fixPanel(openBeside(emptyPanel(hidden), terminal('1'), COMPOSER_OUTSIDE_LAYOUT));
+      expect(groupKeys(panel)).toEqual([['terminal:1']]);
+      expect(sideVisible(panel)).toBe(true);
+    }
+  });
+
+  it('brings back a panel put away, with what it held', () => {
+    let panel = fixPanel(openTab(emptyPanel(false), { kind: 'files' }));
+    panel = fixPanel(openBeside({ ...panel, sideHidden: true }, terminal('1'), COMPOSER_OUTSIDE_LAYOUT));
+    expect(groupKeys(panel)).toEqual([['files', 'terminal:1']]);
+    expect(sideVisible(panel)).toBe(true);
+  });
+
+  it('adds no column to a panel the user split', () => {
+    let panel = fixPanel(openTab(openTab(emptyPanel(false), { kind: 'files' }), { kind: 'changes' }));
+    const group = allGroups(panel.root)[0];
+    panel = fixPanel(splitWithTab(panel, group.tabs[1].id, group.id, 'right'));
+    panel = fixPanel(openBeside(panel, terminal('1'), COMPOSER_OUTSIDE_LAYOUT));
+    expect(groupKeys(panel)).toEqual([['files'], ['changes', 'terminal:1']]);
   });
 });

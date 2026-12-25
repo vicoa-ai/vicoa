@@ -36,7 +36,7 @@
 //
 // Passages selected in the thread above ("Add to reply" in its selection menu,
 // lib/chat-annotations.ts) wait in the box as the chat composer's annotation
-// pill, and go out under the typed text when the comment is sent. Like the
+// chips, and go out under the typed text when the comment is sent. Like the
 // draft they live in memory: a reload drops them. The parent reaches the box
 // through the `ref` handle (`CommentComposerHandle`).
 //
@@ -46,7 +46,7 @@
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { ArrowUp, RefreshCw } from 'lucide-react';
 
-import { AnnotationsChip } from '@/components/dashboard/annotations-chip';
+import { AnnotationChips } from '@/components/dashboard/annotation-chips';
 import { Button } from '@/components/ui/button';
 import { PrincipalAvatar } from '@/components/ui/principal-avatar';
 import type { AgentProfile, PrincipalResponse } from '@/lib/backend-api';
@@ -353,8 +353,8 @@ export function CommentComposer({
         'relative w-full font-mono',
         // The inline row has no edge of its own: the thread card is already a
         // surface, and a second border inside it reads as a nested object.
-        // The inline row wraps only to put the annotation pill on a line of
-        // its own above the avatar, the text and the button.
+        // The inline row wraps only to put the annotation chips on a line of
+        // their own above the avatar, the text and the button.
         inline
           ? 'flex flex-wrap items-center gap-x-2 gap-y-1'
           : 'rounded-xl border border-border/50 bg-composer px-3 py-2.5 shadow-sm transition-colors',
@@ -367,7 +367,7 @@ export function CommentComposer({
         // Over the text column: past the avatar (16px + the row's 8px gap) on
         // the inline row, and on the textarea's 4px inset in the box.
         <div className={cn('flex', inline ? cn('basis-full pt-1', leading && 'pl-6') : 'mb-1.5 px-1')}>
-          <AnnotationsChip
+          <AnnotationChips
             annotations={annotations}
             onUpdateComment={updateAnnotationComment}
             onRemove={(id) => setAnnotations((items) => items.filter((a) => a.id !== id))}

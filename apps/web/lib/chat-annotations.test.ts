@@ -1,11 +1,14 @@
-import { describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import {
   appendAnnotations,
   buildAnnotationBlock,
+  clearAnnotationHandoff,
   createAnnotation,
+  loadAnnotationHandoff,
   MAX_QUOTE_CHARS,
   normalizeSelectedText,
   parseAnnotations,
+  saveAnnotationHandoff,
   type ChatAnnotation,
 } from './chat-annotations';
 
@@ -116,5 +119,36 @@ describe('parseAnnotations', () => {
   test('treats anything but an array as empty', () => {
     expect(parseAnnotations({ id: 'a' })).toEqual([]);
     expect(parseAnnotations(null)).toEqual([]);
+  });
+});
+
+describe('annotation handoff', () => {
+  function memoryStorage(): Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> {
+    const items = new Map<string, string>();
+    return {
+      getItem: (key) => items.get(key) ?? null,
+      setItem: (key, value) => void items.set(key, value),
+      removeItem: (key) => void items.delete(key),
+    };
+  }
+
+  beforeEach(() => vi.stubGlobal('window', { sessionStorage: memoryStorage(), localStorage: memoryStorage() }));
+  afterEach(() => vi.unstubAllGlobals());
+
+  test("keeps the page's quotes and each new chat tab's apart", () => {
+    saveAnnotationHandoff([annotation('page')]);
+    saveAnnotationHandoff([annotation('tab', 'why?')], 'draft-1');
+    expect(loadAnnotationHandoff()).toEqual([annotation('page')]);
+    expect(loadAnnotationHandoff('draft-1')).toEqual([annotation('tab', 'why?')]);
+    expect(loadAnnotationHandoff('draft-2')).toEqual([]);
+    clearAnnotationHandoff('draft-1');
+    expect(loadAnnotationHandoff('draft-1')).toEqual([]);
+    expect(loadAnnotationHandoff()).toEqual([annotation('page')]);
+  });
+
+  test("keeps a tab's quotes past the window, as its prompt draft is", () => {
+    saveAnnotationHandoff([annotation('tab')], 'draft-1');
+    vi.stubGlobal('window', { sessionStorage: memoryStorage(), localStorage: window.localStorage });
+    expect(loadAnnotationHandoff('draft-1')).toEqual([annotation('tab')]);
   });
 });
