@@ -1255,7 +1255,7 @@ async def test_failed_turn_surfaces_error_to_vicoa():
     # the unwrapped inner error.message, not the JSON-encoded blob.
     assert len(vicoa_client.sent_messages) == 1
     surfaced = vicoa_client.sent_messages[0]["content"]
-    assert "Codex turn failed" in surfaced
+    assert "Codex error" in surfaced
     assert "gpt-5-codex" in surfaced
     assert "ChatGPT account" in surfaced
     # The JSON envelope must NOT leak into the chat surface.
