@@ -45,6 +45,7 @@ export interface DaemonCloudState {
   failure: DaemonFailure | null;
   /** The raw error behind a failure, for a bug report. Not for the UI. */
   error: string;
+  retryingAfterTimeout: boolean;
 }
 
 const UNKNOWN: DaemonCloudState = {
@@ -53,6 +54,7 @@ const UNKNOWN: DaemonCloudState = {
   detail: '',
   failure: null,
   error: '',
+  retryingAfterTimeout: false,
 };
 
 interface DesktopDaemonBridge {

@@ -211,6 +211,7 @@ interface DaemonCloudState {
   detail: string;
   failure: DaemonFailure | null;
   error: string;
+  retryingAfterTimeout: boolean;
 }
 
 /**

@@ -23,6 +23,7 @@
 import { getRpcClient, RpcError } from '@/lib/ws-client';
 import type { MachineSummary } from '@/lib/backend-api';
 import type { LocalHealth } from '@/lib/local-machine';
+import type { DaemonProcessStatus } from '@/lib/desktop-daemon';
 
 // `fetchLocalHealth` / `LocalHealth` moved to `lib/local-machine.ts` (the
 // machine-identity seam RPC routing also needs). Re-exported here so existing
@@ -50,6 +51,32 @@ export type ScanStuckReason =
 /** Reasons that won't clear by waiting, so the step says so straight away. */
 export function isFinalStuckReason(reason: ScanStuckReason): boolean {
   return reason === 'machine_limit' || reason === 'auth_failed' || reason === 'not_desktop';
+}
+
+export type ScanPhase = 'scanning' | 'empty' | 'retrying' | 'stuck' | 'found';
+
+export function isDaemonComingUp(daemon: DaemonProcessStatus | null): boolean {
+  return daemon !== null && daemon !== 'running' && daemon !== 'failed';
+}
+
+export function scanPhase(state: {
+  found: boolean;
+  daemon: DaemonProcessStatus | null;
+  retrying: boolean;
+  /** Null before the first look. */
+  reason: ScanStuckReason | null;
+  hasTimedOut: boolean;
+  waitedTooLong: boolean;
+}): ScanPhase {
+  const { found, daemon, retrying, reason, hasTimedOut, waitedTooLong } = state;
+  if (found) return 'found';
+  if (daemon === 'failed') return 'stuck';
+  if (isDaemonComingUp(daemon)) {
+    if (retrying) return 'retrying';
+  } else if (reason && (waitedTooLong || isFinalStuckReason(reason))) {
+    return 'stuck';
+  }
+  return hasTimedOut ? 'empty' : 'scanning';
 }
 
 export type MachineProbe =

@@ -32,6 +32,7 @@
 import posthog from 'posthog-js';
 import type { BillingInterval } from '@/lib/backend-api';
 import type { ScanStuckReason, ScannedAgent } from '@/lib/desktop-agent-scan';
+import type { DaemonFailure } from '@/lib/desktop-daemon';
 
 /**
  * Which app this bundle is.
@@ -108,6 +109,9 @@ type EventMap = {
   };
   desktop_onboarding_scan_rescanned: { installed_count: number };
   desktop_onboarding_scan_continued: { skipped: boolean };
+  /** The daemon did not answer in 30s and the app is starting it a second time. */
+  desktop_daemon_start_slow: Record<string, never>;
+  desktop_daemon_start_failed: { failure: DaemonFailure | 'unknown' };
   /** Install pressed, in onboarding or on the new-session screen: `$current_url` tells them apart. */
   agent_install_started: { agent: string };
   /** `error_code` is a stable code, the daemon's or one from `agent-install-rpc.ts`, never a message. */
@@ -272,6 +276,16 @@ export function trackSignInStarted(): void {
 
 export function trackSignInReturned(outcome: SignInOutcome): void {
   capture('desktop_onboarding_signin_returned', { outcome });
+}
+
+// ── Daemon start ────────────────────────────────────────────────────────────
+
+export function trackDaemonStartSlow(): void {
+  capture('desktop_daemon_start_slow');
+}
+
+export function trackDaemonStartFailed(failure: DaemonFailure | null): void {
+  capture('desktop_daemon_start_failed', { failure: failure ?? 'unknown' });
 }
 
 // ── Agent scan ──────────────────────────────────────────────────────────────

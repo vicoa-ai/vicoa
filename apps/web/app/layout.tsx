@@ -8,6 +8,7 @@ import { ThemeProvider } from '@/components/theme-provider';
 import { PluginThemeStyle } from '@/components/plugins/plugin-theme-style';
 import { PostHogIdentify } from '@/components/posthog-identify';
 import { DesktopAuthGate } from '@/components/dashboard/desktop-auth-gate';
+import { DaemonStartWatcher } from '@/components/desktop/daemon-start-watcher';
 import { DesktopAuthHandoff } from '@/components/dashboard/desktop-auth-handoff';
 import { DesktopWindowControls } from '@/components/desktop/window-chrome';
 import { Toaster } from '@/components/ui/toaster';
@@ -230,6 +231,7 @@ export default function RootLayout({
                 local mode. Mounted here (not just in the dashboard layout) so it
                 also fires on the auth screens under login-required gating. */}
             {IS_DESKTOP ? <DesktopAuthHandoff /> : null}
+            {IS_DESKTOP ? <DaemonStartWatcher /> : null}
             <DesktopAuthGate>{children}</DesktopAuthGate>
             {/* Custom title bar controls (min/max/close) for frameless windows —
                 Windows, and Linux unless the user kept their desktop environment's

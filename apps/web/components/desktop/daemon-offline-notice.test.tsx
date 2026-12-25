@@ -11,6 +11,7 @@ function render(cause: Props['cause'], props: Partial<Props> = {}): string {
     <DaemonOfflineNoticeView
       cause={cause}
       failure={null}
+      retrying={false}
       restarting={false}
       restartFailed={false}
       onRestart={() => {}}
@@ -63,6 +64,13 @@ describe('DaemonOfflineNoticeView', () => {
       expect(html).toContain('>Restart</button>');
     },
   );
+
+  it('says the start is slow once the app is on its second attempt', () => {
+    expect(render('starting')).toContain('still starting up');
+    const html = render('starting', { retrying: true });
+    expect(html).toContain('taking longer than usual to start');
+    expect(html).toContain('Trying again now.');
+  });
 
   it('does not call a restart failed while the app is still retrying', () => {
     const html = render('starting', { failure: 'crashed', restartFailed: true });

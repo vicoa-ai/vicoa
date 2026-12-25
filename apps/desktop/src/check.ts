@@ -4,6 +4,7 @@
  */
 import * as assert from 'node:assert/strict';
 import * as fs from 'node:fs';
+import * as http from 'node:http';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { isOlderVersion, launcherTargetIsStale, parseCliVersionOutput } from './cli-link';
@@ -535,20 +536,45 @@ async function checkUnresponsiveDaemon(): Promise<void> {
     return; // the stand-in daemon is a shell script
   }
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vicoa-check-'));
-  try {
-    const manager = new DaemonManager({
-      port: 9, // discard: nothing answers /healthz here
+  let spawns = 0;
+  const hang = (port: number): DaemonManager =>
+    new DaemonManager({
+      port,
       nonce: 'check',
       origin: 'http://localhost',
       env: { PATH: '/usr/bin:/bin', VICOA_DAEMON_CMD: writeFakeShell(tmp, 'hang', 'exec sleep 60') },
       envResolution: resolveDaemonEnv({ PATH: '/usr/bin:/bin', SHELL: '/nonexistent' }),
-      log: () => {},
+      log: (line) => {
+        if (line.startsWith('spawning:')) spawns += 1;
+      },
       healthzTimeoutMs: 300,
     });
-    assert.equal(await manager.start(false), false);
-    assert.equal(manager.state.status, 'failed', 'given up on, not left starting');
-    assert.equal(manager.state.failure, 'timed_out');
+  const healthz = http.createServer((_req, res) => res.end('{"cloud":"connecting"}'));
+  try {
+    const silent = hang(9); // discard: nothing answers /healthz here
+    const seen: string[] = [];
+    silent.onState((s) => seen.push(s.retryingAfterTimeout ? `${s.status}, retrying` : s.status));
+    assert.equal(await silent.start(false), false);
+    assert.equal(silent.state.status, 'failed', 'given up on, not left starting');
+    assert.equal(silent.state.failure, 'timed_out');
+    assert.equal(spawns, 2, 'replaced once before giving up');
+    assert.deepEqual(seen, ['starting', 'starting, retrying', 'starting, retrying', 'failed']);
+
+    await new Promise<void>((resolve) => healthz.listen(0, '127.0.0.1', resolve));
+    const address = healthz.address();
+    assert.ok(address !== null && typeof address === 'object');
+    healthz.close();
+    const slow = hang(address.port);
+    slow.onState((s) => {
+      if (s.retryingAfterTimeout && !healthz.listening) healthz.listen(address.port, '127.0.0.1');
+    });
+    assert.equal(await slow.start(false), true, 'the second attempt counts');
+    assert.equal(slow.state.status, 'running');
+    assert.equal(slow.state.retryingAfterTimeout, false);
+    await slow.stop();
   } finally {
+    healthz.close();
+    healthz.closeAllConnections();
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 }
