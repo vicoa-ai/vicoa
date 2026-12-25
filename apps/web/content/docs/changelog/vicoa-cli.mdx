@@ -5,6 +5,14 @@ description: Release notes for the Vicoa CLI and daemon — new agent support, b
 
 # Vicoa CLI
 
+### v1.10.14
+25 December, 2026
+- The daemon now reports each agent's installed version, whether a newer release exists and when it was last checked, and can run the agent's own updater for Claude Code, Codex, OpenCode, Pi, Oh My Pi and Copilot. A check that stopped at sign-in returns the sign-in command the agent names
+- Codex's `/compact`, `/review` and `/goal` now run in Codex instead of reaching the model as plain text, and the daemon lists them only on a computer that can run them. Stop during a goal also pauses the goal, which would otherwise start the next turn at once
+- Fix Stop in a Codex session: it interrupts the turn before posting the notice, ends the commands the stopped turn started, and a command that finishes after its turn no longer marks the session as working again
+- The model list the daemon reports puts the newest model first within each Claude family, so Opus 5.6 and Sonnet 5.6 are no longer last
+- An OpenCode that Vicoa installed itself has its model list refreshed, so it no longer offers free models that have been withdrawn
+
 ### v1.10.13
 23 December, 2026
 - Terminals you open from the app now keep running when the daemon restarts, crashes or is updated, and the app reconnects to them with their recent output. This starts with this version, so updating to it still ends the terminals open at that moment. A terminal that nothing comes back for ends after a few minutes
