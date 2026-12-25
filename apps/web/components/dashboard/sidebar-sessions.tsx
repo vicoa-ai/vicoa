@@ -252,6 +252,14 @@ interface RenderedSubGroup {
   pr: PrInfo | null;
 }
 
+function sessionsOfEntry(entry: {
+  split: boolean;
+  subs: readonly RenderedSubGroup[];
+  group: SessionGroup;
+}): AgentInstanceResponse[] {
+  return entry.split ? entry.subs.flatMap((sub) => sub.instances) : entry.group.instances;
+}
+
 /** How often the git view of a repo with a live worktree is re-checked while
     the window is visible. The backstop for what nothing announces: a merge on
     github.com, CI finishing, a PR opened from a terminal or by an agent of
@@ -1776,10 +1784,7 @@ export function SidebarSessions({
   // (display order, pinned first), ⌘] / ⌘[ move to the session below / above the
   // current one. Order must match the render exactly.
   const flatSessions = useMemo(() => {
-    const flatten = (entries: LayoutEntry[]) =>
-      entries.flatMap((entry) =>
-        entry.split ? entry.subs.flatMap((s) => s.instances) : entry.group.instances,
-      );
+    const flatten = (entries: LayoutEntry[]) => entries.flatMap(sessionsOfEntry);
     if (!machineSections) return flatten(renderLayout);
     return [
       ...flatten(renderLayout.filter((entry) => entry.group.key === 'PINNED')),
@@ -1848,7 +1853,18 @@ export function SidebarSessions({
     const container = scrollContainerRef.current;
     if (!container) return;
     if (container.scrollHeight <= container.clientHeight + 120) void loadMoreInstances();
-  }, [enableInfiniteScroll, hasMoreInstances, isLoading, isLoadingMoreInstances, loadMoreInstances, recentInstances.length]);
+  }, [
+    enableInfiniteScroll,
+    hasMoreInstances,
+    isLoading,
+    isLoadingMoreInstances,
+    loadMoreInstances,
+    recentInstances.length,
+    // Not read above: collapsing can leave the list too short to scroll.
+    collapseOverrides,
+    collapsedGroups,
+    collapsedMachines,
+  ]);
 
   const { byId: agentProfilesById } = useAgentProfiles();
 
@@ -2129,11 +2145,12 @@ export function SidebarSessions({
     // What its sessions are doing, for the right end of the row while it is
     // collapsed. Only the sessions the sidebar holds count: those that pass
     // its filters and have loaded.
-    const rollup = workspaceRow ? rollupOf(instances, livenessNow) : null;
-    const latest = rollup?.latest ?? null;
+    const projectSessions = isDraggableProject ? sessionsOfEntry(entry) : [];
+    const rollup = isDraggableProject ? rollupOf(projectSessions, livenessNow) : null;
+    const latest = workspaceRow ? (rollup?.latest ?? null) : null;
     // The workspace in view has nothing left to open, so there its name
     // shows or hides its sessions, as the chevron does.
-    const holdsCurrent = workspaceRow && instances.some((i) => i.id === selectedInstanceId);
+    const holdsCurrent = projectSessions.some((i) => i.id === selectedInstanceId);
     const openRow = latest
       ? holdsCurrent
         ? () => toggleGroupCollapsed(groupKey, workspaceRow)
@@ -2204,7 +2221,7 @@ export function SidebarSessions({
         className={cn(
           'group/label flex w-full items-center gap-1 px-2 py-1 mt-2 first:mt-0',
           canDrag && 'cursor-grab active:cursor-grabbing',
-          workspaceRow && 'relative',
+          rollup && 'relative',
           holdsSelected && cn('rounded-md', ITEM_SELECTED),
         )}
       >
@@ -2522,9 +2539,6 @@ export function SidebarSessions({
                 align="end"
                 className="w-48 border-menu-border bg-menu-elevated font-mono text-[11px]"
               >
-                {/* Nested filter menu: each row is a dimension with its current
-                    value; the options live in a submenu. Single-choice picks
-                    close the menu; the Project multi-select stays open. */}
                 <FilterSubRow
                   label="Group by"
                   value={GROUP_BY_OPTIONS.find((o) => o.value === groupBy)?.label ?? 'Project'}
@@ -2540,28 +2554,20 @@ export function SidebarSessions({
                 </FilterSubRow>
                 {/* Worktree is a sub-dimension of project, so it only appears
                     where it does anything; Machines is always offered. */}
-                <FilterSubRow
-                  label="Display"
-                  value={
-                    [
-                      enableWorktrees && groupBy === 'project' && displayWorktrees ? 'Worktree' : null,
-                      machinesViewOn ? 'Machines' : null,
-                    ]
-                      .filter(Boolean)
-                      .join(', ') || 'Off'
-                  }
-                >
+                <FilterSubRow label="Display">
                   {enableWorktrees && groupBy === 'project' && (
                     <FilterOptionItem
-                      label="Worktree"
+                      label="Worktrees"
                       selected={displayWorktrees}
                       onSelect={() => handleSetDisplayWorktrees(!displayWorktrees)}
+                      keepOpen
                     />
                   )}
                   <FilterOptionItem
                     label="Machines"
                     selected={displayMachines}
                     onSelect={() => handleSetDisplayMachines(!displayMachines)}
+                    keepOpen
                   />
                 </FilterSubRow>
                 <DropdownMenuSeparator />

@@ -16,23 +16,26 @@ import { cn } from '@/lib/utils';
 const ITEM_SELECTED = 'bg-foreground/[0.08] dark:bg-foreground/10 text-foreground';
 
 /** One dimension row in the filter menu: label left, current value right,
-    options in a submenu (the built-in SubTrigger chevron closes the row). */
+    options in a submenu (the built-in SubTrigger chevron closes the row). Omit
+    `value` when the options are on/off switches: joined, they get cut off. */
 export function FilterSubRow({
   label,
   value,
   children,
 }: {
   label: string;
-  value: string;
+  value?: string;
   children: React.ReactNode;
 }) {
   return (
     <DropdownMenuSub>
       {/* Label takes the slack (flex-1) so the value hugs the built-in chevron
           at the right edge instead of floating mid-row. */}
-      <DropdownMenuSubTrigger className="gap-2 py-1.5 text-[11px]">
+      <DropdownMenuSubTrigger className="cursor-pointer gap-2 py-1.5 text-[11px]">
         <span className="flex-1 text-foreground/90">{label}</span>
-        <span className="max-w-24 truncate font-normal text-muted-foreground">{value}</span>
+        {value !== undefined && (
+          <span className="max-w-24 truncate font-normal text-muted-foreground">{value}</span>
+        )}
       </DropdownMenuSubTrigger>
       <DropdownMenuSubContent className="w-40 border-menu-border bg-menu-elevated font-mono text-[11px]">
         {children}
@@ -56,7 +59,7 @@ export function FilterOptionItem({
 }) {
   return (
     <DropdownMenuItem
-      className={cn('gap-2 py-1 text-[11px]', selected && ITEM_SELECTED)}
+      className={cn('cursor-pointer gap-2 py-1 text-[11px]', selected && ITEM_SELECTED)}
       onSelect={(event) => {
         if (keepOpen) event.preventDefault();
         onSelect();
