@@ -39,6 +39,28 @@ describe('desktopOfflineCause', () => {
     },
   );
 
+  it.each([
+    ['failed', null, 'stopped'],
+    ['starting', null, 'starting'],
+    ['running', 'connecting', 'starting'],
+    ['running', 'auth_failed', 'signed_out'],
+  ] as const)(
+    'speaks about this computer when the account has no machine (daemon %s, cloud %s)',
+    (daemon, status, cause) => {
+      expect(desktopOfflineCause({ daemon, status }, null, null)).toBe(cause);
+      expect(desktopOfflineCause({ daemon, status }, null, 'mac')).toBe(cause);
+    },
+  );
+
+  it('does not call a connected daemon offline before its machine is listed', () => {
+    expect(desktopOfflineCause({ daemon: 'running', status: 'connected' }, null, 'mac')).toBe(
+      'unknown',
+    );
+    expect(desktopOfflineCause({ daemon: 'running', status: 'connected' }, null, null)).toBe(
+      'unknown',
+    );
+  });
+
   it('does not guess without a shell, or before the daemon says who it is', () => {
     expect(desktopOfflineCause({ daemon: null, status: null }, 'mac', null)).toBe('unknown');
     expect(desktopOfflineCause({ daemon: 'running', status: 'connected' }, 'mac', null)).toBe(

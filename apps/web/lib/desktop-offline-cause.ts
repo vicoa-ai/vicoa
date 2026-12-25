@@ -14,12 +14,13 @@ export type DesktopOfflineCause =
 
 export function desktopOfflineCause(
   { daemon, status }: Pick<DaemonCloudState, 'daemon' | 'status'>,
-  machineId: string,
+  /** Null when the account has no machine yet. */
+  machineId: string | null,
   /** Null until the local daemon has said who it is. */
   localMachineId: string | null,
 ): DesktopOfflineCause {
-  if (localMachineId && localMachineId !== machineId) return 'unknown';
-  const isThisComputer = localMachineId === machineId;
+  if (machineId && localMachineId && localMachineId !== machineId) return 'unknown';
+  const isThisComputer = machineId !== null && localMachineId === machineId;
   switch (daemon) {
     case 'idle':
     case 'starting':

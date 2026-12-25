@@ -25,6 +25,12 @@ export type DaemonStatus =
   | 'failed' // gave up after too many rapid failures
   | 'stopped'; // deliberately stopped (sign-out swap, quit)
 
+export type DaemonFailure =
+  | 'crashed' // kept exiting right after it was spawned
+  | 'timed_out' // spawned, healthz never answered
+  | 'missing' // no executable at the resolved path
+  | 'download_failed'; // de-bundled build: the runtime could not be fetched
+
 /**
  * Cloud connection status from the daemon's /healthz `cloud` field
  * (null | "connecting" | "connected" | "auth_failed" | "machine_limit").
@@ -51,6 +57,8 @@ export interface DaemonState {
   cloudDetail?: string;
   /** Present when status === 'failed'. */
   lastError?: string;
+  /** Meaningful only when status === 'failed'; undefined when the cause isn't known. */
+  failure?: DaemonFailure;
 }
 
 export interface DaemonManagerOptions {
@@ -86,6 +94,8 @@ export interface DaemonManagerOptions {
    * resolves it from `VICOA_API_URL` as before.
    */
   baseUrl?: string;
+  /** Defaults to `HEALTHZ_TIMEOUT_MS`. */
+  healthzTimeoutMs?: number;
 }
 
 const HEALTHZ_TIMEOUT_MS = 30_000;
@@ -302,6 +312,7 @@ export class DaemonManager {
   private readonly savedShellPathFile: string | undefined;
   private readonly log: (line: string) => void;
   private readonly envLog: (line: string) => void;
+  private readonly healthzTimeoutMs: number;
 
   private child: ChildProcess | null = null;
   private status: DaemonStatus = 'idle';
@@ -313,6 +324,7 @@ export class DaemonManager {
   private cloudDetail = '';
   private cloudPollTimer: NodeJS.Timeout | null = null;
   private lastError: string | undefined;
+  private failure: DaemonFailure | undefined;
 
   /** Bumped on every deliberate lifecycle action so stale exit handlers become no-ops. */
   private generation = 0;
@@ -335,6 +347,7 @@ export class DaemonManager {
     this.baseEnv = options.env ?? process.env;
     this.log = options.log ?? ((line) => console.log(`[daemon] ${line}`));
     this.envLog = options.envLog ?? this.log;
+    this.healthzTimeoutMs = options.healthzTimeoutMs ?? HEALTHZ_TIMEOUT_MS;
   }
 
   get state(): DaemonState {
@@ -344,6 +357,7 @@ export class DaemonManager {
       cloudStatus: this.cloudStatus,
       cloudDetail: this.cloudDetail,
       lastError: this.lastError,
+      failure: this.failure,
     };
   }
 
@@ -408,6 +422,7 @@ export class DaemonManager {
     this.localOnly = localOnly;
     this.consecutiveRapidFailures = 0;
     this.lastError = undefined;
+    this.failure = undefined;
     // A deliberate (re)start after a failed or incomplete probe (the
     // non-interactive fallback never read the user's rc files) asks the shell
     // again, so the tray's "Restart daemon" recovers a stripped env without
@@ -420,11 +435,10 @@ export class DaemonManager {
     return this.spawnAndAwaitReady();
   }
 
-  /** Stop (if running) and start again, optionally flipping --local-only. Same nonce + port. */
-  async restart(localOnly?: boolean): Promise<boolean> {
-    const nextLocalOnly = localOnly ?? this.localOnly;
+  /** Stop (if running) and start again. Same nonce + port. */
+  async restart(localOnly: boolean): Promise<boolean> {
     await this.stop();
-    return this.start(nextLocalOnly);
+    return this.start(localOnly);
   }
 
   /**
@@ -495,6 +509,7 @@ export class DaemonManager {
     const [cmd, ...leadingArgs] = this.resolvedCommand();
     if (cmd === undefined) {
       this.lastError = 'Empty daemon command';
+      this.failure = 'missing';
       this.setState('failed');
       return false;
     }
@@ -529,6 +544,7 @@ export class DaemonManager {
       });
     } catch (err) {
       this.lastError = `Failed to spawn daemon: ${errorMessage(err)}`;
+      this.failure = spawnFailure(err);
       this.setState('failed');
       return false;
     }
@@ -545,6 +561,7 @@ export class DaemonManager {
       this.log(`spawn error: ${errorMessage(err)}`);
       this.child = null;
       this.lastError = `Daemon process error: ${errorMessage(err)}`;
+      this.failure = spawnFailure(err);
       this.handleUnexpectedDeath(generation);
     });
     child.on('exit', (code, signal) => {
@@ -554,6 +571,7 @@ export class DaemonManager {
       this.log(`exited unexpectedly (code=${String(code)} signal=${String(signal)})`);
       this.child = null;
       this.lastError = `Daemon exited (code=${String(code)}${signal ? `, signal=${signal}` : ''})`;
+      this.failure = 'crashed';
       this.handleUnexpectedDeath(generation);
     });
 
@@ -568,10 +586,11 @@ export class DaemonManager {
     }
     // Spawned but never became healthy within the deadline: treat as failure.
     if (this.status === 'starting') {
-      this.lastError = this.lastError ?? 'Daemon did not become healthy within 30s';
+      this.lastError = this.lastError ?? `Daemon did not become healthy within ${this.healthzTimeoutMs / 1000}s`;
+      this.failure = 'timed_out';
       this.log(this.lastError);
-      await this.stopChildOnly();
-      if (generation === this.generation) {
+      const { superseded } = await this.stopChildOnly();
+      if (!superseded) {
         this.setState('failed');
       }
     }
@@ -579,7 +598,7 @@ export class DaemonManager {
   }
 
   private async awaitHealthz(generation: number): Promise<boolean> {
-    const deadline = Date.now() + HEALTHZ_TIMEOUT_MS;
+    const deadline = Date.now() + this.healthzTimeoutMs;
     while (Date.now() < deadline) {
       if (generation !== this.generation || this.child === null) {
         return false;
@@ -663,13 +682,15 @@ export class DaemonManager {
   }
 
   /** Kill the current child without flipping public state (used by the never-healthy path). */
-  private async stopChildOnly(): Promise<void> {
+  private async stopChildOnly(): Promise<{ superseded: boolean }> {
     this.generation += 1;
+    const generation = this.generation;
     const child = this.child;
     this.child = null;
     if (child !== null && child.exitCode === null && child.signalCode === null) {
       await terminateChild(child, this.log);
     }
+    return { superseded: generation !== this.generation };
   }
 
   private setState(status: DaemonStatus): void {
@@ -679,6 +700,10 @@ export class DaemonManager {
       listener(snapshot);
     }
   }
+}
+
+export function spawnFailure(err: unknown): DaemonFailure | undefined {
+  return err instanceof Error && 'code' in err && err.code === 'ENOENT' ? 'missing' : undefined;
 }
 
 function terminateChild(child: ChildProcess, log: (line: string) => void): Promise<void> {

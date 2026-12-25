@@ -47,6 +47,7 @@ import {
 import {
   DaemonManager,
   daemonCommandAvailable,
+  type DaemonFailure,
   type DaemonState,
   type DaemonStatus,
 } from './daemon-manager';
@@ -150,8 +151,18 @@ interface DaemonCloudState {
   daemon: DaemonStatus;
   status: string | null;
   detail: string;
+  /** Null unless `daemon` is 'failed' and the cause is known. */
+  failure: DaemonFailure | null;
+  /** The raw error behind a failure, with the home directory (a user name) removed. */
+  error: string;
 }
-let latestCloudState: DaemonCloudState = { daemon: 'idle', status: null, detail: '' };
+let latestCloudState: DaemonCloudState = {
+  daemon: 'idle',
+  status: null,
+  detail: '',
+  failure: null,
+  error: '',
+};
 
 // ---------------------------------------------------------------------------
 // Single-instance lock: a second launch focuses the existing window instead.
@@ -701,15 +712,20 @@ function onDaemonState(state: DaemonState): void {
  * finishes loading after the daemon gave up still sees it on first paint.
  */
 function publishCloudState(state: DaemonState): void {
+  const failed = state.status === 'failed';
   const next: DaemonCloudState = {
     daemon: state.status,
     status: state.cloudStatus ?? null,
     detail: state.cloudDetail ?? '',
+    failure: failed ? (state.failure ?? null) : null,
+    error: failed ? (state.lastError ?? '').replaceAll(os.homedir(), '~') : '',
   };
   if (
     next.daemon === latestCloudState.daemon &&
     next.status === latestCloudState.status &&
-    next.detail === latestCloudState.detail
+    next.detail === latestCloudState.detail &&
+    next.failure === latestCloudState.failure &&
+    next.error === latestCloudState.error
   ) {
     return;
   }
@@ -717,6 +733,27 @@ function publishCloudState(state: DaemonState): void {
   if (mainWindow !== null && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('vicoa:daemon-cloud-state', next);
   }
+}
+
+async function restartDaemon(): Promise<boolean> {
+  if (!(await ensureDaemonProvisioned()) && isPlatformSupported()) {
+    reportDaemonMissing('The Vicoa agent could not be downloaded');
+    return false;
+  }
+  return (await daemonManager?.restart(!hasWriteKey(daemonBaseUrl))) ?? false;
+}
+
+function reportDaemonMissing(lastError: string): void {
+  const missing: DaemonState = {
+    status: 'failed',
+    localOnly: true,
+    lastError,
+    failure: usesManagedDaemon() ? 'download_failed' : 'missing',
+  };
+  updateTrayDaemonState(missing);
+  publishCloudState(missing);
+  ensureMainWindow();
+  showDaemonMissingDialog();
 }
 
 function showDaemonFailedDialog(state: DaemonState): void {
@@ -744,7 +781,7 @@ function showDaemonFailedDialog(state: DaemonState): void {
   void dialogPromise.then(({ response }) => {
     failureDialogOpen = false;
     if (response === 0) {
-      void daemonManager?.restart();
+      void restartDaemon();
     }
   });
 }
@@ -898,10 +935,7 @@ function registerIpcHandlers(): void {
   ipcMain.on('vicoa:daemon-cloud-get', (event) => {
     event.returnValue = latestCloudState;
   });
-  ipcMain.handle('vicoa:daemon-restart', async () => {
-    await ensureDaemonProvisioned();
-    return (await daemonManager?.restart()) ?? false;
-  });
+  ipcMain.handle('vicoa:daemon-restart', () => restartDaemon());
 
   // Windows custom title bar (titleBarStyle:'hidden'): the renderer draws its own
   // min/max/close controls and a ··· button, so drive the native window and pop
@@ -1239,7 +1273,7 @@ async function bootstrap(): Promise<void> {
 
   createTray({
     onOpen: focusOrCreateWindow,
-    onRestartDaemon: () => void ensureDaemonProvisioned().then(() => daemonManager?.restart()),
+    onRestartDaemon: () => void restartDaemon(),
     onQuit: () => {
       app.quit();
     },
@@ -1275,15 +1309,7 @@ async function bootstrap(): Promise<void> {
   // crash-loop.
   const [daemonCmd] = daemonManager.resolvedCommand();
   if (daemonCmd === undefined || !daemonCommandAvailable(daemonCmd, process.env)) {
-    const missing: DaemonState = {
-      status: 'failed',
-      localOnly: true,
-      lastError: `Vicoa CLI not found (looked for: ${daemonCmd ?? 'vicoa'})`,
-    };
-    updateTrayDaemonState(missing);
-    publishCloudState(missing);
-    ensureMainWindow();
-    showDaemonMissingDialog();
+    reportDaemonMissing(`Vicoa CLI not found (looked for: ${daemonCmd ?? 'vicoa'})`);
     return;
   }
 

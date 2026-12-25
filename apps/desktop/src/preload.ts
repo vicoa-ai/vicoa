@@ -14,7 +14,7 @@
  * load, before any page script runs — negligible.
  */
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
-import type { DaemonStatus } from './daemon-manager';
+import type { DaemonFailure, DaemonStatus } from './daemon-manager';
 
 interface DesktopConfig {
   mode: 'local' | 'cloud';
@@ -209,6 +209,8 @@ interface DaemonCloudState {
   daemon: DaemonStatus;
   status: string | null;
   detail: string;
+  failure: DaemonFailure | null;
+  error: string;
 }
 
 /**
