@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { buildChangesTree } from './changes-tree';
+import { buildChangesTree, filesInTreeOrder } from './changes-tree';
 import type { GitStatusEntry } from './rpc';
 
 const entry = (path: string): GitStatusEntry => ({
@@ -56,4 +56,15 @@ describe('buildChangesTree', () => {
     expect(tree.dirs[0].name).toBe('vendor');
     expect(tree.dirs[0].files.map((f) => f.path)).toEqual(['vendor/embedded/']);
   });
+});
+
+test('filesInTreeOrder lists folders before the files beside them, as the tree does', () => {
+  const tree = buildChangesTree(['notes.txt', 'src/cart/codes.ts', 'src/greet.ts', 'src/legacy/gone.ts', 'db/a.sql'].map(entry));
+  expect(filesInTreeOrder(tree).map((f) => f.path)).toEqual([
+    'db/a.sql',
+    'src/cart/codes.ts',
+    'src/legacy/gone.ts',
+    'src/greet.ts',
+    'notes.txt',
+  ]);
 });

@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo } from 'react';
+import { memo, useMemo } from 'react';
 import hljs from 'highlight.js';
 import type { DiffHunk, GitDiffResult } from './rpc';
 import { hunkToRows, type DiffRow } from './diff-lines';
@@ -17,8 +17,9 @@ function basename(path: string): string {
 
 /** Renders a single file's diff (hunks, unified or split) with the shared
  *  loading / error / binary / empty states. Used by the working-tree Changes
- *  tab and the commit-history file diffs alike. */
-export function DiffView({
+ *  tab and the commit-history file diffs alike. Memoized: highlighting every
+ *  open diff again as each other one arrives makes "Expand all" quadratic. */
+export const DiffView = memo(function DiffView({
   result,
   loading,
   error,
@@ -91,7 +92,7 @@ export function DiffView({
       )}
     </div>
   );
-}
+});
 
 function HunkRender({
   hunk,

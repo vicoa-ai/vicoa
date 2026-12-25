@@ -89,6 +89,25 @@ describe('openTab', () => {
     expect(group.activeTabId).toBe(group.tabs[1].id);
   });
 
+  it('compares a diff opened again with what its last list compares with', () => {
+    const branchBase = { commit: 'abc1234', branch: 'origin/main' };
+    const shown = (l: WorkspaceLayout) => findTabByKey(l.root, 'file:diff:a.ts')?.tab.ref;
+    const uncommitted = file('a.ts', 'diff');
+    const againstBranch: TabRef = { kind: 'file', path: 'a.ts', mode: 'diff', baseRef: branchBase };
+    const againstStaged: TabRef = { kind: 'file', path: 'a.ts', mode: 'diff', baseRef: 'index' };
+
+    let layout = openTab(defaultLayout('a'), uncommitted);
+    layout = openTab(layout, againstBranch);
+    expect(shown(layout)).toEqual(againstBranch);
+    layout = openBeside(layout, uncommitted, layout.root.id);
+    expect(shown(layout)).toEqual(uncommitted);
+
+    const tabId = findTabByKey(layout.root, 'file:diff:a.ts')?.tab.id ?? '';
+    layout = openTab(updateTabRef(layout, tabId, againstStaged), uncommitted);
+    expect(shown(layout)).toEqual(againstStaged);
+    expect(allGroups(layout.root).flatMap((g) => g.tabs).filter((t) => t.ref.kind === 'file')).toHaveLength(1);
+  });
+
   it('focuses a ref that is already open instead of adding it twice', () => {
     let layout = openTab(defaultLayout('a'), task('t1'));
     const before = allGroups(layout.root).flatMap((g) => g.tabs).length;

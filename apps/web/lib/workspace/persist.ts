@@ -47,7 +47,17 @@ const tabRefSchema: z.ZodType<TabRef> = z.discriminatedUnion('kind', [
     kind: z.literal('file'),
     path: z.string().min(1).max(4096),
     mode: z.enum(['edit', 'diff']),
-    baseRef: z.enum(['HEAD', 'index']).optional(),
+    baseRef: z
+      .union([
+        z.enum(['HEAD', 'index']),
+        z.object({
+          commit: z.string().regex(/^[0-9a-f]{7,64}$/),
+          branch: z.string().min(1).max(1000),
+          path: z.string().min(1).max(4096).optional(),
+        }),
+      ])
+      .optional(),
+    repo: z.string().min(1).max(4096).optional(),
   }),
   z.object({ kind: z.literal('terminal'), terminalId: id }),
   z.object({ kind: z.literal('task'), taskId: id }),

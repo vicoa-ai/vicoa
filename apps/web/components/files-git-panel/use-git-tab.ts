@@ -106,7 +106,7 @@ export function useGitTab(args: UseGitTabArgs): UseGitTabApi {
   const [pendingPaths, setPendingPaths] = useState<Set<string>>(new Set());
   const [writeError, setWriteError] = useState<string | null>(null);
   const [committing, setCommitting] = useState(false);
-  const [commitMessage, setCommitMessage] = useState('');
+  const [commitMessage, setCommitMessageState] = useState('');
   const [submodules, setSubmodules] = useState<Map<string, SubmoduleEntry>>(new Map());
   const [submoduleDiffs, setSubmoduleDiffs] = useState<Map<string, DiffEntry>>(new Map());
   const [expandedSubFiles, setExpandedSubFiles] = useState<Set<string>>(new Set());
@@ -132,6 +132,21 @@ export function useGitTab(args: UseGitTabArgs): UseGitTabApi {
   const cwdRef = useRef(cwd);
   machineIdRef.current = machineId;
   cwdRef.current = cwd;
+  // Another repository may have been picked while a call was out; its answer
+  // must not land in the one now shown.
+  const isShown = useCallback((mId: string, c: string) => machineIdRef.current === mId && cwdRef.current === c, []);
+
+  // What was typed for each repository, so looking at another one and coming
+  // back doesn't lose a half-written message.
+  const draftsRef = useRef(new Map<string, string>());
+  const draftKey = `${machineId}\u0000${cwd}`;
+  const setCommitMessage = useCallback(
+    (next: string) => {
+      draftsRef.current.set(draftKey, next);
+      setCommitMessageState(next);
+    },
+    [draftKey],
+  );
 
   const fetchStatus = useCallback(async () => {
     const mId = machineIdRef.current;
@@ -140,16 +155,18 @@ export function useGitTab(args: UseGitTabArgs): UseGitTabApi {
     setStatusLoading(true);
     try {
       const result = await rpcGitStatus(mId, c);
+      if (!isShown(mId, c)) return;
       setStatus(result);
       setStatusError(null);
     } catch (err) {
+      if (!isShown(mId, c)) return;
       const code = err instanceof RpcError ? err.code : 'unknown';
       setStatusError(code);
       // Leave `status` untouched so any previously-loaded status stays visible.
     } finally {
-      setStatusLoading(false);
+      if (isShown(mId, c)) setStatusLoading(false);
     }
-  }, []);
+  }, [isShown]);
 
   // Reset + fetch in a single effect so the reset's `setStatus(null)` is
   // guaranteed to be applied before the auto-fetch decision is made.
@@ -165,11 +182,14 @@ export function useGitTab(args: UseGitTabArgs): UseGitTabApi {
     setSubmoduleDiffs(new Map());
     setExpandedSubFiles(new Set());
     setWriteError(null);
-    setCommitMessage('');
+    setPendingPaths(new Set());
+    setCommitting(false);
+    setStatusLoading(false);
+    setCommitMessageState(draftsRef.current.get(draftKey) ?? '');
     if (machineId && cwd) {
       void fetchStatus();
     }
-  }, [machineId, cwd, fetchStatus]);
+  }, [machineId, cwd, draftKey, fetchStatus]);
 
   const fetchDiff = useCallback(
     async (path: string, staged: boolean) => {
@@ -185,12 +205,14 @@ export function useGitTab(args: UseGitTabArgs): UseGitTabApi {
       const hw = hideWhitespace;
       try {
         const result = await queueRef.current.run(() => rpcGitDiff(mId, c, path, staged, hw));
+        if (!isShown(mId, c)) return;
         setDiffs((prev) => {
           const next = new Map(prev);
           next.set(key, { key, path, staged, loading: false, result, error: null });
           return next;
         });
       } catch (err) {
+        if (!isShown(mId, c)) return;
         const code = err instanceof RpcError ? err.code : 'unknown';
         setDiffs((prev) => {
           const next = new Map(prev);
@@ -199,7 +221,7 @@ export function useGitTab(args: UseGitTabArgs): UseGitTabApi {
         });
       }
     },
-    [hideWhitespace],
+    [hideWhitespace, isShown],
   );
 
   /** Load a submodule's own working-tree status. A submodule is a full repo, so
@@ -218,12 +240,14 @@ export function useGitTab(args: UseGitTabArgs): UseGitTabApi {
       const result = await queueRef.current.run(() =>
         rpcGitStatus(mId, submoduleCwd(c, path)),
       );
+      if (!isShown(mId, c)) return;
       setSubmodules((prev) => {
         const next = new Map(prev);
         next.set(key, { key, path, loading: false, result, error: null });
         return next;
       });
     } catch (err) {
+      if (!isShown(mId, c)) return;
       const code = err instanceof RpcError ? err.code : 'unknown';
       setSubmodules((prev) => {
         const next = new Map(prev);
@@ -231,7 +255,7 @@ export function useGitTab(args: UseGitTabArgs): UseGitTabApi {
         return next;
       });
     }
-  }, []);
+  }, [isShown]);
 
   const fetchSubmoduleDiff = useCallback(
     async (sub: string, file: string, staged: boolean) => {
@@ -249,12 +273,14 @@ export function useGitTab(args: UseGitTabArgs): UseGitTabApi {
       const result = await queueRef.current.run(() =>
         rpcGitDiff(mId, submoduleCwd(c, sub), file, staged, hw),
       );
+      if (!isShown(mId, c)) return;
       setSubmoduleDiffs((prev) => {
         const next = new Map(prev);
         next.set(key, { key, path: file, sub, staged, loading: false, result, error: null });
         return next;
       });
     } catch (err) {
+      if (!isShown(mId, c)) return;
       const code = err instanceof RpcError ? err.code : 'unknown';
       setSubmoduleDiffs((prev) => {
         const next = new Map(prev);
@@ -263,7 +289,7 @@ export function useGitTab(args: UseGitTabArgs): UseGitTabApi {
       });
     }
     },
-    [],
+    [isShown],
   );
 
   const toggleExpand = useCallback(
@@ -414,6 +440,7 @@ export function useGitTab(args: UseGitTabArgs): UseGitTabApi {
               .run(() => rpcGitDiff(mId, c, found.path, found.staged, next))
               .then(
                 (result) => {
+                  if (!isShown(mId, c)) return;
                   setDiffs((prev) => {
                     const m = new Map(prev);
                     m.set(found.key, {
@@ -428,6 +455,7 @@ export function useGitTab(args: UseGitTabArgs): UseGitTabApi {
                   });
                 },
                 (err) => {
+                  if (!isShown(mId, c)) return;
                   const code = err instanceof RpcError ? err.code : 'unknown';
                   setDiffs((prev) => {
                     const m = new Map(prev);
@@ -460,7 +488,7 @@ export function useGitTab(args: UseGitTabArgs): UseGitTabApi {
       }, 0);
       return next;
     });
-  }, [diffs, expanded, submoduleDiffs, expandedSubFiles, fetchSubmoduleDiff]);
+  }, [diffs, expanded, submoduleDiffs, expandedSubFiles, fetchSubmoduleDiff, isShown]);
 
   const toggleWrap = useCallback(() => {
     setWrapLines((v) => {
@@ -518,6 +546,7 @@ export function useGitTab(args: UseGitTabArgs): UseGitTabApi {
         const outcome = stage
           ? await rpcGitStage(mId, c, [path])
           : await rpcGitUnstage(mId, c, [path]);
+        if (!isShown(mId, c)) return;
         if (!outcome.ok) {
           setWriteError(outcome.message);
         } else {
@@ -534,18 +563,21 @@ export function useGitTab(args: UseGitTabArgs): UseGitTabApi {
           });
         }
       } catch (err) {
+        if (!isShown(mId, c)) return;
         const code = err instanceof RpcError ? err.code : 'unknown';
         setWriteError(gitWriteErrorText(code));
       } finally {
-        setPendingPaths((prev) => {
-          const next = new Set(prev);
-          next.delete(path);
-          return next;
-        });
-        void fetchStatus();
+        if (isShown(mId, c)) {
+          setPendingPaths((prev) => {
+            const next = new Set(prev);
+            next.delete(path);
+            return next;
+          });
+          void fetchStatus();
+        }
       }
     },
-    [fetchStatus],
+    [fetchStatus, isShown],
   );
   const stagePath = useCallback((path: string) => void applyStage(path, true), [applyStage]);
   const unstagePath = useCallback((path: string) => void applyStage(path, false), [applyStage]);
@@ -559,6 +591,8 @@ export function useGitTab(args: UseGitTabArgs): UseGitTabApi {
       setCommitting(true);
       try {
         const outcome = await rpcGitCommit(mId, c, message);
+        if (outcome.ok) draftsRef.current.delete(`${mId}\u0000${c}`);
+        if (!isShown(mId, c)) return outcome.ok;
         if (!outcome.ok) {
           setWriteError(outcome.message);
           return false;
@@ -566,18 +600,20 @@ export function useGitTab(args: UseGitTabArgs): UseGitTabApi {
         // Everything staged just left the working tree — open diffs are stale.
         setDiffs(new Map());
         setExpanded(new Set());
-        setCommitMessage('');
+        setCommitMessageState('');
         return true;
       } catch (err) {
         const code = err instanceof RpcError ? err.code : 'unknown';
-        setWriteError(gitWriteErrorText(code));
+        if (isShown(mId, c)) setWriteError(gitWriteErrorText(code));
         return false;
       } finally {
-        setCommitting(false);
-        void fetchStatus();
+        if (isShown(mId, c)) {
+          setCommitting(false);
+          void fetchStatus();
+        }
       }
     },
-    [fetchStatus],
+    [fetchStatus, isShown],
   );
 
   const clearWriteError = useCallback(() => setWriteError(null), []);

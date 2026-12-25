@@ -48,6 +48,8 @@ export function useCommits({ machineId, cwd }: Args) {
   const cwdRef = useRef(cwd);
   machineIdRef.current = machineId;
   cwdRef.current = cwd;
+  // As in use-git-tab: an answer about a repository no longer shown is dropped.
+  const isShown = useCallback((mId: string, c: string) => machineIdRef.current === mId && cwdRef.current === c, []);
 
   const fetchLog = useCallback(async (nextLimit: number) => {
     const mId = machineIdRef.current;
@@ -56,17 +58,18 @@ export function useCommits({ machineId, cwd }: Args) {
     setLogLoading(true);
     try {
       const result = await rpcGitLog(mId, c, nextLimit);
+      if (!isShown(mId, c)) return;
       setCommits(result.commits);
       setHasMore(result.has_more);
       setCurrentRef(result.current_ref);
       setUpstreamRef(result.upstream_ref);
       setLogError(null);
     } catch (err) {
-      setLogError(err instanceof RpcError ? err.code : 'unknown');
+      if (isShown(mId, c)) setLogError(err instanceof RpcError ? err.code : 'unknown');
     } finally {
-      setLogLoading(false);
+      if (isShown(mId, c)) setLogLoading(false);
     }
-  }, []);
+  }, [isShown]);
 
   // Reset + fetch on session change (mirrors use-git-tab's single-effect reset).
   useEffect(() => {
@@ -78,6 +81,7 @@ export function useCommits({ machineId, cwd }: Args) {
     setExpandedFiles(new Set());
     setCommitDiffs(new Map());
     setLogError(null);
+    setLogLoading(false);
     if (machineId && cwd) void fetchLog(PAGE);
   }, [machineId, cwd, fetchLog]);
 
@@ -90,16 +94,18 @@ export function useCommits({ machineId, cwd }: Args) {
     );
     try {
       const result = await queueRef.current.run(() => rpcGitCommitFiles(mId, c, commitId));
+      if (!isShown(mId, c)) return;
       setFilesByCommit((prev) =>
         new Map(prev).set(commitId, { loading: false, result, error: null }),
       );
     } catch (err) {
+      if (!isShown(mId, c)) return;
       const code = err instanceof RpcError ? err.code : 'unknown';
       setFilesByCommit((prev) =>
         new Map(prev).set(commitId, { loading: false, result: null, error: code }),
       );
     }
-  }, []);
+  }, [isShown]);
 
   const fetchDiff = useCallback(async (commitId: string, path: string) => {
     const mId = machineIdRef.current;
@@ -111,14 +117,16 @@ export function useCommits({ machineId, cwd }: Args) {
     );
     try {
       const result = await queueRef.current.run(() => rpcGitCommitDiff(mId, c, commitId, path));
+      if (!isShown(mId, c)) return;
       setCommitDiffs((prev) => new Map(prev).set(key, { loading: false, result, error: null }));
     } catch (err) {
+      if (!isShown(mId, c)) return;
       const code = err instanceof RpcError ? err.code : 'unknown';
       setCommitDiffs((prev) =>
         new Map(prev).set(key, { loading: false, result: null, error: code }),
       );
     }
-  }, []);
+  }, [isShown]);
 
   const toggleCommit = useCallback(
     (commitId: string) => {

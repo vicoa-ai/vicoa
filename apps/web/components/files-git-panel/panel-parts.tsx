@@ -59,7 +59,7 @@ export function TipButton({
           aria-label={label}
           onClick={onClick}
           disabled={disabled}
-          className={`p-1 rounded hover:bg-muted hover:text-foreground disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent ${active ? 'text-foreground' : 'text-muted-foreground'} ${extraClass}`}
+          className={`p-1 rounded hover:bg-muted hover:text-foreground disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent ${active ? 'bg-foreground/[0.1] text-foreground' : 'text-muted-foreground'} ${extraClass}`}
         >
           {children}
         </button>

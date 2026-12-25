@@ -26,7 +26,15 @@ export type TabRef =
   | { kind: 'files' }
   /** The project's tasks, as a board or a list. */
   | { kind: 'tasks' }
-  | { kind: 'file'; path: string; mode: FileTabMode; baseRef?: FileBaseRef }
+  | {
+      kind: 'file';
+      path: string;
+      mode: FileTabMode;
+      baseRef?: FileBaseRef;
+      /** The folder of the repository inside the workspace that holds the
+       *  file; absent for the workspace's own. */
+      repo?: string;
+    }
   | { kind: 'terminal'; terminalId: string }
   | { kind: 'task'; taskId: string }
   | { kind: 'automation'; automationId: string }
@@ -37,7 +45,17 @@ export type TabRef =
 
 export type TabKind = TabRef['kind'];
 export type FileTabMode = 'edit' | 'diff';
-export type FileBaseRef = 'HEAD' | 'index';
+/** What a diff compares the file with: the last commit, what is staged, or the
+ *  merge base with another branch. */
+export type FileBaseRef = 'HEAD' | 'index' | BranchBase;
+
+export interface BranchBase {
+  commit: string;
+  /** The branch as the Changes tab named it. */
+  branch: string;
+  /** The file's path in its repository back then, if it was renamed since. */
+  path?: string;
+}
 
 export interface Tab {
   id: string;
@@ -412,14 +430,24 @@ export interface OpenTabOptions {
   preview?: boolean;
 }
 
+/** A choice to compare with what is staged was made in the tab itself, so only
+ *  another branch ends it. */
+function reopenedAs(open: TabRef, ref: TabRef): TabRef {
+  if (open.kind !== 'file' || ref.kind !== 'file' || ref.mode !== 'diff') return open;
+  const againstBranch = typeof ref.baseRef === 'object' || typeof open.baseRef === 'object';
+  return againstBranch ? ref : open;
+}
+
+function showTabAs(layout: WorkspaceLayout, open: Tab, ref: TabRef, preview: boolean | undefined): WorkspaceLayout {
+  const reopened = reopenedAs(open.ref, ref);
+  const next = activateTab(reopened === open.ref ? layout : updateTabRef(layout, open.id, reopened), open.id);
+  return preview ? next : pinTab(next, open.id);
+}
+
 /** Open `ref` as a tab, or show the tab already open for it. */
 export function openTab(layout: WorkspaceLayout, ref: TabRef, opts: OpenTabOptions = {}): WorkspaceLayout {
   const existing = findTabByKey(layout.root, tabKey(ref));
-  if (existing) {
-    let next = activateTab(layout, existing.tab.id);
-    if (!opts.preview) next = pinTab(next, existing.tab.id);
-    return next;
-  }
+  if (existing) return showTabAs(layout, existing.tab, ref, opts.preview);
   const groups = allGroups(layout.root);
   const target =
     (opts.groupId ? groups.find((g) => g.id === opts.groupId) : undefined) ??
@@ -700,11 +728,7 @@ export function openBeside(
   const existing =
     findTabByKey(layout.root, tabKey(ref)) ??
     (ref.kind === 'session' ? findTabByKey(layout.root, tabKey({ kind: 'chat', instanceId: ref.instanceId })) : null);
-  if (existing) {
-    let next = activateTab(layout, existing.tab.id);
-    if (!opts.preview) next = pinTab(next, existing.tab.id);
-    return next;
-  }
+  if (existing) return showTabAs(layout, existing.tab, ref, opts.preview);
   const source = findGroup(layout.root, fromGroupId) ?? findGroup(layout.root, layout.focusedGroupId);
   if (!source) return openTab(layout, ref, opts);
   if (isChatRef(ref)) return splitWith(layout, source.id, 'right', ref).layout;

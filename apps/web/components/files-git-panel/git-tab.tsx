@@ -17,13 +17,15 @@ import {
   X,
 } from 'lucide-react';
 import type { DiffEntry, SubmoduleEntry } from './use-git-tab';
-import type { GitStatusEntry, GitStatusResult } from './rpc';
+import type { CompareFile, GitStatusEntry, GitStatusResult } from './rpc';
 import { CheckoutRefTag } from '@/components/checkout-ref-tag';
 import { checkoutRefLabel, checkoutRefOfStatus, checkoutRefTag } from '@/lib/checkout-ref';
 import { buildChangesTree, type ChangesDirNode } from './changes-tree';
 import { diffKey, submoduleFileKey } from './concurrency';
+import { gitStatusColor, gitStatusLetter } from './files-tab';
 import { SCROLL_STYLE } from './styles';
 import { DiffView } from './diff-view';
+import { cn } from '@/lib/utils';
 
 function basename(path: string): string {
   const i = path.lastIndexOf('/');
@@ -35,7 +37,7 @@ function dirname(path: string): string {
   return i < 0 ? '' : path.slice(0, i);
 }
 
-const DAEMON_UNREACHABLE_CODES = new Set(['target_disconnected', 'timeout', 'unknown', 'rpc_failed']);
+export const DAEMON_UNREACHABLE_CODES = new Set(['target_disconnected', 'timeout', 'unknown', 'rpc_failed']);
 
 function IconCard({ icon, children }: { icon: React.ReactNode; children: React.ReactNode }) {
   return (
@@ -46,7 +48,7 @@ function IconCard({ icon, children }: { icon: React.ReactNode; children: React.R
   );
 }
 
-function GitErrorBody({ code }: { code: string }) {
+export function GitErrorBody({ code }: { code: string }) {
   if (DAEMON_UNREACHABLE_CODES.has(code) || code === 'no_handler') {
     return (
       <IconCard icon={<Terminal className="h-8 w-8" />}>
@@ -77,7 +79,7 @@ function GitErrorBody({ code }: { code: string }) {
   );
 }
 
-function GitOfflineBanner({ code }: { code: string }) {
+export function GitOfflineBanner({ code }: { code: string }) {
   const message = DAEMON_UNREACHABLE_CODES.has(code)
     ? 'Machine offline — showing last loaded status.'
     : code === 'not_connected'
@@ -127,6 +129,26 @@ interface GitTabProps {
   /** Open a changed file as an editable diff tab (the filename click). Absent →
    * the filename falls back to toggling the inline preview. */
   onOpenFile?: (path: string, opts?: { newTab?: boolean }) => void;
+  onShowBranch?: () => void;
+}
+
+export function ChangesSkeleton() {
+  return (
+    <div className="p-4 space-y-4 animate-pulse">
+      <div className="h-2.5 w-48 rounded-full bg-muted" />
+      <div className="h-2.5 w-32 rounded-full bg-muted/70" />
+      <div className="h-2.5 w-40 rounded-full bg-muted/50" />
+      <div className="h-2.5 w-36 rounded-full bg-muted/70" />
+      <div className="h-2.5 w-44 rounded-full bg-muted" />
+      <div className="h-2.5 w-28 rounded-full bg-muted/50" />
+      <div className="h-2.5 w-40 rounded-full bg-muted/70" />
+      <div className="h-2.5 w-36 rounded-full bg-muted" />
+      <div className="h-2.5 w-48 rounded-full bg-muted/70" />
+      <div className="h-2.5 w-32 rounded-full bg-muted/50" />
+      <div className="h-2.5 w-44 rounded-full bg-muted/70" />
+      <div className="h-2.5 w-28 rounded-full bg-muted" />
+    </div>
+  );
 }
 
 export function GitTab(props: GitTabProps) {
@@ -151,29 +173,13 @@ export function GitTab(props: GitTabProps) {
     onStage,
     onUnstage,
     onOpenFile,
+    onShowBranch,
   } = props;
 
   // Error AND no cached status → full-screen error card. Otherwise show cached
   // status with an offline banner on top.
   if (statusError && !status) return <GitErrorBody code={statusError} />;
-  if (!status) {
-    return (
-      <div className="p-4 space-y-4 animate-pulse">
-        <div className="h-2.5 w-48 rounded-full bg-muted" />
-        <div className="h-2.5 w-32 rounded-full bg-muted/70" />
-        <div className="h-2.5 w-40 rounded-full bg-muted/50" />
-        <div className="h-2.5 w-36 rounded-full bg-muted/70" />
-        <div className="h-2.5 w-44 rounded-full bg-muted" />
-        <div className="h-2.5 w-28 rounded-full bg-muted/50" />
-        <div className="h-2.5 w-40 rounded-full bg-muted/70" />
-        <div className="h-2.5 w-36 rounded-full bg-muted" />
-        <div className="h-2.5 w-48 rounded-full bg-muted/70" />
-        <div className="h-2.5 w-32 rounded-full bg-muted/50" />
-        <div className="h-2.5 w-44 rounded-full bg-muted/70" />
-        <div className="h-2.5 w-28 rounded-full bg-muted" />
-      </div>
-    );
-  }
+  if (!status) return <ChangesSkeleton />;
 
   const totalChanges = status.staged.length + status.unstaged.length + status.untracked.length;
   const sectionShared = {
@@ -207,8 +213,17 @@ export function GitTab(props: GitTabProps) {
         </div>
       )}
       {totalChanges === 0 ? (
-        <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground font-mono">
-          Workspace has no changes
+        <div className="flex flex-1 flex-col items-center justify-center gap-2 px-4 text-center text-sm text-muted-foreground font-mono">
+          No uncommitted changes
+          {onShowBranch && (
+            <button
+              type="button"
+              onClick={onShowBranch}
+              className="cursor-pointer text-xs underline underline-offset-2 hover:text-foreground"
+            >
+              See what this branch changes
+            </button>
+          )}
         </div>
       ) : (
         <>
@@ -223,13 +238,13 @@ export function GitTab(props: GitTabProps) {
             />
           )}
           <div className={`min-h-0 flex-1 overflow-auto ${SCROLL_STYLE}`}>
-            <Section title="Staged" entries={status.staged} staged={true}
+            <Section header={`Staged · ${status.staged.length}`} entries={status.staged} staged={true}
               {...sectionShared} onStageAction={onUnstage}
             />
-            <Section title="Unstaged" entries={status.unstaged} staged={false}
+            <Section header={`Unstaged · ${status.unstaged.length}`} entries={status.unstaged} staged={false}
               {...sectionShared} onStageAction={onStage}
             />
-            <Section title="Untracked" entries={status.untracked} staged={false}
+            <Section header={`Untracked · ${status.untracked.length}`} entries={status.untracked} staged={false}
               {...sectionShared} onStageAction={onStage}
             />
           </div>
@@ -283,10 +298,18 @@ function CommitBox({
 
 /** Inline branch summary (icon + branch + ahead/behind + upstream). Presentational;
  *  the panel renders it inside the Changes toolbar row. Null status → placeholder. */
-export function BranchInfo({ status }: { status: GitStatusResult | null }) {
+export function BranchInfo({
+  status,
+  nameOnly = false,
+  className,
+}: {
+  status: GitStatusResult | null;
+  nameOnly?: boolean;
+  className?: string;
+}) {
   const checkoutRef = status ? checkoutRefOfStatus(status) : null;
   return (
-    <div className="flex min-w-0 items-center gap-2 text-xs font-mono text-muted-foreground">
+    <div className={cn('flex min-w-0 items-center gap-2 text-xs font-mono text-muted-foreground', className)}>
       {checkoutRef?.kind === 'detached' ? (
         <GitCommitHorizontal className="h-3.5 w-3.5 flex-shrink-0" />
       ) : (
@@ -299,29 +322,31 @@ export function BranchInfo({ status }: { status: GitStatusResult | null }) {
         {checkoutRef ? checkoutRefLabel(checkoutRef) : '…'}
       </span>
       {checkoutRef && <CheckoutRefTag checkoutRef={checkoutRef} />}
-      {status && (status.ahead > 0 || status.behind > 0) && (
+      {!nameOnly && status && (status.ahead > 0 || status.behind > 0) && (
         <>
           <span>·</span>
           {status.ahead > 0 && <span>{status.ahead}↑</span>}
           {status.behind > 0 && <span>{status.behind}↓</span>}
         </>
       )}
-      {status?.upstream && (
-        <>
+      {!nameOnly && status?.upstream && (
+        <span className="hidden min-w-0 items-center gap-2 @min-[26rem]/scope:flex">
           <span>·</span>
           <span className="truncate">{status.upstream}</span>
-        </>
+        </span>
       )}
     </div>
   );
 }
 
+export type ChangedFile = GitStatusEntry | CompareFile;
+
 interface SectionProps {
-  title: string;
-  entries: GitStatusEntry[];
+  header: React.ReactNode;
+  entries: ChangedFile[];
   staged: boolean;
-  diffs: Map<string, DiffEntry>;
-  expanded: Set<string>;
+  diffs: ReadonlyMap<string, DiffEntry>;
+  expanded: ReadonlySet<string>;
   wrapLines: boolean;
   splitView: boolean;
   splitDiffEnabled: boolean;
@@ -329,21 +354,27 @@ interface SectionProps {
   submoduleView: SubmoduleView;
   pendingPaths: Set<string>;
   onToggle: (path: string, staged: boolean) => void;
-  /** The row's hover action: unstage for the Staged section, stage otherwise. */
-  onStageAction: (path: string) => void;
+  /** The row's hover action: unstage for the Staged section, stage otherwise.
+   *  Without one, the row ends in the file's status letter. */
+  onStageAction?: (path: string) => void;
   onOpenFile?: (path: string, opts?: { newTab?: boolean }) => void;
 }
 
-function Section(props: SectionProps) {
-  const { title, entries, staged, treeView } = props;
+export function Section(props: SectionProps) {
+  const { header, entries, staged, treeView } = props;
   if (entries.length === 0) return null;
   return (
     <div>
       <div className="sticky top-0 z-10 bg-muted/40 backdrop-blur px-3 py-1.5 text-[11px] text-muted-foreground font-mono">
-        {title} · {entries.length}
+        {header}
       </div>
       {treeView ? (
-        <SectionTree {...props} />
+        <FolderRows
+          entries={entries}
+          renderFile={(entry, indent) => (
+            <SectionFileRow key={diffKey(entry.path, staged)} entry={entry} section={props} indent={indent} hideDir />
+          )}
+        />
       ) : (
         entries.map((entry) => (
           <SectionFileRow key={diffKey(entry.path, staged)} entry={entry} section={props} />
@@ -361,7 +392,7 @@ function SectionFileRow({
   indent,
   hideDir,
 }: {
-  entry: GitStatusEntry;
+  entry: ChangedFile;
   section: SectionProps;
   indent?: number;
   hideDir?: boolean;
@@ -382,7 +413,7 @@ function SectionFileRow({
       indent={indent}
       hideDir={hideDir}
       onToggle={() => onToggle(entry.path, staged)}
-      onStageAction={() => onStageAction(entry.path)}
+      onStageAction={onStageAction && (() => onStageAction(entry.path))}
       onOpenFile={onOpenFile}
     />
   );
@@ -390,10 +421,13 @@ function SectionFileRow({
 
 const TREE_INDENT = 14;
 
-/** Folder-tree layout of one section. Folders collapse locally (per section);
- *  file rows keep the exact flat-row behavior, just indented. */
-function SectionTree(props: SectionProps) {
-  const { entries } = props;
+export function FolderRows({
+  entries,
+  renderFile,
+}: {
+  entries: ChangedFile[];
+  renderFile: (file: ChangedFile, indent: number) => React.ReactNode;
+}) {
   const tree = React.useMemo(() => buildChangesTree(entries), [entries]);
   const [collapsed, setCollapsed] = React.useState<Set<string>>(new Set());
   const toggleDir = (path: string) =>
@@ -404,14 +438,14 @@ function SectionTree(props: SectionProps) {
       return next;
     });
 
-  const renderDir = (node: ChangesDirNode, depth: number): React.ReactNode => {
+  const renderDir = (node: ChangesDirNode<ChangedFile>, depth: number): React.ReactNode => {
     const isCollapsed = collapsed.has(node.path);
     return (
       <div key={node.path}>
         <button
           type="button"
           onClick={() => toggleDir(node.path)}
-          className="flex w-full items-center gap-1.5 py-1 pr-3 text-left text-xs font-mono text-muted-foreground hover:bg-muted/40"
+          className="flex w-full cursor-pointer items-center gap-1.5 py-1 pr-3 text-left text-xs font-mono text-muted-foreground hover:bg-muted/40"
           style={{ paddingLeft: 12 + depth * TREE_INDENT }}
         >
           {isCollapsed ? (
@@ -429,15 +463,7 @@ function SectionTree(props: SectionProps) {
         {!isCollapsed && (
           <>
             {node.dirs.map((d) => renderDir(d, depth + 1))}
-            {node.files.map((f) => (
-              <SectionFileRow
-                key={diffKey(f.path, props.staged)}
-                entry={f}
-                section={props}
-                indent={12 + (depth + 1) * TREE_INDENT}
-                hideDir
-              />
-            ))}
+            {node.files.map((f) => renderFile(f, 12 + (depth + 1) * TREE_INDENT))}
           </>
         )}
       </div>
@@ -447,14 +473,7 @@ function SectionTree(props: SectionProps) {
   return (
     <>
       {tree.dirs.map((d) => renderDir(d, 0))}
-      {tree.files.map((f) => (
-        <SectionFileRow
-          key={diffKey(f.path, props.staged)}
-          entry={f}
-          section={props}
-          hideDir
-        />
-      ))}
+      {tree.files.map((f) => renderFile(f, 12))}
     </>
   );
 }
@@ -475,7 +494,7 @@ function DiffFileSection({
   onStageAction,
   onOpenFile,
 }: {
-  entry: GitStatusEntry;
+  entry: ChangedFile;
   staged: boolean;
   isOpen: boolean;
   diff: DiffEntry | undefined;
@@ -491,7 +510,7 @@ function DiffFileSection({
   hideDir?: boolean;
   onToggle: () => void;
   /** Hover action: stage (unstaged/untracked rows) or unstage (staged rows). */
-  onStageAction: () => void;
+  onStageAction?: () => void;
   onOpenFile?: (path: string, opts?: { newTab?: boolean }) => void;
 }) {
   const name = basename(entry.path);
@@ -503,7 +522,10 @@ function DiffFileSection({
   return (
     // No separator between plain rows — an open diff gets a bottom edge so the
     // hunks don't bleed into the next file.
-    <div className={isOpen ? 'border-b border-border/50' : undefined}>
+    <div
+      data-change={diffKey(entry.path, staged)}
+      className={cn('scroll-mt-7', isOpen && 'border-b border-border/50')}
+    >
       <div
         className="group/row w-full sticky top-7 z-[5] flex items-center gap-2 pr-3 py-2 bg-panel hover:bg-muted/40"
         style={{ paddingLeft: indent ?? 12 }}
@@ -525,18 +547,14 @@ function DiffFileSection({
           onClick={canOpen ? () => onOpenFile!(entry.path) : onToggle}
           onDoubleClick={canOpen ? () => onOpenFile!(entry.path, { newTab: true }) : undefined}
           title={canOpen ? `Open ${entry.path}` : entry.path}
-          className="min-w-0 flex-1 text-left"
+          className="group/name flex min-w-0 flex-1 cursor-pointer items-baseline gap-2 text-left font-mono"
         >
-          <span className="text-xs font-mono truncate block hover:underline">{name}</span>
+          <span className="max-w-full flex-shrink-0 truncate text-xs group-hover/name:underline">{name}</span>
+          {dir && !hideDir && <span className="min-w-0 truncate text-[10px] text-muted-foreground">{dir}</span>}
         </button>
         {entry.is_submodule && (
           <span className="text-[9px] font-mono uppercase tracking-wide text-muted-foreground border border-border/60 rounded px-1 py-px flex-shrink-0">
             submodule
-          </span>
-        )}
-        {dir && !hideDir && (
-          <span className="text-[10px] font-mono text-muted-foreground truncate max-w-[40%]">
-            {dir}
           </span>
         )}
         <span className="text-[10px] font-mono flex-shrink-0">
@@ -545,6 +563,12 @@ function DiffFileSection({
         </span>
         {pending ? (
           <Loader2 className="h-3.5 w-3.5 flex-shrink-0 animate-spin text-muted-foreground" />
+        ) : !onStageAction ? (
+          <span
+            className={`w-3 flex-shrink-0 text-center text-[10px] font-mono ${gitStatusColor(entry.status)}`}
+          >
+            {gitStatusLetter(entry.status)}
+          </span>
         ) : (
           <button
             type="button"
@@ -562,6 +586,11 @@ function DiffFileSection({
       </div>
       {isOpen && (
         <div className="border-t border-border/50">
+          {entry.old_path && (
+            <div className="break-all px-3 pt-2 text-[11px] font-mono text-muted-foreground">
+              Renamed from {entry.old_path}
+            </div>
+          )}
           {asSubmodule ? (
             <SubmoduleBody
               sub={entry.path}

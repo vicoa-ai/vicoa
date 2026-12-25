@@ -3,8 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FileSearchPalette } from '@/components/dashboard/file-search-palette';
 import { useDesktopWindows } from '@/components/desktop/window-chrome';
-import { useCommits } from '@/components/files-git-panel/use-commits';
-import { useGitTab } from '@/components/files-git-panel/use-git-tab';
+import { workspacePath } from '@/components/files-git-panel/git-repos';
 import { basename } from '@/components/files-git-panel/panel-parts';
 import { useWorkspaceFiles } from '@/components/files-git-panel/use-workspace-files';
 import { ancestorPaths } from '@/components/files-git-panel/tree';
@@ -30,6 +29,7 @@ import {
 import { treeStorageKey } from '@/lib/workspace/persist';
 import type { WorkspaceIdentity } from '@/lib/workspace/workspace-key';
 import { useWorkspaceShortcuts } from './use-workspace-shortcuts';
+import { useWorkspaceGit } from './use-workspace-git';
 import type { FocusedDir, OpenOptions, RevealRequest, WorkspaceApi } from './workspace-context';
 
 function fileHolder(tabId: string): string {
@@ -96,16 +96,26 @@ export function useWorkspaceApi(input: WorkspaceApiInput): WorkspaceRuntime {
   // ── Files, Changes, history ───────────────────────────────────────────────
   // Git status is read only while something shows it (Changes, Files, a file
   // tab), not on every session visit.
-  const needsGit = useMemo(
-    () =>
-      allGroups(layout.root).some((g) =>
-        g.tabs.some((t) => t.ref.kind === 'changes' || t.ref.kind === 'files' || t.ref.kind === 'file'),
-      ),
-    [layout.root],
-  );
+  const { needsGit, hasChanges } = useMemo(() => {
+    const kinds = new Set(allGroups(layout.root).flatMap((g) => g.tabs.map((t) => t.ref.kind)));
+    return {
+      needsGit: kinds.has('changes') || kinds.has('files') || kinds.has('file'),
+      hasChanges: kinds.has('changes'),
+    };
+  }, [layout.root]);
   const files = useWorkspaceFiles(wsMachineId, wsCwd);
-  const git = useGitTab({ machineId: needsGit ? wsMachineId : null, cwd: needsGit ? wsCwd : null });
-  const commits = useCommits({ machineId: needsGit ? wsMachineId : null, cwd: needsGit ? wsCwd : null });
+  const {
+    git,
+    commits,
+    repo: gitRepo,
+    refresh: refreshGit,
+  } = useWorkspaceGit({
+    machineId: needsGit ? wsMachineId : null,
+    cwd: needsGit ? wsCwd : null,
+    workspaceKey: key,
+    comparing: hasChanges,
+  });
+  const shownRepo = gitRepo.repo;
 
   const [expansion, setExpansion] = useState<{ key: string | null; dirs: ReadonlySet<string> }>(() => ({
     key: null,
@@ -173,15 +183,16 @@ export function useWorkspaceApi(input: WorkspaceApiInput): WorkspaceRuntime {
       for (const list of [s.staged, s.unstaged, s.untracked]) {
         for (const e of list) {
           if (e.path.endsWith('/')) continue;
-          if (!statusMap.has(e.path)) statusMap.set(e.path, e.status);
-          const slash = e.path.lastIndexOf('/');
-          if (slash > 0) for (const dir of ancestorPaths(e.path.slice(0, slash))) dirs.add(dir);
+          const path = workspacePath(shownRepo, e.path);
+          if (!statusMap.has(path)) statusMap.set(path, e.status);
+          const slash = path.lastIndexOf('/');
+          if (slash > 0) for (const dir of ancestorPaths(path.slice(0, slash))) dirs.add(dir);
         }
       }
-      for (const e of s.staged) staged.add(e.path);
+      for (const e of s.staged) staged.add(workspacePath(shownRepo, e.path));
     }
     return { changedStatus: statusMap, changedDirs: dirs, stagedPaths: staged };
-  }, [git.status]);
+  }, [git.status, shownRepo]);
   const dirtyPaths = useMemo(() => {
     const out = new Set<string>();
     for (const [path, buffer] of files.snapshot.buffers) if (buffer.dirty) out.add(path);
@@ -238,9 +249,8 @@ export function useWorkspaceApi(input: WorkspaceApiInput): WorkspaceRuntime {
         if (!store.getSnapshot().buffers.get(path)?.editing) void store.reload(path);
       }
     }
-    git.refresh();
-    commits.refresh();
-  }, [filesStore, git, commits]);
+    refreshGit();
+  }, [filesStore, refreshGit]);
   const refreshAllRef = useRef(refreshAll);
   refreshAllRef.current = refreshAll;
   const needsGitRef = useRef(needsGit);
@@ -418,6 +428,8 @@ export function useWorkspaceApi(input: WorkspaceApiInput): WorkspaceRuntime {
       tree: { expanded, toggleDir, revealDir, collapseAll, focused, focusDir },
       git,
       commits,
+      gitRepo,
+      refreshGit,
       changedStatus,
       changedDirs,
       stagedPaths,
@@ -457,6 +469,8 @@ export function useWorkspaceApi(input: WorkspaceApiInput): WorkspaceRuntime {
       focusDir,
       git,
       commits,
+      gitRepo,
+      refreshGit,
       changedStatus,
       changedDirs,
       stagedPaths,

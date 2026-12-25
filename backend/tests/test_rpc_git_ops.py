@@ -681,6 +681,22 @@ def test_git_diff_over_cap_returns_truncated_with_partial_hunks(
             assert ln["type"] in ("add", "remove", "context")
 
 
+def test_git_diff_keeps_lines_that_look_like_file_headers(committed_repo: Path):
+    from vicoa.rpc.git_ops import git_diff
+
+    (committed_repo / "q.sql").write_text("-- drop me\nselect 1;\n")
+    _git(committed_repo, "add", "q.sql")
+    _git(committed_repo, "commit", "-q", "-m", "sql")
+    (committed_repo / "q.sql").write_text("select 1;\n++ i;\n")
+
+    result = git_diff(cwd=str(committed_repo), path="q.sql")
+    assert result["hunks"][0]["lines"] == [
+        {"type": "remove", "content": "-- drop me"},
+        {"type": "context", "content": "select 1;"},
+        {"type": "add", "content": "++ i;"},
+    ]
+
+
 def test_git_diff_binary_file_reports_is_binary_with_no_hunks(
     committed_repo: Path,
 ):
