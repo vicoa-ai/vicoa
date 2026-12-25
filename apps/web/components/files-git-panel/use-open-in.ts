@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from '@/lib/toast';
-import { appsForTarget, groupOpenApps, loadOpenApps, openErrorMessage } from './open-in-apps';
+import { appsForTarget, inMenuOrder, loadOpenApps, openErrorMessage } from './open-in-apps';
 import { basename } from './panel-parts';
 import { rpcOpenPath, type OpenApp } from './rpc';
 
@@ -57,8 +57,7 @@ export function useOpenIn(
     [machineId, cwd, path, onOpened],
   );
 
-  const apps = useMemo(() => appsForTarget(loaded ?? [], isDir), [loaded, isDir]);
-  const groups = useMemo(() => groupOpenApps(apps), [apps]);
+  const apps = useMemo(() => inMenuOrder(appsForTarget(loaded ?? [], isDir)), [loaded, isDir]);
   const ready = !!machineId && !!cwd && apps.length > 0;
-  return { apps, groups, ready, openWith };
+  return { apps, ready, openWith };
 }

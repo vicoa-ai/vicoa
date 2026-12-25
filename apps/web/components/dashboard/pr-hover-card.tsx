@@ -92,6 +92,12 @@ export function PrHoverCard({
           {...triggerProps}
           onPointerEnter={(event) => {
             triggerProps.onPointerEnter?.(event);
+            // To React the row's open "⋯" menu is inside the row, though it is
+            // portaled out: entering it would open the panel over its submenu.
+            if (!(event.target instanceof Node && event.currentTarget.contains(event.target))) {
+              event.preventDefault();
+              return;
+            }
             setSideOffset(offsetToSidebarEdge(event.currentTarget));
           }}
           // The row holds buttons (collapse, "+", "⋯"), and Chromium focuses a

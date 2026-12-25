@@ -1,28 +1,15 @@
 /**
  * Pure logic behind the "Open in…" menu — the per-machine app cache, the menu
- * grouping, and the error copy. Split out of `open-in-menu.tsx` so it can be
+ * order, and the error copy. Split out of `open-in-menu.tsx` so it can be
  * unit-tested without a DOM (see `open-in-apps.test.ts`).
  */
 
 import { rpcListOpenApps, type OpenApp, type OpenAppKind } from './rpc';
 
-/** Menu order; also where the separators go. */
-export const KIND_ORDER: OpenAppKind[] = ['default', 'file-manager', 'editor', 'terminal'];
+const KIND_ORDER: OpenAppKind[] = ['default', 'file-manager', 'editor', 'terminal'];
 
-export interface OpenAppGroup {
-  kind: OpenAppKind;
-  apps: OpenApp[];
-}
-
-/**
- * Bucket `apps` by kind in menu order, dropping empty buckets — separators are
- * rendered between groups, so a kind this machine has none of must not survive
- * as an empty one and leave a stray divider.
- */
-export function groupOpenApps(apps: readonly OpenApp[]): OpenAppGroup[] {
-  return KIND_ORDER.map((kind) => ({ kind, apps: apps.filter((app) => app.kind === kind) })).filter(
-    (group) => group.apps.length > 0,
-  );
+export function inMenuOrder(apps: readonly OpenApp[]): OpenApp[] {
+  return KIND_ORDER.flatMap((kind) => apps.filter((app) => app.kind === kind));
 }
 
 /** A folder gets no file-only apps (the default app): its "default app" is the
@@ -36,7 +23,7 @@ export function primaryOpenApp(apps: readonly OpenApp[], lastUsedId: string | nu
   return (
     apps.find((app) => app.id === lastUsedId) ??
     apps.find((app) => app.kind === 'editor') ??
-    groupOpenApps(apps)[0]?.apps[0] ??
+    inMenuOrder(apps)[0] ??
     null
   );
 }
