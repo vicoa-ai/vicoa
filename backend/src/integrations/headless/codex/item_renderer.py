@@ -3,10 +3,6 @@
 Returns ``None`` for items that should not surface as a vicoa ``messages``
 row (e.g. ``userMessage`` echoes the wrapper already wrote, intercepted
 plan_mode plans).
-
-Scope of this slice: ``agentMessage``. Other variants (reasoning,
-commandExecution, fileChange, mcpToolCall, webSearch, collabAgentToolCall,
-image, plan, dynamicToolCall, contextCompaction) land in subsequent slices.
 """
 
 from __future__ import annotations
@@ -29,6 +25,12 @@ def render_item(item: Dict[str, Any]) -> Optional[str]:
         return _render_command_execution(item)
     if item_type == "fileChange":
         return _render_file_change(item)
+    if item_type == "mcpToolCall":
+        return _render_mcp_tool_call(item)
+    if item_type == "webSearch":
+        return _render_web_search(item)
+    if item_type == "collabAgentToolCall":
+        return _render_spawn(item)
     if item_type == "contextCompaction":
         return "Context compacted"
     # Variants not yet handled fall through to None so the session drops the
@@ -60,6 +62,48 @@ def _render_reasoning(item: Dict[str, Any]) -> Optional[str]:
     if not body:
         return None
     return "Reasoning:\n" + body
+
+
+def _render_mcp_tool_call(item: Dict[str, Any]) -> str:
+    """``mcp__server__tool`` is Claude's form, which the clients parse.
+
+    Some tools send a readable ``title``; the browser tool's other argument is a
+    block of JavaScript.
+    """
+    name = f"mcp__{item.get('server')}__{item.get('tool')}"
+    arguments = item.get("arguments")
+    if not isinstance(arguments, dict):
+        arguments = {}
+    title = arguments.get("title")
+    if isinstance(title, str) and title.strip():
+        head = f"🔧 Using tool: {name} - `{title.strip().splitlines()[0]}`"
+    else:
+        head = format_tool_use(name, arguments)
+    error = (item.get("error") or {}).get("message")
+    return f"{head}\n   Error: {error[:_COMMAND_OUTPUT_CAP]}" if error else head
+
+
+def _render_web_search(item: Dict[str, Any]) -> str:
+    """Codex sends opening a page and searching in one as ``webSearch`` too, with
+    a URL instead of a query."""
+    query = item.get("query") or (item.get("action") or {}).get("url") or ""
+    return format_tool_use("WebSearch", {"query": query})
+
+
+def _render_spawn(item: Dict[str, Any]) -> Optional[str]:
+    """The other collaboration calls (wait, close, …) are left out: they add
+    nothing to the sub-agent's group."""
+    prompt = (item.get("prompt") or "").strip()
+    if item.get("tool") != "spawnAgent" or not prompt:
+        return None
+    return format_tool_use(
+        "Agent",
+        {
+            "description": prompt.splitlines()[0],
+            "prompt": prompt,
+            "model": item.get("model") or "",
+        },
+    )
 
 
 def _render_command_execution(item: Dict[str, Any]) -> str:

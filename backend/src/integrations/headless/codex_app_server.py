@@ -38,12 +38,14 @@ from integrations.headless.codex.errors import (
     model_server_note,
 )
 from integrations.headless.codex.item_renderer import render_item
+from integrations.headless.codex.message_id import message_id_for
 from integrations.headless.codex.permission import (
     DECISION_CANCEL,
     parse_decision,
     render_command_permission_prompt,
     render_file_change_permission_prompt,
 )
+from integrations.headless.codex.subagents import CodexSubAgents
 from integrations.headless.model_discovery import codex_entries
 from integrations.headless.codex.transport import (
     CodexRequestError,
@@ -267,6 +269,7 @@ class CodexAppServerSession:
         self._custom_model_server: Optional[str] = None
         self._retry_noted_turn_id: Optional[str] = None
         self._shown_turn_error: Optional[tuple[Optional[str], Optional[str]]] = None
+        self._subagents = CodexSubAgents()
         # Commands codex has running: item id -> (turn id, process id).
         self._running_commands: Dict[str, tuple[str, str]] = {}
         # True between sending ``turn/start`` and it resolving (or failing).
@@ -1175,7 +1178,9 @@ class CodexAppServerSession:
         if method == "item/completed":
             item = params.get("item") or {}
             self._running_commands.pop(item.get("id", ""), None)
-            await self._handle_item(item)
+            await self._handle_item(
+                item, thread_id=params.get("threadId"), turn_id=params.get("turnId")
+            )
             return
         if method == "turn/started":
             await self._handle_turn_started(params)
@@ -1194,7 +1199,10 @@ class CodexAppServerSession:
             # Per-conversation context window. Fires several times per turn;
             # store the latest and flush once at turn/completed to avoid
             # spamming broadcasts.
-            self._usage.set_context(usage_mod.codex_context(params.get("tokenUsage")))
+            if self._is_this_thread(params):
+                self._usage.set_context(
+                    usage_mod.codex_context(params.get("tokenUsage"))
+                )
             return
         if method == "account/rateLimits/updated":
             # Session/weekly quota snapshot (full, unlike Claude's per-window
@@ -1449,7 +1457,10 @@ class CodexAppServerSession:
             )
 
     async def _post_agent_message(
-        self, content: str, message_metadata: Optional[Dict[str, Any]] = None
+        self,
+        content: str,
+        message_metadata: Optional[Dict[str, Any]] = None,
+        message_id: Optional[str] = None,
     ) -> None:
         try:
             await self._wait_agent_post_gate()
@@ -1458,6 +1469,7 @@ class CodexAppServerSession:
                 agent_type=self.agent_type,
                 agent_instance_id=self.instance_id,
                 message_metadata=message_metadata,
+                message_id=message_id,
             )
         except Exception:
             logger.exception("codex session: vicoa send_message failed")
@@ -1468,7 +1480,14 @@ class CodexAppServerSession:
         if item.get("type") == "commandExecution" and turn_id and process_id:
             self._running_commands[item["id"]] = (turn_id, process_id)
 
-    async def _handle_item(self, item: Dict[str, Any]) -> None:
+    async def _handle_item(
+        self,
+        item: Dict[str, Any],
+        *,
+        thread_id: Optional[str] = None,
+        turn_id: Optional[str] = None,
+    ) -> None:
+        self._subagents.observe(item)
         item_type = item.get("type")
         content = render_item(item)
         if content is None:
@@ -1486,10 +1505,18 @@ class CodexAppServerSession:
         # Reasoning items become a collapsed "thinking" card (metadata-tagged)
         # instead of an inline reasoning bubble; the rendered text still rides
         # in ``content`` so pre-card clients degrade to inline text.
-        message_metadata = (
-            build_thinking_metadata("codex") if item_type == "reasoning" else None
+        message_metadata: Dict[str, Any] = {}
+        if item_type == "reasoning":
+            message_metadata.update(build_thinking_metadata("codex"))
+        if thread_id is not None and thread_id != self.thread_id:
+            message_metadata.update(self._subagents.metadata(thread_id, turn_id, item))
+        await self._post_agent_message(
+            content,
+            message_metadata or None,
+            message_id_for(
+                self.instance_id, thread_id, turn_id, item.get("id"), content
+            ),
         )
-        await self._post_agent_message(content, message_metadata)
         # A command codex left running reports here after its turn ended, when no
         # ``turn/completed`` will follow to settle the row.
         await self.settle_if_idle()

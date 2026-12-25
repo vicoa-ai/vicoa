@@ -71,6 +71,7 @@ from shared.websocket.rpc import RpcError, rpc_router
 from shared.websocket.rpc import timeout_for as rpc_timeout_for
 from servers.api.media import attach_stream_url
 from servers.shared.db import (
+    is_agent_message_stored,
     send_agent_message,
     end_session,
     get_agent_instance,
@@ -1771,23 +1772,43 @@ async def create_agent_message_endpoint(
     try:
         decoded_git_diff = _maybe_decode_base64(request.git_diff)
 
-        def _write() -> tuple[str, str, list[MessageResponse]]:
+        def _already_stored() -> bool:
+            return request.message_id is not None and is_agent_message_stored(
+                db, request.message_id, request.agent_instance_id, user_id
+            )
+
+        def _write() -> tuple[str, str, list[MessageResponse]] | None:
             # Every database round-trip of the ingest path happens here, in a
             # worker thread. This is the hottest write on the server (every
             # agent output frame); as inline sync work it pinned the event
             # loop for the whole transaction, so one slow round-trip stalled
             # every WebSocket and request on the process.
-            instance_id, message_id, queued_messages = send_agent_message(
-                db=db,
-                agent_instance_id=request.agent_instance_id,
-                content=request.content,
-                user_id=user_id,
-                agent_type=request.agent_type,
-                requires_user_input=request.requires_user_input,
-                git_diff=decoded_git_diff,
-                message_metadata=request.message_metadata,
-            )
-            db.flush()
+            if _already_stored():
+                return None
+            try:
+                instance_id, message_id, queued_messages = send_agent_message(
+                    db=db,
+                    agent_instance_id=request.agent_instance_id,
+                    content=request.content,
+                    user_id=user_id,
+                    agent_type=request.agent_type,
+                    requires_user_input=request.requires_user_input,
+                    git_diff=decoded_git_diff,
+                    message_metadata=request.message_metadata,
+                    message_id=request.message_id,
+                )
+                db.flush()
+            except SAIntegrityError as exc:
+                if "messages_pkey" not in str(exc.orig):
+                    raise
+                db.rollback()
+                stored_by_first_request = _already_stored()
+                if stored_by_first_request:
+                    return None
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="message_id is already in use",
+                ) from exc
             message_responses = [
                 MessageResponse(
                     id=str(msg.id),
@@ -1810,7 +1831,15 @@ async def create_agent_message_endpoint(
             db.commit()
             return instance_id, message_id, message_responses
 
-        instance_id, message_id, message_responses = await run_in_threadpool(_write)
+        written = await run_in_threadpool(_write)
+        if written is None:
+            return CreateMessageResponse(
+                success=True,
+                agent_instance_id=request.agent_instance_id,
+                message_id=str(request.message_id),
+                queued_user_messages=[],
+            )
+        instance_id, message_id, message_responses = written
 
         # Send notifications if requested, after the write commits.
         await send_message_notifications(

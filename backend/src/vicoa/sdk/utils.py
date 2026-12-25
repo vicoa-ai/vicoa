@@ -45,6 +45,7 @@ def build_message_request_data(
     send_sms: Optional[bool] = None,
     git_diff: Optional[str] = None,
     message_metadata: Optional[Dict[str, Any]] = None,
+    message_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Build request data for creating a message.
 
@@ -57,6 +58,7 @@ def build_message_request_data(
         send_email: Optional email notification flag
         send_sms: Optional SMS notification flag
         git_diff: Optional git diff content
+        message_id: Optional UUID to store the message under
 
     Returns:
         Dictionary of request data
@@ -82,5 +84,7 @@ def build_message_request_data(
             data["git_diff"] = git_diff
     if message_metadata is not None:
         data["message_metadata"] = message_metadata
+    if message_id is not None:
+        data["message_id"] = message_id
 
     return data

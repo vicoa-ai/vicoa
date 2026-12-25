@@ -258,6 +258,7 @@ class AsyncVicoaClient:
         git_diff: Optional[str] = None,
         message_metadata: Optional[Dict[str, Any]] = None,
         poll_for_reply: Optional[bool] = None,
+        message_id: Optional[str] = None,
     ) -> CreateMessageResponse:
         """Send a message to the dashboard.
 
@@ -286,6 +287,8 @@ class AsyncVicoaClient:
                 avoids advancing ``instance.last_read_message_id`` and so
                 eliminates the §2g cursor race for that call. See
                 ``docs/design/mcp-headless-refactor.md`` for the full rationale.
+            message_id: UUID to store the message under. Sending the same one
+                again, as a retry after a lost response does, stores nothing.
 
         Returns:
             CreateMessageResponse. ``queued_user_messages`` is populated only
@@ -315,12 +318,13 @@ class AsyncVicoaClient:
             send_sms=send_sms,
             git_diff=git_diff,
             message_metadata=message_metadata,
+            message_id=message_id,
         )
 
         # Send the message
         response = await self._make_request("POST", "/api/v1/messages/agent", json=data)
         response_agent_instance_id = response["agent_instance_id"]
-        message_id = response["message_id"]
+        stored_message_id = response["message_id"]
 
         queued_contents = [
             msg["content"] if isinstance(msg, dict) else msg
@@ -330,7 +334,7 @@ class AsyncVicoaClient:
         create_response = CreateMessageResponse(
             success=response["success"],
             agent_instance_id=response_agent_instance_id,
-            message_id=message_id,
+            message_id=stored_message_id,
             queued_user_messages=queued_contents,
         )
 
@@ -348,7 +352,7 @@ class AsyncVicoaClient:
 
         # Otherwise, poll for the answer
         # Use the message ID we just created as our starting point
-        last_read_message_id = message_id
+        last_read_message_id = stored_message_id
         timeout_seconds = timeout_minutes * 60
         start_time = asyncio.get_event_loop().time()
         all_messages = []
