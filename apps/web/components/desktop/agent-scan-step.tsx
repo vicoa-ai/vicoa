@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronDown, Loader2, RefreshCw } from 'lucide-react';
+import { Check, ChevronDown, Loader2, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { AgentInstallChoices, AgentInstallSteps } from '@/components/dashboard/agent-install';
 import { AgentTypeIcon } from '@/components/dashboard/agent-type-icon';
@@ -390,31 +390,22 @@ export function AgentScanStep({
   return (
     <div className="mx-auto flex min-h-0 w-full max-w-xl flex-1 flex-col justify-center gap-5 px-6 py-8">
       <div className="space-y-2">
-        <h1 className="text-2xl font-semibold text-foreground">{heading.title}</h1>
+        <div className="flex items-center gap-3">
+          {phase === 'found' && installedCount > 0 && (
+            <span
+              aria-hidden
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-500/15"
+            >
+              <Check className="h-4 w-4 text-emerald-500" strokeWidth={2.5} />
+            </span>
+          )}
+          <h1 className="text-2xl font-semibold text-foreground">{heading.title}</h1>
+        </div>
         <p className="text-sm leading-relaxed text-muted-foreground">{heading.body}</p>
       </div>
 
-      {phase === 'found' && (
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          {/* Deliberately NOT "2 of 8 installed" — that frames the list as a
-              checklist to finish, when one tool is genuinely enough. */}
-          <span>
-            {installedCount > 0
-              ? `${installedCount} ready to use`
-              : 'None found on this computer yet'}
-          </span>
-          {canRefresh && (
-            <button
-              type="button"
-              onClick={refresh}
-              disabled={refreshing}
-              className="ml-auto inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground disabled:opacity-60"
-            >
-              <RefreshCw className={cn('h-3 w-3', refreshing && 'animate-spin')} />
-              {refreshing ? 'Refreshing…' : 'Refresh'}
-            </button>
-          )}
-        </div>
+      {phase === 'found' && installedCount === 0 && (
+        <p className="text-xs text-muted-foreground">None found on this computer yet</p>
       )}
 
       {/* All 10 agents can't fit the 560px minimum window height, so the list
@@ -465,6 +456,17 @@ export function AgentScanStep({
           so the label carries the situation instead. It always advances, so
           this step can never trap anyone. */}
       <div className="flex items-center justify-end gap-3">
+        {phase === 'found' && canRefresh && (
+          <Button
+            variant="ghost"
+            onClick={refresh}
+            disabled={refreshing}
+            className="-ml-3 mr-auto text-muted-foreground"
+          >
+            <RefreshCw className={cn('h-3.5 w-3.5', refreshing && 'animate-spin')} />
+            {refreshing ? 'Refreshing…' : 'Refresh'}
+          </Button>
+        )}
         {daemonFailed && phase === 'stuck' && (
           <Button variant="ghost" onClick={() => void openReport()}>
             Report issue

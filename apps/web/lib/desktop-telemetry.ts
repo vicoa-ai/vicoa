@@ -102,6 +102,8 @@ type EventMap = {
   /** "Cancel sign-in" pressed — an explicit abandon, as opposed to vanishing. */
   desktop_onboarding_signin_cancelled: Record<string, never>;
   desktop_onboarding_signin_returned: { outcome: SignInOutcome };
+  desktop_onboarding_look_viewed: Record<string, never>;
+  desktop_onboarding_look_chosen: { theme: string };
   desktop_onboarding_scan_viewed: Record<string, never>;
   desktop_onboarding_scan_completed: ScanPayload & {
     phase: 'found' | 'empty' | 'stuck';
@@ -286,6 +288,16 @@ export function trackDaemonStartSlow(): void {
 
 export function trackDaemonStartFailed(failure: DaemonFailure | null): void {
   capture('desktop_daemon_start_failed', { failure: failure ?? 'unknown' });
+}
+
+// ── Color scheme ────────────────────────────────────────────────────────────
+
+export function trackLookViewed(): void {
+  capture('desktop_onboarding_look_viewed');
+}
+
+export function trackLookChosen(theme: string): void {
+  capture('desktop_onboarding_look_chosen', { theme });
 }
 
 // ── Agent scan ──────────────────────────────────────────────────────────────

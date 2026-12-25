@@ -170,6 +170,11 @@ describe('step events', () => {
     expect(onlyCapture()).toEqual(['desktop_daemon_start_failed', { failure: 'unknown' }]);
   });
 
+  it('look_chosen names the scheme', () => {
+    t.trackLookChosen('light');
+    expect(onlyCapture()).toEqual(['desktop_onboarding_look_chosen', { theme: 'light' }]);
+  });
+
   it('scan_viewed carries no payload', () => {
     t.trackScanViewed();
     expect(onlyCapture()).toEqual(['desktop_onboarding_scan_viewed', undefined]);

@@ -11,6 +11,12 @@ import { isPluginThemeValue, parsePluginThemeValue } from "@/lib/plugins/types";
 // apply its base palette class.
 type Theme = "dark" | "light" | "system" | `plugin:${string}`;
 
+const THEME_STORAGE_KEY = "ui-theme";
+
+export function hasSavedTheme(): boolean {
+  return localStorage.getItem(THEME_STORAGE_KEY) !== null;
+}
+
 type ThemeProviderProps = {
   children: React.ReactNode;
   defaultTheme?: Theme;
@@ -32,7 +38,7 @@ const ThemeProviderContext = createContext<ThemeProviderState>(initialState);
 export function ThemeProvider({
   children,
   defaultTheme = "dark",
-  storageKey = "ui-theme",
+  storageKey = THEME_STORAGE_KEY,
   ...props
 }: ThemeProviderProps) {
   const [theme, setTheme] = useState<Theme>(defaultTheme);

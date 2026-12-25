@@ -136,7 +136,8 @@
 }
 
 @layer base {
-  :root {
+  :root,
+  .light {
     --background: 0 20% 99%; /* #FDFCFC — soft off-white page background */
     --foreground: 222.2 84% 4.9%;
     --card: 0 0% 100%;

@@ -1,14 +1,17 @@
 'use client';
 
-import { useCallback, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { AgentScanStep } from '@/components/desktop/agent-scan-step';
+import { CustomizeLookStep } from '@/components/desktop/customize-look-step';
+import { hasSavedTheme } from '@/components/theme-provider';
 import { markDesktopPaywallPending, markDesktopSetupDone } from '@/lib/desktop-onboarding';
 import { trackOnboardingCompleted, trackScanContinued } from '@/lib/desktop-telemetry';
 import { DRAG_REGION } from '@/lib/app-region';
 
 /**
- * Post-sign-in setup: the agent scan.
+ * Post-sign-in setup: pick a color scheme, then the agent scan. The scan is last
+ * because the daemon is still starting right after sign-in.
  *
  * Deliberately NOT in DesktopAuthGate's AUTH_ROUTES — it needs cloud mode and
  * a session, which is exactly how the gate already treats a non-auth route.
@@ -26,6 +29,11 @@ import { DRAG_REGION } from '@/lib/app-region';
 export default function DesktopSetupPage() {
   const router = useRouter();
   const done = useRef(false);
+  const [step, setStep] = useState<'look' | 'scan' | null>(null);
+
+  useEffect(() => {
+    setStep(hasSavedTheme() ? 'scan' : 'look');
+  }, []);
 
   const onScanContinue = useCallback(
     (skipped: boolean, installedCount: number) => {
@@ -45,7 +53,8 @@ export default function DesktopSetupPage() {
       {/* Frameless-window drag strip (traffic lights float over it). */}
       <div style={DRAG_REGION} className="h-11 shrink-0" />
       <div className="custom-scrollbar flex flex-1 flex-col overflow-y-auto">
-        <AgentScanStep onContinue={onScanContinue} />
+        {step === 'look' && <CustomizeLookStep onContinue={() => setStep('scan')} />}
+        {step === 'scan' && <AgentScanStep onContinue={onScanContinue} />}
       </div>
     </div>
   );
