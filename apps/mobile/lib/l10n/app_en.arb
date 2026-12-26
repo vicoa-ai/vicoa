@@ -1424,6 +1424,7 @@
   "automationsAgent": "Agent",
   "automationsAtMinute": "At minute",
   "automationsChooseFolder": "Choose folder",
+  "automationsClearFilters": "Clear filters",
   "automationsCompletedDone": "Once · completed",
   "automationsCompletedFailed": "Once · failed",
   "automationsCompletedFailedAt": "Once · failed {when}",
@@ -1488,6 +1489,7 @@
     "placeholders": { "when": { "type": "String" } }
   },
   "automationsMatchingSessions": "Matching sessions",
+  "automationsNoMatching": "No automations match these filters",
   "automationsNoRunsYet": "No runs yet.",
   "automationsNoSessionsMatch": "No sessions match.",
   "automationsNoSessionsYet": "No sessions yet.",

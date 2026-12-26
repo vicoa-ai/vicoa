@@ -3038,6 +3038,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get automationsChooseFolder => '选择文件夹';
 
   @override
+  String get automationsClearFilters => '清除筛选';
+
+  @override
   String get automationsCompletedDone => '一次 · 已完成';
 
   @override
@@ -3183,6 +3186,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get automationsMatchingSessions => '匹配的会话';
+
+  @override
+  String get automationsNoMatching => '没有符合筛选条件的自动化';
 
   @override
   String get automationsNoRunsYet => '暂无运行记录。';

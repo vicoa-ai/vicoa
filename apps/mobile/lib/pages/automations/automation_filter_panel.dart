@@ -33,24 +33,42 @@ class _AutomationFilterPanel extends StatefulWidget {
 }
 
 class _AutomationFilterPanelState extends State<_AutomationFilterPanel> {
+  // The list can load or reload while the panel is open, and its projects and
+  // cadences change with it.
+  @override
+  void initState() {
+    super.initState();
+    widget.model.changes.addListener(_onModelChanged);
+  }
+
+  @override
+  void dispose() {
+    widget.model.changes.removeListener(_onModelChanged);
+    super.dispose();
+  }
+
+  void _onModelChanged() {
+    if (mounted) setState(() {});
+  }
+
   void _selectStatus(String value) {
     HapticFeedback.lightImpact();
-    setState(() => widget.model.setFilter(value));
+    widget.model.setFilter(value);
   }
 
   void _selectProject(String? id) {
     HapticFeedback.lightImpact();
-    setState(() => widget.model.setProjectFilter(id));
+    widget.model.setProjectFilter(id);
   }
 
   void _selectSchedule(ScheduleFilter value) {
     HapticFeedback.lightImpact();
-    setState(() => widget.model.setScheduleFilter(value));
+    widget.model.setScheduleFilter(value);
   }
 
   void _pickSort(AutomationSortField field) {
     HapticFeedback.lightImpact();
-    setState(() => widget.model.pickSort(field));
+    widget.model.pickSort(field);
   }
 
   @override

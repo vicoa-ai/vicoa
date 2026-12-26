@@ -76,7 +76,7 @@ export 'api_automations.dart'
         apiGetAutomationRuns,
         apiRecordAutomationRun;
 export 'api_agent_profiles.dart' show apiListAgentProfiles, apiListTeams;
-export 'api_get_machines.dart' show apiGetMachines;
+export 'api_get_machines.dart' show apiGetMachines, apiGetMachinesOrNull;
 export 'api_get_onboarding_status.dart' show apiGetOnboardingStatus, OnboardingStatus;
 export 'api_get_machine_by_id.dart' show apiGetMachineById;
 export 'api_get_machine_agent_models.dart' show apiGetMachineAgentModels, MachineAgentModelsCache;

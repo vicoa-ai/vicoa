@@ -22,3 +22,15 @@ Future<List<dynamic>> apiGetMachines() async {
     return []; // Return empty for unexpected errors
   }
 }
+
+/// The same read, but null when it fails for any reason, so a caller can keep
+/// the machines it already has.
+Future<List<dynamic>?> apiGetMachinesOrNull() async {
+  try {
+    final result = await vicoaApiRequest('get', '/api/v1/machines', null);
+    return result is Map && result['machines'] is List ? List<dynamic>.from(result['machines']) : null;
+  } catch (e) {
+    debugPrint('Error fetching machines: $e');
+    return null;
+  }
+}

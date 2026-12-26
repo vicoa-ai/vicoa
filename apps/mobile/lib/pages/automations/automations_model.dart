@@ -42,7 +42,25 @@ class AutomationsModel extends FlutterFlowModel<AutomationsWidget> {
 
   VoidCallback? _notify;
   void setNotify(VoidCallback cb) => _notify = cb;
-  void _bump() => _notify?.call();
+
+  /// Ticks on every change, for views outside the page, such as the open
+  /// filter panel.
+  final ValueNotifier<int> changes = ValueNotifier<int>(0);
+
+  void _bump() {
+    _notify?.call();
+    changes.value++;
+  }
+
+  Future<void>? _loading;
+
+  /// When each automation was last edited here, on [_editClock]. A read that
+  /// was out at that moment keeps the local row: its answer may predate the edit.
+  final Map<String, int> _editedAt = {};
+  int _editClock = 0;
+
+  /// Automations with an edit request out.
+  final Set<String> _editing = {};
 
   @override
   void initState(BuildContext context) => restoreSavedSort();
@@ -52,7 +70,7 @@ class AutomationsModel extends FlutterFlowModel<AutomationsWidget> {
   }
 
   @override
-  void dispose() {}
+  void dispose() => changes.dispose();
 
   List<dynamic> get _inProject =>
       filterByProject(automations, projectFilter, autils.automationProjectId);
@@ -88,6 +106,13 @@ class AutomationsModel extends FlutterFlowModel<AutomationsWidget> {
     _bump();
   }
 
+  void clearFilters() {
+    filter = 'all';
+    projectFilter = null;
+    scheduleFilter = ScheduleFilter.all;
+    _bump();
+  }
+
   void pickSort(AutomationSortField field) {
     sort = AutomationSort(
       field: field,
@@ -113,27 +138,69 @@ class AutomationsModel extends FlutterFlowModel<AutomationsWidget> {
         orElse: () => null,
       );
 
-  Future<void> load() async {
+  /// Reads the list, the machines and the projects. A call while a read is out
+  /// joins it instead of sending another.
+  Future<void> load() => _loading ??= _load().whenComplete(() => _loading = null);
+
+  Future<void> _load() async {
     isLoading = automations.isEmpty;
     _bump();
+    final since = _editClock;
     final results = await Future.wait<dynamic>([
       actions.apiGetAutomations(),
-      actions.apiGetMachines(),
+      actions.apiGetMachinesOrNull(),
       actions.apiGetProjects(),
     ]);
     final fetched = results[0] as List<dynamic>?;
-    machines = sortMachinesByStatus(results[1]);
-    projects = (results[2] as List<dynamic>?) ?? [];
+    // A failed read keeps what was loaded before: the filter's projects, and
+    // the machines the "new" button needs.
+    if (results[1] != null) machines = sortMachinesByStatus(results[1]);
+    if (results[2] != null) projects = results[2] as List<dynamic>;
     if (fetched == null) {
       hasError = automations.isEmpty;
     } else {
-      automations = fetched;
+      automations = _mergeRead(fetched, since);
       hasError = false;
     }
     isLoading = false;
     _bump();
     // SWR catalog refresh — the baked-in fallback keeps the editor renderable.
     unawaited(loadCatalog());
+  }
+
+  void _markEdited(String id) => _editedAt[id] = ++_editClock;
+
+  /// [fetched], except for automations edited here since [since] or still being
+  /// edited: those keep their local row, or stay gone if deleted here.
+  List<dynamic> _mergeRead(List<dynamic> fetched, int since) {
+    final mine = {
+      ..._editing,
+      for (final e in _editedAt.entries)
+        if (e.value > since) e.key,
+    };
+    if (mine.isEmpty) return fetched;
+    final local = {for (final a in automations) autils.automationId(a): a};
+    final fetchedIds = fetched.map(autils.automationId).toSet();
+    return [
+      for (final a in automations)
+        if (mine.contains(autils.automationId(a)) && !fetchedIds.contains(autils.automationId(a))) a,
+      for (final a in fetched)
+        if (!mine.contains(autils.automationId(a)))
+          a
+        else if (local.containsKey(autils.automationId(a)))
+          local[autils.automationId(a)],
+    ];
+  }
+
+  Future<T> _edit<T>(String id, Future<T> Function() request) async {
+    _editing.add(id);
+    _markEdited(id);
+    try {
+      return await request();
+    } finally {
+      _editing.remove(id);
+      _markEdited(id);
+    }
   }
 
   Future<void> loadCatalog() async {
@@ -148,16 +215,21 @@ class AutomationsModel extends FlutterFlowModel<AutomationsWidget> {
     if (autils.isAutomationCompleted(automation)) return false;
     final id = autils.automationId(automation);
     final next = !autils.automationEnabled(automation);
-    automations = [
-      for (final a in automations)
-        if (autils.automationId(a) == id)
-          {...(a as Map), 'enabled': next}
-        else
-          a,
-    ];
-    _bump();
-    final updated = await actions.apiUpdateAutomation(id, {'enabled': next});
+    void setEnabled(bool enabled) {
+      automations = [
+        for (final a in automations)
+          if (autils.automationId(a) == id)
+            {...(a as Map), 'enabled': enabled}
+          else
+            a,
+      ];
+      _bump();
+    }
+
+    setEnabled(next);
+    final updated = await _edit(id, () => actions.apiUpdateAutomation(id, {'enabled': next}));
     if (updated == null) {
+      setEnabled(!next);
       await load();
       return false;
     }
@@ -168,7 +240,7 @@ class AutomationsModel extends FlutterFlowModel<AutomationsWidget> {
   Future<bool> deleteAutomation(String id) async {
     busyId = id;
     _bump();
-    final ok = await actions.apiDeleteAutomation(id);
+    final ok = await _edit(id, () => actions.apiDeleteAutomation(id));
     busyId = null;
     if (ok) {
       automations =
@@ -182,6 +254,7 @@ class AutomationsModel extends FlutterFlowModel<AutomationsWidget> {
       Map<String, dynamic> body) async {
     final created = await actions.apiCreateAutomation(body);
     if (created != null) {
+      _markEdited(autils.automationId(created));
       automations = [created, ...automations];
       _bump();
     }
@@ -190,7 +263,7 @@ class AutomationsModel extends FlutterFlowModel<AutomationsWidget> {
 
   Future<Map<String, dynamic>?> updateAutomation(
       String id, Map<String, dynamic> body) async {
-    final updated = await actions.apiUpdateAutomation(id, body);
+    final updated = await _edit(id, () => actions.apiUpdateAutomation(id, body));
     if (updated != null) _replace(updated);
     return updated;
   }
@@ -336,9 +409,10 @@ class AutomationsModel extends FlutterFlowModel<AutomationsWidget> {
   /// Refresh a single row's server-derived fields (last_run_*, next_run_at)
   /// after a run-now without reloading the whole list.
   Future<void> _refreshOne(String id) async {
+    final since = _editClock;
     final fresh = await actions.apiGetAutomations();
     if (fresh == null) return;
-    automations = fresh;
+    automations = _mergeRead(fresh, since);
     _bump();
   }
 }

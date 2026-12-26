@@ -5690,6 +5690,12 @@ abstract class AppLocalizations {
   /// **'Choose folder'**
   String get automationsChooseFolder;
 
+  /// No description provided for @automationsClearFilters.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear filters'**
+  String get automationsClearFilters;
+
   /// No description provided for @automationsCompletedDone.
   ///
   /// In en, this message translates to:
@@ -5893,6 +5899,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Matching sessions'**
   String get automationsMatchingSessions;
+
+  /// No description provided for @automationsNoMatching.
+  ///
+  /// In en, this message translates to:
+  /// **'No automations match these filters'**
+  String get automationsNoMatching;
 
   /// No description provided for @automationsNoRunsYet.
   ///
