@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   computeDiffStatFromContent,
   describeToolRun,
-  editedFileFromContent,
+  editedFilesFromContent,
   editedFilesInRun,
   isFileEditToolName,
   isToolUseContent,
@@ -223,10 +223,10 @@ describe('relativizeFilePath', () => {
   });
 });
 
-describe('editedFileFromContent', () => {
+describe('editedFilesFromContent', () => {
   it('summarizes an Edit into basename, path, stat and diff body', () => {
     const content = 'Using tool: **Edit** - `/Users/n/p/a.ts`\n```diff\n- old\n+ new\n```';
-    const edit = editedFileFromContent(content, 'claude')!;
+    const [edit] = editedFilesFromContent(content, 'claude');
     expect(edit.toolName).toBe('Edit');
     expect(edit.fileName).toBe('a.ts');
     expect(edit.fullPath).toBe('/Users/n/p/a.ts');
@@ -236,16 +236,58 @@ describe('editedFileFromContent', () => {
 
   it('handles codex patch (Edited) messages', () => {
     const content = '✏️ Applying patch to 1 file (+12 -3)\n└ src/a.ts\n```\npatch\n```';
-    const edit = editedFileFromContent(content, 'codex')!;
+    const [edit] = editedFilesFromContent(content, 'codex');
     expect(edit.toolName).toBe('Edited');
     expect(edit.fileName).toBe('a.ts');
     expect(edit.diffStat).toBe('+12 -3');
   });
 
-  it('returns null for non-edit tools and unparseable content', () => {
-    expect(editedFileFromContent('Using tool: **Read** - `/p/a.ts`\n```\nx\n```', 'claude')).toBeNull();
-    expect(editedFileFromContent('Using tool: **Bash** - `ls`', 'claude')).toBeNull();
-    expect(editedFileFromContent('plain text', 'claude')).toBeNull();
+  it('counts a whole file sent as bare text in a diff fence', () => {
+    const write = 'Using tool: Write - `/p/notes.md`\n\n```diff\n# Notes\n- one\n- two\n```';
+    expect(editedFilesFromContent(write, 'codex')[0]).toMatchObject({ diffStat: '+3 -0', deleted: false });
+    const remove = 'Using tool: Delete - `/p/old.md`\n\n```diff\n# Old\n+ one\n```';
+    expect(editedFilesFromContent(remove, 'codex')[0]).toMatchObject({ diffStat: '+0 -2', deleted: true });
+  });
+
+  it('counts a written file whose lines carry signs, or that came as a patch', () => {
+    const signed = 'Using tool: **Write** - `/p/a.md`\n\n```diff\n+ # A\n+ - one\n```';
+    expect(editedFilesFromContent(signed, 'claude')[0].diffStat).toBe('+2 -0');
+    const patch = 'Using tool: Write - `/p/a.ts`\n```diff\n@@ -0,0 +1,2 @@\n+a\n+b\n```';
+    expect(editedFilesFromContent(patch, 'opencode')[0].diffStat).toBe('+2 -0');
+  });
+
+  it('leaves the stat of a written file unknown when its body may be cut', () => {
+    const write = 'Using tool: Write - `/p/a.md`\n```md\n- one\n- two\n```';
+    expect(editedFilesFromContent(write, 'opencode')[0].diffStat).toBeNull();
+  });
+
+  it('reads every file of a patch over several files, each with its own diff', () => {
+    const content = [
+      '🔧 Using tool: ApplyPatch - ➕ `/p/a.py`, ❌ `/p/b.py`, ✏️ `/p/c.py`',
+      '**/p/a.py**\n```diff\na\n```',
+      '**/p/b.py**\n```diff\nb\nb\n```',
+      '**/p/c.py**\n```diff\n@@ -1 +1 @@\n-old\n+new\n```',
+    ].join('\n\n');
+    const files = editedFilesFromContent(content, 'codex');
+    expect(files.map((f) => [f.toolName, f.fileName, f.diffStat, f.deleted])).toEqual([
+      ['Write', 'a.py', '+1 -0', false],
+      ['Delete', 'b.py', '+0 -2', true],
+      ['Edit', 'c.py', '+1 -1', false],
+    ]);
+    expect(files[1].diffContent).toBe('```diff\nb\nb\n```');
+  });
+
+  it('takes a path with spaces only when it is rooted', () => {
+    expect(editedFilesFromContent('Using tool: **Edit** - `/p/My Docs/a.md`', 'claude')[0].fileName).toBe('a.md');
+    expect(editedFilesFromContent('Using tool: Edit - `C:\\My Docs\\a.md`', 'opencode')[0].fileName).toBe('a.md');
+    expect(editedFilesFromContent('Using tool: Edit - `README.md`', 'opencode')[0].fullPath).toBe('README.md');
+    expect(editedFilesFromContent('Using tool: Edit - `Writing to src/a.ts`', 'opencode')).toEqual([]);
+  });
+
+  it('returns nothing for non-edit tools and unparseable content', () => {
+    expect(editedFilesFromContent('Using tool: **Read** - `/p/a.ts`\n```\nx\n```', 'claude')).toEqual([]);
+    expect(editedFilesFromContent('Using tool: **Bash** - `ls`', 'claude')).toEqual([]);
+    expect(editedFilesFromContent('plain text', 'claude')).toEqual([]);
   });
 });
 
@@ -283,6 +325,15 @@ describe('editedFilesInRun', () => {
     expect(files).toHaveLength(1);
     expect(files[0].toolName).toBe('Write');
     expect(files[0].diffStat).toBe('+1 -0');
+  });
+
+  it('marks a file by its last change, and joins two spellings of its path', () => {
+    const remove = 'Using tool: Delete - `src/a.ts`';
+    const key = (path: string) => path.replace('/p/', '');
+    const files = editedFilesInRun([edit('/p/src/a.ts', '+ 1'), remove], 'codex', key);
+    expect(files.map((f) => [f.fullPath, f.deleted])).toEqual([['/p/src/a.ts', true]]);
+    const [again] = editedFilesInRun([remove, edit('/p/src/a.ts', '+ 1')], 'codex', key);
+    expect(again.deleted).toBe(false);
   });
 
   it('handles codex reported stats across repeated patches', () => {

@@ -20,6 +20,7 @@ export interface TurnFold {
   key: string;
   /** Key of the user message the turn answers; the header goes right after it. */
   afterKey: string;
+  lastReplyKey: string;
   hiddenKeys: string[];
   /** From the prompt to the last reply; null when either time is unreadable. */
   durationMs: number | null;
@@ -34,7 +35,7 @@ export function isTurnFoldKey(key: string): boolean {
 
 type RowRole = 'user' | 'reply' | 'work' | 'keep';
 
-function isUserMessage(message: MessageResponse): boolean {
+export function isUserMessage(message: MessageResponse): boolean {
   const sender = message.sender_type.toLowerCase();
   return sender === 'user' || sender === 'human';
 }
@@ -165,6 +166,7 @@ export function computeTurnFolds(items: TranscriptItem[], options: { lastTurnLiv
     folds.push({
       key: `${FOLD_KEY_PREFIX}${prompt.key}`,
       afterKey: prompt.key,
+      lastReplyKey: reply.key,
       hiddenKeys,
       durationMs: duration(prompt.message, reply.message),
     });

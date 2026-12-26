@@ -47,6 +47,7 @@ import {
   type TranscriptPrompt,
 } from '@/components/dashboard/session-transcript';
 import { applyTurnFolds, computeTurnFolds, isTurnFoldKey } from '@/components/dashboard/turn-folds';
+import { computeTurnFiles } from '@/components/dashboard/turn-files';
 import { PromptRail } from '@/components/chat-view/prompt-rail';
 import { LoadError } from '@/components/dashboard/load-error';
 import { getChatItemSearchText } from '@/lib/chat-search';
@@ -1737,6 +1738,14 @@ export function ChatView({
     () => computeTurnFolds(unfoldedItems, { lastTurnLive: turnOpen }),
     [unfoldedItems, turnOpen],
   );
+  const turnFiles = useMemo(
+    () =>
+      computeTurnFiles(unfoldedItems, turnFolds, resolveAgentType(instance?.agent_type_name || undefined), {
+        cwd: instance?.project ?? null,
+        homeDir: instance?.home_dir ?? null,
+      }),
+    [unfoldedItems, turnFolds, instance?.agent_type_name, instance?.project, instance?.home_dir],
+  );
 
   // Avatar + name over the first prompt of each run by one person, in a
   // session several people write in (empty for a solo session).
@@ -2728,6 +2737,7 @@ export function ChatView({
                 onFork={isOwner ? handleForkMessage : undefined}
                 forkingMessageId={forkingMessageId}
                 turnCopyText={turnCopyText}
+                turnFiles={turnFiles}
                 spacing={rowSpacing.get(item.key)}
                 arrived={arrivedRows.has(item.key)}
                 bylines={bylines}

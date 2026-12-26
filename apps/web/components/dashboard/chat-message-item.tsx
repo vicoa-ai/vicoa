@@ -13,9 +13,13 @@ import { StandaloneThinkingCard, parseThinkingPayload } from '@/components/dashb
 import { CollapsibleUserMessage } from '@/components/dashboard/collapsible-user-message';
 import { UserMessageBody } from '@/components/dashboard/user-message-body';
 import { MessageActions } from '@/components/dashboard/message-actions';
+import { turnFilesExpandedKey } from '@/components/dashboard/turn-files';
+import { TurnFilesLine } from '@/components/dashboard/turn-files-line';
+import type { EditedFileSummary } from '@/components/dashboard/tool-use-parsing';
 import { stripPermissionModeCommandTokens } from '@/lib/session-control-messages';
 import { userMessageSearchText, withoutReferenceDetails } from '@/lib/user-message-parts';
 import { isTextSelectionClick } from '@/lib/text-selection';
+import { useChanged } from '@/lib/hooks/use-changed';
 import { CONTROL_COMMAND_JSON_REGEX, isControlEnvelope } from '@/lib/control-messages';
 import { useFindHighlight } from '@/components/dashboard/chat-find-context';
 import { splitInlineReasoning } from '@/lib/inline-reasoning';
@@ -99,7 +103,7 @@ export function resolveAgentType(agentTypeName?: string): UiAgentType {
   return 'claude';
 }
 
-export const MessageItem = memo(function MessageItem({ message, onOptionClick, onAskUserQuestionSubmit, onAskUserQuestionCancel, onFork, forkBusy = false, turnCopyText, agentTypeName, projectPath, compact = false, byline = null }: {
+export const MessageItem = memo(function MessageItem({ message, onOptionClick, onAskUserQuestionSubmit, onAskUserQuestionCancel, onFork, forkBusy = false, turnCopyText, turnFiles, turnFilesExpanded = false, onToggleExpanded, agentTypeName, projectPath, compact = false, byline = null }: {
   message: MessageResponse;
   onOptionClick?: (option: string) => void;
   onAskUserQuestionSubmit?: (payload: AskUserQuestionSubmitPayload) => void;
@@ -114,6 +118,9 @@ export const MessageItem = memo(function MessageItem({ message, onOptionClick, o
   // hover footer at all — mid-turn messages get none, so a run of agent
   // messages stays as tight as it was before the footer existed.
   turnCopyText?: string;
+  turnFiles?: EditedFileSummary[];
+  turnFilesExpanded?: boolean;
+  onToggleExpanded?: (key: string) => void;
   agentTypeName?: string;
   /** Project root, so tool-use file paths render relative to it. */
   projectPath?: string | null;
@@ -148,6 +155,7 @@ export const MessageItem = memo(function MessageItem({ message, onOptionClick, o
   const { query: findQuery, activeKey } = useFindHighlight();
   const findHit = !!findQuery && getMessageFindText(message).toLowerCase().includes(findQuery.toLowerCase());
   const isFindActive = findHit && activeKey === message.id;
+  const turnFilesArrive = useChanged(turnFiles !== undefined);
 
   const hasAnsi = isUser && hasAnsiCodes(userVisibleContent);
 
@@ -282,6 +290,16 @@ export const MessageItem = memo(function MessageItem({ message, onOptionClick, o
                 </div>
               )}
             </div>
+          )}
+          {turnFiles && (
+            <TurnFilesLine
+              files={turnFiles}
+              arrives={turnFilesArrive}
+              expanded={turnFilesExpanded}
+              onToggle={() => onToggleExpanded?.(turnFilesExpandedKey(message.id))}
+              agentType={agentType}
+              projectPath={projectPath}
+            />
           )}
           {showActions && (
             <MessageActions
