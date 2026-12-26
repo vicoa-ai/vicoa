@@ -154,6 +154,7 @@ import { collectComposerPaste } from '@/lib/chat-paste';
 import { FolderRefChip } from '@/components/folder-ref-chip';
 import { ForkContextChip } from '@/components/dashboard/fork-context-chip';
 import { AnnotationChips } from '@/components/dashboard/annotation-chips';
+import { ComposerTray, type TrayItem } from '@/components/composer-tray';
 import {
   appendAnnotations,
   clearAnnotationHandoff,
@@ -2470,6 +2471,80 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
     onCommentAnnotation: updateHandoffComment,
   });
 
+  const trayItems: TrayItem[] = [
+    ...(handoffAnnotations.length > 0
+      ? [
+          {
+            key: 'quotes',
+            wide: true,
+            node: (
+              <AnnotationChips
+                annotations={handoffAnnotations}
+                onUpdateComment={updateHandoffComment}
+                onRemove={removeHandoffAnnotation}
+                onClear={clearHandoffAnnotations}
+              />
+            ),
+          },
+        ]
+      : []),
+    ...(forkContext
+      ? [
+          {
+            key: 'fork',
+            node: (
+              <ForkContextChip
+                title={forkContext.sourceTitle}
+                messageCount={forkContext.messageCount}
+                omittedCount={forkContext.omittedCount}
+                onRemove={removeForkContext}
+              />
+            ),
+          },
+        ]
+      : []),
+    ...pendingFolderRefs.map((path) => ({
+      key: `folder:${path}`,
+      node: <FolderRefChip path={path} onRemove={() => removeFolderRef(path)} />,
+    })),
+    ...pendingImages.map((image) => ({
+      key: image.key,
+      node: (
+        <div className="motion-swap-in relative">
+          {image.isImage ? (
+            <span className="block rounded-lg overflow-hidden" title={image.file.name}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={image.previewUrl}
+                alt={image.file.name}
+                className="w-14 h-14 object-cover"
+              />
+            </span>
+          ) : (
+            <span
+              className="flex items-center gap-2 h-14 w-40 px-3 rounded-lg border border-border bg-muted-foreground/5"
+              title={image.file.name}
+            >
+              <FileIcon className="w-4 h-4 flex-shrink-0 text-muted-foreground" />
+              <span className="flex min-w-0 flex-col text-left">
+                <span className="truncate text-[11px] font-medium">{image.file.name}</span>
+                <span className="text-[10px] text-muted-foreground">{formatFileSize(image.file.size)}</span>
+              </span>
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => removeImage(image.key)}
+            className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-background border border-border flex items-center justify-center hover:bg-accent"
+            title="Remove attachment"
+          >
+            <X className="w-3 h-3" />
+          </button>
+        </div>
+      ),
+    })),
+  ];
+
   return (
     <div className="h-full flex">
       <div
@@ -2524,7 +2599,10 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
                 {directory.trim() ? (
                   <>
                     {' '}in{' '}
-                    <span className="underline decoration-muted-foreground/50 decoration-dotted underline-offset-8">
+                    {/* The unseen shadow is for Chromium, which paints a dotted
+                        underline 1px outside the area it repaints: moving with
+                        the composer, the heading would leave dots behind. */}
+                    <span className="underline decoration-muted-foreground/50 decoration-dotted underline-offset-8 [text-shadow:0_8px_transparent]">
                       {directory.replace(/\/+$/, '').split('/').pop() || directory}
                     </span>
                   </>
@@ -2772,62 +2850,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
               {/* Pending attachments — previews only; these upload after the
                   session exists (see handleSubmit). Folder chips reference a
                   path and fold into the prompt on submit. */}
-              {(pendingImages.length > 0 || pendingFolderRefs.length > 0 || !!forkContext || handoffAnnotations.length > 0) && (
-                <div className="flex items-center gap-2 mb-2 flex-wrap">
-                  {handoffAnnotations.length > 0 && (
-                    <AnnotationChips
-                      annotations={handoffAnnotations}
-                      onUpdateComment={updateHandoffComment}
-                      onRemove={removeHandoffAnnotation}
-                      onClear={clearHandoffAnnotations}
-                    />
-                  )}
-                  {forkContext && (
-                    <ForkContextChip
-                      title={forkContext.sourceTitle}
-                      messageCount={forkContext.messageCount}
-                      omittedCount={forkContext.omittedCount}
-                      onRemove={removeForkContext}
-                    />
-                  )}
-                  {pendingFolderRefs.map((path) => (
-                    <FolderRefChip key={path} path={path} onRemove={() => removeFolderRef(path)} />
-                  ))}
-                  {pendingImages.map((image) => (
-                    <div key={image.key} className="motion-swap-in relative">
-                      {image.isImage ? (
-                        <span className="block rounded-lg overflow-hidden" title={image.file.name}>
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={image.previewUrl}
-                            alt={image.file.name}
-                            className="w-14 h-14 object-cover"
-                          />
-                        </span>
-                      ) : (
-                        <span
-                          className="flex items-center gap-2 h-14 w-40 px-3 rounded-lg border border-border bg-muted-foreground/5"
-                          title={image.file.name}
-                        >
-                          <FileIcon className="w-4 h-4 flex-shrink-0 text-muted-foreground" />
-                          <span className="flex min-w-0 flex-col text-left">
-                            <span className="truncate text-[11px] font-medium">{image.file.name}</span>
-                            <span className="text-[10px] text-muted-foreground">{formatFileSize(image.file.size)}</span>
-                          </span>
-                        </span>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => removeImage(image.key)}
-                        className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-background border border-border flex items-center justify-center hover:bg-accent"
-                        title="Remove attachment"
-                      >
-                        <X className="w-3 h-3" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
+              <ComposerTray items={trayItems} />
 
               {/* Hidden file picker for the "Add files" action (all types; the
                   backend enforces the blocklist and size cap) */}

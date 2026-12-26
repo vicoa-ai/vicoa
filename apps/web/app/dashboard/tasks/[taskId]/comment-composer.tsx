@@ -47,6 +47,7 @@ import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState 
 import { ArrowUp, RefreshCw } from 'lucide-react';
 
 import { AnnotationChips } from '@/components/dashboard/annotation-chips';
+import { CollapseOf } from '@/components/ui/collapse';
 import { Button } from '@/components/ui/button';
 import { PrincipalAvatar } from '@/components/ui/principal-avatar';
 import type { AgentProfile, PrincipalResponse } from '@/lib/backend-api';
@@ -356,25 +357,27 @@ export function CommentComposer({
         // The inline row wraps only to put the annotation chips on a line of
         // their own above the avatar, the text and the button.
         inline
-          ? 'flex flex-wrap items-center gap-x-2 gap-y-1'
+          ? 'flex flex-wrap items-center gap-x-2'
           : 'rounded-xl border border-border/50 bg-composer px-3 py-2.5 shadow-sm transition-colors',
         // A note reads as an aside before it is even sent.
         isNote && (inline ? 'rounded-md bg-muted/50 px-1' : 'border-dashed bg-muted/40'),
         className,
       )}
     >
-      {hasAnnotations && (
-        // Over the text column: past the avatar (16px + the row's 8px gap) on
-        // the inline row, and on the textarea's 4px inset in the box.
-        <div className={cn('flex', inline ? cn('basis-full pt-1', leading && 'pl-6') : 'mb-1.5 px-1')}>
-          <AnnotationChips
-            annotations={annotations}
-            onUpdateComment={updateAnnotationComment}
-            onRemove={(id) => setAnnotations((items) => items.filter((a) => a.id !== id))}
-            onClear={() => setAnnotations([])}
-          />
-        </div>
-      )}
+      {/* Over the text column: past the avatar (16px + the row's 8px gap) on
+          the inline row, and on the textarea's 4px inset in the box. */}
+      <CollapseOf value={hasAnnotations ? annotations : null} className={cn(inline && 'basis-full')}>
+        {(shown) => (
+          <div className={cn('flex', inline ? cn('py-1', leading && 'pl-6') : 'px-1 pb-1.5')}>
+            <AnnotationChips
+              annotations={shown}
+              onUpdateComment={updateAnnotationComment}
+              onRemove={(id) => setAnnotations((items) => items.filter((a) => a.id !== id))}
+              onClear={() => setAnnotations([])}
+            />
+          </div>
+        )}
+      </CollapseOf>
       {/* The page-bottom variant carries no avatar: only one person can be
           typing there, and their own face is not information — it was just an
           indent. Inside a thread it earns its place (see the header). */}

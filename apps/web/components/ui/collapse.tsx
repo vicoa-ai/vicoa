@@ -18,6 +18,7 @@ export function Collapse({
   open,
   axis = 'y',
   instant = false,
+  loose = false,
   className,
   children,
 }: {
@@ -25,6 +26,9 @@ export function Collapse({
   axis?: 'x' | 'y';
   /** Opened or shut by something other than the reader's own click. */
   instant?: boolean;
+  /** Lets what sticks out of its content (a chip's remove button) show while
+   *  it moves. */
+  loose?: boolean;
   className?: string;
   children: ReactNode | (() => ReactNode);
 }) {
@@ -32,7 +36,13 @@ export function Collapse({
   const phase = useCollapsePhase(ref, open, instant);
   if (phase === 'closed') return null;
   return (
-    <div ref={ref} data-phase={phase} data-axis={axis} className={cn('motion-collapse', className)}>
+    <div
+      ref={ref}
+      data-phase={phase}
+      data-axis={axis}
+      data-loose={loose || undefined}
+      className={cn('motion-collapse', className)}
+    >
       <div>{typeof children === 'function' ? children() : children}</div>
     </div>
   );

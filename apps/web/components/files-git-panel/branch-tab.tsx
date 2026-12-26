@@ -3,6 +3,7 @@
 import { useRef, type ReactNode } from 'react';
 import { GitCompareArrows } from 'lucide-react';
 import { CollapseOf } from '@/components/ui/collapse';
+import { RollingNumber } from '@/components/ui/rolling-number';
 import type { BranchCompare, BranchCompareSnapshot } from './branch-compare';
 import { shortRef } from './base-choices';
 import {
@@ -99,8 +100,8 @@ function Summary({ result, uncommittedCount }: { result: GitCompareResult; uncom
     <div className="flex items-center gap-2">
       <span className="flex-shrink-0">{plural(result.file_count ?? result.files.length, 'file')}</span>
       <span className="flex-shrink-0">
-        <span className="text-emerald-600 dark:text-emerald-400">+{additions}</span>
-        <span className="ml-1 text-red-600 dark:text-red-400">-{deletions}</span>
+        <span className="text-emerald-600 dark:text-emerald-400"><RollingNumber prefix="+" value={additions} /></span>
+        <span className="ml-1 text-red-600 dark:text-red-400"><RollingNumber prefix="-" value={deletions} /></span>
       </span>
       <span
         className="ml-auto min-w-0 truncate"

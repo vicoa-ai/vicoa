@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { AutomationIcon } from '@/components/dashboard/automation-icon';
 import { Collapse } from '@/components/ui/collapse';
+import { FlipList } from '@/components/ui/flip-list';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -40,6 +41,7 @@ import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
 import { useSessionOperations, useCopyToClipboard } from '@/lib/hooks/use-session-operations';
 import { AgentTypeIcon } from '@/components/dashboard/agent-type-icon';
 import { PrincipalAvatar } from '@/components/ui/principal-avatar';
+import { useCalmReorder } from '@/lib/hooks/use-calm-reorder';
 import { useRevealClass } from '@/lib/hooks/use-reveal-class';
 import { SessionRowAvatars } from '@/components/dashboard/session-participants';
 import { agentPrincipal, useAgentProfiles } from '@/lib/use-agent-profiles';
@@ -186,6 +188,10 @@ import {
   checkoutRefOfStatus,
   type CheckoutRef,
 } from '@/lib/checkout-ref';
+
+/** More rows than this changing places at once is another view of the list, not
+ *  something that happened to a session. */
+const MAX_GLIDING_ROWS = 4;
 
 // Selected-row highlight for session rows (filter-menu.tsx carries its own copy).
 const ITEM_SELECTED = 'bg-foreground/[0.08] dark:bg-foreground/10 text-foreground';
@@ -1873,6 +1879,22 @@ export function SidebarSessions({
     ];
   }, [renderLayout, machineSections]);
 
+  const rowOrder = useMemo(() => {
+    const names = (entry: LayoutEntry): string[] => [
+      entry.group.key,
+      ...(entry.split
+        ? entry.subs.flatMap((sub) => [sub.key, ...sub.instances.map((i) => i.id)])
+        : entry.group.instances.map((i) => i.id)),
+      ...(teamByProject.get(entry.group.key) ?? []).map((i) => i.id),
+    ];
+    if (!machineSections) return renderLayout.flatMap(names);
+    return [
+      ...renderLayout.filter((entry) => entry.group.key === 'PINNED').flatMap(names),
+      ...machineSections.flatMap((section) => [section.machineId ?? '', ...section.entries.flatMap(names)]),
+    ];
+  }, [renderLayout, machineSections, teamByProject]);
+  const glides = useCalmReorder(useMemo(() => [...rowOrder].sort().join(), [rowOrder]));
+
   useEffect(() => {
     if (!enableKeyboardShortcuts) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -2054,7 +2076,7 @@ export function SidebarSessions({
       // Right-click opens the session-actions context menu.
       <ContextMenu key={instance.id}>
         <ContextMenuTrigger asChild>
-      <div className="group/session relative">
+      <div data-flip={instance.id} className="group/session relative">
         <Button
           variant="subtle"
           className={cn(
@@ -2287,6 +2309,7 @@ export function SidebarSessions({
       // collapse toggle, actions menu, and "+" can be sibling buttons
       // (a button cannot nest inside a button).
       <div
+        data-flip={`head:${groupKey}`}
         draggable={canDrag}
         onDragStart={
           canDrag
@@ -2512,36 +2535,38 @@ export function SidebarSessions({
                   const { remove, newSession: start } = rsub;
                   return (
                     <div key={rsub.key}>
-                      <WorktreeSubGroupHeader
-                        label={rsub.label}
-                        checkoutRef={rsub.checkoutRef}
-                        collapsed={isSubCollapsed}
-                        onToggleCollapsed={toggleSub}
-                        // In the workspace in view, the name shows or hides
-                        // its sessions instead: there is nothing to open.
-                        onOpen={
-                          subLatest
-                            ? subCurrent
-                              ? toggleSub
-                              : () => openWorkspace({ waiting: subRollup?.waiting ?? null, latest: subLatest })
-                            : undefined
-                        }
-                        rollup={subRollup}
-                        current={subCurrent}
-                        onNewSession={start && (() => startSession(start))}
-                        folder={rsub.folder}
-                        machineLabel={rsub.machineLabel}
-                        worktreeBranch={rsub.worktreeBranch}
-                        empty={rsub.instances.length === 0}
-                        missing={rsub.missing}
-                        pr={rsub.pr}
-                        onRequestDelete={
-                          remove
-                            ? () =>
-                                void requestWorktreeDelete({ ...remove, missing: rsub.missing })
-                            : undefined
-                        }
-                      />
+                      <div data-flip={`head:${subKey}`}>
+                        <WorktreeSubGroupHeader
+                          label={rsub.label}
+                          checkoutRef={rsub.checkoutRef}
+                          collapsed={isSubCollapsed}
+                          onToggleCollapsed={toggleSub}
+                          // In the workspace in view, the name shows or hides
+                          // its sessions instead: there is nothing to open.
+                          onOpen={
+                            subLatest
+                              ? subCurrent
+                                ? toggleSub
+                                : () => openWorkspace({ waiting: subRollup?.waiting ?? null, latest: subLatest })
+                              : undefined
+                          }
+                          rollup={subRollup}
+                          current={subCurrent}
+                          onNewSession={start && (() => startSession(start))}
+                          folder={rsub.folder}
+                          machineLabel={rsub.machineLabel}
+                          worktreeBranch={rsub.worktreeBranch}
+                          empty={rsub.instances.length === 0}
+                          missing={rsub.missing}
+                          pr={rsub.pr}
+                          onRequestDelete={
+                            remove
+                              ? () =>
+                                  void requestWorktreeDelete({ ...remove, missing: rsub.missing })
+                              : undefined
+                          }
+                        />
+                      </div>
                       <Collapse open={!isSubCollapsed && rsub.instances.length > 0}>{() => (
                         <div className="space-y-0.5 pl-2">
                           {rsub.instances.map((instance) => renderSession(instance))}
@@ -2707,88 +2732,99 @@ export function SidebarSessions({
               </p>
             </div>
           ) : (
-            <div className={cn('space-y-1 pb-2', revealClass)}>
-              {!machineSections
-                ? renderLayout.map((entry) => renderEntry(entry, null))
-                : [
-                    ...renderLayout
-                      .filter((entry) => entry.group.key === 'PINNED')
-                      .map((entry) => renderEntry(entry, null)),
-                    ...machineSections.map((section) => {
-                      const { machineId } = section;
-                      const machineKey = machineId ?? '';
-                      const collapsed = collapsedMachines.has(machineKey);
-                      const canDragMachine =
-                        machineId !== null && draggableMachineIds.has(machineId);
-                      const dropTarget = canDragMachine && draggingMachine !== null;
-                      return (
-                        <div
-                          key={`machine::${machineKey}`}
-                          className={cn(
-                            'mt-2 first:mt-0',
-                            draggingMachine !== null &&
-                              draggingMachine === machineId &&
-                              'opacity-50',
-                          )}
-                          onDragOver={
-                            dropTarget
-                              ? (event) => {
-                                  event.preventDefault();
-                                  const rect = event.currentTarget.getBoundingClientRect();
-                                  handleMachineDragOver(
-                                    machineId,
-                                    event.clientY > rect.top + rect.height / 2,
-                                  );
-                                }
-                              : undefined
-                          }
-                          onDrop={dropTarget ? (event) => event.preventDefault() : undefined}
-                        >
-                          <MachineSectionHeader
-                            label={machineLabel(machineId) ?? '…'}
-                            offline={section.offline}
-                            collapsed={collapsed}
-                            onToggle={() => toggleMachineCollapsed(machineKey)}
-                            onDragStart={
-                              canDragMachine ? () => handleMachineDragStart(machineId) : undefined
+            <FlipList
+              listRef={scrollContainerRef}
+              order={rowOrder.join()}
+              most={MAX_GLIDING_ROWS}
+              when={() => glides() && draggingProject === null && draggingMachine === null}
+            >
+              <div className={cn('space-y-1 pb-2', revealClass)}>
+                {!machineSections
+                  ? renderLayout.map((entry) => renderEntry(entry, null))
+                  : [
+                      ...renderLayout
+                        .filter((entry) => entry.group.key === 'PINNED')
+                        .map((entry) => renderEntry(entry, null)),
+                      ...machineSections.map((section) => {
+                        const { machineId } = section;
+                        const machineKey = machineId ?? '';
+                        const collapsed = collapsedMachines.has(machineKey);
+                        const canDragMachine =
+                          machineId !== null && draggableMachineIds.has(machineId);
+                        const dropTarget = canDragMachine && draggingMachine !== null;
+                        return (
+                          <div
+                            key={`machine::${machineKey}`}
+                            className={cn(
+                              'mt-2 first:mt-0',
+                              draggingMachine !== null &&
+                                draggingMachine === machineId &&
+                                'opacity-50',
+                            )}
+                            onDragOver={
+                              dropTarget
+                                ? (event) => {
+                                    event.preventDefault();
+                                    const rect = event.currentTarget.getBoundingClientRect();
+                                    handleMachineDragOver(
+                                      machineId,
+                                      event.clientY > rect.top + rect.height / 2,
+                                    );
+                                  }
+                                : undefined
                             }
-                            onDragEnd={canDragMachine ? handleMachineDragEnd : undefined}
-                          />
-                          {/* The rows sit where they do without the view:
-                              the band above marks the machine, so they need
-                              no indent or guide line of their own. */}
-                          <Collapse open={!collapsed}>{() => (
-                            <div className="mt-1 space-y-1">
-                              {section.entries.map((entry) => renderEntry(entry, `m:${machineKey}`))}
+                            onDrop={dropTarget ? (event) => event.preventDefault() : undefined}
+                          >
+                            <div data-flip={`machine:${machineKey}`}>
+                              <MachineSectionHeader
+                                label={machineLabel(machineId) ?? '…'}
+                                offline={section.offline}
+                                collapsed={collapsed}
+                                onToggle={() => toggleMachineCollapsed(machineKey)}
+                                onDragStart={
+                                  canDragMachine ? () => handleMachineDragStart(machineId) : undefined
+                                }
+                                onDragEnd={canDragMachine ? handleMachineDragEnd : undefined}
+                              />
                             </div>
-                          )}</Collapse>
-                        </div>
-                      );
-                    }),
-                  ]}
-              {enableInfiniteScroll && isLoadingMoreInstances ? (
-                <div className="flex items-center justify-center py-3 text-muted-foreground">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                </div>
-              ) : null}
-            </div>
+                            {/* The rows sit where they do without the view:
+                                the band above marks the machine, so they need
+                                no indent or guide line of their own. */}
+                            <Collapse open={!collapsed}>{() => (
+                              <div className="mt-1 space-y-1">
+                                {section.entries.map((entry) => renderEntry(entry, `m:${machineKey}`))}
+                              </div>
+                            )}</Collapse>
+                          </div>
+                        );
+                      }),
+                    ]}
+                {enableInfiniteScroll && isLoadingMoreInstances ? (
+                  <div className="flex items-center justify-center py-3 text-muted-foreground">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  </div>
+                ) : null}
+              </div>
+            </FlipList>
           )}
           {/* Other people's work shared with you (P5). Cloud only: the
               logged-out desktop has no account for anyone to share with. */}
           {canShare && (
-            <SidebarSharedWithMe
-              api={api}
-              instances={shared.instances}
-              projectsById={projectsById}
-              statusFilter={statusFilter}
-              agentFilter={agentFilter}
-              now={livenessNow}
-              onProjectsChanged={() => {
-                refreshProjects();
-                refreshShared();
-              }}
-              onSetFollowed={(project, followed) => void handleSetFollowed(project, followed)}
-            />
+            <div data-flip="shared">
+              <SidebarSharedWithMe
+                api={api}
+                instances={shared.instances}
+                projectsById={projectsById}
+                statusFilter={statusFilter}
+                agentFilter={agentFilter}
+                now={livenessNow}
+                onProjectsChanged={() => {
+                  refreshProjects();
+                  refreshShared();
+                }}
+                onSetFollowed={(project, followed) => void handleSetFollowed(project, followed)}
+              />
+            </div>
           )}
         </div>
       </div>

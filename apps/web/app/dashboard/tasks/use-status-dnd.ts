@@ -11,7 +11,7 @@
 // and Cancelled render their newest cards until expanded, and the drop logic
 // accounts for the cards the cap hides.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
   DragEndEvent,
   DragOverEvent,
@@ -25,6 +25,13 @@ import { STATUS_ORDER, boardCollisionDetection } from '@/components/dashboard/ta
 import { CLOSED_COLUMN_LIMIT, capColumnIds, isClosedStatus } from './task-views';
 
 export type ColumnMap = Record<TaskStatus, string[]>;
+
+/** More cards than this changing places at once is another filter or project,
+ *  not somebody's change. */
+export const MAX_GLIDING_TASKS = 8;
+
+/** `useSortable`'s own answer to a list that changes; `<FlipList>` gives it here. */
+export const NO_LAYOUT_ANIMATION = () => false;
 
 /** Droppable id for a status container (column body / list section). */
 export function columnDroppableId(status: TaskStatus): string {
@@ -65,16 +72,16 @@ export function useStatusColumnsDnd(
   // props whenever the task list changes outside a drag.
   const [columns, setColumns] = useState<ColumnMap>(() => buildColumns(tasks));
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
-  const draggingRef = useRef(false);
+  const [columnsOf, setColumnsOf] = useState(tasks);
+  // While rendering, not in an effect: a drop and the change it makes are then
+  // one paint, with the dropped card already in the slot it settles into.
+  if (columnsOf !== tasks && activeTaskId === null) {
+    setColumnsOf(tasks);
+    setColumns(buildColumns(tasks));
+  }
   // Closed columns the user expanded past the cap. Lives for the mount, not
   // the saved view: the capped default is the point, so a reload restores it.
   const [expanded, setExpanded] = useState<ReadonlySet<TaskStatus>>(() => new Set());
-
-  useEffect(() => {
-    if (!draggingRef.current) {
-      setColumns(buildColumns(tasks));
-    }
-  }, [tasks]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -108,7 +115,6 @@ export function useStatusColumnsDnd(
   );
 
   const onDragStart = useCallback((event: DragStartEvent) => {
-    draggingRef.current = true;
     setActiveTaskId(String(event.active.id));
   }, []);
 
@@ -145,7 +151,6 @@ export function useStatusColumnsDnd(
 
   const onDragEnd = useCallback(
     (event: DragEndEvent) => {
-      draggingRef.current = false;
       setActiveTaskId(null);
       const { active, over } = event;
       const activeId = String(active.id);
@@ -175,45 +180,40 @@ export function useStatusColumnsDnd(
 
       // Final in-column order after the drop (dnd-kit already applied the
       // cross-column move in onDragOver; same-column reorder lands here).
-      setColumns((prev) => {
-        const ids = [...prev[column]];
-        const fromIndex = ids.indexOf(activeId);
-        const overIndex = ids.indexOf(overId);
-        if (fromIndex >= 0 && overIndex >= 0 && fromIndex !== overIndex) {
-          ids.splice(fromIndex, 1);
-          ids.splice(overIndex, 0, activeId);
-        }
-        const next = { ...prev, [column]: ids };
+      const ids = [...columns[column]];
+      const fromIndex = ids.indexOf(activeId);
+      const overIndex = ids.indexOf(overId);
+      if (fromIndex >= 0 && overIndex >= 0 && fromIndex !== overIndex) {
+        ids.splice(fromIndex, 1);
+        ids.splice(overIndex, 0, activeId);
+      }
+      setColumns({ ...columns, [column]: ids });
 
-        // Position = midpoint of the new neighbours.
-        const index = ids.indexOf(activeId);
-        const prevTask = index > 0 ? tasksById.get(ids[index - 1]) : undefined;
-        const nextTask =
-          index < ids.length - 1 ? tasksById.get(ids[index + 1]) : undefined;
-        let position: number;
-        if (prevTask && nextTask) {
-          position = (prevTask.position + nextTask.position) / 2;
-        } else if (prevTask) {
-          position = prevTask.position + 1;
-        } else if (nextTask) {
-          position = nextTask.position - 1;
-        } else {
-          position = task.position;
-        }
+      // Position = midpoint of the new neighbours.
+      const index = ids.indexOf(activeId);
+      const prevTask = index > 0 ? tasksById.get(ids[index - 1]) : undefined;
+      const nextTask = index < ids.length - 1 ? tasksById.get(ids[index + 1]) : undefined;
+      let position: number;
+      if (prevTask && nextTask) {
+        position = (prevTask.position + nextTask.position) / 2;
+      } else if (prevTask) {
+        position = prevTask.position + 1;
+      } else if (nextTask) {
+        position = nextTask.position - 1;
+      } else {
+        position = task.position;
+      }
 
-        const patch: UpdateTaskRequest = { position };
-        if (task.status !== column) patch.status = column;
-        if (patch.status || position !== task.position) {
-          onPatch(activeId, patch);
-        }
-        return next;
-      });
+      const patch: UpdateTaskRequest = { position };
+      if (task.status !== column) patch.status = column;
+      if (patch.status || position !== task.position) {
+        onPatch(activeId, patch);
+      }
     },
-    [findColumn, onPatch, tasks, tasksById, isSortedColumn],
+    [columns, findColumn, onPatch, tasks, tasksById, isSortedColumn],
   );
 
   const onDragCancel = useCallback(() => {
-    draggingRef.current = false;
     setActiveTaskId(null);
     setColumns(buildColumns(tasks));
   }, [tasks]);
@@ -233,6 +233,13 @@ export function useStatusColumnsDnd(
     [columns, limitFor, activeTaskId],
   );
 
+  // Changes whenever a card is about to be somewhere else, a drag that ends
+  // without a change included: its neighbours go back to where they were.
+  const order = useMemo(
+    () => [activeTaskId, ...STATUS_ORDER.map((status) => `${status}:${visibleColumns[status].join()}`)].join('|'),
+    [activeTaskId, visibleColumns],
+  );
+
   const toggleExpanded = useCallback(
     (status: TaskStatus) =>
       setExpanded((prev) => {
@@ -247,6 +254,7 @@ export function useStatusColumnsDnd(
   return {
     columns,
     visibleColumns,
+    order,
     expanded,
     toggleExpanded,
     tasksById,

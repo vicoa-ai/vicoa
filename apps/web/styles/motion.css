@@ -41,6 +41,8 @@
   --motion-nudge: 4px;
   --motion-step: 12px;
   --motion-toast-travel: 16px;
+  --motion-roll: 0.7em;
+  --motion-tilt: 1deg;
   --motion-blur: 2px;
   --motion-turn: 360deg;
 }
@@ -61,6 +63,8 @@
     --motion-nudge: 0px;
     --motion-step: 0px;
     --motion-toast-travel: 0px;
+    --motion-roll: 0em;
+    --motion-tilt: 0deg;
     --motion-blur: 0px;
     --motion-turn: 0deg;
   }
@@ -105,6 +109,25 @@
 }
 @keyframes motion-pop-in {
   from { opacity: 0; scale: var(--motion-scale-icon); }
+}
+/* The space a list keeps between its rows. Not inherited: a list inside a row
+   that is growing in has its own. */
+@property --motion-gap {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes motion-grow-in {
+  from { opacity: 0; grid-template-rows: 0fr; margin-top: calc(var(--motion-gap) * -1); }
+}
+@keyframes motion-clip-in {
+  from, to { overflow: hidden; }
+}
+@keyframes motion-roll-in {
+  from { opacity: 0; transform: translateY(var(--motion-from)); }
+}
+@keyframes motion-roll-out {
+  to { opacity: 0; transform: translateY(calc(var(--motion-from) * -1)); }
 }
 @keyframes motion-step-in {
   from {
@@ -225,6 +248,28 @@
   .motion-swap-in {
     animation: motion-swap-in var(--motion-swap) var(--ease-smooth);
   }
+  /* components/ui/rolling-number.tsx */
+  .motion-roll {
+    --motion-from: var(--motion-roll);
+    position: relative;
+    display: inline-block;
+  }
+  .motion-roll[data-way='down'] {
+    --motion-from: calc(var(--motion-roll) * -1);
+  }
+  .motion-roll > * {
+    display: inline-block;
+  }
+  .motion-roll-in {
+    animation: motion-roll-in var(--motion-slide) var(--ease-smooth);
+  }
+  .motion-roll-out {
+    position: absolute;
+    left: 0;
+    top: 0;
+    user-select: none;
+    animation: motion-roll-out var(--motion-slide) var(--ease-smooth) forwards;
+  }
   .motion-pop-in {
     animation: motion-pop-in var(--motion-slide) var(--ease-pop);
   }
@@ -246,6 +291,36 @@
   }
   :is([data-entering], [data-panel='opening']) [data-strip-group] > * {
     animation: motion-fade-in var(--motion-panel-in) ease-in;
+  }
+  /* What a drag holds: it tilts and lifts as it is picked up. settleDrop
+     (lib/settle-drop.ts) puts it down. */
+  .motion-lift {
+    transition:
+      rotate var(--motion-slide) var(--ease-smooth),
+      box-shadow var(--motion-slide) var(--ease-smooth);
+  }
+  @starting-style {
+    .motion-lift {
+      rotate: 0deg;
+      box-shadow: none;
+    }
+  }
+  /* A row that was dragged in its own list: over its neighbours until it has
+     glided into its slot. */
+  .motion-putdown {
+    transition:
+      z-index var(--motion-slide) step-end,
+      box-shadow var(--motion-slide) var(--ease-smooth),
+      background-color var(--default-transition-duration) var(--ease-smooth);
+  }
+  /* A row's copy on its way to another box: components/ui/flip-list.tsx. */
+  [data-flying] {
+    position: fixed;
+    z-index: 30;
+    border-radius: var(--radius);
+    background-color: hsl(var(--card));
+    box-shadow: var(--shadow-lg);
+    pointer-events: none;
   }
   .motion-turn {
     animation: motion-turn 600ms var(--ease-smooth);
@@ -303,6 +378,10 @@
   .motion-collapse:is([data-phase='opening'], [data-phase='closing']) > * {
     overflow: hidden;
   }
+  .motion-collapse[data-loose]:is([data-phase='opening'], [data-phase='closing']) > * {
+    overflow: clip;
+    overflow-clip-margin: 8px;
+  }
   .motion-collapse[data-phase='closing'] {
     grid-template-rows: 0fr;
     opacity: 0;
@@ -320,6 +399,18 @@
       grid-template-columns: 0fr;
       grid-template-rows: minmax(0, 1fr);
     }
+  }
+
+  /* components/ui/arrival.tsx */
+  .motion-grow-in {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 1fr;
+    animation: motion-grow-in var(--motion-collapse) var(--ease-smooth);
+  }
+  .motion-grow-in > * {
+    min-height: 0;
+    animation: motion-clip-in var(--motion-collapse);
   }
 
   /* components/ui/icon-swap.tsx */

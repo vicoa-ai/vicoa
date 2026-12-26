@@ -16,6 +16,7 @@ import { AutomationIcon } from '@/components/dashboard/automation-icon';
 import { NO_PROJECT_LABEL, ProjectIcon, StatusIcon, TaskIdentifier } from '@/components/dashboard/task-ui';
 import { rpcGitStatus } from '@/components/files-git-panel/rpc';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { RollingNumber } from '@/components/ui/rolling-number';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { NO_DRAG } from '@/lib/app-region';
 import type {
@@ -282,8 +283,8 @@ export function SessionSummaryCard({
         trailing={
           hasChanges ? (
             <span className="shrink-0 text-xs tabular-nums">
-              <span className="text-emerald-600 dark:text-emerald-400">+{git.additions}</span>{' '}
-              <span className="text-red-600 dark:text-red-400">-{git.deletions}</span>
+              <span className="text-emerald-600 dark:text-emerald-400"><RollingNumber prefix="+" value={git.additions} /></span>{' '}
+              <span className="text-red-600 dark:text-red-400"><RollingNumber prefix="-" value={git.deletions} /></span>
             </span>
           ) : null
         }

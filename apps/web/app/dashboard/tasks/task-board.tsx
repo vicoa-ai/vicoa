@@ -5,6 +5,7 @@
 // chip, dates). Drag across columns writes {status}; reorder within a column
 // writes {position}.
 
+import { useRef } from 'react';
 import {
   DndContext,
   DragOverlay,
@@ -18,6 +19,7 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 import { CalendarClock, CalendarDays, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { FlipList } from '@/components/ui/flip-list';
 import {
   ProjectResponse,
   TaskResponse,
@@ -44,10 +46,16 @@ import { WaitingOnPill } from '@/components/dashboard/waiting-on-pill';
 import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
 import { useCurrentUserId } from '@/lib/hooks/use-current-user-id';
 import { waitingOnPeople } from '@/lib/task-questions';
+import { settleDrop } from '@/lib/settle-drop';
 import { cn } from '@/lib/utils';
 import { TaskViewProperties } from './task-views';
 import { ColumnShowMore } from './column-show-more';
-import { columnDroppableId, useStatusColumnsDnd } from './use-status-dnd';
+import {
+  MAX_GLIDING_TASKS,
+  NO_LAYOUT_ANIMATION,
+  columnDroppableId,
+  useStatusColumnsDnd,
+} from './use-status-dnd';
 
 export const BOARD_COL_WIDTH = 280;
 
@@ -105,11 +113,12 @@ function TaskCard({
 
   return (
     <div
+      data-lifted={dragOverlay || undefined}
       className={cn(
-        'group/card rounded-lg border border-border/60 bg-card px-2.5 py-3 shadow-xs transition-colors',
+        'group/card rounded-lg border border-border/60 bg-card px-2.5 py-3 shadow-xs',
         dragOverlay
-          ? 'rotate-1 shadow-lg'
-          : 'cursor-pointer hover:border-foreground/15 hover:bg-accent/30',
+          ? 'motion-lift rotate-(--motion-tilt) opacity-90 shadow-lg'
+          : 'cursor-pointer transition-colors hover:border-foreground/15 hover:bg-accent/30',
       )}
       onClick={dragOverlay ? undefined : () => onEdit(task)}
     >
@@ -203,12 +212,16 @@ function SortableTaskCard(props: {
   readOnly?: boolean;
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
-    useSortable({ id: props.task.id, disabled: props.readOnly });
+    useSortable({
+      id: props.task.id,
+      disabled: props.readOnly,
+      animateLayoutChanges: NO_LAYOUT_ANIMATION,
+    });
 
   if (props.readOnly) {
     // No drag, no context menu: the card only opens.
     return (
-      <div ref={setNodeRef}>
+      <div ref={setNodeRef} data-flip={props.task.id}>
         <TaskCard {...props} />
       </div>
     );
@@ -226,6 +239,8 @@ function SortableTaskCard(props: {
     >
       <div
         ref={setNodeRef}
+        data-flip={props.task.id}
+        data-flip-held={isDragging || undefined}
         style={{ transform: CSS.Transform.toString(transform), transition }}
         className={cn(isDragging && 'opacity-30')}
         {...attributes}
@@ -309,13 +324,14 @@ function BoardColumn({
       <SortableContext items={taskIds} strategy={verticalListSortingStrategy}>
         <div
           ref={setNodeRef}
+          data-flip-box={status}
           className={cn(
             'custom-scrollbar flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto rounded-lg p-1 transition-colors',
             isOver && 'bg-accent/60',
           )}
         >
           {taskIds.length === 0 && !isOver && (
-            <p className="py-8 text-center text-xs text-muted-foreground">No tasks</p>
+            <p data-flip={`none:${status}`} className="py-8 text-center text-xs text-muted-foreground">No tasks</p>
           )}
           {taskIds.map((taskId) => {
             const task = tasksById.get(taskId);
@@ -339,6 +355,7 @@ function BoardColumn({
             );
           })}
           <ColumnShowMore
+            status={status}
             variant="board"
             total={total}
             visible={taskIds.length}
@@ -391,6 +408,7 @@ export function TaskBoard({
   const {
     columns,
     visibleColumns,
+    order,
     expanded,
     toggleExpanded,
     tasksById,
@@ -400,6 +418,7 @@ export function TaskBoard({
     dndHandlers,
   } = useStatusColumnsDnd(tasks, onPatch, manualOrder);
   const viewerId = useCurrentUserId(useAgentDashboard().api);
+  const boardRef = useRef<HTMLDivElement>(null);
 
   return (
     <DndContext
@@ -407,34 +426,36 @@ export function TaskBoard({
       collisionDetection={collisionDetection}
       {...dndHandlers}
     >
-      <div className="flex h-full gap-3">
-        {STATUS_ORDER.map((status) => (
-          <BoardColumn
-            key={status}
-            status={status}
-            taskIds={visibleColumns[status]}
-            total={columns[status].length}
-            expanded={expanded.has(status)}
-            onToggleExpanded={toggleExpanded}
-            tasksById={tasksById}
-            projects={projects}
-            parentById={parentById}
-            childProgressMap={childProgressMap}
-            display={display}
-            onEdit={onEdit}
-            onPatch={onPatch}
-            onDelete={onDelete}
-            onStartSession={onStartSession}
-            onCreateAutomation={onCreateAutomation}
-            onCreate={onCreate}
-            canEdit={canEdit}
-            viewerId={viewerId}
-          />
-        ))}
-      </div>
-      <DragOverlay dropAnimation={null}>
+      <FlipList listRef={boardRef} order={order} most={MAX_GLIDING_TASKS}>
+        <div ref={boardRef} className="flex h-full gap-3">
+          {STATUS_ORDER.map((status) => (
+            <BoardColumn
+              key={status}
+              status={status}
+              taskIds={visibleColumns[status]}
+              total={columns[status].length}
+              expanded={expanded.has(status)}
+              onToggleExpanded={toggleExpanded}
+              tasksById={tasksById}
+              projects={projects}
+              parentById={parentById}
+              childProgressMap={childProgressMap}
+              display={display}
+              onEdit={onEdit}
+              onPatch={onPatch}
+              onDelete={onDelete}
+              onStartSession={onStartSession}
+              onCreateAutomation={onCreateAutomation}
+              onCreate={onCreate}
+              canEdit={canEdit}
+              viewerId={viewerId}
+            />
+          ))}
+        </div>
+      </FlipList>
+      <DragOverlay dropAnimation={settleDrop}>
         {activeTask ? (
-          <div style={{ width: BOARD_COL_WIDTH - 24 }} className="cursor-grabbing opacity-90">
+          <div style={{ width: BOARD_COL_WIDTH - 24 }} className="cursor-grabbing">
             <TaskCard
               task={activeTask}
               projects={projects}

@@ -43,6 +43,7 @@ export function TeamSubGroup({
     <div>
       <button
         type="button"
+        data-flip={`team:${label}`}
         onClick={onToggle}
         aria-expanded={expanded}
         className="group/label flex w-full cursor-pointer select-none items-center gap-1 py-0.5 pl-3 pr-2 text-left"

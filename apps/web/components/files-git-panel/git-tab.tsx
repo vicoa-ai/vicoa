@@ -27,6 +27,7 @@ import { DiffView } from './diff-view';
 import { cn } from '@/lib/utils';
 import { Collapse, CollapseOf } from '@/components/ui/collapse';
 import { FLIP_MAX_ROWS, FlipList } from '@/components/ui/flip-list';
+import { RollingNumber } from '@/components/ui/rolling-number';
 import { useFadeOnChange } from '@/lib/hooks/use-fade-on-change';
 import { useRevealClass } from '@/lib/hooks/use-reveal-class';
 import { useChanged } from '@/lib/hooks/use-changed';
@@ -583,8 +584,8 @@ function DiffFileSection({
           </span>
         )}
         <span className="text-[10px] font-mono flex-shrink-0">
-          <span className="text-emerald-600 dark:text-emerald-400">+{entry.additions}</span>
-          <span className="ml-1 text-red-600 dark:text-red-400">-{entry.deletions}</span>
+          <span className="text-emerald-600 dark:text-emerald-400"><RollingNumber prefix="+" value={entry.additions} /></span>
+          <span className="ml-1 text-red-600 dark:text-red-400"><RollingNumber prefix="-" value={entry.deletions} /></span>
         </span>
         {pending ? (
           <span className="motion-pop-in flex flex-shrink-0">

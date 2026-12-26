@@ -60,6 +60,9 @@ import {
 } from '@/lib/backend-api';
 import { projectIconSrc } from '@/lib/project-icons';
 import { PrincipalAvatar } from '@/components/ui/principal-avatar';
+import { RollingNumber } from '@/components/ui/rolling-number';
+import { TextSwap } from '@/components/ui/swap';
+import { useChanged } from '@/lib/hooks/use-changed';
 import {
   principalDisplayName,
   principalForAvatar,
@@ -262,12 +265,19 @@ export function StatusIcon({
   inheritColor?: boolean;
 }) {
   const glyph = STATUS_GLYPHS[status];
+  const changed = useChanged(status);
   return (
     <svg
+      key={status}
       viewBox="0 0 16 16"
       fill="none"
       aria-hidden="true"
-      className={cn(className, inheritColor ? '' : STATUS_CONFIG[status].iconColor, 'shrink-0')}
+      className={cn(
+        className,
+        inheritColor ? '' : STATUS_CONFIG[status].iconColor,
+        'shrink-0',
+        changed && 'motion-pop-in',
+      )}
     >
       {glyph.fill >= 1 ? (
         <circle cx={GLYPH_MID} cy={GLYPH_MID} r={GLYPH_MID - 1} fill="currentColor" />
@@ -333,11 +343,13 @@ export function PriorityIcon({
 }) {
   const level = PRIORITY_LEVEL[priority];
   const color = inheritColor ? '' : PRIORITY_CONFIG[priority].color;
+  const changed = useChanged(priority);
   return (
     <svg
+      key={priority}
       viewBox="0 0 16 16"
       aria-hidden="true"
-      className={cn('h-3.5 w-3.5 shrink-0', color, className)}
+      className={cn('h-3.5 w-3.5 shrink-0', color, className, changed && 'motion-pop-in')}
     >
       {level === 0 ? (
         <path d="M3.5 8h9" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" />
@@ -584,7 +596,7 @@ export function StatusPickerPill({
       trigger={
         <PillButton>
           <StatusIcon status={status} className="h-3.5 w-3.5" />
-          <span className="truncate">{STATUS_CONFIG[status].label}</span>
+          <TextSwap className="truncate">{STATUS_CONFIG[status].label}</TextSwap>
         </PillButton>
       }
     >
@@ -621,7 +633,7 @@ export function PriorityPickerPill({
       trigger={
         <PillButton>
           <PriorityIcon priority={priority} />
-          <span className="truncate">{PRIORITY_CONFIG[priority].label}</span>
+          <TextSwap className="truncate">{PRIORITY_CONFIG[priority].label}</TextSwap>
         </PillButton>
       }
     >
@@ -1344,6 +1356,7 @@ export function ProgressRing({
           // back starts it at 12 o'clock.
           pathLength={1}
           strokeDasharray={`${share} 1`}
+          className="transition-[stroke-dasharray] duration-(--motion-slide)"
           transform="rotate(-90 8 8)"
         />
       )}
@@ -1358,7 +1371,7 @@ export function ChildProgressChip({ done, total }: { done: number; total: number
     <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-muted/60 px-1.5 py-0.5">
       <ProgressRing done={done} total={total} size={14} />
       <span className="text-[11px] font-medium tabular-nums text-muted-foreground">
-        {done}/{total}
+        <RollingNumber value={done} />/<RollingNumber value={total} />
       </span>
     </span>
   );
@@ -1509,7 +1522,9 @@ export function StatusHeading({ status, count }: { status: TaskStatus; count: nu
         <StatusIcon status={status} className="h-3 w-3" />
         {STATUS_CONFIG[status].label}
       </span>
-      <span className="text-xs text-muted-foreground">{count}</span>
+      <span className="text-xs text-muted-foreground">
+        <RollingNumber value={count} />
+      </span>
     </div>
   );
 }
