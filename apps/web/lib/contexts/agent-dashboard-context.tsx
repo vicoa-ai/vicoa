@@ -293,7 +293,7 @@ export function AgentDashboardProvider({ children }: AgentDashboardProviderProps
   }, [api]);
 
   // Function to manually update a specific instance status
-  const updateInstanceStatus = (instanceId: string, status: string, latestMessage?: string) => {
+  const updateInstanceStatus = useCallback((instanceId: string, status: string, latestMessage?: string) => {
     setRecentInstances(prevInstances => {
       // Create a completely new array to ensure React detects the change
       const updated = [...prevInstances].map(instance => {
@@ -314,7 +314,7 @@ export function AgentDashboardProvider({ children }: AgentDashboardProviderProps
       return updated;
     });
 
-  };
+  }, []);
 
   const updateInstance = (instanceId: string, updates: Partial<AgentInstanceResponse>) => {
     setRecentInstances((prevInstances) =>
@@ -326,9 +326,9 @@ export function AgentDashboardProvider({ children }: AgentDashboardProviderProps
     );
   };
 
-  const removeInstance = (instanceId: string) => {
+  const removeInstance = useCallback((instanceId: string) => {
     setRecentInstances((prevInstances) => prevInstances.filter((instance) => instance.id !== instanceId));
-  };
+  }, []);
 
   // Coalesce new-message patches during streaming bursts. Agent streaming can
   // produce 10-50 msg/s; without buffering, each one triggers a fresh sidebar

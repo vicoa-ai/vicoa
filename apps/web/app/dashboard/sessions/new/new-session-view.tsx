@@ -343,25 +343,24 @@ function composeTaskPrompt(
   return parts.join('\n\n').trim();
 }
 
-/** A worktree to preselect once `directory` lands on the project's folder
- * — from the sidebar's per-worktree "+" or from normalising a typed worktree
- * path back to its repo. */
-interface PendingWorktreePreselect {
+/** The worktree choice to preselect once `directory` lands on the project's
+ * folder. */
+type PendingWorktreePreselect = {
   /** The `directory` value the preselect belongs to (the project's folder). */
   directory: string;
-  path: string;
-  branch: string;
-}
+} & ({ mode: 'existing'; path: string; branch: string } | { mode: 'new'; path: null; branch: null });
 
 function readWorktreePreselect(params: URLSearchParams): PendingWorktreePreselect | null {
   const directory = params.get('directory');
+  if (!directory) return null;
+  if (params.get('worktree') === 'new') return { directory, mode: 'new', path: null, branch: null };
   const branch = params.get('worktreeBranch');
-  if (!directory || !branch) return null;
+  if (!branch) return null;
   // Older links carried the worktree itself as `directory`; keep them working
   // — the normalisation effect moves the chip onto the project once the daemon
   // reports the repo's main path.
   const path = params.get('worktreePath') ?? directory;
-  return { directory, path, branch };
+  return { directory, mode: 'existing', path, branch };
 }
 
 /** Where a session started: the machine and folder it runs in. Null for a new
@@ -378,15 +377,17 @@ export interface StartedIn {
  *  the folder taken from `params` instead of the URL, its own draft, and the
  *  session handed to `onStarted` instead of navigated to. */
 export interface NewSessionEmbed {
-  /** The same keys the page reads off its URL (`directory`, `machineId`,
-   *  `worktreePath`, `worktreeBranch`, `agent`). Keep it the same object
-   *  across renders. */
+  /** The same keys the page reads off its URL. Keep it the same object across
+   *  renders. */
   params: URLSearchParams;
   draftKey: string;
   /** This composer is the one in use: the window-wide shortcut and paste go
    *  to it. */
   focused: boolean;
   onStarted: (instanceId: string, startedIn: StartedIn | null) => void;
+  /** Shown without being asked for: not tracked as viewed, and its setup not
+   *  saved as the last one, until a prompt is written. */
+  unasked?: boolean;
 }
 
 function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
@@ -398,6 +399,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
   const onStartedRef = useRef(embed?.onStarted);
   onStartedRef.current = embed?.onStarted;
   const embedded = embed !== undefined;
+  const unasked = embed?.unasked ?? false;
   // `?directory=` preselects the project folder (the sidebar's per-project "+").
   // Held in a ref and consumed once, so a later machine reload falls back to
   // that machine's own default instead of snapping back to the link's folder.
@@ -512,6 +514,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
   // over between visits.
   const [newWorktreeName, setNewWorktreeName] = useState('');
   const [prompt, setPrompt] = useState('');
+  const inUse = !unasked || prompt.trim() !== '';
   // Chat history carried over by a fork, shown as a removable composer chip and
   // prepended to the first message on submit.
   const [forkContext, setForkContext] = useState<ForkContext | null>(null);
@@ -1096,7 +1099,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
         // on a different machine would silently point the carried directory at
         // a path that doesn't exist there.
         const pendingMachineId = pendingMachineRef.current;
-        pendingMachineRef.current = null;
+        if (!unasked) pendingMachineRef.current = null;
         const pendingMachineMatch = pendingMachineId
           ? sorted.find((m) => m.machine_id === pendingMachineId)
           : undefined;
@@ -1109,7 +1112,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
             : firstOnline ?? sorted[0]);
         setSelectedMachineId(preferredMachine.machine_id);
         const pendingDirectory = pendingDirectoryRef.current;
-        pendingDirectoryRef.current = null;
+        if (!unasked) pendingDirectoryRef.current = null;
         const projectLinked = pendingProjectLinkRef.current !== null;
         pendingProjectLinkRef.current = null;
         // Restore the directory last used on THIS machine (persisted per
@@ -1167,7 +1170,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
     } finally {
       setIsLoadingMachines(false);
     }
-  }, [api, isMachineOnline, sortMachinesOnlineFirst]);
+  }, [api, unasked, isMachineOnline, sortMachinesOnlineFirst]);
 
   const silentRefreshMachines = useCallback(async () => {
     if (!api) return;
@@ -1206,9 +1209,9 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
   // a machine they can launch on. `isLoadingMachines` can't gate it: it is still
   // false before the request starts.
   useEffect(() => {
-    if (!machineListReceived) return;
+    if (!machineListReceived || !inUse) return;
     trackNewSessionViewed(machineState, machines.length);
-  }, [machineListReceived, machineState, machines.length]);
+  }, [machineListReceived, inUse, machineState, machines.length]);
 
   // Re-arm the once-per-mount guards so a later visit is measured again.
   useEffect(() => resetNewSessionGuards, []);
@@ -1474,7 +1477,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
     const preselect = pendingWorktreeRef.current;
     if (preselect && preselect.directory === directory) {
       pendingWorktreeRef.current = null;
-      setWorktreeMode('existing');
+      setWorktreeMode(preselect.mode);
       setSelectedWorktreePath(preselect.path);
       setSelectedWorktreeBranch(preselect.branch);
       return;
@@ -1517,8 +1520,9 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
   // the selected one, as the cold-nav path does.
   const worktreePathParam = searchParams.get('worktreePath');
   const worktreeBranchParam = searchParams.get('worktreeBranch');
+  const worktreeParam = searchParams.get('worktree');
   const directoryLinkKey = directoryParam
-    ? `${machineIdParam ?? ''}|${directoryParam}|${worktreePathParam ?? ''}|${worktreeBranchParam ?? ''}`
+    ? `${machineIdParam ?? ''}|${directoryParam}|${worktreePathParam ?? ''}|${worktreeBranchParam ?? ''}|${worktreeParam ?? ''}`
     : null;
   const appliedDirectoryLinkRef = useRef<string | null>(directoryLinkKey);
   // The project link last applied (below). Each kind of link clears the
@@ -1591,7 +1595,11 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
   // hydration so the empty pre-load state never overwrites the stored setup, and
   // `savePersistedSelection` merges so this leaves the agent fields untouched.
   useEffect(() => {
-    if (!hydratedRef.current) return;
+    if (!hydratedRef.current || !inUse) return;
+    // From here a machine load restores the saved setup, so the link must not
+    // win over it.
+    pendingMachineRef.current = null;
+    pendingDirectoryRef.current = null;
     savePersistedSelection({
       lastMachineId: selectedMachineId,
       lastDirectory: directory,
@@ -1600,7 +1608,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
           ? undefined
           : { mode: worktreeMode, path: selectedWorktreePath, branch: selectedWorktreeBranch },
     });
-  }, [selectedMachineId, directory, worktreeMode, selectedWorktreePath, selectedWorktreeBranch]);
+  }, [inUse, selectedMachineId, directory, worktreeMode, selectedWorktreePath, selectedWorktreeBranch]);
 
   // ⌘L (Ctrl+L on Windows) focuses the prompt — same shortcut the chat page
   // uses (desktop only; rebindable in Settings → Keyboard shortcuts). Capture
@@ -2354,6 +2362,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
     const target = joinSubpath(root, subpath);
     pendingWorktreeRef.current = {
       directory: target,
+      mode: 'existing',
       path: worktree.path,
       branch: worktree.branch,
     };

@@ -7,7 +7,7 @@ import { forgetSession } from '@/lib/session-cache';
 import { announceSessionGone } from '@/lib/workspace/session-signals';
 
 export function useSessionOperations() {
-  const { api, refreshData } = useAgentDashboard();
+  const { api, refreshData, updateInstanceStatus, removeInstance } = useAgentDashboard();
 
   const renameSession = useCallback(async (sessionId: string, newName: string) => {
     if (!api) {
@@ -35,13 +35,19 @@ export function useSessionOperations() {
     try {
       await api.deleteAgentInstance(sessionId);
       forgetSession(sessionId);
+      removeInstance(sessionId);
       announceSessionGone(sessionId);
       await refreshData();
     } catch (error) {
       console.error('Failed to delete session:', error);
       toast.error("Couldn't delete session");
     }
-  }, [api, refreshData]);
+  }, [api, refreshData, removeInstance]);
+
+  const closeArchived = useCallback((sessionId: string) => {
+    updateInstanceStatus(sessionId, 'COMPLETED');
+    announceSessionGone(sessionId);
+  }, [updateInstanceStatus]);
 
   // The session menus call this Archive, so the failure says so. Resolves to
   // whether it worked, so a caller moves the session's task only after it.
@@ -53,7 +59,7 @@ export function useSessionOperations() {
 
     try {
       await api.updateAgentStatus(sessionId, { status: 'COMPLETED' });
-      announceSessionGone(sessionId);
+      closeArchived(sessionId);
       await refreshData();
       return true;
     } catch (error) {
@@ -61,7 +67,7 @@ export function useSessionOperations() {
       toast.error("Couldn't archive session", { description: refusalReason(error) });
       return false;
     }
-  }, [api, refreshData]);
+  }, [api, refreshData, closeArchived]);
 
   /** Archive several sessions at once — one round-trip for the lot, not one
    *  per session — and let the caller decide when to refresh. Rejects on the
@@ -73,12 +79,12 @@ export function useSessionOperations() {
     await Promise.all(
       sessions.map((s) => api.updateAgentStatus(s.id, { status: 'COMPLETED' })),
     );
-    for (const s of sessions) announceSessionGone(s.id);
+    for (const s of sessions) closeArchived(s.id);
     const failed = await applyStandingAnswerToTasks(api, sessions);
     if (failed.length > 0) {
       toast.error(failed.length === 1 ? "Couldn't update the task" : "Couldn't update the tasks");
     }
-  }, [api]);
+  }, [api, closeArchived]);
 
   const markAsUnread = useCallback(async (sessionId: string) => {
     if (!api) {

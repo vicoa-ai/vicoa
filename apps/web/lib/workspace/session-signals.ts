@@ -1,5 +1,7 @@
 'use client';
 
+import { workspaceIsIn, type MachineFolder } from './workspace-key';
+
 /**
  * What the rest of the app tells an open workspace about sessions, without
  * either side importing the other. The sidebar and the session operations
@@ -27,6 +29,7 @@ function channel<T>() {
 
 const opened = channel<string>();
 const gone = channel<string>();
+const folderGone = channel<{ folder: MachineFolder; href: string }>();
 
 /**
  * The user asked for this session (a sidebar row, say). The page's URL is how
@@ -84,4 +87,14 @@ export function announceSessionGone(instanceId: string): void {
 
 export function onSessionGone(listener: Listener<string>): () => void {
   return gone.listen(listener);
+}
+
+export function leaveWorkspacesIn(folder: MachineFolder, href: string): void {
+  folderGone.emit({ folder, href });
+}
+
+export function onWorkspaceFolderGone(workspaceKey: string, leave: (href: string) => void): () => void {
+  return folderGone.listen(({ folder, href }) => {
+    if (workspaceIsIn(workspaceKey, folder)) leave(href);
+  });
 }

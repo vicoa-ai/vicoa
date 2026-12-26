@@ -1,13 +1,7 @@
 import { canonicalPath } from '@/lib/project-paths';
 import { isClosedByDesign, resolveLiveState } from '@/lib/session-liveness';
 import { rollupOf, type RollupSession } from './rollup';
-import { workspaceOfRow, type SessionRowFields } from './workspace-key';
-
-export interface MachineFolder {
-  machineId: string;
-  /** `~` allowed. */
-  path: string;
-}
+import { workspaceOfRow, type MachineFolder, type SessionRowFields } from './workspace-key';
 
 /** The session to open a workspace on one of `folders` through, so a new chat
  *  can be added there: a workspace has no URL but its sessions'. Null when none
