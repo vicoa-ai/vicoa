@@ -9,7 +9,9 @@ import { useWorkspaceFiles } from '@/components/files-git-panel/use-workspace-fi
 import { ancestorPaths } from '@/components/files-git-panel/tree';
 import { useTerminalSessions } from '@/components/terminal-pane/terminal-sessions';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { closePage, focusPage, openPage, takesLinkTo } from '@/lib/browser/pages';
 import { clearAnnotationHandoff } from '@/lib/chat-annotations';
+import { getDesktopBrowserBridge } from '@/lib/desktop-browser';
 import { clearPromptDraft, newChatDraftKey } from '@/lib/new-session-draft';
 import { toast } from '@/lib/toast';
 import { getDesktopConfig } from '@/lib/runtime-config';
@@ -17,8 +19,10 @@ import {
   activateTab,
   allGroups,
   closeTab as closeLayoutTab,
+  findGroup,
   findTabById,
   isSideGroup,
+  newId,
   openBeside as openLayoutBeside,
   openInGroup,
   openTab,
@@ -28,6 +32,7 @@ import {
   type WorkspaceLayout,
 } from '@/lib/workspace/layout';
 import { treeStorageKey } from '@/lib/workspace/persist';
+import { onOpenUrlRequest } from '@/lib/workspace/session-signals';
 import { terminalsKeyOf, type WorkspaceIdentity } from '@/lib/workspace/workspace-key';
 import { useWorkspaceShortcuts } from './use-workspace-shortcuts';
 import { useWorkspaceGit } from './use-workspace-git';
@@ -349,12 +354,50 @@ export function useWorkspaceApi(input: WorkspaceApiInput): WorkspaceRuntime {
   const clearReveal = useCallback(() => setReveal(null), []);
   const layoutRef = useRef(layout);
   layoutRef.current = layout;
+
+  const canUseBrowser = identity.hasFolder && input.isOwner && getDesktopBrowserBridge() !== null;
+  const newBrowser = useCallback<WorkspaceApi['newBrowser']>(
+    (fromGroupId, { here = false, url, background = false } = {}) => {
+      if (!canUseBrowser) return;
+      const browserId = newId('b');
+      const ref: TabRef = { kind: 'browser', browserId };
+      if (url) openPage(browserId, url);
+      update((l) => {
+        const inView = findGroup(l.root, fromGroupId)?.activeTabId;
+        const next = here ? openInGroup(l, ref, fromGroupId) : openLayoutBeside(l, ref, fromGroupId);
+        return background && inView ? activateTab(next, inView) : next;
+      });
+      if (!url) focusPage(browserId);
+    },
+    [canUseBrowser, update],
+  );
+  const openWebPage = useCallback(
+    (url: string, fromGroupId: string) => {
+      if (!canUseBrowser) return false;
+      const tabs = allGroups(layoutRef.current.root).flatMap((g) => g.tabs);
+      for (const { ref } of tabs) {
+        if (ref.kind !== 'browser' || !takesLinkTo(ref.browserId, url)) continue;
+        openPage(ref.browserId, url);
+        update((l) => openLayoutBeside(l, ref, fromGroupId));
+        return true;
+      }
+      newBrowser(fromGroupId, { url });
+      return true;
+    },
+    [canUseBrowser, newBrowser, update],
+  );
+  useEffect(
+    () => onOpenUrlRequest((url) => openWebPage(url, layoutRef.current.focusedGroupId)),
+    [openWebPage],
+  );
+
   const closeTabNow = useCallback(
     (tabId: string) => {
       const hit = findTabById(layoutRef.current.root, tabId);
       // Closing a terminal's tab ends its shell; closing a new chat drops
       // what was written in it.
       if (hit?.tab.ref.kind === 'terminal') closeTerminal(terminalKey, hit.tab.ref.terminalId);
+      if (hit?.tab.ref.kind === 'browser') closePage(hit.tab.ref.browserId);
       if (hit?.tab.ref.kind === 'new-chat') {
         const draftKey = newChatDraftKey(hit.tab.ref.draftId);
         clearPromptDraft(draftKey);
@@ -444,6 +487,9 @@ export function useWorkspaceApi(input: WorkspaceApiInput): WorkspaceRuntime {
       terminalKey,
       newTerminal: openTerminal,
       focusTerminal: focusWorkspaceTerminal,
+      canUseBrowser,
+      newBrowser,
+      openWebPage,
       reportAgentWorking,
       openFileSearch,
     }),
@@ -485,6 +531,9 @@ export function useWorkspaceApi(input: WorkspaceApiInput): WorkspaceRuntime {
       terminalKey,
       openTerminal,
       focusWorkspaceTerminal,
+      canUseBrowser,
+      newBrowser,
+      openWebPage,
       reportAgentWorking,
       openFileSearch,
     ],

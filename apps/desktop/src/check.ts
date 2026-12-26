@@ -7,6 +7,7 @@ import * as fs from 'node:fs';
 import * as http from 'node:http';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { browserUserAgent, isPageUrl, loopbackEndpoint, parseChords } from './browser-address';
 import { isOlderVersion, launcherTargetIsStale, parseCliVersionOutput } from './cli-link';
 import { getWriteKey, normalizeBaseUrl, withoutWriteKey, withWriteKey } from './credentials';
 import {
@@ -29,6 +30,28 @@ import {
   resolveDaemonEnv,
   shellVarsForDaemon,
 } from './resolve-path';
+
+// --- browser tabs -----------------------------------------------------------
+assert.ok(isPageUrl('http://localhost:3000') && isPageUrl('https://a.dev') && isPageUrl('about:blank'));
+for (const url of ['file:///etc/passwd', 'javascript:alert(1)', 'chrome://version', 'about:config', '', 'localhost:3000']) {
+  assert.equal(isPageUrl(url), false, `${url} is not a page`);
+}
+assert.deepEqual(loopbackEndpoint('http://localhost:3000/a'), { host: 'localhost', port: 3000 });
+assert.deepEqual(loopbackEndpoint('https://app.localhost'), { host: 'localhost', port: 443 });
+assert.deepEqual(loopbackEndpoint('http://[::1]:5173'), { host: '::1', port: 5173 });
+for (const url of ['http://example.com', 'http://192.168.1.1:80', 'http://localhost.example.com', 'ftp://localhost']) {
+  assert.equal(loopbackEndpoint(url), null, `${url} is not on this computer`);
+}
+assert.equal(
+  browserUserAgent(
+    'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Vicoa/0.2.16 Chrome/150.0.0.0 Electron/43.1.0 Safari/537.36',
+  ),
+  'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36',
+);
+assert.deepEqual(parseChords([{ code: 'KeyL', meta: true }, { code: 1 }, null, 'x']), [
+  { code: 'KeyL', meta: true, ctrl: false, alt: false, shift: false },
+]);
+assert.deepEqual(parseChords('nonsense'), []);
 
 // --- resolveDaemonCommand ---------------------------------------------------
 assert.deepEqual(resolveDaemonCommand({}), ['vicoa'], 'default command is vicoa on PATH');

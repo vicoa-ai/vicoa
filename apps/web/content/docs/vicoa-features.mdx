@@ -626,16 +626,49 @@ and what you open from it goes in tabs beside it.
   own. A new chat with that text opens beside the one you are in, on the same
   agent and folder, and the session it starts stays there.
 - The **+** at the end of a tab strip opens a new **Chat**, **Files**, a
-  **Terminal**, the project's **Tasks** or **Changes** as a tab in that strip.
-  The empty side panel offers the same five. **Tasks** lists the project's tasks with the Tasks
-  page's Filter, Display and **New task**, as a list or a board. Click a task
-  to open it beside the list.
+  **Terminal**, the project's **Tasks** or **Changes** as a tab in that strip,
+  and in the desktop app a **Browser**. The empty side panel offers the same.
+  **Tasks** lists the project's tasks with the Tasks page's Filter, Display and
+  **New task**, as a list or a board. Click a task to open it beside the list.
 - In the desktop app each has a shortcut, shown in the **+** menu:
   `Cmd+Shift+N` a new chat, `Cmd+Shift+F` Files, `Cmd+Shift+T` a terminal,
-  `Cmd+Shift+O` Tasks and `Cmd+Shift+D` Changes (`Ctrl` for `Cmd` on Windows
-  and Linux). A new chat opens with the other chats, the rest beside the chat
+  `Cmd+Shift+B` a browser tab, `Cmd+Shift+O` Tasks and `Cmd+Shift+D` Changes
+  (`Ctrl` for `Cmd` on Windows and Linux). A new chat opens with the other chats, the rest beside the chat
   you are in. Change them in **Settings → Keyboard shortcuts**.
 - The panel button at the top right shows or hides what sits beside the chat.
+
+### Browser Tabs
+
+In the desktop app a web page opens in a tab beside the chat, so you can watch
+the app an agent is working on.
+
+- Click a `localhost` link in a chat, or `Cmd`+click one in a terminal
+  (`Ctrl`+click on Windows and Linux), and it opens in a browser tab. A second
+  link to the same server reuses that tab.
+- Other links open in your default browser, where you are signed in. To have them
+  open in a browser tab too, set **Settings → General → Open links in** to
+  **Vicoa**.
+- `Cmd`+click a link in a chat (`Ctrl`+click on Windows and Linux) to open it in
+  the other one: a browser tab instead of your default browser, or the reverse.
+- Type or paste any address in the tab's address bar to open it there.
+- If nothing runs at a `localhost` address yet, the tab waits and opens the page
+  by itself once the server is up.
+- The camera button adds a screenshot of the page to the message you are
+  writing.
+- The **⋯** menu has find in page, zoom, developer tools and **Open in default
+  browser**.
+- While you are in a page, the keys every browser has act on the page: `Cmd+L`
+  the address bar, `Cmd+R` reload, `Cmd+F` find in page, `Cmd+[` and `Cmd+]`
+  back and forward, `Cmd++`, `Cmd+-` and `Cmd+0` zoom. Press `Cmd+L` twice to
+  get back to the chat. `Cmd+K` goes to the web page; the other Vicoa shortcuts
+  work as usual.
+- Pages keep their own cookies and sign-ins, apart from your other browsers.
+  Closing Vicoa keeps the tabs. A page you haven't looked at for half an hour is
+  unloaded to free memory, and loads again when you return to it. So is the one
+  out of view the longest when more than four are open. A page you typed in, or
+  that is playing sound or downloading, stays.
+- When a session runs on another computer, its `localhost` is that computer's.
+  The tab says so instead of showing what runs on yours.
 
 ### Several Chats in a Workspace
 
@@ -663,13 +696,13 @@ Each workspace remembers its tabs and splits on this device.
 ### Before the Session Starts
 
 The New Session page has the same side panel, for the folder you picked:
-**Files**, a **Terminal**, the project's **Tasks** or **Changes**, in tabs and
-splits as in a workspace. Each folder keeps its own tabs. **Start session** on
+**Files**, a **Terminal**, the project's **Tasks** or **Changes**, and in the
+desktop app a **Browser**, in tabs and splits as in a workspace. Each folder keeps its own tabs. **Start session** on
 a task there picks the task in the new-session box. Start the session with
 the panel open and its tabs go along into the side panel of the session's
 workspace. A terminal moves there with its shell still running (a session
-started in a new worktree leaves it on the page); the other tabs stay open on the page
-too.
+started in a new worktree leaves it on the page), and a browser tab moves there
+with its page; the other tabs stay open on the page too.
 
 ### Workspaces in the Sidebar
 

@@ -61,6 +61,7 @@ import { SidebarUsage } from '@/components/dashboard/sidebar-usage';
 import { GlobalUsageProvider } from '@/lib/contexts/global-usage-context';
 import { DeferredPaywall } from '@/components/dashboard/deferred-paywall';
 import { DesktopSettingsSidebar, DESKTOP_LAST_APP_PATH_KEY } from '@/components/dashboard/desktop-settings-sidebar';
+import { BrowserLayer } from '@/components/browser/browser-layer';
 import { TerminalSessionsProvider, useTerminalSessions } from '@/components/terminal-pane/terminal-sessions';
 import { matchesShortcut, comboKeycaps, getShortcutCombo } from '@/lib/desktop-shortcuts';
 import { SearchPalette } from '@/components/dashboard/search-palette';
@@ -1177,6 +1178,7 @@ export default function DashboardLayout({
         />
         </GlobalUsageProvider>
         </TerminalSessionsProvider>
+        <BrowserLayer />
       </DashboardNavigationContext.Provider>
     </AgentDashboardProvider>
   );

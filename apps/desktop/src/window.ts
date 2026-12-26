@@ -16,6 +16,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { readShellState, updateShellState, type PersistedWindowState } from './shell-state';
 import { getSetting } from './settings';
+import { allowBrowserTabs } from './browser-tabs';
 
 /** Preference key, shared with the renderer's settings snapshot. */
 export const TITLE_BAR_SETTING = 'desktop-title-bar';
@@ -217,12 +218,16 @@ export function createMainWindow(options: CreateMainWindowOptions): BrowserWindo
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      // The browser tab's pages; `allowBrowserTabs` refuses any other.
+      webviewTag: true,
       // The hidden-but-alive window (hide-on-close) is what keeps session
       // notifications flowing; Chromium's intensive timer throttling would
       // otherwise let the WS liveness/reconnect timers drift for minutes.
       backgroundThrottling: false,
     },
   });
+
+  allowBrowserTabs(win.webContents);
 
   win.once('ready-to-show', () => {
     if (saved?.maximized === true) {

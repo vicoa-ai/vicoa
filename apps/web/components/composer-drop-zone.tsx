@@ -11,7 +11,7 @@ import { droppedMention } from '@/lib/mention-drag';
  * A panel around a composer that takes drops: files and images to attach, and
  * a reference or file dragged out of a chat or the file tree. `dragging` is
  * whether one is over it, for `ComposerDropOverlay`. While it takes drops, it
- * is also a composer the file panel can add to (lib/composer-target.ts).
+ * is also a composer the side panel can add to (lib/composer-target.ts).
  */
 export function useComposerDropZone({
   enabled,
@@ -36,14 +36,15 @@ export function useComposerDropZone({
   // Enter and leave fire for every child the pointer crosses.
   const depthRef = useRef(0);
 
-  const addRef = useRef({ onDropMention, onAddAnnotation, onCommentAnnotation });
-  addRef.current = { onDropMention, onAddAnnotation, onCommentAnnotation };
+  const addRef = useRef({ onDropFiles, onDropMention, onAddAnnotation, onCommentAnnotation });
+  addRef.current = { onDropFiles, onDropMention, onAddAnnotation, onCommentAnnotation };
   useEffect(() => {
     if (!enabled) return;
     return registerComposer({
       inUse,
       sendsComments,
       addMention: (text) => addRef.current.onDropMention(text),
+      addFiles: (files) => addRef.current.onDropFiles({ files, folderPaths: [] }),
       addAnnotation: (quote) => addRef.current.onAddAnnotation(quote),
       commentAnnotation: (id, comment, send) => addRef.current.onCommentAnnotation(id, comment, send),
     });

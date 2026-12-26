@@ -26,6 +26,7 @@ import { useReferenceInfo } from '@/lib/use-reference-info';
 import { agentPrincipal, useAgentProfiles } from '@/lib/use-agent-profiles';
 import type { Tab, TabKind, TabRef } from '@/lib/workspace/layout';
 import { cn } from '@/lib/utils';
+import { BrowserLabel, BrowserTabBody } from './browser-tab';
 import { NewChatTabBody } from './new-chat';
 import {
   AutomationTabBody,
@@ -235,6 +236,7 @@ export const TAB_KINDS: Record<TabKind, TabKindDef> = {
   tasks: { Label: TasksLabel, Body: TasksTabBody },
   file: { Label: FileLabel, Body: FileTabBody, sharedBody: true },
   terminal: { Label: TerminalLabel, Body: TerminalTabBody },
+  browser: { Label: BrowserLabel, Body: BrowserTabBody },
   task: { Label: TaskLabel, Body: TaskTabBody },
   automation: { Label: AutomationLabel, Body: AutomationTabBody },
   session: { Label: ChatLabel, Body: SessionTabBody },

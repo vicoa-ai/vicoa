@@ -10,7 +10,8 @@ interface ChatFindBarProps {
   /** Changes on every ⌘F — each change refocuses and selects the input. */
   focusToken: number;
   onQueryChange: (query: string) => void;
-  matchCount: number;
+  /** Null while the first search hasn't answered. */
+  matchCount: number | null;
   /** 1-based position of the active match; 0 when there are none. */
   activeOrdinal: number;
   onNext: () => void;
@@ -21,6 +22,7 @@ interface ChatFindBarProps {
    * summary card), so it pins to the top right of the chat lane instead.
    */
   clearRight?: number;
+  label?: string;
 }
 
 // The bar's own gap from the right edge it pins to (Tailwind's `right-4`).
@@ -41,6 +43,7 @@ export function ChatFindBar({
   onPrev,
   onClose,
   clearRight = 0,
+  label = 'Find in conversation',
 }: ChatFindBarProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
@@ -85,9 +88,9 @@ export function ChatFindBar({
         value={query}
         onChange={(e) => onQueryChange(e.target.value)}
         onKeyDown={handleKeyDown}
-        placeholder="Find in conversation"
+        placeholder={label}
         className="w-44 bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
-        aria-label="Find in conversation"
+        aria-label={label}
         spellCheck={false}
         autoComplete="off"
       />
@@ -96,13 +99,13 @@ export function ChatFindBar({
           noMatches ? 'text-destructive' : 'text-muted-foreground'
         }`}
       >
-        {noMatches ? 'No results' : hasQuery ? `${activeOrdinal}/${matchCount}` : ''}
+        {noMatches ? 'No results' : hasQuery && matchCount !== null ? `${activeOrdinal}/${matchCount}` : ''}
       </span>
       <div className="flex items-center">
         <button
           type="button"
           onClick={onPrev}
-          disabled={matchCount === 0}
+          disabled={!matchCount}
           aria-label="Previous match"
           className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40 disabled:hover:bg-transparent"
         >
@@ -111,7 +114,7 @@ export function ChatFindBar({
         <button
           type="button"
           onClick={onNext}
-          disabled={matchCount === 0}
+          disabled={!matchCount}
           aria-label="Next match"
           className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40 disabled:hover:bg-transparent"
         >

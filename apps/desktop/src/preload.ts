@@ -194,6 +194,28 @@ contextBridge.exposeInMainWorld('vicoaDesktopAuth', {
   openExternal: (url: string): Promise<void> => ipcRenderer.invoke('vicoa:open-external', url),
 });
 
+// The browser tab's pages (see src/browser-tabs.ts).
+contextBridge.exposeInMainWorld('vicoaDesktopBrowser', {
+  /** The keys its pages give up, each reported as a `key` event instead. */
+  setKeys: (keys: unknown[]): void => ipcRenderer.send('vicoa:browser-set-keys', keys),
+  onEvent: (cb: (event: unknown) => void): (() => void) => {
+    const listener = (_event: unknown, pageEvent: unknown): void => cb(pageEvent);
+    ipcRenderer.on('vicoa:browser-event', listener);
+    return () => {
+      ipcRenderer.removeListener('vicoa:browser-event', listener);
+    };
+  },
+  /** Give the document the page shows now the app's thin scrollbars. */
+  styleScrollbars: (pageId: number): void => ipcRenderer.send('vicoa:browser-style-scrollbars', pageId),
+  /** What the page shows, as PNG bytes; null when there is nothing to capture. */
+  capture: (pageId: number): Promise<Uint8Array | null> =>
+    ipcRenderer.invoke('vicoa:browser-capture', pageId),
+  /** It plays sound, downloads something, or was typed in. */
+  isBusy: (pageId: number): Promise<boolean> => ipcRenderer.invoke('vicoa:browser-is-busy', pageId),
+  /** Something listens at this address of this computer. */
+  isUp: (url: string): Promise<boolean> => ipcRenderer.invoke('vicoa:browser-is-up', url),
+});
+
 // Auto-update bridge (see src/updater.ts + lib/desktop-updates.ts). Present on
 // every desktop build; the underlying checks only do real work when packaged.
 type UpdateStatus =

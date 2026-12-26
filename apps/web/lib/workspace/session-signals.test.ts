@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { leaveWorkspacesIn, onWorkspaceFolderGone } from './session-signals';
+import { leaveWorkspacesIn, onOpenUrlRequest, onWorkspaceFolderGone, requestOpenUrl } from './session-signals';
 
 describe('leaveWorkspacesIn', () => {
   it('reaches a workspace in the deleted folder only, while it is open', () => {
@@ -15,5 +15,22 @@ describe('leaveWorkspacesIn', () => {
     close();
     leaveWorkspacesIn({ machineId: 'mac', path: '/code/fix/app' }, '/next');
     expect(inside).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('requestOpenUrl', () => {
+  it('says whether a workspace took the address, so the caller can open it elsewhere', () => {
+    expect(requestOpenUrl('http://localhost:3000/')).toBe(false);
+
+    const refuses = onOpenUrlRequest(() => false);
+    expect(requestOpenUrl('http://localhost:3000/')).toBe(false);
+    refuses();
+
+    const open = vi.fn(() => true);
+    const stop = onOpenUrlRequest(open);
+    expect(requestOpenUrl('http://localhost:3000/')).toBe(true);
+    expect(open.mock.calls).toEqual([['http://localhost:3000/']]);
+    stop();
+    expect(requestOpenUrl('http://localhost:3000/')).toBe(false);
   });
 });

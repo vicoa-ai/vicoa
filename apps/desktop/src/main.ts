@@ -54,6 +54,7 @@ import {
 import { resolveDaemonEnv } from './resolve-path';
 import { startRendererServer, type RendererServer } from './renderer-server';
 import { createMainWindow, windowChrome } from './window';
+import { registerBrowserTabsIpc } from './browser-tabs';
 import { createTray, destroyTray, updateTrayDaemonState } from './tray';
 import { registerSettingsIpc } from './settings';
 import { setupAutoUpdater } from './updater';
@@ -1145,6 +1146,7 @@ async function bootstrap(): Promise<void> {
   void autoInstallCliLinkOnce();
   registerIpcHandlers();
   registerSettingsIpc();
+  registerBrowserTabsIpc();
   // Auto-update (electron-updater). Registers its renderer IPC always; only
   // schedules real checks in packaged builds. onBeforeInstall reuses the quit
   // cleanup so a Squirrel swap doesn't orphan the daemon/renderer children.

@@ -1,4 +1,5 @@
-// Terminal link activation: ⌘/Ctrl+click opens a URL in the browser.
+// Terminal link activation: ⌘/Ctrl+click opens a URL in the browser, or in a
+// browser tab beside the terminal (lib/browser/link-click.ts says which).
 //
 // Both link flavours route here — the `https?://…` text the WebLinksAddon
 // finds, and OSC 8 hyperlinks emitted by agent CLIs (wired via the
@@ -19,7 +20,10 @@
 //     the platform modifier; we match that.
 
 import { isMacPlatform } from '@/lib/desktop-shortcuts';
+import { belongsInTab } from '@/lib/browser/link-click';
+import { linkTarget } from '@/lib/link-target-pref';
 import { openExternalUrl } from '@/lib/open-external';
+import { requestOpenUrl } from '@/lib/workspace/session-signals';
 
 /** The modifier flags of a mouse/key event — all the decision needs. */
 export interface LinkModifierState {
@@ -62,6 +66,7 @@ export function shouldOpenTerminalLink(
 /** Link `activate` handler for both the WebLinksAddon and OSC 8 hyperlinks. */
 export function openTerminalLink(event: MouseEvent, uri: string): void {
   if (!shouldOpenTerminalLink(event, uri)) return;
+  if (belongsInTab(uri, linkTarget()) && requestOpenUrl(uri)) return;
   openExternalUrl(uri);
 }
 

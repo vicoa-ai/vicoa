@@ -30,6 +30,7 @@ import { ReferenceSuggestions } from '@/components/dashboard/reference-suggestio
 import { SlashCommandSuggestions } from '@/components/dashboard/slash-command-suggestions';
 import type { FileMention, ReferenceCandidate, ReferenceKind } from '@/lib/backend-api';
 import type { SlashCommand } from '@/lib/constants/slash-commands';
+import { RICH_EDITOR_ATTR } from '@/lib/desktop-shortcuts';
 import { matchFileMentions, searchableFileMentions } from '@/lib/file-mention-match';
 import { useFileMentions } from '@/lib/hooks/use-file-mentions';
 import { useReferenceCandidates } from '@/lib/hooks/use-references';
@@ -511,6 +512,7 @@ export function RichMarkdownEditor({
   return (
     <div
       ref={containerRef}
+      {...{ [RICH_EDITOR_ATTR]: '' }}
       className={cn('rich-markdown font-mono', followLinks && 'rich-markdown-follow-links', className)}
     >
       <EditorContent editor={editor} />
