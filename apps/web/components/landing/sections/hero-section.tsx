@@ -103,65 +103,63 @@ export function HeroSection({
 
   return (
     <section className="relative">
-      <div className="mx-auto max-w-[1680px] px-3 pt-1 sm:px-4">
-        <LiveDemo>
-          <div className="mx-auto max-w-7xl px-4 pb-10 pt-14 text-center text-white sm:px-6 sm:pb-12 sm:pt-16 lg:px-8">
-            <h1 className="mx-auto max-w-[16ch] text-[2.6rem] leading-[1.03] tracking-[-0.045em] sm:max-w-none sm:text-6xl lg:text-7xl xl:text-[5.25rem]">
-              {title ?? (
-                <>
-                  Run a team of coding agents
-                  <br />
-                  <DynamicPhrase />
-                </>
-              )}
-            </h1>
-            <p className="mx-auto mt-6 max-w-2xl text-base leading-relaxed text-pretty text-white/90 sm:text-lg">
-              {subtitle ?? (
-                <>
-                  Claude Code, Codex, and any other coding agents running in parallel. Start them at
-                  your desk, steer from your phone, get notified when one needs you.
-                </>
-              )}
-            </p>
+      <LiveDemo>
+        <div className="mx-auto max-w-7xl px-4 pb-9 pt-14 text-center text-white sm:px-6 sm:pb-10 sm:pt-16 lg:px-8">
+          <h1 className="mx-auto max-w-[16ch] text-[2.6rem] leading-[1.03] tracking-[-0.045em] sm:max-w-none sm:text-6xl lg:text-7xl xl:text-[5.25rem]">
+            {title ?? (
+              <>
+                Run a team of coding agents
+                <br />
+                <DynamicPhrase />
+              </>
+            )}
+          </h1>
+          <p className="mx-auto mt-6 max-w-2xl text-base leading-relaxed text-pretty text-white/90 sm:text-lg">
+            {subtitle ?? (
+              <>
+                Claude Code, Codex, and any other coding agents running in parallel. Start them at
+                your desk, steer from your phone, get notified when one needs you.
+              </>
+            )}
+          </p>
 
-            <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-              {showDownloadButton && (
-                <Link
-                  href="/download"
-                  onClick={() => posthog.capture('hero_cta_clicked', { label: `Download for ${downloadLabel}`, logged_in: !!user })}
-                  className={PRIMARY_CTA}
-                >
-                  <DownloadIcon platform={downloadPlatform} className="size-5" />
-                  Download for {downloadLabel}
-                </Link>
-              )}
-              {showSecondaryCta && (
-                <Link
-                  href={user ? '/dashboard' : '/sign-up'}
-                  onClick={() => posthog.capture('hero_cta_clicked', { label: user ? 'Web App' : 'Get Vicoa for free', logged_in: !!user })}
-                  className={user ? QUIET_CTA : PRIMARY_CTA}
-                >
-                  {user ? 'Web App' : 'Get Vicoa for free'}
-                </Link>
-              )}
-              <a
-                href={GITHUB_REPO_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label="Vicoa on GitHub"
-                title="Vicoa is open source. Star us on GitHub"
-                onClick={() => posthog.capture('hero_cta_clicked', { label: 'GitHub', logged_in: !!user })}
-                className={cn(QUIET_CTA, 'w-12 px-0')}
+          <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+            {showDownloadButton && (
+              <Link
+                href="/download"
+                onClick={() => posthog.capture('hero_cta_clicked', { label: `Download for ${downloadLabel}`, logged_in: !!user })}
+                className={PRIMARY_CTA}
               >
-                <GithubIcon className="size-5" />
-              </a>
-              {user && <PlatformAvailability size="md" buttonClassName={cn(GLASS, 'rounded-full')} />}
-            </div>
+                <DownloadIcon platform={downloadPlatform} className="size-5" />
+                Download for {downloadLabel}
+              </Link>
+            )}
+            {showSecondaryCta && (
+              <Link
+                href={user ? '/dashboard' : '/sign-up'}
+                onClick={() => posthog.capture('hero_cta_clicked', { label: user ? 'Web App' : 'Get Vicoa for free', logged_in: !!user })}
+                className={user ? QUIET_CTA : PRIMARY_CTA}
+              >
+                {user ? 'Web App' : 'Get Vicoa for free'}
+              </Link>
+            )}
+            <a
+              href={GITHUB_REPO_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Vicoa on GitHub"
+              title="Vicoa is open source. Star us on GitHub"
+              onClick={() => posthog.capture('hero_cta_clicked', { label: 'GitHub', logged_in: !!user })}
+              className={cn(QUIET_CTA, 'w-12 px-0')}
+            >
+              <GithubIcon className="size-5" />
+            </a>
+            {user && <PlatformAvailability size="md" buttonClassName={cn(GLASS, 'rounded-full')} />}
           </div>
-        </LiveDemo>
-      </div>
+        </div>
+      </LiveDemo>
 
-      <div className="mx-auto max-w-7xl space-y-14 px-4 pb-8 pt-14 sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-7xl space-y-14 px-4 pb-8 pt-10 sm:px-6 lg:px-8">
         <SupportedAgents />
         <HeroStats />
       </div>

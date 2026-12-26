@@ -1,4 +1,4 @@
-import type { DemoDiff, DemoState, DiffLine } from './demo-state';
+import type { DemoDiff, DemoItem, DemoState, DiffLine, ProjectId } from './demo-state';
 
 const same = (text: string): DiffLine => ({ kind: 'same', text });
 const add = (text: string): DiffLine => ({ kind: 'add', text });
@@ -12,258 +12,353 @@ export const DEMO_MODELS = {
   gemini: ['Gemini 3.1 Pro', 'Gemini 3.8 Flash'],
 } as const;
 
-const CART_TEST: DemoDiff = {
-  path: 'src/cart/total.test.ts',
-  lines: [
-    add("it('rounds once, after the discount', () => {"),
-    add('  const items = ['),
-    add('    { price: 19.99, qty: 1 },'),
-    add('    { price: 4.35, qty: 2 },'),
-    add('  ];'),
-    add('  expect(cartTotal(items, 0.15)).toBe(24.39);'),
-    add('});'),
-  ],
+export const QUOTE_MENU = 'apps/web/components/chat/quote-menu.tsx';
+export const MESSAGE_LIST = 'apps/web/components/chat/message-list.tsx';
+const QUOTE_LIB = 'apps/web/lib/quote.ts';
+
+const QUOTE_MENU_CODE = `export function QuoteMenu({ onQuote }: Props) {
+  const selection = useTextSelection();
+  if (!selection) return null;
+
+  return (
+    <Menu at={selection.end}>
+      <Item onSelect={() => copy(selection.text)}>
+        Copy
+      </Item>
+      <Item onSelect={() => onQuote(selection)}>
+        Add to chat
+      </Item>
+    </Menu>
+  );
+}`;
+
+const QUOTE_LIB_CODE = `export type Quote = {
+  text: string;
+  comment?: string;
 };
 
-const REFUND: DemoDiff = {
-  path: 'src/orders/refund.ts',
+export function toMarkdown({ text, comment }: Quote) {
+  const quoted = text.replace(/^\\s*/gm, '> ');
+  return comment ? \`\${quoted}\\n\\n\${comment}\` : quoted;
+}`;
+
+const MESSAGE_LIST_CODE = `import { Message } from './message';
+import { QuoteMenu } from './quote-menu';
+
+type Props = {
+  messages: ChatMessage[];
+  onQuote: (quote: Quote) => void;
+};
+
+export function MessageList({ messages, onQuote }: Props) {
+  return (
+    <ol className="space-y-4">
+      {messages.map((message) => (
+        <Message key={message.id} message={message} />
+      ))}
+      <QuoteMenu onQuote={onQuote} />
+    </ol>
+  );
+}`;
+
+const written = (path: string, code: string): DemoDiff => ({ path, isNew: true, lines: code.split('\n').map(add) });
+
+const LIST_DIFF: DemoDiff = {
+  path: MESSAGE_LIST,
   lines: [
-    same('export function refundTotal(order) {'),
-    del('  return round(sum(order.lines) * order.rate);'),
-    add('  return cartTotal(order.items, order.discount);'),
-    same('}'),
+    same("import { Message } from './message';"),
+    add("import { QuoteMenu } from './quote-menu';"),
+    same(''),
+    same('type Props = {'),
+    same('  messages: ChatMessage[];'),
+    add('  onQuote: (quote: Quote) => void;'),
+    same('};'),
+    same(''),
+    del('export function MessageList({ messages }: Props) {'),
+    add('export function MessageList({ messages, onQuote }: Props) {'),
+  ],
+};
+/** The line the tour comments on. */
+export const COMMENT_LINE = 5;
+
+export const QUOTED = 'It works across paragraphs and inside code blocks';
+
+export const SAY = {
+  quote: 'Keep the indentation in code blocks too.',
+  comment: 'Make this optional, the share page has no message box.',
+  commit: 'Quote part of a reply',
+  openPr: 'Open a pull request.',
+  merge: 'Merge it.',
+} as const;
+
+/** What the agent does when one of these is sent. */
+export const SCRIPTED: Record<string, DemoItem[] | undefined> = {
+  [SAY.quote]: [
+    {
+      kind: 'tool', name: 'Edit', detail: QUOTE_LIB, plus: 1, minus: 1,
+      diff: written(QUOTE_LIB, QUOTE_LIB_CODE.replace('/^\\s*/gm', '/^/gm')),
+    },
+    { kind: 'tool', name: 'Bash', detail: 'pnpm test quote' },
+    { kind: 'text', text: 'Quoted code now keeps its indentation, and there is a test for it.' },
+  ],
+  [SAY.comment]: [
+    {
+      kind: 'tool', name: 'Edit', detail: MESSAGE_LIST, plus: 2, minus: 2,
+      diff: { ...LIST_DIFF, lines: LIST_DIFF.lines.map((l, i) => (i === COMMENT_LINE ? add('  onQuote?: (quote: Quote) => void;') : l)) },
+    },
+    { kind: 'text', text: 'Done. The share page now lists messages without the quote menu.' },
+  ],
+  [SAY.openPr]: [
+    { kind: 'tool', name: 'Bash', detail: 'git push -u origin quote-replies' },
+    { kind: 'tool', name: 'Bash', detail: 'gh pr create --fill', pr: { number: 412, title: 'Quote part of a reply', state: 'open' } },
+    { kind: 'text', text: 'Pull request **#412** is open, and its checks pass.' },
+  ],
+  [SAY.merge]: [
+    { kind: 'tool', name: 'Bash', detail: 'gh pr merge 412 --squash', pr: { number: 412, title: 'Quote part of a reply', state: 'merged' } },
+    { kind: 'text', text: 'Merged into main.' },
   ],
 };
 
 export const INITIAL_STATE: DemoState = {
   view: 'chat',
-  panel: 'changes',
+  panel: { open: true, tabs: ['changes'], active: 'changes' },
   phone: 'sessions',
-  activeId: 'cart',
+  activeId: 'quote',
   created: 0,
   notice: null,
+  selection: null,
+  quote: null,
   typing: null,
-  sessions: [
+  prCard: null,
+  worktrees: [
+    { id: 'quote-replies', project: 'vicoa', branch: 'quote-replies', pr: null, commits: [], diffs: [written(QUOTE_LIB, QUOTE_LIB_CODE)] },
     {
-      id: 'cart',
-      title: 'Fix cart total rounding',
-      agent: 'codex',
-      workspace: 'storefront',
-      branch: 'fix/cart-rounding',
-      status: 'working',
-      time: 'now',
-      items: [
-        { kind: 'user', text: 'Cart totals are off by a cent when a discount applies. Find out why and add a test.' },
-        { kind: 'text', text: 'Each line is rounded before the discount is applied, so the error adds up. I will keep amounts in cents and round once at the end.' },
-        { kind: 'tool', name: 'Read', detail: 'src/cart/total.ts' },
-        { kind: 'tool', name: 'Edit', detail: 'src/cart/total.ts', plus: 4, minus: 3 },
-      ],
-      queue: [
-        { kind: 'tool', name: 'Edit', detail: 'src/cart/total.test.ts', plus: 7, minus: 0, diff: CART_TEST },
-        { kind: 'tool', name: 'Bash', detail: 'pnpm test cart' },
-        { kind: 'text', text: 'Fixed. Totals now stay in cents until the last step, and the new test covers a 15% discount over three items. All 24 cart tests pass.' },
-      ],
-      afterAnswer: [],
+      id: 'fix-reconnect',
+      project: 'vicoa',
+      branch: 'fix-reconnect',
+      pr: { number: 409, title: 'Reconnect after the laptop sleeps', state: 'open' },
+      commits: ['Reconnect when the network is back'],
       diffs: [
         {
-          path: 'src/cart/total.ts',
+          path: 'backend/src/vicoa/socket.py',
           lines: [
-            same('export function cartTotal(items, discount) {'),
-            del('  const lines = items.map((i) => round(i.price * i.qty));'),
-            del('  const sum = lines.reduce((a, b) => a + b, 0);'),
-            del('  return round(sum * (1 - discount));'),
-            add('  const cents = items.reduce('),
-            add('    (sum, i) => sum + toCents(i.price) * i.qty, 0,'),
-            add('  );'),
-            add('  return fromCents(Math.round(cents * (1 - discount)));'),
-            same('}'),
+            same('    async def run(self) -> None:'),
+            del('        await self.connect()'),
+            add('        async for attempt in backoff(limit=30):'),
+            add('            if await self.connect():'),
+            add('                attempt.reset()'),
+            same('            await self.closed.wait()'),
           ],
         },
       ],
-      followUp: {
-        prompt: 'Refunds round the same way. Fix those too, then open a pull request.',
-        items: [
-          { kind: 'tool', name: 'Edit', detail: 'src/orders/refund.ts', plus: 1, minus: 1, diff: REFUND },
-          { kind: 'tool', name: 'Bash', detail: 'pnpm test cart orders' },
-          { kind: 'tool', name: 'Bash', detail: 'gh pr create --fill' },
-          { kind: 'text', text: 'Refunds now go through the same function as the cart, so the two can no longer disagree. All 41 tests pass, and pull request 128 is open for your review.' },
-        ],
-      },
     },
     {
-      id: 'passkeys',
-      title: 'Add passkey sign-in',
+      id: 'faster-sync',
+      project: 'vicoa',
+      branch: 'faster-sync',
+      pr: { number: 398, title: 'Speed up the first sync', state: 'merged' },
+      commits: ['Load the newest messages first'],
+      diffs: [],
+    },
+    {
+      id: 'streak-freeze',
+      project: 'habit-rewards',
+      branch: 'streak-freeze',
+      pr: null,
+      commits: [],
+      diffs: [
+        {
+          path: 'lib/streaks/freeze.dart',
+          isNew: true,
+          lines: [
+            add('class StreakFreeze {'),
+            add('  const StreakFreeze({required this.price});'),
+            add(''),
+            add('  final int price;'),
+            add(''),
+            add('  bool canBuy(int points) => points >= price;'),
+            add('}'),
+          ],
+        },
+        {
+          path: 'lib/shop/shop_page.dart',
+          lines: [
+            same('      children: ['),
+            same('        for (final reward in rewards) RewardTile(reward),'),
+            add('        FreezeTile(owned: wallet.freezes),'),
+            same('      ],'),
+          ],
+        },
+      ],
+    },
+    {
+      id: 'home-widget',
+      project: 'habit-rewards',
+      branch: 'home-widget',
+      pr: { number: 88, title: 'Redesign the home widget', state: 'merged' },
+      commits: ['Show today at a glance'],
+      diffs: [],
+    },
+  ],
+  sessions: [
+    {
+      id: 'quote',
+      title: 'Quote part of a reply',
       agent: 'claude',
-      workspace: 'storefront',
-      branch: 'feat/passkeys',
+      worktree: 'quote-replies',
+      status: 'working',
+      time: 'now',
+      items: [
+        { kind: 'user', text: 'Let people quote part of a reply. Select some text, a small menu opens, and the quote lands in the message box.' },
+        { kind: 'text', text: 'I will look at how messages are drawn first, then add the menu next to the list.' },
+        { kind: 'tool', name: 'Read', detail: MESSAGE_LIST },
+        { kind: 'tool', name: 'Write', detail: QUOTE_LIB, plus: 9, minus: 0 },
+      ],
+      queue: [
+        { kind: 'tool', name: 'Edit', detail: MESSAGE_LIST, plus: 3, minus: 1, diff: LIST_DIFF },
+        { kind: 'tool', name: 'Write', detail: QUOTE_MENU, plus: 15, minus: 0, diff: written(QUOTE_MENU, QUOTE_MENU_CODE) },
+        { kind: 'tool', name: 'Bash', detail: 'pnpm test quote' },
+        {
+          kind: 'text',
+          text: `Selecting text in a reply now opens a small menu.\n- The quote lands in the message box, with room for a comment\n- ${QUOTED}\n- All 214 tests pass\nThe menu is in [[${QUOTE_MENU}]].`,
+        },
+      ],
+      afterAnswer: [],
+    },
+    {
+      id: 'quote-review',
+      title: 'Review the quote menu',
+      agent: 'codex',
+      worktree: 'quote-replies',
+      status: 'unread',
+      time: '4m',
+      items: [
+        { kind: 'user', text: 'Review the changes in this worktree.' },
+        { kind: 'worked', label: 'Worked for 1m 20s' },
+        { kind: 'text', text: `One thing to fix before this merges: **the share page has no message box**, so [[${MESSAGE_LIST}]] should not require \`onQuote\`.\nThe rest looks good.` },
+      ],
+      queue: [],
+      afterAnswer: [],
+    },
+    {
+      id: 'reconnect',
+      title: 'Reconnect after sleep',
+      agent: 'opencode',
+      worktree: 'fix-reconnect',
+      status: 'working',
+      time: 'now',
+      items: [
+        { kind: 'user', text: 'The app stays offline after the laptop sleeps. Reconnect by itself.' },
+        { kind: 'text', text: 'The socket gives up after three tries, and nothing starts it again on wake.' },
+        { kind: 'tool', name: 'Edit', detail: 'backend/src/vicoa/socket.py', plus: 3, minus: 1 },
+      ],
+      queue: [
+        { kind: 'tool', name: 'Bash', detail: 'make test-unit' },
+        { kind: 'tool', name: 'Grep', detail: 'powerMonitor' },
+        { kind: 'tool', name: 'Edit', detail: 'apps/desktop/src/main.ts', plus: 6, minus: 0 },
+        { kind: 'tool', name: 'Bash', detail: 'pnpm lint' },
+        { kind: 'tool', name: 'Bash', detail: 'git push' },
+        { kind: 'text', text: 'It now retries with a growing pause, and at once when the laptop wakes. Pushed to **#409**.' },
+      ],
+      afterAnswer: [],
+    },
+    {
+      id: 'sync',
+      title: 'Speed up the first sync',
+      agent: 'codex',
+      worktree: 'faster-sync',
+      status: 'idle',
+      time: '3h',
+      items: [
+        { kind: 'user', text: 'The first sync takes too long on a new phone. Find the slowest part.' },
+        { kind: 'worked', label: 'Worked for 6m 12s' },
+        { kind: 'text', text: 'It loaded every message before showing a session. The newest 50 come first now, and older ones load as you scroll. **#398** is merged.' },
+      ],
+      queue: [],
+      afterAnswer: [],
+    },
+    {
+      id: 'freeze',
+      title: 'Add streak freeze',
+      agent: 'claude',
+      worktree: 'streak-freeze',
       status: 'needs-you',
       time: '2m',
       items: [
-        { kind: 'user', text: 'Add passkey sign-in next to the email form.' },
-        { kind: 'worked', label: 'Worked for 1m 48s' },
-        { kind: 'text', text: 'Registration and sign-in both work locally. One decision before I wire up the button:' },
+        { kind: 'user', text: 'Add a streak freeze people can buy with points.' },
+        { kind: 'worked', label: 'Worked for 2m 48s' },
+        { kind: 'text', text: 'The freeze is in the shop and in the wallet. One thing to decide before I wire up missed days:' },
         {
           kind: 'question',
           answer: null,
           question: {
-            prompt: 'What should happen to accounts that already have a password?',
+            prompt: 'What should happen when someone misses a day with a freeze left?',
             options: [
-              { label: 'Keep both', description: 'Passkey is offered, the password still works' },
-              { label: 'Ask to switch', description: 'Prompt once after the next sign-in' },
-              { label: 'Passkey only', description: 'Turn the password off once a passkey is added' },
+              { label: 'Use it automatically', description: 'The streak carries on, with a note the next morning' },
+              { label: 'Ask first', description: 'A notification offers to spend it before midnight' },
             ],
           },
         },
       ],
       queue: [],
       afterAnswer: [
-        { kind: 'text', text: 'Got it. Wiring that up now.' },
-        { kind: 'tool', name: 'Edit', detail: 'src/auth/sign-in-form.tsx', plus: 21, minus: 4 },
-        { kind: 'tool', name: 'Bash', detail: 'pnpm test auth' },
-        { kind: 'text', text: 'Done. The passkey button sits under the email form and all 31 auth tests pass. The branch is ready for your review.' },
-      ],
-      diffs: [
-        {
-          path: 'src/auth/passkey.ts',
-          lines: [
-            add("import { startRegistration } from '@simplewebauthn/browser';"),
-            add(''),
-            add('export async function addPasskey(user: User) {'),
-            add('  const options = await api.passkeyOptions(user.id);'),
-            add('  const credential = await startRegistration(options);'),
-            add('  return api.savePasskey(user.id, credential);'),
-            add('}'),
-          ],
-        },
-        {
-          path: 'src/auth/sign-in-form.tsx',
-          lines: [
-            same('      <EmailField />'),
-            del('      <SubmitButton />'),
-            add('      <SubmitButton label="Continue with email" />'),
-            add('      <PasskeyButton onSignIn={signInWithPasskey} />'),
-            same('    </form>'),
-          ],
-        },
+        { kind: 'tool', name: 'Edit', detail: 'lib/streaks/streak.dart', plus: 12, minus: 3 },
+        { kind: 'tool', name: 'Bash', detail: 'flutter test' },
+        { kind: 'text', text: 'Done. Missed days now follow that rule, and all 96 tests pass.' },
       ],
     },
     {
-      id: 'search',
-      title: 'Speed up product search',
+      id: 'widget',
+      title: 'Redesign the home widget',
       agent: 'gemini',
-      workspace: 'storefront',
-      branch: 'perf/search',
+      worktree: 'home-widget',
       status: 'idle',
-      time: '12m',
+      time: '1d',
       items: [
-        { kind: 'user', text: 'Product search takes over a second. Profile it and fix the slowest part.' },
-        { kind: 'worked', label: 'Worked for 6m 12s' },
-        { kind: 'text', text: 'The query scanned every product on each keystroke. With a trigram index and a 150 ms debounce, the slowest search went from 1.2 s to 38 ms.' },
+        { kind: 'user', text: 'Make the home screen widget readable at a glance.' },
+        { kind: 'worked', label: 'Worked for 9m 5s' },
+        { kind: 'text', text: 'The widget shows today’s habits and the current streak, in all three sizes. **#88** is merged.' },
       ],
       queue: [],
       afterAnswer: [],
-      diffs: [
-        {
-          path: 'db/migrations/0042_search_index.sql',
-          lines: [
-            add('CREATE INDEX CONCURRENTLY products_name_trgm'),
-            add('  ON products USING gin (name gin_trgm_ops);'),
-          ],
-        },
-      ],
-    },
-    {
-      id: 'docs',
-      title: 'Write the API reference',
-      agent: 'opencode',
-      workspace: 'api',
-      branch: 'docs/reference',
-      status: 'working',
-      time: 'now',
-      items: [
-        { kind: 'user', text: 'Document every public endpoint, with one curl example each.' },
-        { kind: 'text', text: 'There are 18 public endpoints. I am working through them in the order the router lists them.' },
-        { kind: 'tool', name: 'Grep', detail: 'router.(get|post|patch|delete)' },
-      ],
-      queue: [
-        { kind: 'tool', name: 'Edit', detail: 'docs/orders.md', plus: 64, minus: 0 },
-        { kind: 'tool', name: 'Edit', detail: 'docs/products.md', plus: 71, minus: 2 },
-        { kind: 'tool', name: 'Edit', detail: 'docs/webhooks.md', plus: 48, minus: 0 },
-        { kind: 'text', text: 'All 18 endpoints are documented, each with a curl example that I ran against the local server.' },
-      ],
-      afterAnswer: [],
-      diffs: [
-        {
-          path: 'docs/orders.md',
-          lines: [
-            add('## Create an order'),
-            add(''),
-            add('`POST /v1/orders`'),
-            add(''),
-            add('Returns the order with its total in cents.'),
-          ],
-        },
-      ],
-    },
-    {
-      id: 'deps',
-      title: 'Update dependencies',
-      agent: 'claude',
-      workspace: 'api',
-      branch: 'chore/deps',
-      status: 'idle',
-      time: '8h',
-      items: [
-        { kind: 'user', text: 'Update minor and patch versions, run the tests, and open a pull request.' },
-        { kind: 'worked', label: 'Worked for 4m 3s' },
-        { kind: 'text', text: 'Updated 14 packages. Tests pass, and the pull request is open with the changelog links.' },
-      ],
-      queue: [],
-      afterAnswer: [],
-      diffs: [
-        {
-          path: 'package.json',
-          lines: [
-            same('  "dependencies": {'),
-            del('    "fastify": "^5.2.0",'),
-            add('    "fastify": "^5.6.1",'),
-            same('    "zod": "^3.24.4",'),
-          ],
-        },
-      ],
     },
   ],
   tasks: [
-    { id: 'SHOP-31', title: 'Send a receipt after checkout', status: 'todo', priority: 3, label: 'feature', sessionId: null },
-    { id: 'SHOP-34', title: 'Rate-limit the public API', status: 'todo', priority: 4, label: 'security', sessionId: null },
-    { id: 'SHOP-36', title: 'Remember the last filter used', status: 'todo', priority: 1, label: 'improvement', sessionId: null },
-    { id: 'SHOP-28', title: 'Add passkey sign-in', status: 'in_progress', priority: 3, label: 'feature', sessionId: 'passkeys' },
-    { id: 'SHOP-29', title: 'Fix cart total rounding', status: 'in_progress', priority: 4, label: 'bug', sessionId: 'cart' },
-    { id: 'SHOP-25', title: 'Speed up product search', status: 'in_review', priority: 2, label: 'improvement', sessionId: 'search' },
-    { id: 'SHOP-22', title: 'Show stock on the product page', status: 'done', priority: 2, label: 'feature', sessionId: null },
-    { id: 'SHOP-19', title: 'Move images to WebP', status: 'done', priority: 1, label: 'improvement', sessionId: null },
+    { id: 'VIC-58', project: 'vicoa', title: 'Dark mode for code blocks', status: 'backlog', priority: 1, labels: ['feature'], sessionId: null },
+    { id: 'HAB-24', project: 'habit-rewards', title: 'Weekly summary email', status: 'backlog', priority: 2, labels: ['growth'], sessionId: null },
+    { id: 'HAB-27', project: 'habit-rewards', title: 'Remind me before a streak ends', status: 'todo', priority: 3, labels: ['feature', 'growth'], sessionId: null },
+    { id: 'VIC-55', project: 'vicoa', title: 'Keep drafts when switching sessions', status: 'todo', priority: 2, labels: ['improvement'], sessionId: null },
+    { id: 'VIC-51', project: 'vicoa', title: 'Reconnect after the laptop sleeps', status: 'in_progress', priority: 4, labels: ['bug'], sessionId: 'reconnect' },
+    { id: 'VIC-54', project: 'vicoa', title: 'Quote part of a reply', status: 'in_progress', priority: 3, labels: ['feature'], sessionId: 'quote' },
+    { id: 'HAB-26', project: 'habit-rewards', title: 'Add streak freeze', status: 'in_progress', priority: 3, labels: ['feature'], sessionId: 'freeze' },
+    { id: 'HAB-21', project: 'habit-rewards', title: 'Reward shop shows the wrong price', status: 'in_review', priority: 3, labels: ['bug'], sessionId: null },
+    { id: 'VIC-47', project: 'vicoa', title: 'Speed up the first sync', status: 'done', priority: 3, labels: ['improvement'], sessionId: 'sync' },
+    { id: 'HAB-19', project: 'habit-rewards', title: 'Redesign the home widget', status: 'done', priority: 2, labels: ['improvement'], sessionId: 'widget' },
   ],
   automationId: 'deps',
   automations: [
     {
       id: 'deps',
+      project: 'vicoa',
       title: 'Update dependencies',
       schedule: 'Daily at 2:00 AM',
+      next: 'Tomorrow, 2:00 AM',
       agent: 'claude',
-      prompt: 'Update minor and patch versions, run the tests, and open a pull request.',
+      prompt: 'Update minor and patch versions, run the tests, and open a pull request with the changelog links.',
       enabled: true,
       runs: [
         { id: 'deps-1', when: 'Today, 2:00 AM', running: false },
         { id: 'deps-2', when: 'Yesterday, 2:00 AM', running: false },
-        { id: 'deps-3', when: 'Thursday, 2:00 AM', running: false },
       ],
     },
     {
       id: 'triage',
+      project: 'vicoa',
       title: 'Sort new issues',
       schedule: 'Every hour',
+      next: 'Today, 10:00 AM',
       agent: 'codex',
-      prompt: 'Read issues opened since the last run. Label each one, and answer the ones the docs already cover.',
+      prompt: 'Read the issues opened since the last run. Label each one, and answer the ones the docs already cover.',
       enabled: true,
       runs: [
         { id: 'triage-1', when: 'Today, 9:00 AM', running: false },
@@ -271,68 +366,101 @@ export const INITIAL_STATE: DemoState = {
       ],
     },
     {
-      id: 'flaky',
-      title: 'Look for flaky tests',
-      schedule: 'Weekly on Mon at 6:00 AM',
+      id: 'reviews',
+      project: 'habit-rewards',
+      title: 'Read new store reviews',
+      schedule: 'Weekly on Mon at 9:00 AM',
+      next: 'Monday, 9:00 AM',
       agent: 'opencode',
-      prompt: 'Run the full suite ten times. For every test that fails at least once, find the cause and open a task.',
+      prompt: 'Read this week’s store reviews. Group the complaints, and open a task for each new bug.',
       enabled: false,
-      runs: [{ id: 'flaky-1', when: 'Monday, 6:00 AM', running: false }],
+      runs: [{ id: 'reviews-1', when: 'Monday, 9:00 AM', running: false }],
     },
   ],
 };
 
 export type DemoFile = { path: string; code: string };
 
-export const DEMO_FILES: DemoFile[] = [
-  {
-    path: 'src/auth/passkey.ts',
-    code: `import { startRegistration } from '@simplewebauthn/browser';
-
-export async function addPasskey(user: User) {
-  const options = await api.passkeyOptions(user.id);
-  const credential = await startRegistration(options);
-  return api.savePasskey(user.id, credential);
-}`,
-  },
-  {
-    path: 'src/auth/session.ts',
-    code: `const THIRTY_DAYS = 60 * 60 * 24 * 30;
-
-export async function createSession(user: User) {
-  const token = crypto.randomUUID();
-  await store.set(token, user.id, { ttl: THIRTY_DAYS });
-  return token;
-}`,
-  },
-  {
-    path: 'src/cart/total.ts',
-    code: `export function cartTotal(items: Item[], discount: number) {
-  const cents = items.reduce(
-    (sum, i) => sum + toCents(i.price) * i.qty, 0,
-  );
-  return fromCents(Math.round(cents * (1 - discount)));
-}`,
-  },
-  {
-    path: 'src/search/query.ts',
-    code: `export function searchProducts(term: string) {
-  return db
-    .select()
-    .from(products)
-    .where(sql\`name % \${term}\`)
-    .orderBy(sql\`similarity(name, \${term}) desc\`)
-    .limit(20);
-}`,
-  },
-  {
-    path: 'package.json',
-    code: `{
-  "name": "storefront",
+export const DEMO_FILES: Record<ProjectId, DemoFile[]> = {
+  vicoa: [
+    { path: MESSAGE_LIST, code: MESSAGE_LIST_CODE },
+    { path: QUOTE_MENU, code: QUOTE_MENU_CODE },
+    { path: QUOTE_LIB, code: QUOTE_LIB_CODE },
+    {
+      path: 'apps/web/package.json',
+      code: `{
+  "name": "web",
   "scripts": {
-    "dev": "vite",
+    "dev": "next dev",
     "test": "vitest run"
   }
 }`,
-  },
-];
+    },
+    {
+      path: 'backend/src/vicoa/socket.py',
+      code: `class Socket:
+    async def run(self) -> None:
+        async for attempt in backoff(limit=30):
+            if await self.connect():
+                attempt.reset()
+            await self.closed.wait()`,
+    },
+    {
+      path: 'README.md',
+      code: `# Vicoa
+
+Run a team of coding agents from anywhere.
+
+## Development
+
+pnpm install
+pnpm dev`,
+    },
+  ],
+  'habit-rewards': [
+    {
+      path: 'lib/streaks/freeze.dart',
+      code: `class StreakFreeze {
+  const StreakFreeze({required this.price});
+
+  final int price;
+
+  bool canBuy(int points) => points >= price;
+}`,
+    },
+    {
+      path: 'lib/streaks/streak.dart',
+      code: `class Streak {
+  const Streak({required this.days, required this.lastDone});
+
+  final int days;
+  final DateTime lastDone;
+
+  bool isAlive(DateTime today) {
+    return today.difference(lastDone).inDays <= 1;
+  }
+}`,
+    },
+    {
+      path: 'lib/shop/shop_page.dart',
+      code: `class ShopPage extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      children: [
+        for (final reward in rewards) RewardTile(reward),
+        FreezeTile(owned: wallet.freezes),
+      ],
+    );
+  }
+}`,
+    },
+    {
+      path: 'README.md',
+      code: `# Habit Rewards
+
+Finish a habit, earn points, spend them on
+something you like.`,
+    },
+  ],
+};

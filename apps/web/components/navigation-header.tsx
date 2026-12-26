@@ -2,7 +2,8 @@
 
 import '@/styles/site.css';
 import Link from 'next/link';
-import { Suspense } from 'react';
+import { Suspense, useEffect, useState } from 'react';
+import { usePathname } from 'next/navigation';
 import { SiteLogo } from '@/components/site-logo';
 import { Bell, BookOpen, Menu, Newspaper, Sparkles } from 'lucide-react';
 
@@ -16,9 +17,24 @@ import {
 import { GithubIcon } from '@/components/github-icon';
 import { GITHUB_REPO_URL } from '@/lib/constants/links';
 
+/** Whether a page's sky (`data-sky`) has scrolled out from under the header. */
+function usePastSky() {
+  const pathname = usePathname();
+  const [past, setPast] = useState(false);
+  useEffect(() => {
+    const sky = document.querySelector('[data-sky]');
+    if (!sky) return;
+    const sight = new IntersectionObserver(([entry]) => setPast(!entry.isIntersecting), { rootMargin: '0px 0px -95% 0px' });
+    sight.observe(sky);
+    return () => sight.disconnect();
+  }, [pathname]);
+  return past;
+}
+
 export function NavigationHeader() {
+  const pastSky = usePastSky();
   return (
-    <header data-site className="site-header sticky top-0 z-40 backdrop-blur-xl">
+    <header data-site data-past-sky={pastSky || undefined} className="site-header sticky top-0 z-40 backdrop-blur-xl">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex justify-between items-center">
         <Link href="/" className="flex items-center">
           <SiteLogo />

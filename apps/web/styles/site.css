@@ -51,8 +51,11 @@ html:has([data-site]) body {
 
 /* The header has no edge until the page is scrolled under it. */
 .site-header {
-  background-color: hsl(var(--background) / 0.92);
-  border-bottom: 1px solid hsl(var(--border));
+  --bar: hsl(var(--background) / 0.92);
+  --bar-edge: hsl(var(--border));
+  background-color: var(--bar);
+  border-bottom: 1px solid var(--bar-edge);
+  transition: color 0.3s;
 }
 @supports (animation-timeline: scroll()) {
   .site-header {
@@ -62,7 +65,46 @@ html:has([data-site]) body {
   }
 }
 @keyframes site-header {
-  from { background-color: hsl(var(--background) / 0); border-color: transparent; }
+  from { background-color: transparent; border-color: transparent; backdrop-filter: blur(0); }
+}
+
+/* While it lies over the hero's sky it is white on glass, in both themes. */
+html:has([data-sky]) .site-header:not([data-past-sky]) {
+  --bar: rgb(8 18 48 / 0.42);
+  --bar-edge: rgb(255 255 255 / 0.12);
+  --color-foreground: white;
+  --color-muted-foreground: rgb(255 255 255 / 0.75);
+  --color-primary: white;
+  --color-primary-foreground: #0b1220;
+  --color-border: rgb(255 255 255 / 0.25);
+  color: white;
+}
+html:has([data-sky]) .site-header:not([data-past-sky]) [data-logo='on-dark'] { display: block; }
+html:has([data-sky]) .site-header:not([data-past-sky]) [data-logo='on-light'] { display: none; }
+
+/*
+  Inside the demo the app keeps its own palette, not the site's. Restated as the
+  resolved tokens, since those are computed on <html>. Values are globals.css's.
+*/
+.site-app {
+  --color-background: hsl(0 0% 100%);
+  --color-foreground: hsl(222.2 84% 4.9%);
+  --color-card: hsl(0 0% 100%);
+  --color-popover: hsl(0 0% 100%);
+  --color-muted: hsl(210 40% 96.1%);
+  --color-accent: hsl(210 40% 96.1%);
+  --color-border: hsl(214.3 31.8% 91.4%);
+  --color-muted-foreground: hsl(215.4 16.3% 40%);
+}
+.dark .site-app {
+  --color-background: hsl(205 25% 8.6%);
+  --color-foreground: hsl(210 40% 98%);
+  --color-card: hsl(205 23% 12.9%);
+  --color-popover: hsl(205 23% 12.9%);
+  --color-muted: hsl(205 23% 12.9%);
+  --color-accent: hsl(205 23% 12.9%);
+  --color-border: hsl(205 20% 20%);
+  --color-muted-foreground: hsl(215 20.2% 84%);
 }
 
 /* globals.css draws every `.font-mono` in Geist Sans; this is for real code. */
@@ -74,8 +116,11 @@ html:has([data-site]) body {
   scrollbar-width: thin;
   scrollbar-color: hsl(var(--foreground) / 0.14) transparent;
 }
-.site-tabs {
+.site-bare {
   scrollbar-width: none;
+}
+.site-bare::-webkit-scrollbar {
+  display: none;
 }
 
 @keyframes site-rise { from { opacity: 0; transform: translateY(10px); } }
@@ -88,6 +133,7 @@ html:has([data-site]) body {
   from { box-shadow: 0 0 0 0 rgb(56 189 248 / 0.55); }
   70%, to { box-shadow: 0 0 0 7px rgb(56 189 248 / 0); }
 }
+@keyframes site-press { from { opacity: 1; transform: scale(0.3); } to { opacity: 0; transform: scale(1.5); } }
 @keyframes site-flow { to { stroke-dashoffset: -24; } }
 @keyframes site-voice { 0%, 100% { transform: scaleY(0.25); } 50% { transform: scaleY(1); } }
 @keyframes site-caret { 50% { opacity: 0; } }
@@ -100,6 +146,7 @@ html:has([data-site]) body {
 .site-fill { animation: site-fill 1s linear both; }
 .site-phrase { animation: site-phrase 0.7s cubic-bezier(0.22, 1, 0.36, 1) both; }
 .site-ping { animation: site-ping 2.2s ease-out infinite; }
+.site-press { animation: site-press 0.6s ease-out both; }
 .site-flow { stroke-dasharray: 4 8; animation: site-flow 0.9s linear infinite; }
 .site-voice { animation: site-voice 0.9s ease-in-out infinite; }
 .site-caret { animation: site-caret 1.1s step-end infinite; }
@@ -119,7 +166,7 @@ html:has([data-site]) body {
 
 @media (prefers-reduced-motion: reduce) {
   .site-rise, .site-fade, .site-word, .site-pop, .site-drop, .site-fill, .site-phrase,
-  .site-ping, .site-flow, .site-voice, .site-caret {
+  .site-ping, .site-press, .site-flow, .site-voice, .site-caret {
     animation: none;
   }
 }

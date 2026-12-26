@@ -1,408 +1,360 @@
 'use client';
 
-import { useEffect, useRef, useState, type Dispatch, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type Dispatch, type ReactNode } from 'react';
 import {
-  ArrowUpRight,
-  Check,
-  ChevronDown,
-  ChevronRight,
-  CircleCheck,
-  FileCode,
-  Folder,
-  GitBranch,
-  ListTodo,
-  PanelLeft,
-  PanelRight,
-  Play,
-  Plus,
-  Search,
-  Smartphone,
-  User,
-  Zap,
+  ArrowUpRight, Check, ChevronDown, ChevronRight, Circle, CircleCheck, CirclePause, Clock, Columns3, Copy, Ellipsis, ExternalLink, Folder,
+  FolderOpen, Folders, GitBranch, Kanban, Laptop, ListFilter, ListTodo, ListTree, MessageCirclePlus, MessageSquareQuote, Monitor, PanelLeft,
+  PanelRight, Play, Plus, Search, Settings, Share, SlidersHorizontal, Zap,
 } from 'lucide-react';
 import { AutomationIcon } from '@/components/dashboard/automation-icon';
 import { WorkingSpinner } from '@/components/dashboard/working-spinner';
-import { UsageRing } from '@/components/usage/usage-ring';
 import { cn } from '@/lib/utils';
-import { DEMO_FILES, DEMO_MODELS } from './demo-content';
+import { DEMO_MODELS } from './demo-content';
 import {
-  AGENT_NAMES,
-  type AgentId,
-  type DemoAction,
-  type DemoSession,
-  type DemoState,
-  type DemoTask,
-  type PanelTab,
+  AGENT_NAMES, PROJECT_IDS, PROJECTS, worktreeOf,
+  type AgentId, type DemoAction, type DemoSession, type DemoState, type DemoTask, type DemoWorktree, type ProjectId, type TaskStatus,
 } from './demo-state';
-import { runDemoCommand } from './demo-terminal';
 import {
-  AgentMark,
-  Code,
-  Composer,
-  countDiff,
-  DiffCount,
-  DiffLines,
-  LABEL_COLORS,
-  PriorityBars,
-  StatusMark,
-  TASK_STATUSES,
-  TaskStatusIcon,
-  Transcript,
-  taskStatus,
+  AgentMark, Composer, countDiffs, DiffCount, LabelChip, prIcon, PriorityBars, PrMark, ProjectIcon, StatusMark, TASK_STATUSES, taskStatus, TaskStatusIcon, Transcript,
 } from './parts';
+import { SidePanel } from './side-panel';
 
 type SurfaceProps = { state: DemoState; dispatch: Dispatch<DemoAction> };
 
 const AGENTS: AgentId[] = ['claude', 'codex', 'opencode', 'gemini'];
 const ROW = 'flex w-full cursor-pointer items-center rounded-md text-left transition-colors hover:bg-foreground/[0.06]';
 const ROW_SELECTED = 'bg-foreground/[0.08] dark:bg-foreground/10';
+const ICON_BUTTON = 'flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-foreground/75 transition-colors hover:bg-foreground/10 hover:text-foreground';
+const CHIP = 'flex h-7 items-center gap-1.5 rounded-md border border-border bg-foreground/[0.03] px-2.5 text-xs';
 
-function NavRow({ icon, label, selected, onClick, end }: {
-  icon: ReactNode;
-  label: string;
-  selected?: boolean;
-  onClick: () => void;
-  end?: ReactNode;
-}) {
+function NavRow({ icon, label, selected, onClick }: { icon: ReactNode; label: string; selected?: boolean; onClick: () => void }) {
   return (
-    <button type="button" onClick={onClick} className={cn(ROW, 'gap-2 px-2 py-1.5 [&>svg]:size-3.5', selected && ROW_SELECTED)}>
+    <button type="button" onClick={onClick} className={cn(ROW, 'gap-3 px-3 py-1.5 [&>svg]:size-4', selected && ROW_SELECTED)}>
       {icon}
       {label}
-      {end}
     </button>
   );
 }
 
-function Sidebar({ state, dispatch, onPhone }: SurfaceProps & { onPhone: () => void }) {
-  const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
-  const [query, setQuery] = useState<string | null>(null);
-  const needle = (query ?? '').trim().toLowerCase();
-  const listed = state.sessions.filter((s) => `${s.title} ${s.branch}`.toLowerCase().includes(needle));
-  const workspaces = [...new Set(listed.map((s) => s.workspace))];
-
-  const toggle = (id: string) =>
-    setFolded((prev) => {
-      const next = new Set(prev);
-      if (!next.delete(id)) next.add(id);
-      return next;
-    });
-
+function WorktreeGroup({ worktree, state, dispatch }: SurfaceProps & { worktree: DemoWorktree }) {
+  const [closed, setClosed] = useState(false);
+  const sessions = state.sessions.filter((s) => s.worktree === worktree.id);
+  const waiting = sessions.find((s) => s.status === 'working') ?? sessions.find((s) => s.status !== 'idle');
+  const added = worktree.id.startsWith('new-');
   return (
-    <aside className="flex w-[212px] shrink-0 flex-col border-r border-border bg-surface-nav">
-      <div className="flex h-10 shrink-0 items-center gap-1.5 border-b border-border/60 px-3">
-        <span className="size-2.5 rounded-full bg-[#ff5f57]" />
-        <span className="size-2.5 rounded-full bg-[#febc2e]" />
-        <span className="size-2.5 rounded-full bg-[#28c840]" />
-        <span className="ml-3 text-[13px]">Vicoa</span>
-        <PanelLeft className="size-3.5 text-muted-foreground" />
+    <div className={added ? 'site-rise' : undefined}>
+      <button
+        type="button"
+        aria-expanded={!closed}
+        data-worktree={worktree.id}
+        data-tour={`worktree:${worktree.id}`}
+        onClick={() => setClosed(!closed)}
+        onPointerEnter={() => worktree.pr && dispatch({ type: 'pr-card', worktree: worktree.id })}
+        onPointerLeave={() => dispatch({ type: 'pr-card', worktree: null })}
+        className={cn(ROW, 'min-h-7 gap-1.5 py-1 pl-3 pr-2 text-muted-foreground/70')}
+      >
+        <PrMark pr={worktree.pr} />
+        <span className="truncate font-light">{worktree.branch}</span>
+        <ChevronRight className={cn('size-3.5 shrink-0 text-muted-foreground/50 transition-transform', !closed && 'rotate-90')} />
+        {closed && (
+          <span className="ml-auto flex items-center gap-2 text-[10px]">
+            {waiting && <StatusMark status={waiting.status} time="" />}
+            {sessions.length}
+          </span>
+        )}
+      </button>
+      <div className={cn('grid transition-[grid-template-rows] duration-300', closed ? 'grid-rows-[0fr]' : 'grid-rows-[1fr]')}>
+        <div className="space-y-0.5 overflow-hidden pl-2">
+          {sessions.map((session) => (
+            <button
+              key={session.id}
+              type="button"
+              data-tour={`session:${session.id}`}
+              onClick={() => dispatch({ type: 'open-session', id: session.id })}
+              className={cn(ROW, 'min-h-7 gap-1.5 py-1 pl-1.5 pr-2', state.view === 'chat' && state.activeId === session.id && ROW_SELECTED)}
+            >
+              <AgentMark agent={session.agent} size={12} />
+              <span className="min-w-0 flex-1 truncate">{session.title}</span>
+              <StatusMark status={session.status} time={session.time} />
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function UsageBar({ agent, label, used }: { agent: AgentId; label: string; used: number }) {
+  return (
+    <span className="flex flex-1 items-center gap-1.5">
+      <AgentMark agent={agent} size={12} />
+      <span className="text-muted-foreground/70">{label}</span>
+      <span className="h-1 min-w-4 flex-1 overflow-hidden rounded-full bg-foreground/15">
+        <span className="block h-full rounded-full bg-foreground/80" style={{ width: `${used}%` }} />
+      </span>
+      {used}%
+    </span>
+  );
+}
+
+function Sidebar({ state, dispatch }: SurfaceProps) {
+  const [folded, setFolded] = useState<ProjectId | null>(null);
+  return (
+    <aside className="flex w-[248px] shrink-0 flex-col border-r border-border bg-surface-nav">
+      <div className="flex h-11 shrink-0 items-center gap-2 px-4">
+        <span className="size-3 rounded-full bg-[#ff5f57]" />
+        <span className="size-3 rounded-full bg-[#febc2e]" />
+        <span className="size-3 rounded-full bg-[#28c840]" />
+        <span className="ml-3 text-sm">Vicoa</span>
+        <PanelLeft aria-hidden className="size-4 text-muted-foreground" />
       </div>
 
-      <div className="shrink-0 px-1.5 py-1">
+      <div className="shrink-0 space-y-0.5 px-2 pb-2">
         <NavRow icon={<Plus />} label="New Session" selected={state.view === 'new'} onClick={() => dispatch({ type: 'open-view', view: 'new' })} />
-        <NavRow icon={<Smartphone />} label="Vicoa Mobile" onClick={onPhone} />
         <NavRow icon={<ListTodo />} label="Tasks" selected={state.view === 'tasks'} onClick={() => dispatch({ type: 'open-view', view: 'tasks' })} />
         <NavRow icon={<AutomationIcon />} label="Automations" selected={state.view === 'automations'} onClick={() => dispatch({ type: 'open-view', view: 'automations' })} />
-        {query === null ? (
-          <NavRow icon={<Search />} label="Search" onClick={() => setQuery('')} />
-        ) : (
-          <label className="flex items-center gap-2 rounded-md bg-foreground/[0.06] px-2 py-1.5">
-            <Search className="size-3.5 shrink-0" />
-            <input
-              autoFocus
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => e.key === 'Escape' && setQuery(null)}
-              onBlur={() => query === '' && setQuery(null)}
-              placeholder="Search sessions"
-              aria-label="Search sessions"
-              className="w-full min-w-0 bg-transparent outline-none placeholder:text-muted-foreground/60"
-            />
-          </label>
-        )}
       </div>
 
-      <div className="site-scroll min-h-0 flex-1 overflow-y-auto border-t border-border/60 px-1.5 pb-2 pt-1">
-        {workspaces.length === 0 && <p className="px-2 py-3 text-muted-foreground">No sessions match.</p>}
-        {workspaces.map((workspace) => (
-          <div key={workspace} className="mt-1.5">
-            <p className="flex items-center gap-1 px-2 py-1 text-muted-foreground">
-              {workspace}
-              <ChevronDown className="size-3" />
-            </p>
-            {listed.filter((s) => s.workspace === workspace).map((session) => {
-              const closed = folded.has(session.id);
-              const selected = state.view === 'chat' && state.activeId === session.id;
-              return (
-                <div key={session.id} className={session.id.startsWith('new-') ? 'site-rise' : undefined}>
-                  <button
-                    type="button"
-                    aria-expanded={!closed}
-                    onClick={() => toggle(session.id)}
-                    className={cn(ROW, 'gap-1.5 px-2 py-1 text-[11px] text-muted-foreground')}
-                  >
-                    <GitBranch className="size-3 shrink-0" />
-                    <span className="truncate">{session.branch}</span>
-                    {closed && <span className="ml-auto"><StatusMark status={session.status} time="" /></span>}
-                  </button>
-                  {!closed && (
-                    <button
-                      type="button"
-                      onClick={() => dispatch({ type: 'open-session', id: session.id })}
-                      className={cn(ROW, 'gap-1.5 py-1.5 pl-3 pr-2', selected && ROW_SELECTED)}
-                    >
-                      <AgentMark agent={session.agent} size={12} />
-                      <span className="min-w-0 flex-1 truncate">{session.title}</span>
-                      <StatusMark status={session.status} time={session.time} />
-                    </button>
-                  )}
-                </div>
-              );
-            })}
+      <div className="flex h-7 shrink-0 items-center gap-3 px-4 text-muted-foreground">
+        <span className="flex-1 text-[0.8rem]">Workspaces</span>
+        <Kanban aria-hidden className="size-3.5 opacity-70" />
+        <ListFilter aria-hidden className="size-3.5 opacity-70" />
+        <button type="button" aria-label="New session" onClick={() => dispatch({ type: 'open-view', view: 'new' })} className="cursor-pointer opacity-70 hover:opacity-100">
+          <Plus className="size-3.5" />
+        </button>
+      </div>
+
+      <div className="site-bare min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+        {PROJECT_IDS.map((project) => (
+          <div key={project} className="mb-1.5">
+            <button
+              type="button"
+              aria-expanded={folded !== project}
+              onClick={() => setFolded(folded === project ? null : project)}
+              className={cn(ROW, 'h-7 gap-1.5 px-2 text-[0.8rem]')}
+            >
+              <ProjectIcon project={project} />
+              {PROJECTS[project].name}
+              <ChevronDown className={cn('size-3 text-muted-foreground/60 transition-transform', folded === project && '-rotate-90')} />
+            </button>
+            {folded !== project && state.worktrees.filter((w) => w.project === project).map((worktree) => (
+              <WorktreeGroup key={worktree.id} worktree={worktree} state={state} dispatch={dispatch} />
+            ))}
           </div>
         ))}
       </div>
 
-      <div className="shrink-0 border-t border-border px-3 py-2 text-[11px] text-muted-foreground">
-        <div className="flex items-center gap-3 pb-2">
-          <span className="flex items-center gap-1.5"><AgentMark agent="claude" size={12} /><UsageRing pct={38} size={12} />38%</span>
-          <span className="flex items-center gap-1.5"><AgentMark agent="codex" size={12} /><UsageRing pct={62} size={12} />62%</span>
+      <div className="shrink-0 space-y-2.5 px-3 pb-3 pt-2">
+        <div className="flex gap-4 text-[11px]">
+          <UsageBar agent="claude" label="wk" used={38} />
+          <UsageBar agent="codex" label="5h" used={62} />
         </div>
-        <span className="flex items-center gap-1.5"><User className="size-3" />you@example.com</span>
+        <div className="flex items-center gap-2">
+          <span className="flex size-6 items-center justify-center rounded-full bg-teal-600 text-[11px] font-medium text-white">N</span>
+          <span className="flex-1 truncate">nick@vicoa.ai</span>
+          <Settings aria-hidden className="size-4 text-muted-foreground" />
+        </div>
       </div>
     </aside>
   );
 }
 
-function ModelChip({ agent }: { agent: AgentId }) {
-  const models: readonly string[] = DEMO_MODELS[agent];
-  const [picked, setPicked] = useState({ agent, index: 0 });
-  const index = picked.agent === agent ? picked.index : 0;
+/** The card a branch shows once it has a pull request, beside its row. */
+function PrCard({ state }: { state: DemoState }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const worktree = state.worktrees.find((w) => w.id === state.prCard);
+  const pr = worktree?.pr;
+  const id = pr ? worktree.id : null;
+  useLayoutEffect(() => {
+    const card = ref.current;
+    const root = card?.offsetParent;
+    const row = root?.querySelector(`[data-worktree="${id}"]`);
+    if (!card || !(root instanceof HTMLElement) || !row) return;
+    const box = root.getBoundingClientRect();
+    const scale = box.width / root.offsetWidth;
+    card.style.top = `${(row.getBoundingClientRect().top - box.top) / scale - 8}px`;
+  }, [id]);
+  if (!pr) return null;
+  const { label, className } = prIcon(pr);
   return (
-    <button
-      type="button"
-      title="Switch model"
-      onClick={() => setPicked({ agent, index: (index + 1) % models.length })}
-      className="flex cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1 text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground"
-    >
-      <AgentMark agent={agent} size={12} />
-      {models[index]}
-      <ChevronDown className="size-3" />
+    <div ref={ref} key={`${id}-${pr.state}`} className="site-pop pointer-events-none absolute left-[252px] z-30 w-72 origin-top-left rounded-lg border border-border bg-popover p-3 shadow-xl">
+      <p className="flex items-center gap-1.5">
+        <PrMark pr={pr} />
+        <span className={cn('font-medium', className)}>{label}</span>
+        #{pr.number}
+        <span className="ml-auto flex items-center gap-1.5 text-[11px]"><span className="size-1.5 rounded-full bg-pr-open" />Checks passed</span>
+      </p>
+      <p className="mt-2.5">{pr.title}</p>
+      <p className="mt-1.5 text-[11px] text-muted-foreground">{worktree.branch}</p>
+      <div className="mt-3 grid grid-cols-2 gap-1.5 text-[11px]">
+        <span className="flex items-center justify-center gap-1.5 rounded border border-border py-1"><ExternalLink className="size-3" />Open</span>
+        <span className="flex items-center justify-center gap-1.5 rounded border border-border py-1"><Copy className="size-3" />Copy link</span>
+      </div>
+    </div>
+  );
+}
+
+function Pick({ children, onClick }: { children: ReactNode; onClick?: () => void }) {
+  const look = 'flex items-center gap-1.5 rounded-md px-2 py-1 text-foreground/85';
+  if (!onClick) return <span className={look}>{children}</span>;
+  return (
+    <button type="button" onClick={onClick} className={cn(look, 'cursor-pointer transition-colors hover:bg-foreground/10')}>
+      {children}
+      <ChevronDown className="size-3 text-muted-foreground" />
     </button>
   );
 }
 
+function ComposerPicks({ agent, onAgent }: { agent: AgentId; onAgent?: () => void }) {
+  const models: readonly string[] = DEMO_MODELS[agent];
+  const [picked, setPicked] = useState({ agent, index: 0 });
+  const [high, setHigh] = useState(true);
+  const index = picked.agent === agent ? picked.index : 0;
+  return (
+    <span className="flex min-w-0 items-center gap-1 text-xs">
+      <Plus aria-hidden className="mx-1 size-4" />
+      {onAgent && <Pick onClick={onAgent}><AgentMark agent={agent} size={12} />{AGENT_NAMES[agent]}</Pick>}
+      <Pick onClick={() => setPicked({ agent, index: (index + 1) % models.length })}>
+        {!onAgent && <AgentMark agent={agent} size={12} />}
+        {models[index]}
+      </Pick>
+      <Pick onClick={() => setHigh(!high)}>{high ? 'High' : 'Medium'}</Pick>
+      <Pick><Zap className="size-3.5" />Auto mode</Pick>
+    </span>
+  );
+}
+
+type Spot = { x: number; y: number; text: string };
+
+/** Opens at the end of the selected words. */
+function SelectionMenu({ spot, onCopy, onQuote, onAsk }: { spot: Spot; onCopy: () => void; onQuote: () => void; onAsk: () => void }) {
+  const row = 'flex w-full cursor-pointer items-center gap-2.5 rounded px-2.5 py-1.5 text-left transition-colors hover:bg-foreground/10 [&>svg]:size-4';
+  return (
+    <div
+      className="site-pop absolute z-20 w-44 origin-top-left rounded-lg border border-menu-border bg-menu p-1 text-[13px] shadow-xl"
+      style={{ left: spot.x, top: spot.y }}
+      onMouseDown={(e) => e.preventDefault()}
+    >
+      <button type="button" onClick={onCopy} className={row}><Copy />Copy</button>
+      <button type="button" data-tour="add-to-chat" onClick={onQuote} className={row}><MessageSquareQuote />Add to chat</button>
+      <button type="button" onClick={onAsk} className={row}><MessageCirclePlus />Ask in new chat</button>
+    </div>
+  );
+}
+
+function SessionSummary({ worktree }: { worktree: DemoWorktree }) {
+  const project = PROJECTS[worktree.project];
+  return (
+    <div className="site-fade absolute right-3 top-2 z-10 hidden w-60 space-y-3 rounded-xl border border-border bg-card p-3.5 text-[13px] @[66rem]:block in-data-phone-first:hidden! [&>p]:flex [&>p]:items-center [&>p]:gap-2.5">
+      <p><ProjectIcon project={worktree.project} />{project.name}</p>
+      <p><FolderOpen className="size-4 text-muted-foreground" /><span className="truncate">~/{project.folder}/{worktree.branch}</span></p>
+      <p><PrMark pr={worktree.pr} className="size-4" /><span className="flex-1 truncate">{worktree.branch}</span>{worktree.diffs.length > 0 && <DiffCount {...countDiffs(worktree.diffs)} />}</p>
+      <p><Laptop className="size-4 text-muted-foreground" />Nick’s MacBook Pro</p>
+    </div>
+  );
+}
+
 function ChatPane({ session, state, dispatch }: SurfaceProps & { session: DemoSession }) {
+  const paneRef = useRef<HTMLDivElement>(null);
+  const [spot, setSpot] = useState<Spot | null>(null);
+  const worktree = worktreeOf(state, session);
+  const marked = state.selection?.kind === 'reply' ? state.selection.text : null;
+
+  const place = (rect: DOMRect, text: string) => {
+    const pane = paneRef.current;
+    if (!pane?.offsetWidth) return;
+    const box = pane.getBoundingClientRect();
+    const scale = box.width / pane.offsetWidth;
+    setSpot({
+      x: Math.min((rect.right - box.left) / scale, pane.offsetWidth - 190),
+      y: Math.min((rect.bottom - box.top) / scale + 4, pane.offsetHeight - 120),
+      text,
+    });
+  };
+
+  useLayoutEffect(() => {
+    if (!marked) return setSpot(null);
+    const rect = paneRef.current?.querySelector(`[data-tour="say:${marked}"]`)?.getBoundingClientRect();
+    if (rect) place(rect, marked);
+  }, [marked]);
+
+  const readSelection = () => {
+    const picked = window.getSelection();
+    const text = picked?.toString().trim() ?? '';
+    if (!picked || text.length < 3 || !paneRef.current?.contains(picked.anchorNode)) return setSpot(null);
+    const rects = picked.getRangeAt(0).getClientRects();
+    if (rects.length > 0) place(rects[rects.length - 1], text);
+  };
+  const finish = () => {
+    setSpot(null);
+    window.getSelection()?.removeAllRanges();
+    dispatch({ type: 'select', selection: null });
+  };
+
   return (
     <section className="flex min-w-0 flex-1 flex-col bg-surface-canvas">
-      <header className="flex h-10 shrink-0 items-center gap-2 border-b border-border px-3">
+      <header className="flex h-11 shrink-0 items-center gap-1 pl-5 pr-3">
         <AgentMark agent={session.agent} size={14} />
-        <span className="truncate text-[13px]">{session.title}</span>
-        <span className="flex min-w-0 items-center gap-1 text-muted-foreground">
-          <GitBranch className="size-3 shrink-0" />
-          <span className="truncate">{session.branch}</span>
+        <span className="ml-1 truncate text-sm">{session.title}</span>
+        <Plus aria-hidden className="ml-4 size-4 shrink-0 text-foreground/75" />
+        <span className="ml-auto flex items-center">
+          <Ellipsis aria-hidden className="mx-1.5 size-4 text-foreground/75" />
+          <Share aria-hidden className="mx-1.5 size-4 text-foreground/75" />
+          <ListTree aria-hidden className="mx-1.5 size-4 text-foreground/75" />
+          {!state.panel.open && (
+            <button type="button" aria-label="Show side panel" onClick={() => dispatch({ type: 'toggle-panel' })} className={ICON_BUTTON}>
+              <PanelRight className="size-4" />
+            </button>
+          )}
         </span>
-        <button
-          type="button"
-          aria-label={state.panel ? 'Close the side panel' : 'Open the side panel'}
-          onClick={() => dispatch({ type: 'open-panel', tab: state.panel ? null : 'changes' })}
-          className="ml-auto cursor-pointer rounded-md p-1 text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground"
-        >
-          <PanelRight className="size-3.5" />
-        </button>
       </header>
-      <Transcript
-        session={session}
-        onAnswer={(option) => dispatch({ type: 'answer', id: session.id, option })}
-        className="px-[max(1.25rem,calc(50%-20rem))] py-4 text-[13px] leading-relaxed"
-      />
+      <div ref={paneRef} onMouseUp={readSelection} className="@container relative flex min-h-0 flex-1 flex-col">
+        {!state.panel.open && <SessionSummary worktree={worktree} />}
+        <Transcript
+          session={session}
+          marked={marked}
+          onAnswer={(option) => dispatch({ type: 'answer', id: session.id, option })}
+          onOpenFile={(path) => dispatch({ type: 'open-tab', tab: `file:${path}` })}
+          className="px-[max(1.75rem,calc(50%-17rem))] py-4 text-sm leading-relaxed"
+        />
+        {spot && (
+          <SelectionMenu
+            spot={spot}
+            onCopy={() => {
+              void navigator.clipboard?.writeText(spot.text).catch(() => undefined);
+              finish();
+            }}
+            onQuote={() => {
+              finish();
+              dispatch({ type: 'quote', quote: { text: spot.text } });
+            }}
+            onAsk={() => {
+              finish();
+              dispatch({ type: 'open-view', view: 'new' });
+              dispatch({ type: 'quote', quote: { text: spot.text } });
+            }}
+          />
+        )}
+      </div>
       <Composer
         label={`Message ${AGENT_NAMES[session.agent]}`}
-        placeholder="Type messages, @files, /skills or commands"
+        placeholder="Type messages, @files, #sessions or tasks, /skills or commands"
         onSend={(text) => dispatch({ type: 'send', id: session.id, text })}
-        typing={state.typing === session.id ? session.followUp?.prompt : undefined}
-        className="mx-[max(0.75rem,calc(50%-20.5rem))] mb-3 px-3 py-2.5 text-[13px]"
-        controls={
-          <span className="flex items-center gap-0.5 text-[11.5px]">
-            <Plus className="mx-1 size-3.5 text-muted-foreground" />
-            <ModelChip agent={session.agent} />
-            <span className="flex items-center gap-1 px-1 text-muted-foreground"><Zap className="size-3" />Auto mode</span>
-          </span>
-        }
+        typing={state.typing?.field === 'message' ? state.typing.text : undefined}
+        quote={state.quote}
+        onRemoveQuote={() => dispatch({ type: 'quote', quote: null })}
+        tour="send"
+        className="mx-[max(1rem,calc(50%-18.5rem))] mb-4 rounded-[1.6rem] px-5 pb-3 pt-4 text-sm"
+        controls={<ComposerPicks agent={session.agent} />}
       />
     </section>
   );
 }
 
-function ChangesPanel({ session }: { session: DemoSession }) {
-  const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
-  const [atOpen] = useState(session.diffs.length);
-  if (session.diffs.length === 0) {
-    return <p className="p-4 text-muted-foreground">No changes yet. They show up here as the agent edits files.</p>;
-  }
-  return (
-    <>
-      <p className="flex items-center gap-1.5 border-b border-border px-3 py-2">
-        <GitBranch className="size-3" />
-        {session.branch}
-      </p>
-      <p className="border-b border-border px-3 py-1.5 text-[11px] text-muted-foreground">Unstaged · {session.diffs.length}</p>
-      <div className="site-scroll min-h-0 flex-1 overflow-y-auto">
-        {session.diffs.map((diff, i) => {
-          const open = !closed.has(diff.path);
-          const slash = diff.path.lastIndexOf('/');
-          return (
-            <div key={diff.path} className={cn('border-b border-border', i >= atOpen && 'site-rise')}>
-              <button
-                type="button"
-                aria-expanded={open}
-                onClick={() =>
-                  setClosed((prev) => {
-                    const next = new Set(prev);
-                    if (!next.delete(diff.path)) next.add(diff.path);
-                    return next;
-                  })
-                }
-                className="flex w-full cursor-pointer items-center gap-1.5 px-2.5 py-2 text-left transition-colors hover:bg-foreground/[0.04]"
-              >
-                <ChevronRight className={cn('size-3 shrink-0 text-muted-foreground transition-transform', open && 'rotate-90')} />
-                <span className="shrink-0">{diff.path.slice(slash + 1)}</span>
-                <span className="min-w-0 flex-1 truncate text-right text-[11px] text-muted-foreground">{diff.path.slice(0, Math.max(0, slash))}</span>
-                <DiffCount {...countDiff(diff)} />
-              </button>
-              <div className={cn('grid transition-[grid-template-rows] duration-300', open ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]')}>
-                <div className="overflow-hidden"><DiffLines diff={diff} /></div>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </>
-  );
-}
-
-function FilesPanel() {
-  const [path, setPath] = useState(DEMO_FILES[0].path);
-  const file = DEMO_FILES.find((f) => f.path === path) ?? DEMO_FILES[0];
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="shrink-0 border-b border-border py-1.5">
-        {DEMO_FILES.map((f) => (
-          <button
-            key={f.path}
-            type="button"
-            onClick={() => setPath(f.path)}
-            className={cn('flex w-full cursor-pointer items-center gap-1.5 px-3 py-1 text-left transition-colors hover:bg-foreground/[0.04]', f.path === file.path && 'bg-foreground/[0.08]')}
-          >
-            <FileCode className="size-3 shrink-0 text-muted-foreground" />
-            <span className="truncate">{f.path}</span>
-          </button>
-        ))}
-      </div>
-      <pre key={file.path} className="site-mono site-scroll site-fade min-h-0 flex-1 overflow-auto p-3 text-[11px] leading-[1.75]">
-        <Code code={file.code} />
-      </pre>
-    </div>
-  );
-}
-
-type TerminalLine = { input?: string; output: string[] };
-
-function TerminalPanel({ branch }: { branch: string }) {
-  const [lines, setLines] = useState<TerminalLine[]>([
-    { input: 'pnpm test', output: ['✓ auth/passkey.test.ts (12)', '✓ cart/total.test.ts (24)', '✓ search/query.test.ts (9)', 'Test Files  3 passed (3)'] },
-  ]);
-  const [input, setInput] = useState('');
-  const boxRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (boxRef.current) boxRef.current.scrollTop = boxRef.current.scrollHeight;
-  }, [lines]);
-  return (
-    <div
-      ref={boxRef}
-      className="site-mono site-scroll dark min-h-0 flex-1 overflow-y-auto bg-[#14181f] p-3 text-[11px] leading-[1.75] text-slate-200"
-      onClick={(e) => e.currentTarget.querySelector('input')?.focus({ preventScroll: true })}
-    >
-      {lines.map((line, i) => (
-        <div key={i}>
-          {line.input !== undefined && (
-            <p><span className="text-emerald-400">❯</span> {line.input}</p>
-          )}
-          {line.output.map((text, j) => (
-            <p key={j} className={cn('whitespace-pre-wrap', text.startsWith('✓') ? 'text-emerald-300' : 'text-slate-400')}>{text}</p>
-          ))}
-        </div>
-      ))}
-      <form
-        className="flex gap-[1ch]"
-        onSubmit={(e) => {
-          e.preventDefault();
-          const output = runDemoCommand(input, branch);
-          setLines(output === 'clear' ? [] : [...lines, { input, output }]);
-          setInput('');
-        }}
-      >
-        <span className="text-emerald-400">❯</span>
-        <input
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          aria-label="Terminal"
-          placeholder="type help"
-          autoCapitalize="off"
-          autoComplete="off"
-          spellCheck={false}
-          className="min-w-0 flex-1 bg-transparent caret-emerald-300 outline-none placeholder:text-slate-600"
-        />
-      </form>
-    </div>
-  );
-}
-
-const PANEL_TABS: { id: PanelTab; label: string }[] = [
-  { id: 'files', label: 'Files' },
-  { id: 'changes', label: 'Changes' },
-  { id: 'terminal', label: 'Terminal' },
-];
-
-function SidePanel({ session, state, dispatch }: SurfaceProps & { session: DemoSession }) {
-  return (
-    <aside
-      aria-hidden={state.panel === null}
-      inert={state.panel === null}
-      className={cn(
-        'hidden shrink-0 overflow-hidden border-border bg-panel transition-[width] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] @3xl:block',
-        state.panel ? 'w-[336px] border-l' : 'w-0',
-      )}
-    >
-      <div className="flex h-full w-[336px] flex-col">
-        <div className="flex h-10 shrink-0 items-center gap-0.5 border-b border-border px-2">
-          {PANEL_TABS.map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              aria-pressed={state.panel === tab.id}
-              onClick={() => dispatch({ type: 'open-panel', tab: tab.id })}
-              className={cn(
-                'cursor-pointer rounded-md px-2.5 py-1 transition-colors',
-                state.panel === tab.id ? 'bg-foreground/10 text-foreground' : 'text-muted-foreground hover:text-foreground',
-              )}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-        {state.panel === 'changes' && <ChangesPanel key={session.id} session={session} />}
-        {state.panel === 'files' && <FilesPanel />}
-        {state.panel === 'terminal' && <TerminalPanel key={session.id} branch={session.branch} />}
-      </div>
-    </aside>
-  );
-}
-
 function PageHeader({ icon, title, children }: { icon: ReactNode; title: string; children?: ReactNode }) {
   return (
-    <header className="flex h-10 shrink-0 items-center gap-2 border-b border-border px-4 [&>svg]:size-3.5">
-      {icon}
-      <span className="text-[13px] font-medium">{title}</span>
+    <header className="flex h-11 shrink-0 items-center gap-2 overflow-hidden border-b border-border px-4">
+      <span className="flex items-center gap-2 pr-1 text-sm font-medium [&>svg]:size-4">{icon}{title}</span>
       {children}
     </header>
   );
@@ -410,45 +362,50 @@ function PageHeader({ icon, title, children }: { icon: ReactNode; title: string;
 
 function TaskCard({ task, session, dispatch }: { task: DemoTask; session?: DemoSession; dispatch: Dispatch<DemoAction> }) {
   const [picking, setPicking] = useState(false);
+  const done = task.status === 'done';
   return (
-    <div className="group/card rounded-lg border border-border/60 bg-card p-2.5 shadow-xs transition-colors hover:border-foreground/20">
-      <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+    <div className="group/card rounded-lg border border-border/60 bg-card px-2.5 py-3 shadow-xs transition-colors hover:border-foreground/20">
+      <div className="flex h-4 items-center gap-1.5 text-[11px] text-muted-foreground">
         <PriorityBars level={task.priority} />
         {task.id}
-      </p>
-      <p className={cn('mt-1 text-[12.5px] font-medium leading-snug', task.status === 'done' && 'text-muted-foreground')}>{task.title}</p>
-      <div className="mt-2 flex min-h-5 flex-wrap items-center gap-1.5 text-[11px]">
-        <span className={cn('rounded-full px-1.5 py-px', LABEL_COLORS[task.label])}>{task.label}</span>
+        {task.sessionId === null && !done && (
+          <button
+            type="button"
+            aria-label={`Start a session on ${task.id}`}
+            title="Start session"
+            data-tour={`task:${task.id}`}
+            aria-expanded={picking}
+            onClick={() => setPicking(!picking)}
+            className="ml-auto flex size-5 cursor-pointer items-center justify-center rounded-md text-foreground/70 transition-colors hover:bg-foreground/10 hover:text-foreground"
+          >
+            <Play className="size-3" />
+          </button>
+        )}
         {session && (
           <button
             type="button"
-            onClick={() => dispatch({ type: 'open-session', id: session.id })}
-            className="site-pop ml-auto flex cursor-pointer items-center gap-1.5 rounded-full bg-foreground/[0.07] px-1.5 py-0.5 text-muted-foreground hover:text-foreground"
             aria-label={`Open the session for ${task.id}`}
+            onClick={() => dispatch({ type: 'open-session', id: session.id })}
+            className="site-pop ml-auto flex cursor-pointer items-center gap-1.5 rounded-full bg-foreground/[0.07] px-1.5 py-0.5 transition-colors hover:bg-foreground/15"
           >
             <AgentMark agent={session.agent} size={11} />
-            {session.status === 'working' ? <WorkingSpinner size={10} /> : <StatusMark status={session.status} time="ready" />}
-          </button>
-        )}
-        {task.status === 'todo' && !picking && (
-          <button
-            type="button"
-            onClick={() => setPicking(true)}
-            className="ml-auto flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border border-border px-2 py-0.5 text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground"
-          >
-            <Play className="size-2.5" />
-            Start session
+            <StatusMark status={session.status} time={session.time} />
           </button>
         )}
       </div>
-      {task.status === 'todo' && picking && (
-        <div className="site-rise mt-2 grid grid-cols-2 gap-1 border-t border-border pt-2 text-[11px]">
+      <p className={cn('mt-1.5 text-sm font-medium leading-snug', done && 'text-muted-foreground')}>{task.title}</p>
+      <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px]">
+        <span className="mr-1 flex items-center gap-1.5"><ProjectIcon project={task.project} className="size-3.5" />{PROJECTS[task.project].name}</span>
+        {task.labels.map((label) => <LabelChip key={label} label={label} />)}
+      </div>
+      {picking && task.sessionId === null && (
+        <div className="site-rise mt-2.5 grid grid-cols-2 gap-1 border-t border-border pt-2.5 text-[11px]">
           {AGENTS.map((agent) => (
             <button
               key={agent}
               type="button"
               onClick={() => dispatch({ type: 'start-task', id: task.id, agent })}
-              className="flex cursor-pointer items-center gap-1.5 rounded-md bg-foreground/[0.05] px-1.5 py-1 transition-colors hover:bg-foreground/10"
+              className="flex cursor-pointer items-center gap-1.5 rounded-md bg-foreground/[0.05] px-2 py-1 transition-colors hover:bg-foreground/10"
             >
               <AgentMark agent={agent} size={11} />
               <span className="truncate">{AGENT_NAMES[agent]}</span>
@@ -460,23 +417,68 @@ function TaskCard({ task, session, dispatch }: { task: DemoTask; session?: DemoS
   );
 }
 
+function NewTask({ onAdd }: { onAdd: (title: string) => void }) {
+  return (
+    <input
+      autoFocus
+      aria-label="Task title"
+      placeholder="Task title"
+      onBlur={(e) => onAdd(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') e.currentTarget.value = '';
+        if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur();
+      }}
+      className="site-rise w-full rounded-lg border border-sky-500/60 bg-card px-2.5 py-2.5 text-sm outline-none placeholder:text-muted-foreground/60"
+    />
+  );
+}
+
 function TasksPane({ state, dispatch }: SurfaceProps) {
+  const [project, setProject] = useState<ProjectId | null>(null);
+  const [adding, setAdding] = useState<TaskStatus | null>(null);
+  const nextProject = () => setProject(project === null ? 'vicoa' : project === 'vicoa' ? 'habit-rewards' : null);
   return (
     <section className="flex min-w-0 flex-1 flex-col bg-surface-canvas">
       <PageHeader icon={<ListTodo />} title="Tasks">
-        <span className="rounded-md bg-foreground/[0.08] px-2 py-1">All tasks</span>
+        <Settings aria-hidden className="size-3.5 text-foreground/75" />
+        <span className="ml-3 flex h-7 items-center gap-3 rounded-md bg-foreground/[0.08] px-2.5">All tasks<Ellipsis className="size-3.5" /></span>
+        <Plus aria-hidden className="mx-1.5 size-3.5 shrink-0" />
+        <button type="button" onClick={nextProject} className={cn(CHIP, 'shrink-0 cursor-pointer transition-colors hover:bg-foreground/10')}>
+          {project ? <ProjectIcon project={project} className="size-3.5" /> : <Folders className="size-3.5" />}
+          {project ? PROJECTS[project].name : 'All projects'}
+        </button>
+        <span className={CHIP}><ListFilter className="size-3.5" />Filter</span>
+        <span className="ml-auto flex shrink-0 items-center gap-2">
+          <span className={cn(CHIP, 'hidden @4xl:flex')}><Columns3 className="size-3.5" />Board</span>
+          <span className={cn(CHIP, 'hidden @4xl:flex')}><SlidersHorizontal className="size-3.5" />Display</span>
+          <button type="button" onClick={() => setAdding('todo')} className="flex h-7 cursor-pointer items-center gap-1 rounded-md bg-primary px-2.5 font-medium text-primary-foreground transition-opacity hover:opacity-85">
+            <Plus className="size-3.5" />
+            New task
+          </button>
+        </span>
       </PageHeader>
-      <div className="site-scroll flex min-h-0 flex-1 gap-2.5 overflow-x-auto p-2.5">
+      <div className="site-bare flex min-h-0 flex-1 gap-3 overflow-x-auto p-3">
         {TASK_STATUSES.map((status) => {
-          const tasks = state.tasks.filter((t) => t.status === status);
+          const tasks = state.tasks.filter((t) => t.status === status && (project === null || t.project === project));
           return (
-            <div key={status} className={cn('flex min-w-[178px] flex-1 flex-col rounded-xl p-2', taskStatus(status).column)}>
-              <p className="flex items-center gap-1.5 px-1 pb-2 pt-0.5 font-medium">
+            <div key={status} className={cn('flex w-[252px] shrink-0 flex-col rounded-xl p-2.5', taskStatus(status).column)}>
+              <p className="flex items-center gap-1.5 px-1 pb-2.5 pt-0.5 font-medium">
                 <TaskStatusIcon status={status} />
                 {taskStatus(status).label}
                 <span className="font-normal text-muted-foreground">{tasks.length}</span>
+                <button type="button" aria-label={`Add a task to ${taskStatus(status).label}`} onClick={() => setAdding(status)} className="ml-auto cursor-pointer rounded p-0.5 text-foreground/75 transition-colors hover:bg-foreground/10">
+                  <Plus className="size-3.5" />
+                </button>
               </p>
-              <div className="site-scroll min-h-0 flex-1 space-y-2 overflow-y-auto">
+              <div className="site-bare min-h-0 flex-1 space-y-2 overflow-y-auto">
+                {adding === status && (
+                  <NewTask
+                    onAdd={(title) => {
+                      setAdding(null);
+                      dispatch({ type: 'add-task', title, status });
+                    }}
+                  />
+                )}
                 {tasks.map((task) => (
                   <div key={`${task.id}-${task.status}`} className={task.sessionId?.startsWith('new-') ? 'site-rise' : undefined}>
                     <TaskCard task={task} session={state.sessions.find((s) => s.id === task.sessionId)} dispatch={dispatch} />
@@ -491,159 +493,168 @@ function TasksPane({ state, dispatch }: SurfaceProps) {
   );
 }
 
-export function Toggle({ on, label, onClick }: { on: boolean; label: string; onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={on}
-      aria-label={label}
-      onClick={onClick}
-      className={cn('flex h-4 w-7 shrink-0 cursor-pointer items-center rounded-full px-0.5 transition-colors duration-300', on ? 'bg-sky-500' : 'bg-foreground/20')}
-    >
-      <span className={cn('size-3 rounded-full bg-white shadow transition-transform duration-300', on && 'translate-x-3')} />
-    </button>
-  );
-}
-
 function Field({ name, children }: { name: string; children: ReactNode }) {
   return (
-    <div className="flex items-center justify-between gap-3 border-b border-border px-3 py-2 last:border-b-0">
-      <span className="text-muted-foreground">{name}</span>
+    <div className="flex h-9 items-center justify-between gap-3 border-b border-border/60 px-3 last:border-b-0">
+      {name}
       <span className="flex items-center gap-1.5">{children}</span>
     </div>
   );
 }
+
+const FIELDS = 'mt-2 rounded-lg border border-border bg-foreground/[0.02]';
 
 function AutomationsPane({ state, dispatch }: SurfaceProps) {
   const open = state.automations.find((a) => a.id === state.automationId) ?? state.automations[0];
   const running = open.runs.some((r) => r.running);
   return (
     <section className="flex min-w-0 flex-1 bg-surface-canvas">
-      <div className="flex w-[232px] shrink-0 flex-col border-r border-border">
-        <PageHeader icon={<AutomationIcon />} title="Automations" />
-        {state.automations.map((a) => (
-          <button
-            key={a.id}
-            type="button"
-            onClick={() => dispatch({ type: 'open-automation', id: a.id })}
-            className={cn('flex cursor-pointer items-center gap-2.5 border-b border-border px-3 py-2.5 text-left transition-colors hover:bg-foreground/[0.04]', a.id === open.id && 'bg-foreground/[0.08]')}
-          >
-            <AgentMark agent={a.agent} size={14} dim={!a.enabled} />
-            <span className={cn('min-w-0 flex-1', !a.enabled && 'opacity-55')}>
-              <span className="block truncate text-[12.5px]">{a.title}</span>
-              <span className="block truncate text-[11px] text-muted-foreground">{a.enabled ? a.schedule : 'Paused'}</span>
-            </span>
-            {a.runs.some((r) => r.running) && <WorkingSpinner size={12} />}
-          </button>
+      <div className="flex w-[300px] shrink-0 flex-col border-r border-border">
+        <PageHeader icon={<AutomationIcon />} title="Automations">
+          <span className="ml-auto flex size-7 items-center justify-center rounded-md border border-border"><ListFilter aria-hidden className="size-3.5" /></span>
+          <span className="flex size-7 items-center justify-center rounded-md bg-primary text-primary-foreground"><Plus aria-hidden className="size-3.5" /></span>
+        </PageHeader>
+        <p className="flex h-11 shrink-0 items-center gap-2.5 border-b border-border px-4 text-[13px] text-muted-foreground/60"><Search className="size-3.5" />Search automations</p>
+        {PROJECT_IDS.map((project) => (
+          <div key={project}>
+            <p className="flex items-center gap-2 px-4 pb-1 pt-3.5"><ProjectIcon project={project} className="size-3.5" />{PROJECTS[project].name}</p>
+            {state.automations.filter((a) => a.project === project).map((a) => (
+              <button
+                key={a.id}
+                type="button"
+                onClick={() => dispatch({ type: 'open-automation', id: a.id })}
+                className={cn('flex w-full cursor-pointer items-center gap-3 border-b border-border/60 px-4 py-2.5 text-left transition-colors hover:bg-foreground/[0.04]', a.id === open.id && 'bg-foreground/[0.08]')}
+              >
+                {a.runs.some((r) => r.running) ? <WorkingSpinner size={15} /> : a.enabled ? <Circle className="size-4 text-muted-foreground" /> : <CirclePause className="size-4 text-muted-foreground" />}
+                <span className={cn('min-w-0 flex-1', !a.enabled && 'opacity-60')}>
+                  <span className="block truncate text-[13px]">{a.title}</span>
+                  <span className="block truncate text-[11px] text-muted-foreground">{a.enabled ? a.schedule : 'Paused'}</span>
+                </span>
+              </button>
+            ))}
+          </div>
         ))}
       </div>
-      <div key={open.id} className="site-scroll site-fade min-w-0 flex-1 overflow-y-auto px-5 py-4">
-        <div className="flex items-center gap-3">
-          <h3 className="text-base font-medium">{open.title}</h3>
-          <Toggle on={open.enabled} label={`${open.title} on`} onClick={() => dispatch({ type: 'toggle-automation', id: open.id })} />
+      <div key={open.id} className="site-bare site-fade min-w-0 flex-1 overflow-y-auto">
+        <div className="flex h-11 items-center gap-2 border-b border-border px-5">
+          {open.enabled ? 'Active' : 'Paused'}
+          <button type="button" onClick={() => dispatch({ type: 'toggle-automation', id: open.id })} className={cn(CHIP, 'ml-auto cursor-pointer transition-colors hover:bg-foreground/10')}>
+            {open.enabled ? 'Pause' : 'Resume'}
+          </button>
           <button
             type="button"
+            data-tour="run"
             disabled={running}
             onClick={() => dispatch({ type: 'run-automation', id: open.id })}
-            className="ml-auto flex cursor-pointer items-center gap-1.5 rounded-md bg-primary px-2.5 py-1 text-primary-foreground transition-opacity disabled:cursor-default disabled:opacity-50"
+            className="flex h-7 cursor-pointer items-center gap-1.5 rounded-md bg-primary px-2.5 font-medium text-primary-foreground transition-opacity disabled:cursor-default disabled:opacity-50"
           >
-            {running ? <WorkingSpinner size={11} /> : <Play className="size-3" />}
+            {running ? <WorkingSpinner size={12} /> : <Play className="size-3" />}
             {running ? 'Running' : 'Run now'}
           </button>
         </div>
-        <p className="mt-3 rounded-lg border border-border bg-foreground/[0.03] px-3 py-2.5 text-[13px] leading-relaxed">{open.prompt}</p>
-        <div className="mt-3 rounded-lg border border-border bg-foreground/[0.03]">
-          <Field name="Runs on">Mac mini<span className="size-1.5 rounded-full bg-success" /></Field>
-          <Field name="Agent"><AgentMark agent={open.agent} size={12} />{AGENT_NAMES[open.agent]}</Field>
-          <Field name="Repeat">{open.schedule}</Field>
-        </div>
-        <p className="mb-1.5 mt-4 text-muted-foreground">Run history</p>
-        <div className="rounded-lg border border-border bg-foreground/[0.03]">
-          {open.runs.map((run) => (
-            <div key={run.id} className={cn('flex items-center gap-2 border-b border-border px-3 py-2 last:border-b-0', run.id.startsWith('new-') && 'site-rise')}>
-              {run.running ? <WorkingSpinner size={13} /> : <CircleCheck className="size-3.5 text-success" />}
-              {open.title}
-              <span className="ml-auto text-[11px] text-muted-foreground">{run.when}</span>
-              {run.id.startsWith('new-') && (
-                <button type="button" aria-label="Open the session" onClick={() => dispatch({ type: 'open-session', id: run.id })} className="cursor-pointer text-muted-foreground hover:text-foreground">
-                  <ArrowUpRight className="size-3.5" />
+        <div className="mx-auto max-w-2xl px-5 py-5 text-[13px]">
+          <h3 className="text-lg font-medium">{open.title}</h3>
+          <p className={cn(FIELDS, 'mt-3 px-3 py-3 leading-relaxed')}>{open.prompt}</p>
+          <p className="mt-5 text-muted-foreground">Details</p>
+          <div className={FIELDS}>
+            <Field name="Runs in">New session each run</Field>
+            <Field name="Runs on">Mac mini<span className="size-1.5 rounded-full bg-success" /></Field>
+            <Field name="Project"><Folder className="size-3.5" />{PROJECTS[open.project].folder}<GitBranch className="ml-3 size-3.5" />New worktree</Field>
+            <Field name="Agent"><AgentMark agent={open.agent} size={13} />{AGENT_NAMES[open.agent]}</Field>
+            <Field name="Repeat"><Clock className="size-3.5" />{open.schedule}</Field>
+          </div>
+          <p className="mt-5 text-muted-foreground">Run history</p>
+          <div className={FIELDS}>
+            {open.runs.map((run) => {
+              const opens = run.id.startsWith('new-');
+              return (
+                <button
+                  key={run.id}
+                  type="button"
+                  disabled={!opens}
+                  onClick={() => dispatch({ type: 'open-session', id: run.id })}
+                  className={cn('flex h-9 w-full items-center gap-2 border-b border-border/60 px-3 text-left last:border-b-0', opens && 'site-rise cursor-pointer hover:bg-foreground/[0.04]')}
+                >
+                  {run.running ? <WorkingSpinner size={14} /> : <CircleCheck className="size-4 text-success" />}
+                  {open.title}
+                  <span className="ml-auto text-xs text-muted-foreground">{run.when}</span>
+                  {opens && <ArrowUpRight className="size-3.5" />}
                 </button>
-              )}
-            </div>
-          ))}
+              );
+            })}
+          </div>
         </div>
       </div>
     </section>
   );
 }
 
-const SUGGESTIONS = ['Add dark mode to settings', 'Find out why checkout is slow', 'Write tests for the cart'];
-
-function NewSessionPane({ dispatch }: { dispatch: Dispatch<DemoAction> }) {
+function NewSessionPane({ state, dispatch }: SurfaceProps) {
   const [agent, setAgent] = useState<AgentId>('claude');
-  const start = (prompt: string) => dispatch({ type: 'start-session', agent, prompt });
+  const [project, setProject] = useState<ProjectId>('vicoa');
+  const [split, setSplit] = useState(true);
+  const chip = 'flex h-8 items-center gap-2 rounded-lg bg-composer px-3';
+  const switchProject = () => setProject(project === 'vicoa' ? 'habit-rewards' : 'vicoa');
   return (
-    <section className="flex min-w-0 flex-1 flex-col items-center justify-center bg-surface-canvas px-6">
-      <h3 className="mb-4 text-lg font-medium tracking-tight">What should we build?</h3>
-      <div className="mb-3 flex gap-1.5">
-        {AGENTS.map((id) => (
-          <button
-            key={id}
-            type="button"
-            aria-pressed={id === agent}
-            onClick={() => setAgent(id)}
-            className={cn(
-              'flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 transition-colors',
-              id === agent ? 'border-foreground/30 bg-foreground/10' : 'border-border text-muted-foreground hover:text-foreground',
-            )}
-          >
-            <AgentMark agent={id} size={12} />
-            {AGENT_NAMES[id]}
+    <section className="flex min-w-0 flex-1 flex-col bg-surface-canvas">
+      <header className="flex h-11 shrink-0 items-center px-5 text-sm">New Session</header>
+      <div className="flex flex-1 flex-col items-center justify-center pb-8">
+        <ProjectIcon project={project} className="size-12 rounded-xl" />
+        <h3 className="mt-6 text-2xl font-normal tracking-normal">
+          What should we build in{' '}
+          <button type="button" onClick={switchProject} className="cursor-pointer border-b-2 border-dotted border-foreground/50 transition-colors hover:border-foreground">
+            {PROJECTS[project].folder}
           </button>
-        ))}
+          ?
+        </h3>
       </div>
-      <Composer
-        label="First message"
-        placeholder={`Tell ${AGENT_NAMES[agent]} what to do`}
-        onSend={start}
-        className="w-full max-w-lg px-3.5 py-3 text-[13px]"
-        controls={
-          <span className="flex items-center gap-2.5 px-1 text-[11.5px] text-muted-foreground">
-            <span className="flex items-center gap-1"><Folder className="size-3" />storefront</span>
-            <span className="flex items-center gap-1"><GitBranch className="size-3" />New worktree<Check className="size-3" /></span>
-          </span>
-        }
-      />
-      <div className="mt-3 flex flex-wrap justify-center gap-1.5">
-        {SUGGESTIONS.map((text) => (
-          <button key={text} type="button" onClick={() => start(text)} className="cursor-pointer rounded-full bg-foreground/[0.05] px-2.5 py-1 text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground">
-            {text}
+      <div className="mx-auto w-full max-w-[54rem] px-4 pb-4">
+        <div className="mb-2 flex gap-1.5">
+          <span className={chip}><Monitor className="size-3.5" />Nick’s MacBook Pro<span className="size-1.5 rounded-full bg-success" /></span>
+          <button type="button" onClick={switchProject} className={cn(chip, 'cursor-pointer hover:brightness-110')}><Folder className="size-3.5" />{PROJECTS[project].folder}</button>
+          <button type="button" aria-pressed={split} onClick={() => setSplit(!split)} className={cn(chip, 'cursor-pointer hover:brightness-110')}>
+            <GitBranch className="size-3.5" />
+            {split ? 'New worktree' : 'main'}
+            {split && <Check className="size-3" />}
           </button>
-        ))}
+          <span className={cn(chip, 'text-muted-foreground')}><ListTodo className="size-3.5" />Choose task</span>
+        </div>
+        <Composer
+          label="First message"
+          placeholder="Type messages, @files, #sessions or tasks, /skills or commands"
+          onSend={(text) => dispatch({ type: 'start-session', agent, project, prompt: text.trim() || (state.quote?.text ?? '') })}
+          quote={state.quote}
+          onRemoveQuote={() => dispatch({ type: 'quote', quote: null })}
+          className="rounded-[1.6rem] px-5 pb-3 pt-4 text-sm"
+          controls={<ComposerPicks agent={agent} onAgent={() => setAgent(AGENTS[(AGENTS.indexOf(agent) + 1) % AGENTS.length])} />}
+        />
       </div>
     </section>
   );
 }
 
-export function DesktopWindow({ state, dispatch, onPhone, className }: SurfaceProps & { onPhone: () => void; className?: string }) {
+/** Laid out at the app's own sizes, then drawn at `--fit` of them. */
+export function DesktopWindow({ state, dispatch, className }: SurfaceProps & { className?: string }) {
   const session = state.sessions.find((s) => s.id === state.activeId) ?? state.sessions[0];
   return (
     <div
       role="region"
       aria-label="Interactive demo of the Vicoa desktop app"
-      className={cn('@container flex overflow-hidden rounded-xl border border-black/15 bg-surface-canvas text-left text-xs text-foreground shadow-[0_40px_90px_-30px_rgb(3_8_30/0.75)] dark:border-white/12', className)}
+      className={cn('relative overflow-hidden rounded-xl border border-black/20 bg-surface-canvas shadow-[0_40px_90px_-30px_rgb(3_8_30/0.75)] [--fit:0.78] xl:[--fit:0.86] dark:border-white/15', className)}
     >
-      <Sidebar state={state} dispatch={dispatch} onPhone={onPhone} />
-      {state.view === 'chat' && (
-        <>
-          <ChatPane session={session} state={state} dispatch={dispatch} />
-          <SidePanel session={session} state={state} dispatch={dispatch} />
-        </>
-      )}
-      {state.view === 'tasks' && <TasksPane state={state} dispatch={dispatch} />}
-      {state.view === 'automations' && <AutomationsPane state={state} dispatch={dispatch} />}
-      {state.view === 'new' && <NewSessionPane dispatch={dispatch} />}
+      <div className="site-app @container absolute left-0 top-0 flex h-[calc(100%/var(--fit))] w-[calc(100%/var(--fit))] origin-top-left scale-(--fit) text-left text-xs text-foreground">
+        <Sidebar state={state} dispatch={dispatch} />
+        <PrCard state={state} />
+        {state.view === 'chat' && (
+          <>
+            <ChatPane key={session.id} session={session} state={state} dispatch={dispatch} />
+            <SidePanel worktree={worktreeOf(state, session)} state={state} dispatch={dispatch} />
+          </>
+        )}
+        {state.view === 'tasks' && <TasksPane state={state} dispatch={dispatch} />}
+        {state.view === 'automations' && <AutomationsPane state={state} dispatch={dispatch} />}
+        {state.view === 'new' && <NewSessionPane state={state} dispatch={dispatch} />}
+      </div>
     </div>
   );
 }

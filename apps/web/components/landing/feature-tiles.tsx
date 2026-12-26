@@ -7,7 +7,8 @@ import { ArrowRight, Check, ChevronDown, Globe, HardDrive, Laptop, Link2, Messag
 import { AgentTypeIcon } from '@/components/dashboard/agent-type-icon';
 import { UsageRing } from '@/components/usage/usage-ring';
 import { cn } from '@/lib/utils';
-import { Code } from './live-demo/parts';
+import type { DemoPr } from './live-demo/demo-state';
+import { Code, PrMark } from './live-demo/parts';
 
 const PILL = 'cursor-pointer rounded-full border border-border px-3 py-1 text-xs text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground';
 
@@ -76,17 +77,17 @@ function MachinesDemo() {
   );
 }
 
-/* Each agent on its own branch -------------------------------------------------- */
+/* Each agent on its own worktree ------------------------------------------------ */
 
-const LANES = [
-  { branch: 'feat/passkeys', agent: 'claude' },
-  { branch: 'fix/cart-rounding', agent: 'codex' },
-  { branch: 'perf/search', agent: 'gemini' },
-  { branch: 'docs/reference', agent: 'opencode' },
+const LANES: { branch: string; agent: string; pr: DemoPr | null }[] = [
+  { branch: 'faster-sync', agent: 'codex', pr: { number: 398, title: 'Speed up the first sync', state: 'merged' } },
+  { branch: 'fix-reconnect', agent: 'opencode', pr: { number: 409, title: 'Reconnect after the laptop sleeps', state: 'open' } },
+  { branch: 'quote-replies', agent: 'claude', pr: null },
+  { branch: 'dark-code-blocks', agent: 'gemini', pr: null },
 ];
 
 function WorktreesDemo() {
-  const [count, setCount] = useState(2);
+  const [count, setCount] = useState(3);
   return (
     <div className="flex h-full flex-col">
       <ol className="relative flex-1 space-y-2.5">
@@ -100,10 +101,11 @@ function WorktreesDemo() {
               <path d={`M12 ${i === 0 ? 0 : -18} V 28 Q 12 46 24 46`} strokeWidth="1.5" className="stroke-foreground/30" />
             </svg>
             <span className="ml-6 flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-border bg-background px-2.5 py-2">
+              <PrMark pr={lane.pr} />
+              <span className="flex-1 truncate">{lane.branch}</span>
               <AgentTypeIcon agentTypeName={lane.agent} size={13} whiteForOpenAI />
-              <span className="truncate">{lane.branch}</span>
-              {i >= 2 && (
-                <button type="button" aria-label={`Remove ${lane.branch}`} onClick={() => setCount(i)} className="ml-auto cursor-pointer text-muted-foreground hover:text-foreground">
+              {i >= 3 && (
+                <button type="button" aria-label={`Remove ${lane.branch}`} onClick={() => setCount(i)} className="cursor-pointer text-muted-foreground hover:text-foreground">
                   <X className="size-3" />
                 </button>
               )}
@@ -127,16 +129,16 @@ function WorktreesDemo() {
 /* Point at the code --------------------------------------------------------------- */
 
 const CODE = [
-  'export async function createSession(user) {',
-  '  const token = crypto.randomUUID();',
-  '  const ttl = 60 * 60 * 24 * 30;',
-  '  await store.set(token, user.id, { ttl });',
-  '  return token;',
+  'bool keepsStreak(Day day, Wallet wallet) {',
+  '  if (day.completed) return true;',
+  '  if (wallet.freezes == 0) return false;',
+  '  wallet.spendFreeze(day);',
+  '  return true;',
   '}',
 ];
 
 function PointAtCodeDemo() {
-  const [range, setRange] = useState<{ from: number; to: number } | null>({ from: 1, to: 2 });
+  const [range, setRange] = useState<{ from: number; to: number } | null>({ from: 2, to: 3 });
   const [chip, setChip] = useState<string | null>(null);
   const dragging = useRef(false);
   const pointer = useRef('mouse');
@@ -160,7 +162,7 @@ function PointAtCodeDemo() {
   return (
     <div className="flex h-full flex-col gap-3">
       <div className="overflow-hidden rounded-xl border border-border bg-background">
-        <p className="border-b border-border px-3 py-2 text-xs text-muted-foreground">src/auth/session.ts</p>
+        <p className="border-b border-border px-3 py-2 text-xs text-muted-foreground">lib/streaks/streak.dart</p>
         <div className="site-mono select-none py-2 text-[11.5px] leading-6 sm:text-[12.5px]">
           {CODE.map((line, i) => (
             <button
@@ -190,10 +192,10 @@ function PointAtCodeDemo() {
         {chip ? (
           <>
             <span key={chip} className="site-pop flex items-center gap-1.5 rounded-lg bg-sky-500/15 px-2 py-1 text-sky-700 dark:text-sky-300">
-              session.ts {chip}
+              streak.dart {chip}
               <button type="button" aria-label="Remove the passage" onClick={() => setChip(null)} className="cursor-pointer opacity-70 hover:opacity-100"><X className="size-3" /></button>
             </span>
-            <span className="truncate">Make this 7 days</span>
+            <span className="truncate">Ask before spending one</span>
           </>
         ) : (
           <span className="text-muted-foreground">Pick the lines you mean</span>
@@ -258,7 +260,7 @@ function UsageDemo() {
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-x-2.5 gap-y-1 rounded-xl border border-border bg-background px-4 py-3 text-xs">
         <AgentTypeIcon agentTypeName="claude" size={14} />
-        <span>Migrate the billing tests</span>
+        <span>Speed up the first sync</span>
         <span className="text-muted-foreground sm:ml-auto">Limit reached, continues at 4:05 PM</span>
       </div>
     </div>
@@ -319,7 +321,7 @@ function ShareDemo() {
   }, [copied]);
   return (
     <div className="rounded-xl border border-border bg-background p-4 text-[13px]">
-      <p className="mb-4 font-medium">Share “Add passkey sign-in”</p>
+      <p className="mb-4 font-medium">Share “Add streak freeze”</p>
       <div className="flex items-center gap-2.5">
         <span className="flex size-7 items-center justify-center rounded-full bg-teal-600 text-xs font-medium text-white">M</span>
         <span className="flex-1">maya@example.com</span>
@@ -398,7 +400,7 @@ export function FeatureTiles() {
       <Tile className="lg:col-span-4" title="Any machine, from any device" text="Connect your Mac, Windows, Linux, or a remote server, and drive the agents on all of them from your phone, laptop, or the web. Your code stays on your own machines.">
         <MachinesDemo />
       </Tile>
-      <Tile className="lg:col-span-2" title="Each agent on its own branch" text="Give every session its own git worktree, so agents working at the same time never touch each other’s files.">
+      <Tile className="lg:col-span-2" title="Each agent on its own worktree" text="Agents working at the same time never touch each other’s files, and each worktree shows the state of its pull request.">
         <WorktreesDemo />
       </Tile>
       <Tile className="lg:col-span-3" title="Point at the code you mean" text="Browse files and diffs next to the chat. Select a few lines, add a comment, and they go straight into your next prompt.">
