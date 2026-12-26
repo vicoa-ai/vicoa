@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import pytest
 
-from shared.git_remotes import canonical_git_remote
+from protocol.git_remotes import canonical_git_remote
 
 CASES: list[tuple[str | None, str | None]] = [
     # The spellings of one GitHub repo.

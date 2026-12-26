@@ -56,6 +56,7 @@ import { DISCORD_APP_INVITE_URL } from '@/lib/constants/links';
 import { OnboardingModal } from '@/components/dashboard/onboarding-modal';
 import { DesktopSidebar } from '@/components/dashboard/desktop-sidebar';
 import { SidebarSessions } from '@/components/dashboard/sidebar-sessions';
+import { SessionImportProgress } from '@/components/dashboard/session-import-progress';
 import { SetupChecklist } from '@/components/dashboard/setup-checklist';
 import { SidebarUsage } from '@/components/dashboard/sidebar-usage';
 import { GlobalUsageProvider } from '@/lib/contexts/global-usage-context';
@@ -576,6 +577,7 @@ function DashboardSidebar({
             collapsed rail; the component itself hides when signed-out. */}
         {showSideBar && (
           <div className="shrink-0 px-2 pb-2 pt-1">
+            <SessionImportProgress />
             <SetupChecklist />
           </div>
         )}

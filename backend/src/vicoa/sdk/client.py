@@ -852,6 +852,28 @@ class VicoaClient:
         matches = response.get("matches") or {}
         return {str(native): str(instance) for native, instance in matches.items()}
 
+    def folder_projects(
+        self, *, machine_id: str, home_dir: str, folders: List[Dict[str, Any]]
+    ) -> List[Optional[Dict[str, str]]]:
+        """The user's project each folder on this machine already belongs to.
+
+        ``folders`` hold ``project``, ``repo_root`` and ``git_remote_url``, as a
+        session reports them. The answer lines up with them: ``{"id", "name"}``,
+        or ``None`` where the user has no project for the folder yet.
+        """
+        if not folders:
+            return []
+        response = self._make_request(
+            "POST",
+            "/api/v1/agent-instances/folder-projects",
+            json={
+                "machine_id": machine_id,
+                "home_dir": home_dir,
+                "folders": folders,
+            },
+        )
+        return list(response.get("projects") or [])
+
     def import_session(
         self, payload: Dict[str, Any], timeout: Optional[int] = None
     ) -> Dict[str, Any]:

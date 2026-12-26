@@ -791,7 +791,9 @@ def get_onboarding_status(db: Session, user_id: UUID) -> dict[str, bool]:
     project owner), and automations.
 
     A session counts as a connected agent too, for a machine since removed or a
-    daemon too old to report its agents.
+    daemon too old to report its agents. Prompts an import brought in were sent
+    before Vicoa, so they don't count as a sent message; in an imported session
+    only those lack a sender.
     """
     installed_agent = func.jsonb_path_exists(
         Machine.machine_metadata, "$.available_agents.* ? (@ == true)"
@@ -801,6 +803,10 @@ def get_onboarding_status(db: Session, user_id: UUID) -> dict[str, bool]:
         .where(
             Message.agent_instance_id == AgentInstance.id,
             Message.sender_type == SenderType.USER,
+            or_(
+                Message.sender_user_id.isnot(None),
+                AgentInstance.instance_metadata["imported_from"].astext.is_(None),
+            ),
         )
         .exists()
     )

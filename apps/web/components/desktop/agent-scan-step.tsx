@@ -223,8 +223,13 @@ function SkeletonRow({ isFirst }: { isFirst: boolean }) {
 }
 
 export function AgentScanStep({
+  continuing,
+  onAgentsFound,
   onContinue,
 }: {
+  continuing: boolean;
+  /** Can fire more than once for the same machine. */
+  onAgentsFound: (machine: MachineSummary) => void;
   onContinue: (skipped: boolean, installedCount: number) => void;
 }) {
   const [machine, setMachine] = useState<MachineSummary | null>(null);
@@ -262,6 +267,10 @@ export function AgentScanStep({
   useEffect(() => {
     trackScanViewed();
   }, []);
+
+  useEffect(() => {
+    if (machine && installedCount > 0) onAgentsFound(machine);
+  }, [machine, installedCount, onAgentsFound]);
 
   // Report the scan's outcome as it settles, once per (epoch, phase).
   //
@@ -491,9 +500,11 @@ export function AgentScanStep({
         )}
         <Button
           onClick={() => onContinue(installedCount === 0, installedCount)}
+          disabled={continuing}
           className="min-w-[140px]"
           variant={installedCount > 0 ? 'default' : 'secondary'}
         >
+          {continuing && <Loader2 className="animate-spin" />}
           {installedCount > 0 ? 'Continue' : "I'll do this later"}
         </Button>
       </div>

@@ -148,6 +148,22 @@ def test_a_user_message_in_any_session_counts(
     assert body["message_sent"] is True
 
 
+def test_prompts_an_import_brought_in_were_not_sent_from_vicoa(
+    authenticated_client: TestClient, test_db: Session, test_user: User
+) -> None:
+    imported = _session(test_db, test_user)
+    imported.instance_metadata = {"imported_from": {"agent": "claude"}}
+    _message(test_db, imported, SenderType.USER)
+    test_db.query(Message).update({Message.sender_user_id: None})
+    assert (
+        authenticated_client.get("/api/v1/onboarding").json()["message_sent"] is False
+    )
+
+    _message(test_db, imported, SenderType.USER)
+    body = authenticated_client.get("/api/v1/onboarding").json()
+    assert body["message_sent"] is True
+
+
 def test_tasks_and_automations_count(
     authenticated_client: TestClient, test_db: Session, test_user: User
 ) -> None:

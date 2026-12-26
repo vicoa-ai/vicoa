@@ -19,6 +19,7 @@ import {
 import { cn } from '@/lib/utils';
 import { DRAG_REGION, NO_DRAG } from '@/lib/app-region';
 import { DesktopTitlebarLead } from '@/components/desktop/window-chrome';
+import { SessionImportProgress } from '@/components/dashboard/session-import-progress';
 import { ProjectIcon } from '@/components/dashboard/task-ui';
 import { projectSettingsHref } from '@/lib/project-settings-route';
 import { useProjects } from '@/lib/use-projects';
@@ -200,6 +201,10 @@ function DesktopSettingsSidebarInner() {
           </>
         )}
       </nav>
+
+      <div className="px-2">
+        <SessionImportProgress />
+      </div>
     </aside>
   );
 }

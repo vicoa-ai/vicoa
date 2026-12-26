@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Literal
 
@@ -39,8 +39,15 @@ class LocalSession:
     source: str | None = None
     #: The same, for people: "Terminal", "Claude desktop", "VS Code".
     source_label: str | None = None
+    #: The third-party app it was run through ("T3 Code"), when the agent
+    #: recorded one.
+    app: str | None = None
     #: Run by a script or an SDK rather than a person (hidden by default).
     scripted: bool = False
+    #: Run in a folder the agent's app made for a chat with no project.
+    projectless: bool = False
+    #: The origin remote the agent recorded for the session's folder.
+    git_remote_url: str | None = None
 
     def to_wire(self) -> dict[str, Any]:
         return {
@@ -53,6 +60,7 @@ class LocalSession:
             "git_branch": self.git_branch,
             "source": self.source,
             "source_label": self.source_label,
+            "app": self.app,
             "scripted": self.scripted,
         }
 
@@ -81,3 +89,6 @@ class HistoryMessage:
 class Transcript:
     session: LocalSession
     messages: list[HistoryMessage]
+    #: What the session last ran with, in ``session_config`` keys but the agent's own
+    #: ids; the server matches it to what Vicoa offers.
+    config: dict[str, str] = field(default_factory=dict)

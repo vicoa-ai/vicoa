@@ -9,7 +9,9 @@ bridge are covered with fake server clients.
 from __future__ import annotations
 
 import json
+import sqlite3
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -17,14 +19,16 @@ from uuid import uuid4
 import pytest
 
 from vicoa import local_sessions
-from vicoa.local_sessions import claude, codex
+from vicoa.local_sessions import claude, codex, projects
 from vicoa.local_sessions.types import (
+    iso,
     HistoryMessage,
     LocalSession,
     LocalSessionError,
     Transcript,
 )
 from vicoa.machine_daemon import MachineDaemon
+from vicoa.sdk.exceptions import APIError
 
 
 # ---------------------------------------------------------------------------
@@ -190,6 +194,15 @@ class TestClaudeSource:
         assert len(everything) == 2
         assert any(s.scripted and s.source == "sdk-py" for s in everything)
 
+    def test_a_chat_from_an_unnamed_app_is_a_plain_session(self, claude_home, repo):
+        _write_transcript(claude_home, repo, _conversation(repo, "sdk-ts"))
+        _write_transcript(claude_home, repo, _conversation(repo, "sdk-cli"))
+        (listed,) = claude.list_sessions()
+        assert listed.source == "sdk-ts"
+        assert not listed.scripted
+        assert listed.app is None
+        assert listed.source_label is None
+
     def test_directory_filter(self, claude_home, repo, tmp_path):
         other = tmp_path / "elsewhere"
         other.mkdir()
@@ -216,6 +229,49 @@ class TestClaudeSource:
         assert len(rows) == 5
         times = [m.created_at for m in transcript.messages]
         assert times == sorted(times)
+
+    def test_an_app_that_ran_it_is_named(self, claude_home, repo):
+        _write_transcript(claude_home, repo, _conversation(repo, "t3-code"))
+        _write_transcript(claude_home, repo, _conversation(repo, "cli"))
+        by_source = {s.source: s for s in claude.list_sessions()}
+        assert by_source["t3-code"].app == "T3 Code"
+        assert by_source["t3-code"].source_label == "T3 Code"
+        assert by_source["cli"].app is None
+
+    def test_config_is_what_the_session_last_ran_with(self, claude_home, repo):
+        def reply(model: str, minute: int, **extra: Any) -> dict:
+            entry = _entry(
+                "assistant",
+                [{"type": "text", "text": "ok"}],
+                at=f"2026-11-14T10:0{minute}:00.000Z",
+                cwd=repo,
+                **extra,
+            )
+            entry["message"]["model"] = model
+            return entry
+
+        session_id = _write_transcript(
+            claude_home,
+            repo,
+            [
+                *_conversation(repo),
+                reply("claude-opus-5", 0, effort="max"),
+                {"type": "permission-mode", "permissionMode": "plan"},
+                reply("claude-sonnet-5-5", 1, effort="low"),
+                {"type": "permission-mode", "permissionMode": "bypassPermissions"},
+                reply("claude-haiku-4-5", 2, effort="high", isSidechain=True),
+                reply("<synthetic>", 3),
+            ],
+        )
+        assert claude.read_transcript(session_id).config == {
+            "model": "claude-sonnet-5-5",
+            "thinking_effort": "low",
+            "permission_mode": "bypassPermissions",
+        }
+
+    def test_config_leaves_out_what_was_not_recorded(self, claude_home, repo):
+        session_id = _write_transcript(claude_home, repo, _conversation(repo))
+        assert claude.read_transcript(session_id).config == {}
 
     def test_unknown_session(self, claude_home):
         with pytest.raises(local_sessions.LocalSessionNotFound):
@@ -299,9 +355,78 @@ class TestCodexConversion:
         assert session.title == "Fix it"
         assert not session.scripted
 
+    @pytest.mark.parametrize(
+        ("originator", "app"),
+        [("T3 Code", "T3 Code"), ("orca_desktop", "Orca"), ("codex-tui", None)],
+    )
+    def test_an_app_that_ran_it_is_named(self, originator, app):
+        session = codex._session_from({"id": "t1", "originator": originator})
+        assert session.app == app
+        assert session.source_label == (app or "Terminal")
+
+    def test_session_takes_the_originator_codex_reports(self, tmp_path):
+        # Codex compresses old rollouts to `.jsonl.zst` and keeps reporting the
+        # `.jsonl` path, so the file is no longer there to read.
+        session = codex._session_from(
+            {
+                "id": "t1",
+                "path": str(tmp_path / "gone.jsonl"),
+                "cwd": "/repo",
+                "originator": "T3 Code",
+                "gitInfo": {"originUrl": "git@github.com:acme/repo.git"},
+            }
+        )
+        assert session.source == "T3 Code"
+        assert session.app == "T3 Code"
+        assert session.git_remote_url == "git@github.com:acme/repo.git"
+
+    def test_a_chat_with_no_project_is_told_apart(self, monkeypatch, tmp_path):
+        monkeypatch.setenv("HOME", str(tmp_path))
+        chats = tmp_path / "Documents" / "Codex"
+        assert codex.is_projectless(str(chats / "2026-12-01" / "new-chat"))
+        assert not codex.is_projectless(str(chats / "my-app"))
+        assert not codex.is_projectless(str(tmp_path / "repo"))
+        assert not codex.is_projectless("/elsewhere/Documents/Codex/2026-12-01")
+
+    @pytest.mark.parametrize(
+        ("approval", "sandbox", "mode"),
+        [
+            ("never", {"type": "danger-full-access"}, "bypassPermissions"),
+            ("never", {"type": "disabled"}, "bypassPermissions"),
+            ("never", {"type": "read-only"}, "default"),
+            ("on-request", {"type": "danger-full-access"}, "default"),
+        ],
+    )
+    def test_full_access_comes_from_codexs_database(
+        self, monkeypatch, tmp_path, approval, sandbox, mode
+    ):
+        monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+        # An older schema version is left behind by an upgrade.
+        (tmp_path / "state_4.sqlite").touch()
+        with sqlite3.connect(tmp_path / "state_5.sqlite") as db:
+            db.execute("CREATE TABLE threads (id, approval_mode, sandbox_policy)")
+            db.execute(
+                "INSERT INTO threads VALUES (?, ?, ?)",
+                ("t1", approval, json.dumps(sandbox)),
+            )
+        db.close()
+        thread = {"id": "t1", "model": "gpt-6-luna", "reasoningEffort": "xhigh"}
+        assert codex.recorded_config(thread) == {
+            "model": "gpt-6-luna",
+            "reasoning_effort": "xhigh",
+            "permission_mode": mode,
+        }
+        assert codex.recorded_permission_mode("unknown") is None
+
+    def test_permission_mode_without_a_database(self, monkeypatch, tmp_path):
+        monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+        assert codex.recorded_config({"id": "t1"}) == {}
+
     def test_classification(self):
         assert codex.is_scripted("codex_exec", None)
         assert codex.is_scripted(None, "exec")
+        assert codex.is_scripted("Codex Desktop", "vscode", "automation")
+        assert not codex.is_scripted("Codex Desktop", "vscode", "user")
         assert codex.is_vicoa("vicoa")
         assert codex.is_vicoa("vicoa-frame-probe")
         assert not codex.is_vicoa("codex_cli_rs")
@@ -377,10 +502,19 @@ def test_codex_list_filters_and_pages(tmp_path, monkeypatch):
 
 
 def _session(
-    agent: str, native_id: str, updated: float, cwd: str | None = "/repo"
+    agent: str,
+    native_id: str,
+    updated: float,
+    cwd: str | None = "/repo",
+    **extra: Any,
 ) -> LocalSession:
     return LocalSession(
-        agent=agent, native_id=native_id, title=native_id, cwd=cwd, updated_at=updated
+        agent=agent,
+        native_id=native_id,
+        title=native_id,
+        cwd=cwd,
+        updated_at=updated,
+        **extra,
     )
 
 
@@ -419,9 +553,17 @@ class _MustNotBeAsked(_FakeSource):
 
 
 class _FakeClient:
-    def __init__(self, matches: dict[str, str] | None = None):
+    def __init__(
+        self,
+        matches: dict[str, str] | None = None,
+        projects: dict[str, dict[str, str]] | None = None,
+    ):
         self.matches = matches or {}
+        self.projects = projects or {}
         self.imported: list[dict] = []
+
+    def folder_projects(self, *, machine_id, home_dir, folders):
+        return [self.projects.get(folder["project"]) for folder in folders]
 
     def lookup_native_sessions(self, *, machine_id, agent, native_session_ids):
         return {i: self.matches[i] for i in native_session_ids if i in self.matches}
@@ -436,6 +578,13 @@ class _FakeClient:
 
     def close(self):
         pass
+
+
+@pytest.fixture(autouse=True)
+def no_real_sessions(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Without this, listing every agent reads the machine the tests run on."""
+    for agent in ("opencode", "antigravity"):
+        monkeypatch.setitem(local_sessions.SOURCES, agent, _FakeSource())
 
 
 def test_list_merges_sources_newest_first_and_reports_failures(monkeypatch):
@@ -510,6 +659,237 @@ def test_payload_carries_the_git_identity(tmp_path):
     )
     payload = local_sessions.build_import_payload(transcript, machine_id="m")
     assert Path(payload["repo_root"]).resolve() == tmp_path.resolve()
+
+
+def test_payload_carries_what_the_session_ran_with(tmp_path):
+    transcript = Transcript(
+        session=_session("claude", "c1", 1, cwd=str(tmp_path)),
+        messages=[],
+        config={"model": "claude-opus-5"},
+    )
+    payload = local_sessions.build_import_payload(transcript, machine_id="m")
+    assert payload["session_config"] == {"model": "claude-opus-5"}
+
+
+def test_payload_names_the_folder_a_new_project_links_to(tmp_path):
+    folder = tmp_path / "notes" / "ideas"
+    folder.mkdir(parents=True)
+    transcript = Transcript(
+        session=_session("claude", "c1", 1, cwd=str(folder)), messages=[]
+    )
+    payload = local_sessions.build_import_payload(
+        transcript, machine_id="m", project_dir=str(tmp_path / "notes")
+    )
+    assert payload["project_root"] == str(tmp_path / "notes")
+    assert "project_root" not in local_sessions.build_import_payload(
+        transcript, machine_id="m"
+    )
+
+
+def test_payload_never_links_a_project_to_a_worktree(tmp_path):
+    main, worktree = _repo_with_worktree(tmp_path)
+    transcript = Transcript(
+        session=_session("claude", "c1", 1, cwd=str(worktree)), messages=[]
+    )
+    to_worktree = local_sessions.build_import_payload(
+        transcript, machine_id="m", project_dir=str(worktree)
+    )
+    assert "project_root" not in to_worktree
+    to_main = local_sessions.build_import_payload(
+        transcript, machine_id="m", project_dir=str(main)
+    )
+    assert to_main["project_root"] == str(main)
+
+
+def test_payload_of_a_gone_folder(tmp_path):
+    session = _session(
+        "codex",
+        "t1",
+        1,
+        cwd=str(tmp_path / "gone"),
+        git_remote_url="git@github.com:acme/repo.git",
+    )
+    payload = local_sessions.build_import_payload(
+        Transcript(session=session, messages=[]),
+        machine_id="m",
+        project_dir=str(tmp_path / "gone"),
+    )
+    assert payload["folder_missing"] is True
+    assert payload["git_remote_url"] == "git@github.com:acme/repo.git"
+    assert "project_root" not in payload
+
+
+# ---------------------------------------------------------------------------
+# Sessions by project
+# ---------------------------------------------------------------------------
+
+
+def _git(folder: Path, *args: str) -> None:
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(folder),
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            *args,
+        ],
+        check=True,
+        capture_output=True,
+    )
+
+
+def _clone(folder: Path, remote: str | None = None) -> Path:
+    folder.mkdir(parents=True)
+    _git(folder, "init", "-q")
+    if remote:
+        _git(folder, "remote", "add", "origin", remote)
+    return folder
+
+
+def _repo_with_worktree(tmp_path: Path) -> tuple[Path, Path]:
+    main = _clone(tmp_path.resolve() / "main")
+    _git(main, "commit", "-q", "--allow-empty", "-m", "x")
+    worktree = tmp_path.resolve() / "wt"
+    _git(main, "worktree", "add", "-q", str(worktree), "-b", "feature")
+    return main, worktree
+
+
+def _pending(client: _FakeClient, *sessions: LocalSession) -> list[dict[str, Any]]:
+    groups = projects.pending_projects(client, "machine-1", list(sessions))
+    return [group.to_wire(20) for group in groups]
+
+
+def _summary(rows: list[dict[str, Any]]) -> list[tuple[str, str, list[str]]]:
+    return [
+        (row["name"], row["project_dir"], [s["native_id"] for s in row["sessions"]])
+        for row in rows
+    ]
+
+
+@pytest.fixture
+def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    path = tmp_path.resolve() / "home"
+    path.mkdir()
+    monkeypatch.setenv("HOME", str(path))
+    return path
+
+
+class TestSessionsByProject:
+    def test_clones_of_a_repo_are_one_project_linked_to_the_last_used(self, home):
+        old = _clone(home / "old", "https://github.com/Acme/App.git")
+        new = _clone(home / "new", "git@github.com:acme/app.git")
+        (new / "docs").mkdir()
+        rows = _pending(
+            _FakeClient(),
+            _session("claude", "a", 1, cwd=str(old)),
+            _session("codex", "b", 3, cwd=str(new / "docs"), app="T3 Code"),
+            _session("claude", "c", 2, cwd=str(new)),
+        )
+        assert _summary(rows) == [("new", "~/new", ["b", "c", "a"])]
+        assert rows[0]["project_id"] is None
+        assert rows[0]["agents"] == [
+            {
+                "agent": "codex",
+                "apps": ["T3 Code"],
+                "updated_at": iso(3),
+                "session_count": 1,
+            },
+            {
+                "agent": "claude",
+                "apps": [],
+                "updated_at": iso(2),
+                "session_count": 2,
+            },
+        ]
+
+    def test_a_worktree_is_filed_with_its_main_checkout(self, home):
+        main, worktree = _repo_with_worktree(home)
+        rows = _pending(_FakeClient(), _session("claude", "a", 1, cwd=str(worktree)))
+        assert _summary(rows) == [("main", "~/main", ["a"])]
+
+    def test_plain_folders_join_the_topmost_and_repos_inside_do_not(self, home):
+        notes = home / "notes"
+        (notes / "ideas" / "deep").mkdir(parents=True)
+        repo = _clone(notes / "repo")
+        (home / "notes-2").mkdir()
+        rows = _pending(
+            _FakeClient(),
+            _session("claude", "deep", 9, cwd=str(notes / "ideas" / "deep")),
+            _session("claude", "repo", 8, cwd=str(repo)),
+            _session("claude", "sibling", 7, cwd=str(home / "notes-2")),
+            _session("claude", "top", 6, cwd=str(notes)),
+        )
+        assert _summary(rows) == [
+            ("notes", "~/notes", ["deep", "top"]),
+            ("repo", "~/notes/repo", ["repo"]),
+            ("notes-2", "~/notes-2", ["sibling"]),
+        ]
+
+    def test_a_folder_of_an_existing_project_joins_it(self, home):
+        for name in ("a", "b", "b/sub"):
+            (home / name).mkdir()
+        mine = {"id": "p1", "name": "My project"}
+        rows = _pending(
+            _FakeClient(projects={"~/a": mine, "~/b/sub": mine}),
+            _session("claude", "s1", 3, cwd=str(home / "a")),
+            _session("claude", "s2", 2, cwd=str(home / "b" / "sub")),
+            _session("claude", "s3", 1, cwd=str(home / "b")),
+        )
+        assert _summary(rows) == [
+            ("My project", "~/a", ["s1", "s2"]),
+            ("b", "~/b", ["s3"]),
+        ]
+        assert [row["project_id"] for row in rows] == ["p1", None]
+
+    def test_leaves_out_what_has_no_project_or_is_in_vicoa(self, home):
+        (home / "app").mkdir()
+        (home / ".t3" / "scratch").mkdir(parents=True)
+        rows = _pending(
+            _FakeClient(matches={"known": "vicoa-1"}),
+            _session("claude", "known", 9, cwd=str(home / "app")),
+            _session("codex", "chat", 8, cwd=str(home / "app"), projectless=True),
+            _session("claude", "gone", 7, cwd=str(home / "deleted")),
+            _session("claude", "home", 6, cwd=str(home)),
+            _session("claude", "root", 5, cwd="/"),
+            _session("claude", "scratch", 4, cwd=str(home / ".t3" / "scratch")),
+        )
+        assert rows == []
+
+    def test_a_repository_in_a_hidden_folder_is_a_project(self, home):
+        dotfiles = _clone(home / ".dotfiles")
+        rows = _pending(_FakeClient(), _session("claude", "a", 1, cwd=str(dotfiles)))
+        assert _summary(rows) == [(".dotfiles", "~/.dotfiles", ["a"])]
+
+    def test_a_row_names_the_newest_sessions_of_each_agent(self, home):
+        (home / "app").mkdir()
+        cwd = str(home / "app")
+        sessions = [_session("claude", f"s{i}", i, cwd=cwd) for i in range(2, 7)]
+        sessions.append(_session("codex", "old", 1, cwd=cwd))
+        groups = projects.pending_projects(_FakeClient(), "m", sessions)
+        row = groups[0].to_wire(2)
+        assert [agent["session_count"] for agent in row["agents"]] == [5, 1]
+        assert row["sessions"] == [
+            {"agent": "claude", "native_id": "s6"},
+            {"agent": "claude", "native_id": "s5"},
+            {"agent": "codex", "native_id": "old"},
+        ]
+
+    @pytest.mark.skipif(sys.platform != "darwin", reason="a macOS prompt")
+    def test_folders_macos_guards_are_only_looked_at(self, home, monkeypatch):
+        repo = _clone(home / "Documents" / "app")
+        (repo / "src").mkdir()
+
+        def no_git(path):
+            raise AssertionError(f"ran git in {path}")
+
+        monkeypatch.setattr(projects, "get_git_identity", no_git)
+        rows = _pending(
+            _FakeClient(), _session("claude", "a", 1, cwd=str(repo / "src"))
+        )
+        assert _summary(rows) == [("app", "~/Documents/app", ["a"])]
 
 
 def test_payload_needs_a_folder():
@@ -604,7 +984,9 @@ def daemon(monkeypatch) -> MachineDaemon:
 def test_daemon_advertises_both_methods(daemon):
     methods = daemon._supported_rpc_methods()
     assert "list-local-sessions" in methods
+    assert "list-local-projects" in methods
     assert "import-local-session" in methods
+    assert "session-import" in daemon._capabilities()
 
 
 def test_daemon_lists_and_marks(daemon, monkeypatch):
@@ -621,6 +1003,57 @@ def test_daemon_lists_and_marks(daemon, monkeypatch):
         ("c1", "vicoa-c1"),
         ("c2", None),
     ]
+
+
+def test_daemon_lists_projects_and_one_projects_sessions(daemon, monkeypatch, home):
+    (home / "app").mkdir()
+    (home / "other").mkdir()
+    mine = {"id": "p1", "name": "App"}
+    monkeypatch.setattr(
+        daemon, "_import_client", lambda: _FakeClient(projects={"~/app": mine})
+    )
+    monkeypatch.setitem(
+        local_sessions.SOURCES,
+        "claude",
+        _FakeSource(
+            [
+                _session("claude", "c1", 3, cwd=str(home / "app")),
+                _session("claude", "c2", 2, cwd=str(home / "app")),
+                _session("claude", "c3", 1, cwd=str(home / "other")),
+            ]
+        ),
+    )
+    monkeypatch.setitem(
+        local_sessions.SOURCES, "codex", _FakeSource(error="Codex isn't installed")
+    )
+    listed = daemon._handle_rpc_request(
+        {"method": "list-local-projects", "params": {"limit": 1}}
+    )
+    assert _summary(listed["projects"]) == [
+        ("App", "~/app", ["c1"]),
+        ("other", "~/other", ["c3"]),
+    ]
+    assert listed["errors"] == {"codex": "Codex isn't installed"}
+
+    sessions = daemon._handle_rpc_request(
+        {"method": "list-local-sessions", "params": {"project_id": "p1"}}
+    )["sessions"]
+    assert [s["native_id"] for s in sessions] == ["c1", "c2"]
+    assert sessions[0]["title"] == "c1"
+
+
+def test_daemon_says_why_the_projects_cannot_be_listed(daemon, monkeypatch, tmp_path):
+    class Failing(_FakeClient):
+        def folder_projects(self, *, machine_id, home_dir, folders):
+            raise APIError(500, "it broke")
+
+    monkeypatch.setattr(daemon, "_import_client", Failing)
+    session = _session("claude", "c1", 1, cwd=str(tmp_path))
+    monkeypatch.setitem(local_sessions.SOURCES, "claude", _FakeSource([session]))
+    monkeypatch.setitem(local_sessions.SOURCES, "codex", _FakeSource())
+    assert daemon._handle_rpc_request({"method": "list-local-projects"}) == {
+        "error": "Couldn't list the projects: it broke"
+    }
 
 
 def test_daemon_import_validates_and_reports(daemon, monkeypatch, tmp_path):

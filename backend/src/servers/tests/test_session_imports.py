@@ -16,14 +16,26 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import func, text
 
+from protocol.agent_catalog import AGENT_CATALOG
 from servers.api import routers as api_routers
+from servers.api import session_imports
 from servers.api.auth import get_current_user_id
 from servers.api.routers import agent_router
 from servers.api.session_imports import import_router
 from servers.shared.db.queries import fetch_session_messages, get_queued_user_messages
 from shared.database.enums import AgentStatus, SenderType
-from shared.database.models import AgentInstance, AgentType, Machine, Message, User
+from shared.database.models import (
+    AgentInstance,
+    AgentType,
+    Machine,
+    MachineAgentModels,
+    Message,
+    User,
+)
 from shared.database.session import get_db
+from shared.database.task_models import Project, ProjectDirectory
+from shared.session_resume import agent_session_handle
+from vicoa.local_sessions import projects
 
 BASE = datetime(2026, 11, 14, 9, 0, tzinfo=timezone.utc)
 
@@ -153,7 +165,7 @@ class TestImportClaude:
         }
 
         instance = test_db.get(AgentInstance, body["agent_instance_id"])
-        assert instance.status == AgentStatus.AWAITING_INPUT
+        assert instance.status == AgentStatus.REVIEWED
         assert instance.machine_id == machine.id
         assert instance.project == "/Users/someone/projects/repo"
         assert instance.session_config == {"agent": "claude"}
@@ -210,7 +222,7 @@ class TestImportClaude:
         assert response.status_code == 200, response.text
         assert response.json()["created"] is True
         test_db.refresh(deleted)
-        assert deleted.status == AgentStatus.AWAITING_INPUT
+        assert deleted.status == AgentStatus.REVIEWED
         assert deleted.machine_id == machine.id
         assert len(_messages(test_db, deleted.id)) == 2
 
@@ -234,6 +246,258 @@ class TestImportCodex:
         ).json()
         assert again["agent_instance_id"] == body["agent_instance_id"]
         assert again["created"] is False
+
+
+def test_the_daemon_asks_for_no_more_than_one_request_takes():
+    assert projects._LOOKUP_CHUNK <= session_imports.MAX_LOOKUP_IDS
+    assert projects._FOLDER_CHUNK <= session_imports.MAX_LOOKUP_FOLDERS
+
+
+@pytest.mark.parametrize(
+    ("agent", "native_id", "handle"),
+    [
+        ("opencode", "ses_e205c48d4ffenJVV3cH3", "acp_session_id"),
+        ("antigravity", str(uuid4()), "antigravity_conversation_id"),
+    ],
+)
+def test_other_agents_record_the_id_resume_reads(
+    client, test_db, machine, agent, native_id, handle
+):
+    payload = _payload(machine, agent=agent, native_id=native_id)
+    first = client.post("/api/v1/agent-instances/import", json=payload).json()
+    assert first["created"] is True
+    instance = test_db.get(AgentInstance, first["agent_instance_id"])
+    assert instance.instance_metadata[handle] == native_id
+    assert agent_session_handle(instance.instance_metadata) == native_id
+
+    again = client.post("/api/v1/agent-instances/import", json=payload).json()
+    assert again["agent_instance_id"] == first["agent_instance_id"]
+    assert again["created"] is False
+
+
+class TestImportedConfig:
+    def _import(self, client, test_db, machine, config, agent="claude"):
+        body = client.post(
+            "/api/v1/agent-instances/import",
+            json=_payload(machine, agent=agent, session_config=config),
+        ).json()
+        return test_db.get(AgentInstance, body["agent_instance_id"]).session_config
+
+    def _machine_offers(self, test_db, machine, agent, models):
+        test_db.add(
+            MachineAgentModels(
+                machine_id=machine.id,
+                agent_type=agent,
+                user_id=machine.user_id,
+                models=models,
+                models_hash="x",
+            )
+        )
+        test_db.commit()
+
+    def test_keeps_what_the_session_last_used(self, client, test_db, machine):
+        self._machine_offers(
+            test_db,
+            machine,
+            "claude",
+            [
+                {"id": "claude-sonnet-9", "label": "Sonnet 9", "is_default": True},
+                {"id": "claude-haiku-9", "label": "Haiku 9", "efforts": ["low"]},
+            ],
+        )
+        recorded = {
+            "model": "claude-haiku-9-20261001",
+            "thinking_effort": "low",
+            "permission_mode": "bypassPermissions",
+        }
+        assert self._import(client, test_db, machine, recorded) == {
+            "agent": "claude",
+            "model": "claude-haiku-9",
+            "thinking_effort": "low",
+            "permission_mode": "bypassPermissions",
+        }
+
+    def test_a_model_no_longer_offered_becomes_the_default(
+        self, client, test_db, machine
+    ):
+        self._machine_offers(
+            test_db,
+            machine,
+            "codex",
+            [
+                {"id": "gpt-8", "label": "GPT-8", "efforts": ["low", "high"]},
+                {
+                    "id": "gpt-9",
+                    "label": "GPT-9",
+                    "efforts": ["low", "medium"],
+                    "default_effort": "low",
+                    "is_default": True,
+                },
+            ],
+        )
+        recorded = {"model": "gpt-5", "reasoning_effort": "xhigh"}
+        assert self._import(client, test_db, machine, recorded, agent="codex") == {
+            "agent": "codex",
+            "model": "gpt-9",
+            "reasoning_effort": "low",
+            "permission_mode": "default",
+        }
+
+    def test_nothing_recorded_is_a_new_sessions_start(self, client, test_db, machine):
+        config = self._import(client, test_db, machine, {})
+        catalog = next(a for a in AGENT_CATALOG["agents"] if a["id"] == "claude")
+        assert config["model"] == next(
+            m["id"] for m in catalog["models"] if m.get("is_default")
+        )
+        assert config["thinking_effort"] == "high"
+        assert config["permission_mode"] == "auto"
+
+    def test_a_mode_vicoa_does_not_have_asks(self, client, test_db, machine):
+        config = self._import(client, test_db, machine, {"permission_mode": "dontAsk"})
+        assert config["permission_mode"] == "default"
+
+    def test_a_new_model_survives_without_the_machines_list(
+        self, client, test_db, machine
+    ):
+        config = self._import(client, test_db, machine, {"model": "claude-opus-99"})
+        assert config["model"] == "claude-opus-99"
+
+    @pytest.mark.parametrize(
+        ("recorded", "shown"),
+        [("plan", "plan"), ("my-agent", "build"), (None, "build")],
+    )
+    def test_opencode_keeps_its_variant_and_mode(
+        self, client, test_db, machine, recorded, shown
+    ):
+        self._machine_offers(
+            test_db,
+            machine,
+            "opencode",
+            [
+                {"id": "default", "label": "Default", "is_default": True},
+                {"id": "acme/m1", "label": "Acme M1", "efforts": ["low", "high"]},
+            ],
+        )
+        ran_with = {"model": "acme/m1", "thinking_effort": "low"}
+        if recorded:
+            ran_with["opencode_mode"] = recorded
+        assert self._import(client, test_db, machine, ran_with, agent="opencode") == {
+            "agent": "opencode",
+            "model": "acme/m1",
+            "thinking_effort": "low",
+            "opencode_mode": shown,
+        }
+
+    def test_a_variant_survives_without_the_machines_list(
+        self, client, test_db, machine
+    ):
+        ran_with = {"model": "acme/m1", "thinking_effort": "high"}
+        config = self._import(client, test_db, machine, ran_with, agent="opencode")
+        assert config["model"] == "acme/m1"
+        assert config["thinking_effort"] == "high"
+
+    def test_antigravity_keeps_its_model(self, client, test_db, machine):
+        ran_with = {"model": "gemini-3.7-flash-low"}
+        config = self._import(client, test_db, machine, ran_with, agent="antigravity")
+        assert config == {
+            "agent": "antigravity",
+            "model": "gemini-3.7-flash-low",
+            "permission_mode": "default",
+        }
+
+
+class TestImportProject:
+    def _import(self, client, test_db, machine, **overrides) -> Project | None:
+        body = client.post(
+            "/api/v1/agent-instances/import",
+            json=_payload(machine, **overrides),
+        ).json()
+        project_id = test_db.get(AgentInstance, body["agent_instance_id"]).project_id
+        return test_db.get(Project, project_id) if project_id else None
+
+    def _folder(self, test_db, project) -> str:
+        return (
+            test_db.query(ProjectDirectory.local_path)
+            .filter(ProjectDirectory.project_id == project.id)
+            .scalar()
+        )
+
+    def test_a_new_project_is_linked_to_the_folder_named(
+        self, client, test_db, machine
+    ):
+        inner = self._import(
+            client,
+            test_db,
+            machine,
+            project="/Users/someone/notes/ideas",
+            project_root="/Users/someone/notes",
+        )
+        assert inner is not None and inner.name == "notes"
+        assert self._folder(test_db, inner) == "/Users/someone/notes"
+        outer = self._import(client, test_db, machine, project="/Users/someone/notes")
+        assert outer is not None and outer.id == inner.id
+
+    def test_a_gone_folder_joins_a_project_but_makes_none(
+        self, client, test_db, machine
+    ):
+        gone = {"project": "/Users/someone/wt/branch/repo", "folder_missing": True}
+        assert self._import(client, test_db, machine, **gone) is None
+        remote = "git@github.com:acme/repo.git"
+        repo = self._import(
+            client,
+            test_db,
+            machine,
+            repo_root="/Users/someone/projects/repo",
+            git_remote_url=remote,
+        )
+        joined = self._import(
+            client,
+            test_db,
+            machine,
+            **gone,
+            git_remote_url="https://github.com/acme/repo",
+        )
+        assert repo is not None and joined is not None and joined.id == repo.id
+        assert self._folder(test_db, repo) == "/Users/someone/projects/repo"
+
+    def test_folder_projects_answers_where_an_import_would_land(
+        self, client, test_db, machine
+    ):
+        repo = self._import(
+            client,
+            test_db,
+            machine,
+            repo_root="/Users/someone/projects/repo",
+            git_remote_url="git@github.com:acme/repo.git",
+        )
+        assert repo is not None
+        response = client.post(
+            "/api/v1/agent-instances/folder-projects",
+            json={
+                "machine_id": str(machine.id),
+                "home_dir": "/Users/someone",
+                "folders": [
+                    {"project": "~/elsewhere"},
+                    {"project": "~/projects/repo/docs", "repo_root": "~/projects/repo"},
+                    {
+                        "project": "~/clone",
+                        "repo_root": "~/clone",
+                        "git_remote_url": "https://github.com/acme/repo",
+                    },
+                ],
+            },
+        )
+        assert response.status_code == 200, response.text
+        mine = {"id": str(repo.id), "name": "repo"}
+        assert response.json() == {"projects": [None, mine, mine]}
+
+    def test_folder_projects_of_another_users_machine(self, client, test_db):
+        theirs = _machine(test_db, _other_user(test_db).id)
+        response = client.post(
+            "/api/v1/agent-instances/folder-projects",
+            json={"machine_id": str(theirs.id), "folders": [{"project": "~/repo"}]},
+        )
+        assert response.status_code == 404
 
 
 class TestImportValidation:
@@ -642,7 +906,7 @@ class TestImportAgain:
         assert instance.name == "Renamed in Vicoa"
         assert instance.instance_metadata == metadata_before
         assert (instance.project, instance.project_id) == project_before
-        assert instance.status == AgentStatus.AWAITING_INPUT
+        assert instance.status == AgentStatus.REVIEWED
 
     def test_codex_by_its_thread_id(self, client, test_db, machine):
         payload = _payload(machine, agent="codex", native_id=str(uuid4()))

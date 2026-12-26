@@ -2321,6 +2321,8 @@ export function ChatView({
   // Session config snapshot: prefer session_config from backend, fall back to live state.
   const sessionConfigSnapshot = extractSessionConfigFromInstance(instance);
   const canShowSessionConfig = isClaudeCodeAgent || isCodexAgent || isOpencodeAgent;
+  const shownOpencodeMode =
+    opencodeAgentMode ?? (sessionConfigSnapshot.opencodeMode === 'plan' ? 'plan' : null);
 
   const sessionCatalogAgent = agentById(AGENT_CATALOG_FALLBACK, agentType);
   // Both native agents advertise their machine's real models onto
@@ -2937,7 +2939,7 @@ export function ChatView({
                 projectPath={isOwner ? toAbsolutePath(instance.project, instance.home_dir) : undefined}
                 machineId={instance.machine_id ?? null}
                 sessionOpencodeModes={isOpencodeAgent ? sessionOpencodeModes : undefined}
-                opencodeAgentMode={isOpencodeAgent ? opencodeAgentMode : null}
+                opencodeAgentMode={isOpencodeAgent ? shownOpencodeMode : null}
                 pendingOpencodeAgentMode={isOpencodeAgent ? pendingOpencodeAgentMode : null}
                 onOpencodeAgentModeChange={
                   isOwner && isOpencodeAgent ? handleOpencodeAgentModeSelect : undefined

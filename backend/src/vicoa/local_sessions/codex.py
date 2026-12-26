@@ -4,8 +4,10 @@ Codex's rollout files change shape between releases (newer ones store typed
 items, older ones plain events), so rather than parse them we ask Codex itself:
 ``thread/list`` for the sessions and ``thread/read`` with ``includeTurns`` for
 a history. Its items are the ones the live wrapper renders, so they go through
-the same ``item_renderer``. The one thing the API leaves out is which client
-started a thread, which is the ``originator`` on the rollout's first line.
+the same ``item_renderer``. Two things are read from Codex's own files instead:
+which client started a thread, where the API leaves it out (older versions;
+it is the ``originator`` on the rollout's first line), and whether the thread
+ran with full access, which only Codex's state database keeps.
 """
 
 from __future__ import annotations
@@ -13,6 +15,10 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
+import sqlite3
+from contextlib import closing
+from pathlib import Path
 from typing import Any, Awaitable, Callable, TypeVar
 
 from integrations.headless.codex.item_renderer import render_item
@@ -21,6 +27,7 @@ from integrations.headless.codex.transport import CodexTransport
 from integrations.headless.thinking import build_thinking_metadata
 from vicoa.utils import find_codex_cli
 
+from .common import image_note, open_read_only, within
 from .types import (
     HistoryMessage,
     LocalSession,
@@ -44,11 +51,31 @@ SOURCE_LABELS = {
     "codex_vscode": "VS Code",
 }
 
+APP_LABELS = {"T3 Code": "T3 Code", "orca_desktop": "Orca"}
+
+#: The Codex app gives a chat with no project a dated folder of its own here.
+_CHAT_FOLDER_RE = re.compile(r"^Documents/Codex/\d{4}-\d{2}-\d{2}(/|$)")
+
 T = TypeVar("T")
 
 
-def is_scripted(originator: str | None, thread_source: str | None) -> bool:
-    return originator == "codex_exec" or thread_source == "exec"
+def is_scripted(
+    originator: str | None, source: str | None, thread_source: str | None = None
+) -> bool:
+    """``codex exec`` runs, and the ones the Codex app starts on a schedule."""
+    return (
+        originator == "codex_exec" or source == "exec" or thread_source == "automation"
+    )
+
+
+def is_projectless(cwd: str | None) -> bool:
+    if not cwd:
+        return False
+    try:
+        relative = Path(cwd).relative_to(Path.home())
+    except ValueError:
+        return False
+    return bool(_CHAT_FOLDER_RE.match(relative.as_posix()))
 
 
 def is_vicoa(originator: str | None) -> bool:
@@ -67,7 +94,11 @@ def _seconds(raw: Any) -> float | None:
     return raw / 1000 if raw > 1e12 else float(raw)
 
 
-def _originator(rollout_path: Any) -> str | None:
+def _text(raw: Any) -> str | None:
+    return raw if isinstance(raw, str) and raw else None
+
+
+def _rollout_originator(rollout_path: Any) -> str | None:
     if not isinstance(rollout_path, str) or not rollout_path:
         return None
     try:
@@ -76,40 +107,84 @@ def _originator(rollout_path: Any) -> str | None:
     except (OSError, json.JSONDecodeError):
         return None
     payload = first.get("payload") if isinstance(first, dict) else None
-    value = payload.get("originator") if isinstance(payload, dict) else None
-    return value if isinstance(value, str) else None
-
-
-def _within(cwd: str | None, directory: str) -> bool:
-    if not cwd:
-        return False
-    root = os.path.realpath(os.path.expanduser(directory)).rstrip(os.sep)
-    path = os.path.realpath(cwd).rstrip(os.sep)
-    return path == root or path.startswith(root + os.sep)
+    return _text(payload.get("originator")) if isinstance(payload, dict) else None
 
 
 def _session_from(thread: dict[str, Any]) -> LocalSession:
-    originator = _originator(thread.get("path"))
-    raw_source = thread.get("source")
-    thread_source = raw_source if isinstance(raw_source, str) else None
+    originator = _text(thread.get("originator")) or _rollout_originator(
+        thread.get("path")
+    )
     raw_git = thread.get("gitInfo")
     git_info: dict[str, Any] = raw_git if isinstance(raw_git, dict) else {}
-    raw_branch = git_info.get("branch")
-    raw_cwd = thread.get("cwd")
+    cwd = _text(thread.get("cwd"))
+    app = APP_LABELS.get(originator or "")
     preview = str(thread.get("preview") or "").strip().splitlines()
     return LocalSession(
         agent=AGENT,
         native_id=str(thread["id"]),
         title=(preview[0] if preview else "") or "Untitled session",
-        cwd=raw_cwd if isinstance(raw_cwd, str) else None,
+        cwd=cwd,
         updated_at=_seconds(thread.get("updatedAt"))
         or _seconds(thread.get("createdAt")),
         created_at=_seconds(thread.get("createdAt")),
-        git_branch=raw_branch if isinstance(raw_branch, str) else None,
+        git_branch=_text(git_info.get("branch")),
         source=originator,
-        source_label=SOURCE_LABELS.get(originator or ""),
-        scripted=is_scripted(originator, thread_source),
+        source_label=SOURCE_LABELS.get(originator or "") or app,
+        app=app,
+        scripted=is_scripted(
+            originator, _text(thread.get("source")), _text(thread.get("threadSource"))
+        ),
+        projectless=is_projectless(cwd),
+        git_remote_url=_text(git_info.get("originUrl")),
     )
+
+
+def _state_databases() -> list[Path]:
+    """Codex's state databases, newest schema first (``state_5.sqlite``)."""
+    home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+    versions: list[tuple[int, Path]] = []
+    for path in home.glob("state_*.sqlite"):
+        suffix = path.stem.removeprefix("state_")
+        if suffix.isdigit():
+            versions.append((int(suffix), path))
+    return [path for _, path in sorted(versions, reverse=True)]
+
+
+def recorded_permission_mode(native_id: str) -> str | None:
+    """Vicoa knows two modes for Codex: full access (never ask, no sandbox) and the
+    user's own settings. The app-server only says which a thread had by resuming it, so
+    this reads Codex's database; ``None`` when it can't."""
+    for path in _state_databases():
+        try:
+            with closing(open_read_only(path, LABEL)) as db:
+                row = db.execute(
+                    "SELECT approval_mode, sandbox_policy FROM threads WHERE id = ?",
+                    (native_id,),
+                ).fetchone()
+        except (sqlite3.Error, LocalSessionError):
+            continue
+        if row is None:
+            continue
+        approval, raw_policy = row
+        try:
+            policy = json.loads(raw_policy)
+        except (TypeError, ValueError):
+            return None
+        kind = policy.get("type") if isinstance(policy, dict) else None
+        unrestricted = kind in ("danger-full-access", "disabled")
+        return (
+            "bypassPermissions" if approval == "never" and unrestricted else "default"
+        )
+    return None
+
+
+def recorded_config(thread: dict[str, Any]) -> dict[str, str]:
+    recorded = {
+        "model": _text(thread.get("model")),
+        "reasoning_effort": _text(thread.get("reasoningEffort")),
+        "permission_mode": recorded_permission_mode(str(thread["id"])),
+    }
+    return {key: value for key, value in recorded.items() if value}
 
 
 async def _with_app_server(work: Callable[[CodexTransport], Awaitable[T]]) -> T:
@@ -174,7 +249,7 @@ def list_sessions(
                     or thread.get("ephemeral")
                 ):
                     continue
-                if directory and not _within(thread.get("cwd"), directory):
+                if directory and not within(thread.get("cwd"), directory):
                     continue
                 session = _session_from(thread)
                 if is_vicoa(session.source) or not session.cwd:
@@ -203,7 +278,7 @@ def _user_text(item: dict[str, Any]) -> str:
         elif piece.get("type") in ("image", "localImage"):
             images += 1
     if images and not parts:
-        parts.append("[Image]" if images == 1 else f"[{images} images]")
+        parts.append(image_note(images))
     return "\n".join(parts).strip()
 
 
@@ -297,6 +372,7 @@ def read_transcript(native_id: str) -> Transcript:
         return Transcript(
             session=session,
             messages=convert_turns(thread.get("turns") or [], session.created_at),
+            config=recorded_config(thread),
         )
 
     return _run(work)

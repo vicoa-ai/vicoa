@@ -1,6 +1,6 @@
 /**
  * Canonical identity of a git remote URL, `host/owner/repo`: the web twin of
- * the backend's `shared/git_remotes.py`, which matches sessions to projects by
+ * the backend's `protocol/git_remotes.py`, which matches sessions to projects by
  * it (`projects.git_remote_key`). The two must agree; their tests share one
  * table of cases.
  *

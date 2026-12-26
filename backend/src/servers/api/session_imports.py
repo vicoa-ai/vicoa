@@ -6,11 +6,14 @@ reads that transcript and posts it here, and from then on it is an ordinary
 Vicoa session: listed in the sidebar, shareable, and continued with the
 existing Resume, which relaunches the agent with its native session handle.
 
-Two endpoints, both agent-facing and owner-only like the rest of this server:
+Three endpoints, all agent-facing and owner-only like the rest of this server:
 
 * ``POST /agent-instances/native-lookup`` answers "which of these native
   sessions are already in Vicoa?" so the import list can mark them instead of
   offering a second copy.
+* ``POST /agent-instances/folder-projects`` answers "which of the user's
+  projects does a session in each of these folders join?" with the matcher an
+  import files it by, so the import list can be shown by project.
 * ``POST /agent-instances/import`` creates the session and its history in one
   transaction. It is idempotent per (user, machine, agent, native id): a retry,
   or two devices importing the same session at once, end on the same row.
@@ -43,13 +46,18 @@ from servers.presence import presence
 from shared.database.agent_instances import create_agent_instance
 from shared.database.enums import AgentStatus, SenderType
 from shared.database.liveness import is_fresh
-from shared.database.models import AgentInstance, Message
-from shared.database.project_matching import resolve_or_create_project_id_for_session
+from shared.database.models import AgentInstance, MachineAgentModels, Message
+from shared.database.project_matching import (
+    resolve_or_create_project_id_for_session,
+    resolve_project_id_for_session,
+)
 from shared.database.session import get_db
+from shared.database.task_models import Project
 from shared.session_resume import native_handle_key, native_handle_keys
 from shared.stored_text import StoredText
 
 from .auth import get_current_user_id
+from .recorded_config import settle_recorded_config
 from .routers import (
     _broadcast_instance_update,
     _broadcast_new_message,
@@ -63,13 +71,14 @@ import_router = APIRouter(tags=["imports"])
 #: Agents the daemon can read sessions for (``vicoa.local_sessions``). An
 #: agent is added here once its source exists and Resume of an imported row has
 #: been checked for it; until then its imports are refused.
-IMPORTABLE_AGENTS = frozenset({"claude", "codex"})
+IMPORTABLE_AGENTS = frozenset({"claude", "codex", "opencode", "antigravity"})
 
 #: Upper bounds that keep one request sane. A longer session keeps its most
 #: recent messages (the daemon trims, and says so in the first message).
 MAX_IMPORTED_MESSAGES = 5000
 MAX_MESSAGE_CHARS = 32_000
 MAX_LOOKUP_IDS = 500
+MAX_LOOKUP_FOLDERS = 500
 MAX_NAME_CHARS = 255
 
 RUNNING_STATUSES = frozenset({AgentStatus.ACTIVE, AgentStatus.STARTING})
@@ -126,6 +135,22 @@ class ImportSessionRequest(BaseModel):
     worktree_name: str | None = None
     repo_root: str | None = None
     git_remote_url: str | None = None
+    project_root: str | None = Field(
+        default=None,
+        max_length=4096,
+        description="The folder a new project is named after and linked to; by "
+        "default the repository's main checkout, or the session's own folder.",
+    )
+    folder_missing: bool = Field(
+        default=False,
+        description="The session's folder is gone from the machine, so the import "
+        "may join a project but not create one linked to it.",
+    )
+    session_config: dict[str, Any] | None = Field(
+        default=None,
+        description="What the session last ran with, as the agent recorded it: "
+        "`model`, `thinking_effort` or `reasoning_effort`, `permission_mode`.",
+    )
     messages: list[ImportedMessage] = Field(
         default_factory=list, max_length=MAX_IMPORTED_MESSAGES
     )
@@ -146,6 +171,28 @@ class NativeLookupRequest(BaseModel):
 class NativeLookupResponse(BaseModel):
     #: native session id -> Vicoa instance id, only for the ids already in Vicoa.
     matches: dict[str, str]
+
+
+class SessionFolder(BaseModel):
+    project: str = Field(min_length=1, max_length=4096)
+    repo_root: str | None = None
+    git_remote_url: str | None = None
+
+
+class FolderProjectsRequest(BaseModel):
+    machine_id: str
+    home_dir: str | None = None
+    folders: list[SessionFolder] = Field(max_length=MAX_LOOKUP_FOLDERS)
+
+
+class FolderProject(BaseModel):
+    id: str
+    name: str
+
+
+class FolderProjectsResponse(BaseModel):
+    #: One per folder, in the order asked; null where there is no project yet.
+    projects: list[FolderProject | None]
 
 
 def _agent_label(agent: str) -> str:
@@ -264,6 +311,37 @@ def native_lookup_endpoint(
         request.native_session_ids,
     )
     return NativeLookupResponse(matches=matches)
+
+
+@import_router.post(
+    "/agent-instances/folder-projects", response_model=FolderProjectsResponse
+)
+def folder_projects_endpoint(
+    request: FolderProjectsRequest,
+    user_id: Annotated[str, Depends(get_current_user_id)],
+    db: Session = Depends(get_db),
+) -> FolderProjectsResponse:
+    """The project a session in each of these folders would join today."""
+    machine_uuid = _owned_machine_or_404(db, request.machine_id, user_id)
+    project_ids = [
+        resolve_project_id_for_session(
+            db,
+            UUID(user_id),
+            machine_uuid,
+            folder.project,
+            git_remote_url=folder.git_remote_url,
+            repo_root=folder.repo_root,
+            home_dir=request.home_dir,
+        )
+        for folder in request.folders
+    ]
+    rows = db.query(Project.id, Project.name).filter(
+        Project.id.in_({project_id for project_id in project_ids if project_id})
+    )
+    projects = {row.id: FolderProject(id=str(row.id), name=row.name) for row in rows}
+    return FolderProjectsResponse(
+        projects=[projects.get(i) if i else None for i in project_ids]
+    )
 
 
 def _ordered_messages(
@@ -523,18 +601,36 @@ def import_session_endpoint(
     if name and len(name) > MAX_NAME_CHARS:
         name = name[: MAX_NAME_CHARS - 1].rstrip() + "…"
 
-    project_id = resolve_or_create_project_id_for_session(
-        db,
-        user_uuid,
-        machine_uuid,
-        request.project,
-        git_remote_url=request.git_remote_url,
-        repo_root=request.repo_root,
-        home_dir=request.home_dir,
-    )
+    if request.folder_missing:
+        project_id = resolve_project_id_for_session(
+            db,
+            user_uuid,
+            machine_uuid,
+            request.project,
+            git_remote_url=request.git_remote_url,
+            home_dir=request.home_dir,
+        )
+    else:
+        project_id = resolve_or_create_project_id_for_session(
+            db,
+            user_uuid,
+            machine_uuid,
+            request.project,
+            git_remote_url=request.git_remote_url,
+            repo_root=request.repo_root,
+            home_dir=request.home_dir,
+            project_root=request.project_root,
+        )
+    session_config: dict[str, Any] = {"agent": agent}
+    if request.session_config is not None:
+        listed = db.get(MachineAgentModels, (machine_uuid, agent))
+        session_config = settle_recorded_config(
+            agent, request.session_config, listed.models if listed else None
+        )
     # Idle with no agent attached: shown as not running, with Resume.
-    # (COMPLETED would file it under Archived.)
-    initial_status = AgentStatus.AWAITING_INPUT
+    # (COMPLETED would file it under Archived, AWAITING_INPUT would list every
+    # imported session as waiting for a reply.)
+    initial_status = AgentStatus.REVIEWED
     if deleted_row is not None:
         instance = deleted_row
         instance.name = name
@@ -544,7 +640,7 @@ def import_session_endpoint(
         instance.home_dir = request.home_dir
         instance.machine_id = machine_uuid
         instance.status = initial_status
-        instance.session_config = {"agent": agent}
+        instance.session_config = session_config
         instance.ended_at = None
         instance.last_heartbeat_at = None
         instance.last_read_message_id = None
@@ -563,7 +659,7 @@ def import_session_endpoint(
             home_dir=request.home_dir,
             machine_id=machine_uuid,
             status=initial_status,
-            session_config={"agent": agent},
+            session_config=session_config,
         )
     instance.started_at = started_at
 

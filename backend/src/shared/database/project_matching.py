@@ -29,7 +29,7 @@ Match order (identity strength, high → low):
 
   1. **git remote** — the session's remote and ``projects.git_remote_url``
      name the same repo, compared by canonical key (``git_remote_key``, see
-     ``shared.git_remotes``) so an ssh clone on one machine and an https clone
+     ``protocol.git_remotes``) so an ssh clone on one machine and an https clone
      on another are one project. This is the tier that lets one project span
      machines (laptop + cloud + worktrees of the same repo collapse into one
      project), and it is the only tier that can attribute a *worktree* by
@@ -102,7 +102,7 @@ from uuid import UUID
 from sqlalchemy import and_, or_, select, text
 from sqlalchemy.orm import Session
 
-from shared.git_remotes import canonical_git_remote
+from protocol.git_remotes import canonical_git_remote
 
 from .automation_models import Automation
 from .models import AgentInstance, Machine
@@ -432,6 +432,7 @@ def resolve_or_create_project_id_for_session(
     git_remote_url: str | None = None,
     repo_root: str | None = None,
     home_dir: str | None = None,
+    project_root: str | None = None,
 ) -> UUID | None:
     """Match a session to a project, creating one if none exists (plan §4a).
 
@@ -443,9 +444,14 @@ def resolve_or_create_project_id_for_session(
     nor a remote (a project minted then would be unreachable — see the module
     docstring) — the session then falls back to NULL.
 
+    A new project is named after, and linked to, ``project_root``, by default
+    the repo root or the cwd. An import passes it because it knows more than one
+    session does: which clone was used last, or the plain folder the session's
+    own folder sits in.
+
     Does not commit — the register handler owns the surrounding transaction.
     """
-    name_source = repo_root or project_path
+    name_source = project_root or repo_root or project_path
     match = _match_project(
         db, user_id, machine_id, project_path, git_remote_url, repo_root, home_dir
     )

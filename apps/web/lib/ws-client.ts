@@ -477,6 +477,8 @@ class WsClient {
     machineId: string,
     method: string,
     params: Record<string, unknown>,
+    /** Longer for a method the server itself waits longer on (`timeout_for`). */
+    timeoutMs: number = RPC_REQUEST_TIMEOUT_MS,
   ): Promise<Record<string, unknown>> {
     const transientRetain = this.retainCount === 0;
     if (transientRetain) this.retain();
@@ -485,7 +487,7 @@ class WsClient {
       const frame = await this.sendFetch(
         'rpc-call',
         { machine_id: machineId, method, params },
-        RPC_REQUEST_TIMEOUT_MS,
+        timeoutMs,
       );
       if (frame.type === 'rpc-error') {
         throw new RpcError(String(frame.code ?? 'rpc_failed'));

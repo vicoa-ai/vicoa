@@ -1474,6 +1474,12 @@ class MachineDaemon:
         and follow a check that outlives one RPC. An old daemon omits it and
         the page shows none of that.
 
+        `session-import` tells the client the `list-local-projects` RPC is
+        routable here, that `list-local-sessions` takes a `project_id`, and that
+        `import-local-session` takes a `project_dir`: the app can offer the
+        agents' past sessions on this machine by project. An old daemon omits it
+        and every import entry stays hidden.
+
         `system-prompt` tells the client this daemon forwards the spawn-metadata
         `system_prompt` to the agent, so an agent profile carrying custom
         instructions can be offered for this machine. This one matters more than
@@ -1499,6 +1505,7 @@ class MachineDaemon:
             "provider-usage",
             "agent-models-refresh",
             "agent-status",
+            "session-import",
             # Only where some agent has a pinned build for this host: an
             # Install button that can only answer unsupported_platform would
             # replace the install command that works.
@@ -2864,6 +2871,8 @@ class MachineDaemon:
             return self.prewarm_session_rpc(frame)
         if method == "list-local-sessions":
             return self.list_local_sessions_rpc(frame.get("params") or {})
+        if method == "list-local-projects":
+            return self.list_local_projects_rpc(frame.get("params") or {})
         if method == "import-local-session":
             return self.import_local_session_rpc(frame.get("params") or {})
         if method == "list-files":
@@ -3149,6 +3158,7 @@ class MachineDaemon:
             "spawn-session",
             "prewarm-session",
             "list-local-sessions",
+            "list-local-projects",
             "import-local-session",
             "list-files",
             "read-file",
@@ -3716,9 +3726,20 @@ class MachineDaemon:
 
         Newest first, one page at a time, each marked with the Vicoa session it
         already is (`vicoa_instance_id`), if any. See `vicoa.local_sessions`.
+
+        With `project_id`, every session that would join that project and isn't
+        in Vicoa yet, unpaged; the other params don't apply.
         """
         from vicoa import local_sessions
 
+        project_id = params.get("project_id")
+        if isinstance(project_id, str) and project_id:
+            return self._with_import_client(
+                "Couldn't list the sessions",
+                lambda client, machine_id: local_sessions.list_project_sessions(
+                    client, machine_id, project_id
+                ),
+            )
         agent = params.get("agent")
         directory = params.get("directory")
         try:
@@ -3743,36 +3764,71 @@ class MachineDaemon:
                 client.close()
         return result
 
+    def _with_import_client(
+        self, failure: str, work: Callable[[Any, str], dict[str, Any]]
+    ) -> dict[str, Any]:
+        from vicoa.local_sessions import LocalSessionError
+        from vicoa.sdk.exceptions import APIError, VicoaError
+
+        if not self.machine_id:
+            return {"error": "This machine isn't registered with Vicoa yet"}
+        client = self._import_client()
+        try:
+            return work(client, self.machine_id)
+        except LocalSessionError as exc:
+            return {"error": str(exc)}
+        except APIError as exc:
+            return {"error": f"{failure}: {exc.detail}"}
+        except VicoaError as exc:
+            return {"error": f"{failure}: {exc}"}
+        finally:
+            client.close()
+
+    def list_local_projects_rpc(self, params: dict[str, Any]) -> dict[str, Any]:
+        """Handle `list-local-projects`: the projects this machine's sessions
+        that aren't in Vicoa yet belong to, the most recently used first. Each
+        names the newest `limit` sessions of each agent, to pass to
+        `import-local-session` together with its `project_dir`."""
+        from vicoa import local_sessions
+
+        raw_limit = params.get("limit")
+        limit = (
+            raw_limit
+            if isinstance(raw_limit, int) and raw_limit > 0
+            else local_sessions.DEFAULT_SESSIONS_PER_PROJECT
+        )
+        return self._with_import_client(
+            "Couldn't list the projects",
+            lambda client, machine_id: local_sessions.list_local_projects(
+                client, machine_id, limit=limit
+            ),
+        )
+
     def import_local_session_rpc(self, params: dict[str, Any]) -> dict[str, Any]:
         """Handle `import-local-session`: turn one native session into a Vicoa
         session with its history. Idempotent: importing it again returns the
         session it already became (`created: false`)."""
         from vicoa import local_sessions
-        from vicoa.sdk.exceptions import APIError, VicoaError
 
         agent = params.get("agent")
+        project_dir = params.get("project_dir")
         native_id = params.get("native_id")
         if not isinstance(native_id, str) or not native_id.strip():
             return {"error": "native_id is required"}
-        if not self.machine_id:
-            return {"error": "This machine isn't registered with Vicoa yet"}
-        client = self._import_client()
-        try:
-            # No agent given: found from the id (`local_sessions.find_agent`).
-            result = local_sessions.import_local_session(
+        result = self._with_import_client(
+            "Couldn't import the session",
+            lambda client, machine_id: local_sessions.import_local_session(
                 client,
-                machine_id=self.machine_id,
+                machine_id=machine_id,
                 native_id=native_id.strip(),
                 agent=agent if isinstance(agent, str) and agent else None,
-            )
-        except local_sessions.LocalSessionError as exc:
-            return {"error": str(exc)}
-        except APIError as exc:
-            return {"error": f"Couldn't import the session: {exc.detail}"}
-        except VicoaError as exc:
-            return {"error": f"Couldn't import the session: {exc}"}
-        finally:
-            client.close()
+                project_dir=project_dir
+                if isinstance(project_dir, str) and project_dir
+                else None,
+            ),
+        )
+        if "error" in result:
+            return result
         print(
             f"[daemon] imported {result.get('agent')} session {native_id} as "
             f"{result.get('agent_instance_id')} ({result.get('message_count')} messages)"

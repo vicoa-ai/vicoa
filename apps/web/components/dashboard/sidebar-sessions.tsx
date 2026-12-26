@@ -7,6 +7,7 @@ import {
   ListFilter,
   Archive,
   ChevronRight,
+  Download,
   Kanban,
   ListTodo,
   LogOut,
@@ -60,7 +61,11 @@ import {
 import { NewSessionButton, newSessionHref } from '@/components/dashboard/new-session-button';
 import { WorktreeSubGroupHeader } from '@/components/dashboard/worktree-sub-group-header';
 import { MachineBadge } from '@/components/dashboard/machine-badge';
-import type { AgentInstanceResponse, ProjectResponse } from '@/lib/backend-api';
+import type {
+  AgentInstanceResponse,
+  MachineSummary,
+  ProjectResponse,
+} from '@/lib/backend-api';
 import { ProjectIcon } from '@/components/dashboard/task-ui';
 import { projectSettingsHref as settingsHrefForProject } from '@/lib/project-settings-route';
 import { canonicalPath, newProjectFolder, relativeSubpath } from '@/lib/project-paths';
@@ -152,6 +157,7 @@ import {
   WorktreeDeleteDialog,
 } from '@/components/dashboard/session-dialogs';
 import { ShareLinkDialog, type ShareTarget } from '@/components/dashboard/share-link-dialog';
+import { ImportProjectSessionsDialog } from '@/components/dashboard/import-sessions-dialog';
 import { useArchiveSession } from '@/components/dashboard/archive-session';
 import {
   LeaveProjectDialog,
@@ -169,6 +175,7 @@ import {
 import { TeamSubGroup } from '@/components/dashboard/team-sub-group';
 import { sessionRowPeople } from '@/lib/session-people';
 import { isDesktopLocal } from '@/lib/runtime-config';
+import { canImportFrom } from '@/lib/session-import';
 import { projectRoleAtLeast } from '@/lib/backend-api';
 import {
   githubPrListRequestedAt,
@@ -238,6 +245,11 @@ interface ProjectGitView {
   /** When the request behind `prs` went out (0 = never): a slow answer that
       lands after a newer one must not overwrite it. */
   prsFetchedAt: number;
+}
+
+interface ImportTarget {
+  project: ProjectResponse;
+  machines: MachineSummary[];
 }
 
 interface NewSessionStart {
@@ -622,6 +634,7 @@ export function SidebarSessions({
   // Share dialog (collaboration P4). Links are minted on the cloud backend, so
   // the logged-out desktop (local daemon only) has nothing to mint them with.
   const [shareTarget, setShareTarget] = useState<ShareTarget | null>(null);
+  const [importTarget, setImportTarget] = useState<ImportTarget | null>(null);
   const canShare = !isDesktopLocal();
   const [deleteDialog, setDeleteDialog] = useState({ open: false, sessionId: '', sessionName: '' });
   const [resumingId, setResumingId] = useState<string | null>(null);
@@ -1428,6 +1441,9 @@ export function SidebarSessions({
   const { machines: machineRows, mutate: mutateMachines } = useMachines(
     anyProjectSpansMachines || machinesViewOn,
   );
+  // Always read, unlike `machineRows`: a project's menu offers its import by
+  // which of the user's machines can do it now.
+  const { machines: ownMachines } = useMachines();
   const machineLabel = useMemo(() => machineLabeler(machineRows), [machineRows]);
 
   // Not `openSession`: the new chat is what shows, so the session the workspace
@@ -2277,6 +2293,15 @@ export function SidebarSessions({
       canShare &&
       dbProject !== undefined &&
       projectRoleAtLeast(dbProject.role, 'admin');
+    const importMachines =
+      dbProject && !dbProject.is_archived
+        ? (ownMachines ?? []).filter(
+            (m) =>
+              canImportFrom(m) &&
+              dbProject.directories.some((d) => d.machine_id === m.machine_id),
+          )
+        : [];
+    const canImportSessions = importMachines.length > 0;
     // "Project settings" opens the per-project pane in Settings,
     // routed by the DB project id (the pane resolves folders and
     // worktree config from the project's own directory rows).
@@ -2383,6 +2408,7 @@ export function SidebarSessions({
         {(projectSettingsHref ||
           canArchiveProject ||
           canShareProject ||
+          canImportSessions ||
           followedShared) && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -2419,6 +2445,15 @@ export function SidebarSessions({
                 >
                   <Share className="h-3.5 w-3.5" />
                   Share project…
+                </DropdownMenuItem>
+              )}
+              {canImportSessions && dbProject && (
+                <DropdownMenuItem
+                  className="cursor-pointer gap-2 text-xs"
+                  onSelect={() => setImportTarget({ project: dbProject, machines: importMachines })}
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Import sessions
                 </DropdownMenuItem>
               )}
               {canArchiveProject && dbProject && (
@@ -2853,6 +2888,9 @@ export function SidebarSessions({
         }}
         target={shareTarget}
       />
+      {importTarget && (
+        <ImportProjectSessionsDialog {...importTarget} onClose={() => setImportTarget(null)} />
+      )}
       <LeaveProjectDialog
         api={api}
         project={leavingProject}
