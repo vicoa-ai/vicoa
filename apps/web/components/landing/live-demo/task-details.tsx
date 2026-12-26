@@ -131,15 +131,15 @@ function AssigneePicker({ task, state, dispatch }: TaskProps) {
       <button
         type="button"
         aria-label="Change the assignee"
-        aria-expanded={state.assigning}
+        aria-expanded={state.pickingAssignee}
         data-tour="assignee"
-        onClick={() => dispatch({ type: 'pick-assignee', open: !state.assigning })}
-        className={cn(PILL, 'cursor-pointer transition-colors hover:bg-foreground/10', state.assigning && 'bg-foreground/10')}
+        onClick={() => dispatch({ type: 'pick-assignee', open: !state.pickingAssignee })}
+        className={cn(PILL, 'cursor-pointer transition-colors hover:bg-foreground/10', state.pickingAssignee && 'bg-foreground/10')}
       >
         {task.assignee ? <PrincipalMark who={task.assignee} /> : <UserRound className="size-4 text-muted-foreground" />}
         {task.assignee ? nameOf(task.assignee) : <span className="text-muted-foreground">Assign</span>}
       </button>
-      {state.assigning && (
+      {state.pickingAssignee && (
         <div className="site-pop absolute right-0 top-full z-20 mt-1 w-56 origin-top-right rounded-lg border border-menu-border bg-menu p-1 text-[13px] shadow-xl">
           {option(null)}
           <p className="px-2 pb-1 pt-2 text-[11px] text-muted-foreground">People</p>
@@ -163,8 +163,7 @@ function RailGroup({ name, children }: { name: string; children: ReactNode }) {
 
 export function TaskDetails({ task, state, dispatch }: TaskProps) {
   const boxRef = useRef<HTMLDivElement>(null);
-  // Events that were there when the page opened don't animate in.
-  const [before] = useState(task.events.length);
+  const [countAtOpen] = useState(task.events.length);
   const session = state.sessions.find((s) => s.id === task.sessionId);
   const open = (id: string) => dispatch({ type: 'open-session', id });
   const openFile = (path: string) => {
@@ -175,8 +174,8 @@ export function TaskDetails({ task, state, dispatch }: TaskProps) {
 
   useEffect(() => {
     const box = boxRef.current;
-    if (box && task.events.length > before) box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' });
-  }, [task.events.length, before]);
+    if (box && task.events.length > countAtOpen) box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' });
+  }, [task.events.length, countAtOpen]);
 
   return (
     <section className="site-fade flex min-w-0 flex-1 flex-col bg-surface-canvas">
@@ -197,7 +196,7 @@ export function TaskDetails({ task, state, dispatch }: TaskProps) {
               {task.events.map((event, i) => {
                 const ran = event.kind === 'session' && state.sessions.find((s) => s.id === event.sessionId);
                 return (
-                  <div key={i} className={i >= before ? 'site-rise' : undefined}>
+                  <div key={i} className={i >= countAtOpen ? 'site-rise' : undefined}>
                     {event.kind === 'comment' && <Comment event={event} onLike={() => dispatch({ type: 'like', id: task.id, event: i })} onOpenFile={openFile} />}
                     {event.kind === 'activity' && (
                       <p className="flex items-center gap-2 px-1 py-0.5 text-muted-foreground">

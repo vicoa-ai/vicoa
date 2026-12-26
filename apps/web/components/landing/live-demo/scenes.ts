@@ -2,10 +2,9 @@ import type { SkyHourId } from '@/components/landing/sky';
 import { COMMENT_LINE, INITIAL_STATE, MESSAGE_LIST, QUOTED, SAY } from './demo-content';
 import { demoReducer, type DemoAction, type DemoPanel, type DemoScene, type DemoState, type TypingField } from './demo-state';
 
-/** Pace of what the tour types. */
 export const KEY_MS = 28;
 
-/** `to` is the `data-tour` of what the pointer goes to and presses. */
+/** `at` is ms into the scene; `to` is the `data-tour` of what the pointer presses. */
 export type Step = { at: number; to?: string; action: DemoAction };
 
 export type Scene = {
@@ -14,9 +13,7 @@ export type Scene = {
   hour: SkyHourId;
   caption: string;
   open: DemoScene;
-  /** Brings the phone to the front. */
   phoneFirst?: boolean;
-  /** How long the tour stays, and what it does in that time. */
   ms: number;
   steps: Step[];
 };
@@ -54,7 +51,7 @@ export const SCENES: Scene[] = [
     ms: 20500,
     steps: [
       press(1500, `say:${QUOTED}`, { type: 'select', selection: { kind: 'reply', text: QUOTED } }),
-      press(2800, 'add-to-chat', { type: 'add-quote', quote: { text: QUOTED }, ask: true }),
+      press(2800, 'add-to-chat', { type: 'add-quote', quote: { text: QUOTED }, askComment: true }),
       typed(3400, 'comment', SAY.quote),
       press(after(3400, SAY.quote), 'comment-done', { type: 'comment-quote', comment: SAY.quote }),
       press(6200, `file:${MESSAGE_LIST}`, { type: 'open-tab', tab: `file:${MESSAGE_LIST}` }),
@@ -149,5 +146,4 @@ export const SCENES: Scene[] = [
   },
 ];
 
-/** Every scene starts from the same place, whatever was done before it. */
 export const sceneState = (scene: Scene): DemoState => demoReducer(INITIAL_STATE, { type: 'set-scene', scene: scene.open });

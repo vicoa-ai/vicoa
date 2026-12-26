@@ -20,7 +20,7 @@ const MACHINES: (Place & { agents: AgentId[] })[] = [
   { label: 'Mac mini', Icon: HardDrive, agents: ['opencode'] },
   { label: 'Linux server', Icon: Server, agents: ['claude', 'gemini', 'codex'] },
 ];
-/** The middle of each button, down the height of the three. */
+/** Middle of each button, in percent of the column: 4.25rem buttons in 18rem. */
 const ROW_Y = [11.8, 50, 88.2];
 
 function Places({ places, picked, onPick }: { places: Place[]; picked: number; onPick: (index: number) => void }) {
@@ -52,7 +52,6 @@ function Places({ places, picked, onPick }: { places: Place[]; picked: number; o
   );
 }
 
-/** Whatever is in your hand, to whichever machine the agents run on. */
 export function MachinesVisual() {
   const [device, setDevice] = useState(0);
   const [machine, setMachine] = useState(2);

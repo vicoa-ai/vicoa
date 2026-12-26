@@ -1,8 +1,6 @@
 /*
-  The public site's own look. It applies wherever the marketing header is on the
-  page (`data-site` on it), so the dashboard and the docs keep their palette.
-  Set on <html>, because that is where globals.css resolves its colour tokens,
-  and menus portaled to <body> pick it up too.
+  The public site's palette, on pages with the marketing header (`data-site`). Set on
+  <html>, where globals.css resolves its tokens, so menus portaled to <body> get it too.
 */
 html.dark:has([data-site]) {
   --background: 226 24% 6.5%;
@@ -84,10 +82,10 @@ html:has([data-sky]) .site-header:not([data-past-sky]) [data-logo='on-light'] { 
 
 /*
   Inside the demo the app keeps its own palette, not the site's. Restated as the
-  resolved tokens, since those are computed on <html>. Values are globals.css's.
+  resolved tokens, since those are computed on <html>.
 */
 .site-app {
-  --color-background: hsl(0 0% 100%);
+  --color-background: hsl(0 20% 99%);
   --color-foreground: hsl(222.2 84% 4.9%);
   --color-card: hsl(0 0% 100%);
   --color-popover: hsl(0 0% 100%);
@@ -147,8 +145,6 @@ html:has([data-sky]) .site-header:not([data-past-sky]) [data-logo='on-light'] { 
 .site-press { animation: site-press 0.6s ease-out both; }
 .site-flow { stroke-dasharray: 4 8; animation: site-flow 0.9s linear infinite; }
 
-/* A block settles into place as it scrolls in. Without scroll timelines it is
-   simply there. */
 @media (prefers-reduced-motion: no-preference) {
   @supports (animation-timeline: view()) {
     .site-reveal {

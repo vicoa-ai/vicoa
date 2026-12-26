@@ -14,8 +14,8 @@ const REWARDS = [
   { name: 'Breakfast in bed', points: 80, fill: 'bg-[#ffe9c7]' },
   { name: 'A day off dishes', points: 60, fill: 'bg-[#ffd9cf]' },
 ];
-/** Width of the page as a phone and as a desktop browser lays it out, in a view 373px wide. */
-const VIEW = 373;
+/** Room inside the phone frame, and the width the page gets in desktop size. */
+const VIEW = 374;
 const DESKTOP = 980;
 
 function CouplesPage({ wide, button }: { wide: boolean; button: string }) {
@@ -66,7 +66,6 @@ function CouplesPage({ wide, button }: { wide: boolean; button: string }) {
 
 const TOOL = 'flex size-10 items-center justify-center rounded-xl bg-foreground/[0.07]';
 
-/** The web app an agent is building, open on the phone. Its button says what the agent was told. */
 export function PreviewScreen({ session, onBack }: { session: DemoSession; onBack: () => void }) {
   const [wide, setWide] = useState(false);
   const scale = wide ? VIEW / DESKTOP : 1;

@@ -12,12 +12,11 @@ import { SCENES, sceneState } from './scenes';
 
 const TICK_MS = 1300;
 const NOTICE_MS = 5000;
-/** How long the pointer takes to get to what it presses. */
+/** How long before a press the pointer sets off. Its glide takes 700ms. */
 const AIM_MS = 800;
 
 type Aim = { to: string; pressed: boolean };
 
-/** Shows where the tour clicks. */
 function Pointer({ aim, stage }: { aim: Aim | null; stage: RefObject<HTMLDivElement | null> }) {
   const ref = useRef<HTMLDivElement>(null);
   const to = aim?.to;
@@ -50,8 +49,6 @@ export function LiveDemo({ children }: { children: ReactNode }) {
   const [state, dispatch] = useReducer(demoReducer, sceneState(SCENES[0]));
   // `run` counts up each time a scene is shown, so the same one can play again.
   const [shown, setShown] = useState({ index: 0, run: 0 });
-  // Goes from scene to scene, from whichever tab was picked, until someone
-  // uses the demo themselves.
   const [touring, setTouring] = useState(false);
   const [visible, setVisible] = useState(false);
   const [phoneFirst, setPhoneFirst] = useState(false);
@@ -84,7 +81,7 @@ export function LiveDemo({ children }: { children: ReactNode }) {
     return () => clearTimeout(timer);
   }, [state.notice, state.phone]);
 
-  // Keeps the tab in sight on a phone. Not scrollIntoView, which would scroll the page as well.
+  // Not scrollIntoView, which would scroll the page as well.
   useEffect(() => {
     const bar = tabsRef.current;
     const tab = bar?.children[shown.index];

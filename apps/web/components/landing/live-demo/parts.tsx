@@ -12,6 +12,7 @@ import {
   isAgent,
   PEOPLE,
   PROJECTS,
+  senderOf,
   writersOf,
   type AgentId,
   type DemoDiff,
@@ -30,14 +31,12 @@ import {
 } from './demo-state';
 import { KEY_MS } from './scenes';
 
-/** Pace of a reply filling in. */
 const WORD_MS = 30;
 
 export function AgentMark({ agent, size = 13, dim = false }: { agent: AgentId; size?: number; dim?: boolean }) {
   return <AgentTypeIcon agentTypeName={agent} size={size} whiteForOpenAI className={cn('shrink-0', dim && 'opacity-60')} />;
 }
 
-/** A photo or an initial in a disc. */
 export function PersonAvatar({ person, className }: { person: PersonId; className?: string }) {
   const { name, photo } = PEOPLE[person];
   const disc = cn('size-4 shrink-0 rounded-full', className);
@@ -69,7 +68,6 @@ export function PrMark({ pr, className }: { pr: DemoPr | null; className?: strin
   return <Icon key={pr?.state ?? 'none'} className={cn('size-3.5 shrink-0', pr && 'site-pop', color, className)} />;
 }
 
-/** The right end of a session row: working, waiting for you, or when it last ran. */
 export function StatusMark({ status, time }: { status: SessionStatus; time: string }) {
   if (status === 'working') {
     return (
@@ -158,7 +156,6 @@ export function LabelChip({ label, tinted = false }: { label: LabelId; tinted?: 
   );
 }
 
-/** A small mark per file type, in the colours an editor gives them. */
 export function FileIcon({ path, className }: { path: string; className?: string }) {
   const box = cn('size-3.5 shrink-0', className);
   const type = path.slice(path.lastIndexOf('.') + 1);
@@ -353,7 +350,6 @@ export function RichText({ text, fresh = false, marked = null, onOpenFile }: { t
   );
 }
 
-/** A passage sent along with a message, and what was said about it. */
 function QuotedPassage({ quote }: { quote: DemoQuote }) {
   return (
     <div className="space-y-1">
@@ -368,7 +364,6 @@ function QuotedPassage({ quote }: { quote: DemoQuote }) {
 
 function Item({ item, byline, fresh, look, marked, tour, onAnswer, onOpenFile }: {
   item: DemoItem;
-  /** Who wrote it, once more than one person does. */
   byline: PersonId | null;
   fresh: boolean;
   look: 'desktop' | 'phone';
@@ -409,7 +404,6 @@ function Item({ item, byline, fresh, look, marked, tour, onAnswer, onOpenFile }:
   }
 }
 
-/** A session's messages, kept scrolled to the newest one. */
 export function Transcript({ session, look = 'desktop', marked = null, onAnswer, onOpenFile, className }: {
   session: DemoSession;
   look?: 'desktop' | 'phone';
@@ -420,16 +414,15 @@ export function Transcript({ session, look = 'desktop', marked = null, onAnswer,
   className?: string;
 }) {
   const boxRef = useRef<HTMLDivElement>(null);
-  // Items present when the chat opened don't animate in; later ones do.
-  const [shown, setShown] = useState({ id: session.id, count: session.items.length });
-  if (shown.id !== session.id) setShown({ id: session.id, count: session.items.length });
+  const [atOpen, setAtOpen] = useState({ id: session.id, count: session.items.length });
+  if (atOpen.id !== session.id) setAtOpen({ id: session.id, count: session.items.length });
 
   useEffect(() => {
     const box = boxRef.current;
     if (box) box.scrollTop = box.scrollHeight;
   }, [session.id, session.items.length, session.status]);
 
-  // It gets shorter when the message box grows, and the newest message stays in sight.
+  // Stay at the newest message when a growing message box leaves less room.
   const atEnd = useRef(true);
   useEffect(() => {
     const box = boxRef.current;
@@ -445,8 +438,8 @@ export function Transcript({ session, look = 'desktop', marked = null, onAnswer,
   const bylineOf = (item: DemoItem, i: number) => {
     const before = session.items[i - 1];
     if (!shared || item.kind !== 'user') return null;
-    const from = item.from ?? 'nick';
-    return before?.kind === 'user' && (before.from ?? 'nick') === from ? null : from;
+    const from = senderOf(item);
+    return before?.kind === 'user' && senderOf(before) === from ? null : from;
   };
 
   return (
@@ -458,8 +451,8 @@ export function Transcript({ session, look = 'desktop', marked = null, onAnswer,
       className={cn('min-h-0 flex-1 space-y-3.5 overflow-y-auto', look === 'desktop' ? 'site-scroll' : 'site-bare', className)}
     >
       {session.items.map((item, i) => (
-        <div key={`${session.id}-${i}`} className={i >= shown.count && item.kind !== 'text' ? 'site-rise' : undefined}>
-          <Item item={item} byline={bylineOf(item, i)} fresh={i >= shown.count} look={look} marked={marked} tour={`${look}:submit`} onAnswer={onAnswer} onOpenFile={onOpenFile} />
+        <div key={`${session.id}-${i}`} className={i >= atOpen.count && item.kind !== 'text' ? 'site-rise' : undefined}>
+          <Item item={item} byline={bylineOf(item, i)} fresh={i >= atOpen.count} look={look} marked={marked} tour={`${look}:submit`} onAnswer={onAnswer} onOpenFile={onOpenFile} />
         </div>
       ))}
       {session.status === 'working' && (
@@ -506,7 +499,6 @@ function QuoteChip({ quote, onRemove }: { quote: DemoQuote; onRemove: () => void
   );
 }
 
-/** Beside what is picked: what you want to say about it. */
 export function CommentBox({ typing, focus, onDone, className }: { typing?: string; focus?: boolean; onDone: (comment: string) => void; className?: string }) {
   const [text, setText] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
@@ -541,7 +533,6 @@ export function Composer({ placeholder, label, onSend, typing, quotes = [], onRe
   placeholder: string;
   label: string;
   onSend: (text: string) => void;
-  /** Text the tour is typing, one key at a time. */
   typing?: string;
   quotes?: DemoQuote[];
   onRemoveQuote?: (index: number) => void;
@@ -627,20 +618,17 @@ export function Code({ code }: { code: string }) {
 
 export const EDITOR = 'site-mono bg-[#fafafa] text-[12px] leading-[1.6] text-[#383a42] dark:bg-[#282c34] dark:text-[#abb2bf]';
 
-/** Lines worth showing when only the changes are: those next to one. */
 function nearChange(lines: DiffLine[], i: number): boolean {
   return [i - 1, i, i + 1].some((at) => lines[at] && lines[at].kind !== 'same');
 }
 
-export function DiffLines({ path, lines, folded = false, picked = null, onPick, below, className }: {
+export function DiffLines({ path, lines, changesOnly = false, picked = null, onPick, underPicked, className }: {
   path: string;
   lines: DiffLine[];
-  /** Leaves out what is far from any change. */
-  folded?: boolean;
+  changesOnly?: boolean;
   picked?: number | null;
   onPick?: (line: number) => void;
-  /** Drawn under the picked line. */
-  below?: ReactNode;
+  underPicked?: ReactNode;
   className?: string;
 }) {
   let number = 0;
@@ -649,7 +637,7 @@ export function DiffLines({ path, lines, folded = false, picked = null, onPick, 
       <div className="w-max min-w-full">
         {lines.map((line, i) => {
           if (line.kind !== 'del') number += 1;
-          if (folded && !nearChange(lines, i)) {
+          if (changesOnly && !nearChange(lines, i)) {
             return i > 0 && nearChange(lines, i - 1) && lines.slice(i).some((l) => l.kind !== 'same') ? (
               <div key={i} className="my-1 border-t border-dashed border-foreground/20" />
             ) : null;
@@ -674,7 +662,7 @@ export function DiffLines({ path, lines, folded = false, picked = null, onPick, 
                 <span className="w-10 shrink-0 select-none pr-3 text-right opacity-45">{line.kind === 'del' ? '' : number}</span>
                 <span><Code code={line.text || ' '} /></span>
               </div>
-              {picked === i && below}
+              {picked === i && underPicked}
             </Fragment>
           );
         })}

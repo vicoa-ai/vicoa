@@ -10,7 +10,6 @@ import { useStory } from './use-story';
 const SESSION = 'new-1';
 const LINE = 13;
 
-/** Claude Code has just fixed what Maya reported on the task. */
 const OPENING: DemoAction[] = [
   { type: 'comment', id: 'HAB-21', text: `@Claude Code ${SAY.maya}`, from: 'maya' },
   { type: 'open-session', id: SESSION },
@@ -35,7 +34,6 @@ export const REVIEW_STORY: (DemoAction | null)[] = [
   { type: 'open-tab', tab: 'terminal:shop' },
 ];
 
-/** The chat, and next to it what the agent changed, the files, and a terminal. */
 export function ReviewVisual() {
   const { state, dispatch, show } = useStory(REVIEW_START, REVIEW_STORY, 2300);
   const [session] = state.sessions;
@@ -67,7 +65,7 @@ export function ReviewVisual() {
         </div>
         <div className="flex min-w-0 flex-1 flex-col">
           <div className="@container flex min-h-0 flex-1 flex-col bg-panel">
-            <Pane worktree={worktree} state={state} dispatch={dispatch} pane={state.panel} fixed />
+            <Pane worktree={worktree} state={state} dispatch={dispatch} pane={state.panel} alwaysOpen />
           </div>
           <div className="shrink-0 border-t border-border @2xl:hidden">
             {state.quotes.length > 0 && composer}

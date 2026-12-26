@@ -1,15 +1,11 @@
 import type { SkyHourId } from '@/components/landing/sky';
 import { SCRIPTED } from './demo-content';
 
-/**
- * State of the landing page's live demo. The desktop window and the phone both
- * render this one state, which is why an answer given on either shows on both.
- */
+/** The desktop window and the phone render this one state, so an answer on either shows on both. */
 
 export type AgentId = 'claude' | 'codex' | 'opencode' | 'gemini';
 export type ProjectId = 'vicoa' | 'habit-rewards';
 export type PersonId = 'nick' | 'maya';
-/** Who can own a task and write on it. */
 export type Principal = PersonId | AgentId;
 
 export type ToolName = 'Read' | 'Edit' | 'Write' | 'Bash' | 'Grep';
@@ -23,15 +19,13 @@ export type DiffLine = { kind: 'same' | 'add' | 'del'; text: string };
 export type DemoDiff = { path: string; isNew?: boolean; staged?: boolean; lines: DiffLine[] };
 export type DemoPr = { number: number; title: string; state: 'open' | 'merged' };
 
-/** Words picked from a reply or a file, with what you want to say about them. */
+/** `source` is `file:line`, left out for words from a reply. */
 export type DemoQuote = { text: string; source?: string; comment?: string };
 
 export type DemoItem =
-  /** `from` is Nick when it is left out. */
   | { kind: 'user'; text: string; quotes?: DemoQuote[]; from?: PersonId }
-  /** `**bold**`, `` `code` ``, `[[path]]` for a file, `@name`, and lines starting with `- `. */
+  /** `**bold**`, `` `code` ``, `[[path]]`, `@name`, links, and lines starting with `- `. */
   | { kind: 'text'; text: string }
-  /** `diff` and `pr` reach the worktree when the step is played. */
   | { kind: 'tool'; name: ToolName; detail: string; plus?: number; minus?: number; diff?: DemoDiff; pr?: DemoPr }
   | { kind: 'worked'; label: string }
   | { kind: 'question'; question: DemoQuestion; answer: number | null };
@@ -42,7 +36,6 @@ export type DemoWorktree = {
   id: string;
   project: ProjectId;
   branch: string;
-  /** Nick’s MacBook Pro when it is left out. */
   machine?: string;
   pr: DemoPr | null;
   diffs: DemoDiff[];
@@ -55,12 +48,11 @@ export type DemoSession = {
   agent: AgentId;
   worktree: string;
   status: SessionStatus;
-  /** Shown at the right of the row once the session is idle. */
+  /** How long ago it last ran, as shown: `now`, `4m`, `3h`. */
   time: string;
   items: DemoItem[];
-  /** What the agent still has to do; one item is played per tick. */
+  /** One item is played per tick. */
   queue: DemoItem[];
-  /** Played after the open question is answered. */
   afterAnswer: DemoItem[];
 };
 
@@ -105,15 +97,11 @@ export type PanelTab = 'changes' | 'tasks' | 'terminal' | `terminal:${string}` |
 export type PhoneScreen = 'lock' | 'sessions' | 'chat' | 'files' | 'changes' | 'tasks' | 'automations' | 'preview';
 
 export type DemoPane = { tabs: PanelTab[]; active: PanelTab | null };
-/** `below` is a second pane, under the first. */
 export type DemoPanel = DemoPane & { open: boolean; below?: DemoPane };
 
-/**
- * What is highlighted: words of a reply, or a line of a file. `byHand` when the
- * visitor picked it, and the comment field may take the keyboard.
- */
+/** `byHand`: the visitor picked it. Only then may the comment field take focus. */
 export type DemoSelection = { byHand?: boolean } & (
-  | { kind: 'reply'; text: string; /** In the message box already, waiting for a comment. */ added?: boolean }
+  | { kind: 'reply'; text: string; awaitingComment?: boolean }
   | { kind: 'line'; path: string; line: number }
 );
 
@@ -122,7 +110,7 @@ export type TypingField = 'message' | 'comment' | 'commit';
 export type DemoState = {
   view: DemoView;
   panel: DemoPanel;
-  /** The side panel of each worktree that isn't on screen. */
+  /** By worktree id. The one on screen is in `panel`. */
   panels: Partial<Record<string, DemoPanel>>;
   phone: PhoneScreen;
   activeId: string;
@@ -131,21 +119,16 @@ export type DemoState = {
   tasks: DemoTask[];
   automations: DemoAutomation[];
   automationId: string;
-  /** The task whose page is open, instead of the board. */
+  /** `null` shows the board. */
   taskId: string | null;
-  /** The list of who a task can go to is open. */
-  assigning: boolean;
-  /** Counts sessions and tasks made in the demo, for their ids. */
-  created: number;
-  /** The push notification on the phone. */
+  pickingAssignee: boolean;
+  createdCount: number;
   notice: { sessionId: string; at: string } | null;
-  /** What the phone's clock says, and the sky when it isn't the scene's own. */
   clock: string;
+  /** `null` keeps the scene's own sky. */
   hour: SkyHourId | null;
   selection: DemoSelection | null;
-  /** Waiting in the message box of the active session. */
   quotes: DemoQuote[];
-  /** What the tour is typing, and where. */
   typing: { field: TypingField; text: string } | null;
   /** The worktree whose pull request card is open. */
   prCard: string | null;
@@ -162,17 +145,14 @@ export type DemoAction =
   | { type: 'tick' }
   | { type: 'open-session'; id: string }
   | { type: 'open-view'; view: DemoView }
-  /** One that is open already stays where it is. */
   | { type: 'open-tab'; tab: PanelTab; below?: boolean }
-  /** Between a file and its diff, in the same tab. */
   | { type: 'toggle-diff'; path: string }
   | { type: 'close-tab'; tab: PanelTab }
   | { type: 'new-tab'; below?: boolean }
   | { type: 'toggle-panel' }
   | { type: 'open-phone'; screen: PhoneScreen }
   | { type: 'select'; selection: DemoSelection | null }
-  /** `ask` keeps the words selected, for a comment on them. */
-  | { type: 'add-quote'; quote: DemoQuote; ask?: boolean; byHand?: boolean }
+  | { type: 'add-quote'; quote: DemoQuote; askComment?: boolean; byHand?: boolean }
   | { type: 'comment-quote'; comment: string }
   | { type: 'remove-quote'; index: number }
   | { type: 'answer'; id: string; option: number }
@@ -186,9 +166,7 @@ export type DemoAction =
   | { type: 'add-task'; title: string; status: TaskStatus }
   | { type: 'open-task'; id: string | null }
   | { type: 'pick-assignee'; open: boolean }
-  /** A task given to an agent starts by itself. */
   | { type: 'assign'; id: string; to: Principal | null }
-  /** One that mentions an agent puts it to work. */
   | { type: 'comment'; id: string; text: string; from?: PersonId }
   | { type: 'like'; id: string; event: number }
   | { type: 'open-automation'; id: string }
@@ -235,20 +213,19 @@ export function openQuestion(session: DemoSession): Extract<DemoItem, { kind: 'q
   return last?.kind === 'question' && last.answer === null ? last : null;
 }
 
-/** What the last question in a session was answered with. */
 export function answerTo(session: DemoSession): string | null {
   const asked = session.items.findLast((i) => i.kind === 'question');
   return asked?.answer == null ? null : asked.question.options[asked.answer].label;
 }
 
-/** Everyone who has written in a session. */
+export const senderOf = (message: Extract<DemoItem, { kind: 'user' }>): PersonId => message.from ?? 'nick';
+
 export function writersOf(session: DemoSession): PersonId[] {
-  return [...new Set(session.items.flatMap((i) => (i.kind === 'user' ? [i.from ?? 'nick'] : [])))];
+  return [...new Set(session.items.flatMap((i) => (i.kind === 'user' ? [senderOf(i)] : [])))];
 }
 
 const lastText = (session: DemoSession) => session.items.findLast((i) => i.kind === 'text')?.text ?? '';
 
-/** What a push says: the question, or the start of the reply, without its markup. */
 export function noticeText(session: DemoSession): string {
   const text = (openQuestion(session)?.question.prompt ?? lastText(session))
     .replace(/\[\[([^\]]+)\]\]/g, (_, path: string) => baseName(path))
@@ -304,13 +281,12 @@ const patchTask = (state: DemoState, id: string, patch: (task: DemoTask) => Demo
   tasks: state.tasks.map((t) => (t.id === id ? patch(t) : t)),
 });
 
-/** An edit replaces the file's earlier diff, as git would show it. */
+/** One diff per file, as git shows it. */
 function withDiff(diffs: DemoDiff[], diff: DemoDiff): DemoDiff[] {
   const at = diffs.findIndex((d) => d.path === diff.path);
   return at < 0 ? [...diffs, diff] : diffs.map((d, i) => (i === at ? { ...diff, staged: d.staged } : d));
 }
 
-/** Play the next item of one working session. */
 function advance(state: DemoState, id: string): DemoState {
   const session = state.sessions.find((s) => s.id === id);
   if (session?.status !== 'working') return state;
@@ -335,7 +311,7 @@ function addSession(
   state: DemoState,
   { project, agent, prompt, title, branch = branchFromPrompt(title), machine, from }: NewSession,
 ): { state: DemoState; session: DemoSession } {
-  const n = state.created + 1;
+  const n = state.createdCount + 1;
   const session: DemoSession = {
     id: `new-${n}`,
     title,
@@ -350,7 +326,7 @@ function addSession(
   const worktree: DemoWorktree = { id: session.worktree, project, branch, machine, pr: null, diffs: [], commits: [] };
   return {
     session,
-    state: { ...state, created: n, sessions: [session, ...state.sessions], worktrees: [worktree, ...state.worktrees] },
+    state: { ...state, createdCount: n, sessions: [session, ...state.sessions], worktrees: [worktree, ...state.worktrees] },
   };
 }
 
@@ -365,7 +341,6 @@ function startTask(state: DemoState, { id, project, title, branch }: DemoTask, a
   }));
 }
 
-/** The agent says on the task what it did, and hands it over for review. */
 const reported = (task: DemoTask, session: DemoSession): DemoTask => ({
   ...task,
   status: 'in_review',
@@ -376,7 +351,6 @@ const reported = (task: DemoTask, session: DemoSession): DemoTask => ({
   ],
 });
 
-/** A message to a busy agent waits for its turn. */
 const send = (state: DemoState, id: string, item: Extract<DemoItem, { kind: 'user' }>): DemoState =>
   patchSession(state, id, (s) => ({
     ...s,
@@ -388,6 +362,7 @@ const send = (state: DemoState, id: string, item: Extract<DemoItem, { kind: 'use
 const MENTION = /@(claude code|claude|codex|opencode|gemini)\b\s*/i;
 
 export const AUTOMATION_MACHINE = 'Mac mini';
+export const DEFAULT_MACHINE = 'Nick’s MacBook Pro';
 
 const PANEL_CLOSED: DemoPanel = { open: false, tabs: [], active: null };
 
@@ -400,7 +375,6 @@ const without = ({ tabs, active }: DemoPane, gone: (tab: PanelTab) => boolean): 
   return { tabs: left, active: active !== null && gone(active) ? (left.at(-1) ?? null) : active };
 };
 
-/** Each worktree has a side panel of its own. One that was never open takes over what makes sense there. */
 function movePanel(state: DemoState, from: DemoWorktree, to: DemoWorktree): Pick<DemoState, 'panel' | 'panels'> {
   const { panel, panels } = state;
   if (from.id === to.id) return { panel, panels };
@@ -448,7 +422,7 @@ export function demoReducer(state: DemoState, action: DemoAction): DemoState {
       };
     }
     case 'open-view':
-      return { ...state, view: action.view, taskId: null, assigning: false, selection: null };
+      return { ...state, view: action.view, taskId: null, pickingAssignee: false, selection: null };
     case 'open-tab': {
       const { tab, below = false } = action;
       const { panel } = state;
@@ -471,7 +445,6 @@ export function demoReducer(state: DemoState, action: DemoAction): DemoState {
     }
     case 'close-tab': {
       const { below, ...top } = patchPane(state.panel, isBelow(state.panel, action.tab), (pane) => without(pane, (t) => t === action.tab));
-      // The last tab takes its pane with it, unless it is the only one.
       if (!below || below.tabs.length === 0) return { ...state, panel: top };
       return { ...state, panel: top.tabs.length === 0 ? { open: top.open, ...below } : { ...top, below } };
     }
@@ -484,11 +457,11 @@ export function demoReducer(state: DemoState, action: DemoAction): DemoState {
     case 'select':
       return { ...state, selection: action.selection };
     case 'add-quote': {
-      const { quote, ask, byHand } = action;
+      const { quote, askComment, byHand } = action;
       return {
         ...state,
         quotes: [...state.quotes, quote],
-        selection: ask ? { kind: 'reply', text: quote.text, added: true, byHand } : null,
+        selection: askComment ? { kind: 'reply', text: quote.text, awaitingComment: true, byHand } : null,
         typing: null,
       };
     }
@@ -552,19 +525,19 @@ export function demoReducer(state: DemoState, action: DemoAction): DemoState {
     case 'add-task': {
       const title = action.title.trim();
       if (!title) return state;
-      const n = state.created + 1;
+      const n = state.createdCount + 1;
       const task: DemoTask = { id: `VIC-${60 + n}`, project: 'vicoa', title, text: '', status: action.status, priority: 2, labels: [], assignee: null, events: [], sessionId: null };
-      return { ...state, created: n, tasks: [task, ...state.tasks] };
+      return { ...state, createdCount: n, tasks: [task, ...state.tasks] };
     }
     case 'open-task':
-      return { ...state, view: 'tasks', taskId: action.id, assigning: false };
+      return { ...state, view: 'tasks', taskId: action.id, pickingAssignee: false };
     case 'pick-assignee':
-      return { ...state, assigning: action.open };
+      return { ...state, pickingAssignee: action.open };
     case 'assign': {
       const task = state.tasks.find((t) => t.id === action.id);
       const { to } = action;
-      if (!task || task.assignee === to) return { ...state, assigning: false };
-      const noted = patchTask({ ...state, assigning: false }, task.id, (t) => ({
+      if (!task || task.assignee === to) return { ...state, pickingAssignee: false };
+      const noted = patchTask({ ...state, pickingAssignee: false }, task.id, (t) => ({
         ...t,
         assignee: to,
         events: [...t.events, { kind: 'activity', from: 'nick', text: to ? `assigned this to ${nameOf(to)}` : 'removed the assignee', time: 'now' }],

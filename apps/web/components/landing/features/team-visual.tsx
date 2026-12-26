@@ -9,11 +9,9 @@ import { AgentMark, Faces, PriorityBars, PrincipalMark, taskStatus, TaskStatusIc
 import { useAutoplay } from './use-autoplay';
 
 const ASK = 'can you review it?';
-/** Where the thread waits for Nick, and where it ends. */
 const NICKS_TURN = 1;
 const LAST = 4;
-/** How long each step stays, in ms. */
-const WAIT = [2000, 2800, 1200, 2000];
+const STEP_MS = [2000, 2800, 1200, 2000];
 
 const statusAt = (step: number): TaskStatus => (step === 0 ? 'in_progress' : 'in_review');
 
@@ -41,18 +39,16 @@ const Working = ({ who }: { who: AgentId }) => (
   </p>
 );
 
-/** People and agents in the comments of one task. */
 export function TeamVisual() {
   const [step, setStep] = useState(0);
   const [liked, setLiked] = useState(false);
   const thread = useRef<HTMLDivElement>(null);
   const [seen, setSeen] = useState(false);
   const { show, held } = useAutoplay<HTMLDivElement>(600, () => setSeen(true));
-  // Once someone has taken over, only Nick's comment waits for them.
   const waits = !(seen || held) || step === LAST || (held && step === NICKS_TURN);
   useEffect(() => {
     if (waits) return;
-    const timer = setTimeout(() => setStep(step + 1), WAIT[step]);
+    const timer = setTimeout(() => setStep(step + 1), STEP_MS[step]);
     return () => clearTimeout(timer);
   }, [waits, step]);
   useEffect(() => {

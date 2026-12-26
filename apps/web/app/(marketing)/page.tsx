@@ -10,11 +10,8 @@ import { TestimonialsSection } from '@/components/landing/sections/testimonials-
 import { CTASection } from '@/components/landing/sections/cta-section';
 import { FAQSection } from '@/components/landing/sections/faq-section';
 
-// Server Component: the static sections (how-it-works, faq, featured) render to
-// HTML with no client JS. The interactive pieces stay client islands: HeroSection
-// (the live demo, and its own session fetch for CTA personalization), the feature
-// pictures, the gallery/testimonials, and PostHogPageEvent, which fires the
-// page-view capture.
+// Keep this a Server Component: each interactive section is its own client island,
+// so the rest ships no JavaScript.
 export default function HomePage() {
   return (
     <main>

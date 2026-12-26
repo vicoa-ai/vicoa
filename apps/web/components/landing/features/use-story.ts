@@ -4,7 +4,7 @@ import { useAutoplay } from './use-autoplay';
 
 const TICK_MS = 1300;
 
-/** A piece of the demo that plays its story over and over, until someone uses it. `null` waits a step. */
+/** Plays `story` over and over until someone uses it. `null` waits a step. */
 export function useStory(start: DemoState, story: (DemoAction | null)[], ms: number) {
   const [state, dispatch] = useReducer(demoReducer, start);
   const step = useRef(0);

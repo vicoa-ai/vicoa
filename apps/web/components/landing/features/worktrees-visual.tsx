@@ -10,7 +10,6 @@ import { useAutoplay } from './use-autoplay';
 type Stage = 'working' | 'open' | 'merged';
 type Lane = { branch: string; agent: AgentId; plus: number; minus: number; pr: Omit<DemoPr, 'state'> };
 
-/** Top to bottom. Each leaves main after the one above it and comes back before, so no two lines cross. */
 const LANES: Lane[] = [
   { branch: 'quote-replies', agent: 'claude', plus: 28, minus: 1, pr: { number: 412, title: 'Quote part of a reply' } },
   { branch: 'fix-reconnect', agent: 'opencode', plus: 8, minus: 1, pr: { number: 409, title: 'Reconnect after the laptop sleeps' } },
@@ -20,6 +19,7 @@ const START: Stage[] = ['working', 'open', 'merged'];
 
 const MAIN_Y = 87;
 const laneY = (i: number) => 17 + i * 23;
+/** Each lane leaves main after the one above it and returns before it, so no two lines cross. */
 const leavesAt = (i: number) => 4 + i * 5.5;
 const returnsAt = (i: number) => 96 - i * 5.5;
 const TURN = 7;
@@ -28,15 +28,13 @@ const LINE: Record<Stage, string> = { working: 'stroke-white/80', open: 'stroke-
 const DOT: Record<Stage, string> = { working: 'bg-white', open: 'bg-[#4ade80]', merged: 'bg-[#c4a5ff]' };
 const SAYS: Record<Stage, string> = { working: 'Working', open: 'Merge', merged: 'Merged' };
 
-/** Branches that leave main and come back to it. */
 export function WorktreesVisual() {
   const [stages, setStages] = useState(START);
-  // By the time one is merged, the agent above it has opened its pull request.
-  const merge = (lane: number) => setStages(stages.map((stage, i) => (i === lane ? 'merged' : i === lane - 1 ? 'open' : stage)));
+  const mergeAndOpenNext = (lane: number) => setStages(stages.map((stage, i) => (i === lane ? 'merged' : i === lane - 1 ? 'open' : stage)));
   const { show } = useAutoplay<HTMLDivElement>(3000, () => {
     const open = stages.indexOf('open');
     if (open < 0) setStages(START);
-    else merge(open);
+    else mergeAndOpenNext(open);
   });
   return (
     <div {...show} className="absolute inset-0">
@@ -111,7 +109,7 @@ export function WorktreesVisual() {
                 type="button"
                 disabled={stage === 'merged'}
                 aria-label={stage === 'open' ? `Merge #${pr.number}` : `#${pr.number} is merged`}
-                onClick={() => merge(i)}
+                onClick={() => mergeAndOpenNext(i)}
                 className={cn(
                   'site-pop flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium',
                   stage === 'open'

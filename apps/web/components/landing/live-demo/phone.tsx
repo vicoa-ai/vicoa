@@ -191,7 +191,7 @@ function PhoneChanges({ worktree }: { worktree: DemoWorktree }) {
               <span className="min-w-0 flex-1 truncate text-[13px] text-muted-foreground">{diff.path.slice(0, diff.path.lastIndexOf('/'))}</span>
               <DiffCount {...countDiff(diff)} />
             </button>
-            {open === diff.path && <div className="site-fade"><DiffLines path={diff.path} lines={fileLines(worktree, diff.path)} folded className="!text-[12.5px]" /></div>}
+            {open === diff.path && <div className="site-fade"><DiffLines path={diff.path} lines={fileLines(worktree, diff.path)} changesOnly className="!text-[12.5px]" /></div>}
           </div>
         ))}
       </div>
@@ -375,7 +375,7 @@ function LockScreen({ state, dispatch }: SurfaceProps) {
   );
 }
 
-/** Drawn at the size of a real phone, then shown at `--fit` of it. What is on it stays clear of the lowest `--crop`, for one that is cut off there. */
+/** Drawn at real phone size and scaled by `--fit`. `--crop` is how much of the bottom is cut off; content stays clear of it. */
 function PhoneFrame({ label, className, children }: { label: string; className?: string; children: ReactNode }) {
   return (
     <div role="region" aria-label={label} className={cn('h-[calc(868px*var(--fit))] w-[calc(414px*var(--fit))]', className)}>

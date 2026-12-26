@@ -125,7 +125,7 @@ describe('tasks', () => {
 });
 
 describe('quotes', () => {
-  const quoted = run(settled, { type: 'add-quote', quote: { text: QUOTED }, ask: true }, { type: 'comment-quote', comment: ' Why? ' });
+  const quoted = run(settled, { type: 'add-quote', quote: { text: QUOTED }, askComment: true }, { type: 'comment-quote', comment: ' Why? ' });
 
   it('collect in the message box, each with its comment, and go out together', () => {
     const two = run(quoted, { type: 'add-quote', quote: { text: 'x', source: 'a.ts:1' } });
@@ -338,7 +338,7 @@ describe('a running terminal', () => {
   });
 
   it('gives the prompt back once its command is over', () => {
-    expect(runningIn('terminal:dev', worktree(settled, 'quote'))?.over).toBe(false);
-    expect(runningIn('terminal:shop', worktree(settled, 'freeze'))?.over).toBe(true);
+    expect(runningIn('terminal:dev', worktree(settled, 'quote'))?.finished).toBe(false);
+    expect(runningIn('terminal:shop', worktree(settled, 'freeze'))?.finished).toBe(true);
   });
 });

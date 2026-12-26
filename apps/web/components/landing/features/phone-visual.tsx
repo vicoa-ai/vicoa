@@ -115,7 +115,6 @@ export const PHONE_STORY: (DemoAction | null)[] = [
 
 const SAYS: Record<SessionStatus, string> = { 'needs-you': 'needs your input', working: 'is working', unread: 'is done', idle: 'is done' };
 
-/** Three agents ask at once, and the phone answers whichever is picked. */
 export function PhoneVisual() {
   const { state, dispatch, show } = useStory(PHONE_START, PHONE_STORY, 2400);
   return (

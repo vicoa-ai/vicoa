@@ -4,7 +4,6 @@ const same = (text: string): DiffLine => ({ kind: 'same', text });
 const add = (text: string): DiffLine => ({ kind: 'add', text });
 const del = (text: string): DiffLine => ({ kind: 'del', text });
 
-/** The model each agent's chip shows. */
 export const DEMO_MODELS = {
   claude: ['Opus 5.6', 'Sonnet 5.6', 'Fable 5.2'],
   codex: ['GPT-6.2-Sol', 'GPT-6.1 Terra', 'GPT-6-Luna'],
@@ -111,7 +110,6 @@ const LIST_DIFF: DemoDiff = {
     same('}'),
   ],
 };
-/** The line the tour comments on. */
 export const COMMENT_LINE = 5;
 
 const replaced = (diff: DemoDiff, lines: Record<number, string>): DemoDiff => ({
@@ -165,7 +163,6 @@ const DRAFTS_TASK = 'Keep drafts when switching sessions';
 const GROWTH_PROMPT =
   'Look at yesterday’s searches, sign-ups and store reviews. Pick the one thing most likely to bring in more people, build it, and open a pull request.';
 
-/** What the agent does when one of these is sent. */
 export const SCRIPTED: Record<string, DemoItem[] | undefined> = {
   [SAY.review]: [
     {
@@ -235,7 +232,6 @@ export const draftOf = (session: string) => drafts.get(session) ?? '';`),
   ],
 };
 
-/** What is open next to the sessions of these worktrees. */
 export const PANELS = {
   'quote-replies': {
     open: true,
@@ -253,12 +249,12 @@ export const INITIAL_STATE: DemoState = {
   panels: PANELS,
   phone: 'sessions',
   activeId: 'quote',
-  created: 0,
+  createdCount: 0,
   notice: null,
   clock: '9:41',
   hour: null,
   taskId: null,
-  assigning: false,
+  pickingAssignee: false,
   selection: null,
   quotes: [],
   typing: null,
@@ -688,7 +684,6 @@ something you like.`,
   ],
 };
 
-/** A file as its worktree has it, with what changed in place. */
 export function fileLines({ project, diffs }: DemoWorktree, path: string): DiffLine[] {
   const code = DEMO_FILES[project].find((f) => f.path === path)?.code.split('\n') ?? [];
   const lines = diffs.find((d) => d.path === path)?.lines;

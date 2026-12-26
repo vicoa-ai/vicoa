@@ -15,13 +15,11 @@ type Running = {
   command: string;
   start: string[];
   edited: Record<string, string[]>;
-  /** It has finished, and the prompt is back. */
-  over?: boolean;
+  finished?: boolean;
 };
 
-/** What runs in a terminal of the demo, and prints more as its worktree's files change. */
 const RUNNING: Partial<Record<PanelTab, Running>> = {
-  'terminal:shop': { command: 'flutter test', start: [], edited: { [PRICE_TAG]: TESTED['habit-rewards'] }, over: true },
+  'terminal:shop': { command: 'flutter test', start: [], edited: { [PRICE_TAG]: TESTED['habit-rewards'] }, finished: true },
   'terminal:dev': {
     command: 'pnpm dev',
     start: ['▲ Next.js 15.5.7 (Turbopack)', '- Local:  http://localhost:3000', '✓ Ready in 1.2s', 'GET /dashboard 200 in 96ms'],
@@ -40,15 +38,13 @@ const RUNNING: Partial<Record<PanelTab, Running>> = {
   },
 };
 
-/** `start` is how many of the lines were there from the beginning. */
-export function runningIn(tab: PanelTab, { diffs, commits }: DemoWorktree): { command: string; lines: string[]; start: number; over: boolean } | null {
+export function runningIn(tab: PanelTab, { diffs, commits }: DemoWorktree): { command: string; lines: string[]; startCount: number; finished: boolean } | null {
   const running = RUNNING[tab];
   if (!running) return null;
   const more = Object.entries(running.edited).filter(([path]) => commits.length > 0 || diffs.some((d) => d.path === path));
-  return { command: running.command, lines: [...running.start, ...more.flatMap(([, lines]) => lines)], start: running.start.length, over: running.over ?? false };
+  return { command: running.command, lines: [...running.start, ...more.flatMap(([, lines]) => lines)], startCount: running.start.length, finished: running.finished ?? false };
 }
 
-/** The few commands the demo's terminal answers. */
 export function runDemoCommand(input: string, worktree: DemoWorktree, state: DemoState): string[] | 'clear' {
   const command = input.trim().replace(/\s+/g, ' ');
   if (command === '') return [];

@@ -4,11 +4,8 @@ import { useEffect, useRef } from 'react';
 import { cn } from '@/lib/utils';
 
 /**
- * The sky behind the live demo: one continuous day, drawn in the blues of the
- * logo. Each scene of the demo has its own hour, and the sky glides there.
- *
- * A single WebGL quad, no library. Until it runs (or where WebGL is missing),
- * the CSS gradient under it shows the same hour.
+ * A day drawn in the logo's blues, on one WebGL quad. The CSS gradient under it
+ * shows the same hour until it runs, or where WebGL is missing.
  */
 
 type Rgb = readonly [number, number, number];
@@ -314,7 +311,7 @@ function sharedPainter() {
   return stillPainter;
 }
 
-/** The same sky, painted once. `east` moves along the ridge, so that two of them are not the same view. */
+/** `east` moves along the ridge, so no two stills show the same view. */
 export function SkyStill({ hour, east = 0, className }: { hour: SkyHourId; east?: number; className?: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {

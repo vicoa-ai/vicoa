@@ -20,11 +20,10 @@ type PanelProps = { worktree: DemoWorktree; state: DemoState; dispatch: Dispatch
 
 const ICON = 'size-3.5 shrink-0 text-foreground/75';
 
-/** Lines of one file; pick one to comment on it and add it to the chat. */
-function PickableLines({ path, lines, folded, state, dispatch, className }: Omit<PanelProps, 'worktree'> & {
+function PickableLines({ path, lines, changesOnly, state, dispatch, className }: Omit<PanelProps, 'worktree'> & {
   path: string;
   lines: DiffLine[];
-  folded?: boolean;
+  changesOnly?: boolean;
   className?: string;
 }) {
   const { selection, typing } = state;
@@ -50,10 +49,10 @@ function PickableLines({ path, lines, folded, state, dispatch, className }: Omit
     <DiffLines
       path={path}
       lines={lines}
-      folded={folded}
+      changesOnly={changesOnly}
       picked={picked}
       onPick={(line) => dispatch({ type: 'select', selection: picked === line ? null : { kind: 'line', path, line, byHand: true } })}
-      below={
+      underPicked={
         <div ref={commentRef}>
           <CommentBox
             typing={typing?.field === 'comment' ? typing.text : undefined}
@@ -89,18 +88,19 @@ function ChangedFile({ diff, open, worktree, state, dispatch, onToggle }: PanelP
       </div>
       <div className={cn('grid transition-[grid-template-rows] duration-300', open ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]')}>
         <div className="overflow-hidden">
-          <PickableLines path={diff.path} lines={fileLines(worktree, diff.path)} folded state={state} dispatch={dispatch} />
+          <PickableLines path={diff.path} lines={fileLines(worktree, diff.path)} changesOnly state={state} dispatch={dispatch} />
         </div>
       </div>
     </div>
   );
 }
 
+const opensByItself = (diff: DemoDiff, group: DemoDiff[]) => !diff.isNew || group.length === 1;
+
 function ChangesTab(props: PanelProps) {
   const { worktree, state, dispatch } = props;
   const [message, setMessage] = useState('');
   const [history, setHistory] = useState(false);
-  // Every edit opens itself until someone folds it; new files start folded.
   const [flipped, setFlipped] = useState<ReadonlySet<string>>(new Set());
   useTyped(state.typing?.field === 'commit' ? state.typing.text : undefined, setMessage);
   const { diffs } = worktree;
@@ -156,7 +156,7 @@ function ChangesTab(props: PanelProps) {
                   <ChangedFile
                     {...props}
                     diff={diff}
-                    open={selected === diff.path || (!diff.isNew || files.length === 1) !== flipped.has(diff.path)}
+                    open={selected === diff.path || opensByItself(diff, files) !== flipped.has(diff.path)}
                     onToggle={() =>
                       setFlipped((prev) => {
                         const next = new Set(prev);
@@ -190,7 +190,6 @@ function ChangesTab(props: PanelProps) {
 
 type TreeRow = { path: string; name: string; depth: number; folder: boolean };
 
-/** Folders and files of the demo project, in the order the tree draws them. */
 export function treeRows(files: { path: string }[], folded: ReadonlySet<string> = new Set()): TreeRow[] {
   const rows: TreeRow[] = [];
   const known = new Set<string>();
@@ -316,8 +315,8 @@ function TerminalTab({ tab, worktree, state }: PanelProps & { tab: PanelTab }) {
       {running && (
         <>
           <p>{prompt} {running.command}</p>
-          {running.lines.map((text, i) => <Output key={i} text={text} delay={i < running.start ? undefined : ((i - running.start) % 4) * 110} />)}
-          {!running.over && <span aria-hidden className="mt-1 block h-[14px] w-[7px] bg-slate-300/80" />}
+          {running.lines.map((text, i) => <Output key={i} text={text} delay={i < running.startCount ? undefined : ((i - running.startCount) % 4) * 110} />)}
+          {!running.finished && <span aria-hidden className="mt-1 block h-[14px] w-[7px] bg-slate-300/80" />}
         </>
       )}
       {lines.map((line, i) => (
@@ -326,7 +325,7 @@ function TerminalTab({ tab, worktree, state }: PanelProps & { tab: PanelTab }) {
           {line.output.map((text, j) => <Output key={j} text={text} />)}
         </div>
       ))}
-      {(!running || running.over) && (
+      {(!running || running.finished) && (
         <form
           className="flex gap-[1ch]"
           onSubmit={(e) => {
@@ -353,7 +352,6 @@ function TerminalTab({ tab, worktree, state }: PanelProps & { tab: PanelTab }) {
   );
 }
 
-/** The tasks of the worktree's project. */
 function TasksTab({ worktree, state, dispatch }: PanelProps) {
   const [folded, setFolded] = useState<ReadonlySet<TaskStatus>>(new Set());
   const tasks = state.tasks.filter((t) => t.project === worktree.project);
@@ -450,12 +448,10 @@ function TabLabel({ tab, worktree, panel }: { tab: PanelTab; worktree: DemoWorkt
   return <>{tab.startsWith('diff:') ? <FileDiff className={icon} /> : <FileIcon path={path} />}<span className="truncate">{baseName(path)}</span></>;
 }
 
-/** A row of tabs and what the active one shows. */
-export function Pane({ pane: { tabs, active }, below = false, fixed = false, ...props }: PanelProps & {
+export function Pane({ pane: { tabs, active }, below = false, alwaysOpen = false, ...props }: PanelProps & {
   pane: DemoPane;
   below?: boolean;
-  /** It has nowhere to hide. */
-  fixed?: boolean;
+  alwaysOpen?: boolean;
 }) {
   const { worktree, state, dispatch } = props;
   const path = active && filePath(active);
@@ -475,7 +471,7 @@ export function Pane({ pane: { tabs, active }, below = false, fixed = false, ...
         <button type="button" aria-label="Open a tab" onClick={() => dispatch({ type: 'new-tab', below })} className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors hover:bg-foreground/10">
           <Plus className="size-4 text-foreground/75" />
         </button>
-        {!below && !fixed && (
+        {!below && !alwaysOpen && (
           <>
             <Maximize2 aria-hidden className={cn(ICON, 'ml-auto mr-1.5')} />
             <button type="button" aria-label="Hide side panel" onClick={() => dispatch({ type: 'toggle-panel' })} className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors hover:bg-foreground/10">

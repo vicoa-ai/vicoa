@@ -11,7 +11,7 @@ import { WorkingSpinner } from '@/components/dashboard/working-spinner';
 import { cn } from '@/lib/utils';
 import { DEMO_MODELS } from './demo-content';
 import {
-  AGENT_NAMES, AGENTS, AUTOMATION_MACHINE, PROJECT_IDS, PROJECTS, worktreeOf, writersOf,
+  AGENT_NAMES, AGENTS, AUTOMATION_MACHINE, DEFAULT_MACHINE, PROJECT_IDS, PROJECTS, worktreeOf, writersOf,
   type AgentId, type DemoAction, type DemoSession, type DemoState, type DemoTask, type DemoWorktree, type ProjectId, type TaskStatus,
 } from './demo-state';
 import {
@@ -161,7 +161,6 @@ function Sidebar({ state, dispatch }: SurfaceProps) {
   );
 }
 
-/** The card a branch shows once it has a pull request, beside its row. */
 function PrCard({ state }: { state: DemoState }) {
   const ref = useRef<HTMLDivElement>(null);
   const worktree = state.worktrees.find((w) => w.id === state.prCard);
@@ -228,7 +227,6 @@ function ComposerPicks({ agent, onAgent }: { agent: AgentId; onAgent?: () => voi
 
 type Spot = { x: number; y: number; text: string };
 
-/** Opens at the end of the selected words. Once they are in the chat, it takes a comment on them. */
 function SelectionMenu({ spot, commenting, onCopy, onQuote, onAsk }: {
   spot: Spot;
   commenting: ReactNode;
@@ -259,7 +257,7 @@ function SessionSummary({ worktree }: { worktree: DemoWorktree }) {
       <p><ProjectIcon project={worktree.project} />{project.name}</p>
       <p><FolderOpen className="size-4 text-muted-foreground" /><span className="truncate">~/{project.folder}/{worktree.branch}</span></p>
       <p><PrMark pr={worktree.pr} className="size-4" /><span className="flex-1 truncate">{worktree.branch}</span>{worktree.diffs.length > 0 && <DiffCount {...countDiffs(worktree.diffs)} />}</p>
-      <p><Laptop className="size-4 text-muted-foreground" />{worktree.machine ?? 'Nick’s MacBook Pro'}</p>
+      <p><Laptop className="size-4 text-muted-foreground" />{worktree.machine ?? DEFAULT_MACHINE}</p>
     </div>
   );
 }
@@ -300,8 +298,7 @@ function ChatPane({ session, state, dispatch }: SurfaceProps & { session: DemoSe
     const rects = picked.getRangeAt(0).getClientRects();
     if (rects.length > 0) place(rects[rects.length - 1], text);
   };
-  // Pressing something else in the chat leaves the selected words, and their menu, behind.
-  const leaveSelection = (e: MouseEvent<HTMLElement>) => {
+  const clearSelectionOnButtonPress = (e: MouseEvent<HTMLElement>) => {
     if (!(e.target instanceof Element) || e.target.closest('[data-menu]') || !e.target.closest('button')) return;
     setSpot(null);
     window.getSelection()?.removeAllRanges();
@@ -330,7 +327,7 @@ function ChatPane({ session, state, dispatch }: SurfaceProps & { session: DemoSe
           )}
         </span>
       </header>
-      <div ref={paneRef} onMouseUp={readSelection} onClick={leaveSelection} className="@container relative flex min-h-0 flex-1 flex-col">
+      <div ref={paneRef} onMouseUp={readSelection} onClick={clearSelectionOnButtonPress} className="@container relative flex min-h-0 flex-1 flex-col">
         {!state.panel.open && <SessionSummary worktree={worktree} />}
         <Transcript
           session={session}
@@ -345,7 +342,7 @@ function ChatPane({ session, state, dispatch }: SurfaceProps & { session: DemoSe
           <SelectionMenu
             spot={spot}
             commenting={
-              selection?.added && (
+              selection?.awaitingComment && (
                 <CommentBox
                   typing={state.typing?.field === 'comment' ? state.typing.text : undefined}
                   focus={selection.byHand}
@@ -357,7 +354,7 @@ function ChatPane({ session, state, dispatch }: SurfaceProps & { session: DemoSe
               void navigator.clipboard?.writeText(spot.text).catch(() => undefined);
               finish();
             }}
-            onQuote={() => dispatch({ type: 'add-quote', quote: { text: spot.text }, ask: true, byHand: true })}
+            onQuote={() => dispatch({ type: 'add-quote', quote: { text: spot.text }, askComment: true, byHand: true })}
             onAsk={() => {
               finish();
               dispatch({ type: 'open-view', view: 'new' });
@@ -647,7 +644,7 @@ function NewSessionPane({ state, dispatch }: SurfaceProps) {
       </div>
       <div className="mx-auto w-full max-w-[54rem] px-4 pb-4">
         <div className="mb-2 flex gap-1.5">
-          <span className={chip}><Monitor className="size-3.5" />Nick’s MacBook Pro<span className="size-1.5 rounded-full bg-success" /></span>
+          <span className={chip}><Monitor className="size-3.5" />{DEFAULT_MACHINE}<span className="size-1.5 rounded-full bg-success" /></span>
           <button type="button" onClick={switchProject} className={cn(chip, 'cursor-pointer hover:brightness-110')}><Folder className="size-3.5" />{PROJECTS[project].folder}</button>
           <button type="button" aria-pressed={split} onClick={() => setSplit(!split)} className={cn(chip, 'cursor-pointer hover:brightness-110')}>
             <GitBranch className="size-3.5" />

@@ -26,7 +26,6 @@ const place = (hour: number) => {
   return { left: `${50 + 46 * Math.cos(angle)}%`, top: `${50 + 46 * Math.sin(angle)}%` };
 };
 
-/** One night on a clock, and what ran in it. */
 export function ScheduleVisual() {
   const [hour, setHour] = useState(0);
   const [rest, setRest] = useState(0);
@@ -39,7 +38,7 @@ export function ScheduleVisual() {
   });
   const active = AUTOMATIONS.filter((a) => !off.has(a.title));
   const running = active.some((a) => a.at === hour);
-  // Once someone has taken over the clock stands still, except that a run still ends.
+  // Autoplay stops once someone takes over, so a run they start needs its own end.
   useEffect(() => {
     if (!held || !running) return;
     const timer = setTimeout(() => setHour((now) => now + 1), 1500);
