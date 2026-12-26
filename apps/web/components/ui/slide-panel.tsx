@@ -8,8 +8,8 @@ import { cn } from '@/lib/utils';
 
 const SLIDE = 'slide-panel';
 
-/** Where a panel's width goes when it opens or shuts, as phases: like
- *  `useCollapsePhase`, but settled by the slide itself. */
+/** `useCollapsePhase` for a panel that slides: the returned callback settles it
+ *  once the slide is over. */
 export function useSlidePhase(open: boolean): [CollapsePhase, () => void] {
   const [phase, setPhase] = useState<CollapsePhase>(open ? 'open' : 'closed');
   const next = collapsePhaseFor(phase, open);

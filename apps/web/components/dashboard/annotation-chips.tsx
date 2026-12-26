@@ -278,7 +278,6 @@ function Chip({
   label: ReactNode;
   ariaLabel?: string;
   onRemove?: () => void;
-  /** Its name in the row's `<FlipList>`. */
   flip?: string;
   className?: string;
   children: ReactNode;

@@ -476,7 +476,6 @@ export function TerminalSessionsProvider({ children }: { children: React.ReactNo
   );
 }
 
-/** Cuts `box` down to the part of it inside `clip`. */
 function clipInset(box: DOMRect, clip: DOMRect): string {
   const sides = [clip.top - box.top, box.right - clip.right, box.bottom - clip.bottom, clip.left - box.left];
   return sides.some((side) => side > 0) ? `inset(${sides.map((side) => `${Math.max(0, side)}px`).join(' ')})` : 'none';

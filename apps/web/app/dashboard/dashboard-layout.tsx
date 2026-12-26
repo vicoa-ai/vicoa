@@ -128,7 +128,6 @@ function DashboardSidebar({
 }) {
   const { api, billingSubscription, isStoredList } = useAgentDashboard();
   const { data: user } = useSWR<AuthUser>('/api/supabase-user', fetcher);
-  // The full sidebar until it has slid down to the rail, and at once on the way back.
   const [phase, settleSlide] = useSlidePhase(!isCollapsed);
   const sliding = phase === 'opening' || phase === 'closing';
   const showSideBar = phase !== 'closed';

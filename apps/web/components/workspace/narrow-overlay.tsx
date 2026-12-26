@@ -7,16 +7,14 @@ import { useLeaveAnimation } from '@/lib/hooks/use-leave-animation';
 import { followAnimations } from '@/lib/layout-motion';
 
 /**
- * The side panel on a window too narrow to dock it: over the page from the
- * right, and a click beside it puts it away. `arrives` is false for one that
- * was open when the page loaded, which is simply there. The rest of the props
- * go to the panel itself.
+ * The side panel on a window too narrow to dock it. `arrives` is false for one
+ * that was open when the page loaded: it is there without sliding in.
  *
  * Below dialogs and menus; the terminal layer (z-45) draws a terminal over its
- * box in here, and follows it as it slides. No-drag over the whole window, as
- * the window's drag area ignores stacking: without it the dimmed title bar
- * beside the panel would move the window, not close the panel. The panel's own
- * strip is a drag region again inside.
+ * box in here. No-drag over the whole window, as the window's drag area ignores
+ * stacking: without it the dimmed title bar beside the panel would move the
+ * window, not close the panel. The panel's own strip is a drag region again
+ * inside.
  */
 export function NarrowOverlay({
   arrives,

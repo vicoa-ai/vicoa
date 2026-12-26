@@ -13,10 +13,9 @@ export function laneOffset(part: string | undefined, from: ChatLane, to: ChatLan
 }
 
 /**
- * Glides the chat over when its lane changes, instead of having it jump aside
- * for the summary card. The page is laid out for the new lane at once and only
- * its parts move: the transcript, and whatever says with `data-lane` which
- * side of the lane it keeps to (`start`, `center`, `end`).
+ * Glides the chat over when its lane changes. The page is laid out for the new
+ * lane at once and only its parts move: the transcript, and whatever says with
+ * `data-lane` which side of the lane it keeps to (`start`, `center`, `end`).
  */
 export function useLaneGlide(column: HTMLElement | null, lane: ChatLane | null, timing: 'panel-in' | 'panel-out' | null): void {
   const laneRef = useRef(lane);

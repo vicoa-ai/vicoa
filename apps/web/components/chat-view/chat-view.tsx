@@ -2189,10 +2189,9 @@ export function ChatView({
   // scrollbar stays at the window's edge); what the transcript shows keeps to
   // the lane left of it.
   const chatLane = summary.docked ? SUMMARY_CHAT_LANE : null;
-  // In step with what moves: the card, or the side panel that takes or gives
-  // its room.
-  const cardComes = summary.docked === (summary.change === 'click');
-  useLaneGlide(sessionColumn, chatLane, summary.change === null ? null : cardComes ? 'panel-in' : 'panel-out');
+  // Undocked for lack of room, the card gives way to a side panel coming in.
+  const panelComesIn = summary.change === 'click' ? summary.docked : !summary.docked;
+  useLaneGlide(sessionColumn, chatLane, summary.change === null ? null : panelComesIn ? 'panel-in' : 'panel-out');
 
   // The list's header, footer and item wrapper are module-level components;
   // what they show, and the lane they keep to, come through Virtuoso's

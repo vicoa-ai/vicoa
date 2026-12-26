@@ -60,7 +60,7 @@ function settle(animations: Animation[]): Promise<void> {
   });
 }
 
-/** Keeps the followers in step with animations that move what they follow. */
+/** Runs the `onLayoutFrame` listeners while `animations` play. */
 export function followAnimations(animations: Animation[]): Promise<void> {
   for (const animation of animations) running.add(animation);
   if (frame === null && running.size > 0) frame = requestAnimationFrame(tick);
@@ -79,7 +79,7 @@ export function playLayoutMotion(start: () => Animation[]): Promise<void> {
   return followAnimations(start());
 }
 
-/** A CSS time in milliseconds. The build rewrites `320ms` as `.32s`. */
+/** The build rewrites `320ms` as `.32s`. */
 export function cssTimeMs(value: string): number {
   const amount = Number.parseFloat(value);
   if (!Number.isFinite(amount)) return 0;

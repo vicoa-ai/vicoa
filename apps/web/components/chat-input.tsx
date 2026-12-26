@@ -813,7 +813,6 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [slashMenu.wordOpen, closeSlashMenu]);
 
-  // Pending annotations + folder references (path chips) + attachments (uploads).
   const trayItems: TrayItem[] = [
     ...(annotations.length > 0
       ? [

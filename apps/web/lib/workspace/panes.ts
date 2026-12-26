@@ -1,6 +1,5 @@
 import { allGroups, sideVisible, visibleRoot, type LayoutNode, type WorkspaceLayout } from './layout';
 
-/** What a workspace draws, and what is still on its way off screen. */
 export interface Panes {
   /** Changes when the reader shows, hides or maximizes something. */
   view: string;
@@ -38,7 +37,6 @@ export function nextPanes(prev: Panes, layout: WorkspaceLayout): Panes {
 
 export type PaneState = 'shown' | 'leaving' | 'away';
 
-/** A node is as present as the most present group in it. */
 export function paneState(panes: Panes, node: LayoutNode): PaneState {
   const ids = groupIds(node);
   if (ids.some((id) => panes.shown.has(id))) return 'shown';

@@ -43,7 +43,6 @@ export function RunHistorySection({
 }) {
   const [loaded, setLoaded] = useState<{ automationId: string; runs: AutomationRunResponse[] } | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  // A refresh keeps the runs on screen, so a new one can join them.
   const runs = loaded?.automationId === automationId ? loaded.runs : null;
 
   useEffect(() => {

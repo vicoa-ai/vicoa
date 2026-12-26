@@ -10,6 +10,10 @@ const FLIP = 'flip';
  *  the frame the motion needs. */
 export const FLIP_MAX_ROWS = 400;
 
+/** For `useSortable`'s `animateLayoutChanges` in a `<FlipList>`, which already
+ *  moves the rows. */
+export const NO_LAYOUT_ANIMATION = () => false;
+
 type Place = { left: number; top: number; box: string | undefined; held: boolean };
 type Places = Map<string, Place>;
 
@@ -43,8 +47,7 @@ function readPlaces(list: HTMLElement | null): Places {
   return places;
 }
 
-/** The part of the page the list is seen through. */
-function windowOnto(list: HTMLElement): DOMRect {
+function clippingBoxOf(list: HTMLElement): DOMRect {
   for (let box: HTMLElement | null = list; box; box = box.parentElement) {
     if (getComputedStyle(box).overflowY !== 'visible') return box.getBoundingClientRect();
   }
@@ -112,7 +115,7 @@ export function FlipList({
     for (const { row } of rows) stopFlip(row);
     const names = rows.map(({ name }) => name);
     const glides = most === Infinity || changedPlaces([...before.keys()], names) <= most;
-    const view = windowOnto(list);
+    const view = clippingBoxOf(list);
     const near = (top: number) => top > view.top - view.height && top < view.bottom;
     const inView = (top: number) => top >= view.top && top < view.bottom;
 

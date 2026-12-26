@@ -201,7 +201,7 @@ function SplitView({ split, corner, multi }: { split: Split; corner: Corner; mul
   const sizes = dragSizes ?? split.sizes;
   const row = split.direction === 'row';
   const states = split.children.map((child) => (panes ? paneState(panes, child) : 'shown'));
-  // Every group in here is on its way out: they go as they stand.
+  // With all of them leaving, they keep their shares.
   const settled = states.includes('shown') ? 'shown' : 'leaving';
   const laidOut = split.children.flatMap((_, i) => (states[i] === settled ? [i] : []));
   const share = laidOut.reduce((sum, i) => sum + (sizes[i] ?? 1), 0) || 1;

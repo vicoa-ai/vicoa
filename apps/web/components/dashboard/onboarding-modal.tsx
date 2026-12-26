@@ -186,7 +186,6 @@ export function OnboardingModal({ forceShow, onClose, isOnboard = true }: { forc
   const step = activeSteps[currentStep];
   const isLast = currentStep === activeSteps.length - 1;
   const isReferralStep = step.id === 'referral';
-  // The slide on screen, which trails the current step while it slides out.
   const shownStep = activeSteps[slide.shown];
 
   return (
@@ -271,8 +270,7 @@ export function OnboardingModal({ forceShow, onClose, isOnboard = true }: { forc
   );
 }
 
-/** The dimmed page behind the card. Its own component, so that finishing the
-    tour plays its exit. */
+/** Its own component, so that finishing the tour plays its exit. */
 function OnboardingLayer({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   useLeaveAnimation(ref);

@@ -21,7 +21,7 @@ import { CSS } from '@dnd-kit/utilities';
 import { ChevronRight, Plus } from 'lucide-react';
 import { Collapse } from '@/components/ui/collapse';
 import { Button } from '@/components/ui/button';
-import { FlipList } from '@/components/ui/flip-list';
+import { FlipList, NO_LAYOUT_ANIMATION } from '@/components/ui/flip-list';
 import {
   ProjectResponse,
   TaskResponse,
@@ -54,7 +54,6 @@ import { TaskViewProperties } from './task-views';
 import { ColumnShowMore } from './column-show-more';
 import {
   MAX_GLIDING_TASKS,
-  NO_LAYOUT_ANIMATION,
   columnDroppableId,
   useStatusColumnsDnd,
 } from './use-status-dnd';

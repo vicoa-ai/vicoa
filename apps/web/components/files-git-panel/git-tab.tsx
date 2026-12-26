@@ -256,8 +256,7 @@ export function GitTab(props: GitTabProps) {
           )}
         </div>
       ) : (
-        // A staged file glides up to its new section, and the rest close ranks.
-        <FlipList listRef={listRef} order={changeOrder(status)}>
+        <FlipList listRef={listRef} order={changedFilesOrder(status)}>
           <div ref={listRef} className={`min-h-0 flex-1 overflow-auto ${SCROLL_STYLE}`}>
             <Section header={`Staged · ${status.staged.length}`} entries={status.staged} staged={true}
               {...sectionShared} onStageAction={onUnstage}
@@ -275,8 +274,7 @@ export function GitTab(props: GitTabProps) {
   );
 }
 
-/** Which files are listed and in what order, for `<FlipList>`. */
-function changeOrder({ staged, unstaged, untracked }: GitStatusResult): string {
+function changedFilesOrder({ staged, unstaged, untracked }: GitStatusResult): string {
   const files = [staged, unstaged, untracked];
   if (files.reduce((n, section) => n + section.length, 0) > FLIP_MAX_ROWS) return '';
   return files.map((section) => section.map((entry) => entry.path).join('\n')).join('\n\n');

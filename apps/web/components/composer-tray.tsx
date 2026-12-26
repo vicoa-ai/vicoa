@@ -5,7 +5,6 @@ import { Collapse } from '@/components/ui/collapse';
 import { FlipList } from '@/components/ui/flip-list';
 import { SmoothHeight } from '@/components/ui/smooth-height';
 
-/** One chip or attachment in the tray. */
 export interface TrayItem {
   key: string;
   node: ReactNode;
@@ -13,11 +12,7 @@ export interface TrayItem {
   wide?: boolean;
 }
 
-/**
- * What waits above a message box to be sent with it: quotes, files, folders.
- * The box grows and shrinks around it, and what is left closes up when one is
- * taken out. Folding shut, it still shows what it last held.
- */
+/** What waits above a message box to be sent with it: quotes, files, folders. */
 export function ComposerTray({ items }: { items: TrayItem[] }) {
   const rowRef = useRef<HTMLDivElement>(null);
   const [last, setLast] = useState(items);

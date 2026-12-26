@@ -30,9 +30,6 @@ export type ColumnMap = Record<TaskStatus, string[]>;
  *  not somebody's change. */
 export const MAX_GLIDING_TASKS = 8;
 
-/** `useSortable`'s own answer to a list that changes; `<FlipList>` gives it here. */
-export const NO_LAYOUT_ANIMATION = () => false;
-
 /** Droppable id for a status container (column body / list section). */
 export function columnDroppableId(status: TaskStatus): string {
   return `column:${status}`;
@@ -233,8 +230,8 @@ export function useStatusColumnsDnd(
     [columns, limitFor, activeTaskId],
   );
 
-  // Changes whenever a card is about to be somewhere else, a drag that ends
-  // without a change included: its neighbours go back to where they were.
+  // A drag that ends without a change still moves its neighbours back, hence
+  // `activeTaskId`.
   const order = useMemo(
     () => [activeTaskId, ...STATUS_ORDER.map((status) => `${status}:${visibleColumns[status].join()}`)].join('|'),
     [activeTaskId, visibleColumns],

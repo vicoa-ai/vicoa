@@ -46,7 +46,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
-import { FlipList } from '@/components/ui/flip-list';
+import { FlipList, NO_LAYOUT_ANIMATION } from '@/components/ui/flip-list';
 import { StateIcon } from '@/components/ui/icon-swap';
 import { PrincipalAvatar } from '@/components/ui/principal-avatar';
 import { ProjectIcon } from '@/components/dashboard/task-ui';
@@ -78,9 +78,6 @@ const restrictToGroup: Modifier = ({ transform, draggingNodeRect, containerNodeR
         )
       : transform.y,
 });
-
-/** `useSortable`'s own answer to a list that changes; `<FlipList>` gives it here. */
-const NO_LAYOUT_ANIMATION = () => false;
 
 /** More rows than this changing places at once is another filter or sort. */
 const MAX_GLIDING_ROWS = 6;
@@ -199,7 +196,7 @@ export function AutomationList({
     return (
       <>
         {live.length > 0 && (
-          <SortableRows rows={live} enabled={dragEnabled} onReorder={onReorder} onDrag={setDraggedId}>
+          <SortableRows rows={live} enabled={dragEnabled} onReorder={onReorder} onDraggedIdChange={setDraggedId}>
             {live.map((a) => renderRow(a, dragEnabled))}
           </SortableRows>
         )}
@@ -281,7 +278,7 @@ function SortableRows({
   rows,
   enabled,
   onReorder,
-  onDrag,
+  onDraggedIdChange,
   children,
 }: {
   rows: AutomationResponse[];
@@ -289,8 +286,7 @@ function SortableRows({
    *  rows are then plain (their `sortable` is off too). */
   enabled: boolean;
   onReorder: (rendered: string[]) => void;
-  /** The row being dragged, null when it is let go. */
-  onDrag: (id: string | null) => void;
+  onDraggedIdChange: (draggedId: string | null) => void;
   children: ReactNode;
 }) {
   // A small activation distance keeps a plain click opening the row. A focused
@@ -302,7 +298,7 @@ function SortableRows({
   const ids = rows.map((a) => a.id);
 
   const handleDragEnd = ({ active, over }: DragEndEvent) => {
-    onDrag(null);
+    onDraggedIdChange(null);
     if (!over) return;
     const from = ids.indexOf(String(active.id));
     const to = ids.indexOf(String(over.id));
@@ -317,8 +313,8 @@ function SortableRows({
       sensors={sensors}
       collisionDetection={closestCenter}
       modifiers={[restrictToGroup]}
-      onDragStart={({ active }) => onDrag(String(active.id))}
-      onDragCancel={() => onDrag(null)}
+      onDragStart={({ active }) => onDraggedIdChange(String(active.id))}
+      onDragCancel={() => onDraggedIdChange(null)}
       onDragEnd={handleDragEnd}
     >
       <SortableContext items={ids} strategy={verticalListSortingStrategy}>

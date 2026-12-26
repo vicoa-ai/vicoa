@@ -497,7 +497,7 @@ export function orderTranscriptMessages(messages: MessageResponse[]): MessageRes
   });
 }
 
-/** Back to the end of the transcript. Always in the page, so it can fade both ways. */
+/** Always in the page, so it can fade both ways. */
 export function JumpToLatestButton({
   shown,
   onClick,
