@@ -110,26 +110,39 @@ class TestClaudeSdkAppend:
 
 
 class TestCodexDeveloperInstructions:
-    def _session(self, system_prompt: Optional[str], effort: Optional[str] = None):
+    async def _collaboration_mode(self, **attributes: Any) -> Any:
+        from integrations.headless.codex.permission_modes import CodexPermissions
         from integrations.headless.codex_app_server import CodexAppServerSession
 
         session: Any = CodexAppServerSession.__new__(CodexAppServerSession)
-        session.model = "gpt-5.5"
-        session.effort = effort
-        session.system_prompt = system_prompt
-        return session
+        session.model = session.effort = session.system_prompt = None
+        session.permission_mode = "default"
+        session.permissions = CodexPermissions(None, {}, {})
+        session._thread_model = "gpt-5.5"
+        session._thread_effort = "medium"
+        for name, value in attributes.items():
+            setattr(session, name, value)
+        return (await session._settings()).get("collaborationMode")
 
-    def test_rides_the_settings_struct_field_codex_already_has(self):
-        settings = self._session(_PROMPT)._collab_settings()
-        assert settings["developer_instructions"] == _PROMPT
+    async def test_rides_the_settings_struct_field_codex_already_has(self):
+        assert await self._collaboration_mode(system_prompt=_PROMPT) == {
+            "mode": "default",
+            "settings": {
+                "model": "gpt-5.5",
+                "reasoning_effort": "medium",
+                "developer_instructions": _PROMPT,
+            },
+        }
 
-    def test_absent_when_no_profile(self):
-        assert "developer_instructions" not in self._session(None)._collab_settings()
+    async def test_absent_when_no_profile(self):
+        assert await self._collaboration_mode() is None
 
-    def test_does_not_disturb_the_other_settings(self):
-        settings = self._session(_PROMPT, effort="high")._collab_settings()
-        assert settings["model"] == "gpt-5.5"
-        assert settings["reasoning_effort"] == "high"
+    async def test_does_not_disturb_the_other_settings(self):
+        mode = await self._collaboration_mode(
+            system_prompt=_PROMPT, model="gpt-6", effort="high"
+        )
+        assert mode["settings"]["model"] == "gpt-6"
+        assert mode["settings"]["reasoning_effort"] == "high"
 
 
 class _TestConfig(ACPWrapperConfig):

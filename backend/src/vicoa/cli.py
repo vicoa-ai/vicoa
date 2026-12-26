@@ -2328,7 +2328,10 @@ Examples:
     session_start.add_argument(
         "--permission-mode",
         dest="permission_mode",
-        help="Permission mode (claude/codex/ACP agents)",
+        help=(
+            "Permission mode (claude/codex/ACP agents; `--list-models --machine` "
+            "lists what Codex takes there)"
+        ),
     )
     session_start.add_argument(
         "--opencode-mode",

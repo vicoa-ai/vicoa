@@ -23,7 +23,7 @@ from _fakes import FakeAsyncVicoaClient
 from test_codex_app_server import FakeCodexPipe, _drive_bringup, _wait_until
 
 from integrations.headless.codex.transport import CodexTransport
-from integrations.headless.codex_app_server import CodexAppServerSession
+from integrations.headless.codex_app_server import Answer, CodexAppServerSession
 from integrations.headless.codex_native import CodexNativeRunner
 
 pytestmark = pytest.mark.asyncio
@@ -74,7 +74,7 @@ async def _drive_steer_turn(
 
 async def _steer_against_script(steer_reply: dict) -> bool:
     s2c = FakeCodexPipe()
-    c2s = FakeCodexPipe()
+    c2s = FakeCodexPipe(answers=s2c)
     transport = CodexTransport(reader=c2s, writer=s2c)
     session = CodexAppServerSession(
         vicoa_client=FakeAsyncVicoaClient(),
@@ -121,7 +121,7 @@ async def test_steer_reports_a_rejection_instead_of_raising():
 
 async def test_steer_without_an_active_turn_is_a_no_op():
     s2c = FakeCodexPipe()
-    c2s = FakeCodexPipe()
+    c2s = FakeCodexPipe(answers=s2c)
     session = CodexAppServerSession(
         vicoa_client=FakeAsyncVicoaClient(),
         instance_id="inst-steer-idle",
@@ -155,8 +155,8 @@ class _FakeSession:
     async def maybe_route_auq_reply(self, _content: str) -> bool:
         return False
 
-    def try_resolve_pending_reply(self, _text: str) -> bool:
-        return False
+    async def take_answer(self, _text: str) -> Answer:
+        return Answer.NONE
 
     async def deliver_user_message(self, text: str, attachments: tuple = ()) -> None:
         self.delivered.append((text, attachments))

@@ -7,12 +7,8 @@ JSON-RPC NDJSON transport. Scope of this slice (tracer bullet):
 - one turn: ``turn/start`` -> ``item/completed(agentMessage)`` -> ``turn/completed``
 - write one vicoa ``messages`` row per non-intercepted item
 - ``/compact``, ``/review`` and ``/goal`` (``codex/commands.py``)
-
-Out of scope here (subsequent slices, all numbered in
-``plans/todos/native-codex-app-server.md``): permission flow, plan mode,
-thread resume, cancel/interrupt, more item variants,
-token-usage snapshots, ``skills/changed`` invalidation, subprocess spawn,
-crash-loop detector.
+- permission modes (``codex/permission_modes.py``), approval prompts
+  (``codex/permission.py``) and auto review (``codex/auto_review.py``)
 """
 
 from __future__ import annotations
@@ -20,11 +16,15 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
-from typing import Any, Dict, List, Optional
+from collections import deque
+from dataclasses import dataclass
+from enum import Enum
+from typing import Any, Deque, Dict, List, Mapping, Optional
 
 from integrations.headless import auq
 from integrations.headless import usage as usage_mod
 from integrations.headless.usage import UsageState
+from integrations.headless.codex.auto_review import AutoReviews
 from integrations.headless.codex.commands import (
     GOAL_ACTIVE,
     NO_GOAL,
@@ -40,10 +40,16 @@ from integrations.headless.codex.errors import (
 from integrations.headless.codex.item_renderer import render_item
 from integrations.headless.codex.message_id import message_id_for
 from integrations.headless.codex.permission import (
-    DECISION_CANCEL,
-    parse_decision,
-    render_command_permission_prompt,
-    render_file_change_permission_prompt,
+    Prompt,
+    access_prompt,
+    command_prompt,
+    elicitation_prompt,
+    file_change_prompt,
+)
+from integrations.headless.codex.permission_modes import (
+    CodexPermissions,
+    is_read_only,
+    settings_of_thread,
 )
 from integrations.headless.codex.subagents import CodexSubAgents
 from integrations.headless.model_discovery import codex_entries
@@ -52,11 +58,11 @@ from integrations.headless.codex.transport import (
     CodexTransport,
     CodexTransportClosed,
 )
-from integrations.headless.permission import PermissionReplyRegistry
 from integrations.headless.thinking import build_thinking_metadata
 from integrations.headless.session_lifecycle import (
     WRAPPER_STOP_STATUSES as _WRAPPER_STOP_STATUSES,
 )
+from protocol.codex_modes import ASK, DEFAULT, READ_ONLY
 from vicoa.attachments import (
     AttachmentRef,
     attachment_note,
@@ -80,7 +86,8 @@ _AUQ_TIMEOUT_SECONDS = 24 * 60 * 60
 # control RPCs. A stall in any of them used to hang the caller forever.
 _TURN_START_TIMEOUT = 90.0
 _MODEL_LIST_TIMEOUT = 10.0
-_CONFIG_READ_TIMEOUT = 10.0
+_READ_TIMEOUT = 10.0
+_APPROVE_TIMEOUT = 10.0
 _INTERRUPT_TIMEOUT = 10.0
 _STEER_TIMEOUT = 10.0
 _GOAL_TIMEOUT = 10.0
@@ -113,18 +120,20 @@ _STATUS_ACTIVE = "ACTIVE"
 _STATUS_AWAITING_INPUT = "AWAITING_INPUT"
 
 
-# Vicoa permission_mode -> codex per-turn overrides. The shape of these
-# overrides is verified against codex 0.144.5's app-server schema (dumped via
-# `codex app-server generate-json-schema`): approvalPolicy=AskForApproval,
-# sandboxPolicy discriminated on `type`, collaborationMode={mode, settings}.
-# Earlier 0.131.0/0.135.0 notes predate that schema-dump check.
-#
-# | vicoa permission_mode | approvalPolicy | sandboxPolicy.type   | collabMode |
-# |-----------------------|----------------|----------------------|------------|
-# | default               | (inherit)      | (inherit)            | default    |
-# | bypassPermissions     | never          | dangerFullAccess     | default    |
-PERMISSION_MODE_DEFAULT = "default"
-PERMISSION_MODE_BYPASS = "bypassPermissions"
+class Answer(Enum):
+    """What :py:meth:`CodexAppServerSession.take_answer` made of a message."""
+
+    NONE = "none"
+    TAKEN = "taken"
+    #: Used, and still a message for the turn that is running.
+    FOR_THIS_TURN = "for_this_turn"
+
+
+@dataclass(eq=False)
+class _PendingPrompt:
+    prompt: Prompt
+    turn_id: Optional[str]
+    answer: "asyncio.Future[str]"
 
 
 def _codex_question_to_vicoa(question: Dict[str, Any]) -> Dict[str, Any]:
@@ -217,6 +226,7 @@ class CodexAppServerSession:
         model: Optional[str] = None,
         effort: Optional[str] = None,
         permission_mode: Optional[str] = None,
+        unattended: bool = False,
         system_prompt: Optional[str] = None,
     ) -> None:
         self.vicoa_client = vicoa_client
@@ -236,11 +246,15 @@ class CodexAppServerSession:
         # the CollaborationMode Settings struct's own `developer_instructions`
         # field, so it is a real system-level instruction, not prompt text.
         self.system_prompt = system_prompt
-        # vicoa-side permission_mode ("default" / "bypassPermissions").
-        # `default` inherits the user's codex config; `bypassPermissions`
-        # overrides approvalPolicy + sandboxPolicy. See PERMISSION_MODE_*
-        # constants for the canonical mapping.
+        # A ``protocol/codex_modes.py`` id. ``start`` turns the one asked for
+        # into one this Codex offers.
         self.permission_mode = permission_mode
+        self._unattended = unattended
+        self.permissions = CodexPermissions(profiles=None, config={}, requirements={})
+        # What Codex starts with here, for the mode that follows its config.
+        self._config_settings: Optional[Dict[str, Any]] = None
+        self._thread_model: Optional[str] = None
+        self._thread_effort: Optional[str] = None
 
         # Live model discovery (codex ``model/list``). Populated by
         # :py:meth:`discover_and_report_models` after bring-up; stays empty when
@@ -265,7 +279,6 @@ class CodexAppServerSession:
         # them.
         self._completed_before_start: "set[Optional[str]]" = set()
         self.goal_status: Optional[str] = None
-        self._model_provider: Optional[str] = None
         self._custom_model_server: Optional[str] = None
         self._retry_noted_turn_id: Optional[str] = None
         self._shown_turn_error: Optional[tuple[Optional[str], Optional[str]]] = None
@@ -293,12 +306,14 @@ class CodexAppServerSession:
         self._usage = UsageState()
         self._usage_last_core: Optional[dict] = None
 
-        # Permission registry reuses the existing FIFO machinery from the
-        # claude_code path so the WS routing semantics stay aligned across
-        # agent types. Codex's ``acceptForSession`` is protocol-native; we
-        # don't need vicoa-side caching.
-        self._permission_registry = PermissionReplyRegistry()
-        self._next_permission_id = 1
+        # Prompts waiting for the user, the one on show first. An answer is
+        # plain text that names no prompt, so only one shows at a time.
+        self._pending_prompts: Deque[_PendingPrompt] = deque()
+        self._ask_lock = asyncio.Lock()
+        self._open_prompt: Optional[_PendingPrompt] = None
+        # File edits in progress, by item id: an approval request names only that.
+        self._pending_changes: Dict[str, List[Dict[str, Any]]] = {}
+        self._auto_reviews = AutoReviews()
 
         # AskUserQuestion registry — same shape as claude's, keyed by a
         # vicoa-side ``request_id`` we mint per ``item/tool/requestUserInput``
@@ -329,20 +344,23 @@ class CodexAppServerSession:
             "item/tool/requestUserInput",
             self._handle_user_input_request,
         )
-        # ``item/permissions/requestApproval`` (extra fs / network grants).
-        # Plan \xa76 v1 stub: auto-reply empty grant, scope=turn. Surfacing a
-        # real UI for this is deferred.
         self.transport.register_request_handler(
             "item/permissions/requestApproval",
             self._handle_permissions_request,
+        )
+        self.transport.register_request_handler(
+            "mcpServer/elicitation/request",
+            self._handle_elicitation,
         )
 
     async def start(self, *, report: bool = True) -> None:
         """Bring codex up and open the thread.
 
-        ``report=False`` (a prewarmed session, not registered yet) skips the two
-        server writes at the end; the runner calls :py:meth:`report_started` or
-        :py:meth:`persist_thread_id` once the session row exists.
+        ``report=False`` (a prewarmed session, which the user may never start)
+        skips the two server writes at the end; the runner calls
+        :py:meth:`report_started` or :py:meth:`persist_thread_id` once the
+        session row exists. It also states no permissions, since codex marks a
+        folder trusted when told to write there: :py:meth:`adopt` does.
         """
         await self.transport.start()
         # Start the silence watchdog now; it no-ops until a turn is open, so
@@ -355,16 +373,24 @@ class CodexAppServerSession:
         )
         self.transport.notify("initialized", {})
 
+        await self._read_permissions()
+        self.permission_mode = self.permissions.resolve(
+            self.permission_mode, unattended=self._unattended
+        )
+        permissions = self.permissions.thread_params(self.permission_mode)
+
         if self.thread_id is not None:
             try:
                 result = await self.transport.send_request(
                     "thread/resume",
-                    {"threadId": self.thread_id, "cwd": self.cwd},
+                    {"threadId": self.thread_id, "cwd": self.cwd, **permissions},
                 )
-                self.thread_id = result.get("thread", {}).get("id", self.thread_id)
-                self._model_provider = result.get("modelProvider")
                 # Resuming can hand back a different id; persist so the *next*
                 # resume targets the thread codex actually continued.
+                self._note_thread(result)
+                if self.permissions.follows_config(self.permission_mode):
+                    # The thread comes back with the settings it last had.
+                    await self._push_thread_settings()
                 if report:
                     await self.report_started()
                 return
@@ -381,11 +407,68 @@ class CodexAppServerSession:
                 )
                 self.thread_id = None
 
-        result = await self.transport.send_request("thread/start", {"cwd": self.cwd})
-        self.thread_id = result["thread"]["id"]
-        self._model_provider = result.get("modelProvider")
+        await self._start_thread(permissions if report else {})
         if report:
             await self.report_started()
+
+    async def adopt(self) -> None:
+        """The user starts this prewarmed session.
+
+        Its turns state the permissions. Only a folder codex doesn't trust, where it
+        starts read-only, needs a new thread: one started with write access gets the
+        folder trusted, as a cold start does.
+        """
+        assert self.permission_mode is not None
+        permissions = self.permissions.thread_params(self.permission_mode)
+        writes = self.permission_mode != READ_ONLY
+        if not (permissions and writes and is_read_only(self._config_settings)):
+            return
+        prewarmed = self.thread_id
+        try:
+            await self._start_thread(permissions)
+        except (CodexRequestError, TimeoutError) as exc:
+            logger.warning("codex session: keeping the prewarmed thread: %s", exc)
+            return
+        await self._request_or_empty("thread/unsubscribe", {"threadId": prewarmed})
+
+    async def _start_thread(self, permissions: Dict[str, Any]) -> None:
+        result = await self.transport.send_request(
+            "thread/start", {"cwd": self.cwd, **permissions}
+        )
+        self._note_thread(result)
+        if not permissions:
+            self._config_settings = settings_of_thread(result)
+
+    def _note_thread(self, result: Mapping[str, Any]) -> None:
+        self.thread_id = (result.get("thread") or {}).get("id", self.thread_id)
+        self._thread_model = result.get("model")
+        self._thread_effort = result.get("reasoningEffort")
+        self._custom_model_server = custom_model_server(
+            result.get("modelProvider"), self.permissions.config
+        )
+
+    async def _read_permissions(self) -> None:
+        config, requirements, profiles = await asyncio.gather(
+            self._request_or_empty("config/read", {"cwd": self.cwd}),
+            self._request_or_empty("configRequirements/read", {}),
+            self._request_or_empty("permissionProfile/list", {"cwd": self.cwd}),
+        )
+        self.permissions = CodexPermissions(
+            profiles=profiles.get("data"),
+            config=config.get("config") or {},
+            requirements=requirements.get("requirements") or {},
+        )
+
+    async def _request_or_empty(
+        self, method: str, params: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        try:
+            return await self.transport.send_request(
+                method, params, timeout=_READ_TIMEOUT
+            )
+        except (CodexRequestError, TimeoutError) as exc:
+            logger.info("codex session: %s unavailable (%s)", method, exc)
+            return {}
 
     async def report_started(self) -> None:
         """Record the thread id and show the session as waiting for input."""
@@ -412,20 +495,6 @@ class CodexAppServerSession:
                 raise  # we were cancelled, not the POST
         except Exception:  # noqa: BLE001, S110 - a failed display POST must not block replies
             pass
-
-    async def load_custom_model_server(self) -> None:
-        """Asked ahead of time: the read loop waits for each notification's
-        handler, so a request sent while handling a failed turn would never see
-        its answer."""
-        try:
-            result = await self.transport.send_request(
-                "config/read", {"cwd": self.cwd}, timeout=_CONFIG_READ_TIMEOUT
-            )
-            self._custom_model_server = custom_model_server(
-                self._model_provider, result.get("config") or {}
-            )
-        except Exception as exc:
-            logger.info("codex session: config/read unavailable (%s)", exc)
 
     async def discover_and_report_models(self) -> None:
         """Query codex ``model/list`` and PATCH the machine's real models onto
@@ -498,6 +567,7 @@ class CodexAppServerSession:
     ) -> None:
         if self.thread_id is None:
             raise RuntimeError("session not started")
+        settings = await self._settings()
         completed = await self._open_turn()
         logger.info(
             "codex session: starting turn (thread=%s, model=%s, user_text=%r)",
@@ -510,17 +580,11 @@ class CodexAppServerSession:
             if attachments
             else [{"type": "text", "text": text}]
         )
-        params: Dict[str, Any] = {
-            "threadId": self.thread_id,
-            "input": input_items,
-        }
-        if self.model:
-            params["model"] = self.model
-        if self.effort:
-            params["effort"] = self.effort
-        params.update(self._permission_mode_overrides())
         await self._run_open_turn(
-            completed, "turn/start", params, failure="Codex couldn't start"
+            completed,
+            "turn/start",
+            {"threadId": self.thread_id, "input": input_items, **settings},
+            failure="Codex couldn't start",
         )
 
     async def compact(self) -> None:
@@ -652,10 +716,7 @@ class CodexAppServerSession:
             if not self.turn_open:
                 continue
             # A pending human reply is a legitimate reason for codex to be quiet.
-            if (
-                self._permission_registry.has_pending()
-                or self._auq_registry.has_pending()
-            ):
+            if self._pending_prompts or self._auq_registry.has_pending():
                 continue
             idle = asyncio.get_running_loop().time() - self.transport.last_activity
             if idle < _STATUS_SETTLE_IDLE_SECONDS:
@@ -723,7 +784,7 @@ class CodexAppServerSession:
             except (asyncio.CancelledError, Exception):
                 pass
             self._watchdog_task = None
-        self._permission_registry.cancel_all()
+        self._cancel_prompts()
         self._auq_registry.cancel_all()
         await self.transport.aclose()
 
@@ -750,11 +811,9 @@ class CodexAppServerSession:
 
         Returns False when codex didn't take it: no ``turn/completed`` will follow.
         """
-        # Cancel any pending permission prompts first: their handlers are
-        # awaiting registry futures; cancelling unblocks them and they
-        # respond with decision=cancel. Same for AUQ — pending questions
-        # resolve with empty answers (codex's cancel signal).
-        self._permission_registry.cancel_all()
+        # Pending prompts first: codex gets their "cancel". Same for AUQ,
+        # whose pending questions resolve with empty answers.
+        self._cancel_prompts()
         self._auq_registry.cancel_all()
 
         if self.goal_status == GOAL_ACTIVE:
@@ -946,13 +1005,7 @@ class CodexAppServerSession:
     async def _push_thread_settings(self) -> None:
         """These otherwise ride on ``turn/start``, which a review and the turns
         codex starts for a goal don't have. Best-effort."""
-        settings: Dict[str, Any] = dict(self._permission_mode_overrides())
-        if self.model:
-            settings["model"] = self.model
-        if self.effort:
-            settings["effort"] = self.effort
-        if not settings:
-            return
+        settings = await self._settings()
         try:
             await self.transport.send_request(
                 "thread/settings/update",
@@ -961,6 +1014,13 @@ class CodexAppServerSession:
             )
         except Exception as exc:
             logger.warning("codex thread/settings/update failed: %s", exc)
+
+    def change_permission_mode(self, mode: str) -> bool:
+        """False, changing nothing, for a mode this codex doesn't offer."""
+        if not self.permissions.offers(mode):
+            return False
+        self.permission_mode = self.permissions.resolve(mode)
+        return True
 
     async def settings_changed(self) -> None:
         if self.goal_status == GOAL_ACTIVE:
@@ -972,33 +1032,46 @@ class CodexAppServerSession:
         if not self.turn_open:
             await self.mark_awaiting_input()
 
-    def try_resolve_pending_reply(self, text: str) -> bool:
-        """Resolve a pending permission prompt with ``text`` if one is open.
+    async def take_answer(self, text: str) -> Answer:
+        """Use ``text`` as the answer to an approval prompt or a blocked action.
 
-        Returns True when the text was consumed as a permission reply. The
-        runner calls this in ``_route`` BEFORE enqueuing a message onto the
+        The runner calls this in ``_route`` BEFORE enqueuing a message onto the
         serialized turn queue — a permission reply must resolve inline, since
         the turn awaiting it is exactly what would drain the queue, so queuing
         the reply behind that turn would deadlock.
         """
-        if text and self._permission_registry.has_pending():
-            return self._permission_registry.resolve_text(text)
-        return False
+        denied = self._auto_reviews.denied(text)
+        if denied is not None:
+            # Codex lets one more try through but doesn't make it by itself:
+            # the text still has to reach it.
+            try:
+                await self.transport.send_request(
+                    "thread/approveGuardianDeniedAction",
+                    {"threadId": denied.thread_id, "event": denied.event},
+                    timeout=_APPROVE_TIMEOUT,
+                )
+            except (CodexRequestError, TimeoutError) as exc:
+                logger.warning("codex: could not allow a blocked action: %s", exc)
+            return Answer.FOR_THIS_TURN
+        ask = self._open_prompt
+        if not text or ask is None:
+            return Answer.NONE
+        self._open_prompt = None
+        if not ask.answer.done():
+            ask.answer.set_result(text)
+        return Answer.TAKEN if ask.prompt.choice(text) else Answer.FOR_THIS_TURN
 
     async def deliver_user_message(
         self, text: str, attachments: "tuple[AttachmentRef, ...]" = ()
     ) -> None:
         """Run one turn for a user message (or resolve a pending permission).
 
-        Order: a pending permission reply resolves inline first (FIFO); AUQ and
-        the new-message-during-pending-permission auto-cancel both land in later
-        slices. Turn serialization and burst-coalescing live one layer up in
+        Turn serialization and burst-coalescing live one layer up in
         ``CodexNativeRunner`` (single consumer over ``_turn_queue``), so this
         method stays a one-turn primitive that its callers await to completion.
         """
-        if text and self._permission_registry.has_pending():
-            if self._permission_registry.resolve_text(text):
-                return
+        if await self.take_answer(text) is Answer.TAKEN:
+            return
         await self.on_user_message(text, attachments)
 
     async def _build_input_items(
@@ -1039,36 +1112,62 @@ class CodexAppServerSession:
         return items
 
     async def _handle_command_approval(self, params: Dict[str, Any]) -> Dict[str, Any]:
-        return await self._run_permission_prompt(
-            render_command_permission_prompt(params)
-        )
+        return await self._ask(command_prompt(params), params)
 
     async def _handle_file_change_approval(
         self, params: Dict[str, Any]
     ) -> Dict[str, Any]:
-        return await self._run_permission_prompt(
-            render_file_change_permission_prompt(params)
-        )
+        changes = self._pending_changes.get(params.get("itemId", ""), [])
+        return await self._ask(file_change_prompt(params, changes), params)
 
-    async def _run_permission_prompt(self, body: str) -> Dict[str, Any]:
-        request_id = f"perm-{self._next_permission_id}"
-        self._next_permission_id += 1
-        fut = self._permission_registry.create(request_id)
+    async def _handle_permissions_request(
+        self, params: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        return await self._ask(access_prompt(params), params)
+
+    async def _handle_elicitation(self, params: Dict[str, Any]) -> Dict[str, Any]:
+        prompt = elicitation_prompt(params)
+        if prompt is not None:
+            return await self._ask(prompt, params)
+        await self._post_agent_message(
+            f"`{params.get('serverName')}` asked for details that can only be "
+            f"filled in from Codex in a terminal, so it was declined: "
+            f"{params.get('message') or 'no reason given'}"
+        )
+        return {"action": "decline", "content": None, "_meta": None}
+
+    async def _ask(self, prompt: Prompt, params: Mapping[str, Any]) -> Dict[str, Any]:
+        answer: "asyncio.Future[str]" = asyncio.get_running_loop().create_future()
+        ask = _PendingPrompt(prompt, params.get("turnId"), answer)
+        self._pending_prompts.append(ask)
         try:
-            await self._wait_agent_post_gate()
-            await self.vicoa_client.send_message(
-                content=body,
-                agent_type=self.agent_type,
-                agent_instance_id=self.instance_id,
-                requires_user_input=True,
-                poll_for_reply=False,
-            )
-            reply = await fut
+            async with self._ask_lock:
+                if not answer.done():
+                    self._open_prompt = ask
+                    await self._wait_agent_post_gate()
+                    await self.vicoa_client.send_message(
+                        content=prompt.text,
+                        agent_type=self.agent_type,
+                        agent_instance_id=self.instance_id,
+                        requires_user_input=True,
+                        poll_for_reply=False,
+                    )
+                return prompt.reply_to(await answer)
         except asyncio.CancelledError:
-            # Session shutdown, transport close, or interrupt cancelled the
-            # registry future. Tell codex to cancel this tool call.
-            return {"decision": DECISION_CANCEL}
-        return {"decision": parse_decision(reply)}
+            # The turn was stopped or ended, or the session is closing.
+            return prompt.cancelled
+        except Exception:
+            logger.exception("codex session: could not ask the user; declining")
+            return prompt.declined
+        finally:
+            self._pending_prompts.remove(ask)
+            if self._open_prompt is ask:
+                self._open_prompt = None
+
+    def _cancel_prompts(self, turn_id: Optional[str] = None) -> None:
+        for ask in self._pending_prompts:
+            if turn_id is None or ask.turn_id in (None, turn_id):
+                ask.answer.cancel()
 
     async def _handle_user_input_request(
         self, params: Dict[str, Any]
@@ -1154,30 +1253,14 @@ class CodexAppServerSession:
         self._auq_registry.resolve(decoded)
         return True
 
-    async def _handle_permissions_request(
-        self, params: Dict[str, Any]
-    ) -> Dict[str, Any]:
-        """v1 stub for ``item/permissions/requestApproval``.
-
-        Codex asks for additional fs/network grants mid-session. We reply
-        with an empty grant scoped to the current turn — equivalent to
-        "don't broaden anything, but don't cancel either". Surfacing the
-        requested entries to the user lands in a follow-up slice.
-        """
-        logger.info(
-            "codex emitted item/permissions/requestApproval; auto-stubbing empty "
-            "grant (v1 stub). params=%r",
-            params,
-        )
-        return {"permissions": {}, "scope": "turn"}
-
     async def _handle_notification(self, method: str, params: Dict[str, Any]) -> None:
         if method == "item/started":
-            self._track_command(params)
+            self._track_item(params)
             return
         if method == "item/completed":
             item = params.get("item") or {}
             self._running_commands.pop(item.get("id", ""), None)
+            self._pending_changes.pop(item.get("id", ""), None)
             await self._handle_item(
                 item, thread_id=params.get("threadId"), turn_id=params.get("turnId")
             )
@@ -1213,6 +1296,11 @@ class CodexAppServerSession:
             return
         if method == "error":
             await self._handle_error_notification(params)
+            return
+        if method == "item/autoApprovalReview/completed":
+            notice = self._auto_reviews.notice(params)
+            if notice is not None:
+                await self._post_agent_message(notice)
             return
         # Unhandled notifications are logged at DEBUG. Notifications like
         # ``item/agentMessage/delta`` and ``hook/started`` fire dozens of
@@ -1255,6 +1343,7 @@ class CodexAppServerSession:
         turn_id = turn.get("id")
         if turn_id is None or turn_id == self.active_turn_id:
             self.active_turn_id = None
+        self._cancel_prompts(turn_id)
         status = turn.get("status")
         error = turn.get("error")
         if status == "failed" and error:
@@ -1320,47 +1409,44 @@ class CodexAppServerSession:
         except Exception:
             logger.debug("codex session: failed to flush usage blob", exc_info=True)
 
-    def _permission_mode_overrides(self) -> Dict[str, Any]:
-        """Return the turn/start params that realise the vicoa permission_mode.
-
-        Returns an empty dict for ``default`` / unset — codex inherits from
-        ``~/.codex/config.toml`` and any thread-level defaults.
-
-        Wire shape verified against codex 0.144.5:
-        * ``approvalPolicy``: ``AskForApproval`` string enum
-        * ``sandboxPolicy``: object with discriminant ``type`` (camelCase
-          variant name); ``readOnly`` / ``workspaceWrite`` / ``dangerFullAccess``
-        * ``collaborationMode``: ``{mode: "plan"|"default", settings: {...}}``
-          (per ``codex-rs/app-server/tests/suite/v2/plan_item.rs`` fixture).
-        """
-        mode = self.permission_mode
-        if mode == PERMISSION_MODE_BYPASS:
-            return {
-                "approvalPolicy": "never",
-                "sandboxPolicy": {"type": "dangerFullAccess"},
-                "collaborationMode": {
-                    "mode": "default",
-                    "settings": self._collab_settings(),
+    async def _settings(self) -> Dict[str, Any]:
+        """What each turn runs with, for ``turn/start`` and
+        ``thread/settings/update``: always all of the permissions
+        (``codex/permission_modes.py`` says why)."""
+        settings = dict(await self._permission_settings())
+        if self.model:
+            settings["model"] = self.model
+        if self.effort:
+            settings["effort"] = self.effort
+        model = self.model or self._thread_model
+        if self.system_prompt and self.system_prompt.strip() and model:
+            # Takes precedence over ``model`` and ``effort``, so it repeats them.
+            settings["collaborationMode"] = {
+                "mode": "default",
+                "settings": {
+                    "model": model,
+                    "reasoning_effort": self.effort or self._thread_effort,
+                    "developer_instructions": self.system_prompt.strip(),
                 },
             }
-        # default / None / unknown: no overrides; codex uses its own config.
-        return {}
-
-    def _collab_settings(self) -> Dict[str, Any]:
-        """Settings sub-object on CollaborationMode.
-
-        ``model`` is required by the Rust ``Settings`` struct — fall back to
-        an empty string when we don't have an override, mirroring how the
-        codex TUI sends the user's selected preset name when no explicit
-        model is set. ``reasoning_effort`` and ``developer_instructions``
-        are optional.
-        """
-        settings: Dict[str, Any] = {"model": self.model or ""}
-        if self.effort:
-            settings["reasoning_effort"] = self.effort
-        if self.system_prompt and self.system_prompt.strip():
-            settings["developer_instructions"] = self.system_prompt.strip()
         return settings
+
+    async def _permission_settings(self) -> Dict[str, Any]:
+        mode = self.permission_mode or DEFAULT
+        if not self.permissions.follows_config(mode):
+            return self.permissions.turn_params(mode)
+        if self._config_settings is None:
+            # This thread has whatever was last sent to it, so ask what codex
+            # gives a new one.
+            fresh = await self._request_or_empty(
+                "thread/start", {"cwd": self.cwd, "ephemeral": True}
+            )
+            thread_id = (fresh.get("thread") or {}).get("id")
+            if thread_id is None:
+                return self.permissions.turn_params(ASK)
+            self._config_settings = settings_of_thread(fresh)
+            await self._request_or_empty("thread/unsubscribe", {"threadId": thread_id})
+        return self._config_settings
 
     async def _set_status(self, new_status: str, *, turn_end: bool = False) -> None:
         """Update local status and best-effort POST to vicoa-server.
@@ -1474,8 +1560,10 @@ class CodexAppServerSession:
         except Exception:
             logger.exception("codex session: vicoa send_message failed")
 
-    def _track_command(self, params: Dict[str, Any]) -> None:
+    def _track_item(self, params: Dict[str, Any]) -> None:
         item = params.get("item") or {}
+        if item.get("type") == "fileChange" and item.get("changes"):
+            self._pending_changes[item["id"]] = item["changes"]
         turn_id, process_id = params.get("turnId"), item.get("processId")
         if item.get("type") == "commandExecution" and turn_id and process_id:
             self._running_commands[item["id"]] = (turn_id, process_id)

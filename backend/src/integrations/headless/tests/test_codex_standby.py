@@ -10,7 +10,7 @@ from typing import Any, List, Optional, Tuple
 import pytest
 
 from integrations.headless import codex_native
-from integrations.headless.codex_app_server import CodexAppServerSession
+from integrations.headless.codex_app_server import Answer, CodexAppServerSession
 from integrations.headless.codex_native import CodexNativeRunner
 from vicoa.standby import StandbyDiscarded
 
@@ -18,12 +18,16 @@ from vicoa.standby import StandbyDiscarded
 class _FakeSession:
     def __init__(self) -> None:
         self.held: Optional[asyncio.Task[Any]] = None
+        self.adopted = False
+
+    async def adopt(self) -> None:
+        self.adopted = True
 
     async def maybe_route_auq_reply(self, _content: str) -> bool:
         return False
 
-    def try_resolve_pending_reply(self, _text: str) -> bool:
-        return False
+    async def take_answer(self, _text: str) -> Answer:
+        return Answer.NONE
 
     def hold_agent_posts_until(self, task: "asyncio.Task[Any]") -> None:
         self.held = task
@@ -87,6 +91,7 @@ async def test_codex_is_up_before_the_go_and_reports_nothing(monkeypatch) -> Non
     assert order == [("start", False), ("go", None)]
     assert runner._engine_preconnected is True
     assert runner._adopted_prompt == "fix the build"
+    assert runner.session.adopted  # type: ignore[union-attr]
 
 
 async def test_a_discard_raises_before_anything_is_registered(monkeypatch) -> None:

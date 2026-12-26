@@ -33,6 +33,8 @@ class _Codex:
         self.inbox = FakeCodexPipe()
         self.outbox = FakeCodexPipe()
         self.requests: List[Tuple[str, Dict[str, Any]]] = []
+        #: What the session answered to :py:meth:`request`, by request id.
+        self.replies: Dict[str, Dict[str, Any]] = {}
         self.handlers: Dict[str, Handler] = {
             "thread/start": lambda _params: {"thread": {"id": THREAD}},
         }
@@ -44,6 +46,11 @@ class _Codex:
                 "method": method,
                 "params": {"threadId": THREAD, **params},
             }
+        )
+
+    def request(self, request_id: str, method: str, **params: Any) -> None:
+        self.outbox.feed_message(
+            {"jsonrpc": "2.0", "id": request_id, "method": method, "params": params}
         )
 
     def turn_started(self, turn_id: str, **params: Any) -> None:
@@ -63,6 +70,8 @@ class _Codex:
     async def serve(self) -> None:
         while True:
             msg = await self.inbox.read_message()
+            if "method" not in msg:
+                self.replies[msg["id"]] = msg["result"]
             if "id" not in msg or "method" not in msg:
                 continue
             self.requests.append((msg["method"], msg.get("params") or {}))
@@ -79,9 +88,12 @@ async def _with_session(
     scenario: Callable[
         [_Codex, CodexAppServerSession, FakeAsyncVicoaClient], Awaitable[None]
     ],
+    handlers: Optional[Dict[str, Handler]] = None,
+    report: bool = True,
     **session_options: Any,
 ) -> None:
     codex = _Codex()
+    codex.handlers.update(handlers or {})
     client = FakeAsyncVicoaClient()
     session = CodexAppServerSession(
         vicoa_client=client,
@@ -92,7 +104,7 @@ async def _with_session(
     )
     server = asyncio.create_task(codex.serve())
     try:
-        await asyncio.wait_for(session.start(), timeout=2.0)
+        await asyncio.wait_for(session.start(report=report), timeout=2.0)
         await asyncio.wait_for(scenario(codex, session, client), timeout=5.0)
     finally:
         server.cancel()
@@ -180,9 +192,10 @@ async def test_review_sends_its_target_and_the_current_settings() -> None:
                 "target": {"type": "custom", "instructions": "the migration"},
             }
         ]
-        assert codex.sent("thread/settings/update") == [
-            {"threadId": THREAD, "model": "gpt-5.5", "effort": "high"}
-        ]
+        (settings,) = codex.sent("thread/settings/update")
+        assert settings["threadId"] == THREAD
+        assert settings["model"] == "gpt-5.5" and settings["effort"] == "high"
+        assert settings["approvalPolicy"] == "on-request"
         assert _texts(client) == ["Fine."]
         assert session.active_turn_id is None
 

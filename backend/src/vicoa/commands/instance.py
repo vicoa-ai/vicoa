@@ -1357,9 +1357,9 @@ def _resolve_spawn_directory(
 
 
 def _fetch_machine_models(args, api_key: str, machine_id: str) -> Optional[dict]:
-    """The machine's model lists per agent, hidden models included, as its
-    daemon and sessions reported them. ``None`` when the server has no such
-    route (an older server); ``{}`` when nothing was reported yet."""
+    """What the machine's daemon and sessions reported, per agent:
+    ``agent_models`` (hidden ones included) and ``agent_modes``, the permission
+    modes. ``None`` when the server has no such route (an older server)."""
     try:
         data = request(
             args,
@@ -1371,8 +1371,12 @@ def _fetch_machine_models(args, api_key: str, machine_id: str) -> Optional[dict]
         )
     except RequestError:
         return None
-    lists = data.get("agent_models") if isinstance(data, dict) else None
-    return lists if isinstance(lists, dict) else None
+    if not isinstance(data, dict) or not isinstance(data.get("agent_models"), dict):
+        return None
+    return {
+        "agent_models": data["agent_models"],
+        "agent_modes": data.get("agent_modes") or {},
+    }
 
 
 def _check_effort_on_machine(
@@ -1389,8 +1393,9 @@ def _check_effort_on_machine(
     effort = meta.get(key)
     if not effort:
         return
-    lists = _fetch_machine_models(args, api_key, str(machine["machine_id"]))
-    entries = [e for e in (lists or {}).get(agent) or [] if isinstance(e, dict)]
+    lists = _fetch_machine_models(args, api_key, str(machine["machine_id"])) or {}
+    models = lists.get("agent_models", {}).get(agent) or []
+    entries = [e for e in models if isinstance(e, dict)]
     model = meta.get("model")
     entry = next(
         (
@@ -1425,8 +1430,8 @@ def _print_machine_models(
     machine: dict, lists: dict, agent_filter: Optional[str]
 ) -> int:
     """``--list-models --machine``: the machine's own lists, each model with
-    the efforts it takes."""
-    agents = sorted(lists)
+    the efforts it takes, and the permission modes."""
+    agents = sorted(lists["agent_models"])
     if agent_filter:
         agents = [a for a in agents if a == agent_filter]
     print(f"Models on {_machine_label(machine)}:")
@@ -1438,7 +1443,7 @@ def _print_machine_models(
         return 0
     for agent in agents:
         print(f"\n{agent}")
-        for entry in lists.get(agent) or []:
+        for entry in lists["agent_models"].get(agent) or []:
             if not isinstance(entry, dict) or not entry.get("id"):
                 continue
             marks = "*" if entry.get("is_default") else ""
@@ -1451,6 +1456,10 @@ def _print_machine_models(
             if entry.get("more"):
                 line += "  [more]"
             print(line)
+        modes = lists["agent_modes"].get(agent) or []
+        if modes:
+            named = (f"{mode['id']} ({mode['label']})" for mode in modes)
+            print(f"  permission modes: {', '.join(named)}")
     print(
         "\n(* = default; [more] = an older version, or one the agent's own picker hides)"
     )
@@ -1523,6 +1532,8 @@ def _validate_and_build_metadata(args, agent: str) -> dict:
     an unrecognised model is a soft warning (per-install ACP/opencode models
     aren't in the static catalog), so the daemon still applies it best-effort.
     """
+    from protocol.agent_catalog import accepts_permission_mode
+
     catalog, permission_modes = _load_agent_catalog()
     entry = _agent_entry(catalog, agent)
     if entry is None:
@@ -1570,7 +1581,7 @@ def _validate_and_build_metadata(args, agent: str) -> dict:
         valid = permission_modes.get(agent)
         # Only hard-fail when the agent declares a permission-mode set; ACP
         # agents validate against their live session, so pass through otherwise.
-        if valid and permission_mode not in valid:
+        if valid and not accepts_permission_mode(agent, permission_mode):
             print(
                 f"Invalid --permission-mode '{permission_mode}' for {agent}. "
                 f"Valid: {', '.join(sorted(valid))}.",
@@ -1686,8 +1697,11 @@ def _cmd_start(args, api_key: str) -> int:
                 )
             elif as_json:
                 if agent_filter:
-                    lists = {k: v for k, v in lists.items() if k == agent_filter}
-                print(_json.dumps({"agent_models": lists}, indent=2))
+                    lists = {
+                        key: {k: v for k, v in agents.items() if k == agent_filter}
+                        for key, agents in lists.items()
+                    }
+                print(_json.dumps(lists, indent=2))
                 return 0
             else:
                 return _print_machine_models(machine, lists, agent_filter)

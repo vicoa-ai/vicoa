@@ -41,6 +41,15 @@ _LISTS = {
 }
 
 
+_MODES = {
+    "codex": [
+        {"id": "default", "label": "Ask for approval"},
+        {"id": "profile:docs", "label": "docs"},
+    ]
+}
+_REPORTED = {"agent_models": _LISTS, "agent_modes": _MODES}
+
+
 def _serve(monkeypatch: pytest.MonkeyPatch, lists: Optional[dict] = _LISTS) -> list:
     calls: list = []
 
@@ -48,7 +57,7 @@ def _serve(monkeypatch: pytest.MonkeyPatch, lists: Optional[dict] = _LISTS) -> l
         calls.append((method, endpoint, kwargs.get("params")))
         if lists is None:
             raise RequestError(404, "Not Found")
-        return {"agent_models": lists, "agent_modes": {}}
+        return {"agent_models": lists, "agent_modes": _MODES}
 
     monkeypatch.setattr(I, "request", fake_request)
     return calls
@@ -126,23 +135,24 @@ def test_no_effort_no_request(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_print_machine_models(capsys: pytest.CaptureFixture[str]) -> None:
-    assert I._print_machine_models(_MACHINE, _LISTS, None) == 0
+    assert I._print_machine_models(_MACHINE, _REPORTED, None) == 0
     out = capsys.readouterr().out
     assert "Models on Studio:" in out
     assert "  gpt-6-luna*  (GPT-6 Luna)  efforts: low, medium, high, max" in out
     assert "  gpt-5.6-terra  (GPT-5.6 Terra)  efforts: low, high, ultra  [more]" in out
     assert "  claude-haiku-4-5  (Haiku 4.5)  efforts: none  [more]" in out
     assert "  claude-x  (X)\n" in out
+    assert "  permission modes: default (Ask for approval), profile:docs (docs)" in out
     assert out.index("\nclaude\n") < out.index("\ncodex\n")
 
 
 def test_print_machine_models_filter_and_empty(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    I._print_machine_models(_MACHINE, _LISTS, "codex")
+    I._print_machine_models(_MACHINE, _REPORTED, "codex")
     out = capsys.readouterr().out
     assert "gpt-6-luna" in out and "claude" not in out
-    I._print_machine_models(_MACHINE, {}, None)
+    I._print_machine_models(_MACHINE, {"agent_models": {}, "agent_modes": {}}, None)
     assert "nothing reported yet" in capsys.readouterr().out
 
 
