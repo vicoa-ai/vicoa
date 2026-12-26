@@ -1,19 +1,25 @@
 'use client';
 
-import Image from 'next/image';
 import { DynamicPhrase } from '@/components/landing/sections/dynamic-phrase';
 import { SupportedAgents } from '@/components/landing/sections/supported-agents';
 import { HeroStats } from '@/components/landing/sections/hero-stats';
 import type { AuthUser } from '@/lib/auth/user';
-import { ArrowRight, Terminal as TerminalIcon } from 'lucide-react';
+import { Terminal as TerminalIcon } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import posthog from 'posthog-js';
 import useSWR from 'swr';
+import { GithubIcon } from '@/components/github-icon';
+import { LiveDemo } from '@/components/landing/live-demo/stage';
 import { PlatformAvailability } from '@/components/landing/cta/platform-availability';
 import { detectPlatform, type PlatformId } from '@/components/download/download-catalog';
+import { GITHUB_REPO_URL } from '@/lib/constants/links';
 import { cn } from '@/lib/utils';
 
+const CTA = 'inline-flex h-12 cursor-pointer items-center justify-center gap-2.5 rounded-full px-6 text-base font-medium transition-[background-color,border-color,scale] duration-200 active:scale-[0.97]';
+const PRIMARY_CTA = `${CTA} bg-white text-slate-950 hover:bg-white/85`;
+const GLASS = 'border border-white/30 bg-white/12 text-white backdrop-blur-md hover:border-white/55 hover:bg-white/20';
+const QUIET_CTA = `${CTA} ${GLASS}`;
 
 function AppleIcon({ className }: { className?: string }) {
   return (
@@ -96,38 +102,36 @@ export function HeroSection({
   const showSecondaryCta = user ? true : !detectedDesktop;
 
   return (
-    <section className="relative py-12 lg:py-14 overflow-hidden bg-muted/30">
-      <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="text-center">
-          <h1 className="text-3xl sm:text-4xl lg:text-7xl text-foreground tracking-tight leading-tight lg:leading-tight mb-6">
-            {title ?? (
-              <>
-                Run a team of coding agents
-                <br />
-                <DynamicPhrase />
-              </>
-            )}
-          </h1>
-          <p className="max-w-3xl mx-auto text-base sm:text-lg lg:text-xl text-muted-foreground mb-8 leading-relaxed">
-            {subtitle ?? (
-              <>
-                Claude Code, Codex, and any other coding agents running in parallel.
-                <br />
-                Start them at your desk, steer from your phone, get notified when one
-                needs you.
-              </>
-            )}
-          </p>
+    <section className="relative">
+      <div className="mx-auto max-w-[1680px] px-3 pt-1 sm:px-4">
+        <LiveDemo>
+          <div className="mx-auto max-w-7xl px-4 pb-10 pt-14 text-center text-white sm:px-6 sm:pb-12 sm:pt-16 lg:px-8">
+            <h1 className="mx-auto max-w-[16ch] text-[2.6rem] leading-[1.03] tracking-[-0.045em] sm:max-w-none sm:text-6xl lg:text-7xl xl:text-[5.25rem]">
+              {title ?? (
+                <>
+                  Run a team of coding agents
+                  <br />
+                  <DynamicPhrase />
+                </>
+              )}
+            </h1>
+            <p className="mx-auto mt-6 max-w-2xl text-base leading-relaxed text-pretty text-white/90 sm:text-lg">
+              {subtitle ?? (
+                <>
+                  Claude Code, Codex, and any other coding agents running in parallel. Start them at
+                  your desk, steer from your phone, get notified when one needs you.
+                </>
+              )}
+            </p>
 
-          <div className="mb-8 flex flex-col items-center gap-2">
-            <div className="flex flex-wrap items-center justify-center gap-3">
+            <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
               {showDownloadButton && (
                 <Link
                   href="/download"
                   onClick={() => posthog.capture('hero_cta_clicked', { label: `Download for ${downloadLabel}`, logged_in: !!user })}
-                  className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-gray-400 bg-white px-6 py-3 text-base text-black shadow-sm transition-colors duration-300 hover:border-gray-600 hover:bg-gray-100"
+                  className={PRIMARY_CTA}
                 >
-                  <DownloadIcon platform={downloadPlatform} className="h-6 w-6" />
+                  <DownloadIcon platform={downloadPlatform} className="size-5" />
                   Download for {downloadLabel}
                 </Link>
               )}
@@ -135,76 +139,31 @@ export function HeroSection({
                 <Link
                   href={user ? '/dashboard' : '/sign-up'}
                   onClick={() => posthog.capture('hero_cta_clicked', { label: user ? 'Web App' : 'Get Vicoa for free', logged_in: !!user })}
-                  className={cn(
-                    'inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg border px-6 py-3 text-base',
-                    user
-                      ? 'border-border/70 bg-background text-foreground transition-all duration-300 hover:border-foreground/40 hover:shadow-sm'
-                      : 'border-gray-400 bg-white text-black shadow-sm transition-colors duration-300 hover:border-gray-600 hover:bg-gray-100'
-                  )}
+                  className={user ? QUIET_CTA : PRIMARY_CTA}
                 >
                   {user ? 'Web App' : 'Get Vicoa for free'}
-                  {!user && <ArrowRight className="hidden h-5 w-5 sm:inline" />}
                 </Link>
               )}
-              {user && <PlatformAvailability size="md" />}
-            </div>
-            {showDownloadButton && (
-              <Link
-                href="/download"
-                onClick={() => posthog.capture('hero_subline_clicked', { platform: downloadPlatform, logged_in: !!user })}
-                className="cursor-pointer text-xs text-muted-foreground/70 underline transition-colors hover:text-muted-foreground"
+              <a
+                href={GITHUB_REPO_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Vicoa on GitHub"
+                title="Vicoa is open source. Star us on GitHub"
+                onClick={() => posthog.capture('hero_cta_clicked', { label: 'GitHub', logged_in: !!user })}
+                className={cn(QUIET_CTA, 'w-12 px-0')}
               >
-                View all downloads
-              </Link>
-            )}
+                <GithubIcon className="size-5" />
+              </a>
+              {user && <PlatformAvailability size="md" buttonClassName={cn(GLASS, 'rounded-full')} />}
+            </div>
           </div>
+        </LiveDemo>
+      </div>
 
-          {/* Supported agents row */}
-          <div className="mt-12 mb-12">
-            <SupportedAgents />
-          </div>
-
-          {/* Step 1: Installation */}
-          {/* <div className="mb-6 flex flex-col lg:flex-row justify-center items-center gap-4">
-              <Terminal className="w-full max-w-[56vh] lg:max-w-md xl:max-w-lg 2xl:max-w-xl" showRunComment />
-              <PlatformAvailability className="lg:ml-4" />
-          </div> */}
-
-          {/* Email Capture */}
-          {/* <EmailCapture /> */}
-
-          {/* <DownloadSection /> */}
-          
-          {/* Hero Image */}
-          <div className="max-w-6xl mx-auto mb-8">
-            <Image
-              src="/images/hero.webp"
-              alt="Vibe Code Anywhere (Vicoa)"
-              width={4116}
-              height={2488}
-              priority
-              fetchPriority="high"
-              quality={80}
-              // Slot is ~1152 CSS px, but DPR-1 external monitors request ~2× so
-              // they fetch the 2048 variant and downscale it (crisp at 1:1).
-              // Denser screens (DPR >= 1.25) size to the real slot instead: 1920
-              // at 1.25-1.5, 2400 on retina (~300 KB) rather than 3840 (~600 KB).
-              sizes="(max-width: 1024px) 100vw, (min-resolution: 1.25dppx) 1152px, 2048px"
-              className="w-full h-auto rounded-xl shadow-lg"
-            />
-          </div>
-
-          {/* Product-proof stats */}
-          <HeroStats />
-
-          {/* <div className="mb-6 flex flex-col lg:flex-row justify-center items-center gap-4">
-              <Terminal className="w-full max-w-[56vh] lg:max-w-md xl:max-w-lg 2xl:max-w-xl" showRunComment />
-              <PlatformAvailability className="lg:ml-4" />
-          </div> */}
-          
-          {/* AI Provider Logos */}
-          {/* <AIProviderLogos /> */}
-        </div>
+      <div className="mx-auto max-w-7xl space-y-14 px-4 pb-8 pt-14 sm:px-6 lg:px-8">
+        <SupportedAgents />
+        <HeroStats />
       </div>
     </section>
   );

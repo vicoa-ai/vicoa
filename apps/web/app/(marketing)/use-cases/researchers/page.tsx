@@ -499,7 +499,7 @@ export default function ResearchersUseCasePage() {
             <>
               Run a team of agents
               <br />
-              <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 via-blue-400 to-purple-400">
+              <span className="text-[#ffe1bd]">
                 on your server.
               </span>
             </>

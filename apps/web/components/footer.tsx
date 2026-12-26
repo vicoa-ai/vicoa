@@ -1,4 +1,4 @@
-import Image from 'next/image';
+import { SiteLogo } from '@/components/site-logo';
 import { Linkedin, Bell, Mail, Star } from 'lucide-react';
 
 import { DiscordIcon } from '@/components/discord-icon';
@@ -17,29 +17,23 @@ import {
 
 export function Footer() {
   return (
-    <footer className="bg-gray-900 text-gray-300">
+    <footer className="border-t border-border text-muted-foreground">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-8 mb-12">
           {/* Brand */}
           <div className="md:col-span-1">
             <div className="flex items-center mb-4">
-              <Image
-                src="/images/vicoa-logo-text.webp"
-                alt="Vicoa Logo"
-                width={100}
-                height={100}
-                className="mr-3"
-              />
+              <SiteLogo className="h-9" />
               {/* <span className="text-2xl font-semibold text-white font-mono">vicoa</span> */}
             </div>
-            <p className="text-gray-400 mb-4 text-sm leading-relaxed">
+            <p className="mb-4 text-sm leading-relaxed">
               Code with AI. Anywhere.
             </p>
             <a
               href={GITHUB_REPO_URL}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 mb-6 rounded-md border border-gray-700 px-3 py-2 text-sm text-gray-300 hover:border-gray-500 hover:text-white transition-colors"
+              className="inline-flex items-center gap-2 mb-6 rounded-md border border-border px-3 py-2 text-sm hover:border-foreground/30 hover:text-foreground transition-colors"
             >
               <GithubIcon className="h-4 w-4" />
               <span>Star on Github</span>
@@ -54,76 +48,76 @@ export function Footer() {
 
           {/* Product */}
           <div>
-            <h3 className="text-white mb-4">Product</h3>
+            <h3 className="text-sm text-foreground mb-4">Product</h3>
             <ul className="space-y-3 text-sm">
-              <li><a href="/download" className="hover:text-blue-400 transition-colors">Download</a></li>
-              <li><a href={IOS_APP_URL} className="hover:text-blue-400 transition-colors">iOS App</a></li>
-              <li><a href="https://play.google.com/store/apps/details?id=ai.vicoa" className="hover:text-blue-400 transition-colors">Android App</a></li>
-              <li><a href="/dashboard" className="hover:text-blue-400 transition-colors">Web App</a></li>
+              <li><a href="/download" className="hover:text-foreground transition-colors">Download</a></li>
+              <li><a href={IOS_APP_URL} className="hover:text-foreground transition-colors">iOS App</a></li>
+              <li><a href="https://play.google.com/store/apps/details?id=ai.vicoa" className="hover:text-foreground transition-colors">Android App</a></li>
+              <li><a href="/dashboard" className="hover:text-foreground transition-colors">Web App</a></li>
             </ul>
           </div>
 
           {/* Resources & Support */}
           <div>
-            <h3 className="text-white mb-4">Resources</h3>
+            <h3 className="text-sm text-foreground mb-4">Resources</h3>
             <ul className="space-y-3 text-sm">
-              <li><a href="/#features" className="hover:text-blue-400 transition-colors">Features</a></li>
-              <li><a href="/docs" className="hover:text-blue-400 transition-colors">Documentation</a></li>
-              <li><a href="/blog" className="hover:text-blue-400 transition-colors">Blog</a></li>
-              <li><a href="/updates" className="hover:text-blue-400 transition-colors">Updates</a></li>
-              <li><a href="/coding-agents" className="hover:text-blue-400 transition-colors">Coding agents</a></li>
-              <li><a href="/pricing" className="hover:text-blue-400 transition-colors">Pricing</a></li>
-              <li><a href={GITHUB_REPO_URL} target="_blank" rel="noopener noreferrer" className="hover:text-blue-400 transition-colors">Source code</a></li>
+              <li><a href="/#features" className="hover:text-foreground transition-colors">Features</a></li>
+              <li><a href="/docs" className="hover:text-foreground transition-colors">Documentation</a></li>
+              <li><a href="/blog" className="hover:text-foreground transition-colors">Blog</a></li>
+              <li><a href="/updates" className="hover:text-foreground transition-colors">Updates</a></li>
+              <li><a href="/coding-agents" className="hover:text-foreground transition-colors">Coding agents</a></li>
+              <li><a href="/pricing" className="hover:text-foreground transition-colors">Pricing</a></li>
+              <li><a href={GITHUB_REPO_URL} target="_blank" rel="noopener noreferrer" className="hover:text-foreground transition-colors">Source code</a></li>
             </ul>
           </div>
 
           {/* Compare */}
           <div>
-            <h3 className="text-white mb-4">Compare</h3>
+            <h3 className="text-sm text-foreground mb-4">Compare</h3>
             <ul className="space-y-3 text-sm">
-              <li><a href="/vs/happy" className="hover:text-blue-400 transition-colors">Vicoa vs Happy</a></li>
-              <li><a href="/vs/codex" className="hover:text-blue-400 transition-colors">Vicoa vs Codex</a></li>
-              <li><a href="/vs/conductor" className="hover:text-blue-400 transition-colors">Vicoa vs Conductor</a></li>
-              <li><a href="/vs/claude-code-remote-control" className="hover:text-blue-400 transition-colors">Vicoa vs Claude Code Remote</a></li>
-              <li><a href="/vs/superset" className="hover:text-blue-400 transition-colors">Vicoa vs Superset.sh</a></li>
-              <li><a href="/vs/paseo" className="hover:text-blue-400 transition-colors">Vicoa vs Paseo</a></li>
-              <li><a href="/vs/moshi" className="hover:text-blue-400 transition-colors">Vicoa vs Moshi</a></li>
-              <li><a href="/vs/codex-relay" className="hover:text-blue-400 transition-colors">Vicoa vs Codex Relay</a></li>
-              <li><a href="/vs/remodex" className="hover:text-blue-400 transition-colors">Vicoa vs Remodex</a></li>
-              <li><a href="/vs/orca" className="hover:text-blue-400 transition-colors">Vicoa vs Orca</a></li>
+              <li><a href="/vs/happy" className="hover:text-foreground transition-colors">Vicoa vs Happy</a></li>
+              <li><a href="/vs/codex" className="hover:text-foreground transition-colors">Vicoa vs Codex</a></li>
+              <li><a href="/vs/conductor" className="hover:text-foreground transition-colors">Vicoa vs Conductor</a></li>
+              <li><a href="/vs/claude-code-remote-control" className="hover:text-foreground transition-colors">Vicoa vs Claude Code Remote</a></li>
+              <li><a href="/vs/superset" className="hover:text-foreground transition-colors">Vicoa vs Superset.sh</a></li>
+              <li><a href="/vs/paseo" className="hover:text-foreground transition-colors">Vicoa vs Paseo</a></li>
+              <li><a href="/vs/moshi" className="hover:text-foreground transition-colors">Vicoa vs Moshi</a></li>
+              <li><a href="/vs/codex-relay" className="hover:text-foreground transition-colors">Vicoa vs Codex Relay</a></li>
+              <li><a href="/vs/remodex" className="hover:text-foreground transition-colors">Vicoa vs Remodex</a></li>
+              <li><a href="/vs/orca" className="hover:text-foreground transition-colors">Vicoa vs Orca</a></li>
             </ul>
           </div>
 
           {/* Use Cases + Support */}
           <div>
-            <h3 className="text-white mb-4">Use Cases</h3>
+            <h3 className="text-sm text-foreground mb-4">Use Cases</h3>
             <ul className="space-y-3 text-sm mb-8">
-              <li><a href="/use-cases/researchers" className="hover:text-blue-400 transition-colors">For researchers</a></li>
+              <li><a href="/use-cases/researchers" className="hover:text-foreground transition-colors">For researchers</a></li>
             </ul>
-            <h3 className="text-white mb-4">Support</h3>
+            <h3 className="text-sm text-foreground mb-4">Support</h3>
             <ul className="space-y-3 text-sm">
-              <li><a href="/contact" className="hover:text-blue-400 transition-colors">Contact us</a></li>
-              <li><a href={GITHUB_ISSUES_URL} target="_blank" rel="noopener noreferrer" className="hover:text-blue-400 transition-colors">Feature request</a></li>
-              <li><a href={GITHUB_ISSUES_URL} target="_blank" rel="noopener noreferrer" className="hover:text-blue-400 transition-colors">Report a bug</a></li>
+              <li><a href="/contact" className="hover:text-foreground transition-colors">Contact us</a></li>
+              <li><a href={GITHUB_ISSUES_URL} target="_blank" rel="noopener noreferrer" className="hover:text-foreground transition-colors">Feature request</a></li>
+              <li><a href={GITHUB_ISSUES_URL} target="_blank" rel="noopener noreferrer" className="hover:text-foreground transition-colors">Report a bug</a></li>
             </ul>
           </div>
 
         </div>
 
         {/* Bottom Bar */}
-        <div className="border-t border-gray-800 pt-8">
+        <div className="border-t border-border pt-8">
           <div className="flex flex-col md:flex-row justify-between items-center">
-            <div className="flex items-center space-x-6 text-sm text-gray-400 mb-4 md:mb-0">
+            <div className="flex items-center space-x-6 text-sm mb-4 md:mb-0">
               <p>&copy; 2026 Vicoa. All rights reserved.</p>
-              <a href="/privacy" className="hover:text-blue-400 transition-colors">Privacy Policy</a>
-              <a href="/terms" className="hover:text-blue-400 transition-colors">Terms of Service</a>
+              <a href="/privacy" className="hover:text-foreground transition-colors">Privacy Policy</a>
+              <a href="/terms" className="hover:text-foreground transition-colors">Terms of Service</a>
             </div>
             <div className="flex items-center space-x-4">
               <a
                 href={DISCORD_INVITE_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="hover:text-blue-400 transition-colors"
+                className="hover:text-foreground transition-colors"
                 aria-label="Join our Discord community"
               >
                 <DiscordIcon className="h-5 w-5" />
@@ -132,14 +126,14 @@ export function Footer() {
                 href={NEWSLETTER_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="hover:text-blue-400 transition-colors"
+                className="hover:text-foreground transition-colors"
                 aria-label="Subscribe to our newsletter"
               >
                 <Bell className="h-5 w-5" />
               </a>
               <a
                 href={`mailto:${CONTACT_EMAIL}`}
-                className="hover:text-blue-400 transition-colors"
+                className="hover:text-foreground transition-colors"
                 aria-label="Contact us via email"
               >
                 <Mail className="h-5 w-5" />
@@ -148,7 +142,7 @@ export function Footer() {
                 href={GITHUB_REPO_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="hover:text-blue-400 transition-colors"
+                className="hover:text-foreground transition-colors"
                 aria-label="View on GitHub"
               >
                 <GithubIcon className="h-5 w-5" />
@@ -157,7 +151,7 @@ export function Footer() {
                 href={LINKEDIN_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="hover:text-blue-400 transition-colors"
+                className="hover:text-foreground transition-colors"
                 aria-label="Follow us on LinkedIn"
               >
                 <Linkedin className="h-5 w-5" />
@@ -166,7 +160,7 @@ export function Footer() {
                 href={X_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="hover:text-blue-400 transition-colors"
+                className="hover:text-foreground transition-colors"
                 aria-label="Follow us on X"
               >
                 <XIcon className="h-5 w-5" />

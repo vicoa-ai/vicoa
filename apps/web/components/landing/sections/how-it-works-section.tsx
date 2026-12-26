@@ -1,6 +1,6 @@
-import { ArrowRight } from 'lucide-react';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
+import { SectionHeading } from '@/components/landing/section-heading';
 import { PlatformAvailability } from '../cta/platform-availability';
 import { cn } from '@/lib/utils';
 
@@ -82,15 +82,15 @@ export const defaultSteps: Step[] = [
       <div className="w-full space-y-4">
         <Link
           href="/download"
-          className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-gray-400 bg-white px-5 py-3 text-base text-black shadow-sm transition-colors duration-300 hover:border-gray-600 hover:bg-gray-100 cursor-pointer"
+          className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-foreground px-5 py-3 text-base font-medium text-background transition-colors duration-200 hover:bg-foreground/85"
         >
           <AppleIcon className="h-5 w-5" />
           Download for Mac
         </Link>
         <div>
           <p className="mb-2 text-xs text-muted-foreground/70">Prefer the terminal?</p>
-          <div className="flex items-center gap-2 rounded-lg bg-secondary px-4 py-3 font-mono text-sm">
-            <span className="text-green-400">$</span>
+          <div className="flex items-center gap-2 site-mono rounded-xl bg-secondary px-4 py-3 text-sm">
+            <span className="text-muted-foreground">$</span>
             <span>npm i -g @vicoa/cli</span>
           </div>
         </div>
@@ -103,9 +103,9 @@ export const defaultSteps: Step[] = [
     description:
       'Start Claude Code, Codex, or any of 40+ coding agents, each on its own git worktree, all on one workspace.',
     visual: (
-      <div className="w-full space-y-2.5 rounded-xl border bg-card p-4 font-mono text-sm shadow-sm">
+      <div className="w-full space-y-3 rounded-xl border border-border bg-card p-4 text-sm">
         <StatusRow agent="claude" branch="feat/payments" status="working" color="bg-green-500" />
-        <StatusRow agent="codex" branch="fix/login" status="waiting" color="bg-amber-500" />
+        <StatusRow agent="codex" branch="fix/login" status="waiting" color="bg-sky-400" />
         <StatusRow agent="opencode" branch="main" status="idle" color="bg-muted-foreground/40" filled={false} />
       </div>
     ),
@@ -145,7 +145,7 @@ export const defaultSteps: Step[] = [
 export function HowItWorksSection({
   content = {
     stepsTitle: 'Start at your desk, steer from any device',
-    stepsDescription: 'From your computer to your phone in simple three steps',
+    stepsDescription: 'From your computer to your phone in three simple steps',
   },
   steps = defaultSteps,
 }: {
@@ -153,16 +153,9 @@ export function HowItWorksSection({
   steps?: Step[];
 } = {}) {
   return (
-    <section className="py-20 bg-muted/30">
-      <div className="max-w-7xl mx-auto px-4 mb-16 sm:px-6 lg:px-8">
-        <div className="text-center mb-16">
-          <h2 className="text-2xl sm:text-3xl lg:text-5xl text-foreground mb-6">
-            {content.stepsTitle}
-          </h2>
-          <p className="text-base sm:text-lg lg:text-xl text-muted-foreground max-w-3xl mx-auto">
-            {content.stepsDescription}
-          </p>
-        </div>
+    <section className="py-16 sm:py-24">
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        <SectionHeading title={content.stepsTitle} lead={content.stepsDescription} />
 
         {/* Diagram: your machine → secure relay → every device */}
         {/* <div className="mb-20 flex flex-col items-stretch justify-center gap-4 lg:flex-row lg:items-center lg:gap-6">
@@ -206,29 +199,16 @@ export function HowItWorksSection({
           </div>
         </div> */}
 
-        {/* Numbered steps — herdr-style rows: big index, headline, right-side visual */}
-        <div className="mx-auto max-w-5xl border-t border-border/60">
+        <ol className="grid gap-x-10 gap-y-14 lg:grid-cols-3">
           {steps.map((step) => (
-            <div
-              key={step.number}
-              className="grid grid-cols-1 items-center gap-6 border-b border-border/60 py-10 lg:grid-cols-[5rem_minmax(0,1fr)_minmax(0,22rem)] lg:gap-10"
-            >
-              <div className="font-mono text-5xl font-semibold leading-none tabular-nums text-muted-foreground/25 lg:text-6xl">
-                {step.number}
-              </div>
-              <div>
-                <h3 className="mb-3 flex items-center gap-2 text-xl text-foreground lg:text-2xl">
-                  {step.title}
-                  <ArrowRight className="h-5 w-5 text-muted-foreground/50" />
-                </h3>
-                <p className="max-w-xl leading-relaxed text-muted-foreground">
-                  {step.description}
-                </p>
-              </div>
-              <div className="lg:justify-self-end lg:max-w-sm">{step.visual}</div>
-            </div>
+            <li key={step.number} className="site-reveal flex flex-col border-t border-foreground/20 pt-5">
+              <span className="text-sm tabular-nums text-muted-foreground">{Number(step.number)}</span>
+              <h3 className="mt-6 text-xl text-foreground sm:text-2xl">{step.title}</h3>
+              <p className="mt-2 max-w-md leading-relaxed text-pretty text-muted-foreground">{step.description}</p>
+              <div className="mt-8 flex w-full max-w-sm flex-1 items-end">{step.visual}</div>
+            </li>
           ))}
-        </div>
+        </ol>
       </div>
     </section>
   );

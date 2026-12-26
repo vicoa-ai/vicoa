@@ -3,6 +3,7 @@
 import { useEffect, useRef } from 'react';
 import Image from 'next/image';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { SectionHeading } from '@/components/landing/section-heading';
 import { MobileDownloadCta } from '@/components/landing/cta/mobile-download-cta';
 
 // The mobile screenshots ship with a device frame on a transparent background,
@@ -112,17 +113,12 @@ export function ScreenshotGallerySection() {
   };
 
   return (
-    <section className="overflow-hidden bg-background py-20 sm:py-28">
-      <div className="mx-auto mb-14 max-w-3xl px-4 text-center sm:mb-16 sm:px-6 lg:px-8">
-        <div className="mb-4 text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
-          Vicoa Mobile
-        </div>
-        <h2 className="mb-5 text-3xl tracking-tight text-foreground sm:text-4xl lg:text-5xl">
-          Your phone is the remote control
-        </h2>
-        <p className="text-lg leading-relaxed text-muted-foreground sm:text-xl">
-          Approve changes, review diffs, and steer your agents from anywhere. 
-        </p>
+    <section className="overflow-hidden py-16 sm:py-24">
+      <div className="px-4 sm:px-6 lg:px-8">
+        <SectionHeading
+          title="Your phone is the remote control"
+          lead="Approve changes, review diffs, and steer your agents from anywhere."
+        />
       </div>
 
       {/* Carousel: exactly three phones per view (fewer on small screens). The
@@ -134,17 +130,17 @@ export function ScreenshotGallerySection() {
           type="button"
           aria-label="Previous screenshots"
           onClick={() => page(-1)}
-          className="absolute left-2 top-[44%] z-20 hidden h-12 w-12 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border border-black/10 bg-white text-neutral-900 shadow-lg transition hover:bg-neutral-100 active:scale-95 sm:flex lg:left-4"
+          className="absolute left-2 top-[44%] z-20 hidden h-12 w-12 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border border-border bg-card text-foreground shadow-lg transition-[background-color,scale] duration-200 hover:bg-accent active:scale-95 sm:flex lg:left-4"
         >
-          <ChevronLeft className="h-6 w-6" />
+          <ChevronLeft className="h-5 w-5" />
         </button>
         <button
           type="button"
           aria-label="Next screenshots"
           onClick={() => page(1)}
-          className="absolute right-2 top-[44%] z-20 hidden h-12 w-12 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border border-black/10 bg-white text-neutral-900 shadow-lg transition hover:bg-neutral-100 active:scale-95 sm:flex lg:right-4"
+          className="absolute right-2 top-[44%] z-20 hidden h-12 w-12 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border border-border bg-card text-foreground shadow-lg transition-[background-color,scale] duration-200 hover:bg-accent active:scale-95 sm:flex lg:right-4"
         >
-          <ChevronRight className="h-6 w-6" />
+          <ChevronRight className="h-5 w-5" />
         </button>
 
         {/* py-8 gives the hover zoom room to grow — overflow-x-auto also clips
@@ -152,7 +148,7 @@ export function ScreenshotGallerySection() {
             side padding (matched by scroll-px) is the arrow gutter. */}
         <div
           ref={scrollerRef}
-          className="flex snap-x snap-mandatory gap-8 overflow-x-auto py-8 px-4 scroll-px-4 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:gap-10 sm:px-16 sm:scroll-px-16 lg:px-24 lg:scroll-px-24"
+          className="flex snap-x snap-mandatory sm:[mask-image:linear-gradient(90deg,transparent,black_8%,black_92%,transparent)] gap-8 overflow-x-auto py-8 px-4 scroll-px-4 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:gap-10 sm:px-16 sm:scroll-px-16 lg:px-24 lg:scroll-px-24"
         >
           {SHOTS.map((shot) => (
             <figure

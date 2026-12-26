@@ -1,8 +1,9 @@
 'use client';
 
+import '@/styles/site.css';
 import Link from 'next/link';
 import { Suspense } from 'react';
-import Image from 'next/image';
+import { SiteLogo } from '@/components/site-logo';
 import { Bell, BookOpen, Menu, Newspaper, Sparkles } from 'lucide-react';
 
 import { UnifiedUserMenu } from '@/components/unified-user-menu';
@@ -17,65 +18,58 @@ import { GITHUB_REPO_URL } from '@/lib/constants/links';
 
 export function NavigationHeader() {
   return (
-    <header className="border-border bg-muted/30">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex justify-between items-center">
+    <header data-site className="site-header sticky top-0 z-40 backdrop-blur-xl">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex justify-between items-center">
         <Link href="/" className="flex items-center">
-          <Image
-            src="/images/vicoa-logo-text.webp"
-            alt="Vicoa Logo"
-            width={0}
-            height={0}
-            sizes="100vw"
-            className="h-10 w-auto"
-          />
+          <SiteLogo />
         </Link>
 
         <nav className="hidden md:flex items-center space-x-2">
           <DropdownMenu>
-            <DropdownMenuTrigger className="text-sm font-medium text-foreground/80 hover:text-foreground hover:bg-muted px-4 py-2 rounded-md transition-colors focus:outline-none focus-visible:outline-none">
+            <DropdownMenuTrigger className="text-sm font-medium text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06] px-3.5 py-2 rounded-full transition-colors focus:outline-none focus-visible:outline-none">
               Resources
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="w-68">
               <DropdownMenuItem asChild>
-                <Link href="/features" className="cursor-pointer w-full flex items-center gap-3 p-3 hover:bg-gray-50 dark:hover:bg-gray-900 rounded-sm transition-colors">
-                  <div className="flex items-center justify-center h-10 w-10 bg-gray-100 dark:bg-gray-800 rounded-md flex-shrink-0">
+                <Link href="/features" className="cursor-pointer w-full flex items-center gap-3 p-3 rounded-md transition-colors">
+                  <div className="flex items-center justify-center h-10 w-10 bg-foreground/[0.06] rounded-md flex-shrink-0">
                     <Sparkles className="h-5 w-5" />
                   </div>
                   <div className="flex flex-col gap-0.5">
-                    <span className="font-large">Features</span>
+                    <span className="font-medium">Features</span>
                     <span className="text-xs text-muted-foreground">Everything Vicoa can do</span>
                   </div>
                 </Link>
               </DropdownMenuItem>
               <DropdownMenuItem asChild>
-                <Link href="/docs" className="cursor-pointer w-full flex items-center gap-3 p-3 hover:bg-gray-50 dark:hover:bg-gray-900 rounded-sm transition-colors">
-                  <div className="flex items-center justify-center h-10 w-10 bg-gray-100 dark:bg-gray-800 rounded-md flex-shrink-0">
+                <Link href="/docs" className="cursor-pointer w-full flex items-center gap-3 p-3 rounded-md transition-colors">
+                  <div className="flex items-center justify-center h-10 w-10 bg-foreground/[0.06] rounded-md flex-shrink-0">
                     <BookOpen className="h-5 w-5" />
                   </div>
                   <div className="flex flex-col gap-0.5">
-                    <span className="font-large">Docs</span>
+                    <span className="font-medium">Docs</span>
                     <span className="text-xs text-muted-foreground">Learn about Vicoa and get started</span>
                   </div>
                 </Link>
               </DropdownMenuItem>
               <DropdownMenuItem asChild>
-                <Link href="/blog" className="cursor-pointer w-full flex items-center gap-3 p-3 hover:bg-gray-50 dark:hover:bg-gray-900 rounded-sm transition-colors">
-                  <div className="flex items-center justify-center h-10 w-10 bg-gray-100 dark:bg-gray-800 rounded-md flex-shrink-0">
+                <Link href="/blog" className="cursor-pointer w-full flex items-center gap-3 p-3 rounded-md transition-colors">
+                  <div className="flex items-center justify-center h-10 w-10 bg-foreground/[0.06] rounded-md flex-shrink-0">
                     <Newspaper className="h-5 w-5" />
                   </div>
                   <div className="flex flex-col gap-0.5">
-                    <span className="font-large">Blog</span>
+                    <span className="font-medium">Blog</span>
                     <span className="text-xs text-muted-foreground">Ideas, guides, and user stories</span>
                   </div>
                 </Link>
               </DropdownMenuItem>
               <DropdownMenuItem asChild>
-                <Link href="/updates" className="cursor-pointer w-full flex items-center gap-3 p-3 hover:bg-gray-50 dark:hover:bg-gray-900 rounded-sm transition-colors">
-                  <div className="flex items-center justify-center h-10 w-10 bg-gray-100 dark:bg-gray-800 rounded-md flex-shrink-0">
+                <Link href="/updates" className="cursor-pointer w-full flex items-center gap-3 p-3 rounded-md transition-colors">
+                  <div className="flex items-center justify-center h-10 w-10 bg-foreground/[0.06] rounded-md flex-shrink-0">
                     <Bell className="h-5 w-5" />
                   </div>
                   <div className="flex flex-col gap-0.5">
-                    <span className="font-large">Updates</span>
+                    <span className="font-medium">Updates</span>
                     <span className="text-xs text-muted-foreground">What's new with Vicoa?</span>
                   </div>
                 </Link>
@@ -85,14 +79,14 @@ export function NavigationHeader() {
 
           <Link
             href="/download"
-            className="text-sm font-medium text-foreground/80 hover:text-foreground hover:bg-muted px-4 py-2 rounded-md transition-colors"
+            className="text-sm font-medium text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06] px-3.5 py-2 rounded-full transition-colors"
           >
             Download
           </Link>
 
           <Link
             href="/pricing"
-            className="text-sm font-medium text-foreground/80 hover:text-foreground hover:bg-muted px-4 py-2 rounded-md transition-colors"
+            className="text-sm font-medium text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06] px-3.5 py-2 rounded-full transition-colors"
           >
             Pricing
           </Link>
@@ -101,7 +95,7 @@ export function NavigationHeader() {
         <div className="flex items-center space-x-4">
           <Suspense fallback={<div className="h-9" />}>
             <DropdownMenu>
-              <DropdownMenuTrigger className="md:hidden text-foreground/80 hover:text-foreground hover:bg-muted p-2 rounded-md transition-colors">
+              <DropdownMenuTrigger className="md:hidden text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06] p-2 rounded-full transition-colors">
                 <Menu className="h-5 w-5" />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-56">
@@ -143,9 +137,9 @@ export function NavigationHeader() {
               rel="noopener noreferrer"
               aria-label="Vicoa on GitHub"
               title="Vicoa is open source — star us on GitHub"
-              className="flex h-10 w-10 items-center justify-center rounded-full text-foreground hover:bg-muted transition-colors"
+              className="flex h-10 w-10 items-center justify-center rounded-full text-foreground/80 hover:bg-foreground/[0.06] hover:text-foreground transition-colors"
             >
-              <GithubIcon className="h-6 w-6" />
+              <GithubIcon className="h-5 w-5" />
             </a>
             <div className="hidden md:flex">
               <UnifiedUserMenu variant="button" />

@@ -2,7 +2,7 @@ import { PostHogPageEvent } from '@/components/posthog-page-event';
 
 // Import individual sections
 import { HeroSection } from '@/components/landing/sections/hero-section';
-import { FeatureShowcaseSection } from '@/components/landing/sections/feature-showcase-section';
+import { FeatureTilesSection } from '@/components/landing/sections/feature-tiles-section';
 import { FeaturedSection } from '@/components/landing/sections/featured-section';
 import { ScreenshotGallerySection } from '@/components/landing/sections/screenshot-gallery-section';
 import { HowItWorksSection } from '@/components/landing/sections/how-it-works-section';
@@ -10,11 +10,11 @@ import { TestimonialsSection } from '@/components/landing/sections/testimonials-
 import { CTASection } from '@/components/landing/sections/cta-section';
 import { FAQSection } from '@/components/landing/sections/faq-section';
 
-// Server Component: the static sections (feature showcase, how-it-works, faq,
-// featured, cta copy) render to HTML with no client JS. The interactive pieces
-// stay client islands: HeroSection fetches its own session for CTA
-// personalization, the gallery/testimonials carry their own 'use client', and
-// PostHogPageEvent fires the page-view capture.
+// Server Component: the static sections (how-it-works, faq, featured) render to
+// HTML with no client JS. The interactive pieces stay client islands: HeroSection
+// (the live demo, and its own session fetch for CTA personalization), the feature
+// tiles, the gallery/testimonials, and PostHogPageEvent, which fires the
+// page-view capture.
 export default function HomePage() {
   return (
     <main>
@@ -22,7 +22,7 @@ export default function HomePage() {
       <HeroSection />
       {/* <SocialProofSection /> */}
       {/* <ProblemSection /> */}
-      <FeatureShowcaseSection />
+      <FeatureTilesSection />
       {/* <StatsBandSection /> */}
       <HowItWorksSection />
       <ScreenshotGallerySection />

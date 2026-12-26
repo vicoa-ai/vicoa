@@ -176,13 +176,13 @@ function FeaturedItemCard({ item }: { item: FeaturedItem }) {
 
 export function FeaturedSection() {
   return (
-    <div className="py-6 mb-32">
+    <div className="py-14">
       <div className="container mx-auto px-8">
         <div className="flex flex-col items-center">
-          <p className="mb-16 text-center text-lg sm:text-xl lg:text-2xl">
+          <p className="mb-8 text-center text-sm text-muted-foreground">
             Featured on
           </p>
-          <div className="w-full overflow-hidden">
+          <div className="w-full overflow-hidden [mask-image:linear-gradient(90deg,transparent,black_12%,black_88%,transparent)]">
             <div className="flex items-center gap-8 md:gap-12 animate-scroll">
               {featuredIn.map((item, idx) => (
                 <FeaturedItemCard key={idx} item={item} />

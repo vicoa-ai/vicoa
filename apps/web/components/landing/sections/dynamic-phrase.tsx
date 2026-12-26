@@ -23,31 +23,24 @@ const locations = [
   'during errands',
 ];
 
+const PHRASE_MS = 3600;
+
 export function DynamicPhrase({ phrases = locations }: { phrases?: string[] } = {}) {
-  const [currentIndex, setCurrentIndex] = useState(0);
-  const [isVisible, setIsVisible] = useState(true);
+  const [index, setIndex] = useState<number | null>(null);
 
   useEffect(() => {
-    const displayDuration = 3000;
-
-    const timeout = setTimeout(() => {
-      setIsVisible(false);
-      setTimeout(() => {
-        setCurrentIndex((prevIndex) => (prevIndex + 1) % phrases.length);
-        setIsVisible(true);
-      }, 600);
-    }, displayDuration);
-
-    return () => clearTimeout(timeout);
-  }, [currentIndex, phrases.length]);
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const timer = setInterval(() => setIndex((i) => ((i ?? 0) + 1) % phrases.length), PHRASE_MS);
+    return () => clearInterval(timer);
+  }, [phrases.length]);
 
   return (
+    // Not animated until the first change, so the headline is there on load.
     <span
-      className={`inline-block whitespace-nowrap text-transparent bg-clip-text bg-gradient-to-br font-semibold from-blue-400 via-blue-600 to-purple-600 transition-all duration-700 ease-in-out ${
-        isVisible ? 'opacity-100' : 'opacity-0'
-      }`}
+      key={index ?? 'first'}
+      className={`inline-block whitespace-nowrap text-[#ffe1bd] ${index === null ? '' : 'site-phrase'}`}
     >
-      {phrases[currentIndex]}
+      {phrases[index ?? 0]}
     </span>
   );
 }

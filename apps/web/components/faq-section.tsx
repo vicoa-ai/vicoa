@@ -30,8 +30,8 @@ export function FAQSection({
   sectionClassName = 'py-20 bg-background',
   containerClassName = 'max-w-3xl mx-auto px-4 sm:px-6 lg:px-8',
   headerClassName = 'text-center mb-16',
-  titleClassName = 'text-2xl sm:text-3xl lg:text-5xl text-foreground mb-6',
-  subtitleClassName = 'text-base sm:text-lg lg:text-xl text-muted-foreground max-w-2xl mx-auto'
+  titleClassName = 'text-4xl leading-[1.05] sm:text-5xl text-foreground mb-5',
+  subtitleClassName = 'text-base sm:text-lg text-muted-foreground max-w-2xl mx-auto'
 }: FAQSectionProps) {
   const [openIndex, setOpenIndex] = useState<number | null>(null);
 
@@ -72,7 +72,7 @@ export function FAQSection({
             <div key={faq.question} className="border-b border-border/50 last:border-b-0">
               <button
                 onClick={() => toggleFAQ(index)}
-                className="w-full py-6 text-left flex items-start justify-between gap-6 group"
+                className="group flex w-full cursor-pointer items-start justify-between gap-6 py-6 text-left"
                 aria-expanded={openIndex === index}
                 aria-controls={`${idPrefix}-answer-${index}`}
               >
