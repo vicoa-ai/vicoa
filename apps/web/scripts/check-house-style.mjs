@@ -13,8 +13,10 @@
  * 4. Shortcut labels: no literal ⌘ in UI text.
  * 5. App Store links, in code and in the docs content: https on apps.apple.com,
  *    no storefront country, and the iOS app linked only through IOS_APP_URL.
+ * 6. Motion: no `animate-in` / `animate-out` classes and no `@keyframes` in a
+ *    component; transitions come from styles/motion.css.
  *
- * Checks 2 to 4 read the TypeScript AST, so comments never match. Check 5 reads
+ * Checks 2 to 4 and 6 read the TypeScript AST, so comments never match. Check 5 reads
  * the text, since docs pages are MDX.
  *
  * Run: `node scripts/check-house-style.mjs` (part of `pnpm lint`).
@@ -57,6 +59,12 @@ const THEME_EXEMPT_FILES = new Set([
 // The one module that turns a shortcut into ⌘ or Ctrl for the platform.
 const SHORTCUT_LABEL_MODULE = 'lib/desktop-shortcuts.ts';
 
+const MOTION_EXEMPT_FILES = new Set([
+  // Loops that run for as long as an agent works, not transitions.
+  'components/dashboard/chat-message-item.tsx',
+  'components/dashboard/session-empty-state.tsx',
+]);
+
 const IOS_APP_URL_MODULE = 'components/download/download-catalog.ts';
 const CONTENT_DIR = 'content';
 const CONTENT_FILE = /\.(mdx?|json|ya?ml)$/;
@@ -70,6 +78,7 @@ const SCROLL_CONTAINER = /(?<![\w-])overflow-(?:x-|y-)?(?:auto|scroll)(?![\w-])/
 // `custom-scrollbar` (app/globals.css) is the default; the files panel's
 // SCROLL_STYLE, a hidden bar, or hand-written scrollbar CSS also count.
 const STYLED_SCROLLBAR = /custom-scrollbar|scrollbar-hidden|::-webkit-scrollbar|scrollbar-width|SCROLL_STYLE/;
+const HANDMADE_MOTION = /(?<![\w-])animate-(?:in|out)(?![\w-])|@keyframes [\w-]+/;
 const STORE_LINK = /(?:https?:\/\/)?(?:apps|itunes)\.apple\.com\/[^\s"'`)\]>]*/g;
 const STOREFRONT = /^(?:https?:\/\/)?apps\.apple\.com\/[a-z]{2}\//;
 const TRAILING_PUNCTUATION = /[.,;:!?]+$/;
@@ -89,6 +98,9 @@ const FIX = {
   shortcut:
     'Build shortcut labels with comboKeycaps/comboInline/modifierKeycaps from lib/desktop-shortcuts.ts: they ' +
     'show ⌘ on a Mac and Ctrl elsewhere. Compute them after mount, since they read navigator.',
+  motion:
+    'Use the shared pieces: <Collapse>, <FlipList>, <ContentSwap> and the rest are listed under Motion in ' +
+    'AGENTS.md. If none fits, add a named effect to styles/motion.css, where reduced motion is handled too.',
   appStore:
     `In code, import IOS_APP_URL from ${IOS_APP_URL_MODULE}; in docs content, write that URL as it is. An ` +
     'http:// store link costs a redirect, and a country path (/sg/) sends every visitor to that country\'s store.',
@@ -186,7 +198,7 @@ function classExpression(node) {
   return top;
 }
 
-const violations = { theme: [], dialog: [], scrollbar: [], shortcut: [], appStore: [] };
+const violations = { theme: [], dialog: [], scrollbar: [], shortcut: [], motion: [], appStore: [] };
 
 for (const dir of SCAN_DIRS) {
   let files;
@@ -246,6 +258,15 @@ for (const dir of SCAN_DIRS) {
         violations.shortcut.push(`${rel}:${lineOf(node)}  ${node.text.trim().slice(0, 60)}`);
       }
 
+      if (
+        !marketing &&
+        !MOTION_EXEMPT_FILES.has(rel) &&
+        (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateLiteralToken(node))
+      ) {
+        const handmade = node.text.match(HANDMADE_MOTION);
+        if (handmade) violations.motion.push(`${rel}:${lineOf(node)}  ${handmade[0]}`);
+      }
+
       ts.forEachChild(node, visit);
     };
     visit(source);
@@ -263,6 +284,7 @@ const TITLES = {
   dialog: 'Browser dialogs',
   scrollbar: 'Scroll containers on the default browser scrollbar',
   shortcut: 'A literal ⌘ in UI text',
+  motion: 'Animation written outside styles/motion.css',
   appStore: 'App Store links',
 };
 
@@ -275,4 +297,4 @@ for (const [key, list] of Object.entries(violations)) {
   console.error(`\n  ${FIX[key]}\n`);
 }
 if (failed) process.exit(1);
-console.log('✓ House style: theme colours, dialogs, scrollbars, shortcut labels, App Store links.');
+console.log('✓ House style: theme colours, dialogs, scrollbars, shortcut labels, motion, App Store links.');

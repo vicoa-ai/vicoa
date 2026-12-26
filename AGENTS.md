@@ -132,7 +132,10 @@ recently loaded sessions and lists in IndexedDB to paint a reload at once
    then an Alembic migration, then the API in `src/backend/api/` or
    `src/servers/api/`.
 3. Update the API clients (web / mobile / daemon).
-4. Then the UI.
+4. Then the UI, with its transitions: what appears, leaves, moves or changes in
+   place is animated in the change that builds it, without being asked. Which
+   piece to use, and what must stay still, is under **Motion** in
+   `apps/web/AGENTS.md` (web and desktop) and `apps/mobile/AGENTS.md`.
 5. Each component has its own test suite — run the relevant ones.
 
 ## Checks
@@ -164,7 +167,8 @@ file named.
     `noImplicitReturns` and `noImplicitOverride` (`apps/web/tsconfig.json`).
   - `scripts/check-house-style.mjs`: no hardcoded hex colour in app chrome, no
     `alert()`/`confirm()`/`prompt()`, a scroll container styles its scrollbar,
-    no literal ⌘ in UI text. Each failure names the fix.
+    no literal ⌘ in UI text, no animation written outside `styles/motion.css`.
+    Each failure names the fix.
   - `pnpm test`: Vitest.
 - **desktop:** `pnpm lint` (`desktop-ci.yml`): `tsc --noEmit` with `strict`
   and `noUncheckedIndexedAccess` (`apps/desktop/tsconfig.json`).
@@ -325,6 +329,8 @@ overlay absent, and no file may import it unconditionally.**
 - [ ] Backend: type hints on all functions
 - [ ] Backend: every query scoped by `user_id`
 - [ ] Web: TypeScript types defined; loading/error states handled
+- [ ] Web and mobile: what comes, goes or moves is animated both ways, and
+      nothing plays on load (**Motion** in each `AGENTS.md`)
 - [ ] Mobile: `FFAppState` updated where needed
 - [ ] No hardcoded secrets; auth checks in place
 - [ ] Open build still boots with no overlay present

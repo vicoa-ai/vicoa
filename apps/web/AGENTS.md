@@ -28,8 +28,39 @@ A route group (`app/(name)/`) earns its keep for exactly one reason: to give a s
 - An action label never ends in an ellipsis. A button, menu item or link that does something reads `Import sessions` or `Share project`, never `Import sessions…` or `Share project...`, even when it opens a dialog or asks for more input first. Progress text (`Loading…`) and input placeholders are not actions and are not covered by this rule.
 - Anything clickable must show the hand cursor on hover — add `cursor-pointer` to every interactive element (buttons, links, tabs, menu items, clickable cards/rows, icon buttons, custom toggles). The browser reset gives native `<button>` a default arrow cursor, so this is required even on real `<button>`/`role="button"` elements, not just `<div>` handlers. Skip it only for disabled controls (pair with `cursor-not-allowed`) and text inputs.
 - A toast (`toast.error()` / `toast.success()` from `@/lib/toast`) is titled "Couldn't <do the thing>" (sentence case, no trailing period) and carries the reason in `{ description }` only when the user can act on it (`refusalReason(err)` from `@/lib/backend-api` returns exactly that, or nothing), never a raw HTTP error. A failure inside an open dialog or popover is a toast too: keep it open with what the user entered, for a retry, and let the toast (drawn above dialogs) say what went wrong, rather than squeezing an error line into it. A success the screen already shows (the switch flipped, the row moved) needs no toast. See `togglePin` in `lib/hooks/use-session-operations.ts`, and the save failure in `app/dashboard/tasks/task-dialog.tsx` for a dialog.
-- Motion comes from `styles/motion.css` and the components on top of it, never a hand-written keyframe, `animate-in` or a one-off `duration-*`. A menu, tooltip, dialog or toast gets it from its `components/ui/` primitive; a hand-placed panel takes `motion-menu`, a hand-made modal `<OverlayLayer>` with `motion-dialog`. Use `<Collapse>` for a section that folds, `<TabIndicator>` for the mark under the selected tab, `<ContentSwap>` / `<TextSwap>` / `<IconSwap>` / `<StateIcon>` for something replaced in place, and `useRevealClass(loading)` where content takes over from a skeleton. A panel at the side of a page slides with `<SlidePanel>` (`motion-drawer` when it lies over the page); a box beside it whose content is costly to lay out (a transcript, an editor, a long list) takes `useLayoutHold`, so it is laid out once and not on every frame, and what sits at that box's edge says so with `data-edge`. Rows that come, go or change places glide with `<FlipList>`, a banner folds with `<CollapseOf>`, a button that comes and goes in a row with `<Collapse axis="x">`, and `useFadeOnChange` fades a box whose content is redrawn another way (list or tree, unified or split) without remounting it. A list that live work reorders gives `<FlipList>` a `most` (a big change is not animated) and `when={useCalmReorder(…)}` (two busy agents don't keep it moving); a drag ends with `dropAnimation={settleDrop}`, so the overlay lands in its slot. In a list too long or too nested to glide (a task's timeline), a new entry makes room for itself with `<Arrival on={arrived(id)}>`, where `arrived` is `useArrivals(ids)`. A count, a percentage or a `+7 -4` that changes on screen is a `<RollingNumber>`, and what waits above a message box to be sent goes in `<ComposerTray>`. Nothing plays when a page paints from the cache, nothing that follows the keyboard or a focus ring animates, and rows of a virtualized list only fade, because a height tween there makes the scroll jump. A new distance, scale or blur is a token in `motion.css`, so that it also goes neutral under `prefers-reduced-motion`.
+- What appears, leaves, moves or changes in place does so with a transition, in the same change that builds it. See [Motion](#motion).
 - Hint text (a line telling the user what an input will do, such as the comment box's "haiku-bot will work on this. Start with /note to just leave a note.") is secondary to the content: `text-[11px] text-muted-foreground/60`, a step dimmer than ordinary muted text. Show it only while the input it describes has focus and holds something; for the empty state put the same information in the input's placeholder instead ("Reply to haiku-bot…"). Write it as whole short sentences, never fragments joined by a middle dot (`·`), and say what will happen in the user's terms ("will work on this"), not the system's ("wakes", "resumes"). A follow-up that belongs to a control (the "you can turn it back on in Settings" under a "Don't ask again" checkbox) goes on its own line beneath it, never squeezed into the control's row in parentheses. See `comment-composer.tsx` and `assign-agent-dialog.tsx`.
+
+## Motion
+
+Motion is part of building a piece of UI, like its hover state: nobody will ask for it, and a dialog that pops out of nothing or a row that vanishes is unfinished. The pieces exist, so this is mostly picking one (the marketing pages style themselves and are not covered):
+
+| On screen | Use |
+| --- | --- |
+| A menu, tooltip, dialog or toast | The `components/ui/` primitive has it. A hand-placed panel takes `motion-menu`, a hand-made modal `<OverlayLayer>` with `motion-dialog` |
+| A section that folds, a field that shows up | `<Collapse open>`; `axis="x"` for a button that comes and goes in a row |
+| A banner or bar whose content is gone once it closes | `<CollapseOf value>`, which keeps showing the last value on its way out |
+| A panel at the side of a page | `<SlidePanel>`, or `motion-drawer` when it lies over the page. A box beside it that is costly to lay out (a transcript, an editor, a long list) takes `useLayoutHold`, and what sits at that box's edge says so with `data-edge` |
+| Rows that come, go or change places | `<FlipList>`. When live work reorders them: `most`, so a big change is not animated, and `when={useCalmReorder(…)}`, so two busy agents don't keep it moving |
+| A new entry in a list too long or nested to glide (a timeline) | `<Arrival on={arrived(id)}>`, with `arrived` from `useArrivals(ids)` |
+| The end of a drag | `<DragOverlay dropAnimation={settleDrop}>` |
+| The mark under the selected tab | `<TabIndicator>` |
+| Something replaced in place | `<IconSwap>` or `<StateIcon>` for an icon, `<TextSwap>` for a label, `<ContentSwap>` for a block, `useFadeOnChange` for a box redrawn another way (list or tree) that must not remount |
+| A count, a percentage, a `+7 -4` | `<RollingNumber>` |
+| Steps of a flow | `<StepTransition>` with `useStepSlide` |
+| Content that takes over from a skeleton | `useRevealClass(loading)` |
+| What waits above a message box to be sent | `<ComposerTray>` |
+| Hover and other colour changes | `transition-colors`, with no `duration-*`: the default is set in `motion.css` |
+
+When nothing fits, extend `styles/motion.css` and put a component on top of it. Don't write a one-off keyframe or duration where you need it. A new distance, scale or blur is a token there, so that it goes neutral under `prefers-reduced-motion`.
+
+What must not animate:
+- Anything on page load or when a page paints from the cache.
+- What follows the keyboard: a focus ring, the highlight in a menu or a search list.
+- The height of a row in a virtualized list. It may fade; a height tween makes the scroll jump.
+- Streaming text, and one page replacing another.
+
+Before calling it done, do the thing with the mouse and watch both ways, since the way out is the one that gets forgotten: a `{open && …}` has none. Reverse it halfway, reload (nothing plays), and turn on reduced motion (it goes straight to the end). At rest the page looks exactly as it would without the motion. Judge smoothness on a production build; `next dev` drops frames of its own.
 
 ## Testing Guidelines
 - Vitest (`pnpm test`) runs in CI. New features include unit coverage placed alongside the module (e.g., `lib/foo.test.ts`), or documented manual steps for what a unit test can't reach.
