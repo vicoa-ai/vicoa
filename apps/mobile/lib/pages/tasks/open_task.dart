@@ -69,7 +69,7 @@ Future<void> _editTask(BuildContext context, TasksModel board, dynamic task) asy
     projects: board.projects,
     labels: board.labels,
   );
-  if (!context.mounted || values == null) return;
+  if (!context.mounted || values == null || values.isEmpty) return;
   final ok = await board.updateTask(tutils.taskId(task), values);
   if (!ok && context.mounted) {
     await SessionActions.showSnack(context, AppLocalizations.of(context).tasksSaveFailed);

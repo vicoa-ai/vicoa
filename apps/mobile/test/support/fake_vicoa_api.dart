@@ -15,8 +15,8 @@ import 'package:vicoa/app_state.dart';
 import 'package:vicoa/flutter_flow/debug_util.dart';
 
 /// Answers from [responses]: `'/path'` for a GET, `'POST /path'` for other
-/// methods, to a JSON body or a Future of one (a late answer). Anything else is
-/// a 404.
+/// methods, to a JSON body or a Future of one (a late answer), or to a function
+/// of the request's JSON body that returns one. Anything else is a 404.
 class FakeVicoaApi {
   final Map<String, Object?> responses = {};
 
@@ -28,6 +28,9 @@ class FakeVicoaApi {
   /// Every request, keyed as in [responses].
   final List<String> requests = [];
 
+  /// The JSON body of every request that had one, keyed as in [responses].
+  final Map<String, List<Object?>> bodies = {};
+
   int getsOf(String path) => gets.where((p) => p == path).length;
 
   Future<void> run(Future<void> Function() body) => http.runWithClient(body, () => MockClient(_answer));
@@ -37,12 +40,16 @@ class FakeVicoaApi {
     if (request.method == 'GET') gets.add(path);
     final key = request.method == 'GET' ? path : '${request.method} $path';
     requests.add(key);
+    final body = request.body.isEmpty ? null : jsonDecode(request.body);
+    if (body != null) (bodies[key] ??= []).add(body);
     final failure = failures[key];
     if (failure is int) return http.Response('{"detail": "Failed"}', failure);
     if (failure != null) throw failure;
     final found = responses.containsKey(key);
+    var answer = found ? responses[key] : {'detail': 'Not found'};
+    if (answer is Object? Function(Object?)) answer = answer(body);
     return http.Response.bytes(
-      utf8.encode(jsonEncode(found ? await Future.value(responses[key]) : {'detail': 'Not found'})),
+      utf8.encode(jsonEncode(await Future.value(answer))),
       found ? 200 : 404,
     );
   }
