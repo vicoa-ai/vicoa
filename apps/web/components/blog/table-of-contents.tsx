@@ -29,7 +29,7 @@ export function BlogTableOfContents({ toc, shareUrl, shareTitle }: BlogTableOfCo
   if (!hasToc && !shareUrl) return null;
 
   return (
-    <aside className="hidden xl:block sticky top-12 max-h-[calc(100vh-6rem)] overflow-y-auto border-l border-border pl-6 text-sm w-64 [scrollbar-width:thin] [scrollbar-color:theme(colors.border)_transparent]">
+    <aside className="hidden xl:block sticky top-24 max-h-[calc(100vh-8rem)] overflow-y-auto border-l border-border pl-6 text-sm w-64 [scrollbar-width:thin] [scrollbar-color:theme(colors.border)_transparent]">
       {hasToc && (
         <>
           <h3 className="text-xs uppercase tracking-wide text-muted-foreground mb-4">

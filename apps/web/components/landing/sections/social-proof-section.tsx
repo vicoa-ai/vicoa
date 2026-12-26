@@ -1,4 +1,5 @@
 import { Star, Users } from 'lucide-react';
+import { SITE_STATS } from '@/lib/constants/site-stats';
 
 export function SocialProofSection() {
 
@@ -16,7 +17,7 @@ export function SocialProofSection() {
               </div>
               <div className="flex items-center space-x-2">
                 <Users className="h-6 w-6 text-blue-500" />
-                <span className="text-lg">17,000+</span>
+                <span className="text-lg">{SITE_STATS.developers}</span>
                 <span className="text-muted-foreground text-lg">developers</span>
               </div>
               {/* <div className="flex items-center space-x-2">

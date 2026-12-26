@@ -123,7 +123,7 @@ export function SupportedAgents() {
   return (
     <TooltipProvider delayDuration={100}>
       <div className="flex flex-wrap items-center justify-center gap-x-1.5 gap-y-2 sm:gap-x-5">
-        <span className="w-full text-center text-foreground/50 text-md tracking-wide sm:w-auto">
+        <span className="w-full text-center text-sm text-muted-foreground sm:w-auto">
           Works with
         </span>
         {agents.map((agent) => (

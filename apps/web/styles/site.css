@@ -1,0 +1,164 @@
+/*
+  The public site's palette, on pages with the marketing header (`data-site`). Set on
+  <html>, where globals.css resolves its tokens, so menus portaled to <body> get it too.
+*/
+html.dark:has([data-site]) {
+  --background: 226 24% 6.5%;
+  --foreground: 216 30% 96%;
+  --card: 226 18% 10%;
+  --popover: 226 16% 12%;
+  --muted: 226 15% 13%;
+  --secondary: 226 15% 13%;
+  --accent: 226 14% 16%;
+  --border: 226 13% 18%;
+  --input: 226 13% 18%;
+  --muted-foreground: 219 12% 68%;
+}
+
+html.light:has([data-site]) {
+  --background: 216 40% 98.5%;
+  --foreground: 226 40% 11%;
+  --card: 0 0% 100%;
+  --muted: 216 28% 95%;
+  --secondary: 216 28% 95%;
+  --accent: 216 28% 94%;
+  --border: 216 22% 89%;
+  --input: 216 22% 89%;
+  --muted-foreground: 219 13% 40%;
+}
+
+html:has([data-site]) {
+  /* Room for the sticky header above a heading reached by its link. */
+  scroll-padding-top: 4rem;
+}
+html:has([data-site]) body {
+  font-weight: 400;
+}
+
+@layer base {
+  html:has([data-site]) :is(h1, h2) {
+    font-weight: 500;
+    letter-spacing: -0.035em;
+    text-wrap: balance;
+  }
+  html:has([data-site]) h3 {
+    font-weight: 500;
+    letter-spacing: -0.015em;
+  }
+}
+
+/* The header has no edge until the page is scrolled under it. */
+.site-header {
+  --bar: hsl(var(--background) / 0.92);
+  --bar-edge: hsl(var(--border));
+  background-color: var(--bar);
+  border-bottom: 1px solid var(--bar-edge);
+  transition: color 0.3s;
+}
+@supports (animation-timeline: scroll()) {
+  .site-header {
+    animation: site-header linear both;
+    animation-timeline: scroll();
+    animation-range: 0 72px;
+  }
+}
+@keyframes site-header {
+  from { background-color: transparent; border-color: transparent; backdrop-filter: blur(0); }
+}
+
+/* While it lies over the hero's sky it is white on glass, in both themes. */
+html:has([data-sky]) .site-header:not([data-past-sky]) {
+  --bar: rgb(8 18 48 / 0.42);
+  --bar-edge: rgb(255 255 255 / 0.12);
+  --color-foreground: white;
+  --color-muted-foreground: rgb(255 255 255 / 0.75);
+  --color-primary: white;
+  --color-primary-foreground: #0b1220;
+  --color-border: rgb(255 255 255 / 0.25);
+  color: white;
+}
+html:has([data-sky]) .site-header:not([data-past-sky]) [data-logo='on-dark'] { display: block; }
+html:has([data-sky]) .site-header:not([data-past-sky]) [data-logo='on-light'] { display: none; }
+
+/*
+  Inside the demo the app keeps its own palette, not the site's. Restated as the
+  resolved tokens, since those are computed on <html>.
+*/
+.site-app {
+  --color-background: hsl(0 20% 99%);
+  --color-foreground: hsl(222.2 84% 4.9%);
+  --color-card: hsl(0 0% 100%);
+  --color-popover: hsl(0 0% 100%);
+  --color-muted: hsl(210 40% 96.1%);
+  --color-accent: hsl(210 40% 96.1%);
+  --color-border: hsl(214.3 31.8% 91.4%);
+  --color-muted-foreground: hsl(215.4 16.3% 40%);
+}
+.dark .site-app {
+  --color-background: hsl(205 25% 8.6%);
+  --color-foreground: hsl(210 40% 98%);
+  --color-card: hsl(205 23% 12.9%);
+  --color-popover: hsl(205 23% 12.9%);
+  --color-muted: hsl(205 23% 12.9%);
+  --color-accent: hsl(205 23% 12.9%);
+  --color-border: hsl(205 20% 20%);
+  --color-muted-foreground: hsl(215 20.2% 84%);
+}
+
+/* globals.css draws every `.font-mono` in Geist Sans; this is for real code. */
+.site-mono {
+  font-family: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.site-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: hsl(var(--foreground) / 0.14) transparent;
+}
+.site-bare {
+  scrollbar-width: none;
+}
+.site-bare::-webkit-scrollbar {
+  display: none;
+}
+
+@keyframes site-rise { from { opacity: 0; transform: translateY(10px); } }
+@keyframes site-fade { from { opacity: 0; } }
+@keyframes site-pop { from { opacity: 0; transform: scale(0.6); } }
+@keyframes site-drop { from { opacity: 0; transform: translateY(-130%); } }
+@keyframes site-fill { from { transform: scaleX(0); } }
+@keyframes site-phrase { from { opacity: 0; transform: translateY(0.28em); filter: blur(10px); } }
+@keyframes site-ping {
+  from { box-shadow: 0 0 0 0 rgb(56 189 248 / 0.55); }
+  70%, to { box-shadow: 0 0 0 7px rgb(56 189 248 / 0); }
+}
+@keyframes site-press { from { opacity: 1; transform: scale(0.3); } to { opacity: 0; transform: scale(1.5); } }
+@keyframes site-flow { to { stroke-dashoffset: -24; } }
+
+.site-rise { animation: site-rise 0.5s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.site-fade { animation: site-fade 0.45s ease-out both; }
+.site-word { animation: site-fade 0.3s ease-out both; }
+.site-pop { animation: site-pop 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) both; }
+.site-drop { animation: site-drop 0.6s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.site-fill { animation: site-fill 1s linear both; }
+.site-phrase { animation: site-phrase 0.7s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.site-ping { animation: site-ping 2.2s ease-out infinite; }
+.site-press { animation: site-press 0.6s ease-out both; }
+.site-flow { stroke-dasharray: 4 8; animation: site-flow 0.9s linear infinite; }
+
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .site-reveal {
+      animation: site-reveal linear both;
+      animation-timeline: view();
+      animation-range: entry 5% cover 24%;
+    }
+  }
+}
+@keyframes site-reveal { from { opacity: 0; transform: translateY(36px); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .site-rise, .site-fade, .site-word, .site-pop, .site-drop, .site-fill, .site-phrase,
+  .site-ping, .site-press, .site-flow {
+    animation: none;
+  }
+}

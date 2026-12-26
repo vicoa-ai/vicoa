@@ -1,7 +1,7 @@
 'use client';
 
-import { Star } from 'lucide-react';
 import { useState, useEffect } from 'react';
+import { SectionHeading } from '@/components/landing/section-heading';
 
 export interface Testimonial {
   text: string;
@@ -44,20 +44,15 @@ const defaultTestimonials: Testimonial[] = [
 
 function TestimonialCard({ testimonial }: { testimonial: Testimonial }) {
   return (
-    <div className="bg-card rounded-2xl p-8 shadow-sm border flex flex-col">
-      <div className="flex text-yellow-400 mb-6">
-        {[...Array(5)].map((_, i) => (
-          <Star key={i} className="h-5 w-5 fill-current" />
-        ))}
-      </div>
-      <p className="text-sm sm:text-base text-card-foreground mb-6 italic leading-relaxed flex-1">
-        "{testimonial.text}"
-      </p>
-      <div>
-        <div className="text-sm sm:text-base text-card-foreground font-medium">{testimonial.author}</div>
-        <div className="text-xs sm:text-sm text-muted-foreground">{testimonial.role}</div>
-      </div>
-    </div>
+    <figure className="site-reveal flex flex-col border-t border-border pt-6">
+      <blockquote className="flex-1 text-base leading-relaxed text-pretty text-foreground sm:text-lg">
+        “{testimonial.text}”
+      </blockquote>
+      <figcaption className="mt-6 text-sm">
+        <span className="text-foreground">{testimonial.author}</span>
+        <span className="block text-muted-foreground">{testimonial.role}</span>
+      </figcaption>
+    </figure>
   );
 }
 
@@ -68,7 +63,7 @@ export function TestimonialsSection({
   title?: string;
   testimonials?: Testimonial[];
 } = {}) {
-  const [displayedTestimonials, setDisplayedTestimonials] = useState<Testimonial[]>([]);
+  const [displayedTestimonials, setDisplayedTestimonials] = useState(testimonials);
 
   useEffect(() => {
     const shuffled = [...testimonials].sort(() => Math.random() - 0.5);
@@ -76,17 +71,12 @@ export function TestimonialsSection({
   }, [testimonials]);
 
   return (
-    <section className="py-20 bg-background">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mb-24">
-        <div className="text-center mb-16">
-          <h2 className="text-2xl sm:text-3xl lg:text-5xl text-foreground mb-6">
-            {title}
-          </h2>
-        </div>
-
-        <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-8">
-          {displayedTestimonials.map((testimonial, index) => (
-            <TestimonialCard key={index} testimonial={testimonial} />
+    <section className="py-16 sm:py-24">
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        <SectionHeading title={title} />
+        <div className="grid gap-x-10 gap-y-12 md:grid-cols-2 lg:grid-cols-3">
+          {displayedTestimonials.map((testimonial) => (
+            <TestimonialCard key={testimonial.author} testimonial={testimonial} />
           ))}
         </div>
       </div>

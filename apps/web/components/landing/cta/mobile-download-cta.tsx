@@ -20,13 +20,10 @@ export function MobileDownloadCta({
   text?: string;
 }) {
   return (
-    <div className="mt-14 rounded-3xl border border-border/60 bg-muted/30 px-6 py-8 shadow-sm sm:px-8 lg:pl-20">
+    <div className="mt-14 rounded-3xl border border-border bg-card px-6 py-8 sm:px-8 lg:pl-20">
       <div className="grid items-center gap-8 lg:gap-4 lg:grid-cols-[1.2fr_0.8fr]">
         <div className="text-center lg:text-left">
-          <p className="text-sm font-medium uppercase tracking-[0.18em] text-muted-foreground">
-            Get The Mobile App
-          </p>
-          <h3 className="mt-3 text-2xl text-foreground sm:text-3xl">
+          <h3 className="text-2xl text-foreground sm:text-3xl">
             {title}
           </h3>
           <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground sm:text-base">

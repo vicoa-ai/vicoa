@@ -58,7 +58,7 @@ export function UnifiedUserMenu({ variant = 'avatar' }: UnifiedUserMenuProps) {
         >
           Pricing
         </Link> */}
-        <Button asChild className="rounded-full h-10">
+        <Button asChild className="rounded-full h-9 px-4">
           <Link href="/sign-up">Get Started</Link>
         </Button>
       </div>
@@ -71,7 +71,7 @@ export function UnifiedUserMenu({ variant = 'avatar' }: UnifiedUserMenuProps) {
 
   if (variant === 'button') {
     return (
-      <Button asChild variant="outline" className="rounded-full h-10">
+      <Button asChild variant="outline" className="rounded-full h-9 px-4">
         <Link href="/dashboard">Dashboard</Link>
       </Button>
     );

@@ -106,7 +106,7 @@ export default async function PricingPage() {
               not to a horizontal scroll container that never scrolls vertically */}
           <div className="max-w-5xl mx-auto overflow-x-auto custom-scrollbar lg:overflow-visible">
             <table className="w-full min-w-[640px] border-separate border-spacing-0 text-sm">
-              <thead className="sticky top-0 z-10 bg-background">
+              <thead className="sticky top-0 z-10 lg:top-16 bg-background">
                 <tr>
                   <th scope="col" className="w-2/5 border-b border-border py-4 pr-4 text-left">
                     <span className="sr-only">Feature</span>
