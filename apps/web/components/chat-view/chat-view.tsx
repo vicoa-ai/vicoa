@@ -820,6 +820,20 @@ export function ChatView({
     tick();
   }, [snapToBottomAnchor]);
 
+  // Not stickToBottomNow: a new width rewraps every row, and the gap that
+  // leaves is real even when it is under STICK_TOLERANCE_PX.
+  useEffect(() => {
+    if (!transcriptScroller) return;
+    let width = transcriptScroller.offsetWidth;
+    const observer = new ResizeObserver(() => {
+      if (transcriptScroller.offsetWidth === width) return;
+      width = transcriptScroller.offsetWidth;
+      if (followBottomRef.current) transcriptScroller.scrollTop = transcriptScroller.scrollHeight;
+    });
+    observer.observe(transcriptScroller);
+    return () => observer.disconnect();
+  }, [transcriptScroller]);
+
   // ↓ button: re-arm follow intent, then scroll the DOM scroller to its true
   // bottom (NOT scrollToIndex, which lands short — see stickToBottomNow).
   const scrollToBottom = useCallback(() => {
