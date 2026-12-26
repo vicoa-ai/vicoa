@@ -104,9 +104,9 @@ export const defaultSteps: Step[] = [
       'Start Claude Code, Codex, or any of 40+ coding agents, each on its own git worktree, all on one workspace.',
     visual: (
       <div className="w-full space-y-3 rounded-xl border border-border bg-card p-4 text-sm">
-        <StatusRow agent="claude" branch="feat/payments" status="working" color="bg-green-500" />
-        <StatusRow agent="codex" branch="fix/login" status="waiting" color="bg-sky-400" />
-        <StatusRow agent="opencode" branch="main" status="idle" color="bg-muted-foreground/40" filled={false} />
+        <StatusRow agent="claude" branch="quote-replies" status="working" color="bg-green-500" />
+        <StatusRow agent="codex" branch="streak-freeze" status="waiting" color="bg-sky-400" />
+        <StatusRow agent="opencode" branch="faster-sync" status="idle" color="bg-muted-foreground/40" filled={false} />
       </div>
     ),
   },

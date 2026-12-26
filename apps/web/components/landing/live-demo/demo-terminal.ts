@@ -1,6 +1,37 @@
-import { AGENT_NAMES, type DemoState, type DemoWorktree } from './demo-state';
+import { MESSAGE_LIST, QUOTE_MENU } from './demo-content';
+import { AGENT_NAMES, baseName, type DemoState, type DemoWorktree, type PanelTab } from './demo-state';
 
 const STATUS = { working: 'working', 'needs-you': 'awaiting input', unread: 'awaiting input', idle: 'idle' } as const;
+
+const WATCHING = 'PASS  Waiting for file changes';
+
+/** What runs in a terminal of the demo, and prints more as its worktree's files change. */
+const RUNNING: Partial<Record<PanelTab, { command: string; start: string[]; edited: Record<string, string[]> }>> = {
+  'terminal:dev': {
+    command: 'pnpm dev',
+    start: ['▲ Next.js 15.5.7 (Turbopack)', '- Local:  http://localhost:3000', '✓ Ready in 1.2s', 'GET /dashboard 200 in 96ms'],
+    edited: {
+      [MESSAGE_LIST]: ['✓ Compiled in 62ms', 'GET /dashboard 200 in 41ms'],
+      [QUOTE_MENU]: ['✓ Compiled in 58ms', 'GET /dashboard 200 in 39ms'],
+    },
+  },
+  'terminal:test': {
+    command: 'pnpm test --watch',
+    start: ['✓ lib/quote.test.ts (9)', WATCHING],
+    edited: {
+      [MESSAGE_LIST]: [`RERUN  ${baseName(MESSAGE_LIST)}`, '✓ chat/message-list.test.tsx (24)', WATCHING],
+      [QUOTE_MENU]: [`RERUN  ${baseName(QUOTE_MENU)}`, '✓ chat/quote-menu.test.tsx (12)', '✓ chat/message-list.test.tsx (24)', WATCHING],
+    },
+  },
+};
+
+/** `start` is how many of the lines were there from the beginning. */
+export function runningIn(tab: PanelTab, { diffs, commits }: DemoWorktree): { command: string; lines: string[]; start: number } | null {
+  const running = RUNNING[tab];
+  if (!running) return null;
+  const more = Object.entries(running.edited).filter(([path]) => commits.length > 0 || diffs.some((d) => d.path === path));
+  return { command: running.command, lines: [...running.start, ...more.flatMap(([, lines]) => lines)], start: running.start.length };
+}
 
 /** The few commands the demo's terminal answers. */
 export function runDemoCommand(input: string, worktree: DemoWorktree, state: DemoState): string[] | 'clear' {

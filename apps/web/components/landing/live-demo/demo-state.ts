@@ -1,3 +1,4 @@
+import type { SkyHourId } from '@/components/landing/sky';
 import { SCRIPTED } from './demo-content';
 
 /**
@@ -7,6 +8,9 @@ import { SCRIPTED } from './demo-content';
 
 export type AgentId = 'claude' | 'codex' | 'opencode' | 'gemini';
 export type ProjectId = 'vicoa' | 'habit-rewards';
+export type PersonId = 'nick' | 'maya';
+/** Who can own a task and write on it. */
+export type Principal = PersonId | AgentId;
 
 export type ToolName = 'Read' | 'Edit' | 'Write' | 'Bash' | 'Grep';
 
@@ -19,12 +23,13 @@ export type DiffLine = { kind: 'same' | 'add' | 'del'; text: string };
 export type DemoDiff = { path: string; isNew?: boolean; staged?: boolean; lines: DiffLine[] };
 export type DemoPr = { number: number; title: string; state: 'open' | 'merged' };
 
-/** Words picked from a reply or a diff, with what you want to say about them. */
-export type DemoQuote = { text: string; comment?: string };
+/** Words picked from a reply or a file, with what you want to say about them. */
+export type DemoQuote = { text: string; source?: string; comment?: string };
 
 export type DemoItem =
-  | { kind: 'user'; text: string; quote?: DemoQuote }
-  /** `**bold**`, `` `code` ``, `[[path]]` for a file, and lines starting with `- `. */
+  /** `from` is Nick when it is left out. */
+  | { kind: 'user'; text: string; quotes?: DemoQuote[]; from?: PersonId }
+  /** `**bold**`, `` `code` ``, `[[path]]` for a file, `@name`, and lines starting with `- `. */
   | { kind: 'text'; text: string }
   /** `diff` and `pr` reach the worktree when the step is played. */
   | { kind: 'tool'; name: ToolName; detail: string; plus?: number; minus?: number; diff?: DemoDiff; pr?: DemoPr }
@@ -37,6 +42,8 @@ export type DemoWorktree = {
   id: string;
   project: ProjectId;
   branch: string;
+  /** Nick’s MacBook Pro when it is left out. */
+  machine?: string;
   pr: DemoPr | null;
   diffs: DemoDiff[];
   commits: string[];
@@ -60,10 +67,19 @@ export type DemoSession = {
 export type TaskStatus = 'backlog' | 'todo' | 'in_progress' | 'in_review' | 'done';
 export type LabelId = 'feature' | 'bug' | 'improvement' | 'growth';
 
+export type DemoEvent =
+  | { kind: 'comment'; from: Principal; text: string; time: string; likes: PersonId[] }
+  | { kind: 'activity'; from: Principal; text: string; time: string }
+  | { kind: 'session'; sessionId: string };
+
 export type DemoTask = {
   id: string;
   project: ProjectId;
   title: string;
+  text: string;
+  branch?: string;
+  assignee: Principal | null;
+  events: DemoEvent[];
   status: TaskStatus;
   priority: 1 | 2 | 3 | 4;
   labels: LabelId[];
@@ -74,6 +90,7 @@ export type DemoAutomation = {
   id: string;
   project: ProjectId;
   title: string;
+  branch?: string;
   schedule: string;
   next: string;
   agent: AgentId;
@@ -83,20 +100,30 @@ export type DemoAutomation = {
 };
 
 export type DemoView = 'chat' | 'tasks' | 'automations' | 'new';
-/** `file:<path>` opens that file. */
-export type PanelTab = 'changes' | 'terminal' | `file:${string}`;
-export type PhoneScreen = 'sessions' | 'chat' | 'files' | 'changes' | 'tasks' | 'automations';
+/** `file:<path>` opens that file, `diff:<path>` what changed in it, `terminal:<name>` one with something running. */
+export type PanelTab = 'changes' | 'tasks' | 'terminal' | `terminal:${string}` | `file:${string}` | `diff:${string}`;
+export type PhoneScreen = 'lock' | 'sessions' | 'chat' | 'files' | 'changes' | 'tasks' | 'automations';
 
-export type DemoPanel = { open: boolean; tabs: PanelTab[]; active: PanelTab | null };
+export type DemoPane = { tabs: PanelTab[]; active: PanelTab | null };
+/** `below` is a second pane, under the first. */
+export type DemoPanel = DemoPane & { open: boolean; below?: DemoPane };
 
-/** What is highlighted: a line of a reply, or a line of a diff. */
-export type DemoSelection = { kind: 'reply'; text: string } | { kind: 'line'; path: string; line: number };
+/**
+ * What is highlighted: words of a reply, or a line of a file. `byHand` when the
+ * visitor picked it, and the comment field may take the keyboard.
+ */
+export type DemoSelection = { byHand?: boolean } & (
+  | { kind: 'reply'; text: string; /** In the message box already, waiting for a comment. */ added?: boolean }
+  | { kind: 'line'; path: string; line: number }
+);
 
 export type TypingField = 'message' | 'comment' | 'commit';
 
 export type DemoState = {
   view: DemoView;
   panel: DemoPanel;
+  /** The side panel of each worktree that isn't on screen. */
+  panels: Partial<Record<string, DemoPanel>>;
   phone: PhoneScreen;
   activeId: string;
   worktrees: DemoWorktree[];
@@ -104,37 +131,52 @@ export type DemoState = {
   tasks: DemoTask[];
   automations: DemoAutomation[];
   automationId: string;
+  /** The task whose page is open, instead of the board. */
+  taskId: string | null;
+  /** The list of who a task can go to is open. */
+  assigning: boolean;
   /** Counts sessions and tasks made in the demo, for their ids. */
   created: number;
   /** The push notification on the phone. */
-  notice: { sessionId: string; reason: 'input' | 'done' } | null;
+  notice: { sessionId: string; at: string } | null;
+  /** What the phone's clock says, and the sky when it isn't the scene's own. */
+  clock: string;
+  hour: SkyHourId | null;
   selection: DemoSelection | null;
   /** Waiting in the message box of the active session. */
-  quote: DemoQuote | null;
+  quotes: DemoQuote[];
   /** What the tour is typing, and where. */
   typing: { field: TypingField; text: string } | null;
   /** The worktree whose pull request card is open. */
   prCard: string | null;
 };
 
-export type DemoScene = Partial<Pick<DemoState, 'view' | 'panel' | 'phone' | 'activeId' | 'automationId'>> & {
+export type DemoScene = Partial<Pick<DemoState, 'view' | 'panel' | 'phone' | 'activeId' | 'automationId' | 'taskId' | 'clock'>> & {
   /** Sessions this scene needs finished before it starts. */
   settle?: string[];
+  /** A session that has yet to ask its question. */
+  asks?: string;
 };
 
 export type DemoAction =
   | { type: 'tick' }
   | { type: 'open-session'; id: string }
   | { type: 'open-view'; view: DemoView }
-  | { type: 'open-tab'; tab: PanelTab }
+  /** One that is open already stays where it is. */
+  | { type: 'open-tab'; tab: PanelTab; below?: boolean }
+  /** Between a file and its diff, in the same tab. */
+  | { type: 'toggle-diff'; path: string }
   | { type: 'close-tab'; tab: PanelTab }
-  | { type: 'new-tab' }
+  | { type: 'new-tab'; below?: boolean }
   | { type: 'toggle-panel' }
   | { type: 'open-phone'; screen: PhoneScreen }
   | { type: 'select'; selection: DemoSelection | null }
-  | { type: 'quote'; quote: DemoQuote | null }
+  /** `ask` keeps the words selected, for a comment on them. */
+  | { type: 'add-quote'; quote: DemoQuote; ask?: boolean; byHand?: boolean }
+  | { type: 'comment-quote'; comment: string }
+  | { type: 'remove-quote'; index: number }
   | { type: 'answer'; id: string; option: number }
-  | { type: 'send'; id: string; text: string }
+  | { type: 'send'; id: string; text: string; from?: PersonId }
   | { type: 'type'; field: TypingField; text: string }
   | { type: 'stop-typing' }
   | { type: 'stage'; worktree: string; path: string }
@@ -142,10 +184,17 @@ export type DemoAction =
   | { type: 'pr-card'; worktree: string | null }
   | { type: 'start-session'; agent: AgentId; prompt: string; project: ProjectId }
   | { type: 'add-task'; title: string; status: TaskStatus }
-  | { type: 'start-task'; id: string; agent: AgentId }
+  | { type: 'open-task'; id: string | null }
+  | { type: 'pick-assignee'; open: boolean }
+  /** A task given to an agent starts by itself. */
+  | { type: 'assign'; id: string; to: Principal | null }
+  /** One that mentions an agent puts it to work. */
+  | { type: 'comment'; id: string; text: string; from?: PersonId }
+  | { type: 'like'; id: string; event: number }
   | { type: 'open-automation'; id: string }
   | { type: 'toggle-automation'; id: string }
-  | { type: 'run-automation'; id: string }
+  | { type: 'run-automation'; id: string; when?: string }
+  | { type: 'clock'; time: string; hour?: SkyHourId }
   | { type: 'dismiss-notice' }
   | { type: 'set-scene'; scene: DemoScene }
   | { type: 'reset'; state: DemoState };
@@ -157,13 +206,24 @@ export const AGENT_NAMES: Record<AgentId, string> = {
   gemini: 'Gemini',
 };
 
+export const AGENTS: AgentId[] = ['claude', 'codex', 'opencode', 'gemini'];
+
+export const PEOPLE: Record<PersonId, { name: string; photo?: string }> = {
+  nick: { name: 'Nick', photo: '/images/demo/nick.webp' },
+  maya: { name: 'Maya', photo: '/images/demo/maya.webp' },
+};
+
+export const isAgent = (who: Principal): who is AgentId => who in AGENT_NAMES;
+export const nameOf = (who: Principal) => (isAgent(who) ? AGENT_NAMES[who] : PEOPLE[who].name);
+
 export const PROJECTS: Record<ProjectId, { name: string; folder: string; key: string; icon: string }> = {
   vicoa: { name: 'Vicoa', folder: 'vicoa', key: 'VIC', icon: '/images/demo/vicoa.webp' },
   'habit-rewards': { name: 'Habit Rewards', folder: 'habit-rewards', key: 'HAB', icon: '/images/demo/habit-rewards.webp' },
 };
 export const PROJECT_IDS: ProjectId[] = ['vicoa', 'habit-rewards'];
 
-export const filePath = (tab: PanelTab) => (tab.startsWith('file:') ? tab.slice(5) : null);
+export const filePath = (tab: PanelTab) => (/^(file|diff):/.test(tab) ? tab.slice(5) : null);
+export const isTerminal = (tab: PanelTab) => tab.startsWith('terminal');
 export const baseName = (path: string) => path.slice(path.lastIndexOf('/') + 1);
 
 export function worktreeOf(state: DemoState, session: DemoSession): DemoWorktree {
@@ -173,6 +233,29 @@ export function worktreeOf(state: DemoState, session: DemoSession): DemoWorktree
 export function openQuestion(session: DemoSession): Extract<DemoItem, { kind: 'question' }> | null {
   const last = session.items.at(-1);
   return last?.kind === 'question' && last.answer === null ? last : null;
+}
+
+/** Everyone who has written in a session. */
+export function writersOf(session: DemoSession): PersonId[] {
+  return [...new Set(session.items.flatMap((i) => (i.kind === 'user' ? [i.from ?? 'nick'] : [])))];
+}
+
+const lastText = (session: DemoSession) => session.items.findLast((i) => i.kind === 'text')?.text ?? '';
+
+/** What a push says: the question, or the start of the reply, without its markup. */
+export function noticeText(session: DemoSession): string {
+  const text = (openQuestion(session)?.question.prompt ?? lastText(session))
+    .replace(/\[\[([^\]]+)\]\]/g, (_, path: string) => baseName(path))
+    .replace(/\*\*|`|^- /gm, '')
+    .replace(/\n/g, ' ');
+  return text.length > 100 ? `${text.slice(0, 99).trimEnd()}…` : text;
+}
+
+const minutes = (clock: string) => clock.split(':').reduce((sum, part) => sum * 60 + Number(part), 0);
+
+export function agoLabel(at: string, now: string): string {
+  const passed = minutes(now) - minutes(at);
+  return passed >= 60 ? `${Math.floor(passed / 60)}h ago` : passed > 0 ? `${passed}m ago` : 'now';
 }
 
 function demoReply(agent: AgentId): DemoItem[] {
@@ -210,6 +293,11 @@ const patchWorktree = (state: DemoState, id: string, patch: (worktree: DemoWorkt
   worktrees: state.worktrees.map((w) => (w.id === id ? patch(w) : w)),
 });
 
+const patchTask = (state: DemoState, id: string, patch: (task: DemoTask) => DemoTask): DemoState => ({
+  ...state,
+  tasks: state.tasks.map((t) => (t.id === id ? patch(t) : t)),
+});
+
 /** An edit replaces the file's earlier diff, as git would show it. */
 function withDiff(diffs: DemoDiff[], diff: DemoDiff): DemoDiff[] {
   const at = diffs.findIndex((d) => d.path === diff.path);
@@ -225,18 +313,21 @@ function advance(state: DemoState, id: string): DemoState {
   const status: SessionStatus = next.kind === 'question' ? 'needs-you' : queue.length === 0 ? 'unread' : 'working';
   const played = patchSession(state, id, (s) => ({ ...s, items: [...s.items, next], queue, status, time: 'now' }));
   if (next.kind !== 'tool' || (!next.diff && !next.pr)) return played;
-  return patchWorktree(played, session.worktree, (w) => ({
-    ...w,
-    diffs: next.diff ? withDiff(w.diffs, next.diff) : w.diffs,
-    pr: next.pr ?? w.pr,
-  }));
+  return patchWorktree(played, session.worktree, (w) => {
+    const diffs = next.diff ? withDiff(w.diffs, next.diff) : w.diffs;
+    if (!next.pr) return { ...w, diffs };
+    // A pull request holds commits, so what was left is committed first.
+    return { ...w, pr: next.pr, diffs: [], commits: diffs.length > 0 ? [next.pr.title, ...w.commits] : w.commits };
+  });
 }
 
 const seen = (session: DemoSession): DemoSession => (session.status === 'unread' ? { ...session, status: 'idle' } : session);
 
+type NewSession = { project: ProjectId; agent: AgentId; prompt: string; title: string; branch?: string; machine?: string; from?: PersonId };
+
 function addSession(
   state: DemoState,
-  { project, agent, prompt, title }: { project: ProjectId; agent: AgentId; prompt: string; title: string },
+  { project, agent, prompt, title, branch = branchFromPrompt(title), machine, from }: NewSession,
 ): { state: DemoState; session: DemoSession } {
   const n = state.created + 1;
   const session: DemoSession = {
@@ -246,18 +337,70 @@ function addSession(
     worktree: `new-worktree-${n}`,
     status: 'working',
     time: 'now',
-    items: [{ kind: 'user', text: prompt }],
-    queue: demoReply(agent),
+    items: [{ kind: 'user', text: prompt, from }],
+    queue: SCRIPTED[prompt] ?? demoReply(agent),
     afterAnswer: [],
   };
-  const worktree: DemoWorktree = { id: session.worktree, project, branch: branchFromPrompt(title), pr: null, diffs: [], commits: [] };
+  const worktree: DemoWorktree = { id: session.worktree, project, branch, machine, pr: null, diffs: [], commits: [] };
   return {
     session,
     state: { ...state, created: n, sessions: [session, ...state.sessions], worktrees: [worktree, ...state.worktrees] },
   };
 }
 
+function startTask(state: DemoState, { id, project, title, branch }: DemoTask, agent: AgentId, prompt: string, from?: PersonId): DemoState {
+  const added = addSession(state, { project, title, branch, agent, prompt, from });
+  return patchTask(added.state, id, (t) => ({
+    ...t,
+    status: 'in_progress',
+    assignee: agent,
+    sessionId: added.session.id,
+    events: [...t.events, { kind: 'session', sessionId: added.session.id }],
+  }));
+}
+
+/** The agent says on the task what it did, and hands it over for review. */
+const reported = (task: DemoTask, session: DemoSession): DemoTask => ({
+  ...task,
+  status: 'in_review',
+  events: [
+    ...task.events,
+    { kind: 'comment', from: session.agent, text: lastText(session), time: 'now', likes: [] },
+    { kind: 'activity', from: session.agent, text: 'moved this from In Progress to In Review', time: 'now' },
+  ],
+});
+
+/** A message to a busy agent waits for its turn. */
+const send = (state: DemoState, id: string, item: Extract<DemoItem, { kind: 'user' }>): DemoState =>
+  patchSession(state, id, (s) => ({
+    ...s,
+    status: 'working',
+    items: [...s.items, item],
+    queue: [...s.queue, ...(SCRIPTED[item.text] ?? demoReply(s.agent))],
+  }));
+
+const MENTION = /@(claude code|claude|codex|opencode|gemini)\b\s*/i;
+
+export const AUTOMATION_MACHINE = 'Mac mini';
+
 const PANEL_CLOSED: DemoPanel = { open: false, tabs: [], active: null };
+
+const patchPane = (panel: DemoPanel, below: boolean, patch: (pane: DemoPane) => DemoPane): DemoPanel =>
+  below && panel.below ? { ...panel, below: patch(panel.below) } : { ...panel, ...patch(panel) };
+const isBelow = (panel: DemoPanel, tab: PanelTab) => panel.below?.tabs.includes(tab) ?? false;
+
+const without = ({ tabs, active }: DemoPane, gone: (tab: PanelTab) => boolean): DemoPane => {
+  const left = tabs.filter((t) => !gone(t));
+  return { tabs: left, active: active !== null && gone(active) ? (left.at(-1) ?? null) : active };
+};
+
+/** Each worktree has a side panel of its own. One that was never open takes over what makes sense there. */
+function movePanel(state: DemoState, from: DemoWorktree, to: DemoWorktree): Pick<DemoState, 'panel' | 'panels'> {
+  const { panel, panels } = state;
+  if (from.id === to.id) return { panel, panels };
+  const fresh = without(panel, (t) => t.startsWith('terminal:') || (from.project !== to.project && filePath(t) !== null));
+  return { panels: { ...panels, [from.id]: panel }, panel: panels[to.id] ?? { open: panel.open, ...fresh } };
+}
 
 export function demoReducer(state: DemoState, action: DemoAction): DemoState {
   switch (action.type) {
@@ -271,10 +414,11 @@ export function demoReducer(state: DemoState, action: DemoAction): DemoState {
       return {
         ...next,
         sessions: next.sessions.map((s) => (s.id === state.activeId && state.view === 'chat' ? seen(s) : s)),
-        notice: news ? { sessionId: news.id, reason: news.status === 'needs-you' ? 'input' : 'done' } : state.notice,
-        tasks: state.tasks.map((t) =>
-          t.status === 'in_progress' && t.sessionId !== null && finished.has(t.sessionId) ? { ...t, status: 'in_review' } : t,
-        ),
+        notice: news ? { sessionId: news.id, at: state.clock } : state.notice,
+        tasks: state.tasks.map((t) => {
+          const done = t.status === 'in_progress' && stopped.find((s) => s.id === t.sessionId && s.status === 'unread');
+          return done ? reported(t, done) : t;
+        }),
         automations: state.automations.map((a) =>
           a.runs.some((r) => r.running && finished.has(r.id))
             ? { ...a, runs: a.runs.map((r) => (finished.has(r.id) ? { ...r, running: false } : r)) }
@@ -285,42 +429,70 @@ export function demoReducer(state: DemoState, action: DemoAction): DemoState {
     case 'open-session': {
       const from = state.sessions.find((s) => s.id === state.activeId);
       const to = state.sessions.find((s) => s.id === action.id);
-      if (!to) return state;
-      const sameProject = from && worktreeOf(state, from).project === worktreeOf(state, to).project;
-      const tabs = sameProject ? state.panel.tabs : state.panel.tabs.filter((t) => !filePath(t));
-      const { active } = state.panel;
+      if (!from || !to) return state;
       return {
         ...patchSession(state, action.id, seen),
         view: 'chat',
         phone: 'chat',
         activeId: action.id,
         notice: state.notice?.sessionId === action.id ? null : state.notice,
-        panel: { ...state.panel, tabs, active: active && !tabs.includes(active) ? (tabs.at(-1) ?? null) : active },
+        ...movePanel(state, worktreeOf(state, from), worktreeOf(state, to)),
         selection: null,
-        quote: to === from ? state.quote : null,
+        quotes: to === from ? state.quotes : [],
       };
     }
     case 'open-view':
-      return { ...state, view: action.view, selection: null };
+      return { ...state, view: action.view, taskId: null, assigning: false, selection: null };
     case 'open-tab': {
-      const { tabs } = state.panel;
-      return { ...state, panel: { open: true, tabs: tabs.includes(action.tab) ? tabs : [...tabs, action.tab], active: action.tab } };
+      const { tab, below = false } = action;
+      const { panel } = state;
+      const opened = patchPane(panel, isBelow(panel, tab) || (below && !panel.tabs.includes(tab)), ({ tabs }) => ({
+        tabs: tabs.includes(tab) ? tabs : [...tabs, tab],
+        active: tab,
+      }));
+      return { ...state, panel: { ...opened, open: true } };
+    }
+    case 'toggle-diff': {
+      const { panel } = state;
+      const file: PanelTab = `file:${action.path}`;
+      const diff: PanelTab = `diff:${action.path}`;
+      const [from, to] = [panel.active, panel.below?.active].includes(diff) ? [diff, file] : [file, diff];
+      const switched = patchPane(panel, isBelow(panel, from), ({ tabs }) => ({
+        tabs: tabs.filter((t) => t !== to).map((t) => (t === from ? to : t)),
+        active: to,
+      }));
+      return { ...state, selection: null, panel: { ...switched, open: true } };
     }
     case 'close-tab': {
-      const tabs = state.panel.tabs.filter((t) => t !== action.tab);
-      const active = state.panel.active === action.tab ? (tabs.at(-1) ?? null) : state.panel.active;
-      return { ...state, panel: { ...state.panel, tabs, active } };
+      const { below, ...top } = patchPane(state.panel, isBelow(state.panel, action.tab), (pane) => without(pane, (t) => t === action.tab));
+      // The last tab takes its pane with it, unless it is the only one.
+      if (!below || below.tabs.length === 0) return { ...state, panel: top };
+      return { ...state, panel: top.tabs.length === 0 ? { open: top.open, ...below } : { ...top, below } };
     }
     case 'new-tab':
-      return { ...state, panel: { ...state.panel, open: true, active: null } };
+      return { ...state, panel: { ...patchPane(state.panel, action.below ?? false, ({ tabs }) => ({ tabs, active: null })), open: true } };
     case 'toggle-panel':
       return { ...state, panel: { ...state.panel, open: !state.panel.open } };
     case 'open-phone':
       return { ...state, phone: action.screen };
     case 'select':
       return { ...state, selection: action.selection };
-    case 'quote':
-      return { ...state, quote: action.quote, selection: null, typing: null };
+    case 'add-quote': {
+      const { quote, ask, byHand } = action;
+      return {
+        ...state,
+        quotes: [...state.quotes, quote],
+        selection: ask ? { kind: 'reply', text: quote.text, added: true, byHand } : null,
+        typing: null,
+      };
+    }
+    case 'comment-quote': {
+      const comment = action.comment.trim();
+      const quotes = comment ? state.quotes.map((q, i) => (i === state.quotes.length - 1 ? { ...q, comment } : q)) : state.quotes;
+      return { ...state, quotes, selection: null, typing: null };
+    }
+    case 'remove-quote':
+      return { ...state, quotes: state.quotes.filter((_, i) => i !== action.index), selection: null };
     case 'answer':
       return patchSession(state, action.id, (s) => {
         const question = openQuestion(s);
@@ -335,15 +507,11 @@ export function demoReducer(state: DemoState, action: DemoAction): DemoState {
       });
     case 'send': {
       const text = action.text.trim();
-      const quote = state.activeId === action.id ? state.quote : null;
-      if (!text && !quote) return state;
-      const script = SCRIPTED[text || (quote?.comment ?? '')];
-      return patchSession({ ...state, typing: null, quote: null, selection: null }, action.id, (s) => ({
-        ...s,
-        status: 'working',
-        items: [...s.items, quote ? { kind: 'user', text, quote } : { kind: 'user', text }],
-        queue: script ?? demoReply(s.agent),
-      }));
+      if (action.from && action.from !== 'nick') return text ? send(state, action.id, { kind: 'user', text, from: action.from }) : state;
+      const quotes = state.activeId === action.id ? state.quotes : [];
+      if (!text && quotes.length === 0) return state;
+      const item: DemoItem = quotes.length > 0 ? { kind: 'user', text, quotes } : { kind: 'user', text };
+      return send({ ...state, typing: null, quotes: [], selection: null }, action.id, item);
     }
     case 'type':
       return { ...state, typing: { field: action.field, text: action.text } };
@@ -370,25 +538,54 @@ export function demoReducer(state: DemoState, action: DemoAction): DemoState {
     case 'start-session': {
       const prompt = action.prompt.trim();
       if (!prompt) return state;
+      const left = state.sessions.find((s) => s.id === state.activeId);
+      const panels = left ? { ...state.panels, [left.worktree]: state.panel } : state.panels;
       const added = addSession(state, { project: action.project, agent: action.agent, prompt, title: titleFromPrompt(prompt) });
-      return { ...added.state, activeId: added.session.id, view: 'chat', phone: 'chat', panel: PANEL_CLOSED, quote: null, selection: null };
+      return { ...added.state, activeId: added.session.id, view: 'chat', phone: 'chat', panel: PANEL_CLOSED, panels, quotes: [], selection: null };
     }
     case 'add-task': {
       const title = action.title.trim();
       if (!title) return state;
       const n = state.created + 1;
-      const task: DemoTask = { id: `VIC-${60 + n}`, project: 'vicoa', title, status: action.status, priority: 2, labels: [], sessionId: null };
+      const task: DemoTask = { id: `VIC-${60 + n}`, project: 'vicoa', title, text: '', status: action.status, priority: 2, labels: [], assignee: null, events: [], sessionId: null };
       return { ...state, created: n, tasks: [task, ...state.tasks] };
     }
-    case 'start-task': {
+    case 'open-task':
+      return { ...state, view: 'tasks', taskId: action.id, assigning: false };
+    case 'pick-assignee':
+      return { ...state, assigning: action.open };
+    case 'assign': {
       const task = state.tasks.find((t) => t.id === action.id);
-      if (!task || task.sessionId !== null) return state;
-      const added = addSession(state, { project: task.project, agent: action.agent, prompt: task.title, title: task.title });
-      return {
-        ...added.state,
-        tasks: state.tasks.map((t) => (t.id === task.id ? { ...t, status: 'in_progress', sessionId: added.session.id } : t)),
-      };
+      const { to } = action;
+      if (!task || task.assignee === to) return { ...state, assigning: false };
+      const noted = patchTask({ ...state, assigning: false }, task.id, (t) => ({
+        ...t,
+        assignee: to,
+        events: [...t.events, { kind: 'activity', from: 'nick', text: to ? `assigned this to ${nameOf(to)}` : 'removed the assignee', time: 'now' }],
+      }));
+      return to && isAgent(to) && task.sessionId === null ? startTask(noted, task, to, task.title) : noted;
     }
+    case 'comment': {
+      const text = action.text.trim();
+      const task = state.tasks.find((t) => t.id === action.id);
+      if (!text || !task) return state;
+      const from = action.from ?? 'nick';
+      const noted = patchTask(state, task.id, (t) => ({ ...t, events: [...t.events, { kind: 'comment', from, text, time: 'now', likes: [] }] }));
+      const mentioned = MENTION.exec(text)?.[1].toLowerCase();
+      const agent = AGENTS.find((a) => mentioned?.startsWith(a));
+      if (!agent) return noted;
+      const prompt = text.replace(MENTION, '');
+      return task.sessionId === null ? startTask(noted, task, agent, prompt, from) : send(noted, task.sessionId, { kind: 'user', text: prompt, from });
+    }
+    case 'like':
+      return patchTask(state, action.id, (t) => ({
+        ...t,
+        events: t.events.map((e, i) =>
+          i === action.event && e.kind === 'comment'
+            ? { ...e, likes: e.likes.includes('nick') ? e.likes.filter((p) => p !== 'nick') : [...e.likes, 'nick'] }
+            : e,
+        ),
+      }));
     case 'open-automation':
       return { ...state, view: 'automations', automationId: action.id };
     case 'toggle-automation':
@@ -399,25 +596,30 @@ export function demoReducer(state: DemoState, action: DemoAction): DemoState {
     case 'run-automation': {
       const automation = state.automations.find((a) => a.id === action.id);
       if (!automation || automation.runs.some((r) => r.running)) return state;
-      const added = addSession(state, automation);
+      const added = addSession(state, { ...automation, machine: AUTOMATION_MACHINE });
       return {
         ...added.state,
         automations: state.automations.map((a) =>
           a.id === automation.id
-            ? { ...a, runs: [{ id: added.session.id, when: 'Just now', running: true }, ...a.runs].slice(0, 5) }
+            ? { ...a, runs: [{ id: added.session.id, when: action.when ?? 'Just now', running: true }, ...a.runs].slice(0, 5) }
             : a,
         ),
       };
     }
+    case 'clock':
+      return { ...state, clock: action.time, hour: action.hour ?? state.hour };
     case 'dismiss-notice':
       return state.notice ? { ...state, notice: null } : state;
     case 'set-scene': {
-      const { settle = [], ...open } = action.scene;
+      const { settle = [], asks, ...open } = action.scene;
       const settled = settle.reduce((now, id) => {
         const steps = now.sessions.find((s) => s.id === id)?.queue.length ?? 0;
         return Array.from({ length: steps }).reduce<DemoState>((s) => advance(s, id), now);
       }, state);
-      const next = { ...settled, typing: null, selection: null, quote: null, prCard: null, notice: null, ...open };
+      const asked = asks
+        ? patchSession(settled, asks, (s) => ({ ...s, status: 'working', items: s.items.slice(0, -2), queue: s.items.slice(-2) }))
+        : settled;
+      const next = { ...asked, typing: null, selection: null, quotes: [], prCard: null, notice: null, ...open };
       return next.view === 'chat' ? patchSession(next, next.activeId, seen) : next;
     }
     case 'reset':

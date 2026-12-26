@@ -50,20 +50,22 @@ export function LiveDemo({ children }: { children: ReactNode }) {
   const [state, dispatch] = useReducer(demoReducer, sceneState(SCENES[0]));
   // `run` counts up each time a scene is shown, so the same one can play again.
   const [shown, setShown] = useState({ index: 0, run: 0 });
-  // The tour goes from scene to scene; picking a tab plays only that one.
-  const [mode, setMode] = useState<'tour' | 'scene' | 'off'>('off');
+  // Goes from scene to scene, from whichever tab was picked, until someone
+  // uses the demo themselves.
+  const [touring, setTouring] = useState(false);
   const [visible, setVisible] = useState(false);
   const [phoneFirst, setPhoneFirst] = useState(false);
   const [aim, setAim] = useState<Aim | null>(null);
   const stageRef = useRef<HTMLDivElement>(null);
+  const tabsRef = useRef<HTMLDivElement>(null);
   const reported = useRef(false);
   const scene = SCENES[shown.index];
-  const playing = mode !== 'off' && visible;
+  const playing = touring && visible;
 
   useEffect(() => {
     const stage = stageRef.current;
     if (!stage) return;
-    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) setMode('tour');
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) setTouring(true);
     const sight = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting), { threshold: 0.25 });
     sight.observe(stage);
     return () => sight.disconnect();
@@ -76,10 +78,18 @@ export function LiveDemo({ children }: { children: ReactNode }) {
   }, [visible, shown]);
 
   useEffect(() => {
-    if (!state.notice) return;
+    // On a lock screen it stays until it is read.
+    if (!state.notice || state.phone === 'lock') return;
     const timer = setTimeout(() => dispatch({ type: 'dismiss-notice' }), NOTICE_MS);
     return () => clearTimeout(timer);
-  }, [state.notice]);
+  }, [state.notice, state.phone]);
+
+  // Keeps the tab in sight on a phone. Not scrollIntoView, which would scroll the page as well.
+  useEffect(() => {
+    const bar = tabsRef.current;
+    const tab = bar?.children[shown.index];
+    if (bar && tab instanceof HTMLElement) bar.scrollTo({ left: tab.offsetLeft - bar.clientWidth / 2 + tab.offsetWidth / 2, behavior: 'smooth' });
+  }, [shown.index]);
 
   const show = (index: number) => {
     dispatch({ type: 'reset', state: sceneState(SCENES[index]) });
@@ -97,16 +107,16 @@ export function LiveDemo({ children }: { children: ReactNode }) {
         dispatch(action);
       }, at),
     ]);
-    timers.push(setTimeout(() => (mode === 'tour' ? show((shown.index + 1) % SCENES.length) : setMode('off')), scene.ms));
+    timers.push(setTimeout(() => show((shown.index + 1) % SCENES.length), scene.ms));
     return () => {
       timers.forEach(clearTimeout);
       setAim(null);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- a scene is picked by `shown`
-  }, [playing, mode, shown]);
+  }, [playing, shown]);
 
   const takeOver = () => {
-    setMode('off');
+    setTouring(false);
     dispatch({ type: 'stop-typing' });
     if (reported.current) return;
     reported.current = true;
@@ -116,7 +126,7 @@ export function LiveDemo({ children }: { children: ReactNode }) {
   return (
     <div data-sky className="relative -mt-16 overflow-hidden pt-16">
       <div className="absolute inset-x-0 top-0 bottom-24 md:bottom-40">
-        <Sky hour={scene.hour} rise={0.3} />
+        <Sky hour={state.hour ?? scene.hour} rise={0.3} />
         <div className="absolute inset-x-0 top-0 h-[36rem] bg-linear-to-b from-[#030a26]/55 to-transparent" />
         <div className="absolute inset-x-0 bottom-0 h-72 bg-linear-to-t from-background to-transparent" />
       </div>
@@ -124,18 +134,15 @@ export function LiveDemo({ children }: { children: ReactNode }) {
       <div className="relative">{children}</div>
 
       <div className="relative flex items-center justify-center gap-1.5 px-3 pb-5">
-        <div className="site-bare flex max-w-full items-center gap-0.5 overflow-x-auto rounded-full bg-black/30 p-1 text-[13px] text-white backdrop-blur-xl">
+        <div ref={tabsRef} className="site-bare flex max-w-full items-center gap-0.5 overflow-x-auto rounded-full bg-black/30 p-1 text-[13px] text-white backdrop-blur-xl">
           {SCENES.map((s, i) => (
             <button
               key={s.id}
               type="button"
               aria-pressed={i === shown.index}
-              onClick={(e) => {
-                setMode('scene');
+              onClick={() => {
+                setTouring(true);
                 show(i);
-                // Not scrollIntoView, which would scroll the page as well.
-                const bar = e.currentTarget.parentElement;
-                bar?.scrollTo({ left: e.currentTarget.offsetLeft - bar.clientWidth / 2 + e.currentTarget.offsetWidth / 2, behavior: 'smooth' });
                 posthog.capture('landing_demo_scene_selected', { scene: s.id });
               }}
               className={cn(
@@ -151,15 +158,14 @@ export function LiveDemo({ children }: { children: ReactNode }) {
           ))}
           <button
             type="button"
-            aria-label={mode === 'tour' ? 'Pause the tour' : 'Play the tour'}
+            aria-label={touring ? 'Pause the tour' : 'Play the tour'}
             onClick={() => {
-              if (mode === 'tour') return setMode('off');
-              show(shown.index);
-              setMode('tour');
+              if (!touring) show(shown.index);
+              setTouring(!touring);
             }}
             className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-white/75 transition-colors hover:bg-white/15 hover:text-white"
           >
-            {mode === 'tour' ? <Pause className="size-3.5" /> : <Play className="size-3.5" />}
+            {touring ? <Pause className="size-3.5" /> : <Play className="size-3.5" />}
           </button>
         </div>
       </div>

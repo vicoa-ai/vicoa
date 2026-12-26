@@ -14,8 +14,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger
 } from '@/components/ui/dropdown-menu';
-import { GithubIcon } from '@/components/github-icon';
-import { GITHUB_REPO_URL } from '@/lib/constants/links';
 
 /** Whether a page's sky (`data-sky`) has scrolled out from under the header. */
 function usePastSky() {
@@ -147,16 +145,6 @@ export function NavigationHeader() {
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
-            <a
-              href={GITHUB_REPO_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="Vicoa on GitHub"
-              title="Vicoa is open source — star us on GitHub"
-              className="flex h-10 w-10 items-center justify-center rounded-full text-foreground/80 hover:bg-foreground/[0.06] hover:text-foreground transition-colors"
-            >
-              <GithubIcon className="h-5 w-5" />
-            </a>
             <div className="hidden md:flex">
               <UnifiedUserMenu variant="button" />
             </div>

@@ -76,6 +76,7 @@ uniform vec3 zenith, middle, horizon, far, near, cloud, glow;
 uniform vec2 light;
 uniform float stars;
 uniform float rise;
+uniform float east;
 
 float hash(vec2 p) {
   return fract(sin(p.x * 91.37 + p.y * 283.19) * 28411.73);
@@ -113,7 +114,8 @@ void main() {
   col += star * twinkle * stars * smoothstep(0.35, 0.9, uv.y) * 0.8;
 
   vec2 drift = vec2(time * 0.012, 0.0);
-  float body = fbm(vec2(q.x * 1.15, q.y * 3.4) + drift + fbm(q * 2.2 - drift) * 0.6);
+  vec2 place = q + vec2(east, 0.0);
+  float body = fbm(vec2(place.x * 1.15, q.y * 3.4) + drift + fbm(place * 2.2 - drift) * 0.6);
   float cover = smoothstep(0.52, 0.86, body) * smoothstep(0.2, 0.5, uv.y);
   col = mix(col, cloud, cover * 0.55);
 
@@ -121,8 +123,8 @@ void main() {
     float k = float(i) / 3.0;
     float base = 0.30 - 0.075 * float(i);
     float ridge = base
-      + 0.13 * (fbm(vec2(q.x * (1.1 + k * 0.7) + float(i) * 13.7, float(i) * 3.1)) - 0.45)
-      + 0.012 * noise(vec2(q.x * 18.0, float(i)));
+      + 0.13 * (fbm(vec2(place.x * (1.1 + k * 0.7) + float(i) * 13.7, float(i) * 3.1)) - 0.45)
+      + 0.012 * noise(vec2(place.x * 18.0, float(i)));
     float edge = smoothstep(ridge + 0.0016, ridge - 0.0016, uv.y);
     vec3 land = mix(far, near, pow(k, 0.8));
     land = mix(land, horizon, (1.0 - k) * 0.35 * smoothstep(ridge - 0.14, ridge, uv.y));
@@ -149,7 +151,7 @@ function compile(gl: WebGLRenderingContext, type: number, source: string): WebGL
   return gl.getShaderParameter(shader, gl.COMPILE_STATUS) ? shader : null;
 }
 
-type Painter = { paint: (values: number[], seconds: number) => void; dispose: () => void };
+type Painter = { paint: (values: number[], seconds: number, east?: number) => void; dispose: () => void };
 
 function createPainter(canvas: HTMLCanvasElement, rise: number): Painter | null {
   const gl = canvas.getContext('webgl', { antialias: false, alpha: false, powerPreference: 'low-power' });
@@ -176,10 +178,11 @@ function createPainter(canvas: HTMLCanvasElement, rise: number): Painter | null 
   const time = at('time');
   const light = at('light');
   const stars = at('stars');
+  const from = at('east');
   gl.uniform1f(at('rise'), rise);
 
   return {
-    paint(values, seconds) {
+    paint(values, seconds, east = 0) {
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.uniform2f(size, canvas.width, canvas.height);
       gl.uniform1f(time, seconds);
@@ -187,6 +190,7 @@ function createPainter(canvas: HTMLCanvasElement, rise: number): Painter | null 
       const rest = colors.length * 3;
       gl.uniform2f(light, values[rest], values[rest + 1]);
       gl.uniform1f(stars, values[rest + 2]);
+      gl.uniform1f(from, east);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     },
     dispose() {
@@ -291,4 +295,37 @@ export function Sky({
       style={{ background: skyGradient(SKY_HOURS[hour], rise) }}
     />
   );
+}
+
+let stillPainter: { canvas: HTMLCanvasElement; painter: Painter } | null | undefined;
+
+/** One painter for every still, as a browser only keeps so many WebGL contexts. */
+function sharedPainter() {
+  if (stillPainter === undefined) {
+    const canvas = document.createElement('canvas');
+    const painter = createPainter(canvas, 0);
+    stillPainter = painter && { canvas, painter };
+  }
+  return stillPainter;
+}
+
+/** The same sky, painted once. `east` moves along the ridge, so that two of them are not the same view. */
+export function SkyStill({ hour, east = 0, className }: { hour: SkyHourId; east?: number; className?: string }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const view = ref.current;
+    const shared = sharedPainter();
+    const picture = view?.getContext('2d');
+    if (!view || !shared || !picture) return;
+    const sizes = new ResizeObserver(() => {
+      if (view.clientWidth === 0) return;
+      shared.canvas.width = view.width = view.clientWidth;
+      shared.canvas.height = view.height = view.clientHeight;
+      shared.painter.paint(flatten(SKY_HOURS[hour]), 0, east);
+      picture.drawImage(shared.canvas, 0, 0);
+    });
+    sizes.observe(view);
+    return () => sizes.disconnect();
+  }, [hour, east]);
+  return <canvas ref={ref} aria-hidden className={cn('absolute inset-0 h-full w-full', className)} style={{ background: skyGradient(SKY_HOURS[hour], 0) }} />;
 }

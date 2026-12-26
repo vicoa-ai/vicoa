@@ -9,14 +9,20 @@ import { WorkingSpinner } from '@/components/dashboard/working-spinner';
 import { cn } from '@/lib/utils';
 import {
   baseName,
+  isAgent,
+  PEOPLE,
   PROJECTS,
+  writersOf,
   type AgentId,
   type DemoDiff,
   type DemoItem,
   type DemoPr,
   type DemoQuote,
   type DemoSession,
+  type DiffLine,
   type LabelId,
+  type PersonId,
+  type Principal,
   type ProjectId,
   type SessionStatus,
   type TaskStatus,
@@ -29,6 +35,27 @@ const WORD_MS = 30;
 
 export function AgentMark({ agent, size = 13, dim = false }: { agent: AgentId; size?: number; dim?: boolean }) {
   return <AgentTypeIcon agentTypeName={agent} size={size} whiteForOpenAI className={cn('shrink-0', dim && 'opacity-60')} />;
+}
+
+/** A photo or an initial in a disc. */
+export function PersonAvatar({ person, className }: { person: PersonId; className?: string }) {
+  const { name, photo } = PEOPLE[person];
+  const disc = cn('size-4 shrink-0 rounded-full', className);
+  if (photo) return <Image src={photo} alt="" width={128} height={128} className={disc} />;
+  return <span aria-hidden className={cn('flex items-center justify-center bg-[#b4557f] text-[9px] font-medium leading-none text-white', disc)}>{name[0]}</span>;
+}
+
+export function PrincipalMark({ who, className }: { who: Principal; className?: string }) {
+  if (!isAgent(who)) return <PersonAvatar person={who} className={className} />;
+  return <span aria-hidden className={cn('flex size-4 shrink-0 items-center justify-center', className)}><AgentMark agent={who} size={14} /></span>;
+}
+
+export function Faces({ people, className }: { people: PersonId[]; className?: string }) {
+  return (
+    <span className="flex -space-x-1">
+      {people.map((person) => <PersonAvatar key={person} person={person} className={cn('site-pop ring-1 ring-background', className)} />)}
+    </span>
+  );
 }
 
 export function ProjectIcon({ project, className }: { project: ProjectId; className?: string }) {
@@ -178,7 +205,7 @@ export const countDiffs = (diffs: DemoDiff[]) =>
 
 const TOOL_ICONS: Record<ToolName, typeof Eye> = { Read: Eye, Edit: Pencil, Write: Pencil, Bash: SquareTerminal, Grep: Search };
 
-type OpenFile = (path: string) => void;
+type OpenFile = (path: string, changed?: boolean) => void;
 
 function ToolRow({ item, boxed, onOpenFile }: { item: Extract<DemoItem, { kind: 'tool' }>; boxed: boolean; onOpenFile: OpenFile }) {
   const Icon = TOOL_ICONS[item.name];
@@ -199,7 +226,7 @@ function ToolRow({ item, boxed, onOpenFile }: { item: Extract<DemoItem, { kind: 
       {edits ? (
         <button
           type="button"
-          onClick={() => onOpenFile(item.detail)}
+          onClick={() => onOpenFile(item.detail, true)}
           className="flex min-w-0 cursor-pointer items-center gap-1.5 rounded border border-border px-1.5 py-px transition-colors hover:bg-foreground/[0.06]"
         >
           <span className="truncate">{baseName(item.detail)}</span>
@@ -265,10 +292,10 @@ function QuestionCard({ item, tour, onAnswer }: {
   );
 }
 
-const INLINE = /(\*\*[^*]+\*\*|`[^`]+`|\[\[[^\]]+\]\])/;
+const INLINE = /(\*\*[^*]+\*\*|`[^`]+`|\[\[[^\]]+\]\]|@(?:Claude Code|Codex|OpenCode|Gemini|Maya|Nick)\b)/;
 
 /** All of the text is laid out at once, so nothing below it moves as it fills in. */
-function RichText({ text, fresh, marked, onOpenFile }: { text: string; fresh: boolean; marked: string | null; onOpenFile: OpenFile }) {
+export function RichText({ text, fresh = false, marked = null, onOpenFile }: { text: string; fresh?: boolean; marked?: string | null; onOpenFile: OpenFile }) {
   let shown = 0;
   const word = (body: ReactNode, key: number | string, className?: string) => {
     const style: CSSProperties | undefined = fresh ? { animationDelay: `${shown * WORD_MS}ms` } : undefined;
@@ -278,6 +305,7 @@ function RichText({ text, fresh, marked, onOpenFile }: { text: string; fresh: bo
   const inline = (line: string) =>
     line.split(INLINE).flatMap((part, i) => {
       if (part.startsWith('**')) return word(part.slice(2, -2), i, 'font-medium');
+      if (part.startsWith('@')) return word(part, i, 'rounded bg-sky-500/15 px-1 py-px text-sky-700 dark:text-sky-300');
       if (part.startsWith('`')) return word(part.slice(1, -1), i, 'site-mono text-[0.92em] text-inline-code');
       if (part.startsWith('[[')) {
         const path = part.slice(2, -2);
@@ -319,8 +347,23 @@ function RichText({ text, fresh, marked, onOpenFile }: { text: string; fresh: bo
   );
 }
 
-function Item({ item, fresh, look, marked, tour, onAnswer, onOpenFile }: {
+/** A passage sent along with a message, and what was said about it. */
+function QuotedPassage({ quote }: { quote: DemoQuote }) {
+  return (
+    <div className="space-y-1">
+      <p className="border-l-2 border-foreground/25 pl-2.5 text-foreground/65">
+        {quote.source && <span className="block text-[0.88em] text-foreground/50">{quote.source}</span>}
+        <span className={cn(quote.source && 'site-mono text-[0.88em]')}>{quote.text}</span>
+      </p>
+      {quote.comment && <p>{quote.comment}</p>}
+    </div>
+  );
+}
+
+function Item({ item, byline, fresh, look, marked, tour, onAnswer, onOpenFile }: {
   item: DemoItem;
+  /** Who wrote it, once more than one person does. */
+  byline: PersonId | null;
   fresh: boolean;
   look: 'desktop' | 'phone';
   marked: string | null;
@@ -331,12 +374,16 @@ function Item({ item, fresh, look, marked, tour, onAnswer, onOpenFile }: {
   switch (item.kind) {
     case 'user':
       return (
-        <div className="flex justify-end py-1">
-          <div className="max-w-[85%] rounded-xl rounded-tr-sm border border-border bg-user-bubble px-4 py-2">
-            {item.quote && (
-              <p className={cn('border-l-2 border-foreground/25 pl-2.5 text-foreground/65', (item.text || item.quote.comment) && 'mb-1.5')}>{item.quote.text}</p>
-            )}
-            {item.text || item.quote?.comment}
+        <div className="flex flex-col items-end gap-1.5 py-1">
+          {byline && (
+            <span className="flex items-center gap-1.5 text-[0.85em] font-medium text-muted-foreground">
+              {PEOPLE[byline].name}
+              <PersonAvatar person={byline} />
+            </span>
+          )}
+          <div className="max-w-[85%] space-y-2.5 rounded-xl rounded-tr-sm border border-border bg-user-bubble px-4 py-2">
+            {item.text && <p>{item.text}</p>}
+            {item.quotes?.map((quote, i) => <QuotedPassage key={i} quote={quote} />)}
           </div>
         </div>
       );
@@ -376,11 +423,37 @@ export function Transcript({ session, look = 'desktop', marked = null, onAnswer,
     if (box) box.scrollTop = box.scrollHeight;
   }, [session.id, session.items.length, session.status]);
 
+  // It gets shorter when the message box grows, and the newest message stays in sight.
+  const atEnd = useRef(true);
+  useEffect(() => {
+    const box = boxRef.current;
+    if (!box) return;
+    const size = new ResizeObserver(() => {
+      if (atEnd.current) box.scrollTop = box.scrollHeight;
+    });
+    size.observe(box);
+    return () => size.disconnect();
+  }, []);
+
+  const shared = writersOf(session).length > 1;
+  const bylineOf = (item: DemoItem, i: number) => {
+    const before = session.items[i - 1];
+    if (!shared || item.kind !== 'user') return null;
+    const from = item.from ?? 'nick';
+    return before?.kind === 'user' && (before.from ?? 'nick') === from ? null : from;
+  };
+
   return (
-    <div ref={boxRef} className={cn('min-h-0 flex-1 space-y-3.5 overflow-y-auto', look === 'desktop' ? 'site-scroll' : 'site-bare', className)}>
+    <div
+      ref={boxRef}
+      onScroll={({ currentTarget: box }) => {
+        atEnd.current = box.scrollHeight - box.scrollTop - box.clientHeight < 24;
+      }}
+      className={cn('min-h-0 flex-1 space-y-3.5 overflow-y-auto', look === 'desktop' ? 'site-scroll' : 'site-bare', className)}
+    >
       {session.items.map((item, i) => (
         <div key={`${session.id}-${i}`} className={i >= shown.count && item.kind !== 'text' ? 'site-rise' : undefined}>
-          <Item item={item} fresh={i >= shown.count} look={look} marked={marked} tour={`${look}:submit`} onAnswer={onAnswer} onOpenFile={onOpenFile} />
+          <Item item={item} byline={bylineOf(item, i)} fresh={i >= shown.count} look={look} marked={marked} tour={`${look}:submit`} onAnswer={onAnswer} onOpenFile={onOpenFile} />
         </div>
       ))}
       {session.status === 'working' && (
@@ -415,10 +488,10 @@ export function useTyped(text: string | undefined, set: (value: string) => void)
 function QuoteChip({ quote, onRemove }: { quote: DemoQuote; onRemove: () => void }) {
   return (
     <span className="site-pop flex h-7 w-fit max-w-full items-center gap-1.5 rounded-full border border-border bg-foreground/[0.04] pl-2.5 pr-1 text-xs">
-      <MessageSquareQuote className="size-3.5 shrink-0 text-muted-foreground" />
-      <span className="max-w-[24ch] truncate">{quote.text}</span>
+      {quote.source ? <FileIcon path={quote.source.split(':')[0]} /> : <MessageSquareQuote className="size-3.5 shrink-0 text-muted-foreground" />}
+      <span className="max-w-[20ch] truncate">{quote.source ?? quote.text}</span>
       {quote.comment && (
-        <span className="max-w-[26ch] truncate border-l border-foreground/25 pl-1.5 text-muted-foreground">{quote.comment}</span>
+        <span className="max-w-[24ch] truncate border-l border-foreground/25 pl-1.5 text-muted-foreground">{quote.comment}</span>
       )}
       <button type="button" aria-label="Remove quote" onClick={onRemove} className="flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground">
         <X className="size-3" />
@@ -427,21 +500,52 @@ function QuoteChip({ quote, onRemove }: { quote: DemoQuote; onRemove: () => void
   );
 }
 
-export function Composer({ placeholder, label, onSend, typing, quote = null, onRemoveQuote, controls, tour, className }: {
+/** Beside what is picked: what you want to say about it. */
+export function CommentBox({ typing, focus, onDone, className }: { typing?: string; focus?: boolean; onDone: (comment: string) => void; className?: string }) {
+  const [text, setText] = useState('');
+  const inputRef = useRef<HTMLInputElement>(null);
+  useTyped(typing, setText);
+  useEffect(() => {
+    if (focus) inputRef.current?.focus({ preventScroll: true });
+  }, [focus]);
+  return (
+    <form
+      className={cn('site-rise flex items-center rounded-full border border-border bg-composer py-1 pl-3.5 pr-1 font-sans text-xs text-foreground shadow-lg', className)}
+      onSubmit={(e) => {
+        e.preventDefault();
+        onDone(text);
+      }}
+    >
+      <input
+        ref={inputRef}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        aria-label="Comment"
+        placeholder="Add optional comment"
+        className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground/60"
+      />
+      <button type="submit" aria-label="Add comment" data-tour="comment-done" className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary text-primary-foreground">
+        <Check className="size-3.5" />
+      </button>
+    </form>
+  );
+}
+
+export function Composer({ placeholder, label, onSend, typing, quotes = [], onRemoveQuote, controls, tour, className }: {
   placeholder: string;
   label: string;
   onSend: (text: string) => void;
   /** Text the tour is typing, one key at a time. */
   typing?: string;
-  quote?: DemoQuote | null;
-  onRemoveQuote?: () => void;
+  quotes?: DemoQuote[];
+  onRemoveQuote?: (index: number) => void;
   controls: ReactNode;
   tour?: string;
   className?: string;
 }) {
   const [text, setText] = useState('');
   useTyped(typing, setText);
-  const empty = !text.trim() && !quote;
+  const empty = !text.trim() && quotes.length === 0;
   const send = () => {
     if (empty) return;
     onSend(text);
@@ -455,7 +559,11 @@ export function Composer({ placeholder, label, onSend, typing, quote = null, onR
         send();
       }}
     >
-      {quote && onRemoveQuote && <QuoteChip quote={quote} onRemove={onRemoveQuote} />}
+      {quotes.length > 0 && (
+        <div className="mb-2.5 flex flex-wrap gap-1.5">
+          {quotes.map((quote, i) => <QuoteChip key={i} quote={quote} onRemove={() => onRemoveQuote?.(i)} />)}
+        </div>
+      )}
       <textarea
         rows={1}
         value={text}
@@ -468,7 +576,7 @@ export function Composer({ placeholder, label, onSend, typing, quote = null, onR
             send();
           }
         }}
-        className={cn('site-bare block field-sizing-content max-h-24 w-full resize-none bg-transparent outline-none placeholder:text-muted-foreground/60', quote && 'mt-2.5')}
+        className="site-bare block field-sizing-content max-h-24 w-full resize-none bg-transparent outline-none placeholder:text-muted-foreground/60"
       />
       <div className="mt-3 flex items-center gap-1">
         {controls}
@@ -513,8 +621,16 @@ export function Code({ code }: { code: string }) {
 
 export const EDITOR = 'site-mono bg-[#fafafa] text-[12px] leading-[1.6] text-[#383a42] dark:bg-[#282c34] dark:text-[#abb2bf]';
 
-export function DiffLines({ diff, picked = null, onPick, below, className }: {
-  diff: DemoDiff;
+/** Lines worth showing when only the changes are: those next to one. */
+function nearChange(lines: DiffLine[], i: number): boolean {
+  return [i - 1, i, i + 1].some((at) => lines[at] && lines[at].kind !== 'same');
+}
+
+export function DiffLines({ path, lines, folded = false, picked = null, onPick, below, className }: {
+  path: string;
+  lines: DiffLine[];
+  /** Leaves out what is far from any change. */
+  folded?: boolean;
   picked?: number | null;
   onPick?: (line: number) => void;
   /** Drawn under the picked line. */
@@ -523,22 +639,27 @@ export function DiffLines({ diff, picked = null, onPick, below, className }: {
 }) {
   let number = 0;
   return (
-    <div className={cn('site-bare overflow-x-auto py-1', EDITOR, className)}>
+    <div className={cn('site-bare @container overflow-auto py-1', EDITOR, className)}>
       <div className="w-max min-w-full">
-        {diff.lines.map((line, i) => {
+        {lines.map((line, i) => {
           if (line.kind !== 'del') number += 1;
+          if (folded && !nearChange(lines, i)) {
+            return i > 0 && nearChange(lines, i - 1) && lines.slice(i).some((l) => l.kind !== 'same') ? (
+              <div key={i} className="my-1 border-t border-dashed border-foreground/20" />
+            ) : null;
+          }
           return (
             <Fragment key={i}>
               <div
                 role={onPick && 'button'}
                 tabIndex={onPick && 0}
                 aria-label={onPick && `Comment on line ${number}`}
-                data-tour={onPick && `line:${diff.path}:${i}`}
+                data-tour={onPick && `line:${path}:${i}`}
                 onClick={onPick && (() => onPick(i))}
                 onKeyDown={onPick && ((e) => e.key === 'Enter' && onPick(i))}
                 className={cn(
                   'flex whitespace-pre pr-3',
-                  onPick && 'cursor-pointer hover:brightness-110',
+                  onPick && 'cursor-pointer hover:bg-foreground/[0.05]',
                   line.kind === 'add' && 'bg-green-600/12 dark:bg-green-500/15',
                   line.kind === 'del' && 'bg-red-600/12 dark:bg-red-500/20',
                   picked === i && 'bg-sky-500/30 dark:bg-sky-500/30',

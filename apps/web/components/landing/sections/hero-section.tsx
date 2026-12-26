@@ -1,8 +1,8 @@
 'use client';
 
 import { DynamicPhrase } from '@/components/landing/sections/dynamic-phrase';
-import { SupportedAgents } from '@/components/landing/sections/supported-agents';
 import { HeroStats } from '@/components/landing/sections/hero-stats';
+import { SupportedAgents } from '@/components/landing/sections/supported-agents';
 import type { AuthUser } from '@/lib/auth/user';
 import { Terminal as TerminalIcon } from 'lucide-react';
 import Link from 'next/link';
@@ -114,11 +114,11 @@ export function HeroSection({
               </>
             )}
           </h1>
-          <p className="mx-auto mt-6 max-w-2xl text-base leading-relaxed text-pretty text-white/90 sm:text-lg">
+          <p className="mx-auto mt-6 max-w-3xl text-base leading-relaxed text-balance text-white/90 sm:text-lg">
             {subtitle ?? (
               <>
-                Claude Code, Codex, and any other coding agents running in parallel. Start them at
-                your desk, steer from your phone, get notified when one needs you.
+                The open-source workspace for Claude Code, Codex, and any other coding agent. Hand
+                them tasks, review what they did, and get a ping on your phone when one needs you.
               </>
             )}
           </p>

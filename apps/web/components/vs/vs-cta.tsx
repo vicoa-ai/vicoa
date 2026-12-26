@@ -4,6 +4,7 @@ import Link from 'next/link';
 import posthog from 'posthog-js';
 import { Button } from '@/components/ui/button';
 import { Sky } from '@/components/landing/sky';
+import { SITE_STATS } from '@/lib/constants/site-stats';
 
 interface VsCtaProps {
   /** Slug of the comparison page, for attribution (e.g. "happy"). */
@@ -37,7 +38,7 @@ export function VsCta({
       <Sky hour="night" />
 
       <div className="relative mx-auto max-w-2xl">
-        <p className="mb-5 text-sm text-white/75">Join 17,000+ developers</p>
+        <p className="mb-5 text-sm text-white/75">Join {SITE_STATS.developers} developers</p>
 
         <h2 className="text-3xl font-medium leading-tight text-white sm:text-4xl">
           {heading}

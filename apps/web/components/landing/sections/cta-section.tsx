@@ -3,13 +3,14 @@
 import Link from 'next/link';
 import posthog from 'posthog-js';
 import { Sky } from '@/components/landing/sky';
+import { SITE_STATS } from '@/lib/constants/site-stats';
 
 const BENEFITS = ['Easy setup', 'Works on any device', 'No credit card required'];
 
 export function CTASection({
   heading,
   subheading = 'Set up your fleet on the desktop, then steer them from any device.',
-  badge = 'Join 17,000+ developers',
+  badge = `Join ${SITE_STATS.developers} developers`,
 }: {
   /** Override the H2. Defaults to the homepage two-line headline. */
   heading?: React.ReactNode;

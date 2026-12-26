@@ -2,30 +2,11 @@
 
 import { useEffect, useState } from 'react';
 
-const locations = [
-  'from anywhere',
-  'from your phone',
-  'on your desktop',
-  'from the couch',
-  'on your commute',
-  'while waiting',
-  'in a taxi',
-  'on the train',
-  'at the airport',
-  'on the bus',
-  'during breaks',
-  'at the park',
-  'on the go',
-  'during chores',
-  'at the café',
-  'while traveling',
-  'on the bed',
-  'during errands',
-];
+const PHRASES = ['from anywhere', 'with your team', 'while you sleep'];
 
 const PHRASE_MS = 3600;
 
-export function DynamicPhrase({ phrases = locations }: { phrases?: string[] } = {}) {
+export function DynamicPhrase({ phrases = PHRASES }: { phrases?: string[] } = {}) {
   const [index, setIndex] = useState<number | null>(null);
 
   useEffect(() => {

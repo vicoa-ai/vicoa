@@ -1,6 +1,6 @@
 'use client';
 
-import { useLayoutEffect, useRef, useState, type Dispatch, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type Dispatch, type MouseEvent, type ReactNode } from 'react';
 import {
   ArrowUpRight, Check, ChevronDown, ChevronRight, Circle, CircleCheck, CirclePause, Clock, Columns3, Copy, Ellipsis, ExternalLink, Folder,
   FolderOpen, Folders, GitBranch, Kanban, Laptop, ListFilter, ListTodo, ListTree, MessageCirclePlus, MessageSquareQuote, Monitor, PanelLeft,
@@ -11,17 +11,18 @@ import { WorkingSpinner } from '@/components/dashboard/working-spinner';
 import { cn } from '@/lib/utils';
 import { DEMO_MODELS } from './demo-content';
 import {
-  AGENT_NAMES, PROJECT_IDS, PROJECTS, worktreeOf,
+  AGENT_NAMES, AGENTS, AUTOMATION_MACHINE, PROJECT_IDS, PROJECTS, worktreeOf, writersOf,
   type AgentId, type DemoAction, type DemoSession, type DemoState, type DemoTask, type DemoWorktree, type ProjectId, type TaskStatus,
 } from './demo-state';
 import {
-  AgentMark, Composer, countDiffs, DiffCount, LabelChip, prIcon, PriorityBars, PrMark, ProjectIcon, StatusMark, TASK_STATUSES, taskStatus, TaskStatusIcon, Transcript,
+  AgentMark, CommentBox, Composer, countDiffs, DiffCount, Faces, LabelChip, PersonAvatar, prIcon, PrincipalMark, PriorityBars, PrMark, ProjectIcon, StatusMark,
+  TASK_STATUSES, taskStatus, TaskStatusIcon, Transcript,
 } from './parts';
 import { SidePanel } from './side-panel';
+import { TaskDetails } from './task-details';
 
 type SurfaceProps = { state: DemoState; dispatch: Dispatch<DemoAction> };
 
-const AGENTS: AgentId[] = ['claude', 'codex', 'opencode', 'gemini'];
 const ROW = 'flex w-full cursor-pointer items-center rounded-md text-left transition-colors hover:bg-foreground/[0.06]';
 const ROW_SELECTED = 'bg-foreground/[0.08] dark:bg-foreground/10';
 const ICON_BUTTON = 'flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-foreground/75 transition-colors hover:bg-foreground/10 hover:text-foreground';
@@ -75,6 +76,7 @@ function WorktreeGroup({ worktree, state, dispatch }: SurfaceProps & { worktree:
             >
               <AgentMark agent={session.agent} size={12} />
               <span className="min-w-0 flex-1 truncate">{session.title}</span>
+              {writersOf(session).length > 1 && <Faces people={writersOf(session)} className="size-3.5 text-[8px]" />}
               <StatusMark status={session.status} time={session.time} />
             </button>
           ))}
@@ -150,7 +152,7 @@ function Sidebar({ state, dispatch }: SurfaceProps) {
           <UsageBar agent="codex" label="5h" used={62} />
         </div>
         <div className="flex items-center gap-2">
-          <span className="flex size-6 items-center justify-center rounded-full bg-teal-600 text-[11px] font-medium text-white">N</span>
+          <PersonAvatar person="nick" className="size-6" />
           <span className="flex-1 truncate">nick@vicoa.ai</span>
           <Settings aria-hidden className="size-4 text-muted-foreground" />
         </div>
@@ -226,11 +228,19 @@ function ComposerPicks({ agent, onAgent }: { agent: AgentId; onAgent?: () => voi
 
 type Spot = { x: number; y: number; text: string };
 
-/** Opens at the end of the selected words. */
-function SelectionMenu({ spot, onCopy, onQuote, onAsk }: { spot: Spot; onCopy: () => void; onQuote: () => void; onAsk: () => void }) {
+/** Opens at the end of the selected words. Once they are in the chat, it takes a comment on them. */
+function SelectionMenu({ spot, commenting, onCopy, onQuote, onAsk }: {
+  spot: Spot;
+  commenting: ReactNode;
+  onCopy: () => void;
+  onQuote: () => void;
+  onAsk: () => void;
+}) {
   const row = 'flex w-full cursor-pointer items-center gap-2.5 rounded px-2.5 py-1.5 text-left transition-colors hover:bg-foreground/10 [&>svg]:size-4';
+  if (commenting) return <div data-menu className="absolute z-20 w-72" style={{ left: Math.max(spot.x - 100, 12), top: spot.y }}>{commenting}</div>;
   return (
     <div
+      data-menu
       className="site-pop absolute z-20 w-44 origin-top-left rounded-lg border border-menu-border bg-menu p-1 text-[13px] shadow-xl"
       style={{ left: spot.x, top: spot.y }}
       onMouseDown={(e) => e.preventDefault()}
@@ -249,7 +259,7 @@ function SessionSummary({ worktree }: { worktree: DemoWorktree }) {
       <p><ProjectIcon project={worktree.project} />{project.name}</p>
       <p><FolderOpen className="size-4 text-muted-foreground" /><span className="truncate">~/{project.folder}/{worktree.branch}</span></p>
       <p><PrMark pr={worktree.pr} className="size-4" /><span className="flex-1 truncate">{worktree.branch}</span>{worktree.diffs.length > 0 && <DiffCount {...countDiffs(worktree.diffs)} />}</p>
-      <p><Laptop className="size-4 text-muted-foreground" />Nick’s MacBook Pro</p>
+      <p><Laptop className="size-4 text-muted-foreground" />{worktree.machine ?? 'Nick’s MacBook Pro'}</p>
     </div>
   );
 }
@@ -258,7 +268,9 @@ function ChatPane({ session, state, dispatch }: SurfaceProps & { session: DemoSe
   const paneRef = useRef<HTMLDivElement>(null);
   const [spot, setSpot] = useState<Spot | null>(null);
   const worktree = worktreeOf(state, session);
-  const marked = state.selection?.kind === 'reply' ? state.selection.text : null;
+  const selection = state.selection?.kind === 'reply' ? state.selection : null;
+  const marked = selection?.text ?? null;
+  const writers = writersOf(session);
 
   const place = (rect: DOMRect, text: string) => {
     const pane = paneRef.current;
@@ -273,17 +285,26 @@ function ChatPane({ session, state, dispatch }: SurfaceProps & { session: DemoSe
   };
 
   useLayoutEffect(() => {
-    if (!marked) return setSpot(null);
-    const rect = paneRef.current?.querySelector(`[data-tour="say:${marked}"]`)?.getBoundingClientRect();
+    if (!marked) return;
+    const rect = paneRef.current?.querySelector(`[data-tour="say:${CSS.escape(marked)}"]`)?.getBoundingClientRect();
     if (rect) place(rect, marked);
+    return () => setSpot((now) => (now?.text === marked ? null : now));
   }, [marked]);
 
-  const readSelection = () => {
+  const readSelection = (e: MouseEvent<HTMLElement>) => {
+    if (e.target instanceof Element && e.target.closest('[data-menu]')) return;
+    if (state.selection) dispatch({ type: 'select', selection: null });
     const picked = window.getSelection();
     const text = picked?.toString().trim() ?? '';
     if (!picked || text.length < 3 || !paneRef.current?.contains(picked.anchorNode)) return setSpot(null);
     const rects = picked.getRangeAt(0).getClientRects();
     if (rects.length > 0) place(rects[rects.length - 1], text);
+  };
+  // Pressing something else in the chat leaves the selected words, and their menu, behind.
+  const leaveSelection = (e: MouseEvent<HTMLElement>) => {
+    if (!(e.target instanceof Element) || e.target.closest('[data-menu]') || !e.target.closest('button')) return;
+    setSpot(null);
+    window.getSelection()?.removeAllRanges();
   };
   const finish = () => {
     setSpot(null);
@@ -298,6 +319,7 @@ function ChatPane({ session, state, dispatch }: SurfaceProps & { session: DemoSe
         <span className="ml-1 truncate text-sm">{session.title}</span>
         <Plus aria-hidden className="ml-4 size-4 shrink-0 text-foreground/75" />
         <span className="ml-auto flex items-center">
+          {writers.length > 1 && <span className="mr-1.5"><Faces people={writers} className="size-5 text-[10px]" /></span>}
           <Ellipsis aria-hidden className="mx-1.5 size-4 text-foreground/75" />
           <Share aria-hidden className="mx-1.5 size-4 text-foreground/75" />
           <ListTree aria-hidden className="mx-1.5 size-4 text-foreground/75" />
@@ -308,30 +330,38 @@ function ChatPane({ session, state, dispatch }: SurfaceProps & { session: DemoSe
           )}
         </span>
       </header>
-      <div ref={paneRef} onMouseUp={readSelection} className="@container relative flex min-h-0 flex-1 flex-col">
+      <div ref={paneRef} onMouseUp={readSelection} onClick={leaveSelection} className="@container relative flex min-h-0 flex-1 flex-col">
         {!state.panel.open && <SessionSummary worktree={worktree} />}
         <Transcript
           session={session}
           marked={marked}
           onAnswer={(option) => dispatch({ type: 'answer', id: session.id, option })}
-          onOpenFile={(path) => dispatch({ type: 'open-tab', tab: `file:${path}` })}
+          onOpenFile={(path, changed) =>
+            dispatch({ type: 'open-tab', tab: changed && worktree.diffs.some((d) => d.path === path) ? `diff:${path}` : `file:${path}` })
+          }
           className="px-[max(1.75rem,calc(50%-17rem))] py-4 text-sm leading-relaxed"
         />
         {spot && (
           <SelectionMenu
             spot={spot}
+            commenting={
+              selection?.added && (
+                <CommentBox
+                  typing={state.typing?.field === 'comment' ? state.typing.text : undefined}
+                  focus={selection.byHand}
+                  onDone={(comment) => dispatch({ type: 'comment-quote', comment })}
+                />
+              )
+            }
             onCopy={() => {
               void navigator.clipboard?.writeText(spot.text).catch(() => undefined);
               finish();
             }}
-            onQuote={() => {
-              finish();
-              dispatch({ type: 'quote', quote: { text: spot.text } });
-            }}
+            onQuote={() => dispatch({ type: 'add-quote', quote: { text: spot.text }, ask: true, byHand: true })}
             onAsk={() => {
               finish();
               dispatch({ type: 'open-view', view: 'new' });
-              dispatch({ type: 'quote', quote: { text: spot.text } });
+              dispatch({ type: 'add-quote', quote: { text: spot.text } });
             }}
           />
         )}
@@ -341,8 +371,8 @@ function ChatPane({ session, state, dispatch }: SurfaceProps & { session: DemoSe
         placeholder="Type messages, @files, #sessions or tasks, /skills or commands"
         onSend={(text) => dispatch({ type: 'send', id: session.id, text })}
         typing={state.typing?.field === 'message' ? state.typing.text : undefined}
-        quote={state.quote}
-        onRemoveQuote={() => dispatch({ type: 'quote', quote: null })}
+        quotes={state.quotes}
+        onRemoveQuote={(index) => dispatch({ type: 'remove-quote', index })}
         tour="send"
         className="mx-[max(1rem,calc(50%-18.5rem))] mb-4 rounded-[1.6rem] px-5 pb-3 pt-4 text-sm"
         controls={<ComposerPicks agent={session.agent} />}
@@ -364,7 +394,7 @@ function TaskCard({ task, session, dispatch }: { task: DemoTask; session?: DemoS
   const [picking, setPicking] = useState(false);
   const done = task.status === 'done';
   return (
-    <div className="group/card rounded-lg border border-border/60 bg-card px-2.5 py-3 shadow-xs transition-colors hover:border-foreground/20">
+    <div className="group/card relative rounded-lg border border-border/60 bg-card px-2.5 py-3 shadow-xs transition-colors hover:border-foreground/20">
       <div className="flex h-4 items-center gap-1.5 text-[11px] text-muted-foreground">
         <PriorityBars level={task.priority} />
         {task.id}
@@ -373,10 +403,9 @@ function TaskCard({ task, session, dispatch }: { task: DemoTask; session?: DemoS
             type="button"
             aria-label={`Start a session on ${task.id}`}
             title="Start session"
-            data-tour={`task:${task.id}`}
             aria-expanded={picking}
             onClick={() => setPicking(!picking)}
-            className="ml-auto flex size-5 cursor-pointer items-center justify-center rounded-md text-foreground/70 transition-colors hover:bg-foreground/10 hover:text-foreground"
+            className="relative z-10 ml-auto flex size-5 cursor-pointer items-center justify-center rounded-md text-foreground/70 transition-colors hover:bg-foreground/10 hover:text-foreground"
           >
             <Play className="size-3" />
           </button>
@@ -386,25 +415,33 @@ function TaskCard({ task, session, dispatch }: { task: DemoTask; session?: DemoS
             type="button"
             aria-label={`Open the session for ${task.id}`}
             onClick={() => dispatch({ type: 'open-session', id: session.id })}
-            className="site-pop ml-auto flex cursor-pointer items-center gap-1.5 rounded-full bg-foreground/[0.07] px-1.5 py-0.5 transition-colors hover:bg-foreground/15"
+            className="site-pop relative z-10 ml-auto flex cursor-pointer items-center gap-1.5 rounded-full bg-foreground/[0.07] px-1.5 py-0.5 transition-colors hover:bg-foreground/15"
           >
             <AgentMark agent={session.agent} size={11} />
             <StatusMark status={session.status} time={session.time} />
           </button>
         )}
       </div>
-      <p className={cn('mt-1.5 text-sm font-medium leading-snug', done && 'text-muted-foreground')}>{task.title}</p>
+      <button
+        type="button"
+        data-tour={`card:${task.id}`}
+        onClick={() => dispatch({ type: 'open-task', id: task.id })}
+        className={cn('mt-1.5 block cursor-pointer text-left text-sm font-medium leading-snug after:absolute after:inset-0', done && 'text-muted-foreground')}
+      >
+        {task.title}
+      </button>
       <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px]">
         <span className="mr-1 flex items-center gap-1.5"><ProjectIcon project={task.project} className="size-3.5" />{PROJECTS[task.project].name}</span>
         {task.labels.map((label) => <LabelChip key={label} label={label} />)}
+        {task.assignee && <span className="ml-auto"><PrincipalMark who={task.assignee} /></span>}
       </div>
       {picking && task.sessionId === null && (
-        <div className="site-rise mt-2.5 grid grid-cols-2 gap-1 border-t border-border pt-2.5 text-[11px]">
+        <div className="site-rise relative z-10 mt-2.5 grid grid-cols-2 gap-1 border-t border-border pt-2.5 text-[11px]">
           {AGENTS.map((agent) => (
             <button
               key={agent}
               type="button"
-              onClick={() => dispatch({ type: 'start-task', id: task.id, agent })}
+              onClick={() => dispatch({ type: 'assign', id: task.id, to: agent })}
               className="flex cursor-pointer items-center gap-1.5 rounded-md bg-foreground/[0.05] px-2 py-1 transition-colors hover:bg-foreground/10"
             >
               <AgentMark agent={agent} size={11} />
@@ -558,7 +595,7 @@ function AutomationsPane({ state, dispatch }: SurfaceProps) {
           <p className="mt-5 text-muted-foreground">Details</p>
           <div className={FIELDS}>
             <Field name="Runs in">New session each run</Field>
-            <Field name="Runs on">Mac mini<span className="size-1.5 rounded-full bg-success" /></Field>
+            <Field name="Runs on">{AUTOMATION_MACHINE}<span className="size-1.5 rounded-full bg-success" /></Field>
             <Field name="Project"><Folder className="size-3.5" />{PROJECTS[open.project].folder}<GitBranch className="ml-3 size-3.5" />New worktree</Field>
             <Field name="Agent"><AgentMark agent={open.agent} size={13} />{AGENT_NAMES[open.agent]}</Field>
             <Field name="Repeat"><Clock className="size-3.5" />{open.schedule}</Field>
@@ -622,9 +659,9 @@ function NewSessionPane({ state, dispatch }: SurfaceProps) {
         <Composer
           label="First message"
           placeholder="Type messages, @files, #sessions or tasks, /skills or commands"
-          onSend={(text) => dispatch({ type: 'start-session', agent, project, prompt: text.trim() || (state.quote?.text ?? '') })}
-          quote={state.quote}
-          onRemoveQuote={() => dispatch({ type: 'quote', quote: null })}
+          onSend={(text) => dispatch({ type: 'start-session', agent, project, prompt: text.trim() || (state.quotes[0]?.text ?? '') })}
+          quotes={state.quotes}
+          onRemoveQuote={(index) => dispatch({ type: 'remove-quote', index })}
           className="rounded-[1.6rem] px-5 pb-3 pt-4 text-sm"
           controls={<ComposerPicks agent={agent} onAgent={() => setAgent(AGENTS[(AGENTS.indexOf(agent) + 1) % AGENTS.length])} />}
         />
@@ -636,6 +673,7 @@ function NewSessionPane({ state, dispatch }: SurfaceProps) {
 /** Laid out at the app's own sizes, then drawn at `--fit` of them. */
 export function DesktopWindow({ state, dispatch, className }: SurfaceProps & { className?: string }) {
   const session = state.sessions.find((s) => s.id === state.activeId) ?? state.sessions[0];
+  const task = state.tasks.find((t) => t.id === state.taskId);
   return (
     <div
       role="region"
@@ -651,7 +689,8 @@ export function DesktopWindow({ state, dispatch, className }: SurfaceProps & { c
             <SidePanel worktree={worktreeOf(state, session)} state={state} dispatch={dispatch} />
           </>
         )}
-        {state.view === 'tasks' && <TasksPane state={state} dispatch={dispatch} />}
+        {state.view === 'tasks' && !task && <TasksPane state={state} dispatch={dispatch} />}
+        {state.view === 'tasks' && task && <TaskDetails key={task.id} task={task} state={state} dispatch={dispatch} />}
         {state.view === 'automations' && <AutomationsPane state={state} dispatch={dispatch} />}
         {state.view === 'new' && <NewSessionPane state={state} dispatch={dispatch} />}
       </div>

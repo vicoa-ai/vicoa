@@ -3,15 +3,15 @@
 import { useState, type Dispatch, type ReactNode } from 'react';
 import Image from 'next/image';
 import {
-  ChevronDown, ChevronLeft, ChevronRight, ChevronsDownUp, Circle, CirclePause, Clock, Ellipsis, Folder, FolderOpen, GitBranch, ListFilter, ListTodo,
-  MessageCircle, Mic, Play, Plus, RefreshCw, Search, Settings, User, X,
+  Camera, ChevronDown, ChevronLeft, ChevronRight, ChevronsDownUp, Circle, CirclePause, Clock, Ellipsis, Flashlight, Folder, FolderOpen, GitBranch, ListFilter,
+  ListTodo, Lock, MessageCircle, Mic, Play, Plus, RefreshCw, Search, Settings, User, X,
 } from 'lucide-react';
 import { WorkingSpinner } from '@/components/dashboard/working-spinner';
 import { UsageRing } from '@/components/usage/usage-ring';
 import { cn } from '@/lib/utils';
-import { DEMO_FILES } from './demo-content';
+import { DEMO_FILES, fileLines } from './demo-content';
 import {
-  AGENT_NAMES, baseName, filePath, PROJECT_IDS, PROJECTS, worktreeOf,
+  AGENT_NAMES, agoLabel, baseName, filePath, noticeText, PROJECT_IDS, PROJECTS, worktreeOf,
   type DemoAction, type DemoSession, type DemoState, type DemoWorktree, type PhoneScreen, type TaskStatus,
 } from './demo-state';
 import { AgentMark, Code, Composer, countDiff, DiffCount, DiffLines, EDITOR, FileIcon, LabelChip, PriorityBars, ProjectIcon, StatusMark, TASK_STATUSES, TaskStatusIcon, Transcript, taskStatus } from './parts';
@@ -23,10 +23,10 @@ const CARD = 'border border-black/[0.06] bg-white dark:border-white/[0.07] dark:
 const TAP = 'cursor-pointer transition-colors active:bg-foreground/10';
 const LIST = 'site-bare min-h-0 flex-1 overflow-y-auto px-4 pb-28';
 
-function StatusBar() {
+export function StatusBar({ time }: { time: string | null }) {
   return (
     <div aria-hidden className="flex h-[54px] shrink-0 items-center justify-between px-9 pt-3 text-[16px] font-semibold">
-      <span>9:41</span>
+      <span>{time}</span>
       <span className="flex items-center gap-1.5">
         <svg viewBox="0 0 17 11" className="h-3 fill-current"><rect y="7" width="3" height="4" rx="0.8" /><rect x="4.6" y="4.7" width="3" height="6.3" rx="0.8" /><rect x="9.2" y="2.4" width="3" height="8.6" rx="0.8" /><rect x="13.8" width="3" height="11" rx="0.8" /></svg>
         <svg viewBox="0 0 16 11" className="h-3 fill-none stroke-current" strokeWidth="1.9" strokeLinecap="round"><path d="M1.2 4a9.6 9.6 0 0 1 13.6 0M3.7 6.6a6 6 0 0 1 8.6 0" /><circle cx="8" cy="9.3" r="0.7" fill="currentColor" /></svg>
@@ -115,8 +115,8 @@ function ChatScreen({ session, state, dispatch }: SurfaceProps & { session: Demo
         placeholder="Type messages, @files, /skills"
         onSend={(text) => dispatch({ type: 'send', id: session.id, text })}
         typing={state.typing?.field === 'message' ? state.typing.text : undefined}
-        quote={state.view === 'chat' ? state.quote : null}
-        onRemoveQuote={() => dispatch({ type: 'quote', quote: null })}
+        quotes={state.view === 'chat' ? state.quotes : undefined}
+        onRemoveQuote={(index) => dispatch({ type: 'remove-quote', index })}
         className="mx-3 mb-8 rounded-[26px] border-black/[0.08] px-4 pb-2.5 pt-3.5 text-[15.5px] dark:border-white/10 dark:bg-[#1f2730]"
         controls={
           <span className="flex flex-1 items-center gap-0.5">
@@ -145,7 +145,7 @@ function PhoneFiles({ worktree, state, dispatch }: SurfaceProps & { worktree: De
           <FileIcon path={open.path} className="size-4" />
           {baseName(open.path)}
         </button>
-        <pre className={cn('site-bare min-h-0 flex-1 overflow-auto px-4 py-3 !text-[13px]', EDITOR)}><Code code={open.code} /></pre>
+        <pre className={cn('site-bare min-h-0 flex-1 overflow-auto px-4 py-3 !text-[13px]', EDITOR)}><Code code={fileLines(worktree, open.path).filter((l) => l.kind !== 'del').map((l) => l.text).join('\n')} /></pre>
       </div>
     );
   }
@@ -189,7 +189,7 @@ function PhoneChanges({ worktree }: { worktree: DemoWorktree }) {
               <span className="min-w-0 flex-1 truncate text-[13px] text-muted-foreground">{diff.path.slice(0, diff.path.lastIndexOf('/'))}</span>
               <DiffCount {...countDiff(diff)} />
             </button>
-            {open === diff.path && <div className="site-fade"><DiffLines diff={diff} className="!text-[12.5px]" /></div>}
+            {open === diff.path && <div className="site-fade"><DiffLines path={diff.path} lines={fileLines(worktree, diff.path)} folded className="!text-[12.5px]" /></div>}
           </div>
         ))}
       </div>
@@ -263,7 +263,7 @@ function TasksScreen({ state, dispatch }: SurfaceProps) {
                           <span className="ml-auto flex items-center">
                             {session && <button type="button" aria-label={`Open the session for ${task.id}`} onClick={() => dispatch({ type: 'open-session', id: session.id })} className={cn('flex items-center gap-1.5 rounded-full px-1.5 py-1', TAP)}><AgentMark agent={session.agent} size={15} /><StatusMark status={session.status} time="" /></button>}
                             {status === 'todo' && (
-                              <button type="button" aria-label={`Start a session on ${task.id}`} onClick={() => dispatch({ type: 'start-task', id: task.id, agent: 'claude' })} className={cn('flex size-7 items-center justify-center rounded-full bg-foreground/10 text-foreground', TAP)}>
+                              <button type="button" aria-label={`Start a session on ${task.id}`} onClick={() => dispatch({ type: 'assign', id: task.id, to: 'claude' })} className={cn('flex size-7 items-center justify-center rounded-full bg-foreground/10 text-foreground', TAP)}>
                                 <Play className="size-3.5" />
                               </button>
                             )}
@@ -322,30 +322,61 @@ const TABS: { screen: PhoneScreen; label: string; Icon: typeof Clock }[] = [
 function Notice({ state, dispatch }: SurfaceProps) {
   const session = state.sessions.find((s) => s.id === state.notice?.sessionId);
   if (!state.notice || !session) return null;
+  const locked = state.phone === 'lock';
   return (
     <button
       type="button"
+      data-tour="notice"
       onClick={() => dispatch({ type: 'open-session', id: session.id })}
-      className="site-drop absolute inset-x-3 top-[58px] z-20 flex cursor-pointer items-center gap-3 rounded-[24px] bg-white/85 px-3.5 py-3 text-left shadow-[0_12px_40px_rgb(0_0_0/0.35)] backdrop-blur-2xl dark:bg-[#3a4350]/85"
+      className={cn(
+        'absolute inset-x-2.5 z-20 flex cursor-pointer items-center gap-2.5 rounded-[22px] px-3 py-2.5 text-left backdrop-blur-2xl',
+        locked
+          ? 'site-rise bottom-[124px] bg-[#0a1536]/45 text-white'
+          : 'site-drop top-[56px] bg-white/85 shadow-[0_12px_40px_rgb(0_0_0/0.35)] dark:bg-[#3a4350]/85',
+      )}
     >
-      <Image src="/images/demo/vicoa.webp" alt="" width={40} height={40} className="rounded-[10px]" />
-      <span className="min-w-0 flex-1 text-[14px] leading-snug">
-        <span className="flex items-center justify-between gap-2 font-semibold">
-          <span className="truncate">{AGENT_NAMES[session.agent]} {state.notice.reason === 'input' ? 'needs your input' : 'is done'}</span>
-          <span className="text-[12px] font-normal text-foreground/60">now</span>
+      <Image src="/images/demo/vicoa.webp" alt="" width={32} height={32} className="rounded-[8px]" />
+      <span className="min-w-0 flex-1 text-[13px] leading-[1.35]">
+        <span className="flex items-baseline justify-between gap-2">
+          <span className="truncate font-semibold">{AGENT_NAMES[session.agent]} needs your input</span>
+          <span className="shrink-0 text-[11.5px] opacity-65">{agoLabel(state.notice.at, state.clock)}</span>
         </span>
-        <span className="block truncate">{session.title}</span>
+        <span className="line-clamp-2">{noticeText(session)}</span>
       </span>
     </button>
   );
 }
 
-/** Drawn at the size of a real phone, then shown at `--fit` of it. */
-export function Phone({ run, state, dispatch, className }: SurfaceProps & { run: number; className?: string }) {
-  const session = state.sessions.find((s) => s.id === state.activeId) ?? state.sessions[0];
-  const tabbed = state.phone === 'sessions' || state.phone === 'tasks' || state.phone === 'automations';
+function LockScreen({ state, dispatch }: SurfaceProps) {
+  const night = state.hour !== 'dawn';
+  const sky = 'absolute inset-0 transition-opacity duration-[1600ms]';
+  const round = 'flex size-[52px] items-center justify-center rounded-full bg-black/25 backdrop-blur-xl';
   return (
-    <div role="region" aria-label="Interactive demo of the Vicoa phone app" className={cn('h-[calc(868px*var(--fit))] w-[calc(414px*var(--fit))]', className)}>
+    <>
+      <span aria-hidden className={cn(sky, 'bg-[linear-gradient(to_bottom,#1d3f8f,#4d8fd6_48%,#f6cdb0_82%,#16264f)]')} />
+      <span aria-hidden className={cn(sky, 'bg-[linear-gradient(to_bottom,#04081c,#0c1c4c_55%,#1f3f86_85%,#070d22)]', !night && 'opacity-0')} />
+      <button
+        type="button"
+        aria-label="Unlock the phone"
+        onClick={() => dispatch({ type: 'open-phone', screen: state.view === 'automations' ? 'automations' : 'sessions' })}
+        className="relative flex flex-1 cursor-pointer flex-col items-center pt-[66px] text-white"
+      >
+        <Lock aria-hidden className="size-[18px]" />
+        <span className="mt-4 text-[19px] font-medium">Thursday, January 15</span>
+        <span className="text-[92px] font-semibold leading-none tracking-[-0.045em] tabular-nums">{state.clock}</span>
+        <span aria-hidden className="mb-11 mt-auto flex w-full justify-between px-11">
+          <span className={round}><Flashlight className="size-5" /></span>
+          <span className={round}><Camera className="size-5" /></span>
+        </span>
+      </button>
+    </>
+  );
+}
+
+/** Drawn at the size of a real phone, then shown at `--fit` of it. */
+export function PhoneFrame({ label, className, children }: { label: string; className?: string; children: ReactNode }) {
+  return (
+    <div role="region" aria-label={label} className={cn('h-[calc(868px*var(--fit))] w-[calc(414px*var(--fit))]', className)}>
       <div className="site-app relative h-[868px] w-[414px] origin-top-left scale-(--fit) text-left text-foreground">
         {['-left-[3px] top-[150px] h-8', '-left-[3px] top-[205px] h-16', '-left-[3px] top-[283px] h-16', '-right-[3px] top-[235px] h-24'].map((place) => (
           <span key={place} aria-hidden className={cn('absolute w-1.5 rounded-full bg-linear-to-b from-zinc-300 via-zinc-500 to-zinc-300', place)} />
@@ -354,36 +385,47 @@ export function Phone({ run, state, dispatch, className }: SurfaceProps & { run:
           <div className="h-full rounded-[62.5px] bg-black p-[8.5px]">
             <div className="relative flex h-full flex-col overflow-hidden rounded-[54px] bg-[#f5f6f8] dark:bg-[#151b23]">
               <span aria-hidden className="absolute left-1/2 top-3 z-30 h-[31px] w-[108px] -translate-x-1/2 rounded-full bg-black" />
-              <StatusBar />
-              <Notice state={state} dispatch={dispatch} />
-              <div key={`${run}-${tabbed ? state.phone : `${session.id}-${state.phone === 'chat'}`}`} className="site-fade flex min-h-0 flex-1 flex-col">
-                {state.phone === 'sessions' && <SessionsScreen state={state} dispatch={dispatch} />}
-                {state.phone === 'chat' && <ChatScreen session={session} state={state} dispatch={dispatch} />}
-                {(state.phone === 'files' || state.phone === 'changes') && <WorkspaceScreen worktree={worktreeOf(state, session)} state={state} dispatch={dispatch} />}
-                {state.phone === 'tasks' && <TasksScreen state={state} dispatch={dispatch} />}
-                {state.phone === 'automations' && <AutomationsScreen state={state} dispatch={dispatch} />}
-              </div>
-              {tabbed && (
-                <nav aria-label="Phone app" className="absolute bottom-7 left-1/2 z-10 flex -translate-x-1/2 gap-1 rounded-full border border-black/10 bg-white/80 p-1.5 shadow-[0_10px_30px_rgb(0_0_0/0.3)] backdrop-blur-xl dark:border-white/10 dark:bg-[#1c232c]/85">
-                  {TABS.map(({ screen, label, Icon }) => (
-                    <button
-                      key={screen}
-                      type="button"
-                      aria-label={label}
-                      aria-pressed={state.phone === screen}
-                      onClick={() => dispatch({ type: 'open-phone', screen })}
-                      className={cn('flex h-12 w-[58px] items-center justify-center rounded-full', TAP, state.phone === screen && 'bg-foreground/[0.12]')}
-                    >
-                      <Icon className="size-[22px]" />
-                    </button>
-                  ))}
-                </nav>
-              )}
-              <span aria-hidden className="absolute bottom-2 left-1/2 z-20 h-[5px] w-36 -translate-x-1/2 rounded-full bg-foreground/45" />
+              {children}
             </div>
           </div>
         </div>
       </div>
     </div>
+  );
+}
+
+export function Phone({ run, state, dispatch, className }: SurfaceProps & { run: number; className?: string }) {
+  const session = state.sessions.find((s) => s.id === state.activeId) ?? state.sessions[0];
+  const tabbed = state.phone === 'sessions' || state.phone === 'tasks' || state.phone === 'automations';
+  return (
+    <PhoneFrame label="Interactive demo of the Vicoa phone app" className={className}>
+      {state.phone === 'lock' && <LockScreen state={state} dispatch={dispatch} />}
+      <div className={state.phone === 'lock' ? 'absolute inset-x-0 top-0 text-white' : 'contents'}><StatusBar time={state.phone === 'lock' ? null : state.clock} /></div>
+      <Notice state={state} dispatch={dispatch} />
+      <div key={`${run}-${tabbed ? state.phone : `${session.id}-${state.phone === 'chat'}`}`} className={cn('site-fade flex min-h-0 flex-1 flex-col', state.phone === 'lock' && 'hidden')}>
+        {state.phone === 'sessions' && <SessionsScreen state={state} dispatch={dispatch} />}
+        {state.phone === 'chat' && <ChatScreen session={session} state={state} dispatch={dispatch} />}
+        {(state.phone === 'files' || state.phone === 'changes') && <WorkspaceScreen worktree={worktreeOf(state, session)} state={state} dispatch={dispatch} />}
+        {state.phone === 'tasks' && <TasksScreen state={state} dispatch={dispatch} />}
+        {state.phone === 'automations' && <AutomationsScreen state={state} dispatch={dispatch} />}
+      </div>
+      {tabbed && (
+        <nav aria-label="Phone app" className="absolute bottom-7 left-1/2 z-10 flex -translate-x-1/2 gap-1 rounded-full border border-black/10 bg-white/80 p-1.5 shadow-[0_10px_30px_rgb(0_0_0/0.3)] backdrop-blur-xl dark:border-white/10 dark:bg-[#1c232c]/85">
+          {TABS.map(({ screen, label, Icon }) => (
+            <button
+              key={screen}
+              type="button"
+              aria-label={label}
+              aria-pressed={state.phone === screen}
+              onClick={() => dispatch({ type: 'open-phone', screen })}
+              className={cn('flex h-12 w-[58px] items-center justify-center rounded-full', TAP, state.phone === screen && 'bg-foreground/[0.12]')}
+            >
+              <Icon className="size-[22px]" />
+            </button>
+          ))}
+        </nav>
+      )}
+      <span aria-hidden className={cn('absolute bottom-2 left-1/2 z-20 h-[5px] w-36 -translate-x-1/2 rounded-full', state.phone === 'lock' ? 'bg-white' : 'bg-foreground/45')} />
+    </PhoneFrame>
   );
 }

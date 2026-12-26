@@ -1,48 +1,63 @@
 'use client';
 
-import { useEffect, useRef, useState, type Dispatch, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type Dispatch } from 'react';
 import {
-  Check, ChevronDown, ChevronRight, ChevronsUpDown, Columns2, FileDiff, Files, Folder, FolderOpen, FolderTree, GitBranch, ListTodo, Maximize2,
-  Minus, PanelRight, Plus, RefreshCw, Search, SquareTerminal, X,
+  ChevronDown, ChevronRight, ChevronsUpDown, Columns2, ExternalLink, FileDiff, Files, Folder, FolderOpen, FolderTree, GitBranch, List, ListFilter,
+  ListTodo, Maximize2, Minus, PanelRight, Plus, RefreshCw, Search, SquareTerminal, X,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { DEMO_FILES, type DemoFile } from './demo-content';
-import { baseName, filePath, type DemoAction, type DemoDiff, type DemoState, type DemoWorktree, type PanelTab } from './demo-state';
-import { runDemoCommand } from './demo-terminal';
-import { Code, countDiff, DiffCount, DiffLines, EDITOR, FileIcon, useTyped } from './parts';
+import { DEMO_FILES, fileLines } from './demo-content';
+import {
+  baseName, filePath, isTerminal, PROJECTS,
+  type DemoAction, type DemoDiff, type DemoPane, type DemoPanel, type DemoState, type DemoTask, type DemoWorktree, type DiffLine, type PanelTab, type TaskStatus,
+} from './demo-state';
+import { runDemoCommand, runningIn } from './demo-terminal';
+import {
+  CommentBox, countDiff, DiffCount, DiffLines, FileIcon, PriorityBars, PrincipalMark, ProjectIcon, StatusMark, TASK_STATUSES, TaskStatusIcon, taskStatus, useTyped,
+} from './parts';
 
 type PanelProps = { worktree: DemoWorktree; state: DemoState; dispatch: Dispatch<DemoAction> };
 
 const ICON = 'size-3.5 shrink-0 text-foreground/75';
 
-/** Under the picked line of a diff: what you want to say about it. */
-function CommentBox({ typing, onDone }: { typing?: string; onDone: (comment: string) => void }) {
-  const [text, setText] = useState('');
-  useTyped(typing, setText);
+/** Lines of one file; pick one to comment on it and add it to the chat. */
+function PickableLines({ path, lines, folded, state, dispatch, className }: Omit<PanelProps, 'worktree'> & {
+  path: string;
+  lines: DiffLine[];
+  folded?: boolean;
+  className?: string;
+}) {
+  const { selection, typing } = state;
+  const picked = selection?.kind === 'line' && selection.path === path ? selection.line : null;
+  const addToChat = (comment: string) => {
+    if (picked === null || !lines[picked]) return;
+    const number = lines.slice(0, picked + 1).filter((l) => l.kind !== 'del').length;
+    dispatch({
+      type: 'add-quote',
+      quote: { text: lines[picked].text.trim(), source: `${baseName(path)}:${number}`, comment: comment.trim() || undefined },
+    });
+  };
   return (
-    <form
-      className="site-rise sticky left-10 my-1.5 flex w-[min(20rem,calc(100%-3rem))] items-center rounded-full border border-border bg-composer py-1 pl-3.5 pr-1 font-sans text-xs text-foreground shadow-lg"
-      onSubmit={(e) => {
-        e.preventDefault();
-        onDone(text.trim());
-      }}
-    >
-      <input
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        aria-label="Comment"
-        placeholder="Add optional comment"
-        className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground/60"
-      />
-      <button type="submit" aria-label="Add to chat" data-tour="comment-done" className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary text-primary-foreground">
-        <Check className="size-3.5" />
-      </button>
-    </form>
+    <DiffLines
+      path={path}
+      lines={lines}
+      folded={folded}
+      picked={picked}
+      onPick={(line) => dispatch({ type: 'select', selection: picked === line ? null : { kind: 'line', path, line, byHand: true } })}
+      below={
+        <CommentBox
+          typing={typing?.field === 'comment' ? typing.text : undefined}
+          focus={selection?.byHand}
+          onDone={addToChat}
+          className="sticky left-10 my-1.5 w-[min(20rem,calc(100cqw-3.25rem))]"
+        />
+      }
+      className={className}
+    />
   );
 }
 
 function ChangedFile({ diff, open, worktree, state, dispatch, onToggle }: PanelProps & { diff: DemoDiff; open: boolean; onToggle: () => void }) {
-  const picked = state.selection?.kind === 'line' && state.selection.path === diff.path ? state.selection.line : null;
   return (
     <div className="group/file">
       <div className="flex items-center transition-colors hover:bg-foreground/[0.04]">
@@ -63,20 +78,7 @@ function ChangedFile({ diff, open, worktree, state, dispatch, onToggle }: PanelP
       </div>
       <div className={cn('grid transition-[grid-template-rows] duration-300', open ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]')}>
         <div className="overflow-hidden">
-          <DiffLines
-            diff={diff}
-            picked={picked}
-            onPick={(line) => dispatch({ type: 'select', selection: picked === line ? null : { kind: 'line', path: diff.path, line } })}
-            below={
-              <CommentBox
-                typing={state.typing?.field === 'comment' ? state.typing.text : undefined}
-                onDone={(comment) => {
-                  const text = picked === null ? '' : diff.lines[picked].text.trim();
-                  dispatch({ type: 'quote', quote: { text: `${baseName(diff.path)}: ${text}`, comment: comment || undefined } });
-                }}
-              />
-            }
-          />
+          <PickableLines path={diff.path} lines={fileLines(worktree, diff.path)} folded state={state} dispatch={dispatch} />
         </div>
       </div>
     </div>
@@ -178,7 +180,7 @@ function ChangesTab(props: PanelProps) {
 type TreeRow = { path: string; name: string; depth: number; folder: boolean };
 
 /** Folders and files of the demo project, in the order the tree draws them. */
-export function treeRows(files: DemoFile[], folded: ReadonlySet<string> = new Set()): TreeRow[] {
+export function treeRows(files: { path: string }[], folded: ReadonlySet<string> = new Set()): TreeRow[] {
   const rows: TreeRow[] = [];
   const known = new Set<string>();
   const sorted = [...files].sort((a, b) => Number(!a.path.includes('/')) - Number(!b.path.includes('/')) || a.path.localeCompare(b.path));
@@ -195,33 +197,36 @@ export function treeRows(files: DemoFile[], folded: ReadonlySet<string> = new Se
   return rows;
 }
 
-function FileTab({ path, worktree, dispatch }: PanelProps & { path: string }) {
+function FileTab({ path, inDiff, worktree, state, dispatch }: PanelProps & { path: string; inDiff: boolean }) {
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set(['backend']));
-  const files = DEMO_FILES[worktree.project];
-  const file = files.find((f) => f.path === path);
+  const known = DEMO_FILES[worktree.project];
+  const files = [...known, ...worktree.diffs.filter((d) => !known.some((f) => f.path === d.path))];
   const change = (p: string) => worktree.diffs.find((d) => d.path === p);
   const touched = (folder: string) => worktree.diffs.some((d) => d.path.startsWith(`${folder}/`));
+  const lines = fileLines(worktree, path);
+  const shown = inDiff ? lines : lines.filter((l) => l.kind !== 'del').map(({ text }): DiffLine => ({ kind: 'same', text }));
   return (
     <>
       <div className="flex h-9 shrink-0 items-center gap-1 border-b border-border px-3">
         <span className="min-w-0 flex-1 truncate text-foreground/70 [direction:rtl]">
           <bdi>{path.split('/').slice(0, -1).map((p) => `${p} › `)}<span className="text-foreground">{baseName(path)}</span></bdi>
         </span>
-        <FileDiff aria-hidden className={cn(ICON, 'mx-1')} />
+        <button
+          type="button"
+          aria-label="View changes"
+          title={inDiff ? 'View file' : 'View changes'}
+          aria-pressed={inDiff}
+          data-tour="view-changes"
+          onClick={() => dispatch({ type: 'toggle-diff', path })}
+          className={cn('mx-1 flex size-6 cursor-pointer items-center justify-center rounded-md transition-colors hover:bg-foreground/10', inDiff && 'bg-foreground/12')}
+        >
+          <FileDiff className={ICON} />
+        </button>
         <FolderTree aria-hidden className={ICON} />
       </div>
       <div className="flex min-h-0 flex-1">
-        <div key={path} className={cn('site-bare site-fade min-w-0 flex-1 overflow-auto py-1.5', EDITOR)}>
-          <div className="w-max min-w-full">
-            {(file?.code ?? '').split('\n').map((line, i) => (
-              <div key={i} className="flex whitespace-pre pr-3">
-                <span className="w-9 shrink-0 select-none pr-3 text-right opacity-45">{i + 1}</span>
-                <span><Code code={line || ' '} /></span>
-              </div>
-            ))}
-          </div>
-        </div>
-        <div className="site-bare w-[192px] shrink-0 overflow-y-auto border-l border-border">
+        <PickableLines key={`${path}-${inDiff}`} path={path} lines={shown} state={state} dispatch={dispatch} className="site-fade min-w-0 flex-1" />
+        <div className="site-bare w-[168px] shrink-0 overflow-y-auto border-l border-border">
           <p className="flex h-8 items-center gap-2 border-b border-border px-2.5 text-muted-foreground/60"><Search className="size-3.5" />Search files</p>
           <div className="py-1.5">
             {treeRows(files, folded).map((row) => {
@@ -262,112 +267,232 @@ function FileTab({ path, worktree, dispatch }: PanelProps & { path: string }) {
   );
 }
 
+const OUTPUT: [RegExp, string][] = [
+  [/^(✓|PASS)/, 'text-emerald-300'],
+  [/^RERUN/, 'text-sky-300'],
+  [/^▲/, 'text-slate-100'],
+];
+
+function Output({ text, delay }: { text: string; delay?: number }) {
+  return (
+    <p
+      className={cn('whitespace-pre-wrap', OUTPUT.find(([start]) => start.test(text))?.[1] ?? 'text-slate-400', delay !== undefined && 'site-fade')}
+      style={delay ? { animationDelay: `${delay}ms` } : undefined}
+    >
+      {text}
+    </p>
+  );
+}
+
 type TerminalLine = { input?: string; output: string[] };
 
-function TerminalTab({ worktree, state }: PanelProps) {
+function TerminalTab({ tab, worktree, state }: PanelProps & { tab: PanelTab }) {
   const [lines, setLines] = useState<TerminalLine[]>([]);
   const [input, setInput] = useState('');
   const boxRef = useRef<HTMLDivElement>(null);
+  const running = runningIn(tab, worktree);
+  const printed = running?.lines.length;
   useEffect(() => {
     if (boxRef.current) boxRef.current.scrollTop = boxRef.current.scrollHeight;
-  }, [lines]);
+  }, [lines, printed]);
   const prompt = <><span className="text-sky-400">{worktree.branch}</span> <span className="text-emerald-400">❯</span></>;
   return (
     <div
       ref={boxRef}
-      className="site-mono site-bare min-h-0 flex-1 overflow-y-auto bg-[#14181f] p-3 text-[12px] leading-[1.7] text-slate-200"
+      className="site-mono site-bare min-h-0 flex-1 overflow-y-auto bg-[#161c24] p-3 text-[12px] leading-[1.7] text-slate-200"
       onClick={(e) => e.currentTarget.querySelector('input')?.focus({ preventScroll: true })}
     >
+      {running && (
+        <>
+          <p>{prompt} {running.command}</p>
+          {running.lines.map((text, i) => <Output key={i} text={text} delay={i < running.start ? undefined : ((i - running.start) % 4) * 110} />)}
+          <span aria-hidden className="mt-1 block h-[14px] w-[7px] bg-slate-300/80" />
+        </>
+      )}
       {lines.map((line, i) => (
         <div key={i}>
           <p>{prompt} {line.input}</p>
-          {line.output.map((text, j) => (
-            <p key={j} className={cn('whitespace-pre-wrap', text.startsWith('✓') ? 'text-emerald-300' : 'text-slate-400')}>{text}</p>
-          ))}
+          {line.output.map((text, j) => <Output key={j} text={text} />)}
         </div>
       ))}
-      <form
-        className="flex gap-[1ch]"
-        onSubmit={(e) => {
-          e.preventDefault();
-          const output = runDemoCommand(input, worktree, state);
-          setLines(output === 'clear' ? [] : [...lines, { input, output }]);
-          setInput('');
-        }}
-      >
-        <span className="shrink-0">{prompt}</span>
-        <input
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          aria-label="Terminal"
-          placeholder="type help"
-          autoCapitalize="off"
-          autoComplete="off"
-          spellCheck={false}
-          className="min-w-0 flex-1 bg-transparent caret-emerald-300 outline-none placeholder:text-slate-600"
-        />
-      </form>
+      {!running && (
+        <form
+          className="flex gap-[1ch]"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const output = runDemoCommand(input, worktree, state);
+            setLines(output === 'clear' ? [] : [...lines, { input, output }]);
+            setInput('');
+          }}
+        >
+          <span className="shrink-0">{prompt}</span>
+          <input
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            aria-label="Terminal"
+            placeholder="type help"
+            autoCapitalize="off"
+            autoComplete="off"
+            spellCheck={false}
+            className="min-w-0 flex-1 bg-transparent caret-emerald-300 outline-none placeholder:text-slate-600"
+          />
+        </form>
+      )}
     </div>
   );
 }
 
-function Launcher({ worktree, dispatch }: PanelProps) {
-  const card = 'flex h-20 cursor-pointer flex-col justify-between rounded-xl border border-border bg-foreground/[0.03] p-3.5 text-left text-sm transition-colors hover:bg-foreground/[0.08] [&>svg]:size-4';
-  const open = (tab: PanelTab) => () => dispatch({ type: 'open-tab', tab });
+/** The tasks of the worktree's project. */
+function TasksTab({ worktree, state, dispatch }: PanelProps) {
+  const [folded, setFolded] = useState<ReadonlySet<TaskStatus>>(new Set());
+  const tasks = state.tasks.filter((t) => t.project === worktree.project);
+  const [first] = useState(() => new Map(tasks.map((t) => [t.id, t.status])));
+  const agentOn = (task: DemoTask) => state.sessions.find((s) => s.id === task.sessionId);
   return (
-    <div className="grid grid-cols-2 gap-3 p-5 pt-10">
+    <>
+      <div className="flex h-9 shrink-0 items-center gap-3 border-b border-border px-3.5">
+        <span className="flex items-center gap-1.5"><ProjectIcon project={worktree.project} className="size-3.5" />{PROJECTS[worktree.project].name}</span>
+        <span className="flex items-center gap-1.5 text-muted-foreground"><ListFilter className="size-3.5" />Filter</span>
+        <span className="ml-auto flex items-center gap-1.5"><List className="size-3.5" />List</span>
+        <button
+          type="button"
+          aria-label="Open the Tasks page"
+          title="Open the Tasks page"
+          onClick={() => dispatch({ type: 'open-view', view: 'tasks' })}
+          className="flex size-6 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground"
+        >
+          <ExternalLink className="size-3.5" />
+        </button>
+      </div>
+      <div className="site-bare min-h-0 flex-1 space-y-1 overflow-y-auto p-2">
+        {TASK_STATUSES.map((status) => {
+          const inStatus = tasks.filter((t) => t.status === status);
+          if (inStatus.length === 0) return null;
+          const closed = folded.has(status);
+          return (
+            <div key={status}>
+              <button
+                type="button"
+                aria-expanded={!closed}
+                onClick={() => {
+                  const next = new Set(folded);
+                  if (!next.delete(status)) next.add(status);
+                  setFolded(next);
+                }}
+                className="flex h-9 w-full cursor-pointer items-center gap-2 rounded-lg bg-foreground/[0.05] px-3 text-left transition-colors hover:bg-foreground/[0.09]"
+              >
+                <ChevronRight className={cn('size-3 text-muted-foreground transition-transform', !closed && 'rotate-90')} />
+                <TaskStatusIcon status={status} />
+                <span className="font-medium">{taskStatus(status).label}</span>
+                <span className="text-muted-foreground">{inStatus.length}</span>
+              </button>
+              {!closed && inStatus.map((task) => {
+                const session = agentOn(task);
+                return (
+                  <button
+                    key={`${task.id}-${task.status}`}
+                    type="button"
+                    onClick={() => dispatch({ type: 'open-task', id: task.id })}
+                    className={cn(
+                      'flex h-9 w-full cursor-pointer items-center gap-2 rounded-md pl-3 pr-8 text-left text-[13px] transition-colors hover:bg-foreground/[0.06]',
+                      first.get(task.id) !== status && 'site-rise',
+                    )}
+                  >
+                    <PriorityBars level={task.priority} />
+                    <span className="shrink-0 text-[11px] text-muted-foreground">{task.id}</span>
+                    <span className={cn('min-w-0 flex-1 truncate', status === 'done' && 'text-muted-foreground line-through')}>{task.title}</span>
+                    {session && status !== 'done' && <StatusMark status={session.status} time="" />}
+                    {task.assignee && <PrincipalMark who={task.assignee} />}
+                  </button>
+                );
+              })}
+            </div>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
+function Launcher({ worktree, dispatch, below }: PanelProps & { below: boolean }) {
+  const card = 'flex h-20 cursor-pointer flex-col justify-between rounded-xl border border-border bg-foreground/[0.03] p-3.5 text-left text-sm transition-colors hover:bg-foreground/[0.08] [&>svg]:size-4';
+  const open = (tab: PanelTab) => () => dispatch({ type: 'open-tab', tab, below });
+  return (
+    <div className="site-bare grid min-h-0 flex-1 grid-cols-2 content-start gap-3 overflow-y-auto p-5">
       <button type="button" onClick={open(`file:${DEMO_FILES[worktree.project][0].path}`)} className={card}><Files />Files</button>
       <button type="button" onClick={open('terminal')} className={card}><SquareTerminal />Terminal</button>
-      <button type="button" onClick={() => dispatch({ type: 'open-view', view: 'tasks' })} className={card}><ListTodo />Tasks</button>
+      <button type="button" onClick={open('tasks')} className={card}><ListTodo />Tasks</button>
       <button type="button" onClick={open('changes')} className={card}><FileDiff />Changes</button>
     </div>
   );
 }
 
-function tabLabel(tab: PanelTab, worktree: DemoWorktree): ReactNode {
-  if (tab === 'changes') return <><FileDiff className="size-3.5 shrink-0" />Changes{worktree.diffs.length > 0 && <span>{worktree.diffs.length}</span>}</>;
-  if (tab === 'terminal') return <><SquareTerminal className="size-3.5 shrink-0" />Terminal</>;
+function TabLabel({ tab, worktree, panel }: { tab: PanelTab; worktree: DemoWorktree; panel: DemoPanel }) {
+  const icon = 'size-3.5 shrink-0';
+  if (tab === 'changes') return <><FileDiff className={icon} />Changes{worktree.diffs.length > 0 && <span>{worktree.diffs.length}</span>}</>;
+  if (tab === 'tasks') return <><ListTodo className={icon} />Tasks</>;
+  if (isTerminal(tab)) {
+    const number = [...panel.tabs, ...(panel.below?.tabs ?? [])].filter(isTerminal).indexOf(tab) + 1;
+    return <><SquareTerminal className={icon} /><span className="truncate">Terminal{number > 1 && ` ${number}`}</span></>;
+  }
   const path = filePath(tab) ?? '';
-  return <><FileIcon path={path} /><span className="truncate">{baseName(path)}</span></>;
+  return <>{tab.startsWith('diff:') ? <FileDiff className={icon} /> : <FileIcon path={path} />}<span className="truncate">{baseName(path)}</span></>;
+}
+
+/** A row of tabs and what the active one shows. */
+function Pane({ pane: { tabs, active }, below = false, ...props }: PanelProps & { pane: DemoPane; below?: boolean }) {
+  const { worktree, state, dispatch } = props;
+  const path = active && filePath(active);
+  return (
+    <div className={cn('flex min-h-0 flex-1 flex-col', below && 'border-t border-border')}>
+      <div className="flex h-11 shrink-0 items-center gap-1 border-b border-border px-1.5">
+        {tabs.map((tab) => (
+          <span key={tab} className={cn('site-fade group/tab flex h-8 min-w-0 items-center rounded-lg transition-colors', tab === active ? 'bg-foreground/10' : 'text-foreground/75 hover:bg-foreground/[0.05]')}>
+            <button type="button" aria-pressed={tab === active} data-tour={`tab:${tab}`} onClick={() => dispatch({ type: 'open-tab', tab })} className="flex h-full min-w-0 cursor-pointer items-center gap-1.5 pl-2.5">
+              <TabLabel tab={tab} worktree={worktree} panel={state.panel} />
+            </button>
+            <button type="button" aria-label="Close tab" onClick={() => dispatch({ type: 'close-tab', tab })} className="mx-1 cursor-pointer rounded p-0.5 text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground">
+              <X className="size-3" />
+            </button>
+          </span>
+        ))}
+        <button type="button" aria-label="Open a tab" onClick={() => dispatch({ type: 'new-tab', below })} className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors hover:bg-foreground/10">
+          <Plus className="size-4 text-foreground/75" />
+        </button>
+        {!below && (
+          <>
+            <Maximize2 aria-hidden className={cn(ICON, 'ml-auto mr-1.5')} />
+            <button type="button" aria-label="Hide side panel" onClick={() => dispatch({ type: 'toggle-panel' })} className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors hover:bg-foreground/10">
+              <PanelRight className="size-4 text-foreground/75" />
+            </button>
+          </>
+        )}
+      </div>
+      {active === null && <Launcher {...props} below={below} />}
+      {active === 'changes' && <ChangesTab key={worktree.id} {...props} />}
+      {active === 'tasks' && <TasksTab key={worktree.project} {...props} />}
+      {active && isTerminal(active) && <TerminalTab key={`${worktree.id}-${active}`} {...props} tab={active} />}
+      {path && <FileTab key={worktree.project} {...props} path={path} inDiff={active.startsWith('diff:')} />}
+    </div>
+  );
 }
 
 export function SidePanel(props: PanelProps) {
-  const { worktree, state, dispatch } = props;
-  const { open, tabs, active } = state.panel;
-  const path = active && filePath(active);
+  const { open, below, ...top } = props.state.panel;
+  const wide = [top.active, below?.active].some((tab) => tab && filePath(tab));
+  const width = wide ? 'w-[400px] @5xl:w-[440px] @6xl:w-[540px]' : 'w-[400px] @6xl:w-[460px]';
   return (
     <aside
       aria-hidden={!open}
       inert={!open}
       className={cn(
         'hidden shrink-0 overflow-hidden border-border bg-panel transition-[width] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] @3xl:block',
-        open ? 'w-[400px] border-l @6xl:w-[460px]' : 'w-0',
+        open ? cn('border-l', width) : 'w-0',
       )}
     >
-      <div className="flex h-full w-[400px] flex-col @6xl:w-[460px]">
-        <div className="flex h-11 shrink-0 items-center gap-1 border-b border-border px-1.5">
-          {tabs.map((tab) => (
-            <span key={tab} className={cn('site-fade group/tab flex h-8 min-w-0 items-center rounded-lg transition-colors', tab === active ? 'bg-foreground/10' : 'text-foreground/75 hover:bg-foreground/[0.05]')}>
-              <button type="button" aria-pressed={tab === active} onClick={() => dispatch({ type: 'open-tab', tab })} className="flex h-full min-w-0 cursor-pointer items-center gap-1.5 pl-2.5">
-                {tabLabel(tab, worktree)}
-              </button>
-              <button type="button" aria-label="Close tab" onClick={() => dispatch({ type: 'close-tab', tab })} className="mx-1 cursor-pointer rounded p-0.5 text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground">
-                <X className="size-3" />
-              </button>
-            </span>
-          ))}
-          <button type="button" aria-label="Open a tab" onClick={() => dispatch({ type: 'new-tab' })} className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors hover:bg-foreground/10">
-            <Plus className="size-4 text-foreground/75" />
-          </button>
-          <Maximize2 aria-hidden className={cn(ICON, 'ml-auto mr-1.5')} />
-          <button type="button" aria-label="Hide side panel" onClick={() => dispatch({ type: 'toggle-panel' })} className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors hover:bg-foreground/10">
-            <PanelRight className="size-4 text-foreground/75" />
-          </button>
-        </div>
-        {active === null && <Launcher {...props} />}
-        {active === 'changes' && <ChangesTab key={worktree.id} {...props} />}
-        {active === 'terminal' && <TerminalTab key={worktree.id} {...props} />}
-        {path && <FileTab key={worktree.project} {...props} path={path} />}
+      <div className={cn('flex h-full flex-col', width)}>
+        <Pane {...props} pane={top} />
+        {below && <Pane {...props} pane={below} below />}
       </div>
     </aside>
   );
