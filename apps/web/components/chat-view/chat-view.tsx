@@ -75,6 +75,7 @@ import {
   useSessionSummary,
 } from '@/components/dashboard/session-summary';
 import { SUMMARY_CHAT_LANE, type ChatLane } from '@/lib/session-summary';
+import { useLaneGlide } from './use-lane-glide';
 import { toAbsolutePath } from '@/lib/utils';
 import { RenameSessionDialog, DeleteSessionDialog } from '@/components/dashboard/session-dialogs';
 import { useArchiveSession } from '@/components/dashboard/archive-session';
@@ -2188,6 +2189,10 @@ export function ChatView({
   // scrollbar stays at the window's edge); what the transcript shows keeps to
   // the lane left of it.
   const chatLane = summary.docked ? SUMMARY_CHAT_LANE : null;
+  // In step with what moves: the card, or the side panel that takes or gives
+  // its room.
+  const cardComes = summary.docked === (summary.change === 'click');
+  useLaneGlide(sessionColumn, chatLane, summary.change === null ? null : cardComes ? 'panel-in' : 'panel-out');
 
   // The list's header, footer and item wrapper are module-level components;
   // what they show, and the lane they keep to, come through Virtuoso's
@@ -2611,7 +2616,7 @@ export function ChatView({
       {/* The transcript spans the column, so its scrollbar runs down the
           window's edge; the docked summary card sits over its top right, and
           the rows keep to the lane left of the card (`chatLane`). */}
-      <div className="relative flex min-h-0 flex-1 flex-col">
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-x-clip">
       {/* Messages Area - virtualized via react-virtuoso */}
       <FileLinkProvider
         cwd={instance?.project ?? null}
@@ -2627,7 +2632,7 @@ export function ChatView({
           // would otherwise render as just the bare vibing text). A freshly
           // spawned / still-working session reads as active work; an idle or
           // closed session shows the static "Session ready" card.
-          <div className="absolute inset-0" style={laneBox(chatLane)}>
+          <div data-lane="center" className="absolute inset-0" style={laneBox(chatLane)}>
             <SessionEmptyState
               // Only the prompt-started flow shows the active "Starting your
               // session" loader; a session with no prompt (or unknown origin,
@@ -2785,7 +2790,7 @@ export function ChatView({
       </div>
       </FindHighlightProvider>
       </FileLinkProvider>
-      {summary.docked && <SessionSummaryColumn>{summaryCard}</SessionSummaryColumn>}
+      <SessionSummaryColumn state={summary}>{summaryCard}</SessionSummaryColumn>
       </div>
 
       {/* Git Changes Button */}
@@ -2832,7 +2837,7 @@ export function ChatView({
             chatLane ? { paddingLeft: 16 + chatLane.left, paddingRight: 16 + chatLane.right } : undefined
           }
         >
-          <div className="max-w-4xl mx-auto">
+          <div data-lane="center" className="max-w-4xl mx-auto">
             {!composerClosed && permissionModeError && (
               <div
                 role="alert"

@@ -169,6 +169,8 @@ export function PromptRail({ prompts, scroller, laneLeft, onJump, onWheel }: Pro
   return (
     <div
       ref={setBox}
+      data-lane="start"
+      data-edge="start"
       className="pointer-events-none absolute inset-y-0 z-20 hidden pointer-fine:block"
       style={{ left, width: RAIL_WIDTH }}
     >

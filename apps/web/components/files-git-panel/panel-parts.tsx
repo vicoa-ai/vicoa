@@ -4,7 +4,8 @@ import { useCallback, useLayoutEffect, useRef, useState, type ReactNode, type Re
 import { AlertTriangle, Check, ChevronRight, Loader2, RotateCcw } from 'lucide-react';
 import { NO_DRAG } from '@/lib/app-region';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { Collapse } from '@/components/ui/collapse';
+import { Collapse, CollapseOf } from '@/components/ui/collapse';
+import { useChanged } from '@/lib/hooks/use-changed';
 import { cn } from '@/lib/utils';
 import { CommitsSection } from './commits-section';
 import type { OpenFile } from './file-tabs';
@@ -61,7 +62,7 @@ export function TipButton({
           aria-label={label}
           onClick={onClick}
           disabled={disabled}
-          className={`p-1 rounded hover:bg-muted hover:text-foreground disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent ${active ? 'bg-foreground/[0.1] text-foreground' : 'text-muted-foreground'} ${extraClass}`}
+          className={`p-1 rounded transition-colors hover:bg-muted hover:text-foreground disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent ${active ? 'bg-foreground/[0.1] text-foreground' : 'text-muted-foreground'} ${extraClass}`}
         >
           {children}
         </button>
@@ -89,6 +90,7 @@ export function GitMenuItem({
   active?: boolean;
   onClick: () => void;
 }) {
+  const ticked = useChanged(active ?? false);
   return (
     <button
       type="button"
@@ -97,7 +99,7 @@ export function GitMenuItem({
     >
       <span className="text-muted-foreground">{icon}</span>
       <span className="flex-1">{label}</span>
-      {active && <Check className="h-3.5 w-3.5 text-foreground" />}
+      {active && <Check className={cn('h-3.5 w-3.5 text-foreground', ticked && 'motion-pop-in')} />}
     </button>
   );
 }
@@ -169,37 +171,39 @@ export function DownloadBanner({
 }) {
   return (
     <>
-      {download.kind === 'downloading' && (
-        <div className="flex items-center gap-2 border-b border-border bg-muted/40 px-3 py-1.5 text-xs text-foreground flex-shrink-0">
-          <Loader2 className="h-3.5 w-3.5 flex-shrink-0 animate-spin" />
-          <span className="min-w-0 flex-1 truncate">
-            Downloading {basename(download.path)}
-            {download.total
-              ? ` · ${Math.floor((download.received / download.total) * 100)}%`
-              : '…'}
-          </span>
-          <button
-            onClick={onCancel}
-            className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-muted"
-          >
-            Cancel
-          </button>
-        </div>
-      )}
-      {download.kind === 'error' && (
-        <div className="motion-fade-in flex items-center gap-2 border-b border-red-300 bg-red-100 px-3 py-1.5 text-xs text-red-900 flex-shrink-0 dark:border-red-500/40 dark:bg-red-950/40 dark:text-red-200">
-          <AlertTriangle className="h-3.5 w-3.5 flex-shrink-0" />
-          <span className="min-w-0 flex-1">
-            Couldn’t download {basename(download.path)}: {download.message}
-          </span>
-          <button
-            onClick={onDismiss}
-            className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-red-500/20"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
+      <CollapseOf value={download.kind === 'downloading' ? download : null} className="flex-shrink-0">
+        {({ path, received, total }) => (
+          <div className="flex items-center gap-2 border-b border-border bg-muted/40 px-3 py-1.5 text-xs text-foreground flex-shrink-0">
+            <Loader2 className="h-3.5 w-3.5 flex-shrink-0 animate-spin" />
+            <span className="min-w-0 flex-1 truncate">
+              Downloading {basename(path)}
+              {total ? ` · ${Math.floor((received / total) * 100)}%` : '…'}
+            </span>
+            <button
+              onClick={onCancel}
+              className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-muted"
+            >
+              Cancel
+            </button>
+          </div>
+        )}
+      </CollapseOf>
+      <CollapseOf value={download.kind === 'error' ? download : null} className="flex-shrink-0">
+        {({ path, message }) => (
+          <div className="flex items-center gap-2 border-b border-red-300 bg-red-100 px-3 py-1.5 text-xs text-red-900 flex-shrink-0 dark:border-red-500/40 dark:bg-red-950/40 dark:text-red-200">
+            <AlertTriangle className="h-3.5 w-3.5 flex-shrink-0" />
+            <span className="min-w-0 flex-1">
+              Couldn’t download {basename(path)}: {message}
+            </span>
+            <button
+              onClick={onDismiss}
+              className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-red-500/20"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+      </CollapseOf>
     </>
   );
 }
@@ -223,7 +227,7 @@ export function FileBanners({
 }) {
   return (
     <>
-      {file.editing && file.externalChange && (
+      <Collapse open={file.editing && file.externalChange} className="flex-shrink-0">
         <div className="flex items-center gap-2 border-b border-amber-300 bg-amber-100 px-3 py-1.5 text-xs text-amber-900 flex-shrink-0 dark:border-amber-500/40 dark:bg-amber-950/40 dark:text-amber-200">
           <AlertTriangle className="h-3.5 w-3.5 flex-shrink-0" />
           <span className="min-w-0 flex-1">This file changed on disk since you opened it.</span>
@@ -240,13 +244,15 @@ export function FileBanners({
             Overwrite
           </button>
         </div>
-      )}
-      {file.saveError && (
-        <div className="motion-fade-in flex items-center gap-2 border-b border-red-300 bg-red-100 px-3 py-1.5 text-xs text-red-900 flex-shrink-0 dark:border-red-500/40 dark:bg-red-950/40 dark:text-red-200">
-          <AlertTriangle className="h-3.5 w-3.5 flex-shrink-0" />
-          <span className="min-w-0 flex-1">Couldn’t save: {saveErrorMessage(file.saveError)}</span>
-        </div>
-      )}
+      </Collapse>
+      <CollapseOf value={file.saveError} className="flex-shrink-0">
+        {(error) => (
+          <div className="flex items-center gap-2 border-b border-red-300 bg-red-100 px-3 py-1.5 text-xs text-red-900 flex-shrink-0 dark:border-red-500/40 dark:bg-red-950/40 dark:text-red-200">
+            <AlertTriangle className="h-3.5 w-3.5 flex-shrink-0" />
+            <span className="min-w-0 flex-1">Couldn’t save: {saveErrorMessage(error)}</span>
+          </div>
+        )}
+      </CollapseOf>
       <DownloadBanner download={download} onCancel={onCancelDownload} onDismiss={onDismissDownload} />
     </>
   );

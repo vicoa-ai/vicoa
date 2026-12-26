@@ -3,12 +3,54 @@
 import { useMemo } from 'react';
 import { Virtuoso } from 'react-virtuoso';
 import type { useCommits } from './use-commits';
-import { buildCommitViewModels, buildDefaultColorMap } from './commit-graph';
+import { useChanged } from '@/lib/hooks/use-changed';
+import { buildCommitViewModels, buildDefaultColorMap, type CommitViewModel, type GraphColorId } from './commit-graph';
 import { CommitRow } from './commit-row';
 import { CommitFiles } from './commit-files';
 import { SCROLL_STYLE } from './styles';
 
 type CommitsApi = ReturnType<typeof useCommits>;
+
+function CommitItem({
+  viewModel,
+  colorMap,
+  commits,
+  wrapLines,
+  splitView,
+}: {
+  viewModel: CommitViewModel;
+  colorMap: Map<string, GraphColorId>;
+  commits: CommitsApi;
+  wrapLines: boolean;
+  splitView: boolean;
+}) {
+  const { id } = viewModel.item;
+  const expanded = commits.expandedCommits.has(id);
+  const toggled = useChanged(expanded);
+  return (
+    <div>
+      <CommitRow
+        viewModel={viewModel}
+        colorMap={colorMap}
+        expanded={expanded}
+        onToggle={() => commits.toggleCommit(id)}
+      />
+      {expanded && (
+        <div className={toggled ? 'motion-fade-in' : undefined}>
+          <CommitFiles
+            commit={viewModel.item}
+            files={commits.filesByCommit.get(id)}
+            diffs={commits.commitDiffs}
+            expandedFiles={commits.expandedFiles}
+            wrapLines={wrapLines}
+            splitView={splitView}
+            onToggleFile={commits.toggleFile}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
 
 /** The scrollable body of the Commits pane: a virtualized commit list (rows
  *  expand inline to files → diffs) plus a Load-more footer. The collapse/resize
@@ -52,30 +94,9 @@ export function CommitsSection({
     <Virtuoso
       className={`h-full ${SCROLL_STYLE}`}
       data={viewModels}
-      itemContent={(_index, vm) => {
-        const expanded = commits.expandedCommits.has(vm.item.id);
-        return (
-          <div>
-            <CommitRow
-              viewModel={vm}
-              colorMap={colorMap}
-              expanded={expanded}
-              onToggle={() => commits.toggleCommit(vm.item.id)}
-            />
-            {expanded && (
-              <CommitFiles
-                commit={vm.item}
-                files={commits.filesByCommit.get(vm.item.id)}
-                diffs={commits.commitDiffs}
-                expandedFiles={commits.expandedFiles}
-                wrapLines={wrapLines}
-                splitView={splitView}
-                onToggleFile={commits.toggleFile}
-              />
-            )}
-          </div>
-        );
-      }}
+      itemContent={(_index, vm) => (
+        <CommitItem viewModel={vm} colorMap={colorMap} commits={commits} wrapLines={wrapLines} splitView={splitView} />
+      )}
       components={{
         Footer: () =>
           commits.hasMore ? (

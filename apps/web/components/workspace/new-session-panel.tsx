@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { clearWorkspaceLayout, loadPanelSessionView } from '@/components/files-git-panel/panel-storage';
+import { SlidePanel } from '@/components/ui/slide-panel';
 import { getPref, setPref } from '@/lib/desktop-prefs';
+import { useChanged } from '@/lib/hooks/use-changed';
 import {
   DEFAULT_SIDE_SIZE,
   carrySidePanel,
@@ -243,9 +245,10 @@ export function NewSessionPanel({
     machineOnline,
   });
   const width = useWorkspaceWidth();
+  const toggled = useChanged(panel.shown);
   return (
     <WorkspaceProvider value={api}>
-      {panel.shown && (width === 'wide' ? <WidePanel panel={panel} /> : <OverlayPanel panel={panel} />)}
+      {width === 'wide' ? <WidePanel panel={panel} /> : panel.shown && <OverlayPanel panel={panel} arrives={toggled} />}
       {dialogs}
     </WorkspaceProvider>
   );
@@ -280,22 +283,29 @@ function WidePanel({ panel }: { panel: NewSessionPanelState }) {
   };
   return (
     <>
-      <ResizeHandle row onPointerDown={startDrag} />
-      <div
-        className="relative flex min-h-0 min-w-0"
+      {panel.shown && <ResizeHandle row onPointerDown={startDrag} />}
+      <SlidePanel
+        open={panel.shown}
+        side="right"
+        className="relative"
         style={{ flex: `0 0 ${size * 100}%`, minWidth: PANEL_MIN_PX, maxWidth: `calc(100% - ${COMPOSER_MIN_PX}px)` }}
         onPointerDownCapture={panel.focusPanel}
         onFocusCapture={panel.focusPanel}
       >
         <LayoutView corner={PANEL_CORNER} />
-      </div>
+      </SlidePanel>
     </>
   );
 }
 
-function OverlayPanel({ panel }: { panel: NewSessionPanelState }) {
+function OverlayPanel({ panel, arrives }: { panel: NewSessionPanelState; arrives: boolean }) {
   return (
-    <NarrowOverlay onClose={panel.toggle} onPointerDownCapture={panel.focusPanel} onFocusCapture={panel.focusPanel}>
+    <NarrowOverlay
+      arrives={arrives}
+      onClose={panel.toggle}
+      onPointerDownCapture={panel.focusPanel}
+      onFocusCapture={panel.focusPanel}
+    >
       <LayoutView corner={PANEL_CORNER} />
     </NarrowOverlay>
   );

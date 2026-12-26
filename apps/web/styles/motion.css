@@ -12,6 +12,8 @@
   --default-transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 
   --ease-smooth: cubic-bezier(0.22, 1, 0.36, 1);
+  /* For something wide that slides: it sets off gently enough to be followed. */
+  --ease-slide: cubic-bezier(0.32, 0.72, 0, 1);
   /* Overshoots a little. For something small landing: a check, a radio dot. */
   --ease-pop: cubic-bezier(0.34, 1.36, 0.64, 1);
 }
@@ -21,8 +23,8 @@
   --motion-press: 80ms;
   --motion-surface-in: 220ms;
   --motion-surface-out: 140ms;
-  --motion-panel-in: 320ms;
-  --motion-panel-out: 220ms;
+  --motion-panel-in: 360ms;
+  --motion-panel-out: 260ms;
   --motion-toast-in: 320ms;
   --motion-toast-out: 200ms;
   --motion-swap: 200ms;
@@ -40,6 +42,7 @@
   --motion-step: 12px;
   --motion-toast-travel: 16px;
   --motion-blur: 2px;
+  --motion-turn: 360deg;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -59,6 +62,7 @@
     --motion-step: 0px;
     --motion-toast-travel: 0px;
     --motion-blur: 0px;
+    --motion-turn: 0deg;
   }
 }
 
@@ -119,13 +123,35 @@
 @keyframes motion-panel-in {
   from { opacity: 0; transform: translateX(calc(var(--motion-step) * 2 * var(--motion-direction, 1))); }
 }
+/* `--motion-edge` is the gap the panel keeps from the edge it comes over. */
+@keyframes motion-drawer-in {
+  from { opacity: var(--motion-from-opacity, 1); transform: translateX(calc(100% + var(--motion-edge, 0px))); }
+}
+@keyframes motion-drawer-out {
+  to { opacity: var(--motion-from-opacity, 1); transform: translateX(calc(100% + var(--motion-edge, 0px))); }
+}
 @keyframes motion-draw-in {
   from { opacity: 0; stroke-dashoffset: 1; }
+}
+@keyframes motion-turn {
+  to { rotate: var(--motion-turn); }
 }
 @keyframes motion-shake {
   20% { transform: translateX(calc(var(--motion-nudge) * -1.5)); }
   45% { transform: translateX(calc(var(--motion-nudge) * 1.5)); }
   70% { transform: translateX(calc(var(--motion-nudge) * -1)); }
+}
+
+/* lib/hooks/use-layout-hold.ts. Outside the layers, to win over utilities. */
+[data-held='center'] [data-edge='start'] {
+  translate: var(--hold-shift);
+}
+[data-held='center'] [data-edge='end'] {
+  translate: calc(var(--hold-shift) * -1);
+}
+/* A scrollbar belongs to the edge the held box is not at yet. */
+[data-held='center'] [data-virtuoso-scroller]::-webkit-scrollbar-thumb {
+  background-color: transparent;
 }
 
 @layer components {
@@ -142,7 +168,7 @@
     --motion-scale: var(--motion-scale-tooltip);
     animation-duration: var(--motion-surface-out);
   }
-  .motion-menu[data-state='closed'] {
+  .motion-menu:is([data-state='closed'], [data-leaving]) {
     animation: motion-surface-out var(--motion-surface-out) var(--ease-smooth) forwards;
   }
   .motion-tooltip[data-state='closed'] {
@@ -161,7 +187,7 @@
     animation: motion-surface-in var(--motion-surface-in) var(--ease-smooth);
   }
   /* Set by useLeaveAnimation on a layer that has already left the React tree. */
-  [data-leaving] :not(.motion-backdrop, .motion-dialog) {
+  [data-leaving] :not(.motion-backdrop, .motion-dialog, .motion-drawer) {
     animation: none;
   }
   .motion-backdrop:is([data-leaving], [data-leaving] *) {
@@ -204,7 +230,25 @@
   }
   /* From the right. A panel on the left sets `--motion-direction: -1`. */
   .motion-panel-in {
-    animation: motion-panel-in var(--motion-panel-in) var(--ease-smooth);
+    animation: motion-panel-in var(--motion-panel-in) var(--ease-slide);
+  }
+  /* A panel laid over the page, all the way in from the right edge and back. */
+  .motion-drawer {
+    animation: motion-drawer-in var(--motion-panel-in) var(--ease-slide);
+  }
+  .motion-drawer:is([data-phase='closing'], [data-leaving] *) {
+    animation: motion-drawer-out var(--motion-panel-out) var(--ease-slide) forwards;
+  }
+  /* A strip that slides past the window's corner, where the side panel's button
+     stays put: its tabs are out of the way before they meet it. */
+  :is([data-pane='leaving'], [data-panel='closing']) [data-strip-group] > * {
+    animation: motion-fade-out var(--motion-surface-out) ease-out forwards;
+  }
+  :is([data-entering], [data-panel='opening']) [data-strip-group] > * {
+    animation: motion-fade-in var(--motion-panel-in) ease-in;
+  }
+  .motion-turn {
+    animation: motion-turn 600ms var(--ease-smooth);
   }
   .motion-shake {
     animation: motion-shake 280ms ease-in-out;
@@ -243,7 +287,15 @@
       grid-template-rows var(--motion-collapse) var(--ease-smooth),
       opacity var(--motion-collapse) var(--ease-smooth);
   }
+  .motion-collapse[data-axis='x'] {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(0, 1fr);
+    transition:
+      grid-template-columns var(--motion-collapse) var(--ease-smooth),
+      opacity var(--motion-collapse) var(--ease-smooth);
+  }
   .motion-collapse > * {
+    min-width: 0;
     min-height: 0;
   }
   /* Clipped only while it moves, so an open section never cuts off a focus
@@ -255,10 +307,18 @@
     grid-template-rows: 0fr;
     opacity: 0;
   }
+  .motion-collapse[data-axis='x'][data-phase='closing'] {
+    grid-template-columns: 0fr;
+    grid-template-rows: minmax(0, 1fr);
+  }
   @starting-style {
     .motion-collapse[data-phase='opening'] {
       grid-template-rows: 0fr;
       opacity: 0;
+    }
+    .motion-collapse[data-axis='x'][data-phase='opening'] {
+      grid-template-columns: 0fr;
+      grid-template-rows: minmax(0, 1fr);
     }
   }
 

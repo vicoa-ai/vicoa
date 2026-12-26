@@ -22,7 +22,6 @@ import {
   Loader2,
   MoreHorizontal,
   Pilcrow,
-  RefreshCw,
   Save,
   WrapText,
 } from 'lucide-react';
@@ -51,6 +50,7 @@ import {
   TipButton,
   basename,
 } from '@/components/files-git-panel/panel-parts';
+import { RefreshButton } from '@/components/files-git-panel/refresh-button';
 import { RepoPicker } from '@/components/files-git-panel/repo-picker';
 import { ScopeMenu } from '@/components/files-git-panel/scope-menu';
 import { PANEL_BG } from '@/components/files-git-panel/styles';
@@ -68,7 +68,8 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { TooltipProvider } from '@/components/ui/tooltip';
-import { IconSwap } from '@/components/ui/icon-swap';
+import { Collapse } from '@/components/ui/collapse';
+import { IconSwap, StateIcon } from '@/components/ui/icon-swap';
 import { NO_DRAG } from '@/lib/app-region';
 import type { ReferenceKind } from '@/lib/backend-api';
 import { createAnnotation, saveAnnotationHandoff } from '@/lib/chat-annotations';
@@ -78,6 +79,7 @@ import { comboInline, matchesShortcut } from '@/lib/desktop-shortcuts';
 import { newChatDraftKey } from '@/lib/new-session-draft';
 import { useProjects } from '@/lib/use-projects';
 import { AGENT_CATALOG_FALLBACK } from '@/lib/agent-catalog';
+import { onLayoutAhead } from '@/lib/layout-motion';
 import { changesTreeColumn } from '@/lib/workspace/file-tree-width';
 import {
   activeTab,
@@ -94,6 +96,8 @@ import {
 } from '@/lib/workspace/layout';
 import { WorkspaceLinksProvider, type WorkspaceLinks } from '@/lib/workspace/links-context';
 import { workspaceOfRow } from '@/lib/workspace/workspace-key';
+import { useFadeOnChange } from '@/lib/hooks/use-fade-on-change';
+import { useLayoutHold } from '@/lib/hooks/use-layout-hold';
 import { useMessageStoreEntry } from '@/lib/hooks/use-message-store-entry';
 import { cn } from '@/lib/utils';
 import { FileTree, FileTreePane, useFileTreePane, useTreeWidth } from './file-tree';
@@ -294,6 +298,9 @@ export function ChangesTabBody() {
   const compare = useBranchCompareSnapshot(compareStore);
   const gridRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const comparedRef = useRef<HTMLDivElement>(null);
+  useLayoutHold(listRef, 'start');
+  useFadeOnChange(comparedRef, [gitRepo.view, gitRepo.cwd, gitRepo.base].join('\n'));
   const treeWidth = useTreeWidth();
   const [room, setRoom] = useState<{ split: boolean; column: number | null }>({ split: false, column: null });
   useLayoutEffect(() => {
@@ -308,7 +315,11 @@ export function ChangesTabBody() {
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(el);
-    return () => observer.disconnect();
+    const offAhead = onLayoutAhead(measure);
+    return () => {
+      observer.disconnect();
+      offAhead();
+    };
   }, [treeWidth]);
 
   const inBranchView = gitRepo.view === 'branch';
@@ -402,8 +413,8 @@ export function ChangesTabBody() {
         style={{
           backgroundColor: PANEL_BG,
           gridTemplateRows: 'auto minmax(0, 1fr)',
-          gridTemplateColumns: showTree ? 'minmax(0, 1fr) var(--tree-width)' : 'minmax(0, 1fr)',
-          ...(showTree ? { '--tree-width': `${room.column}px` } : {}),
+          gridTemplateColumns: 'minmax(0, 1fr) auto',
+          ...(room.column === null ? {} : { '--tree-width': `${room.column}px` }),
         }}
       >
         <div className="col-span-full row-start-1 min-w-0">
@@ -453,17 +464,18 @@ export function ChangesTabBody() {
                 <BranchInfo status={git.status} className="ml-1" />
               )}
             </div>
-            <TipButton
-              label="Refresh"
+            <RefreshButton
               onClick={() => {
                 gitRepo.refreshRepos();
                 ws.refreshGit();
               }}
-            >
-              <RefreshCw className="h-4 w-4" />
-            </TipButton>
+            />
             <TipButton label={anyOpen ? 'Collapse all' : 'Expand all'} onClick={() => (anyOpen ? collapseAll : expandAll)?.()}>
-              {anyOpen ? <ChevronsDownUp className="h-4 w-4" /> : <ChevronsUpDown className="h-4 w-4" />}
+              <IconSwap
+                active={anyOpen}
+                from={<ChevronsUpDown className="h-4 w-4" />}
+                to={<ChevronsDownUp className="h-4 w-4" />}
+              />
             </TipButton>
             {room.split && (
               <TipButton
@@ -511,64 +523,70 @@ export function ChangesTabBody() {
             </DropdownMenu>
           </ToolRow>
         </div>
-        <div ref={listRef} className="col-start-1 row-start-2 flex min-h-0 min-w-0 flex-col">
-          <div className="min-h-0 flex-1 overflow-hidden">
-            {inBranchView && !unreadable ? (
-              <BranchTab
-                compare={{ ...compare, result: compared }}
-                store={compareStore}
-                base={gitRepo.base}
-                uncommittedCount={ws.changedStatus.size}
-                wrapLines={git.wrapLines}
-                splitView={git.splitView}
-                splitDiffEnabled={room.split}
-                treeView={git.treeView && !treeBeside}
-                onUseDefaultBase={() => gitRepo.setBase(null)}
-                onOpenFile={(path, opts) => openBranchDiff(path, opts?.newTab)}
-              />
-            ) : (
-              <GitTab
-                status={status}
-                statusLoading={git.statusLoading}
-                statusError={statusError}
-                diffs={git.diffs}
-                expanded={git.expanded}
-                wrapLines={git.wrapLines}
-                splitView={git.splitView}
-                splitDiffEnabled={room.split}
-                treeView={git.treeView && !treeBeside}
-                submoduleView={{
-                  enabled: git.expandSubmodules,
-                  submodules: git.submodules,
-                  submoduleDiffs: git.submoduleDiffs,
-                  expandedSubFiles: git.expandedSubFiles,
-                  onToggleSubFile: git.toggleSubFile,
-                }}
-                pendingPaths={git.pendingPaths}
-                writeError={git.writeError}
-                committing={git.committing}
-                commitMessage={git.commitMessage}
-                onCommitMessageChange={git.setCommitMessage}
-                onCommit={handleCommit}
-                onDismissWriteError={git.clearWriteError}
-                onToggleExpand={git.toggleExpand}
-                onStage={git.stagePath}
-                onUnstage={git.unstagePath}
-                onOpenFile={(path, opts) => openDiff(path, opts?.newTab)}
-                onShowBranch={() => gitRepo.setView('branch')}
-              />
-            )}
+        <div className="relative col-start-1 row-start-2 min-h-0 min-w-0">
+          <div ref={listRef} className="flex h-full flex-col">
+            <div ref={comparedRef} className="min-h-0 flex-1 overflow-hidden">
+              {inBranchView && !unreadable ? (
+                <BranchTab
+                  compare={{ ...compare, result: compared }}
+                  store={compareStore}
+                  base={gitRepo.base}
+                  uncommittedCount={ws.changedStatus.size}
+                  wrapLines={git.wrapLines}
+                  splitView={git.splitView}
+                  splitDiffEnabled={room.split}
+                  treeView={git.treeView && !treeBeside}
+                  onUseDefaultBase={() => gitRepo.setBase(null)}
+                  onOpenFile={(path, opts) => openBranchDiff(path, opts?.newTab)}
+                />
+              ) : (
+                <GitTab
+                  status={status}
+                  statusLoading={git.statusLoading}
+                  statusError={statusError}
+                  diffs={git.diffs}
+                  expanded={git.expanded}
+                  wrapLines={git.wrapLines}
+                  splitView={git.splitView}
+                  splitDiffEnabled={room.split}
+                  treeView={git.treeView && !treeBeside}
+                  submoduleView={{
+                    enabled: git.expandSubmodules,
+                    submodules: git.submodules,
+                    submoduleDiffs: git.submoduleDiffs,
+                    expandedSubFiles: git.expandedSubFiles,
+                    onToggleSubFile: git.toggleSubFile,
+                  }}
+                  pendingPaths={git.pendingPaths}
+                  writeError={git.writeError}
+                  committing={git.committing}
+                  commitMessage={git.commitMessage}
+                  onCommitMessageChange={git.setCommitMessage}
+                  onCommit={handleCommit}
+                  onDismissWriteError={git.clearWriteError}
+                  onToggleExpand={git.toggleExpand}
+                  onStage={git.stagePath}
+                  onUnstage={git.unstagePath}
+                  onOpenFile={(path, opts) => openDiff(path, opts?.newTab)}
+                  onShowBranch={() => gitRepo.setView('branch')}
+                />
+              )}
+            </div>
+            <ChangesHistoryPane
+              commits={commits}
+              wrapLines={git.wrapLines}
+              splitView={git.splitView && room.split}
+              containerRef={listRef}
+            />
           </div>
-          <ChangesHistoryPane
-            commits={commits}
-            wrapLines={git.wrapLines}
-            splitView={git.splitView && room.split}
-            containerRef={listRef}
-          />
         </div>
-        <FileTreePane pane={{ shown: showTree, column: room.column, dismiss: () => {} }}>
-          <ChangesIndex groups={groups} picked={picked} onPick={goTo} />
-        </FileTreePane>
+        {/* Left out until there are changes, so that it slides for a click on
+            its button and not for the first status that comes in. */}
+        {fileCount > 0 && room.column !== null && (
+          <FileTreePane pane={{ shown: git.treeView, column: room.column, dismiss: () => {} }}>
+            <ChangesIndex groups={groups} picked={picked} onPick={goTo} />
+          </FileTreePane>
+        )}
       </div>
     </TooltipProvider>
   );
@@ -622,7 +640,6 @@ export function FileTabBody({ tab }: TabBodyProps) {
   const [wrap, setWrap] = useState(true);
   useEffect(() => setWrap(readFlag(WRAP_FLAG, true)), []);
   if (tab.ref.kind !== 'file') return null;
-  const column = pane.shown ? pane.column : null;
   return (
     <TooltipProvider delayDuration={300}>
       <div
@@ -632,8 +649,8 @@ export function FileTabBody({ tab }: TabBodyProps) {
         style={{
           backgroundColor: PANEL_BG,
           gridTemplateRows: 'auto minmax(0, 1fr)',
-          gridTemplateColumns: column === null ? 'minmax(0, 1fr)' : 'minmax(0, 1fr) var(--tree-width)',
-          ...(column === null ? {} : { '--tree-width': `${column}px` }),
+          gridTemplateColumns: 'minmax(0, 1fr) auto',
+          ...(pane.column === null ? {} : { '--tree-width': `${pane.column}px` }),
         }}
       >
         {!identity.hasFolder || !files ? (
@@ -778,6 +795,9 @@ function FileView({
   const quotedIn = useRef<ComposerTarget | null>(null);
   const readQuote = useSelectionQuote(path);
   const viewerRef = useRef<HTMLDivElement>(null);
+  useLayoutHold(bodyRef, 'start');
+  const waiting = state.loading || (mode === 'diff' && !state.error && (!state.base || state.base.loading));
+  useFadeOnChange(viewerRef, waiting ? null : [path, mode, sourceView, mode === 'diff' && diffSideBySide].join('\n'));
   const getViewer = useCallback(() => viewerRef.current, []);
 
   if (!ref || !files) return null;
@@ -823,19 +843,22 @@ function FileView({
         <ToolRow>
           <FileBreadcrumb path={path} onOpenDir={onRevealDir} />
           <div className="flex flex-shrink-0 items-center gap-0.5">
-            {unsaved &&
-              (state.saving ? (
-                <TipButton label="Saving" onClick={() => {}}>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                </TipButton>
-              ) : (
-                <TipButton
-                  label={`Save (${comboInline({ code: 'KeyS', meta: true, shift: false, alt: false })})`}
-                  onClick={() => void files.save(path)}
-                >
-                  <Save className="h-4 w-4" />
-                </TipButton>
-              ))}
+            <Collapse axis="x" open={unsaved}>
+              <TipButton
+                label={
+                  state.saving
+                    ? 'Saving'
+                    : `Save (${comboInline({ code: 'KeyS', meta: true, shift: false, alt: false })})`
+                }
+                onClick={() => {
+                  if (!state.saving) void files.save(path);
+                }}
+              >
+                <StateIcon state={state.saving ? 'saving' : 'save'}>
+                  {state.saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                </StateIcon>
+              </TipButton>
+            </Collapse>
             {inDiff && branchBase && (
               <span
                 title={`Everything this branch changes in the file since it left ${branchBase.branch}`}
@@ -846,11 +869,15 @@ function FileView({
             )}
             {(changed || inDiff || branchBase) && (
               <TipButton label={inDiff ? 'Edit file' : 'View changes'} active={inDiff} onClick={() => setMode(inDiff ? 'edit' : 'diff')}>
-                {inDiff ? <FileText className="h-4 w-4" /> : <GitCompareArrows className="h-4 w-4" />}
+                <IconSwap
+                  active={inDiff}
+                  from={<GitCompareArrows className="h-4 w-4" />}
+                  to={<FileText className="h-4 w-4" />}
+                />
               </TipButton>
             )}
-            {inDiff && (
-              <>
+            <Collapse axis="x" open={inDiff}>
+              <div className="flex items-center gap-0.5">
                 <TipButton label="Previous change" disabled={!diffNav || diffNav.count === 0} onClick={() => diffNav?.prev()}>
                   <ArrowUp className="h-4 w-4" />
                 </TipButton>
@@ -869,15 +896,15 @@ function FileView({
                 >
                   <Columns2 className="h-4 w-4" />
                 </TipButton>
-              </>
-            )}
+              </div>
+            </Collapse>
             {hasRendered && !inDiff && (
               <TipButton
                 label={sourceView ? (isHtml ? 'Preview' : isCsv ? 'Table view' : 'Formatted view') : 'Source view'}
                 active={sourceView}
                 onClick={() => setSourceView((v) => !v)}
               >
-                {sourceView ? <Eye className="h-4 w-4" /> : <Code className="h-4 w-4" />}
+                <IconSwap active={sourceView} from={<Code className="h-4 w-4" />} to={<Eye className="h-4 w-4" />} />
               </TipButton>
             )}
             <OpenInMenu machineId={identity.machineId} cwd={identity.cwd} path={path} />
@@ -936,69 +963,71 @@ function FileView({
           </div>
         </ToolRow>
       </div>
-      <div ref={bodyRef} className="relative col-start-1 row-start-2 flex min-h-0 min-w-0 flex-col">
-        {findOpen && (
-          <FileFindBar
-            query={findQuery}
-            onQueryChange={setFindQuery}
-            matchCount={find.matchCount}
-            activeOrdinal={find.activeOrdinal}
-            regexError={find.regexError}
-            onNext={find.goNext}
-            onPrev={find.goPrev}
-            onClose={() => setFindOpen(false)}
-            caseSensitive={findCase}
-            onToggleCase={() => setFindCase((v) => !v)}
-            wholeWord={findWord}
-            onToggleWholeWord={() => setFindWord((v) => !v)}
-            regexp={findRegex}
-            onToggleRegexp={() => setFindRegex((v) => !v)}
-          />
-        )}
-        <FileBanners
-          file={state}
-          onReload={() => void files.takeDiskContent(path)}
-          onOverwrite={() => void files.save(path, { force: true })}
-          download={download.status}
-          onCancelDownload={download.cancel}
-          onDismissDownload={download.dismiss}
-        />
-        <div ref={viewerRef} className="relative min-h-0 flex-1">
-          <FileViewer
-            key={`${tab.id}:${mode}`}
-            state={state}
-            wrap={rendered || wrap}
-            machineId={identity.machineId}
-            cwd={identity.cwd}
-            onDownload={() => void download.start(path)}
-            source={sourceView}
-            diffSideBySide={diffSideBySide}
-            revealLine={reveal ? { line: reveal.line, nonce: reveal.nonce } : undefined}
-            onRevealed={ws.clearReveal}
-            onDraftChange={(content) => {
-              // Editing a preview tab keeps it: the next single click must
-              // not reuse its slot and drop the edit.
-              if (files.updateDraft(path, content) && tab.preview) wsRef.current.update((l) => pinTab(l, tab.id));
-            }}
-            onSave={() => void files.save(path)}
-            onScrollAnchor={(_path, line, offset) => {
-              if (line > 1) scrollAnchors.set(tab.id, { line, offset });
-              else scrollAnchors.delete(tab.id);
-            }}
-            onDiffNav={setDiffNav}
-          />
-          {composer && (
-            <SelectionActionsMenu
-              getContainer={getViewer}
-              readQuote={readQuote}
-              canSend={composer.sendsComments}
-              onAddToChat={(quote) => {
-                quotedIn.current = composer;
-                return composer.addAnnotation(quote);
-              }}
-              onCommentAnnotation={(id, comment, send) => quotedIn.current?.commentAnnotation(id, comment, send)}
+      <div className="relative col-start-1 row-start-2 min-h-0 min-w-0">
+        <div ref={bodyRef} className="relative flex h-full flex-col">
+          {findOpen && (
+            <FileFindBar
+              query={findQuery}
+              onQueryChange={setFindQuery}
+              matchCount={find.matchCount}
+              activeOrdinal={find.activeOrdinal}
+              regexError={find.regexError}
+              onNext={find.goNext}
+              onPrev={find.goPrev}
+              onClose={() => setFindOpen(false)}
+              caseSensitive={findCase}
+              onToggleCase={() => setFindCase((v) => !v)}
+              wholeWord={findWord}
+              onToggleWholeWord={() => setFindWord((v) => !v)}
+              regexp={findRegex}
+              onToggleRegexp={() => setFindRegex((v) => !v)}
             />
           )}
+          <FileBanners
+            file={state}
+            onReload={() => void files.takeDiskContent(path)}
+            onOverwrite={() => void files.save(path, { force: true })}
+            download={download.status}
+            onCancelDownload={download.cancel}
+            onDismissDownload={download.dismiss}
+          />
+          <div ref={viewerRef} className="relative min-h-0 flex-1">
+            <FileViewer
+              key={`${tab.id}:${mode}`}
+              state={state}
+              wrap={rendered || wrap}
+              machineId={identity.machineId}
+              cwd={identity.cwd}
+              onDownload={() => void download.start(path)}
+              source={sourceView}
+              diffSideBySide={diffSideBySide}
+              revealLine={reveal ? { line: reveal.line, nonce: reveal.nonce } : undefined}
+              onRevealed={ws.clearReveal}
+              onDraftChange={(content) => {
+                // Editing a preview tab keeps it: the next single click must
+                // not reuse its slot and drop the edit.
+                if (files.updateDraft(path, content) && tab.preview) wsRef.current.update((l) => pinTab(l, tab.id));
+              }}
+              onSave={() => void files.save(path)}
+              onScrollAnchor={(_path, line, offset) => {
+                if (line > 1) scrollAnchors.set(tab.id, { line, offset });
+                else scrollAnchors.delete(tab.id);
+              }}
+              onDiffNav={setDiffNav}
+            />
+            {composer && (
+              <SelectionActionsMenu
+                getContainer={getViewer}
+                readQuote={readQuote}
+                canSend={composer.sendsComments}
+                onAddToChat={(quote) => {
+                  quotedIn.current = composer;
+                  return composer.addAnnotation(quote);
+                }}
+                onCommentAnnotation={(id, comment, send) => quotedIn.current?.commentAnnotation(id, comment, send)}
+              />
+            )}
+          </div>
         </div>
       </div>
     </div>
@@ -1068,7 +1097,11 @@ export function TaskTabBody({ tab }: TabBodyProps) {
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(el);
-    return () => observer.disconnect();
+    const offAhead = onLayoutAhead(measure);
+    return () => {
+      observer.disconnect();
+      offAhead();
+    };
   }, []);
   if (tab.ref.kind !== 'task') return null;
   return (

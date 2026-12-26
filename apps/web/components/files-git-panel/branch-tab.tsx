@@ -1,7 +1,8 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { GitCompareArrows } from 'lucide-react';
+import { CollapseOf } from '@/components/ui/collapse';
 import type { BranchCompare, BranchCompareSnapshot } from './branch-compare';
 import { shortRef } from './base-choices';
 import {
@@ -14,6 +15,7 @@ import {
 } from './git-tab';
 import type { GitCompareResult } from './rpc';
 import { SCROLL_STYLE } from './styles';
+import { useFadeOnChange } from '@/lib/hooks/use-fade-on-change';
 import { useRevealClass } from '@/lib/hooks/use-reveal-class';
 import { cn } from '@/lib/utils';
 
@@ -136,17 +138,19 @@ export function BranchTab({
 }) {
   const { result, error, diffs, expanded } = compare;
   const revealClass = useRevealClass(!result);
+  const listRef = useRef<HTMLDivElement>(null);
+  useFadeOnChange(listRef, `${treeView} ${splitView} ${wrapLines}`);
   if (!result) {
     if (error) return <CompareError code={error} base={base} onUseDefault={onUseDefaultBase} />;
     return <ChangesSkeleton />;
   }
   return (
     <div className={cn('flex h-full min-h-0 flex-col', revealClass)}>
-      {error && <GitOfflineBanner code={error} />}
+      <CollapseOf value={error}>{(code) => <GitOfflineBanner code={code} />}</CollapseOf>
       {result.files.length === 0 ? (
         <Message>No changes compared with {result.base_name}</Message>
       ) : (
-        <div className={`min-h-0 flex-1 overflow-auto ${SCROLL_STYLE}`}>
+        <div ref={listRef} className={`min-h-0 flex-1 overflow-auto ${SCROLL_STYLE}`}>
           <Section
             header={<Summary result={result} uncommittedCount={uncommittedCount} />}
             entries={result.files}

@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { NO_DRAG } from '@/lib/app-region';
+import { useLeaveAnimation } from '@/lib/hooks/use-leave-animation';
 
 export interface FileFindBarProps {
   query: string;
@@ -83,6 +84,8 @@ export function FileFindBar({
   onToggleRegexp,
 }: FileFindBarProps) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
+  useLeaveAnimation(barRef, 'parent');
 
   useEffect(() => {
     const el = inputRef.current;
@@ -107,6 +110,7 @@ export function FileFindBar({
 
   return (
     <div
+      ref={barRef}
       className="motion-menu absolute right-4 top-3 z-30 [--motion-origin:top_right] flex items-center gap-1.5 rounded-lg border border-border bg-background/95 px-2 py-1.5 shadow-lg backdrop-blur supports-[backdrop-filter]:bg-background/80"
       style={NO_DRAG}
       role="search"

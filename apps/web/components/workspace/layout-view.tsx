@@ -1,6 +1,16 @@
 'use client';
 
-import { Fragment, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import {
+  Fragment,
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
 import { useRouter } from 'next/navigation';
 import {
   ChevronDown,
@@ -19,8 +29,14 @@ import {
 import { AgentTypeIcon } from '@/components/dashboard/agent-type-icon';
 import { getSessionTitle } from '@/components/dashboard/session-display';
 import { CLOSED_STATUSES } from '@/components/dashboard/session-grouping';
-import { DesktopCollapsedLead, DesktopWindowControlsSpacer } from '@/components/desktop/window-chrome';
+import {
+  DesktopCollapsedLead,
+  DesktopWindowControlsSpacer,
+  WINDOW_CONTROLS_PX,
+  useDesktopWindowControls,
+} from '@/components/desktop/window-chrome';
 import { PANEL_BG, TAB_SCROLL_STYLE } from '@/components/files-git-panel/styles';
+import { BeforeChange } from '@/components/ui/before-change';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -28,9 +44,12 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { FlipList } from '@/components/ui/flip-list';
 import { Kbd } from '@/components/ui/kbd';
 import { IconSwap } from '@/components/ui/icon-swap';
 import { useChanged } from '@/lib/hooks/use-changed';
+import { useFadeOnChange } from '@/lib/hooks/use-fade-on-change';
+import { useLayoutHold } from '@/lib/hooks/use-layout-hold';
 import { DRAG_REGION, NO_DRAG } from '@/lib/app-region';
 import type { AgentInstanceResponse } from '@/lib/backend-api';
 import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
@@ -55,13 +74,13 @@ import {
   showsChat,
   sideGroups,
   sideVisible,
-  visibleRoot,
   type Group,
   type LayoutNode,
   type Split,
   type Tab,
   type TabRef,
 } from '@/lib/workspace/layout';
+import { firstPanes, nextPanes, paneState, type Panes } from '@/lib/workspace/panes';
 import { requestOpenSession } from '@/lib/workspace/session-signals';
 import { workspaceOfRow } from '@/lib/workspace/workspace-key';
 import {
@@ -77,6 +96,7 @@ import { ChatTabMenu } from './chat-tab-menu';
 import { ChatPlaceComposer, useNewChatTarget } from './new-chat';
 import { NarrowOverlay } from './narrow-overlay';
 import { ResizeHandle } from './resize-handle';
+import { readPanes, slidePanes, type PaneSizes } from './slide-panes';
 import { bodyKey, tabKind } from './tab-kinds';
 import { useWorkspaceSession } from './use-workspace-session';
 import { useWorkspaceWidth } from './use-workspace-width';
@@ -116,25 +136,47 @@ interface Folded {
 
 const WINDOW_CORNER: Corner = { top: true, left: true, right: true };
 
-/** The side panel was shown or put away since the workspace opened, so a side
- *  group that mounts now is one the user asked for. */
-const SideToggledContext = createContext(false);
+const PanesContext = createContext<Panes | null>(null);
 
 /** The workspace's groups and splits, as the layout says to draw them.
  *  `corner` is which of the window's edges they reach: all of them, unless
  *  something else (the new-session page's composer) sits on the left. */
 export function LayoutView({ corner = WINDOW_CORNER }: { corner?: Corner }) {
-  const { layout } = useWorkspace();
   const width = useWorkspaceWidth();
-  const sideToggled = useChanged(sideVisible(layout));
   if (width !== 'wide') return <NarrowLayout phone={width === 'phone'} corner={corner} />;
-  const root = visibleRoot(layout);
+  return <WideLayout corner={corner} />;
+}
+
+/** A lone group is drawn as a row of one, so a panel opening beside it adds to
+ *  the row and leaves the group as it is: a chat keeps its scroll and its
+ *  message box. */
+function asSplit(root: LayoutNode): Split {
+  return root.type === 'split' ? root : { type: 'split', id: 'row', direction: 'row', children: [root], sizes: [1] };
+}
+
+function WideLayout({ corner }: { corner: Corner }) {
+  const { layout } = useWorkspace();
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [seen, setPanes] = useState(() => firstPanes(layout));
+  const panes = nextPanes(seen, layout);
+  if (panes !== seen) setPanes(panes);
+  const slide = (before: PaneSizes) => {
+    if (!rootRef.current) return;
+    void slidePanes(rootRef.current, before).then(() =>
+      setPanes((now) => (now.slide === panes.slide && now.leaving.size > 0 ? { ...now, leaving: new Set() } : now)),
+    );
+  };
   return (
-    <SideToggledContext.Provider value={sideToggled}>
+    <PanesContext.Provider value={panes}>
       <TabDndProvider>
-        <NodeView node={root} corner={corner} multi={root.type === 'split'} />
+        <BeforeChange of={panes.slide} read={() => readPanes(rootRef.current)} play={slide}>
+          <div ref={rootRef} className="relative flex h-full min-h-0 w-full min-w-0">
+            <SplitView split={asSplit(layout.root)} corner={corner} multi={panes.shown.size > 1} />
+            {corner.top && corner.right && <WindowCorner />}
+          </div>
+        </BeforeChange>
       </TabDndProvider>
-    </SideToggledContext.Provider>
+    </PanesContext.Provider>
   );
 }
 
@@ -152,31 +194,38 @@ function childCorner(corner: Corner, row: boolean, index: number, count: number)
 
 function SplitView({ split, corner, multi }: { split: Split; corner: Corner; multi: boolean }) {
   const { update } = useWorkspace();
+  const panes = useContext(PanesContext);
   const containerRef = useRef<HTMLDivElement>(null);
   // Sizes while a divider is dragged; written to the layout on release.
   const [dragSizes, setDragSizes] = useState<number[] | null>(null);
   const sizes = dragSizes ?? split.sizes;
   const row = split.direction === 'row';
+  const states = split.children.map((child) => (panes ? paneState(panes, child) : 'shown'));
+  // Every group in here is on its way out: they go as they stand.
+  const settled = states.includes('shown') ? 'shown' : 'leaving';
+  const laidOut = split.children.flatMap((_, i) => (states[i] === settled ? [i] : []));
+  const share = laidOut.reduce((sum, i) => sum + (sizes[i] ?? 1), 0) || 1;
 
-  const startDrag = (index: number, event: ReactPointerEvent) => {
+  const startDrag = (index: number, nextIndex: number, event: ReactPointerEvent) => {
     const el = containerRef.current;
     if (!el) return;
     event.preventDefault();
     const rect = el.getBoundingClientRect();
-    const total = row ? rect.width : rect.height;
+    // The room the sizes of all the children stand for, hidden ones included.
+    const total = (row ? rect.width : rect.height) / share;
     if (total <= 0) return;
     const start = row ? event.clientX : event.clientY;
     const base = [...sizes];
-    const pair = (base[index] ?? 0) + (base[index + 1] ?? 0);
+    const pair = (base[index] ?? 0) + (base[nextIndex] ?? 0);
     const minA = minSize(split.children[index], row) / total;
-    const minB = minSize(split.children[index + 1], row) / total;
+    const minB = minSize(split.children[nextIndex], row) / total;
     let latest = base;
     const move = (e: PointerEvent) => {
       const delta = ((row ? e.clientX : e.clientY) - start) / total;
       const a = Math.max(minA, Math.min(pair - minB, (base[index] ?? 0) + delta));
       latest = [...base];
       latest[index] = a;
-      latest[index + 1] = pair - a;
+      latest[nextIndex] = pair - a;
       setDragSizes(latest);
     };
     const up = () => {
@@ -191,20 +240,39 @@ function SplitView({ split, corner, multi }: { split: Split; corner: Corner; mul
 
   return (
     <div ref={containerRef} className={cn('flex h-full min-h-0 w-full min-w-0', row ? 'flex-row' : 'flex-col')}>
-      {split.children.map((child, i) => (
-        <Fragment key={child.id}>
-          {i > 0 && <ResizeHandle row={row} onPointerDown={(e) => startDrag(i - 1, e)} />}
-          <div
-            className="relative flex min-h-0 min-w-0"
-            style={{
-              flex: `${sizes[i] ?? 1} 1 0px`,
-              ...(row ? { minWidth: minSize(child, true) } : { minHeight: minSize(child, false) }),
-            }}
-          >
-            <NodeView node={child} corner={childCorner(corner, row, i, split.children.length)} multi={multi} />
-          </div>
-        </Fragment>
-      ))}
+      {split.children.map((child, i) => {
+        if (states[i] === 'away') return null;
+        const place = laidOut.indexOf(i);
+        const previous = laidOut[place - 1];
+        // On its way out it no longer counts in the row, and keeps the edges
+        // of the window it had.
+        const leaves = place < 0;
+        const childAt = leaves ? { index: i, count: split.children.length } : { index: place, count: laidOut.length };
+        const min = minSize(child, row);
+        return (
+          <Fragment key={child.id}>
+            {previous !== undefined && <ResizeHandle row={row} onPointerDown={(e) => startDrag(previous, i, e)} />}
+            <div
+              data-pane={leaves ? 'leaving' : 'shown'}
+              data-axis={split.direction === 'row' ? 'row' : 'col'}
+              className={cn('relative flex min-h-0 min-w-0', leaves && 'shadow-[0_0_0_1px_hsl(var(--border))]')}
+              style={
+                leaves
+                  ? { flex: '0 0 0px' }
+                  : { flex: `${(sizes[i] ?? 1) / share} 1 0px`, ...(row ? { minWidth: min } : { minHeight: min }) }
+              }
+            >
+              <div className="flex h-full min-h-0 w-full min-w-0">
+                <NodeView
+                  node={child}
+                  corner={childCorner(corner, row, childAt.index, childAt.count)}
+                  multi={multi}
+                />
+              </div>
+            </div>
+          </Fragment>
+        );
+      })}
     </div>
   );
 }
@@ -232,12 +300,13 @@ function GroupView({
   const focus = () => {
     if (ws.layout.focusedGroupId !== group.id) ws.update((l) => focusGroup(l, group.id));
   };
-  const sideToggled = useContext(SideToggledContext);
-  const [arrives] = useState(sideToggled && isSideGroup(group));
+  const bodyRef = useRef<HTMLDivElement>(null);
+  useLayoutHold(bodyRef, chatActive ? 'center' : 'start');
+  // From one tool to another; a chat fades itself in.
+  useFadeOnChange(bodyRef, chatActive ? null : tab ? bodyKey(tab) : 'empty');
   return (
     <div
-      // Fades and never slides: the terminal layer measures the box.
-      className={cn('flex h-full min-h-0 w-full min-w-0 flex-col', arrives && 'motion-fade-in')}
+      className="flex h-full min-h-0 w-full min-w-0 flex-col"
       onPointerDownCapture={focus}
       onFocusCapture={focus}
       // Not a chat: ⌘F belongs to what is shown here, not the chat's find.
@@ -254,7 +323,9 @@ function GroupView({
           onActionsEl={setActionsEl}
         />
         <div ref={bodyDropRef} className="relative min-h-0 flex-1">
-          {tab && Body ? <Body key={bodyKey(tab)} tab={tab} actionsContainer={actionsEl} /> : <EmptyGroup group={group} />}
+          <div ref={bodyRef} className="relative h-full w-full">
+            {tab && Body ? <Body key={bodyKey(tab)} tab={tab} actionsContainer={actionsEl} /> : <EmptyGroup group={group} />}
+          </div>
           <BodyDropIndicator zone={dropZone} />
         </div>
       </GroupIdProvider>
@@ -294,93 +365,109 @@ function TabStrip({
   const overflowing = useOverflowing(tabsEl, folded !== undefined && !phone);
   const maximized = ws.layout.maximizedGroupId === group.id;
   const stripDropRef = useStripDrop(group.id);
+  const stripRef = useRef<HTMLDivElement | null>(null);
+  const setStripEl = useCallback(
+    (el: HTMLDivElement | null) => {
+      stripRef.current = el;
+      stripDropRef(el);
+    },
+    [stripDropRef],
+  );
   // A folded strip stands for several groups; its drops keep no gap.
   const gap = useStripGap(group.id);
   const showGap = gap !== null && !folded;
   const topLeft = corner.top && corner.left;
-  const [firstTabIds] = useState(() => new Set(entries.map((e) => e.tab.id)));
   // Each tab's place among the strip's tabs other than the one dragged.
   let position = 0;
   const topRight = corner.top && corner.right;
   return (
-    // A strip along the window's top edge is the title bar on desktop: a drag
-    // region, with every control opting out. A strip lower down (the bottom
-    // half of a split) is not, or dragging its empty end would move the window.
-    <div
-      ref={stripDropRef}
-      data-strip-group={group.id}
-      style={corner.top ? DRAG_REGION : undefined}
-      className={cn(
-        'flex h-12 flex-shrink-0 items-center gap-1 pr-2',
-        chatActive ? 'pl-2 xl:pl-6' : 'border-b border-border pl-1.5',
-        topLeft && !chatActive && 'pl-2',
-      )}
-    >
-      {topLeft && (
-        <>
-          <DesktopCollapsedLead />
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            style={NO_DRAG}
-            className="h-8 w-8 flex-shrink-0 xl:hidden"
-            onClick={openSidebar}
-            title="Open sidebar"
+    <FlipList listRef={stripRef} order={shown.map(({ tab }) => tab.id).join()}>
+      {/* A strip along the window's top edge is the title bar on desktop: a drag
+          region, with every control opting out. A strip lower down (the bottom
+          half of a split) is not, or dragging its empty end would move the window. */}
+      <div
+        ref={setStripEl}
+        data-strip-group={group.id}
+        style={corner.top ? DRAG_REGION : undefined}
+        className={cn(
+          'flex h-12 flex-shrink-0 items-center gap-1 pr-2',
+          chatActive ? 'pl-2 xl:pl-6' : 'border-b border-border pl-1.5',
+          topLeft && !chatActive && 'pl-2',
+        )}
+      >
+        {topLeft && (
+          <>
+            <DesktopCollapsedLead />
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              style={NO_DRAG}
+              className="h-8 w-8 flex-shrink-0 xl:hidden"
+              onClick={openSidebar}
+              title="Open sidebar"
+            >
+              <Menu className="h-5 w-5" />
+              <span className="sr-only">Open sidebar</span>
+            </Button>
+          </>
+        )}
+        {/* Tabs narrow to share the strip, and scroll once they are as narrow
+            as they go; "+" stays right after them, and what is left of the
+            strip still drags the window. */}
+        <div ref={setTabsEl} className={cn('flex min-w-0 items-center gap-0.5 overflow-x-auto', TAB_SCROLL_STYLE)}>
+          {shown.map(({ tab, group: owner }) => {
+            const dragged = gap?.draggingTabId === tab.id;
+            const style = showGap && !dragged ? gap.before(position) : undefined;
+            if (!dragged) position += 1;
+            return (
+              <TabButton
+                key={tab.id}
+                tab={tab}
+                group={owner}
+                titleMode={titleMode}
+                active={owner.id === group.id && group.activeTabId === tab.id}
+                gapStyle={style}
+              />
+            );
+          })}
+          {/* Cancels the strip's own spacing until it opens, so the "+" stays put. */}
+          {showGap && <div aria-hidden className="-ml-0.5 shrink-0 self-stretch" style={gap.end(position)} />}
+        </div>
+        {/* Folded: the tabs that don't fit, or on a phone all but the one in
+            view, are a menu away. */}
+        {(phone ? entries.length > 1 : overflowing) && (
+          <TabSwitcher entries={entries} group={group} count={phone ? entries.length : null} />
+        )}
+        <PlusMenu group={group} />
+        <div className="min-w-2 flex-1 self-stretch" />
+        {/* A chat's own actions (setup progress, ⋯, people, Share, the summary
+            card) are drawn into this box by the chat itself. */}
+        <div ref={onActionsEl} style={NO_DRAG} className="flex shrink-0 items-center empty:hidden" />
+        {!folded && !chatActive && (multi || maximized) && (
+          <StripButton
+            label={maximized ? 'Restore' : 'Maximize'}
+            onClick={() => ws.update((l) => setMaximized(l, maximized ? null : group.id))}
           >
-            <Menu className="h-5 w-5" />
-            <span className="sr-only">Open sidebar</span>
-          </Button>
-        </>
-      )}
-      {/* Tabs narrow to share the strip, and scroll once they are as narrow
-          as they go; "+" stays right after them, and what is left of the
-          strip still drags the window. */}
-      <div ref={setTabsEl} className={cn('flex min-w-0 items-center gap-0.5 overflow-x-auto', TAB_SCROLL_STYLE)}>
-        {shown.map(({ tab, group: owner }) => {
-          const dragged = gap?.draggingTabId === tab.id;
-          const style = showGap && !dragged ? gap.before(position) : undefined;
-          if (!dragged) position += 1;
-          return (
-            <TabButton
-              key={tab.id}
-              tab={tab}
-              group={owner}
-              titleMode={titleMode}
-              active={owner.id === group.id && group.activeTabId === tab.id}
-              gapStyle={style}
-              opened={!firstTabIds.has(tab.id)}
+            <IconSwap
+              active={maximized}
+              from={<Maximize2 className="h-3.5 w-3.5" />}
+              to={<Minimize2 className="h-3.5 w-3.5" />}
             />
-          );
-        })}
-        {/* Cancels the strip's own spacing until it opens, so the "+" stays put. */}
-        {showGap && <div aria-hidden className="-ml-0.5 shrink-0 self-stretch" style={gap.end(position)} />}
+          </StripButton>
+        )}
+        {folded ? (
+          topRight && (
+            <>
+              <SidePanelToggle />
+              <DesktopWindowControlsSpacer />
+            </>
+          )
+        ) : (
+          <CornerRoom open={topRight} />
+        )}
       </div>
-      {/* Folded: the tabs that don't fit, or on a phone all but the one in
-          view, are a menu away. */}
-      {(phone ? entries.length > 1 : overflowing) && (
-        <TabSwitcher entries={entries} group={group} count={phone ? entries.length : null} />
-      )}
-      <PlusMenu group={group} />
-      <div className="min-w-2 flex-1 self-stretch" />
-      {/* A chat's own actions (setup progress, ⋯, people, Share, the summary
-          card) are drawn into this box by the chat itself. */}
-      <div ref={onActionsEl} style={NO_DRAG} className="flex shrink-0 items-center empty:hidden" />
-      {!folded && !chatActive && (multi || maximized) && (
-        <StripButton
-          label={maximized ? 'Restore' : 'Maximize'}
-          onClick={() => ws.update((l) => setMaximized(l, maximized ? null : group.id))}
-        >
-          <IconSwap
-            active={maximized}
-            from={<Maximize2 className="h-3.5 w-3.5" />}
-            to={<Minimize2 className="h-3.5 w-3.5" />}
-          />
-        </StripButton>
-      )}
-      {topRight && <SidePanelToggle />}
-      {topRight && <DesktopWindowControlsSpacer />}
-    </div>
+    </FlipList>
   );
 }
 
@@ -418,7 +505,6 @@ function TabButton({
   titleMode,
   active = group.activeTabId === tab.id,
   gapStyle,
-  opened = false,
 }: {
   tab: Tab;
   group: Group;
@@ -427,8 +513,6 @@ function TabButton({
   active?: boolean;
   /** While a tab is dragged: the gap this tab opens before itself. */
   gapStyle?: React.CSSProperties;
-  /** Added since the strip was first drawn, so it fades in. */
-  opened?: boolean;
 }) {
   const ws = useWorkspace();
   const Label = tabKind(tab.ref).Label;
@@ -459,6 +543,7 @@ function TabButton({
       <div
         ref={setRef}
         data-tab-id={tab.id}
+        data-flip={tab.id}
         {...drag.listeners}
         style={{ ...NO_DRAG, ...gapStyle }}
         className={cn(
@@ -478,6 +563,7 @@ function TabButton({
     <div
       ref={setRef}
       data-tab-id={tab.id}
+      data-flip={tab.id}
       {...drag.listeners}
       style={{ ...NO_DRAG, ...gapStyle }}
       onMouseDown={(e) => {
@@ -488,10 +574,9 @@ function TabButton({
         }
       }}
       className={cn(
-        'group/tab flex h-8 min-w-[4.5rem] max-w-[15rem] items-center rounded-md font-mono text-xs',
+        'group/tab flex h-8 min-w-[4.5rem] max-w-[15rem] items-center rounded-md font-mono text-xs transition-colors',
         // The tab being looked at keeps its width; the others narrow first.
         active ? 'shrink-0 bg-foreground/[0.06] text-foreground' : 'text-muted-foreground hover:text-foreground',
-        opened && 'motion-fade-in',
         drag.isDragging && 'hidden',
       )}
     >
@@ -552,11 +637,51 @@ export function SidePanelButton({ shown, onToggle }: { shown: boolean; onToggle:
   );
 }
 
+/** A chat-only workspace has a side panel only once a link opened one. */
+function useSideToggleOffered(): boolean {
+  const ws = useWorkspace();
+  return ws.identity.hasFolder || sideGroups(ws.layout.root).length > 0;
+}
+
 function SidePanelToggle() {
   const ws = useWorkspace();
-  // A chat-only workspace has a side panel only once a link opened one.
-  if (!ws.identity.hasFolder && sideGroups(ws.layout.root).length === 0) return null;
-  return <SidePanelButton shown={ws.sideShown} onToggle={ws.toggleSide} />;
+  const offered = useSideToggleOffered();
+  return offered ? <SidePanelButton shown={ws.sideShown} onToggle={ws.toggleSide} /> : null;
+}
+
+/** What sits at the window's top right whichever group is under it. Drawn once
+ *  over the strips, so the button stays under the pointer while the side panel
+ *  it opens and shuts slides past. */
+function WindowCorner() {
+  return (
+    <div className="pointer-events-none absolute right-[calc(0.5rem+var(--panel-cut,0px))] top-0 z-10 flex h-12 items-center gap-1 [&>button]:pointer-events-auto">
+      <SidePanelToggle />
+      <DesktopWindowControlsSpacer />
+    </div>
+  );
+}
+
+const STRIP_GAP_PX = 4;
+const STRIP_BUTTON_PX = 32;
+
+/** The room a strip leaves for `WindowCorner`. It opens and closes with the
+ *  side panel, so the buttons before it don't jump. */
+function CornerRoom({ open }: { open: boolean }) {
+  const toggle = useSideToggleOffered();
+  const controls = useDesktopWindowControls();
+  const parts = [...(toggle ? [STRIP_BUTTON_PX] : []), ...(controls ? [WINDOW_CONTROLS_PX] : [])];
+  const width = open ? parts.reduce((sum, part) => sum + part + STRIP_GAP_PX, -STRIP_GAP_PX) : -STRIP_GAP_PX;
+  return (
+    <div
+      aria-hidden
+      className={cn(
+        'shrink-0 ease-slide transition-[width,margin]',
+        open ? 'duration-(--motion-panel-out)' : 'duration-(--motion-panel-in)',
+      )}
+      // Closed, it also takes back the gap the strip puts before it.
+      style={{ width: Math.max(0, width), marginLeft: Math.min(0, width) }}
+    />
+  );
 }
 
 // ── A narrow window ─────────────────────────────────────────────────────────
@@ -663,6 +788,7 @@ function NarrowLayout({ phone, corner }: { phone: boolean; corner: Corner }) {
   // what the window shows.
   const base = shownMain ?? shownSide;
   const overlay = shownMain !== null && shownSide !== null && sideVisible(ws.layout);
+  const overlayToggled = useChanged(overlay);
   return (
     <TabDndProvider>
       <BodyCoveredProvider value={overlay}>
@@ -671,7 +797,7 @@ function NarrowLayout({ phone, corner }: { phone: boolean; corner: Corner }) {
         )}
       </BodyCoveredProvider>
       {overlay && shownSide && (
-        <NarrowOverlay onClose={ws.toggleSide}>
+        <NarrowOverlay arrives={overlayToggled} onClose={ws.toggleSide}>
           <GroupView
             group={shownSide}
             corner={{ top: true, left: false, right: true }}
@@ -727,6 +853,7 @@ function PlusMenu({ group }: { group: Group }) {
           type="button"
           aria-label="Open a tab"
           title="Open a tab"
+          data-flip="+"
           style={NO_DRAG}
           className="ml-0.5 inline-flex h-7 w-7 flex-shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
         >

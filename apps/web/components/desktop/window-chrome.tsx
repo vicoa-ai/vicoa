@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { MoreHorizontal, PanelLeft } from 'lucide-react';
+import { Collapse } from '@/components/ui/collapse';
 import { DRAG_REGION, NO_DRAG, TRAFFIC_LIGHTS_INSET } from '@/lib/app-region';
 import {
   getDesktopPlatform,
@@ -91,6 +92,8 @@ export function DesktopTitlebarLead() {
     </div>
   );
 }
+
+export const WINDOW_CONTROLS_PX = 138;
 
 const CONTROL_BTN =
   'flex h-full w-[46px] cursor-pointer items-center justify-center text-muted-foreground transition-colors';
@@ -185,7 +188,7 @@ export function DesktopWindowControls() {
 export function DesktopWindowControlsSpacer() {
   const hasControls = useDesktopWindowControls();
   if (!hasControls) return null;
-  return <div className="h-full w-[138px] shrink-0" aria-hidden />;
+  return <div style={{ width: WINDOW_CONTROLS_PX }} className="h-full shrink-0" aria-hidden />;
 }
 
 /**
@@ -199,21 +202,27 @@ export function DesktopWindowControlsSpacer() {
  */
 export function DesktopCollapsedLead() {
   const { isDesktop, sidebarCollapsed, expandSidebar } = useDesktopChrome();
-  if (!isDesktop || !sidebarCollapsed) return null;
   return (
-    <div style={DRAG_REGION} className="flex h-full shrink-0 items-center gap-1.5">
-      <DesktopTitlebarLead />
-      <span className="text-sm font-normal text-foreground">Vicoa</span>
-      <button
-        type="button"
-        onClick={expandSidebar}
-        style={NO_DRAG}
-        title="Expand sidebar"
-        aria-label="Expand sidebar"
-        className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-      >
-        <PanelLeft className="h-4 w-4" />
-      </button>
-    </div>
+    <Collapse
+      axis="x"
+      open={isDesktop && sidebarCollapsed}
+      // In step with the sidebar whose place it takes.
+      className="h-full shrink-0 [--ease-smooth:var(--ease-slide)] [--motion-collapse:var(--motion-panel-out)] data-[phase=closing]:[--motion-collapse:var(--motion-panel-in)]"
+    >
+      <div style={DRAG_REGION} className="flex h-full shrink-0 items-center gap-1.5">
+        <DesktopTitlebarLead />
+        <span className="text-sm font-normal text-foreground">Vicoa</span>
+        <button
+          type="button"
+          onClick={expandSidebar}
+          style={NO_DRAG}
+          title="Expand sidebar"
+          aria-label="Expand sidebar"
+          className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+        >
+          <PanelLeft className="h-4 w-4" />
+        </button>
+      </div>
+    </Collapse>
   );
 }

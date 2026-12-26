@@ -15,6 +15,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Kbd } from '@/components/ui/kbd';
+import { SlidePanel } from '@/components/ui/slide-panel';
 import { cn } from '@/lib/utils';
 import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
 import { signOutBrowser } from '@/lib/auth/sign-out';
@@ -35,7 +36,6 @@ import { SidebarSessions } from '@/components/dashboard/sidebar-sessions';
 import { PluginSidebarItems } from '@/components/plugins/plugin-sidebar-items';
 import { SetupChecklist } from '@/components/dashboard/setup-checklist';
 import { PrincipalAvatar } from '@/components/ui/principal-avatar';
-import { useChanged } from '@/lib/hooks/use-changed';
 import { AccountMenuInvitations } from '@/components/dashboard/account-menu-invitations';
 import { SidebarUsage } from '@/components/dashboard/sidebar-usage';
 import type { AuthUser } from '@/lib/auth/user';
@@ -78,7 +78,6 @@ export function DesktopSidebar({
 }) {
   const router = useRouter();
   const pathname = usePathname();
-  const reopened = useChanged(isCollapsed);
   const mobileHidden = useMobileSidebarHidden();
   // Nav rows the user has hidden in Settings → Appearance.
   const hiddenNav = useHiddenSidebarNavItems();
@@ -181,19 +180,11 @@ export function DesktopSidebar({
     document.addEventListener('mouseup', onMouseUp);
   }, []);
 
-  // Collapsed: the panel yields all width to the chat/files columns. The window
-  // stays draggable + re-expandable via the floating control the shell overlays
-  // on the middle panel (see DesktopCollapsedTitlebar in dashboard-layout).
-  if (isCollapsed) return null;
-
-  return (
+  const sidebar = (
     <aside
       ref={asideRef}
       style={{ width }}
-      className={cn(
-        'relative z-10 flex h-full shrink-0 flex-col border-r border-border bg-surface-nav font-mono text-sm',
-        reopened && 'motion-panel-in [--motion-direction:-1]',
-      )}
+      className="relative z-10 flex h-full shrink-0 flex-col border-r border-border bg-surface-nav font-mono text-sm"
     >
       {/* Titlebar header (drag region). Reserves space for the macOS traffic
           lights, shows the brand, and collapses the panel. */}
@@ -373,6 +364,15 @@ export function DesktopSidebar({
         <div className="absolute right-0 top-0 bottom-0 w-px bg-transparent transition-colors duration-150 group-hover:bg-muted-foreground/60 group-active:bg-muted-foreground/70" />
       </div>
     </aside>
+  );
+
+  // Collapsed: the panel yields all width to the chat/files columns. The window
+  // stays draggable + re-expandable via the floating control the shell overlays
+  // on the middle panel (see DesktopCollapsedTitlebar in dashboard-layout).
+  return (
+    <SlidePanel open={!isCollapsed} side="left">
+      {sidebar}
+    </SlidePanel>
   );
 }
 

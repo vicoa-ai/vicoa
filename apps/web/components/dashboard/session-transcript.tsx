@@ -513,6 +513,7 @@ export function JumpToLatestButton({
       variant="secondary"
       size="icon"
       onClick={onClick}
+      data-lane="center"
       inert={!shown}
       className={cn(
         'absolute bottom-6 left-1/2 -translate-x-1/2 h-9 w-9 rounded-full border border-border/70 shadow-lg bg-background text-foreground',

@@ -359,8 +359,8 @@ export function ShareShell({
             // max-w: a width dragged wide on a desktop must not swallow a phone as a drawer.
             'fixed inset-y-0 left-0 z-50 flex max-w-[85vw] shrink-0 transform flex-col border-r border-border bg-surface-nav font-mono text-sm transition-transform lg:relative lg:translate-x-0',
             mobileOpen
-              ? 'translate-x-0 duration-(--motion-panel-in)'
-              : '-translate-x-full duration-(--motion-panel-out)',
+              ? 'translate-x-0 ease-slide duration-(--motion-panel-in)'
+              : '-translate-x-full ease-slide duration-(--motion-panel-out)',
           )}
           style={{ width: sidebarWidth }}
         >

@@ -25,7 +25,9 @@ import { gitStatusColor, gitStatusLetter } from './files-tab';
 import { SCROLL_STYLE } from './styles';
 import { DiffView } from './diff-view';
 import { cn } from '@/lib/utils';
-import { Collapse } from '@/components/ui/collapse';
+import { Collapse, CollapseOf } from '@/components/ui/collapse';
+import { FLIP_MAX_ROWS, FlipList } from '@/components/ui/flip-list';
+import { useFadeOnChange } from '@/lib/hooks/use-fade-on-change';
 import { useRevealClass } from '@/lib/hooks/use-reveal-class';
 import { useChanged } from '@/lib/hooks/use-changed';
 
@@ -179,6 +181,11 @@ export function GitTab(props: GitTabProps) {
   } = props;
 
   const revealClass = useRevealClass(!status);
+  const listRef = React.useRef<HTMLDivElement>(null);
+  useFadeOnChange(listRef, `${treeView} ${splitView} ${wrapLines}`);
+  const emptied = useChanged(
+    status !== null && status.staged.length + status.unstaged.length + status.untracked.length === 0,
+  );
   // Error AND no cached status → full-screen error card. Otherwise show cached
   // status with an offline banner on top.
   if (statusError && !status) return <GitErrorBody code={statusError} />;
@@ -200,23 +207,42 @@ export function GitTab(props: GitTabProps) {
 
   return (
     <div className={cn('flex h-full min-h-0 flex-col', revealClass)}>
-      {statusError && <GitOfflineBanner code={statusError} />}
-      {writeError && (
-        <div className="motion-fade-in flex items-start gap-2 border-b border-red-300 bg-red-100 px-3 py-1.5 text-[11px] font-mono text-red-900 flex-shrink-0 dark:border-red-500/40 dark:bg-red-950/40 dark:text-red-200">
-          <AlertTriangle className="mt-px h-3.5 w-3.5 flex-shrink-0" />
-          <span className="min-w-0 flex-1 whitespace-pre-wrap break-words">{writeError}</span>
-          <button
-            type="button"
-            aria-label="Dismiss"
-            onClick={onDismissWriteError}
-            className="flex-shrink-0 text-red-900/70 hover:text-red-900 dark:text-red-200/70 dark:hover:text-red-100"
-          >
-            <X className="h-3 w-3" />
-          </button>
-        </div>
-      )}
+      <CollapseOf value={statusError} className="flex-shrink-0">
+        {(code) => <GitOfflineBanner code={code} />}
+      </CollapseOf>
+      <CollapseOf value={writeError} className="flex-shrink-0">
+        {(error) => (
+          <div className="flex items-start gap-2 border-b border-red-300 bg-red-100 px-3 py-1.5 text-[11px] font-mono text-red-900 flex-shrink-0 dark:border-red-500/40 dark:bg-red-950/40 dark:text-red-200">
+            <AlertTriangle className="mt-px h-3.5 w-3.5 flex-shrink-0" />
+            <span className="min-w-0 flex-1 whitespace-pre-wrap break-words">{error}</span>
+            <button
+              type="button"
+              aria-label="Dismiss"
+              onClick={onDismissWriteError}
+              className="flex-shrink-0 text-red-900/70 hover:text-red-900 dark:text-red-200/70 dark:hover:text-red-100"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </div>
+        )}
+      </CollapseOf>
+      {/* The commit box appears once something is staged (the + hover
+          action) — no dead disabled UI while there's nothing to commit. */}
+      <Collapse open={status.staged.length > 0} className="flex-shrink-0">
+        <CommitBox
+          message={commitMessage}
+          onChange={onCommitMessageChange}
+          committing={committing}
+          onCommit={onCommit}
+        />
+      </Collapse>
       {totalChanges === 0 ? (
-        <div className="flex flex-1 flex-col items-center justify-center gap-2 px-4 text-center text-sm text-muted-foreground font-mono">
+        <div
+          className={cn(
+            'flex flex-1 flex-col items-center justify-center gap-2 px-4 text-center text-sm text-muted-foreground font-mono',
+            emptied && 'motion-fade-in',
+          )}
+        >
           No uncommitted changes
           {onShowBranch && (
             <button
@@ -229,18 +255,9 @@ export function GitTab(props: GitTabProps) {
           )}
         </div>
       ) : (
-        <>
-          {/* The commit box appears once something is staged (the + hover
-              action) — no dead disabled UI while there's nothing to commit. */}
-          {status.staged.length > 0 && (
-            <CommitBox
-              message={commitMessage}
-              onChange={onCommitMessageChange}
-              committing={committing}
-              onCommit={onCommit}
-            />
-          )}
-          <div className={`min-h-0 flex-1 overflow-auto ${SCROLL_STYLE}`}>
+        // A staged file glides up to its new section, and the rest close ranks.
+        <FlipList listRef={listRef} order={changeOrder(status)}>
+          <div ref={listRef} className={`min-h-0 flex-1 overflow-auto ${SCROLL_STYLE}`}>
             <Section header={`Staged · ${status.staged.length}`} entries={status.staged} staged={true}
               {...sectionShared} onStageAction={onUnstage}
             />
@@ -251,10 +268,17 @@ export function GitTab(props: GitTabProps) {
               {...sectionShared} onStageAction={onStage}
             />
           </div>
-        </>
+        </FlipList>
       )}
     </div>
   );
+}
+
+/** Which files are listed and in what order, for `<FlipList>`. */
+function changeOrder({ staged, unstaged, untracked }: GitStatusResult): string {
+  const files = [staged, unstaged, untracked];
+  if (files.reduce((n, section) => n + section.length, 0) > FLIP_MAX_ROWS) return '';
+  return files.map((section) => section.map((entry) => entry.path).join('\n')).join('\n\n');
 }
 
 /** Commit-message box + button, pinned above the sections. Only rendered while
@@ -510,7 +534,13 @@ function DiffFileSection({
   onStageAction?: () => void;
   onOpenFile?: (path: string, opts?: { newTab?: boolean }) => void;
 }) {
-  const toggled = useChanged(isOpen);
+  // Only a click on this row unfolds it. "Expand all", and a file picked in the
+  // tree, open it at once: the list is scrolled by where its rows are.
+  const [clickedTo, setClickedTo] = React.useState<boolean | null>(null);
+  const toggle = () => {
+    setClickedTo(!isOpen);
+    onToggle();
+  };
   const name = basename(entry.path);
   const dir = dirname(entry.path);
   const asSubmodule = submoduleView.enabled && entry.is_submodule === true;
@@ -522,6 +552,7 @@ function DiffFileSection({
     // hunks don't bleed into the next file.
     <div
       data-change={diffKey(entry.path, staged)}
+      data-flip={entry.path}
       className={cn('scroll-mt-7', isOpen && 'border-b border-border/50')}
     >
       <div
@@ -530,7 +561,7 @@ function DiffFileSection({
       >
         <button
           type="button"
-          onClick={onToggle}
+          onClick={toggle}
           aria-label={isOpen ? 'Collapse diff' : 'Expand diff'}
           className="flex-shrink-0 text-muted-foreground hover:text-foreground"
         >
@@ -538,7 +569,7 @@ function DiffFileSection({
         </button>
         <button
           type="button"
-          onClick={canOpen ? () => onOpenFile!(entry.path) : onToggle}
+          onClick={canOpen ? () => onOpenFile!(entry.path) : toggle}
           onDoubleClick={canOpen ? () => onOpenFile!(entry.path, { newTab: true }) : undefined}
           title={canOpen ? `Open ${entry.path}` : entry.path}
           className="group/name flex min-w-0 flex-1 cursor-pointer items-baseline gap-2 text-left font-mono"
@@ -556,7 +587,9 @@ function DiffFileSection({
           <span className="ml-1 text-red-600 dark:text-red-400">-{entry.deletions}</span>
         </span>
         {pending ? (
-          <Loader2 className="h-3.5 w-3.5 flex-shrink-0 animate-spin text-muted-foreground" />
+          <span className="motion-pop-in flex flex-shrink-0">
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
+          </span>
         ) : !onStageAction ? (
           <span
             className={`w-3 flex-shrink-0 text-center text-[10px] font-mono ${gitStatusColor(entry.status)}`}
@@ -578,8 +611,8 @@ function DiffFileSection({
           </button>
         )}
       </div>
-      {isOpen && (
-        <div className={cn('border-t border-border/50', toggled && 'motion-fade-in')}>
+      <Collapse open={isOpen} instant={clickedTo !== isOpen}>
+        <div className="border-t border-border/50">
           {entry.old_path && (
             <div className="break-all px-3 pt-2 text-[11px] font-mono text-muted-foreground">
               Renamed from {entry.old_path}
@@ -604,7 +637,7 @@ function DiffFileSection({
             />
           )}
         </div>
-      )}
+      </Collapse>
     </div>
   );
 }
@@ -727,7 +760,7 @@ function SubmoduleBody({
                       <span className="ml-1 text-red-600 dark:text-red-400">-{file.deletions}</span>
                     </span>
                   </button>
-                  {isOpen && (
+                  <Collapse open={isOpen}>
                     <div className="border-t border-border/40">
                       <DiffView
                         result={diff?.result ?? null}
@@ -738,7 +771,7 @@ function SubmoduleBody({
                         splitView={splitView}
                       />
                     </div>
-                  )}
+                  </Collapse>
                 </div>
               );
             })}

@@ -2491,8 +2491,11 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
             <DesktopCollapsedLead />
             <h1 className="text-sm font-normal font-mono text-muted-foreground">New Session</h1>
           </div>
-          <div style={NO_DRAG} className="flex items-center gap-0.5">
-            {/* Shown, the panel's own strip has its button. */}
+          {/* The panel's own strip has its button, until it has slid away. */}
+          <div
+            style={NO_DRAG}
+            className="flex items-center gap-0.5 [:has(>[data-panel=closing])_&]:invisible"
+          >
             {panel.offered && !panel.shown && <SidePanelButton shown={false} onToggle={panel.toggle} />}
             {!panel.shown && <DesktopWindowControlsSpacer />}
           </div>

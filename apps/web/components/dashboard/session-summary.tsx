@@ -34,6 +34,8 @@ import {
   changeTotals,
   compactPath,
 } from '@/lib/session-summary';
+import { useCollapsePhase } from '@/lib/hooks/use-collapse-phase';
+import { onLayoutAhead } from '@/lib/layout-motion';
 import { cn } from '@/lib/utils';
 
 const STORAGE_KEY = 'session-summary-open';
@@ -49,6 +51,9 @@ export interface SessionSummaryState {
   docked: boolean;
   /** Shown over the chat, opened from the toggle where there is no room. */
   floating: boolean;
+  /** Why the docked card last came or went: a click, or the room for it. Null
+   *  until it does. */
+  change: 'click' | 'room' | null;
   setFloating: (open: boolean) => void;
   toggle: () => void;
 }
@@ -67,6 +72,7 @@ export function useSessionSummary(
   const [preferOpen, setPreferOpen] = useState(true);
   const [room, setRoom] = useState(false);
   const [floating, setFloating] = useState(false);
+  const [change, setChange] = useState<SessionSummaryState['change']>(null);
 
   useEffect(() => {
     try {
@@ -78,11 +84,21 @@ export function useSessionSummary(
 
   useEffect(() => {
     if (!column) return;
-    const measure = () => setRoom(canDockSummary(column.getBoundingClientRect().width));
+    let fitted: boolean | null = null;
+    const measure = () => {
+      const fits = canDockSummary(column.getBoundingClientRect().width);
+      if (fitted !== null && fitted !== fits) setChange('room');
+      fitted = fits;
+      setRoom(fits);
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(column);
-    return () => observer.disconnect();
+    const stopMeasuringAhead = onLayoutAhead(measure);
+    return () => {
+      observer.disconnect();
+      stopMeasuringAhead();
+    };
   }, [column]);
 
   const dockable = room && allowDock;
@@ -99,6 +115,7 @@ export function useSessionSummary(
     }
     const next = !preferOpen;
     setPreferOpen(next);
+    setChange('click');
     try {
       window.localStorage.setItem(STORAGE_KEY, next ? 'open' : 'closed');
     } catch {
@@ -110,6 +127,7 @@ export function useSessionSummary(
     dockable,
     docked: dockable && preferOpen,
     floating: !dockable && floating,
+    change,
     setFloating,
     toggle,
   };
@@ -170,11 +188,24 @@ export function SessionSummaryToggle({
  * chat; a very short window scrolls the card rather than cutting it off.
  * Render it inside a positioned box that spans the chat area.
  */
-export function SessionSummaryColumn({ children }: { children: ReactNode }) {
+export function SessionSummaryColumn({ state, children }: { state: SessionSummaryState; children: ReactNode }) {
+  const ref = useRef<HTMLElement>(null);
+  // When the window or a side panel took its room, that is what moves.
+  const phase = useCollapsePhase(ref, state.docked, state.change !== 'click');
+  if (phase === 'closed') return null;
   return (
     <aside
+      ref={ref}
+      data-phase={phase}
+      data-edge="end"
       aria-label="Session summary"
-      className="custom-scrollbar absolute right-0 top-0 z-20 max-h-full overflow-y-auto pb-3 pt-1"
+      className={cn(
+        'custom-scrollbar absolute right-0 top-0 z-20 max-h-full overflow-y-auto pb-3 pt-1',
+        '[--motion-edge:12px] [--motion-from-opacity:0]',
+        state.change === 'click' && 'motion-drawer',
+        // Once the side panel that had its room is out of the way.
+        state.change === 'room' && 'motion-fade-in [animation-delay:var(--motion-panel-out)] [animation-fill-mode:backwards]',
+      )}
       style={{ width: SUMMARY_CARD_WIDTH, marginRight: SUMMARY_COLUMN_EDGE }}
     >
       <div className="rounded-xl border border-border bg-popover text-popover-foreground shadow-sm">
