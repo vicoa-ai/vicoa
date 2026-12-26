@@ -23,8 +23,7 @@ Future<List<dynamic>> apiGetMachines() async {
   }
 }
 
-/// The same read, but null when it fails for any reason, so a caller can keep
-/// the machines it already has.
+/// Like [apiGetMachines], but null on any failure, auth and network errors included.
 Future<List<dynamic>?> apiGetMachinesOrNull() async {
   try {
     final result = await vicoaApiRequest('get', '/api/v1/machines', null);

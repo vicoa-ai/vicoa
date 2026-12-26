@@ -33,8 +33,6 @@ class _AutomationFilterPanel extends StatefulWidget {
 }
 
 class _AutomationFilterPanelState extends State<_AutomationFilterPanel> {
-  // The list can load or reload while the panel is open, and its projects and
-  // cadences change with it.
   @override
   void initState() {
     super.initState();

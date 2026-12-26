@@ -43,9 +43,7 @@ class _AutomationsWidgetState extends State<AutomationsWidget>
   final scaffoldKey = GlobalKey<ScaffoldState>();
   final GlobalKey _filterButtonKey = GlobalKey();
 
-  /// Whether this is the tab on screen. The shell keeps every tab it has
-  /// shown alive in an IndexedStack, which reports the others as not visible.
-  bool? _shown;
+  bool? _tabShowing;
   bool _wentAway = false;
 
   @override
@@ -70,8 +68,8 @@ class _AutomationsWidgetState extends State<AutomationsWidget>
   void didChangeDependencies() {
     super.didChangeDependencies();
     final shown = Visibility.of(context);
-    final cameBack = _shown == false && shown;
-    _shown = shown;
+    final cameBack = _tabShowing == false && shown;
+    _tabShowing = shown;
     if (cameBack) {
       SchedulerBinding.instance.addPostFrameCallback((_) {
         if (mounted) _model.load();
@@ -85,7 +83,7 @@ class _AutomationsWidgetState extends State<AutomationsWidget>
       _wentAway = true;
     } else if (state == AppLifecycleState.resumed && _wentAway) {
       _wentAway = false;
-      if (_shown ?? false) _model.load();
+      if (_tabShowing ?? false) _model.load();
     }
   }
 

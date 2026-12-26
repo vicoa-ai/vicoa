@@ -35,12 +35,10 @@ Map<String, dynamic> automation(String id, String title, {bool enabled = true, S
 const _machine = {'id': 'm1', 'name': 'alpha'};
 const _alpha = {'id': 'p-1', 'name': 'Alpha project'};
 
-/// The shell keeps the tabs it has shown in an IndexedStack; this one holds the
-/// Automations tab and one other.
 final _tab = ValueNotifier<int>(0);
 
-class _Tabs extends StatelessWidget {
-  const _Tabs();
+class _FakeShell extends StatelessWidget {
+  const _FakeShell();
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<int>(
@@ -96,7 +94,7 @@ void main() {
         name,
         (tester) => api.run(() async {
           before?.call();
-          await pumpRouter(tester, linkTestRouter(tabs: const _Tabs()));
+          await pumpRouter(tester, linkTestRouter(tabs: const _FakeShell()));
           await body(tester);
           await tester.pumpWidget(const SizedBox());
           await tester.pump(const Duration(seconds: 2));
@@ -209,7 +207,7 @@ void main() {
       final late = Completer<List<Map<String, dynamic>>>();
       api.responses[_projects] = late.future;
       await api.run(() async {
-        await pumpRouter(tester, linkTestRouter(tabs: const _Tabs()));
+        await pumpRouter(tester, linkTestRouter(tabs: const _FakeShell()));
         await _openFilter(tester);
         expect(find.text('Alpha project'), findsNothing);
         late.complete([_alpha]);
@@ -293,6 +291,22 @@ void main() {
       await settle(tester);
       expect(find.text('Nightly'), findsNothing);
       expect(find.text('Weekly'), findsOneWidget);
+    });
+
+    tabTest('one created here is not dropped by the older answer', (tester) async {
+      final late = Completer<List<Map<String, dynamic>>>();
+      api.responses[_automations] = late.future;
+      await _show(tester, 1);
+      await _show(tester, 0);
+      expect(reads(), 2);
+
+      api.responses['POST $_automations'] = automation(weekly, 'Weekly');
+      final model = AutomationsModel.ofTab!;
+      expect(await model.createAutomation({'title': 'Weekly'}), isNotNull);
+      late.complete([automation(nightly, 'Nightly')]);
+      await settle(tester);
+      expect(find.text('Weekly'), findsOneWidget);
+      expect(find.text('Nightly'), findsOneWidget);
     });
 
     tabTest('a failed pause comes back as it was', (tester) async {
