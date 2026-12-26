@@ -5,6 +5,19 @@ description: Release notes for the Vicoa desktop app (macOS, Windows) — new fe
 
 # Desktop App
 
+### v0.2.17
+26 December, 2026
+- Bundle Vicoa CLI daemon [v1.10.15](/docs/changelog/vicoa-cli#v11015)
+- A web page can now sit in a side panel tab beside the chat, so you can watch what an agent is building while you talk to it. Open one with `Shift+Cmd+B` (`Ctrl+Shift+B` on Windows and Linux) or from the `+` menu; it has an address bar, find in page, zoom and developer tools
+- Links to `localhost` in a chat or terminal open in that browser tab, and other links in your default browser. Settings has an option to open every link in Vicoa, and `Cmd+click` (`Ctrl+click`) on a chat link does the opposite
+- A tab pointed at a local server that isn't up yet loads by itself once it is, and the camera button adds a screenshot of the page to your message
+- A finished reply now ends with the files that turn changed, with line counts, the diff on hover and a click to open. Files changed from the shell aren't listed
+- Deleted files, patches over several files, notebook edits and paths with spaces now get file chips in tool rows too
+- Menus, dialogs, side panels, lists and task cards now ease in, out and into place instead of jumping, and reduced motion is respected
+- Deleting the worktree you're viewing now opens New Session, set to a new worktree of the same repo, instead of leaving an empty workspace behind
+- Fix the pull request card coming back on top of a worktree's "⋯" menu
+- Fix the last lines of a chat slipping below the edge after the side panel opens or is resized
+
 ### v0.2.16
 26 December, 2026
 - Bundle Vicoa CLI daemon [v1.10.15](/docs/changelog/vicoa-cli#v11015)
