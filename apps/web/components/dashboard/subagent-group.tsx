@@ -143,7 +143,7 @@ export function SubagentGroup({
  * render through `MessageItem` to keep their own affordance — the same guard
  * the instance page applies before collapsing a top-level tool run.
  */
-function isFusableToolUse(message: MessageResponse, agentType: ToolUseAgentType): boolean {
+export function isFusableToolUse(message: MessageResponse, agentType: ToolUseAgentType): boolean {
   if (message.requires_user_input) return false;
   if (parseAskUserQuestionPayload(message) !== null) return false;
   if (parseThinkingPayload(message) !== null) return false;

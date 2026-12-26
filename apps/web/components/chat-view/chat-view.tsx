@@ -47,6 +47,7 @@ import {
   type TranscriptPrompt,
 } from '@/components/dashboard/session-transcript';
 import { applyTurnFolds, computeTurnFolds, isTurnFoldKey } from '@/components/dashboard/turn-folds';
+import { computeTurnFiles } from '@/components/dashboard/turn-files';
 import { PromptRail } from '@/components/chat-view/prompt-rail';
 import { LoadError } from '@/components/dashboard/load-error';
 import { getChatItemSearchText } from '@/lib/chat-search';
@@ -818,6 +819,20 @@ export function ChatView({
     };
     tick();
   }, [snapToBottomAnchor]);
+
+  // Not stickToBottomNow: a new width rewraps every row, and the gap that
+  // leaves is real even when it is under STICK_TOLERANCE_PX.
+  useEffect(() => {
+    if (!transcriptScroller) return;
+    let width = transcriptScroller.offsetWidth;
+    const observer = new ResizeObserver(() => {
+      if (transcriptScroller.offsetWidth === width) return;
+      width = transcriptScroller.offsetWidth;
+      if (followBottomRef.current) transcriptScroller.scrollTop = transcriptScroller.scrollHeight;
+    });
+    observer.observe(transcriptScroller);
+    return () => observer.disconnect();
+  }, [transcriptScroller]);
 
   // ↓ button: re-arm follow intent, then scroll the DOM scroller to its true
   // bottom (NOT scrollToIndex, which lands short — see stickToBottomNow).
@@ -1736,6 +1751,14 @@ export function ChatView({
     // away and unfold it on waking.
     () => computeTurnFolds(unfoldedItems, { lastTurnLive: turnOpen }),
     [unfoldedItems, turnOpen],
+  );
+  const turnFiles = useMemo(
+    () =>
+      computeTurnFiles(unfoldedItems, turnFolds, resolveAgentType(instance?.agent_type_name || undefined), {
+        cwd: instance?.project ?? null,
+        homeDir: instance?.home_dir ?? null,
+      }),
+    [unfoldedItems, turnFolds, instance?.agent_type_name, instance?.project, instance?.home_dir],
   );
 
   // Avatar + name over the first prompt of each run by one person, in a
@@ -2728,6 +2751,7 @@ export function ChatView({
                 onFork={isOwner ? handleForkMessage : undefined}
                 forkingMessageId={forkingMessageId}
                 turnCopyText={turnCopyText}
+                turnFiles={turnFiles}
                 spacing={rowSpacing.get(item.key)}
                 arrived={arrivedRows.has(item.key)}
                 bylines={bylines}

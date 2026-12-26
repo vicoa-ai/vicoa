@@ -47,6 +47,8 @@ import { extractChatAttachments } from '@/components/chat-attachments';
 import { descriptionPreview } from '@/lib/description-preview';
 import { parseUserMessage, userMessagePreview } from '@/lib/user-message-parts';
 import { applyTurnFolds, computeTurnFolds, formatWorkDuration } from '@/components/dashboard/turn-folds';
+import { computeTurnFiles, turnFilesExpandedKey } from '@/components/dashboard/turn-files';
+import type { EditedFileSummary } from '@/components/dashboard/tool-use-parsing';
 
 interface FoldableRow {
   inFold?: boolean;
@@ -287,6 +289,8 @@ export interface TranscriptRowProps {
   forkingMessageId?: string | null;
   /** Turn-end copy text by message id (see `computeTranscriptTurns`). */
   turnCopyText?: ReadonlyMap<string, string>;
+  /** Files each folded turn changed, by its reply's key (see `computeTurnFiles`). */
+  turnFiles?: ReadonlyMap<string, EditedFileSummary[]>;
   /** This row's padding, from `computeTranscriptSpacing`. */
   spacing: RowSpacing | undefined;
   /**
@@ -343,6 +347,7 @@ export function TranscriptRow({
   onFork,
   forkingMessageId = null,
   turnCopyText,
+  turnFiles,
   spacing,
   bylines,
   arrived = false,
@@ -421,6 +426,7 @@ export function TranscriptRow({
       </div>,
     );
   }
+  const files = turnFiles?.get(item.key);
   return shell(
     <MessageItem
       message={item.message}
@@ -430,6 +436,9 @@ export function TranscriptRow({
       onFork={onFork}
       forkBusy={forkingMessageId === item.message.id}
       turnCopyText={turnCopyText?.get(item.message.id)}
+      turnFiles={files}
+      turnFilesExpanded={files !== undefined && expandedKeys.has(turnFilesExpandedKey(item.key))}
+      onToggleExpanded={files && onToggleExpanded}
       agentTypeName={agentTypeName ?? undefined}
       projectPath={projectPath}
       byline={bylines?.get(item.message.id) ?? null}
@@ -618,6 +627,14 @@ export function SessionTranscript({
   const [expandedKeys, toggleExpanded] = useExpandedTranscriptKeys();
   const folds = useMemo(() => computeTurnFolds(transcript, { lastTurnLive: thinking }), [transcript, thinking]);
   const items = useMemo(() => applyTurnFolds(transcript, folds, expandedKeys), [transcript, folds, expandedKeys]);
+  const turnFiles = useMemo(
+    () =>
+      computeTurnFiles(transcript, folds, resolveAgentType(agentTypeName || undefined), {
+        cwd: projectPath ?? null,
+        homeDir: null,
+      }),
+    [transcript, folds, agentTypeName, projectPath],
+  );
   // Over every row, folded or not: copying a turn copies all of its prose.
   const turnCopyText = useMemo(() => computeTranscriptTurns(transcript), [transcript]);
   const rowSpacing = useMemo(() => computeTranscriptSpacing(items), [items]);
@@ -682,6 +699,7 @@ export function SessionTranscript({
                 expandedKeys={expandedKeys}
                 onToggleExpanded={toggleExpanded}
                 turnCopyText={turnCopyText}
+                turnFiles={turnFiles}
                 spacing={rowSpacing.get(item.key)}
                 arrived={arrivedRows.has(item.key)}
               />

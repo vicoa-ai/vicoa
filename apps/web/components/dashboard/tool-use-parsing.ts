@@ -230,7 +230,7 @@ export function describeToolRun(
     const summary = summarizeToolUse(parsed);
     // Edits are surfaced as their own file chips, so callers can drop them from
     // the run label and keep only the other actions ("Run a command", …).
-    if (options?.excludeFileEdits && isFileEditToolName(summary.name)) continue;
+    if (options?.excludeFileEdits && editedFilesOf(parsed).length > 0) continue;
     const key = isMcpToolName(summary.name) ? MCP_TOOL_PREFIX : summary.name;
     let aggregate = byName.get(key);
     if (!aggregate) {
@@ -310,15 +310,16 @@ function isMcpToolName(name: string): boolean {
   return name.startsWith(MCP_TOOL_PREFIX);
 }
 
-/** True for the tools that create or modify a file (Edit/Write/MultiEdit,
- *  plus codex's "Edited" patch) — as opposed to Read/Search/Bash. */
+/** True for the tools that create or modify a file (Edit/Write/MultiEdit/
+ *  NotebookEdit, plus codex's "Edited" patch) — as opposed to Read/Search/Bash. */
 export function isFileEditToolName(name: string): boolean {
   const normalized = name.toLowerCase().replace(/[^a-z]/g, '');
   return (
     normalized === 'edit' ||
     normalized === 'edited' ||
     normalized === 'write' ||
-    normalized === 'multiedit'
+    normalized === 'multiedit' ||
+    normalized === 'notebookedit'
   );
 }
 
@@ -348,37 +349,99 @@ export function relativizeFilePath(
 }
 
 export interface EditedFileSummary {
-  /** The editing tool's display name ("Edit", "Write", "MultiEdit", "Edited"). */
+  /** The editing tool's display name ("Edit", "Write", "MultiEdit", "Edited", "Delete"). */
   toolName: string;
   fileName: string;
-  fullPath: string | null;
+  fullPath: string;
   /** "+N -M" when known (reported or derived from the diff), else null. */
   diffStat: string | null;
   /** Fenced diff/code content to preview on hover ('' when there is none). */
   diffContent: string;
+  deleted: boolean;
+}
+
+const ROOTED_PATH = /^(?:~?\/|[A-Za-z]:[\\/])/;
+
+/** An ACP title such as `Writing to src/a.ts` is not a path, so one with spaces
+ *  must be rooted. */
+function editedPath(description: string): string | null {
+  const path = /^`([^`]+)`/.exec(description.trim())?.[1].trim();
+  if (!path) return null;
+  if (ROOTED_PATH.test(path)) return path;
+  return !/\s/.test(path) && /[\\/]|\.\w+$/.test(path) ? path : null;
+}
+
+function baseName(path: string): string {
+  return path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 }
 
 /**
- * Summarize a single message as a file edit — the basename, path, +/- stat and
- * the diff body to preview on hover. Null when the message isn't a file-editing
- * tool use with a resolvable file name. Used to surface an at-a-glance list of
- * edited files (with hover diffs) on a collapsed tool-use group.
+ * Codex sends the bare file text in a diff fence, where a Markdown list item
+ * would otherwise count as a removed line. A body in another fence may be a
+ * shortened preview, so its stat is unknown.
  */
-export function editedFileFromContent(
-  content: string,
-  agentType: ToolUseAgentType,
-): EditedFileSummary | null {
-  const parsed = parseToolUse(content, agentType);
-  if (!parsed || !isFileEditToolName(parsed.toolName)) return null;
-  const summary = summarizeToolUse(parsed);
-  if (!summary.fileName) return null;
+function wholeFileDiffStat(content: string, sign: '+' | '-'): string | null {
+  const lines = content.split('\n');
+  const open = lines.findIndex((line) => line.startsWith('```'));
+  const close = lines.findLastIndex((line) => line.startsWith('```'));
+  if (open < 0 || close <= open) return null;
+  const body = lines.slice(open + 1, close);
+  const isDiff =
+    body.some((line) => line.startsWith('@@ ')) || body.every((line) => line === '' || line.startsWith(sign));
+  if (isDiff) return computeDiffStatFromContent(content);
+  if (!lines[open].startsWith('```diff')) return null;
+  return sign === '+' ? `+${body.length} -0` : `+0 -${body.length}`;
+}
+
+function fileChange(
+  toolName: string,
+  fullPath: string,
+  diffContent: string,
+  editStat: string | null,
+): EditedFileSummary {
+  const deleted = toolName === 'Delete';
+  const whole = deleted || toolName === 'Write';
   return {
-    toolName: summary.name,
-    fileName: summary.fileName,
-    fullPath: summary.fullPath,
-    diffStat: summary.diffStat,
-    diffContent: parsed.remainingContent,
+    toolName,
+    fileName: baseName(fullPath),
+    fullPath,
+    diffStat: whole ? wholeFileDiffStat(diffContent, deleted ? '-' : '+') : editStat,
+    diffContent,
+    deleted,
   };
+}
+
+// The daemon's card for one Codex patch over several files
+// (`_render_file_change` in codex/item_renderer.py).
+const PATCHED_FILE = /(➕|❌|✏️)\s*`([^`]+)`/gu;
+const PATCH_TOOL_NAMES = new Map([
+  ['➕', 'Write'],
+  ['❌', 'Delete'],
+]);
+
+function patchedFiles(parsed: ParsedToolUse): EditedFileSummary[] {
+  const files = [...parsed.toolDescription.matchAll(PATCHED_FILE)].map(([, glyph, path]) => ({ glyph, path }));
+  const body = `\n${parsed.remainingContent}`;
+  const starts = files.map(({ path }) => body.indexOf(`\n**${path}**\n`));
+  return files.map(({ glyph, path }, index) => {
+    const start = starts[index];
+    const next = starts.slice(index + 1).find((other) => other > start);
+    const diff = start < 0 ? '' : body.slice(start + `\n**${path}**\n`.length, next).trim();
+    return fileChange(PATCH_TOOL_NAMES.get(glyph) ?? 'Edit', path, diff, computeDiffStatFromContent(diff));
+  });
+}
+
+function editedFilesOf(parsed: ParsedToolUse): EditedFileSummary[] {
+  if (parsed.toolName === 'ApplyPatch') return patchedFiles(parsed);
+  if (parsed.toolName !== 'Delete' && !isFileEditToolName(parsed.toolName)) return [];
+  const summary = summarizeToolUse(parsed);
+  const path = summary.fullPath ?? editedPath(parsed.toolDescription);
+  return path ? [fileChange(summary.name, path, parsed.remainingContent, summary.diffStat)] : [];
+}
+
+export function editedFilesFromContent(content: string, agentType: ToolUseAgentType): EditedFileSummary[] {
+  const parsed = parseToolUse(content, agentType);
+  return parsed ? editedFilesOf(parsed) : [];
 }
 
 /** `+N -M` + `+P -Q` → `+(N+P) -(M+Q)`; a side that is unknown is skipped. */
@@ -402,22 +465,28 @@ function addDiffStats(a: string | null, b: string | null): string | null {
  * (so a chip doesn't flip between "Edit" and "Write" as a live run streams),
  * the `+N -M` stats add up across the known ones, and the diff bodies are
  * concatenated so the hover preview shows the whole run's changes to it.
+ * `fileKey` gives every spelling of a path (absolute, relative) the same key.
  */
-export function editedFilesInRun(contents: string[], agentType: ToolUseAgentType): EditedFileSummary[] {
+export function editedFilesInRun(
+  contents: string[],
+  agentType: ToolUseAgentType,
+  fileKey: (path: string) => string = (path) => path,
+): EditedFileSummary[] {
   const byPath = new Map<string, EditedFileSummary>();
-  for (const content of contents) {
-    const edit = editedFileFromContent(content, agentType);
-    if (!edit) continue;
-    const key = edit.fullPath ?? edit.fileName;
+  for (const edit of contents.flatMap((content) => editedFilesFromContent(content, agentType))) {
+    const key = fileKey(edit.fullPath);
     const seen = byPath.get(key);
-    if (!seen) {
-      byPath.set(key, edit);
-      continue;
-    }
-    seen.diffStat = addDiffStats(seen.diffStat, edit.diffStat);
-    if (edit.diffContent.trim()) {
-      seen.diffContent = seen.diffContent.trim() ? `${seen.diffContent}\n\n${edit.diffContent}` : edit.diffContent;
-    }
+    byPath.set(
+      key,
+      seen
+        ? {
+            ...seen,
+            diffStat: addDiffStats(seen.diffStat, edit.diffStat),
+            diffContent: [seen.diffContent, edit.diffContent].filter((diff) => diff.trim()).join('\n\n'),
+            deleted: edit.deleted,
+          }
+        : edit,
+    );
   }
   return [...byPath.values()];
 }

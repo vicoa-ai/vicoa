@@ -78,7 +78,7 @@ function DiffStat({ stat }: { stat: string }) {
  * at the chip: the row it sits in is itself a button that toggles its detail,
  * and opening a file must not also fold or unfold the row.
  */
-function FileChip({
+export function FileChip({
   fileName,
   fullPath,
   diffStat,
@@ -87,6 +87,7 @@ function FileChip({
   projectPath,
   inline = false,
   nameOnly = false,
+  deleted = false,
 }: {
   fileName: string;
   fullPath: string | null;
@@ -102,6 +103,7 @@ function FileChip({
    *  collapsed group lists several files side by side and has no room for
    *  their directories. */
   nameOnly?: boolean;
+  deleted?: boolean;
 }) {
   const { query: findQuery } = useFindHighlight();
   const fileLinks = useFileLinks();
@@ -111,7 +113,7 @@ function FileChip({
   const labelNode = <HighlightedText text={label} query={findQuery} />;
 
   const openFile = fileLinks.openFile;
-  const target = openFile && fullPath ? classifyWorkspacePath(fullPath, fileLinks) : null;
+  const target = openFile && fullPath && !deleted ? classifyWorkspacePath(fullPath, fileLinks) : null;
   const file = target?.kind === 'file' ? target.file : null;
   const open = openFile && file ? () => openFile(file) : null;
   const onClick = open
@@ -378,13 +380,14 @@ export function ToolRunSummary({
         // the end of a row.
         const showToolLabel = index === 0 || edit.toolName !== inlineFiles[index - 1].toolName;
         return (
-          <span key={edit.fullPath ?? edit.fileName} className="flex shrink-0 items-center gap-1.5">
+          <span key={edit.fullPath} className="flex shrink-0 items-center gap-1.5">
             {showToolLabel && <span className="text-muted-foreground">{edit.toolName}</span>}
             <FileChip
               inline
               nameOnly
               fileName={edit.fileName}
               fullPath={edit.fullPath}
+              deleted={edit.deleted}
               diffStat={edit.diffStat}
               diffContent={edit.diffContent}
               agentType={agentType}
@@ -479,6 +482,7 @@ export function ToolUseLine({
             inline={hasEditDiff}
             fileName={summary.fileName}
             fullPath={summary.fullPath}
+            deleted={summary.name === 'Delete'}
             diffStat={summary.diffStat}
             // Hover preview only while collapsed — the diff is shown inline
             // below once expanded (the border stays either way).
