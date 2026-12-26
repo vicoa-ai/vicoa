@@ -19,7 +19,7 @@ import {
   sideVisible,
   toggleSide,
 } from '@/lib/workspace/layout';
-import { onSessionGone } from '@/lib/workspace/session-signals';
+import { onSessionGone, onWorkspaceFolderGone } from '@/lib/workspace/session-signals';
 import { workspaceFor, type WorkspaceIdentity } from '@/lib/workspace/workspace-key';
 import { ChatGoneWatcher } from './chat-gone-watcher';
 import { LayoutView } from './layout-view';
@@ -120,10 +120,22 @@ export function WorkspaceShell({ instanceId }: { instanceId: string }) {
     router.replace(`/dashboard/sessions/${encodeURIComponent(focusedChatId)}`, { scroll: false });
   }, [focusedChatId, instanceId, router]);
 
+  // The chats stay until the next page is up, though their sessions are
+  // archived meanwhile: the emptied workspace must not flash.
+  const leavingRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!identity) return;
+    return onWorkspaceFolderGone(identity.key, (href) => {
+      leavingRef.current = instanceId;
+      router.replace(href);
+    });
+  }, [identity, instanceId, router]);
+
   // Archiving or deleting a session closes its tab; the session itself was
   // already dealt with.
   const closeChatsOf = useCallback(
     (sessionId: string) => {
+      if (leavingRef.current === instanceId) return;
       update((l) => {
         let next = l;
         for (const group of allGroups(l.root)) {
@@ -134,7 +146,7 @@ export function WorkspaceShell({ instanceId }: { instanceId: string }) {
         return next;
       });
     },
-    [update],
+    [update, instanceId],
   );
   useEffect(() => onSessionGone(closeChatsOf), [closeChatsOf]);
   const sessionIds = useMemo(() => shownSessionIds(layout.root), [layout.root]);

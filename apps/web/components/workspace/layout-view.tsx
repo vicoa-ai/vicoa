@@ -72,7 +72,7 @@ import {
   useTabDrag,
 } from './tab-dnd';
 import { ChatTabMenu } from './chat-tab-menu';
-import { useNewChatTarget } from './new-chat';
+import { ChatPlaceComposer, useNewChatTarget } from './new-chat';
 import { ResizeHandle } from './resize-handle';
 import { bodyKey, tabKind } from './tab-kinds';
 import { useWorkspaceSession } from './use-workspace-session';
@@ -788,13 +788,22 @@ function sessionTime(row: AgentInstanceResponse): number {
   return new Date(row.latest_message_at || row.started_at).getTime();
 }
 
-/** Where the workspace's chats were, once the last one closed: a new chat, or
- *  one of the sessions already here. */
+/** Shown where the workspace's chats were, once the last one closed. */
 function ChatPlace({ group }: { group: Group }) {
+  const { identity } = useWorkspace();
+  return <ChatPlaceBody key={identity.key} group={group} />;
+}
+
+function ChatPlaceBody({ group }: { group: Group }) {
   const router = useRouter();
   const ws = useWorkspace();
   const o = useOpeners(group);
   const sessions = useWorkspaceSessions();
+  // Stays once shown: a session started elsewhere in this folder must not take
+  // the composer away from what is being written in it.
+  const [composing, setComposing] = useState(sessions.length === 0);
+  if (!composing && sessions.length === 0) setComposing(true);
+  if (composing) return <ChatPlaceComposer focused={ws.layout.focusedGroupId === group.id} />;
   return (
     <div className="custom-scrollbar flex h-full justify-center overflow-y-auto px-4 py-10">
       <div className="w-full max-w-sm space-y-1">
@@ -804,25 +813,21 @@ function ChatPlace({ group }: { group: Group }) {
             New chat
           </button>
         )}
-        {sessions.length > 0 && (
-          <>
-            <p className="px-3 pb-1 pt-4 text-[0.8rem] font-normal text-muted-foreground">Sessions</p>
-            {sessions.map((row) => (
-              <button
-                key={row.id}
-                type="button"
-                className={EMPTY_ROW}
-                onClick={() => {
-                  router.push(`/dashboard/sessions/${encodeURIComponent(row.id)}`);
-                  requestOpenSession(row.id);
-                }}
-              >
-                <AgentTypeIcon agentTypeName={row.agent_type_name ?? null} size={14} whiteForOpenAI />
-                <span className="truncate">{getSessionTitle(row)}</span>
-              </button>
-            ))}
-          </>
-        )}
+        <p className="px-3 pb-1 pt-4 text-[0.8rem] font-normal text-muted-foreground">Sessions</p>
+        {sessions.map((row) => (
+          <button
+            key={row.id}
+            type="button"
+            className={EMPTY_ROW}
+            onClick={() => {
+              router.push(`/dashboard/sessions/${encodeURIComponent(row.id)}`);
+              requestOpenSession(row.id);
+            }}
+          >
+            <AgentTypeIcon agentTypeName={row.agent_type_name ?? null} size={14} whiteForOpenAI />
+            <span className="truncate">{getSessionTitle(row)}</span>
+          </button>
+        ))}
       </div>
     </div>
   );

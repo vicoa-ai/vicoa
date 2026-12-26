@@ -20,6 +20,7 @@ import {
   type PersistedTerminal,
   type SavedTerminals,
 } from '@/components/files-git-panel/panel-storage';
+import { workspaceIsIn, workspaceOfTerminals, type MachineFolder } from '@/lib/workspace/workspace-key';
 
 /**
  * Keep-alive terminal sessions (desktop only).
@@ -155,6 +156,7 @@ interface TerminalSessionsApi {
   /** Tear a session down entirely (archived/deleted): every pane unmounts (so
       each pty is killed) and the session's persisted layout is dropped. */
   closeSession: (instanceId: string) => void;
+  closeTerminalsIn: (folder: MachineFolder) => void;
   /** Register (el) / unregister (null) the panel-body area that should show
       the session's active terminal. */
   attachViewport: (instanceId: string, el: HTMLElement | null) => void;
@@ -322,6 +324,20 @@ export function TerminalSessionsProvider({ children }: { children: React.ReactNo
     });
   }, []);
 
+  const closeTerminalsIn = useCallback(
+    (folder: MachineFolder) => {
+      const keys = new Set([
+        ...Object.keys(sessionsRef.current),
+        ...listSavedTerminalKeys(window.localStorage),
+      ]);
+      for (const key of keys) {
+        const workspaceKey = workspaceOfTerminals(key);
+        if (workspaceKey !== null && workspaceIsIn(workspaceKey, folder)) closeSession(key);
+      }
+    },
+    [closeSession],
+  );
+
   const closeTerminal = useCallback((instanceId: string, terminalId: string) => {
     setSessions((prev) => {
       const current = prev[instanceId];
@@ -407,6 +423,7 @@ export function TerminalSessionsProvider({ children }: { children: React.ReactNo
       restoreTerminals,
       restoring,
       closeSession,
+      closeTerminalsIn,
       attachViewport,
       attachTerminalViewport,
       remeasure,
@@ -420,6 +437,7 @@ export function TerminalSessionsProvider({ children }: { children: React.ReactNo
       restoreTerminals,
       restoring,
       closeSession,
+      closeTerminalsIn,
       attachViewport,
       attachTerminalViewport,
       remeasure,

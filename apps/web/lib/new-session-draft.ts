@@ -1,7 +1,8 @@
 // Draft cache for the new-session prompt, so an unsent message survives
 // navigating away and reopening the page. One global draft for the page (not
-// keyed by machine/directory), and one per new chat opened as a workspace tab
-// ({@link newChatDraftKey}); cleared on successful submit. Mirrors the
+// keyed by machine/directory), one per new chat opened as a workspace tab
+// ({@link newChatDraftKey}), and one per workspace without a session
+// ({@link chatPlaceDraftKey}); cleared on successful submit. Mirrors the
 // localStorage guards in lib/agent-catalog.ts.
 
 const DRAFT_KEY = 'vicoa:new-session-prompt-draft';
@@ -9,6 +10,11 @@ const DRAFT_KEY = 'vicoa:new-session-prompt-draft';
 /** Where a new chat tab keeps its unsent prompt. */
 export function newChatDraftKey(draftId: string): string {
   return `${DRAFT_KEY}:${draftId}`;
+}
+
+/** Where the composer in place of a workspace's chats keeps its unsent prompt. */
+export function chatPlaceDraftKey(workspaceKey: string): string {
+  return `${DRAFT_KEY}:place:${workspaceKey}`;
 }
 
 export function loadPromptDraft(key: string = DRAFT_KEY): string {

@@ -13,6 +13,7 @@ export type NewSessionTarget =
       machineId?: string | null;
       worktreePath?: string;
       worktreeBranch?: string;
+      newWorktree?: boolean;
     }
   | { projectId: string; recentMachineId?: string | null };
 
@@ -32,6 +33,7 @@ export function newSessionParams(target: NewSessionTarget): URLSearchParams {
   if (target.machineId) params.set('machineId', target.machineId);
   if (target.worktreePath) params.set('worktreePath', target.worktreePath);
   if (target.worktreeBranch) params.set('worktreeBranch', target.worktreeBranch);
+  if (target.newWorktree) params.set('worktree', 'new');
   return params;
 }
 

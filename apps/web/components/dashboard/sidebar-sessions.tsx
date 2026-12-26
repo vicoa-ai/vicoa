@@ -61,12 +61,18 @@ import { ProjectIcon } from '@/components/dashboard/task-ui';
 import { projectSettingsHref as settingsHrefForProject } from '@/lib/project-settings-route';
 import { canonicalPath, newProjectFolder, relativeSubpath } from '@/lib/project-paths';
 import { useProjects } from '@/lib/use-projects';
-import { sessionForNewChat, type MachineFolder } from '@/lib/workspace/new-chat-session';
-import { arriveWithNewChat, requestNewChat, requestOpenSession } from '@/lib/workspace/session-signals';
+import { sessionForNewChat } from '@/lib/workspace/new-chat-session';
+import {
+  arriveWithNewChat,
+  leaveWorkspacesIn,
+  requestNewChat,
+  requestOpenSession,
+} from '@/lib/workspace/session-signals';
+import { forgetWorkspacesIn } from '@/lib/workspace/forget';
 import { focusedChatId } from '@/lib/workspace/layout';
 import { loadLayout } from '@/lib/workspace/persist';
 import { rollupOf } from '@/lib/workspace/rollup';
-import { workspaceOfRow } from '@/lib/workspace/workspace-key';
+import { workspaceOfRow, type MachineFolder } from '@/lib/workspace/workspace-key';
 import {
   SIDEBAR_COLLAPSE_PREF,
   isRowCollapsed,
@@ -79,6 +85,7 @@ import { machineLabeler, useMachines } from '@/lib/use-machines';
 import { toast } from '@/lib/toast';
 import { MachineSectionHeader } from '@/components/dashboard/machine-section-header';
 import { useLocalMachineId } from '@/lib/use-is-local-machine';
+import { useTerminalSessions } from '@/components/terminal-pane/terminal-sessions';
 import {
   formatSidebarTime,
   getSessionTitle,
@@ -247,11 +254,30 @@ interface RenderedSubGroup {
   worktreeBranch?: string;
   /** Git no longer has a checkout at this folder (see WorktreeSessionGroup). */
   missing: boolean;
-  /** Right-click delete target, or null when not removable (main / unmanaged).
-      `repoDir` is the main checkout every worktree RPC runs from. */
-  remove: { machineId: string; repoDir: string; path: string; checkoutRef: CheckoutRef } | null;
+  /** Null when it can't be removed: the main checkout, or a worktree on no
+      known machine. */
+  remove: WorktreeToRemove | null;
   /** This group's branch PR, when it has one — colors the branch icon. */
   pr: PrInfo | null;
+}
+
+interface WorktreeToRemove {
+  machineId: string;
+  /** The repo's main checkout; null when it isn't known. */
+  repoDir: string | null;
+  /** `~` allowed. */
+  path: string;
+  homeDir: string | null;
+  checkoutRef: CheckoutRef;
+}
+
+function leaveWorktree({ machineId, repoDir, path, homeDir }: WorktreeToRemove): void {
+  leaveWorkspacesIn(
+    { machineId, path: canonicalPath(path, homeDir) },
+    repoDir
+      ? newSessionHref({ directory: repoDir, machineId, newWorktree: true })
+      : '/dashboard/sessions/new',
+  );
 }
 
 function sessionsOfEntry(entry: {
@@ -1021,11 +1047,7 @@ export function SidebarSessions({
   // Set while a worktree deletion waits for confirmation. Confirming clears it
   // at once and the removal runs in the background; a failure sets it again
   // with the error.
-  const [worktreeDelete, setWorktreeDelete] = useState<{
-    machineId: string;
-    repoDir: string;
-    path: string;
-    checkoutRef: CheckoutRef;
+  const [worktreeDelete, setWorktreeDelete] = useState<(WorktreeToRemove & {
     /** The worktree's open sessions, with their tasks for Settings → Tasks. */
     sessions: { id: string; task_id: string | null }[];
     hasSession: boolean;
@@ -1033,7 +1055,7 @@ export function SidebarSessions({
     /** Git already has no checkout at this folder (see WorktreeSessionGroup). */
     missing: boolean;
     error: string | null;
-  } | null>(null);
+  }) | null>(null);
 
   // Worktrees whose removal is in flight, by normalized folder path. They are
   // left out of the rendered layout so the group vanishes on click rather than
@@ -1059,6 +1081,7 @@ export function SidebarSessions({
     [],
   );
 
+  const { closeTerminalsIn } = useTerminalSessions();
   // The daemon keeps the branch on remove, so commits survive; only the checkout
   // is deleted. The RPC runs from the repo's main checkout (`repoDir`), never
   // from the worktree itself — a folder that is already gone can't host git
@@ -1070,16 +1093,11 @@ export function SidebarSessions({
   // background), so this is quick; bump the git-view nonce so the removed
   // worktree drops off the list.
   const performWorktreeRemove = useCallback(
-    async (
-      machineId: string,
-      repoDir: string,
-      path: string,
-      force: boolean,
-      missing: boolean,
-    ) => {
+    async (target: WorktreeToRemove, { force, missing }: { force: boolean; missing: boolean }) => {
+      const { machineId, repoDir, path, homeDir } = target;
       setWorktreeRemoving(machineId, path, false);
       try {
-        await rpcGitWorktreeRemove(machineId, repoDir, path, force);
+        await rpcGitWorktreeRemove(machineId, repoDir ?? path, path, force);
       } catch (e) {
         if (!missing) {
           setWorktreeRemoving(machineId, path, null);
@@ -1088,8 +1106,12 @@ export function SidebarSessions({
       }
       setWorktreeRemoving(machineId, path, true);
       setGitViewNonce((n) => n + 1);
+      leaveWorktree(target);
+      const folder = { machineId, path: canonicalPath(path, homeDir) };
+      closeTerminalsIn(folder);
+      forgetWorkspacesIn(window.localStorage, folder);
     },
-    [setWorktreeRemoving],
+    [setWorktreeRemoving, closeTerminalsIn],
   );
 
   // Retire settled removals once no git view of that machine lists the folder
@@ -1120,14 +1142,8 @@ export function SidebarSessions({
   }, [projectGitViews, removingWorktrees, worktreeTargets]);
 
   const deleteOrConfirmWorktree = useCallback(
-    async (target: {
-      machineId: string;
-      repoDir: string;
-      path: string;
-      checkoutRef: CheckoutRef;
-      missing: boolean;
-    }) => {
-      const { machineId, repoDir, path, missing } = target;
+    async (target: WorktreeToRemove & { missing: boolean }) => {
+      const { machineId, path, missing } = target;
       let checkoutRef = target.checkoutRef;
       // Not the row's own sessions: pinned ones and ones the filters hide run
       // here too.
@@ -1163,7 +1179,7 @@ export function SidebarSessions({
       let error: string | null = null;
       if (!hasSession && statusKnown && !isDirty && !losesCommits) {
         try {
-          await performWorktreeRemove(machineId, repoDir, path, false, missing);
+          await performWorktreeRemove(target, { force: false, missing });
           return;
         } catch (e) {
           // A race (turned dirty) or a submodule refusal — fall through to the
@@ -1171,17 +1187,7 @@ export function SidebarSessions({
           error = e instanceof Error ? e.message : 'Failed to delete worktree';
         }
       }
-      setWorktreeDelete({
-        machineId,
-        repoDir,
-        path,
-        checkoutRef,
-        sessions,
-        hasSession,
-        isDirty,
-        missing,
-        error,
-      });
+      setWorktreeDelete({ ...target, checkoutRef, sessions, hasSession, isDirty, error });
     },
     [performWorktreeRemove, recentInstances],
   );
@@ -1204,11 +1210,12 @@ export function SidebarSessions({
   const confirmWorktreeDelete = useCallback(async () => {
     if (!worktreeDelete) return;
     const target = worktreeDelete;
-    const { machineId, repoDir, path, sessions, missing } = target;
-    // Nothing here is worth watching a spinner for: close the dialog and hide
-    // the group now; the archive round-trip and the daemon's reply follow.
+    const { machineId, path, sessions, missing } = target;
+    // Before the round-trips, not after: nothing here is worth watching a
+    // spinner for.
     setWorktreeDelete(null);
     setWorktreeRemoving(machineId, path, false);
+    leaveWorktree(target);
     try {
       // All of the worktree's sessions in one parallel round-trip (they used to
       // go one at a time, each with a full list refresh — that was the wait that
@@ -1217,7 +1224,7 @@ export function SidebarSessions({
       await archiveSessions(sessions);
       for (const { id } of sessions) onAfterCloseSession?.(id);
       void refreshData();
-      await performWorktreeRemove(machineId, repoDir, path, true, missing);
+      await performWorktreeRemove(target, { force: true, missing });
     } catch (e) {
       const error = e instanceof Error ? e.message : 'Failed to delete worktree';
       setWorktreeRemoving(machineId, path, null);
@@ -1643,8 +1650,9 @@ export function SidebarSessions({
             remove: machineId
               ? {
                   machineId,
-                  repoDir: repoDirectory ?? w.path,
+                  repoDir: repoDirectory,
                   path: w.path,
+                  homeDir: homeDir ?? null,
                   checkoutRef,
                 }
               : null,

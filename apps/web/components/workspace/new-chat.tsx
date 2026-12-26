@@ -1,12 +1,12 @@
 'use client';
 
-import { useCallback, useMemo, useRef } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { Loader2 } from 'lucide-react';
 import { newSessionParams, type NewSessionTarget } from '@/components/dashboard/new-session-button';
 import type { NewSessionEmbed, StartedIn } from '@/app/dashboard/sessions/new/new-session-view';
-import { newChatDraftKey } from '@/lib/new-session-draft';
+import { chatPlaceDraftKey, newChatDraftKey } from '@/lib/new-session-draft';
 import { canonicalPath } from '@/lib/project-paths';
 import { activeTab, findGroup, startChat } from '@/lib/workspace/layout';
 import type { TabBodyProps } from './tab-kinds';
@@ -109,5 +109,25 @@ export function NewChatTabBody({ tab }: TabBodyProps) {
   );
   // The folder is read once, when the composer mounts: wait for it.
   if (!draftId || query === null) return <Loading />;
+  return <NewSessionView embed={embed} />;
+}
+
+/** The composer for a workspace with no session left to offer: set to its
+ *  folder, or to the last setup used when it has none. */
+export function ChatPlaceComposer({ focused }: { focused: boolean }) {
+  const { identity } = useWorkspace();
+  const router = useRouter();
+  const target = useNewChatTarget();
+  // Read once: the target can come from the closed session's row, which then
+  // leaves the list.
+  const [params] = useState(() => (target ? newSessionParams(target) : new URLSearchParams()));
+  const onStarted = useCallback(
+    (instanceId: string) => router.push(`/dashboard/sessions/${encodeURIComponent(instanceId)}`),
+    [router],
+  );
+  const embed = useMemo<NewSessionEmbed>(
+    () => ({ params, draftKey: chatPlaceDraftKey(identity.key), focused, onStarted, unasked: true }),
+    [params, identity.key, focused, onStarted],
+  );
   return <NewSessionView embed={embed} />;
 }

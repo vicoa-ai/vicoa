@@ -6,7 +6,7 @@
  * else owns) gets a chat-only workspace of its own.
  */
 
-import { canonicalPath } from '@/lib/project-paths';
+import { canonicalPath, relativeSubpath } from '@/lib/project-paths';
 
 export interface WorkspaceSessionFields {
   instanceId: string;
@@ -16,6 +16,12 @@ export interface WorkspaceSessionFields {
   homeDir: string | null | undefined;
   /** An absent flag (an older backend) reads as the owner. */
   isOwner: boolean | null | undefined;
+}
+
+export interface MachineFolder {
+  machineId: string;
+  /** `~` allowed. */
+  path: string;
 }
 
 export interface WorkspaceIdentity {
@@ -66,4 +72,21 @@ export function workspaceOfRow(row: SessionRowFields): WorkspaceIdentity {
     homeDir: row.home_dir,
     isOwner: row.owner ? false : row.is_owner,
   });
+}
+
+/** No `~` in `folder.path` here: a key has no home dir to expand it with. */
+export function workspaceIsIn(key: string, folder: MachineFolder): boolean {
+  const machine = `${folder.machineId}:`;
+  return key.startsWith(machine) && relativeSubpath(key.slice(machine.length), folder.path) !== null;
+}
+
+const TERMINALS_PREFIX = 'ws:';
+
+export function terminalsKeyOf(workspaceKey: string): string {
+  return `${TERMINALS_PREFIX}${workspaceKey}`;
+}
+
+/** Null for terminals kept under a session's id. */
+export function workspaceOfTerminals(key: string): string | null {
+  return key.startsWith(TERMINALS_PREFIX) ? key.slice(TERMINALS_PREFIX.length) : null;
 }

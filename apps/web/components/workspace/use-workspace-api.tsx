@@ -28,7 +28,7 @@ import {
   type WorkspaceLayout,
 } from '@/lib/workspace/layout';
 import { treeStorageKey } from '@/lib/workspace/persist';
-import type { WorkspaceIdentity } from '@/lib/workspace/workspace-key';
+import { terminalsKeyOf, type WorkspaceIdentity } from '@/lib/workspace/workspace-key';
 import { useWorkspaceShortcuts } from './use-workspace-shortcuts';
 import { useWorkspaceGit } from './use-workspace-git';
 import type { FocusedDir, OpenOptions, RevealRequest, WorkspaceApi } from './workspace-context';
@@ -283,7 +283,7 @@ export function useWorkspaceApi(input: WorkspaceApiInput): WorkspaceRuntime {
   const isWindows = useDesktopWindows();
   const desktop = getDesktopConfig() !== null;
   const canUseTerminal = identity.hasFolder && (desktop || wsMachineId !== null) && !isWindows;
-  const terminalKey = `ws:${key ?? `pending:${instanceId}`}`;
+  const terminalKey = terminalsKeyOf(key ?? `pending:${instanceId}`);
   const {
     sessions: terminalSessions,
     addTerminal,
