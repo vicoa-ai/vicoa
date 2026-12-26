@@ -99,8 +99,19 @@ class TasksModel extends FlutterFlowModel<TasksWidget> {
 
   Future<void> get firstLoad => _firstLoad ?? load();
 
+  Future<void>? _loadInFlight;
+  int? _loadInFlightKeptAt;
+
+  bool get _loadInFlightWillKeepTasks => _loadInFlight != null && _loadInFlightKeptAt == _changesStarted;
+
   Future<void> load() {
-    final run = _load();
+    if (_loadInFlightWillKeepTasks) return _loadInFlight!;
+    _loadInFlightKeptAt = _changesStarted == _changesFinished ? _changesStarted : null;
+    late final Future<void> run;
+    run = _load().whenComplete(() {
+      if (identical(_loadInFlight, run)) _loadInFlight = null;
+    });
+    _loadInFlight = run;
     _firstLoad ??= run;
     return run;
   }

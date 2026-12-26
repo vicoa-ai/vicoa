@@ -38,11 +38,14 @@ class TasksWidget extends StatefulWidget {
   State<TasksWidget> createState() => _TasksWidgetState();
 }
 
-class _TasksWidgetState extends State<TasksWidget> {
+class _TasksWidgetState extends State<TasksWidget> with WidgetsBindingObserver {
   late TasksModel _model;
   final scaffoldKey = GlobalKey<ScaffoldState>();
   final GlobalKey _filterButtonKey = GlobalKey();
   final ItemScrollController _scrollController = ItemScrollController();
+
+  bool? _tabShowing;
+  bool _wentAway = false;
 
   @override
   void initState() {
@@ -54,6 +57,7 @@ class _TasksWidgetState extends State<TasksWidget> {
     logFirebaseEvent('screen_view', parameters: {'screen_name': 'Tasks'});
     MainTabsController.instance.openTaskId.addListener(_onOpenTaskRequested);
     MainTabsController.instance.openTasksProjectId.addListener(_consumePendingProject);
+    WidgetsBinding.instance.addObserver(this);
     // A board asked for before this tab first built: narrow before the first
     // load, so the list paints already filtered.
     _consumePendingProject();
@@ -73,7 +77,31 @@ class _TasksWidgetState extends State<TasksWidget> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final shown = Visibility.of(context);
+    final cameBack = _tabShowing == false && shown;
+    _tabShowing = shown;
+    if (cameBack) {
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _model.load();
+      });
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
+      _wentAway = true;
+    } else if (state == AppLifecycleState.resumed && _wentAway) {
+      _wentAway = false;
+      if (_tabShowing ?? false) _model.load();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     MainTabsController.instance.openTaskId.removeListener(_onOpenTaskRequested);
     MainTabsController.instance.openTasksProjectId.removeListener(_consumePendingProject);
     if (TasksModel.ofTab == _model) TasksModel.ofTab = null;

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
@@ -16,8 +17,9 @@ import 'task_pickers.dart';
 /// borderless title/description (placeholders, no field labels) and a row of
 /// property pills (status, priority, project, labels) that each open a picker.
 /// Returns {title, description, status, priority, project_id, label_ids} on
-/// save, or null if dismissed. Does NOT call the API — the caller decides
-/// create vs. update.
+/// save, or null if dismissed. When editing, only the fields that differ from
+/// the task it opened with, so `{}` means nothing changed. Does NOT call the
+/// API — the caller decides create vs. update.
 Future<Map<String, dynamic>?> showTaskEditSheet({
   required BuildContext context,
   dynamic task,
@@ -89,7 +91,30 @@ class _TaskEditSheetState extends State<_TaskEditSheet> {
     _labelIds = t != null
         ? {for (final l in tutils.taskLabels(t)) tutils.labelId(l)}
         : <String>{};
+    _opened = _values();
   }
+
+  late final Map<String, dynamic> _opened;
+
+  Map<String, dynamic> _values() {
+    final desc = _descController.text.trim();
+    return <String, dynamic>{
+      'title': _titleController.text.trim(),
+      'description': desc.isEmpty ? null : desc,
+      'status': _status,
+      'priority': _priority,
+      'project_id': _projectId,
+      'label_ids': _labelIds.toList(),
+    };
+  }
+
+  Map<String, dynamic> _changedSinceOpened(Map<String, dynamic> values) => {
+        for (final MapEntry(:key, :value) in values.entries)
+          if (key == 'label_ids'
+              ? !setEquals((value as List).toSet(), (_opened[key] as List).toSet())
+              : value != _opened[key])
+            key: value,
+      };
 
   @override
   void dispose() {
@@ -135,20 +160,12 @@ class _TaskEditSheetState extends State<_TaskEditSheet> {
   String? get _mentionProjectPath => _mentionLink?['local_path'] as String?;
 
   void _save() {
-    final title = _titleController.text.trim();
-    if (title.isEmpty) {
+    final values = _values();
+    if ((values['title'] as String).isEmpty) {
       setState(() => _titleError = true);
       return;
     }
-    final desc = _descController.text.trim();
-    Navigator.pop(context, <String, dynamic>{
-      'title': title,
-      'description': desc.isEmpty ? null : desc,
-      'status': _status,
-      'priority': _priority,
-      'project_id': _projectId,
-      'label_ids': _labelIds.toList(),
-    });
+    Navigator.pop(context, _isEditing ? _changedSinceOpened(values) : values);
   }
 
   Future<void> _pickStatus(AppLocalizations l10n) async {
