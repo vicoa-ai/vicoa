@@ -3163,6 +3163,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get automationsChooseFolder => 'Choose folder';
 
   @override
+  String get automationsClearFilters => 'Clear filters';
+
+  @override
   String get automationsCompletedDone => 'Once · completed';
 
   @override
@@ -3318,6 +3321,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get automationsMatchingSessions => 'Matching sessions';
+
+  @override
+  String get automationsNoMatching => 'No automations match these filters';
 
   @override
   String get automationsNoRunsYet => 'No runs yet.';

@@ -38,10 +38,14 @@ class AutomationsWidget extends StatefulWidget {
   State<AutomationsWidget> createState() => _AutomationsWidgetState();
 }
 
-class _AutomationsWidgetState extends State<AutomationsWidget> {
+class _AutomationsWidgetState extends State<AutomationsWidget>
+    with WidgetsBindingObserver {
   late AutomationsModel _model;
   final scaffoldKey = GlobalKey<ScaffoldState>();
   final GlobalKey _filterButtonKey = GlobalKey();
+
+  bool? _tabShowing;
+  bool _wentAway = false;
 
   @override
   void initState() {
@@ -53,6 +57,7 @@ class _AutomationsWidgetState extends State<AutomationsWidget> {
     logFirebaseEvent('screen_view', parameters: {'screen_name': 'Automations'});
     MainTabsController.instance.openAutomationId
         .addListener(_onOpenAutomationRequested);
+    WidgetsBinding.instance.addObserver(this);
     SchedulerBinding.instance.addPostFrameCallback((_) async {
       await _model.load();
       // Handle a search "open automation" that arrived before first build.
@@ -61,7 +66,31 @@ class _AutomationsWidgetState extends State<AutomationsWidget> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final shown = Visibility.of(context);
+    final cameBack = _tabShowing == false && shown;
+    _tabShowing = shown;
+    if (cameBack) {
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _model.load();
+      });
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
+      _wentAway = true;
+    } else if (state == AppLifecycleState.resumed && _wentAway) {
+      _wentAway = false;
+      if (_tabShowing ?? false) _model.load();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     MainTabsController.instance.openAutomationId
         .removeListener(_onOpenAutomationRequested);
     if (AutomationsModel.ofTab == _model) AutomationsModel.ofTab = null;
@@ -155,6 +184,11 @@ class _AutomationsWidgetState extends State<AutomationsWidget> {
       default:
         await SessionActions.showSnack(context, l10n.automationsRunFailed);
     }
+  }
+
+  void _clearFilters() {
+    HapticFeedback.lightImpact();
+    _model.clearFilters();
   }
 
   /// Anchored filter dropdown under the header icon (the Tasks filter's panel).
@@ -268,6 +302,16 @@ class _AutomationsWidgetState extends State<AutomationsWidget> {
       );
     }
     final visible = _model.filteredAutomations;
+    if (visible.isEmpty && _model.isFiltered && _model.automations.isNotEmpty) {
+      return _messageState(
+        theme,
+        icon: Icons.schedule_rounded,
+        title: l10n.automationsNoMatching,
+        cta: l10n.automationsClearFilters,
+        ctaIcon: Icons.filter_list_off_rounded,
+        onCta: _clearFilters,
+      );
+    }
     if (visible.isEmpty) {
       return _messageState(
         theme,
@@ -279,6 +323,7 @@ class _AutomationsWidgetState extends State<AutomationsWidget> {
         cta: _model.automations.isEmpty && _model.machines.isNotEmpty
             ? l10n.automationsNew
             : null,
+        onCta: _create,
       );
     }
     return RefreshIndicator(
@@ -308,8 +353,10 @@ class _AutomationsWidgetState extends State<AutomationsWidget> {
     FlutterFlowTheme theme, {
     required IconData icon,
     required String title,
-    required String subtitle,
+    String? subtitle,
     String? cta,
+    IconData ctaIcon = Icons.add_rounded,
+    VoidCallback? onCta,
   }) {
     return RefreshIndicator(
       color: theme.primary,
@@ -337,20 +384,22 @@ class _AutomationsWidgetState extends State<AutomationsWidget> {
                         letterSpacing: 0.0,
                       ),
                     ),
-                    const SizedBox(height: 8.0),
-                    Text(
-                      subtitle,
-                      textAlign: TextAlign.center,
-                      style: theme.bodyMedium.override(
-                        font: GoogleFonts.sourceSans3(),
-                        color: theme.secondaryText,
-                        letterSpacing: 0.0,
+                    if (subtitle != null) ...[
+                      const SizedBox(height: 8.0),
+                      Text(
+                        subtitle,
+                        textAlign: TextAlign.center,
+                        style: theme.bodyMedium.override(
+                          font: GoogleFonts.sourceSans3(),
+                          color: theme.secondaryText,
+                          letterSpacing: 0.0,
+                        ),
                       ),
-                    ),
+                    ],
                     if (cta != null) ...[
                       const SizedBox(height: 20.0),
                       TextButton.icon(
-                        onPressed: _create,
+                        onPressed: onCta,
                         style: TextButton.styleFrom(
                           backgroundColor: theme.primary,
                           foregroundColor: Colors.white,
@@ -360,7 +409,7 @@ class _AutomationsWidgetState extends State<AutomationsWidget> {
                             borderRadius: BorderRadius.circular(12.0),
                           ),
                         ),
-                        icon: const Icon(Icons.add_rounded, size: 20.0),
+                        icon: Icon(ctaIcon, size: 20.0),
                         label: Text(
                           cta,
                           style: theme.bodyMedium.override(
