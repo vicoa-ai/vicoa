@@ -229,6 +229,7 @@ class AutomationScheduler:
             session_config=row["session_config"],
             prompt=row["prompt"],
             system_prompt=row.get("system_prompt"),
+            unattended=True,
         )
         linked = None
         if result.status == "fired" and result.agent_instance_id:

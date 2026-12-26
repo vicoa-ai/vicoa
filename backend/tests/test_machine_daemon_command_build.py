@@ -114,17 +114,20 @@ class TestCodexCommandFlags:
         assert _pair_following(cmd, "--reasoning-effort") == "high"
 
     def test_permission_mode_flag_emitted_when_present(self, daemon: MachineDaemon):
-        # `default` is the new codex-specific value the widened extractor
-        # accepts. The daemon forwards the canonical token; the wrapper
-        # handles the `-c` translation.
-        cmd = self._build(daemon, permission_mode="default")
-        assert _pair_following(cmd, "--permission-mode") == "default"
+        for mode in ("default", "readOnly", "profile:docs"):
+            cmd = self._build(daemon, permission_mode=mode)
+            assert _pair_following(cmd, "--permission-mode") == mode
+
+    def test_unattended_flag_only_for_a_run_nobody_watches(self, daemon: MachineDaemon):
+        assert "--unattended" in self._build(daemon, unattended=True)
+        assert "--unattended" not in self._build(daemon, unattended="yes")
 
     def test_no_extra_flags_when_metadata_minimal(self, daemon: MachineDaemon):
         cmd = self._build(daemon)
         assert "--model" not in cmd
         assert "--reasoning-effort" not in cmd
         assert "--permission-mode" not in cmd
+        assert "--unattended" not in cmd
 
 
 class TestAcpEffortFlag:

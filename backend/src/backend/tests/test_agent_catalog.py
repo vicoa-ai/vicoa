@@ -6,6 +6,7 @@ import json
 from integrations.cli_wrappers.claude_code.monitoring.jsonl_monitor import (
     _CLAUDE_LABEL_TO_SLUG,
 )
+from protocol.agent_catalog import accepts_permission_mode
 from shared.agent_catalog import (
     AGENT_CATALOG,
     AGENT_CATALOG_ETAG,
@@ -175,11 +176,23 @@ class TestDerivedConstants:
             "plan",
             "bypassPermissions",
         }
-        assert PERMISSION_MODES["codex"] == {"default", "bypassPermissions"}
+        assert PERMISSION_MODES["codex"] == {
+            "default",
+            "ask",
+            "auto",
+            "bypassPermissions",
+            "readOnly",
+        }
         # OpenCode has no permission_modes block in v1 — it must be absent, not
         # an empty set, so daemon validation can distinguish "agent has no
         # permission_mode knob" from "agent has knob but value is unknown".
         assert "opencode" not in PERMISSION_MODES
+
+    def test_codex_takes_a_users_own_profiles_too(self):
+        assert accepts_permission_mode("codex", "profile:docs")
+        assert not accepts_permission_mode("codex", "profile:")
+        assert not accepts_permission_mode("codex", "acceptEdits")
+        assert not accepts_permission_mode("claude", "profile:docs")
 
     def test_thinking_efforts_union_includes_xhigh(self):
         assert "xhigh" in THINKING_EFFORTS

@@ -41,9 +41,6 @@ async def _chat_messages_of_turn(
     async def scenario(
         codex: _Codex, session: CodexAppServerSession, client: FakeAsyncVicoaClient
     ) -> None:
-        codex.handlers["config/read"] = lambda _params: {"config": config or {}}
-        await session.load_custom_model_server()
-
         def start_turn(_params: Dict[str, Any]) -> Dict[str, Any]:
             codex.turn_started("turn-1")
             events(codex)
@@ -54,7 +51,9 @@ async def _chat_messages_of_turn(
         await _wait_until(lambda: session.status == "AWAITING_INPUT")
         texts.extend(_texts(client))
 
-    await _with_session(scenario)
+    await _with_session(
+        scenario, handlers={"config/read": lambda _params: {"config": config or {}}}
+    )
     return texts
 
 

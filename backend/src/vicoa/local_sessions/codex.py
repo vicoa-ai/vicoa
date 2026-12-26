@@ -151,9 +151,9 @@ def _state_databases() -> list[Path]:
 
 
 def recorded_permission_mode(native_id: str) -> str | None:
-    """Vicoa knows two modes for Codex: full access (never ask, no sandbox) and the
-    user's own settings. The app-server only says which a thread had by resuming it, so
-    this reads Codex's database; ``None`` when it can't."""
+    """Full access (never ask, no sandbox), or the default mode for any other
+    settings. The app-server only says which a thread had by resuming it, so this
+    reads Codex's database; ``None`` when it can't."""
     for path in _state_databases():
         try:
             with closing(open_read_only(path, LABEL)) as db:

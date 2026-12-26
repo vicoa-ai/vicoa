@@ -132,7 +132,7 @@ PI_FAMILY_AGENTS: Dict[str, PiFamilySpec] = {
         # Reusing the existing slugs (rather than minting ask/write/full) keeps
         # the clients' mode picker and the daemon's PERMISSION_MODES validation
         # unchanged; this table owns the translation, the same way
-        # codex/permission_translate.py does for Codex.
+        # codex/permission_modes.py does for Codex.
         approval_modes={
             "default": "always-ask",
             "acceptEdits": "write",

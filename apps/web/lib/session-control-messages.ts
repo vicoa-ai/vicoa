@@ -15,7 +15,7 @@ const permissionModeMatchers: { value: PermissionModeValue; keywords: string[] }
   { value: 'default', keywords: ['default', 'manual approval', 'shortcuts'] },
 ];
 
-const permissionModeLabels: Record<PermissionModeValue, string> = {
+const permissionModeLabels: Record<string, string> = {
   default: 'default mode',
   plan: 'plan mode',
   acceptEdits: 'accept edits',
@@ -62,7 +62,7 @@ export function extractControlSettingValue(content: string, setting: ControlSett
   return null;
 }
 
-export function getPermissionModeLabel(mode: PermissionModeValue): string {
+export function getPermissionModeLabel(mode: string): string {
   return permissionModeLabels[mode] || mode;
 }
 
@@ -70,8 +70,7 @@ function buildControlMessage(setting: ControlSetting, value: string): string {
   return JSON.stringify({ type: 'control', setting, value });
 }
 
-export function buildPermissionModeRequestMessage(mode: PermissionModeValue): string {
-  const label = getPermissionModeLabel(mode);
+export function buildPermissionModeRequestMessage(mode: string, label = getPermissionModeLabel(mode)): string {
   const humanReadable = `Change the permission mode to ${label}.`;
   return `${humanReadable} ${buildControlMessage('permission_mode', mode)}`;
 }
