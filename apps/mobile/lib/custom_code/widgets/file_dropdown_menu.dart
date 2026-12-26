@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '/components/motion.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 
 class FileDropdownMenuItem {
@@ -65,7 +66,7 @@ Future<void> showFileDropdownMenu({
     barrierDismissible: true,
     barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
     barrierColor: Colors.transparent,
-    transitionDuration: const Duration(milliseconds: 180),
+    transitionDuration: Motion.surface,
     pageBuilder: (dialogContext, _, __) {
       return Stack(
         children: [
@@ -73,29 +74,15 @@ Future<void> showFileDropdownMenu({
             left: left,
             top: top,
             width: menuWidth,
-            child: Material(
+            child: SurfaceEntrance.menu(alignment: Alignment.topRight, child: Material(
               color: Colors.transparent,
               child: _FileDropdownMenuPanel(items: items, dialogContext: dialogContext),
-            ),
+            )),
           ),
         ],
       );
     },
-    transitionBuilder: (ctx, animation, _, child) {
-      final curved = CurvedAnimation(
-        parent: animation,
-        curve: Curves.easeOutCubic,
-        reverseCurve: Curves.easeInCubic,
-      );
-      return FadeTransition(
-        opacity: curved,
-        child: ScaleTransition(
-          scale: Tween<double>(begin: 0.88, end: 1.0).animate(curved),
-          alignment: Alignment.topRight,
-          child: child,
-        ),
-      );
-    },
+    transitionBuilder: menuFade,
   );
 }
 

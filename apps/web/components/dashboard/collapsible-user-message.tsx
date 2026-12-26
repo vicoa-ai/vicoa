@@ -2,6 +2,7 @@
 
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronsDown, ChevronsUp } from 'lucide-react';
+import { IconSwap } from '@/components/ui/icon-swap';
 
 // User messages can be arbitrarily long (pasted logs, specs, stack traces).
 // Collapse ones taller than COLLAPSED_MAX_HEIGHT_PX behind a bottom fade + a
@@ -55,7 +56,11 @@ export function CollapsibleUserMessage({ children }: { children: ReactNode }) {
           className="flex w-full items-center justify-center py-1 text-muted-foreground transition-colors hover:text-foreground"
           aria-label={isExpanded ? 'Collapse message' : 'Expand message'}
         >
-          {isExpanded ? <ChevronsUp className="h-4 w-4" /> : <ChevronsDown className="h-4 w-4" />}
+          <IconSwap
+            active={isExpanded}
+            from={<ChevronsDown className="h-4 w-4" />}
+            to={<ChevronsUp className="h-4 w-4" />}
+          />
         </button>
       )}
     </div>

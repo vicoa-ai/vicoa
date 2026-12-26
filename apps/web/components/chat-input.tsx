@@ -2,6 +2,7 @@
 
 import { useState, useRef, useCallback, useEffect, useMemo, memo, forwardRef, useImperativeHandle } from 'react';
 import { Button } from '@/components/ui/button';
+import { StateIcon } from '@/components/ui/icon-swap';
 import { RefreshCw, ArrowUp, Square, X, File as FileIcon } from 'lucide-react';
 import { formatFileSize } from '@/components/chat-attachments';
 import { useMessageDraft } from '@/lib/hooks/use-message-draft';
@@ -814,6 +815,8 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
   // input; the input then squares its top corners so the two read as one piece.
   const showQueued = !!instanceId && queuedItems.length > 0;
 
+  const sendIcon = isSending || (showStopButton && stopping) ? 'busy' : showStopButton ? 'stop' : 'send';
+
   return (
     <div className="w-full">
       {showQueued && (
@@ -852,7 +855,9 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
 
       {/* Rejected-pick notice (too large / too many) */}
       {attachmentError && (
-        <div className="mb-2 text-[11px] text-destructive">{attachmentError}</div>
+        <div key={attachmentError} className="motion-shake mb-2 text-[11px] text-destructive">
+          {attachmentError}
+        </div>
       )}
 
       {/* Pending annotations + attachments (uploads) + folder
@@ -871,7 +876,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
             <FolderRefChip key={path} path={path} onRemove={() => removeFolderRef(path)} />
           ))}
           {pendingUploads.map((upload) => (
-            <div key={upload.key} className="relative">
+            <div key={upload.key} className="motion-swap-in relative">
               <button
                 type="button"
                 onClick={upload.failed ? () => uploadAttachment(upload.key, upload.file) : undefined}
@@ -1042,18 +1047,20 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
           size="icon"
           className="shrink-0 rounded-full w-7 h-7 p-0 border-0 focus:outline-none focus:ring-0 focus-visible:ring-0 focus-visible:border-transparent focus-visible:outline-none"
         >
-          {isSending || (showStopButton && stopping) ? (
-            <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-          ) : showStopButton ? (
-            // `size-*`, not `w-*`/`h-*`: the Button base class carries
-            // `[&_svg:not([class*='size-'])]:size-4`, a descendant selector
-            // that outspecifies plain width/height utilities and pins any
-            // bare svg to 16px. A class containing `size-` is the opt-out the
-            // guard is there for.
-            <Square className="size-3" fill="currentColor" strokeWidth={0} />
-          ) : (
-            <ArrowUp className="w-3.5 h-3.5" />
-          )}
+          <StateIcon state={sendIcon}>
+            {sendIcon === 'busy' ? (
+              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+            ) : sendIcon === 'stop' ? (
+              // `size-*`, not `w-*`/`h-*`: the Button base class carries
+              // `[&_svg:not([class*='size-'])]:size-4`, a descendant selector
+              // that outspecifies plain width/height utilities and pins any
+              // bare svg to 16px. A class containing `size-` is the opt-out the
+              // guard is there for.
+              <Square className="size-3" fill="currentColor" strokeWidth={0} />
+            ) : (
+              <ArrowUp className="w-3.5 h-3.5" />
+            )}
+          </StateIcon>
         </Button>
       </div>
       </div>

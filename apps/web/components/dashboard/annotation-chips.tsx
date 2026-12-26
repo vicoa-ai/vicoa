@@ -285,7 +285,7 @@ function Chip({
           onPointerEnter={onPointerEnter}
           onPointerLeave={onPointerLeave}
           className={cn(
-            'flex h-7 min-w-0 max-w-full items-center rounded-full border border-border bg-muted-foreground/5 text-xs',
+            'motion-swap-in flex h-7 min-w-0 max-w-full items-center rounded-full border border-border bg-muted-foreground/5 text-xs',
             onRemove && 'pr-1',
             className,
           )}

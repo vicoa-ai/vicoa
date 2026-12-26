@@ -2,6 +2,7 @@
 
 import React, { useRef, useState } from 'react';
 import { Check, Copy } from 'lucide-react';
+import { IconSwap } from '@/components/ui/icon-swap';
 
 interface MdxPreProps extends React.HTMLAttributes<HTMLPreElement> {
   children: React.ReactNode;
@@ -58,7 +59,7 @@ export function MdxPre({ children, className = '', ...props }: MdxPreProps) {
         className="absolute right-3 top-3 z-10 inline-flex h-8 w-8 items-center justify-center rounded-md border border-border bg-background/90 text-muted-foreground shadow-sm backdrop-blur transition hover:text-primary opacity-0 group-hover:opacity-100"
         aria-label={copied ? 'Copied' : 'Copy code'}
       >
-        {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+        <IconSwap active={copied} from={<Copy className="h-4 w-4" />} to={<Check className="h-4 w-4" />} />
       </button>
       {languageLabel && (
         <span className="absolute left-3 top-3 z-10 rounded-sm bg-background/80 px-2 py-0.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground border border-border shadow-sm">

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '/components/motion.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/l10n/app_localizations.dart';
 import '/custom_code/utils/user_message_parts.dart';
@@ -46,7 +47,7 @@ class QueuedMessagesBar extends StatelessWidget {
     // sheet closed — the bar's leading glyph becomes a spinner until the
     // daemon settles it.
     final steering = items.any((e) => e.steering);
-    return Container(
+    return FadeIn(child: Container(
       // 12px side inset matches the chat input container (4px outer padding +
       // 8px inner margin); 8px bottom gap floats it just above the input.
       margin: const EdgeInsetsDirectional.fromSTEB(12.0, 0.0, 12.0, 8.0),
@@ -119,7 +120,7 @@ class QueuedMessagesBar extends StatelessWidget {
           ),
         ),
       ),
-    );
+    ));
   }
 }
 

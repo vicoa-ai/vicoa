@@ -39,6 +39,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
+import { Collapse } from '@/components/ui/collapse';
 import { cn } from '@/lib/utils';
 import { getLocalMachineId } from '@/lib/local-machine';
 import { usePluginRegistry } from '@/lib/plugins/hooks';
@@ -164,7 +165,7 @@ export function PluginTrustGate() {
           })}
         </ul>
 
-        <div className="space-y-3">
+        <div>
           <button
             type="button"
             onClick={() => setShowDetails((v) => !v)}
@@ -177,8 +178,8 @@ export function PluginTrustGate() {
               <ChevronDown className={cn('size-3.5 transition-transform', showDetails && 'rotate-180')} />
             </span>
           </button>
-          {showDetails ? (
-            <div className="space-y-2 rounded-lg border border-border/60 bg-foreground/[0.03] p-3 text-xs">
+          <Collapse open={showDetails}>
+            <div className="mt-3 space-y-2 rounded-lg border border-border/60 bg-foreground/[0.03] p-3 text-xs">
               {current.source ? (
                 <Detail label="From">
                   <span className="font-mono text-foreground/80">{current.source}</span>
@@ -211,7 +212,7 @@ export function PluginTrustGate() {
                 </Detail>
               ) : null}
             </div>
-          ) : null}
+          </Collapse>
         </div>
 
         <DialogFooter>

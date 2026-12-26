@@ -22,6 +22,7 @@ import { MessageMarkdown } from '@/components/ui/message-markdown';
 import { HighlightedText, useFindHighlight } from '@/components/dashboard/chat-find-context';
 import { useFileLinks } from '@/components/dashboard/file-link-context';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+import { useChanged } from '@/lib/hooks/use-changed';
 import type { MessageResponse } from '@/lib/backend-api';
 import {
   describeToolRun,
@@ -440,6 +441,7 @@ export function ToolUseLine({
   const findRevealsDetail =
     findQuery !== '' && findDetailText.toLowerCase().includes(findQuery.toLowerCase());
   const showDetail = expandable && (expanded || findRevealsDetail);
+  const toggled = useChanged(expanded);
   // Edit/Write/MultiEdit that carry a diff (or a new-file body) render as a
   // bordered file pill — same as the group row — and preview on hover while
   // collapsed. Read/etc. and content-less writes keep the plain filename.
@@ -507,7 +509,7 @@ export function ToolUseLine({
       </button>
 
       {showDetail && (
-        <div className="mt-1.5 space-y-1.5">
+        <div className={cn('mt-1.5 space-y-1.5', toggled && 'motion-fade-in')}>
           {summary.fullPath && (
             <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
               {/* Project-relative path here too; hover for the absolute path. */}
@@ -564,6 +566,7 @@ export function ToolUseGroup({
   // Per-tool expansion inside an expanded group. Local state: it resets if
   // the row is recycled offscreen by the virtual list, which is acceptable.
   const [expandedTools, setExpandedTools] = useState<Set<string>>(new Set());
+  const toggled = useChanged(expanded);
 
   const contents = useMemo(() => messages.map((message) => message.content), [messages]);
 
@@ -616,7 +619,7 @@ export function ToolUseGroup({
         </HeaderGlyph>
       </button>
       {expanded && (
-        <div className="ml-1.5 mt-1.5 space-y-1 border-l border-border/40 pl-2.5">
+        <div className={cn('ml-1.5 mt-1.5 space-y-1 border-l border-border/40 pl-2.5', toggled && 'motion-fade-in')}>
           {messages.map((message) => (
             <ToolUseLine
               key={message.id}

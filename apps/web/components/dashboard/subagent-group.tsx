@@ -9,6 +9,7 @@ import { HeaderGlyph, HeaderRow, ToolRunSummary, ToolUseLine, parseToolUse, type
 import { parseAskUserQuestionPayload } from '@/components/dashboard/ask-user-question-panel';
 import { parseThinkingPayload } from '@/components/dashboard/thinking-card';
 import { subagentGroupStatus } from '@/components/dashboard/subagent-grouping';
+import { useChanged } from '@/lib/hooks/use-changed';
 
 /**
  * A sub-agent (Task tool) activity group: a collapsible "Sub-agent: <type>"
@@ -79,6 +80,7 @@ export function SubagentGroup({
   const headerLabel = `Sub-agent: ${subagentType}`;
   // 'completed' is the normal ending and needs no marker; anything else does.
   const failure = status && status !== 'completed' ? status : null;
+  const toggled = useChanged(expanded);
 
   return (
     <div>
@@ -127,7 +129,7 @@ export function SubagentGroup({
         </HeaderGlyph>
       </button>
       {expanded && (
-        <div className="ml-1.5 mt-1.5 space-y-1 border-l border-border/40 pl-2.5">
+        <div className={cn('ml-1.5 mt-1.5 space-y-1 border-l border-border/40 pl-2.5', toggled && 'motion-fade-in')}>
           {renderChildren(messages, agentType, projectPath, expandedTools, toggleTool, renderMessage)}
         </div>
       )}

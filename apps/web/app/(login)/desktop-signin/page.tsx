@@ -101,9 +101,9 @@ export default function DesktopSignInPage() {
           className="h-12 w-auto opacity-90"
         />
         {phase === 'error' ? (
-          <p className="max-w-sm text-center text-sm text-destructive">{error}</p>
+          <p className="motion-shake max-w-sm text-center text-sm text-destructive">{error}</p>
         ) : (
-          <p className="flex items-center gap-2 text-sm text-muted-foreground">
+          <p key={phase} className="motion-swap-in flex items-center gap-2 text-sm text-muted-foreground">
             {phase === 'connecting' && <Loader2 className="h-4 w-4 animate-spin" />}
             {phase === 'connecting'
               ? 'Signing you in…'
@@ -123,7 +123,7 @@ export default function DesktopSignInPage() {
               <button
                 type="button"
                 onClick={openBrowser}
-                className="cursor-pointer underline-offset-4 hover:text-foreground hover:underline"
+                className="cursor-pointer underline-offset-4 transition-colors hover:text-foreground hover:underline"
               >
                 {phase === 'error' ? 'Try again' : 'Browser didn’t open? Try again'}
               </button>

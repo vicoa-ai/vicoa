@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { Copy, Check } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { IconSwap } from '@/components/ui/icon-swap';
 
 type TerminalProps = {
   commands?: string[];
@@ -62,11 +63,7 @@ export function Terminal({
                 className="text-muted-foreground hover:text-blue-400 dark:hover:bg-blue-900/20 transition-colors ml-4 p-1 rounded"
                 aria-label="Copy to clipboard"
               >
-                {copied ? (
-                  <Check className="h-4 w-4" />
-                ) : (
-                  <Copy className="h-4 w-4" />
-                )}
+                <IconSwap active={copied} from={<Copy className="h-4 w-4" />} to={<Check className="h-4 w-4" />} />
               </button>
             </div>
           ))}

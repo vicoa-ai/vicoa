@@ -35,6 +35,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { IconSwap } from '@/components/ui/icon-swap';
 import {
   getBackendAPI,
   refusalReason,
@@ -392,7 +393,7 @@ function LocationForm({
                 onClick={copyCloneCommand}
                 className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
               >
-                {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+                <IconSwap active={copied} from={<Copy className="size-3.5" />} to={<Check className="size-3.5" />} />
               </button>
             </div>
           </div>

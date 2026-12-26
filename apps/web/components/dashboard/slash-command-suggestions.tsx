@@ -1,7 +1,7 @@
 'use client';
 
 import type { CSSProperties, RefObject } from 'react';
-import { createPortal } from 'react-dom';
+import { SuggestionPanel } from '@/components/dashboard/suggestion-panel';
 import type { SlashCommand } from '@/lib/constants/slash-commands';
 
 /**
@@ -10,10 +10,7 @@ import type { SlashCommand } from '@/lib/constants/slash-commands';
  * (`app/dashboard/sessions/new/page.tsx`), and the reusable
  * `MentionPromptField` so every surface renders an identical panel.
  *
- * Default: `absolute bottom-full` — the parent must be `relative`. Pass
- * `portal` (with a viewport-coordinate `panelStyle`) to render it `fixed` into
- * a body portal instead, which the dialog/scroll-container call sites need to
- * escape an `overflow` ancestor that would clip the inline panel.
+ * `portal` and `panelStyle` place the panel, see `SuggestionPanel`.
  */
 export function SlashCommandSuggestions({
   commands,
@@ -33,16 +30,8 @@ export function SlashCommandSuggestions({
   panelStyle?: CSSProperties;
 }) {
   if (commands.length === 0) return null;
-  const panel = (
-    <div
-      ref={listRef}
-      style={portal ? panelStyle : undefined}
-      className={
-        portal
-          ? 'fixed bg-popover border border-border rounded-lg shadow-lg overflow-y-auto z-50 max-h-[320px] custom-scrollbar'
-          : 'absolute bottom-full left-0 right-0 mb-2 bg-popover border border-border rounded-lg shadow-lg overflow-y-auto z-50 max-h-[320px] custom-scrollbar'
-      }
-    >
+  return (
+    <SuggestionPanel ref={listRef} portal={portal} panelStyle={panelStyle}>
       {commands.map((cmd, index) => {
         const isSelected = index === selectedIndex;
         const isFirst = index === 0;
@@ -73,7 +62,6 @@ export function SlashCommandSuggestions({
           </button>
         );
       })}
-    </div>
+    </SuggestionPanel>
   );
-  return portal ? createPortal(panel, document.body) : panel;
 }

@@ -383,7 +383,7 @@ export function CommentComposer({
         <div
           role="listbox"
           aria-label="Mention an agent or a person"
-          className="absolute bottom-full left-0 z-20 mb-1 w-56 overflow-hidden rounded-md border bg-popover p-1 font-sans shadow-md"
+          className="motion-menu absolute bottom-full left-0 z-20 mb-1 w-56 [--motion-origin:bottom_left] overflow-hidden rounded-md border bg-popover p-1 font-sans shadow-md"
         >
           {matches.map((candidate, index) => (
             <button

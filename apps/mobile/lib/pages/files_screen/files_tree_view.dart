@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '/components/motion.dart';
 import '/custom_code/actions/file_icon.dart';
 import '/custom_code/actions/files_tab_model.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
@@ -46,7 +47,7 @@ class FilesTreeView extends StatelessWidget {
                       physics: const AlwaysScrollableScrollPhysics(),
                       padding: const EdgeInsets.only(bottom: 32),
                       itemCount: rows.length,
-                      itemBuilder: (context, i) => _TreeRow(row: rows[i], theme: theme, onTap: () => _onTap(rows[i]), onOpenFile: onOpenFile),
+                      itemBuilder: (context, i) => _TreeRow(key: ValueKey(rows[i].path), row: rows[i], theme: theme, onTap: () => _onTap(rows[i]), onOpenFile: onOpenFile),
                     ),
     );
   }
@@ -203,7 +204,7 @@ class _RootErrorList extends StatelessWidget {
 }
 
 class _TreeRow extends StatelessWidget {
-  const _TreeRow({required this.row, required this.theme, required this.onTap, required this.onOpenFile});
+  const _TreeRow({super.key, required this.row, required this.theme, required this.onTap, required this.onOpenFile});
   final _Row row;
   final FlutterFlowTheme theme;
   final VoidCallback onTap;
@@ -221,10 +222,10 @@ class _TreeRow extends StatelessWidget {
         child: Row(
           children: [
             if (row.isDir)
-              Icon(
-                row.isExpanded ? Icons.keyboard_arrow_down_rounded : Icons.keyboard_arrow_right_rounded,
-                size: 18,
-                color: theme.secondaryText,
+              AnimatedRotation(
+                turns: row.isExpanded ? 0.25 : 0.0,
+                duration: Motion.chevron,
+                child: Icon(Icons.keyboard_arrow_right_rounded, size: 18, color: theme.secondaryText),
               )
             else
               const SizedBox(width: 18),

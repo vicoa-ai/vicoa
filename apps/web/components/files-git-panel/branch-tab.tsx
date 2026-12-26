@@ -14,6 +14,8 @@ import {
 } from './git-tab';
 import type { GitCompareResult } from './rpc';
 import { SCROLL_STYLE } from './styles';
+import { useRevealClass } from '@/lib/hooks/use-reveal-class';
+import { cn } from '@/lib/utils';
 
 const NO_SUBMODULES: SubmoduleView = {
   enabled: false,
@@ -133,12 +135,13 @@ export function BranchTab({
   onOpenFile: (path: string, opts?: { newTab?: boolean }) => void;
 }) {
   const { result, error, diffs, expanded } = compare;
+  const revealClass = useRevealClass(!result);
   if (!result) {
     if (error) return <CompareError code={error} base={base} onUseDefault={onUseDefaultBase} />;
     return <ChangesSkeleton />;
   }
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className={cn('flex h-full min-h-0 flex-col', revealClass)}>
       {error && <GitOfflineBanner code={error} />}
       {result.files.length === 0 ? (
         <Message>No changes compared with {result.base_name}</Message>

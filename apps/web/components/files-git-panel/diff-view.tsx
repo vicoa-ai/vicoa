@@ -9,6 +9,7 @@ import { overlaySegments } from './diff-highlight';
 import { languageForFile } from './file-icon';
 import { SCROLL_STYLE } from './styles';
 import { diffLineBackgroundClass } from '@/components/ui/message-markdown-utils';
+import { useRevealClass } from '@/lib/hooks/use-reveal-class';
 
 function basename(path: string): string {
   const i = path.lastIndexOf('/');
@@ -34,6 +35,7 @@ export const DiffView = memo(function DiffView({
   wrapLines: boolean;
   splitView: boolean;
 }) {
+  const revealClass = useRevealClass(loading);
   if (loading) {
     return (
       <div className="p-3 space-y-2 animate-pulse">
@@ -75,7 +77,7 @@ export const DiffView = memo(function DiffView({
   const language = languageForFile(basename(path));
 
   return (
-    <div>
+    <div className={revealClass}>
       {result.hunks.map((hunk, idx) => (
         <HunkRender
           key={idx}

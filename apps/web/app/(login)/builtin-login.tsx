@@ -19,6 +19,7 @@ import { Loader2 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { cn } from '@/lib/utils';
 import {
   builtinForgotPassword,
   builtinResetPassword,
@@ -178,7 +179,7 @@ export function BuiltinLogin({ mode = 'signin' }: { mode?: 'signin' | 'signup' }
               </div>
             )}
 
-            <Feedback error={error} notice={notice} />
+            <Feedback error={error} notice={notice} pending={pending} />
             <SubmitButton pending={pending} label="Continue" />
           </form>
         )}
@@ -197,7 +198,7 @@ export function BuiltinLogin({ mode = 'signin' }: { mode?: 'signin' | 'signup' }
                 placeholder="Enter your email"
               />
             </div>
-            <Feedback error={error} notice={notice} />
+            <Feedback error={error} notice={notice} pending={pending} />
             <SubmitButton pending={pending} label="Send reset code" />
           </form>
         )}
@@ -229,7 +230,7 @@ export function BuiltinLogin({ mode = 'signin' }: { mode?: 'signin' | 'signup' }
                 placeholder="New password"
               />
             </div>
-            <Feedback error={error} notice={notice} />
+            <Feedback error={error} notice={notice} pending={pending} />
             <SubmitButton pending={pending} label="Set new password" />
           </form>
         )}
@@ -269,12 +270,24 @@ export function BuiltinLogin({ mode = 'signin' }: { mode?: 'signin' | 'signup' }
   );
 }
 
-function Feedback({ error, notice }: { error: string | null; notice: string | null }) {
+function Feedback({
+  error,
+  notice,
+  pending,
+}: {
+  error: string | null;
+  notice: string | null;
+  pending: boolean;
+}) {
   if (!error && !notice) return null;
   return (
     <div className="flex flex-col items-center">
       <div
-        className={`w-full max-w-xs text-sm ${error ? 'text-red-500' : 'text-green-500'}`}
+        className={cn(
+          'w-full max-w-xs text-sm',
+          error ? 'text-red-500' : 'motion-swap-in text-green-500',
+          error && !pending && 'motion-shake',
+        )}
       >
         {error ?? notice}
       </div>

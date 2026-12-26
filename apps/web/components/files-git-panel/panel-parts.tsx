@@ -1,9 +1,11 @@
 'use client';
 
 import { useCallback, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { AlertTriangle, Check, ChevronDown, ChevronRight, Loader2, RotateCcw } from 'lucide-react';
+import { AlertTriangle, Check, ChevronRight, Loader2, RotateCcw } from 'lucide-react';
 import { NO_DRAG } from '@/lib/app-region';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { Collapse } from '@/components/ui/collapse';
+import { cn } from '@/lib/utils';
 import { CommitsSection } from './commits-section';
 import type { OpenFile } from './file-tabs';
 import type { FileDownloadStatus } from './use-file-download';
@@ -185,7 +187,7 @@ export function DownloadBanner({
         </div>
       )}
       {download.kind === 'error' && (
-        <div className="flex items-center gap-2 border-b border-red-300 bg-red-100 px-3 py-1.5 text-xs text-red-900 flex-shrink-0 dark:border-red-500/40 dark:bg-red-950/40 dark:text-red-200">
+        <div className="motion-fade-in flex items-center gap-2 border-b border-red-300 bg-red-100 px-3 py-1.5 text-xs text-red-900 flex-shrink-0 dark:border-red-500/40 dark:bg-red-950/40 dark:text-red-200">
           <AlertTriangle className="h-3.5 w-3.5 flex-shrink-0" />
           <span className="min-w-0 flex-1">
             Couldn’t download {basename(download.path)}: {download.message}
@@ -240,7 +242,7 @@ export function FileBanners({
         </div>
       )}
       {file.saveError && (
-        <div className="flex items-center gap-2 border-b border-red-300 bg-red-100 px-3 py-1.5 text-xs text-red-900 flex-shrink-0 dark:border-red-500/40 dark:bg-red-950/40 dark:text-red-200">
+        <div className="motion-fade-in flex items-center gap-2 border-b border-red-300 bg-red-100 px-3 py-1.5 text-xs text-red-900 flex-shrink-0 dark:border-red-500/40 dark:bg-red-950/40 dark:text-red-200">
           <AlertTriangle className="h-3.5 w-3.5 flex-shrink-0" />
           <span className="min-w-0 flex-1">Couldn’t save: {saveErrorMessage(file.saveError)}</span>
         </div>
@@ -312,14 +314,14 @@ export function ChangesHistoryPane({
         style={NO_DRAG}
         className="flex items-center gap-1 px-3 py-1.5 text-[11px] font-mono text-muted-foreground hover:text-foreground"
       >
-        {open ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+        <ChevronRight className={cn('h-3 w-3 transition-transform', open && 'rotate-90')} />
         Changes History
       </button>
-      {open && (
+      <Collapse open={open}>
         <div style={{ height }} className="min-h-0">
           <CommitsSection commits={commits} wrapLines={wrapLines} splitView={splitView} />
         </div>
-      )}
+      </Collapse>
     </div>
   );
 }

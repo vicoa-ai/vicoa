@@ -64,6 +64,8 @@ import { SharePeoplePanel } from '@/components/dashboard/share-people-panel';
 import { ProjectIcon } from '@/components/dashboard/task-ui';
 import { WorktreeSetupSection } from '@/components/dashboard/worktree-setup-section';
 import { PrincipalAvatar } from '@/components/ui/principal-avatar';
+import { TabIndicator } from '@/components/ui/tab-indicator';
+import { ContentSwap } from '@/components/ui/swap';
 import {
   getBackendAPI,
   projectRoleAtLeast,
@@ -204,7 +206,8 @@ export function ProjectSettingsPane({
         )}
       </div>
 
-      <div role="tablist" className="flex gap-1 border-b border-border/60">
+      <div role="tablist" className="relative flex gap-1 border-b border-border/60">
+        <TabIndicator value={shown} className="-bottom-px h-0.5 bg-foreground" />
         {sections.map((entry) => {
           const active = entry.id === shown;
           return (
@@ -215,10 +218,8 @@ export function ProjectSettingsPane({
               aria-selected={active}
               onClick={() => onSectionChange(entry.id)}
               className={cn(
-                '-mb-px cursor-pointer border-b-2 px-3 py-2 text-xs transition-colors',
-                active
-                  ? 'border-foreground text-foreground'
-                  : 'border-transparent text-muted-foreground hover:text-foreground',
+                '-mb-px cursor-pointer border-b-2 border-transparent px-3 py-2 text-xs transition-colors',
+                active ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
               )}
             >
               {entry.label}
@@ -227,6 +228,7 @@ export function ProjectSettingsPane({
         })}
       </div>
 
+      <ContentSwap value={shown}>
       {shown === 'general' ? (
         <GeneralTab
           project={project}
@@ -248,6 +250,7 @@ export function ProjectSettingsPane({
       ) : (
         <TasksTab project={project} onUpdated={onUpdated} />
       )}
+      </ContentSwap>
     </section>
   );
 }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '/components/motion.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/l10n/app_localizations.dart';
 
@@ -75,7 +76,7 @@ class HomeMachineHeader extends StatelessWidget {
           const SizedBox(width: 4.0),
           AnimatedRotation(
             turns: collapsed ? -0.25 : 0.0,
-            duration: const Duration(milliseconds: 200),
+            duration: Motion.chevron,
             curve: Curves.easeInOut,
             child: Icon(Icons.expand_more_rounded, color: theme.secondaryText, size: 20.0),
           ),

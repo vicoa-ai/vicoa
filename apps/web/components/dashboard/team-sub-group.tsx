@@ -15,6 +15,7 @@ import { ChevronRight, Users } from 'lucide-react';
 
 import { WorkingSpinner } from '@/components/dashboard/working-spinner';
 import { TEAM_ROWS_SHOWN } from '@/components/dashboard/team-sessions';
+import { Collapse } from '@/components/ui/collapse';
 import type { AgentInstanceResponse } from '@/lib/backend-api';
 import { cn } from '@/lib/utils';
 
@@ -61,7 +62,7 @@ export function TeamSubGroup({
           </span>
         )}
       </button>
-      {expanded && (
+      <Collapse open={expanded}>{() => (
         <div className="space-y-0.5 pl-2">
           {shown.map(renderSession)}
           {more > 0 && (
@@ -74,7 +75,7 @@ export function TeamSubGroup({
             </button>
           )}
         </div>
-      )}
+      )}</Collapse>
     </div>
   );
 }

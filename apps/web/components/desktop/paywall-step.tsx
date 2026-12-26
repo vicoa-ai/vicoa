@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { DrawnCheck } from '@/components/ui/drawn-check';
 import { getBackendAPI, type BillingInterval, type BillingSubscription } from '@/lib/backend-api';
 import {
   PRO_ANNUAL_MONTHLY_EQUIVALENT,
@@ -75,7 +76,7 @@ function PlanCard({
       aria-checked={selected}
       onClick={onSelect}
       className={cn(
-        'relative flex min-h-[124px] cursor-pointer flex-col justify-center rounded-xl border p-4 text-left transition-all',
+        'relative flex min-h-[124px] cursor-pointer flex-col justify-center rounded-xl border p-4 text-left transition-[background-color,border-color,box-shadow]',
         selected
           ? 'border-primary/60 bg-foreground/[0.07] ring-1 ring-primary/50'
           : 'border-border/60 bg-foreground/[0.02] hover:border-foreground/25 hover:bg-foreground/[0.04]'
@@ -191,9 +192,9 @@ export function PaywallStep({ onDone }: { onDone: (skipped: boolean) => void }) 
 
   if (declined) {
     return (
-      <div className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center gap-6 px-6 py-8 text-center">
+      <div className="motion-stagger mx-auto flex w-full max-w-md flex-1 flex-col justify-center gap-6 px-6 py-8 text-center">
         <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-500/15">
-          <Check className="h-6 w-6 text-emerald-500" strokeWidth={2.5} />
+          <DrawnCheck className="h-6 w-6 text-emerald-500" strokeWidth={2.5} />
         </div>
         <div className="space-y-2">
           <h1 className="text-2xl font-semibold text-foreground">You&apos;re all set</h1>
@@ -265,9 +266,11 @@ export function PaywallStep({ onDone }: { onDone: (skipped: boolean) => void }) 
             />
           </div>
 
-          <p className="text-center text-xs leading-relaxed text-muted-foreground">{finePrint}</p>
+          <p key={finePrint} className="motion-swap-in text-center text-xs leading-relaxed text-muted-foreground">
+            {finePrint}
+          </p>
 
-          {error && <p className="text-center text-sm text-destructive">{error}</p>}
+          {error && <p className="motion-shake text-center text-sm text-destructive">{error}</p>}
 
           <div className="mt-auto space-y-3">
             <Button

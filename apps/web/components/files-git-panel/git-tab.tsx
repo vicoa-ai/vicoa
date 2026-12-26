@@ -3,7 +3,6 @@
 import * as React from 'react';
 import {
   AlertTriangle,
-  ChevronDown,
   ChevronRight,
   Folder,
   FolderOpen,
@@ -26,6 +25,9 @@ import { gitStatusColor, gitStatusLetter } from './files-tab';
 import { SCROLL_STYLE } from './styles';
 import { DiffView } from './diff-view';
 import { cn } from '@/lib/utils';
+import { Collapse } from '@/components/ui/collapse';
+import { useRevealClass } from '@/lib/hooks/use-reveal-class';
+import { useChanged } from '@/lib/hooks/use-changed';
 
 function basename(path: string): string {
   const i = path.lastIndexOf('/');
@@ -176,6 +178,7 @@ export function GitTab(props: GitTabProps) {
     onShowBranch,
   } = props;
 
+  const revealClass = useRevealClass(!status);
   // Error AND no cached status → full-screen error card. Otherwise show cached
   // status with an offline banner on top.
   if (statusError && !status) return <GitErrorBody code={statusError} />;
@@ -196,10 +199,10 @@ export function GitTab(props: GitTabProps) {
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className={cn('flex h-full min-h-0 flex-col', revealClass)}>
       {statusError && <GitOfflineBanner code={statusError} />}
       {writeError && (
-        <div className="flex items-start gap-2 border-b border-red-300 bg-red-100 px-3 py-1.5 text-[11px] font-mono text-red-900 flex-shrink-0 dark:border-red-500/40 dark:bg-red-950/40 dark:text-red-200">
+        <div className="motion-fade-in flex items-start gap-2 border-b border-red-300 bg-red-100 px-3 py-1.5 text-[11px] font-mono text-red-900 flex-shrink-0 dark:border-red-500/40 dark:bg-red-950/40 dark:text-red-200">
           <AlertTriangle className="mt-px h-3.5 w-3.5 flex-shrink-0" />
           <span className="min-w-0 flex-1 whitespace-pre-wrap break-words">{writeError}</span>
           <button
@@ -448,11 +451,7 @@ export function FolderRows({
           className="flex w-full cursor-pointer items-center gap-1.5 py-1 pr-3 text-left text-xs font-mono text-muted-foreground hover:bg-muted/40"
           style={{ paddingLeft: 12 + depth * TREE_INDENT }}
         >
-          {isCollapsed ? (
-            <ChevronRight className="h-3 w-3 flex-shrink-0" />
-          ) : (
-            <ChevronDown className="h-3 w-3 flex-shrink-0" />
-          )}
+          <ChevronRight className={cn('h-3 w-3 flex-shrink-0 transition-transform', !isCollapsed && 'rotate-90')} />
           {isCollapsed ? (
             <Folder className="h-3.5 w-3.5 flex-shrink-0" />
           ) : (
@@ -460,12 +459,10 @@ export function FolderRows({
           )}
           <span className="truncate" title={node.path}>{node.name}</span>
         </button>
-        {!isCollapsed && (
-          <>
-            {node.dirs.map((d) => renderDir(d, depth + 1))}
-            {node.files.map((f) => renderFile(f, 12 + (depth + 1) * TREE_INDENT))}
-          </>
-        )}
+        <Collapse open={!isCollapsed}>
+          {node.dirs.map((d) => renderDir(d, depth + 1))}
+          {node.files.map((f) => renderFile(f, 12 + (depth + 1) * TREE_INDENT))}
+        </Collapse>
       </div>
     );
   };
@@ -513,6 +510,7 @@ function DiffFileSection({
   onStageAction?: () => void;
   onOpenFile?: (path: string, opts?: { newTab?: boolean }) => void;
 }) {
+  const toggled = useChanged(isOpen);
   const name = basename(entry.path);
   const dir = dirname(entry.path);
   const asSubmodule = submoduleView.enabled && entry.is_submodule === true;
@@ -536,11 +534,7 @@ function DiffFileSection({
           aria-label={isOpen ? 'Collapse diff' : 'Expand diff'}
           className="flex-shrink-0 text-muted-foreground hover:text-foreground"
         >
-          {isOpen ? (
-            <ChevronDown className="h-3 w-3" />
-          ) : (
-            <ChevronRight className="h-3 w-3" />
-          )}
+          <ChevronRight className={cn('h-3 w-3 transition-transform', isOpen && 'rotate-90')} />
         </button>
         <button
           type="button"
@@ -585,7 +579,7 @@ function DiffFileSection({
         )}
       </div>
       {isOpen && (
-        <div className="border-t border-border/50">
+        <div className={cn('border-t border-border/50', toggled && 'motion-fade-in')}>
           {entry.old_path && (
             <div className="break-all px-3 pt-2 text-[11px] font-mono text-muted-foreground">
               Renamed from {entry.old_path}
@@ -712,11 +706,12 @@ function SubmoduleBody({
                     onClick={() => view.onToggleSubFile(sub, file.path, staged)}
                     className="w-full flex items-center gap-2 pl-7 pr-3 py-1.5 text-left hover:bg-muted/40"
                   >
-                    {isOpen ? (
-                      <ChevronDown className="h-3 w-3 text-muted-foreground flex-shrink-0" />
-                    ) : (
-                      <ChevronRight className="h-3 w-3 text-muted-foreground flex-shrink-0" />
-                    )}
+                    <ChevronRight
+                      className={cn(
+                        'h-3 w-3 text-muted-foreground flex-shrink-0 transition-transform',
+                        isOpen && 'rotate-90',
+                      )}
+                    />
                     <span className="text-[11px] font-mono truncate flex-1" title={file.path}>
                       {basename(file.path)}
                     </span>

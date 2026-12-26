@@ -5,6 +5,7 @@ import { useActionState, useCallback, useEffect, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { StepTransition, useStepSlide } from '@/components/ui/step-transition';
 import { Loader2, Mail } from 'lucide-react';
 import Image from 'next/image';
 import { supabaseSignIn, supabaseSignUp, supabaseSignInWithGoogle, supabaseSignInWithApple } from './supabase-actions';
@@ -18,6 +19,7 @@ import {
   DESKTOP_OAUTH_REDIRECT,
   type DesktopOAuthProvider,
 } from '@/lib/desktop-oauth';
+import { cn } from '@/lib/utils';
 import posthog from 'posthog-js';
 
 // Desktop v1: a normal web OAuth redirect can't complete inside Electron
@@ -31,6 +33,9 @@ import posthog from 'posthog-js';
 // Desktop-only status for the external-browser OAuth handshake. `idle` is the
 // normal chooser; the other states drive the "waiting"/"completing"/error card.
 type DesktopOAuthStatus = 'idle' | 'waiting' | 'exchanging' | 'error';
+
+/** What the form area shows, in the order the user moves through it. */
+const VIEWS = ['choose', 'oauth', 'email'] as const;
 
 export function SupabaseLogin({
   mode = 'signin',
@@ -141,6 +146,9 @@ export function SupabaseLogin({
     await supabaseSignInWithApple(redirect || undefined);
   };
 
+  const slide = useStepSlide(VIEWS.indexOf(showEmailForm ? 'email' : oauthStatus === 'idle' ? 'choose' : 'oauth'));
+  const view = VIEWS[slide.shown];
+
   return (
     <div className="min-h-[100dvh] flex flex-col justify-center py-12 px-4 sm:px-6 lg:px-8 bg-background">
       <div className="sm:mx-auto sm:w-full sm:max-w-md">
@@ -167,7 +175,8 @@ export function SupabaseLogin({
       </div>
 
       <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md">
-        {!showEmailForm && oauthStatus === 'idle' && (
+        <StepTransition slide={slide}>
+        {view === 'choose' && (
           <>
             <div className="flex flex-col items-center gap-3">
               {googleClientId ? (
@@ -235,11 +244,11 @@ export function SupabaseLogin({
           </>
         )}
 
-        {!showEmailForm && oauthStatus !== 'idle' && (
+        {view === 'oauth' && (
           <div className="flex flex-col items-center gap-4">
             {oauthStatus === 'error' ? (
               <>
-                <p className="w-full max-w-xs text-center text-sm text-red-500">
+                <p className="motion-shake w-full max-w-xs text-center text-sm text-red-500">
                   {oauthError || 'Sign-in was not completed.'}
                 </p>
                 <Button
@@ -278,7 +287,7 @@ export function SupabaseLogin({
           </div>
         )}
 
-        {showEmailForm && (
+        {view === 'email' && (
           <form className="space-y-6 mt-6" action={formAction}>
             <input type="hidden" name="redirect" value={redirect || ''} />
             <input type="hidden" name="priceId" value={priceId || ''} />
@@ -329,13 +338,13 @@ export function SupabaseLogin({
 
             {state?.error && (
               <div className="flex flex-col items-center">
-                <div className="w-full max-w-xs text-red-500 text-sm">{state.error}</div>
+                <div className={cn('w-full max-w-xs text-red-500 text-sm', !pending && 'motion-shake')}>{state.error}</div>
               </div>
             )}
 
             {state?.success && (
               <div className="flex flex-col items-center">
-                <div className="w-full max-w-xs text-green-500 text-sm">{state.success}</div>
+                <div className="motion-swap-in w-full max-w-xs text-green-500 text-sm">{state.success}</div>
               </div>
             )}
 
@@ -358,6 +367,7 @@ export function SupabaseLogin({
             </div>
           </form>
         )}
+        </StepTransition>
 
         <div className="mt-6">
           <div className="flex justify-center text-sm text-muted-foreground">

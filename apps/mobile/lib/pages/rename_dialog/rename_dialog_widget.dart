@@ -1,3 +1,4 @@
+import '/components/motion.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import '/flutter_flow/flutter_flow_widgets.dart';
@@ -99,7 +100,7 @@ class _RenameDialogWidgetState extends State<RenameDialogWidget>
         ?.parentModelCallback
         ?.call(_model);
 
-    return Column(
+    return SurfaceEntrance.dialog(child: Column(
       mainAxisSize: MainAxisSize.max,
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
@@ -344,6 +345,6 @@ class _RenameDialogWidgetState extends State<RenameDialogWidget>
           ),
         ),
       ],
-    );
+    ));
   }
 }

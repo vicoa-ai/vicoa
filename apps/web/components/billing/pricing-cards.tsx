@@ -13,6 +13,8 @@ import {
   CardFooter,
 } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { TabIndicator } from '@/components/ui/tab-indicator';
+import { useChanged } from '@/lib/hooks/use-changed';
 import { getBackendAPI, type BillingInterval } from '@/lib/backend-api';
 import type { UpgradeEntry } from '@/lib/billing';
 import { IncludedGlyph } from '@/components/billing/plan-glyphs';
@@ -93,6 +95,7 @@ export function PricingCards({
     posthog.capture(event, entry ? { ...properties, entry } : properties);
   // Opens on annual, the cheaper per-month price.
   const [isAnnual, setIsAnnual] = useState(true);
+  const intervalChanged = useChanged(isAnnual);
   const [activeCheckoutPlan, setActiveCheckoutPlan] = useState<'pro' | null>(null);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const { data: supabaseUser } = useSWR(inApp ? null : '/api/supabase-user', fetcher);
@@ -191,9 +194,11 @@ export function PricingCards({
 
   const toggleButton = (annual: boolean) =>
     cn(
-      'cursor-pointer rounded-full px-5 py-2 text-sm font-medium transition-colors',
+      'relative cursor-pointer rounded-full px-5 py-2 text-sm font-medium transition-colors',
       isAnnual === annual
-        ? 'bg-background text-foreground shadow-sm'
+        ? // The page is server-rendered: the tab wears the pill itself until the
+          // indicator has measured the row.
+          'bg-background text-foreground shadow-sm in-data-marked:bg-transparent in-data-marked:shadow-none'
         : 'text-muted-foreground hover:text-foreground'
     );
 
@@ -211,7 +216,7 @@ export function PricingCards({
   // The pricing page's cards are tall and widely spaced; in the dialog they
   // sit closer and go three across by the dialog's width, not the window's.
   const cardClassName = cn(
-    'relative flex flex-col border-0 transition-all duration-300 hover:shadow-xl',
+    'relative flex flex-col border-0 transition-shadow duration-300 hover:shadow-xl',
     inApp ? 'gap-5 py-5' : 'min-h-[470px]',
   );
 
@@ -223,7 +228,7 @@ export function PricingCards({
         </Suspense>
       )}
       {checkoutError && (
-        <div className={cn('mx-auto max-w-2xl rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive', inApp ? 'mb-6' : 'mb-8')}>
+        <div className={cn('motion-swap-in mx-auto max-w-2xl rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive', inApp ? 'mb-6' : 'mb-8')}>
           {checkoutError}
         </div>
       )}
@@ -233,8 +238,12 @@ export function PricingCards({
         <div
           role="radiogroup"
           aria-label="Billing interval"
-          className="inline-flex items-center rounded-full bg-muted p-1"
+          className="relative inline-flex items-center rounded-full bg-muted p-1"
         >
+          <TabIndicator
+            value={isAnnual ? 'annual' : 'monthly'}
+            className="inset-y-1 rounded-full bg-background shadow-sm"
+          />
           <button
             type="button"
             role="radio"
@@ -314,7 +323,7 @@ export function PricingCards({
           </CardHeader>
 
           <CardContent className={cn('flex-1', inApp ? 'space-y-6' : 'space-y-8')}>
-            <div>
+            <div key={isAnnual ? 'annual' : 'monthly'} className={intervalChanged ? 'motion-swap-in' : undefined}>
               {isAnnual ? (
                 <>
                   <div className="flex items-baseline gap-2">

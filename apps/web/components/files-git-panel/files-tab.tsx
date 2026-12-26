@@ -5,6 +5,7 @@ import { ChevronRight, Folder, FolderOpen, Loader2, Search, Terminal, WifiOff, X
 import { startMentionDrag } from '@/lib/mention-drag';
 import { fileMentionText } from '@/lib/user-message-parts';
 import { cn } from '@/lib/utils';
+import { useRevealClass } from '@/lib/hooks/use-reveal-class';
 import { flattenTree, treeKeyAction, type TreeRow } from './tree';
 import { FileTypeIcon } from './file-type-icon';
 import { rankFileMatches } from './file-search';
@@ -382,6 +383,7 @@ export function FilesTab({
   };
   const rootListing = listings.get('');
   const hasCachedRoot = Array.isArray(rootListing);
+  const revealClass = useRevealClass(!hasCachedRoot);
 
   // Error AND no cached content → full-screen error card.
   if (rootError && !hasCachedRoot) {
@@ -418,7 +420,7 @@ export function FilesTab({
   }
 
   return (
-    <div ref={containerRef} onKeyDown={onKeyDown} className={`h-full overflow-auto py-2 ${SCROLL_STYLE}`}>
+    <div ref={containerRef} onKeyDown={onKeyDown} className={cn('h-full overflow-auto py-2', SCROLL_STYLE, revealClass)}>
       {rootError && <OfflineBanner code={rootError} />}
       {rows.map((row) => {
         // Changed files get the status color + a right-edge letter; folders that

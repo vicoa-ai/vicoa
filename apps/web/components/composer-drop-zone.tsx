@@ -120,7 +120,7 @@ export function useComposerDropZone({
  *  text, and stays light enough to see that text beneath. */
 export function ComposerDropOverlay() {
   return (
-    <div className="pointer-events-none absolute inset-2 z-30 flex items-center justify-center rounded-2xl border-2 border-dashed border-muted-foreground/50 bg-muted-foreground/[0.12]">
+    <div className="motion-fade-in pointer-events-none absolute inset-2 z-30 flex items-center justify-center rounded-2xl border-2 border-dashed border-muted-foreground/50 bg-muted-foreground/[0.12]">
       <div
         role="status"
         className="flex items-center gap-2 rounded-full border border-menu-border bg-menu px-4 py-2 text-sm font-medium leading-none text-menu-foreground shadow-lg"

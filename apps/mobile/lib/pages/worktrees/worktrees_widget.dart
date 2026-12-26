@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '/components/motion.dart';
 import '/custom_code/actions/index.dart' as actions;
 import '/custom_code/actions/rpc_git.dart';
 import '/custom_code/actions/rpc_github.dart' show PrInfo;
@@ -183,13 +184,15 @@ class _WorktreesWidgetState extends State<WorktreesWidget> {
         ),
         elevation: 0.0,
       ),
-      body: SafeArea(bottom: false, child: _buildBody(theme)),
+      body: SafeArea(bottom: false, child: LoadedBody(loading: _isFirstLoad, child: _buildBody(theme))),
     );
   }
 
+  bool get _isFirstLoad => _model.isLoading && _model.worktrees.isEmpty;
+
   Widget _buildBody(FlutterFlowTheme theme) {
     final l10n = AppLocalizations.of(context);
-    if (_model.isLoading && _model.worktrees.isEmpty) {
+    if (_isFirstLoad) {
       return Center(
         child: CircularProgressIndicator(
           valueColor: AlwaysStoppedAnimation<Color>(theme.primary),

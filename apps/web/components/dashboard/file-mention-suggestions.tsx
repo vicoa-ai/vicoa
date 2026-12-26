@@ -1,8 +1,8 @@
 'use client';
 
 import type { CSSProperties, RefObject } from 'react';
-import { createPortal } from 'react-dom';
 import { FileText, Folder } from 'lucide-react';
+import { SuggestionPanel } from '@/components/dashboard/suggestion-panel';
 import type { FileMention } from '@/lib/backend-api';
 import { isFolderPath } from '@/lib/file-mention-match';
 
@@ -11,9 +11,7 @@ import { isFolderPath } from '@/lib/file-mention-match';
  * editor so both surfaces render an identical panel, the way
  * `SlashCommandSuggestions` is shared for `/`.
  *
- * Default: `absolute bottom-full`, the parent must be `relative`. Pass `portal`
- * (with a viewport-coordinate `panelStyle`) to render it `fixed` into a body
- * portal instead, for call sites inside an `overflow` ancestor.
+ * `portal` and `panelStyle` place the panel, see `SuggestionPanel`.
  */
 export function FileMentionSuggestions({
   files,
@@ -33,20 +31,11 @@ export function FileMentionSuggestions({
   panelStyle?: CSSProperties;
 }) {
   if (files.length === 0) return null;
-  const panel = (
-    <div
-      ref={listRef}
-      style={portal ? panelStyle : undefined}
-      className={
-        portal
-          ? 'fixed bg-popover border border-border rounded-lg shadow-lg overflow-y-auto z-50 max-h-[320px] custom-scrollbar'
-          : 'absolute bottom-full left-0 right-0 mb-2 bg-popover border border-border rounded-lg shadow-lg overflow-y-auto z-50 max-h-[320px] custom-scrollbar'
-      }
-    >
+  return (
+    <SuggestionPanel ref={listRef} portal={portal} panelStyle={panelStyle}>
       <FileMentionRows files={files} selectedIndex={selectedIndex} onSelect={onSelect} onHover={onHover} />
-    </div>
+    </SuggestionPanel>
   );
-  return portal ? createPortal(panel, document.body) : panel;
 }
 
 /** The rows alone, for a caller that owns the panel around them (MentionTextarea

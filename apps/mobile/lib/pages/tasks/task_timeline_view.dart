@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '/components/agent_type_icon/agent_type_icon_widget.dart';
+import '/components/motion.dart';
 import '/components/principal_avatar/principal_avatar.dart';
 import '/custom_code/actions/index.dart' as actions;
 import '/custom_code/utils/task_mentions.dart';
@@ -456,15 +457,14 @@ class _ActivityRunState extends State<_ActivityRun> {
                 Text(timelineTimeLabel(tutils.activityCreatedAt(widget.rows.first), locale), style: _text(theme, color: theme.secondaryText.withValues(alpha: 0.6), size: 12.0)),
                 AnimatedRotation(
                   turns: _open ? 0.5 : 0.0,
-                  duration: const Duration(milliseconds: 150),
+                  duration: Motion.chevron,
                   child: Icon(Icons.keyboard_arrow_down_rounded, size: 18.0, color: theme.secondaryText),
                 ),
               ],
             ),
           ),
         ),
-        if (_open)
-          Container(
+        Collapse(open: _open, builder: (context) => Container(
             margin: const EdgeInsets.only(left: _kRowInset + 7.0, top: 2.0),
             decoration: BoxDecoration(border: Border(left: BorderSide(color: theme.alternate, width: 1.0))),
             child: Column(
@@ -473,7 +473,7 @@ class _ActivityRunState extends State<_ActivityRun> {
                 for (final row in widget.rows) _ActivityLine(row: row, viewer: widget.viewer, sessionRefs: widget.sessionRefs, onOpenSession: widget.onOpenSession, inset: false),
               ],
             ),
-          ),
+          )),
       ],
     );
   }
@@ -576,13 +576,12 @@ class _SessionCardState extends State<_SessionCard> {
                   children: [
                     Row(
                       children: [
-                        AnimatedRotation(turns: _open ? 0.5 : 0.0, duration: const Duration(milliseconds: 150), child: Icon(Icons.keyboard_arrow_down_rounded, size: 16.0, color: theme.secondaryText)),
+                        AnimatedRotation(turns: _open ? 0.5 : 0.0, duration: Motion.chevron, child: Icon(Icons.keyboard_arrow_down_rounded, size: 16.0, color: theme.secondaryText)),
                         const SizedBox(width: 4.0),
                         Text(l10n.tasksSessionStatusChanges(widget.absorbed.length), style: _text(theme, color: theme.secondaryText.withValues(alpha: 0.8), size: 12.0)),
                       ],
                     ),
-                    if (_open)
-                      Padding(
+                    Collapse(open: _open, builder: (context) => Padding(
                         padding: const EdgeInsets.only(left: 20.0, top: 4.0),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -591,7 +590,7 @@ class _SessionCardState extends State<_SessionCard> {
                               Padding(padding: const EdgeInsets.symmetric(vertical: 2.0), child: Text(activityText(l10n, row), style: _text(theme, color: theme.secondaryText, size: 12.0))),
                           ],
                         ),
-                      ),
+                      )),
                   ],
                 ),
               ),

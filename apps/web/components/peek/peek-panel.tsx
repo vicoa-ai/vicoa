@@ -206,7 +206,7 @@ export function PeekLayout({
             tabIndex={-1}
             aria-label={item.kind === 'task' ? 'Task' : 'Session'}
             style={{ width }}
-            className="flex h-full shrink-0 flex-col bg-background outline-none"
+            className="motion-panel-in flex h-full shrink-0 flex-col bg-background outline-none"
           >
             <div className="flex h-11 shrink-0 items-center gap-1 border-b border-border/60 px-3">
               <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">

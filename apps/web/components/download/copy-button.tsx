@@ -4,6 +4,7 @@ import { useState } from 'react';
 import posthog from 'posthog-js';
 import { Check, Copy } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { IconSwap } from '@/components/ui/icon-swap';
 
 type CopyButtonProps = {
   value: string;
@@ -54,7 +55,11 @@ export function CopyButton({
         className
       )}
     >
-      {copied ? <Check className="h-3.5 w-3.5 text-green-500" /> : <Copy className="h-3.5 w-3.5" />}
+      <IconSwap
+        active={copied}
+        from={<Copy className="h-3.5 w-3.5" />}
+        to={<Check className="h-3.5 w-3.5 text-green-500" />}
+      />
       {!iconOnly && (copied ? 'Copied' : label)}
     </button>
   );

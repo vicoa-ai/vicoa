@@ -5,9 +5,34 @@ import { useRouter } from 'next/navigation';
 import { AgentScanStep } from '@/components/desktop/agent-scan-step';
 import { CustomizeLookStep } from '@/components/desktop/customize-look-step';
 import { hasSavedTheme } from '@/components/theme-provider';
+import { StepTransition, useStepSlide } from '@/components/ui/step-transition';
 import { markDesktopPaywallPending, markDesktopSetupDone } from '@/lib/desktop-onboarding';
 import { trackOnboardingCompleted, trackScanContinued } from '@/lib/desktop-telemetry';
 import { DRAG_REGION } from '@/lib/app-region';
+
+type SetupStep = 'look' | 'scan';
+
+function SetupSteps({
+  first,
+  onScanContinue,
+}: {
+  first: SetupStep;
+  onScanContinue: (skipped: boolean, installedCount: number) => void;
+}) {
+  const [step, setStep] = useState(first);
+  const slide = useStepSlide(step);
+  return (
+    <div className="motion-fade-in flex min-h-0 flex-1 flex-col">
+      <StepTransition slide={slide} className="flex min-h-0 flex-1 flex-col">
+        {slide.shown === 'look' ? (
+          <CustomizeLookStep onContinue={() => setStep('scan')} />
+        ) : (
+          <AgentScanStep onContinue={onScanContinue} />
+        )}
+      </StepTransition>
+    </div>
+  );
+}
 
 /**
  * Post-sign-in setup: pick a color scheme, then the agent scan. The scan is last
@@ -29,10 +54,10 @@ import { DRAG_REGION } from '@/lib/app-region';
 export default function DesktopSetupPage() {
   const router = useRouter();
   const done = useRef(false);
-  const [step, setStep] = useState<'look' | 'scan' | null>(null);
+  const [firstStep, setFirstStep] = useState<SetupStep | null>(null);
 
   useEffect(() => {
-    setStep(hasSavedTheme() ? 'scan' : 'look');
+    setFirstStep(hasSavedTheme() ? 'scan' : 'look');
   }, []);
 
   const onScanContinue = useCallback(
@@ -52,9 +77,8 @@ export default function DesktopSetupPage() {
     <div className="flex h-screen flex-col bg-background">
       {/* Frameless-window drag strip (traffic lights float over it). */}
       <div style={DRAG_REGION} className="h-11 shrink-0" />
-      <div className="custom-scrollbar flex flex-1 flex-col overflow-y-auto">
-        {step === 'look' && <CustomizeLookStep onContinue={() => setStep('scan')} />}
-        {step === 'scan' && <AgentScanStep onContinue={onScanContinue} />}
+      <div className="custom-scrollbar flex flex-1 flex-col overflow-y-auto overflow-x-hidden">
+        {firstStep && <SetupSteps first={firstStep} onScanContinue={onScanContinue} />}
       </div>
     </div>
   );

@@ -68,6 +68,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { IconSwap } from '@/components/ui/icon-swap';
 import { NO_DRAG } from '@/lib/app-region';
 import type { ReferenceKind } from '@/lib/backend-api';
 import { createAnnotation, saveAnnotationHandoff } from '@/lib/chat-annotations';
@@ -916,12 +917,12 @@ function FileView({
                 )}
                 {((inDiff && staged && !branchBase) || showsLines) && <DropdownMenuSeparator />}
                 <GitMenuItem
-                  icon={copied === 'contents' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                  icon={<IconSwap active={copied === 'contents'} from={<Copy className="h-3.5 w-3.5" />} to={<Check className="h-3.5 w-3.5" />} />}
                   label={copied === 'contents' ? 'Copied' : 'Copy file contents'}
                   onClick={() => void copy('contents')}
                 />
                 <GitMenuItem
-                  icon={copied === 'path' ? <Check className="h-3.5 w-3.5" /> : <LinkIcon className="h-3.5 w-3.5" />}
+                  icon={<IconSwap active={copied === 'path'} from={<LinkIcon className="h-3.5 w-3.5" />} to={<Check className="h-3.5 w-3.5" />} />}
                   label={copied === 'path' ? 'Copied' : 'Copy file path'}
                   onClick={() => void copy('path')}
                 />

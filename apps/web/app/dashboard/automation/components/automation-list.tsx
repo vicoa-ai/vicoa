@@ -98,6 +98,7 @@ const summary = (a: AutomationResponse): string =>
   isCompleted(a) ? summarizeCompleted(a) : summarizeSchedule(a);
 
 export function AutomationList({
+  className,
   automations,
   groupProjects = null,
   emptyLabel = 'No automations yet.',
@@ -113,6 +114,7 @@ export function AutomationList({
   onReorder,
   busyId,
 }: {
+  className?: string;
   /** Yours and collaborators' mixed: a row with `owner` set is a
    *  collaborator's, drawn read-only (no pause toggle, no actions). */
   automations: AutomationResponse[];
@@ -198,7 +200,7 @@ export function AutomationList({
 
   return (
     <TooltipProvider delayDuration={200}>
-      <div className="flex h-full flex-col">
+      <div className={cn('flex h-full flex-col', className)}>
         {/* Search */}
         <div className="border-b border-border p-2">
           <div className="flex items-center gap-2 rounded-lg bg-muted/40 px-2.5">

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '/components/motion.dart';
 import '/components/start_ellipsis_text.dart';
 import '/custom_code/utils/composer_references.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
@@ -32,7 +33,7 @@ class ReferenceSuggestions extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     final items = mixin.referenceCandidates;
 
-    return Container(
+    return FadeIn(child: Container(
       constraints: const BoxConstraints(maxHeight: 240.0),
       margin: margin,
       decoration: BoxDecoration(
@@ -89,7 +90,7 @@ class ReferenceSuggestions extends StatelessWidget {
                 );
               },
             ),
-    );
+    ));
   }
 
   String _groupLabel(AppLocalizations l10n, String kind) => switch (kind) {

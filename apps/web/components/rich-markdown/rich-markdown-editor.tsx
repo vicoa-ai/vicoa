@@ -19,7 +19,6 @@
 // (lib/reference-links), since stored text has nowhere else to keep the id.
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import { EditorContent, useEditor, type Editor } from '@tiptap/react';
 import { Placeholder } from '@tiptap/extensions';
@@ -41,6 +40,7 @@ import { isReferenceHref, parseReferenceHref } from '@/lib/reference-links';
 import { useWorkspaceLinks } from '@/lib/workspace/links-context';
 import { commandInsertText, slashCommandMatches } from '@/lib/slash-command-utils';
 import { cn } from '@/lib/utils';
+import { SuggestionPanel } from '@/components/dashboard/suggestion-panel';
 
 import { markdownExtensions } from './extensions';
 import { MarkdownClipboard } from './markdown-clipboard';
@@ -519,23 +519,16 @@ export function RichMarkdownEditor({
         // moved focus to the panel would end the edit (and save it) first.
         <div onMouseDown={(e) => e.preventDefault()}>
           {panel.kind === 'reference' ? (
-            // Same panel box as the textarea composers' portalled `#` panel.
-            createPortal(
-              <div
-                style={panelStyle}
-                className="fixed z-50 max-h-[320px] overflow-y-auto rounded-lg border border-border bg-popover shadow-lg custom-scrollbar"
-              >
-                <ReferenceSuggestions
-                  items={panel.items}
-                  selectedIndex={selectedIndex}
-                  isLoading={referencesLoading}
-                  onSelect={(item) => pick(editor, item)}
-                  onHover={setSelectedIndex}
-                  listRef={listRef}
-                />
-              </div>,
-              document.body,
-            )
+            <SuggestionPanel portal panelStyle={panelStyle}>
+              <ReferenceSuggestions
+                items={panel.items}
+                selectedIndex={selectedIndex}
+                isLoading={referencesLoading}
+                onSelect={(item) => pick(editor, item)}
+                onHover={setSelectedIndex}
+                listRef={listRef}
+              />
+            </SuggestionPanel>
           ) : panel.kind === 'file' ? (
             <FileMentionSuggestions
               files={panel.items}

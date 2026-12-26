@@ -1,7 +1,9 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
+import { StepTransition, useStepSlide } from '@/components/ui/step-transition';
+import { useLeaveAnimation } from '@/lib/hooks/use-leave-animation';
 import { cn } from '@/lib/utils';
 import {
   ArrowRight,
@@ -67,7 +69,7 @@ function ReferralStep({
             type="button"
             onClick={() => onSelect(option)}
             className={cn(
-              'rounded-lg border px-3 py-2.5 text-sm text-left transition-all duration-150',
+              'rounded-lg border px-3 py-2.5 cursor-pointer text-sm text-left transition-colors',
               selected === option
                 ? 'border-primary bg-primary/10 text-foreground font-medium'
                 : 'border-border/60 bg-muted/30 text-muted-foreground hover:border-primary/40 hover:bg-muted/50 hover:text-foreground'
@@ -98,8 +100,7 @@ export function OnboardingModal({ forceShow, onClose, isOnboard = true }: { forc
   const [currentStep, setCurrentStep] = useState(0);
   const [referral, setReferral] = useState<string | null>(null);
   const [otherText, setOtherText] = useState('');
-  const [isAnimating, setIsAnimating] = useState(false);
-  const [animationDir, setAnimationDir] = useState<'forward' | 'back'>('forward');
+  const slide = useStepSlide(currentStep);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -161,33 +162,23 @@ export function OnboardingModal({ forceShow, onClose, isOnboard = true }: { forc
   const visibleStepCount = isOnboard ? STEPS.length : STEPS.length - 1;
 
   const goNext = useCallback(() => {
-    if (isAnimating) return;
+    if (slide.leaving) return;
     const isLast = currentStep === visibleStepCount - 1;
     if (isLast) {
       complete(false);
       return;
     }
-    setAnimationDir('forward');
-    setIsAnimating(true);
-    setTimeout(() => {
-      const next = currentStep + 1;
-      setCurrentStep(next);
-      setIsAnimating(false);
-      trackStep(next);
-    }, 200);
-  }, [currentStep, isAnimating, complete, trackStep]);
+    const next = currentStep + 1;
+    setCurrentStep(next);
+    trackStep(next);
+  }, [currentStep, slide.leaving, complete, trackStep]);
 
   const goBack = useCallback(() => {
-    if (isAnimating || currentStep === 0) return;
-    setAnimationDir('back');
-    setIsAnimating(true);
-    setTimeout(() => {
-      const prev = currentStep - 1;
-      setCurrentStep(prev);
-      setIsAnimating(false);
-      trackStep(prev);
-    }, 200);
-  }, [currentStep, isAnimating, trackStep]);
+    if (slide.leaving || currentStep === 0) return;
+    const prev = currentStep - 1;
+    setCurrentStep(prev);
+    trackStep(prev);
+  }, [currentStep, slide.leaving, trackStep]);
 
   if (!visible) return null;
 
@@ -195,16 +186,18 @@ export function OnboardingModal({ forceShow, onClose, isOnboard = true }: { forc
   const step = activeSteps[currentStep];
   const isLast = currentStep === activeSteps.length - 1;
   const isReferralStep = step.id === 'referral';
+  // The slide on screen, which trails the current step while it slides out.
+  const shownStep = activeSteps[slide.shown];
 
   return (
-    <div className="fixed inset-0 z-[200] flex items-center justify-center bg-background/60 backdrop-blur-md">
+    <OnboardingLayer>
       {/* Fetch every slide screenshot up front so forward/back navigation paints
           instantly instead of loading the image on arrival (matches the desktop
           intro). */}
       <SlideImagePreloader slides={INTRO_SLIDES} />
 
       {/* Card */}
-      <div className="relative w-full max-w-3xl mx-4 bg-card border border-border/60 rounded-2xl shadow-2xl overflow-hidden flex flex-col" style={{ height: 'min(680px, 90vh)' }}>
+      <div className="motion-dialog relative w-full max-w-3xl mx-4 bg-card border border-border/60 rounded-2xl shadow-2xl overflow-hidden flex flex-col" style={{ height: 'min(680px, 90vh)' }}>
         {/* Close button — shown only in tour mode (not onboarding) */}
         {!isOnboard && (
           <button
@@ -220,29 +213,20 @@ export function OnboardingModal({ forceShow, onClose, isOnboard = true }: { forc
         {/* Progress bar */}
         <div className="h-0.5 bg-border/40 w-full">
           <div
-            className="h-full bg-primary transition-all duration-500 ease-out"
+            className="h-full bg-primary transition-[width] duration-500"
             style={{ width: `${((currentStep + 1) / activeSteps.length) * 100}%` }}
           />
         </div>
 
         <div className="p-6 sm:p-8 flex flex-col flex-1 min-h-0">
           {/* Step content */}
-          <div
-            className={cn(
-              'flex-1 flex flex-col min-h-0 transition-all duration-200',
-              isAnimating && animationDir === 'forward'
-                ? 'opacity-0 translate-x-4'
-                : isAnimating && animationDir === 'back'
-                ? 'opacity-0 -translate-x-4'
-                : 'opacity-100 translate-x-0'
-            )}
-          >
+          <StepTransition slide={slide} className="flex-1 flex flex-col min-h-0">
             <div className={cn(
               'flex-1 flex flex-col min-h-0',
-              step.id === 'welcome' && 'items-center justify-center text-center'
+              shownStep.id === 'welcome' && 'motion-stagger items-center justify-center text-center'
             )}>
-              <SlideView slide={step}>
-                {isReferralStep && (
+              <SlideView slide={shownStep}>
+                {shownStep.id === 'referral' && (
                   <ReferralStep
                     selected={referral}
                     onSelect={setReferral}
@@ -252,7 +236,7 @@ export function OnboardingModal({ forceShow, onClose, isOnboard = true }: { forc
                 )}
               </SlideView>
             </div>
-          </div>
+          </StepTransition>
 
           {/* Footer */}
           <div className="mt-6 shrink-0 flex items-center justify-between gap-3">
@@ -283,6 +267,21 @@ export function OnboardingModal({ forceShow, onClose, isOnboard = true }: { forc
           </div>
         </div>
       </div>
+    </OnboardingLayer>
+  );
+}
+
+/** The dimmed page behind the card. Its own component, so that finishing the
+    tour plays its exit. */
+function OnboardingLayer({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLeaveAnimation(ref);
+  return (
+    <div
+      ref={ref}
+      className="motion-backdrop fixed inset-0 z-[200] flex items-center justify-center bg-background/60 backdrop-blur-md"
+    >
+      {children}
     </div>
   );
 }

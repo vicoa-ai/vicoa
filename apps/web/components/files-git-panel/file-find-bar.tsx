@@ -107,7 +107,7 @@ export function FileFindBar({
 
   return (
     <div
-      className="absolute right-4 top-3 z-30 flex items-center gap-1.5 rounded-lg border border-border bg-background/95 px-2 py-1.5 shadow-lg backdrop-blur supports-[backdrop-filter]:bg-background/80"
+      className="motion-menu absolute right-4 top-3 z-30 [--motion-origin:top_right] flex items-center gap-1.5 rounded-lg border border-border bg-background/95 px-2 py-1.5 shadow-lg backdrop-blur supports-[backdrop-filter]:bg-background/80"
       style={NO_DRAG}
       role="search"
     >

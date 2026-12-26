@@ -2,6 +2,7 @@ import 'package:vicoa/backend/push_notifications/notification_util.dart';
 
 import 'agent_filters_panel.dart';
 import 'session_list.dart';
+import '/components/motion.dart';
 import '/pages/common/session_actions.dart';
 import '/pages/share_session_sheet/share_session_sheet_widget.dart';
 import '/flutter_flow/flutter_flow_icon_button.dart';
@@ -58,6 +59,7 @@ class _HomeWidgetState extends State<HomeWidget>
 
   final scaffoldKey = GlobalKey<ScaffoldState>();
   final _filterButtonKey = GlobalKey();
+  late final bool _waitedForSessions;
   final ScrollController _scrollController = ScrollController();
   void _handleScroll() {
     if (!_scrollController.hasClients) {
@@ -82,6 +84,7 @@ class _HomeWidgetState extends State<HomeWidget>
   void initState() {
     super.initState();
     _model = createModel(context, () => HomeModel());
+    _waitedForSessions = _model.loadingState != LoadingState.loaded;
     _scrollController.addListener(_handleScroll);
     WidgetsBinding.instance.addObserver(this);
 
@@ -482,8 +485,8 @@ class _HomeWidgetState extends State<HomeWidget>
 
   Widget _collapsible({required bool collapsed, required Widget child}) => ClipRect(
         child: AnimatedAlign(
-          duration: const Duration(milliseconds: 200),
-          curve: Curves.easeInOut,
+          duration: Motion.reduced(context) ? Duration.zero : Motion.collapse,
+          curve: Motion.smooth,
           alignment: Alignment.topCenter,
           heightFactor: collapsed ? 0.0 : 1.0,
           child: child,
@@ -843,7 +846,7 @@ class _HomeWidgetState extends State<HomeWidget>
                     else
                       // Sessions Grid — bottom padding clears the floating
                       // tab bar so the last card can scroll above it.
-                      Padding(
+                      FadeIn(play: _waitedForSessions, child: Padding(
                         padding: EdgeInsets.fromLTRB(16.0, 0.0, 16.0,
                             floatingTabBarBottomInset(context)),
                         child: Column(
@@ -882,7 +885,7 @@ class _HomeWidgetState extends State<HomeWidget>
                               ),
                           ],
                         ),
-                      ),
+                      )),
                   ],
                 ),
               ),
@@ -950,7 +953,7 @@ class _HomeWidgetState extends State<HomeWidget>
       barrierDismissible: true,
       barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
       barrierColor: Colors.transparent,
-      transitionDuration: const Duration(milliseconds: 180),
+      transitionDuration: Motion.surface,
       pageBuilder: (dialogContext, _, __) {
         return Stack(
           children: [
@@ -958,7 +961,7 @@ class _HomeWidgetState extends State<HomeWidget>
               top: top,
               right: right,
               width: menuWidth,
-              child: Material(
+              child: SurfaceEntrance.menu(alignment: Alignment.topRight, child: Material(
                 color: Colors.transparent,
                 child: ChatOptionsMenu(
                   showCloseOption: showCloseOption,
@@ -994,26 +997,12 @@ class _HomeWidgetState extends State<HomeWidget>
                     _handleSessionAction(instance, 'delete');
                   },
                 ),
-              ),
+              )),
             ),
           ],
         );
       },
-      transitionBuilder: (ctx, animation, _, child) {
-        final curved = CurvedAnimation(
-          parent: animation,
-          curve: Curves.easeOutCubic,
-          reverseCurve: Curves.easeInCubic,
-        );
-        return FadeTransition(
-          opacity: curved,
-          child: ScaleTransition(
-            scale: Tween<double>(begin: 0.88, end: 1.0).animate(curved),
-            alignment: Alignment.topRight,
-            child: child,
-          ),
-        );
-      },
+      transitionBuilder: menuFade,
     );
   }
 

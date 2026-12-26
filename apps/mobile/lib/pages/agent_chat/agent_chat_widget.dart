@@ -1,3 +1,4 @@
+import '/components/motion.dart';
 import '/flutter_flow/flutter_flow_icon_button.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_util.dart';
@@ -5,6 +6,7 @@ import '/flutter_flow/flutter_flow_widgets.dart';
 import '/l10n/app_localizations.dart';
 import '/flutter_flow/custom_functions.dart' as functions;
 import '/custom_code/widgets/index.dart' as custom_widgets;
+import '/custom_code/utils/arrived_messages.dart';
 import '/custom_code/utils/vibing_messages.dart';
 import '/custom_code/utils/session_liveness.dart' show SessionLiveness;
 import '/custom_code/utils/chat_annotations.dart';
@@ -104,6 +106,8 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
   
   // Track scroll position and keyboard state
   bool _showScrollToBottomButton = false;
+  Set<String> _knownMessageIds = {};
+  final Set<String> _arrivedMessageIds = {};
   // One-shot: show the jump-to-bottom button when the welcome demo first opens
   // (it opens at the top). Cleared on first scroll / reaching the bottom.
   bool _showInitialDemoScrollHint = false;
@@ -910,6 +914,10 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
     _previousVoiceTranscript = _model.voiceDisplayTranscript;
     _previousVoiceState = _model.voiceDictationUiState?.name;
     _previousVoiceElapsedSeconds = _model.voiceElapsedDuration.inSeconds;
+
+    final messageIds = [for (final message in _model.messages) '${message['id']}'];
+    _arrivedMessageIds.addAll(arrivedMessageIds(_knownMessageIds, messageIds));
+    _knownMessageIds = messageIds.toSet();
 
     if (!needsRebuild) {
       // Nothing changed, skip rebuild
@@ -2645,7 +2653,7 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
       barrierDismissible: true,
       barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
       barrierColor: Colors.transparent,
-      transitionDuration: const Duration(milliseconds: 180),
+      transitionDuration: Motion.surface,
       pageBuilder: (dialogContext, _, __) {
         return Stack(
           children: [
@@ -2653,7 +2661,7 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
               left: left,
               top: top,
               width: menuWidth,
-              child: Material(
+              child: SurfaceEntrance.menu(alignment: Alignment.topRight, child: Material(
                 color: Colors.transparent,
                 child: custom_widgets.ChatOptionsMenu(
                   showCloseOption: showCloseOption,
@@ -2695,26 +2703,12 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
                     _showDeleteConfirmation();
                   },
                 ),
-              ),
+              )),
             ),
           ],
         );
       },
-      transitionBuilder: (ctx, animation, _, child) {
-        final curved = CurvedAnimation(
-          parent: animation,
-          curve: Curves.easeOutCubic,
-          reverseCurve: Curves.easeInCubic,
-        );
-        return FadeTransition(
-          opacity: curved,
-          child: ScaleTransition(
-            scale: Tween<double>(begin: 0.88, end: 1.0).animate(curved),
-            alignment: Alignment.topRight,
-            child: child,
-          ),
-        );
-      },
+      transitionBuilder: menuFade,
     );
 
     if (mounted) safeSetState(() => _isChatOptionsMenuOpen = false);
@@ -2917,7 +2911,7 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
     return Positioned(
       top: 12.0,
       right: 0.0,
-      child: Material(
+      child: FadeIn(child: Material(
         color: Colors.transparent,
         child: InkWell(
           onTap: () {
@@ -2982,7 +2976,7 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
             ),
           ),
         ),
-      ),
+      )),
     );
   }
 
@@ -3466,11 +3460,11 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
                                 children: [
                                   if (dateLabel != null)
                                     _buildDateSeparator(dateLabel),
-                                  _buildMessage(
+                                  FadeIn(play: _arrivedMessageIds.remove('$messageId'), child: _buildMessage(
                                     message,
                                     messageIndex: actualIndex,
                                     isLastAgentMessage: shouldShowActions,
-                                  ),
+                                  )),
                                 ],
                               );
                             }
@@ -3485,13 +3479,12 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
                       ),
 
                       // Floating scroll-to-bottom button
-                      if (_showScrollToBottomButton || _showInitialDemoScrollHint)
-                        Positioned(
+                      Positioned(
                           bottom: 12.0,
                           left: 0,
                           right: 0,
                           child: Center(
-                            child: Container(
+                            child: FloatingAppear(shown: _showScrollToBottomButton || _showInitialDemoScrollHint, child: Container(
                               width: 36.0,
                               height: 36.0,
                               decoration: BoxDecoration(
@@ -3533,7 +3526,7 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
                                   ),
                                 ),
                               ),
-                            ),
+                            )),
                           ),
                         ),
 

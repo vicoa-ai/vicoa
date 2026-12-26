@@ -198,6 +198,7 @@ function DesktopAuthContent() {
         sizes="100vw"
         className="h-12 w-auto opacity-90"
       />
+      <div key={phase} className="motion-swap-in flex flex-col items-center gap-6">
       {phase === 'no-state' ? (
         <>
           <div className="text-center">
@@ -271,6 +272,7 @@ function DesktopAuthContent() {
           {phase === 'signin' ? 'Redirecting to sign-in…' : 'Connecting the Vicoa app…'}
         </div>
       )}
+      </div>
     </div>
   );
 }

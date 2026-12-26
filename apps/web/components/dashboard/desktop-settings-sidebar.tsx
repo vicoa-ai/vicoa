@@ -23,6 +23,7 @@ import { ProjectIcon } from '@/components/dashboard/task-ui';
 import { projectSettingsHref } from '@/lib/project-settings-route';
 import { useProjects } from '@/lib/use-projects';
 import type { ProjectResponse } from '@/lib/backend-api';
+import { Collapse } from '@/components/ui/collapse';
 
 /**
  * Left panel while the desktop app is on /dashboard/settings: replaces the
@@ -193,7 +194,7 @@ function DesktopSettingsSidebarInner() {
                   Archived
                   <span className="text-muted-foreground/50">{archived.length}</span>
                 </button>
-                {showArchived && archived.map(projectRow)}
+                <Collapse open={showArchived}>{archived.map(projectRow)}</Collapse>
               </>
             )}
           </>

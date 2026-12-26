@@ -2,6 +2,8 @@
 
 import { Folder, Puzzle, SearchX } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
+import { useRevealClass } from '@/lib/hooks/use-reveal-class';
 import type { ListSkillsResult, SkillSummary } from '../lib/skills-rpc';
 import { groupSkillsByFolder, skillMatchesQuery } from '../lib/skills-view';
 import { SkillCard } from './skill-card';
@@ -28,6 +30,7 @@ export function AgentSkillsSection({
   const all = state?.skills ?? [];
   const skills = all.filter((s) => skillMatchesQuery(s, query));
   const groups = groupSkillsByFolder(skills);
+  const revealClass = useRevealClass(loading);
 
   if (loading) {
     return (
@@ -75,7 +78,7 @@ export function AgentSkillsSection({
   }
 
   return (
-    <div className="space-y-5">
+    <div className={cn('space-y-5', revealClass)}>
       {groups.map((group) => (
         <div key={group.folder ?? '__root__'}>
           {group.folder && (

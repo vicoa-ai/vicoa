@@ -48,6 +48,7 @@ import { createContext, useCallback, useContext, useMemo, useRef, useState } fro
 import { ChevronDown, ExternalLink, MoreHorizontal, Pencil, SmilePlus, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 
+import { Collapse } from '@/components/ui/collapse';
 import { PrincipalAvatar } from '@/components/ui/principal-avatar';
 import { MessageMarkdown } from '@/components/ui/message-markdown';
 import { SessionAgentIcon } from '@/components/dashboard/agent-type-icon';
@@ -835,13 +836,13 @@ function ActivityRun({
         <span className="opacity-50">{timeLabel(rows[0].created_at)}</span>
         <ChevronDown className={cn('size-3 transition-transform', open && 'rotate-180')} />
       </button>
-      {open && (
+      <Collapse open={open}>
         <div className="ml-5 mt-1 space-y-0.5 border-l">
           {rows.map((row) => (
             <ActivityLine key={row.id} row={row} viewer={viewer} sessionRefs={sessionRefs} />
           ))}
         </div>
-      )}
+      </Collapse>
     </div>
   );
 }
@@ -900,13 +901,13 @@ function SessionCard({
             <ChevronDown className={cn('size-3 transition-transform', open && 'rotate-180')} />
             {absorbed.length} status change{absorbed.length === 1 ? '' : 's'} from this session
           </button>
-          {open && (
+          <Collapse open={open}>
             <div className="space-y-1 border-t px-3 py-2 text-[11px] text-muted-foreground">
               {absorbed.map((row) => (
                 <div key={row.id}>{activityText(row)}</div>
               ))}
             </div>
-          )}
+          </Collapse>
         </>
       )}
     </div>

@@ -1,8 +1,10 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, Loader2, RefreshCw } from 'lucide-react';
+import { ChevronDown, Loader2, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Collapse } from '@/components/ui/collapse';
+import { DrawnCheck } from '@/components/ui/drawn-check';
 import { AgentInstallChoices, AgentInstallSteps } from '@/components/dashboard/agent-install';
 import { AgentTypeIcon } from '@/components/dashboard/agent-type-icon';
 import { ReportIssueDialog } from '@/components/dashboard/report-issue-dialog';
@@ -202,11 +204,11 @@ function AgentRow({ agent, isFirst, os }: { agent: ScannedAgent; isFirst: boolea
         )}
       </button>
 
-      {expanded && info && (
+      <Collapse open={expanded && !!info}>
         <div className="px-4 pb-3.5">
           <AgentInstallSteps agentId={agent.id} os={os} />
         </div>
-      )}
+      </Collapse>
     </div>
   );
 }
@@ -394,14 +396,18 @@ export function AgentScanStep({
           {phase === 'found' && installedCount > 0 && (
             <span
               aria-hidden
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-500/15"
+              className="motion-pop-in flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-500/15"
             >
-              <Check className="h-4 w-4 text-emerald-500" strokeWidth={2.5} />
+              <DrawnCheck className="h-4 w-4 text-emerald-500" strokeWidth={2.5} />
             </span>
           )}
-          <h1 className="text-2xl font-semibold text-foreground">{heading.title}</h1>
+          <h1 key={heading.title} className="motion-swap-in text-2xl font-semibold text-foreground">
+            {heading.title}
+          </h1>
         </div>
-        <p className="text-sm leading-relaxed text-muted-foreground">{heading.body}</p>
+        <p key={heading.body} className="motion-swap-in text-sm leading-relaxed text-muted-foreground">
+          {heading.body}
+        </p>
       </div>
 
       {phase === 'found' && installedCount === 0 && (
@@ -417,7 +423,7 @@ export function AgentScanStep({
       {phase === 'found' && installedCount === 0 && agents ? (
         // Nothing installed: lead with the plan each agent runs on rather than
         // a list of ten names. Scrolls on its own for the same 560px reason.
-        <div className="custom-scrollbar -mx-1 min-h-0 overflow-y-auto px-1">
+        <div className="motion-fade-in custom-scrollbar -mx-1 min-h-0 overflow-y-auto px-1">
           <AgentInstallChoices
             agents={agents}
             os={os}
@@ -433,7 +439,12 @@ export function AgentScanStep({
         wait?.detail ? <p className="text-sm text-foreground/90">{wait.detail}</p> : null
       ) : (
       <div className="relative flex min-h-0 flex-col">
-        <div className="custom-scrollbar max-h-[45vh] flex-1 overflow-y-auto rounded-xl border border-border/60 bg-foreground/[0.03]">
+        <div
+          className={cn(
+            'custom-scrollbar max-h-[45vh] flex-1 overflow-y-auto rounded-xl border border-border/60 bg-foreground/[0.03]',
+            phase === 'found' && 'motion-stagger'
+          )}
+        >
           {phase === 'scanning' &&
             Array.from({ length: 4 }).map((_, i) => <SkeletonRow key={i} isFirst={i === 0} />)}
 

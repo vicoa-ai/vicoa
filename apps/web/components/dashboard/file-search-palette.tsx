@@ -19,6 +19,7 @@ import { useFileMentions } from '@/lib/hooks/use-file-mentions';
 import { rankFileMatches } from '@/components/files-git-panel/file-search';
 import { FileTypeIcon } from '@/components/files-git-panel/file-type-icon';
 import { Kbd } from '@/components/ui/kbd';
+import { OverlayLayer } from '@/components/ui/overlay-layer';
 
 const RESULT_CAP = 200;
 
@@ -178,16 +179,12 @@ export function FileSearchPalette({
   const showNoMatches = !showIndexing && !!trimmed && rows.length === 0;
 
   return (
-    <div className="fixed inset-0 z-50">
-      <div
-        className="fixed inset-0 bg-background/80 backdrop-blur-sm"
-        onClick={() => onOpenChange(false)}
-      />
+    <OverlayLayer onDismiss={() => onOpenChange(false)}>
       <div
         role="dialog"
         aria-modal="true"
         aria-label="Search files"
-        className="fixed left-1/2 top-[15%] w-full max-w-xl -translate-x-1/2 overflow-hidden rounded-xl border bg-background shadow-lg"
+        className="motion-dialog fixed left-1/2 top-[15%] w-full max-w-xl -translate-x-1/2 overflow-hidden rounded-xl border bg-background shadow-lg"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center gap-3 border-b px-4 py-3">
@@ -266,6 +263,6 @@ export function FileSearchPalette({
           <span>↵ open</span>
         </div>
       </div>
-    </div>
+    </OverlayLayer>
   );
 }

@@ -128,7 +128,7 @@ export default function MobilePage() {
           <div className="flex flex-col items-center">
             <div className="w-full max-w-[360px] overflow-hidden">
               <div
-                className="flex transition-transform duration-500 ease-in-out"
+                className="flex transition-transform duration-500"
                 style={{ transform: `translateX(-${slide * 100}%)` }}
               >
                 {DEMOS.map((src, i) => (
@@ -149,7 +149,7 @@ export default function MobilePage() {
                   type="button"
                   aria-label={`Show screenshot ${i + 1}`}
                   onClick={() => setSlide(i)}
-                  className={`h-1.5 rounded-full transition-all ${
+                  className={`h-1.5 rounded-full transition-[width,background-color] duration-300 ${
                     i === slide ? 'w-5 bg-foreground' : 'w-1.5 bg-muted-foreground/40 hover:bg-muted-foreground/70'
                   }`}
                 />

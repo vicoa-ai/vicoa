@@ -2,6 +2,8 @@
 
 import { useCallback, useState } from 'react';
 import { Check, Copy } from 'lucide-react';
+import { IconSwap } from '@/components/ui/icon-swap';
+import { TextSwap } from '@/components/ui/swap';
 
 /**
  * A shell one-liner with a copy button. Vicoa never runs installers itself —
@@ -32,8 +34,12 @@ export function CopyCommand({ command }: { command: string }) {
         aria-label={copied ? 'Copied' : 'Copy install command'}
         className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-border/70 px-2.5 py-1.5 text-[11px] font-medium text-foreground/80 transition-colors hover:border-foreground/40 hover:text-foreground"
       >
-        {copied ? <Check className="h-3 w-3 text-green-500" /> : <Copy className="h-3 w-3" />}
-        {copied ? 'Copied' : 'Copy'}
+        <IconSwap
+          active={copied}
+          from={<Copy className="h-3 w-3" />}
+          to={<Check className="h-3 w-3 text-green-500" />}
+        />
+        <TextSwap>{copied ? 'Copied' : 'Copy'}</TextSwap>
       </button>
     </div>
   );

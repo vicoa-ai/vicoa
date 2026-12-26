@@ -24,6 +24,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { useRevealClass } from '@/lib/hooks/use-reveal-class';
 import { NO_PROJECT_LABEL, ProjectIcon, projectLabel } from '@/components/dashboard/task-ui';
 import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
 import { isMachineOnline, sortMachinesOnlineFirst } from '@/lib/session-liveness';
@@ -166,6 +167,7 @@ function AutomationPageInner() {
     () => getAutomationCache()?.catalog ?? AGENT_CATALOG_FALLBACK,
   );
   const [isLoading, setIsLoading] = useState(() => getAutomationCache() === null);
+  const revealClass = useRevealClass(isLoading);
   const fromServerRef = useRef(getAutomationCache() !== null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [selection, setSelection] = useState<Selection>(null);
@@ -832,6 +834,7 @@ function AutomationPageInner() {
           />
         ) : (
           <AutomationList
+            className={revealClass}
             automations={rows}
             // Grouped under each project unless the list is one project's.
             groupProjects={projectFilter.size === 1 ? null : projects}
@@ -866,7 +869,7 @@ function AutomationPageInner() {
             className="relative w-px shrink-0 cursor-col-resize bg-border transition-colors hover:bg-primary/40 before:absolute before:inset-y-0 before:-left-1.5 before:-right-1.5 before:content-['']"
             title="Drag to resize"
           />
-          <div className="min-w-0 flex-1">
+          <div className="motion-panel-in min-w-0 flex-1">
             {selection !== 'new' && isShared(selection) ? (
               <SharedDetailPanel
                 key={selection.id}

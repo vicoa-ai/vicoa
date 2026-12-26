@@ -29,7 +29,7 @@ export function ComposerNotice({
   return (
     <div
       role="status"
-      className="flex flex-wrap items-center gap-x-4 gap-y-2.5 rounded-2xl border border-border/50 bg-composer px-4 py-3 font-mono shadow-sm"
+      className="motion-fade-in flex flex-wrap items-center gap-x-4 gap-y-2.5 rounded-2xl border border-border/50 bg-composer px-4 py-3 font-mono shadow-sm"
     >
       <div className="flex min-w-56 flex-1 items-start gap-3">
         <span className="mt-0.5 shrink-0">{ICON[tone]}</span>

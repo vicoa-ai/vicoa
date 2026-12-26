@@ -44,6 +44,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { StateIcon } from '@/components/ui/icon-swap';
 import {
   readSpawnFailure,
   resetNewSessionGuards,
@@ -2556,7 +2557,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
           {(errorMessage || blockedNotice) && (
             <div className="mb-3 space-y-2">
               {errorMessage && (
-                <div className="bg-destructive/10 text-destructive text-sm px-3 py-2 rounded-lg font-mono">
+                <div className="motion-swap-in bg-destructive/10 text-destructive text-sm px-3 py-2 rounded-lg font-mono">
                   {errorMessage}
                 </div>
               )}
@@ -2577,7 +2578,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
               with the two ways forward. Setting it up happens in Providers;
               with none installed the panel under the hero says it instead. */}
           {selectedAgentMissing && !noAgentInstalled && (
-            <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-muted px-3 py-2 font-mono text-sm">
+            <div className="motion-swap-in mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-muted px-3 py-2 font-mono text-sm">
               <AgentTypeIcon agentTypeName={activeAgent} size={14} whiteForOpenAI />
               <span className="min-w-0 flex-1 text-muted-foreground">
                 {activeAgentLabel} isn&apos;t installed on {machineName}.
@@ -2760,7 +2761,9 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
             <div className="flex-1 min-w-0">
               {/* Rejected-pick notice (too large / too many) */}
               {attachmentError && (
-                <div className="mb-2 text-[11px] text-destructive">{attachmentError}</div>
+                <div key={attachmentError} className="motion-shake mb-2 text-[11px] text-destructive">
+                  {attachmentError}
+                </div>
               )}
 
               {/* Pending attachments — previews only; these upload after the
@@ -2788,7 +2791,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
                     <FolderRefChip key={path} path={path} onRemove={() => removeFolderRef(path)} />
                   ))}
                   {pendingImages.map((image) => (
-                    <div key={image.key} className="relative">
+                    <div key={image.key} className="motion-swap-in relative">
                       {image.isImage ? (
                         <span className="block rounded-lg overflow-hidden" title={image.file.name}>
                           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -3112,7 +3115,9 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
                     canSubmit && !selectedAgentMissing ? '' : 'opacity-50'
                   }`}
                 >
-                  {isSubmitting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ArrowUp className="h-3.5 w-3.5" />}
+                  <StateIcon state={isSubmitting ? 'busy' : 'send'}>
+                    {isSubmitting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ArrowUp className="h-3.5 w-3.5" />}
+                  </StateIcon>
                 </Button>
               </div>
             </div>

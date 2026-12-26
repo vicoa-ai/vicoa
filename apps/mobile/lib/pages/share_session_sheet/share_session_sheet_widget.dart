@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '/components/motion.dart';
 import '/custom_code/actions/index.dart' as actions;
 import '/flutter_flow/flutter_flow_icon_button.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
@@ -554,7 +555,7 @@ class _ShareSessionSheetWidgetState extends State<ShareSessionSheetWidget> with 
                 ),
               ),
               const SizedBox(width: 12.0),
-              Icon(copied ? Icons.check_rounded : Icons.content_copy_rounded, size: 18.0, color: theme.secondaryText),
+              IconSwap(state: copied, child: Icon(copied ? Icons.check_rounded : Icons.content_copy_rounded, size: 18.0, color: theme.secondaryText)),
             ],
           ),
         ),
@@ -590,7 +591,7 @@ class _ShareSessionSheetWidgetState extends State<ShareSessionSheetWidget> with 
             ),
           ),
           IconButton(
-            icon: Icon(copied ? Icons.check_rounded : Icons.content_copy_rounded, size: 18.0, color: theme.secondaryText),
+            icon: IconSwap(state: copied, child: Icon(copied ? Icons.check_rounded : Icons.content_copy_rounded, size: 18.0, color: theme.secondaryText)),
             onPressed: () => _copy(link),
             tooltip: AppLocalizations.of(context).commonCopy,
           ),

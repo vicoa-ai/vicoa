@@ -54,6 +54,7 @@ import {
 import { SessionAgentIcon } from '@/components/dashboard/agent-type-icon';
 import { PriorityIcon, StatusIcon, TaskIdentifier } from '@/components/dashboard/task-ui';
 import { Kbd } from '@/components/ui/kbd';
+import { OverlayLayer } from '@/components/ui/overlay-layer';
 import {
   buildSearchGroups,
   searchGroupForPath,
@@ -543,16 +544,12 @@ export function SearchPalette({ open, onOpenChange }: SearchPaletteProps) {
   }
 
   return (
-    <div className="fixed inset-0 z-50">
-      <div
-        className="fixed inset-0 bg-background/80 backdrop-blur-sm"
-        onClick={() => onOpenChange(false)}
-      />
+    <OverlayLayer onDismiss={() => onOpenChange(false)}>
       <div
         role="dialog"
         aria-modal="true"
         aria-label="Search workspace"
-        className="fixed left-1/2 top-[15%] w-full max-w-xl -translate-x-1/2 overflow-hidden rounded-xl border bg-background shadow-lg"
+        className="motion-dialog fixed left-1/2 top-[15%] w-full max-w-xl -translate-x-1/2 overflow-hidden rounded-xl border bg-background shadow-lg"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center gap-3 border-b px-4 py-3">
@@ -815,6 +812,6 @@ export function SearchPalette({ open, onOpenChange }: SearchPaletteProps) {
           ) : null}
         </div>
       </div>
-    </div>
+    </OverlayLayer>
   );
 }

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '/components/agent_type_icon/agent_type_icon_widget.dart';
+import '/components/motion.dart';
 import '/custom_code/utils/task_utils.dart' as tutils;
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/l10n/app_localizations.dart';
@@ -36,12 +37,18 @@ class _TaskSessionListState extends State<TaskSessionList> {
     final theme = FlutterFlowTheme.of(context);
     final l10n = AppLocalizations.of(context);
     final all = widget.sessions;
-    final shown = _expanded ? all : all.take(_kCollapsedRows).toList();
     final small = theme.labelMedium.override(font: GoogleFonts.sourceSans3(), color: theme.secondaryText, fontSize: 12.5, letterSpacing: 0.0);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final s in shown) _row(context, s, theme, l10n, small),
+        for (final s in all.take(_kCollapsedRows)) _row(context, s, theme, l10n, small),
+        Collapse(
+          open: _expanded,
+          builder: (context) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [for (final s in all.skip(_kCollapsedRows)) _row(context, s, theme, l10n, small)],
+          ),
+        ),
         if (all.length > _kCollapsedRows)
           InkWell(
             borderRadius: BorderRadius.circular(8.0),

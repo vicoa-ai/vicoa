@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { Minus, Plus } from 'lucide-react';
+import { IconSwap } from '@/components/ui/icon-swap';
 
 export interface FAQItem {
   question: string;
@@ -79,16 +80,16 @@ export function FAQSection({
                   {faq.question}
                 </h3>
                 <div className="flex-shrink-0 mt-1">
-                  {openIndex === index ? (
-                    <Minus className="h-5 w-5 text-muted-foreground" />
-                  ) : (
-                    <Plus className="h-5 w-5 text-muted-foreground" />
-                  )}
+                  <IconSwap
+                    active={openIndex === index}
+                    from={<Plus className="h-5 w-5 text-muted-foreground" />}
+                    to={<Minus className="h-5 w-5 text-muted-foreground" />}
+                  />
                 </div>
               </button>
               <div
                 id={`${idPrefix}-answer-${index}`}
-                className={`grid transition-all duration-300 ease-in-out ${
+                className={`grid transition-[grid-template-rows,opacity] duration-300 ${
                   openIndex === index
                     ? 'grid-rows-[1fr] opacity-100'
                     : 'grid-rows-[0fr] opacity-0'

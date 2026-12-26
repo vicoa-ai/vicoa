@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { Fragment, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   ChevronDown,
@@ -29,6 +29,8 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Kbd } from '@/components/ui/kbd';
+import { IconSwap } from '@/components/ui/icon-swap';
+import { useChanged } from '@/lib/hooks/use-changed';
 import { DRAG_REGION, NO_DRAG } from '@/lib/app-region';
 import type { AgentInstanceResponse } from '@/lib/backend-api';
 import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
@@ -73,6 +75,7 @@ import {
 } from './tab-dnd';
 import { ChatTabMenu } from './chat-tab-menu';
 import { ChatPlaceComposer, useNewChatTarget } from './new-chat';
+import { NarrowOverlay } from './narrow-overlay';
 import { ResizeHandle } from './resize-handle';
 import { bodyKey, tabKind } from './tab-kinds';
 import { useWorkspaceSession } from './use-workspace-session';
@@ -113,18 +116,25 @@ interface Folded {
 
 const WINDOW_CORNER: Corner = { top: true, left: true, right: true };
 
+/** The side panel was shown or put away since the workspace opened, so a side
+ *  group that mounts now is one the user asked for. */
+const SideToggledContext = createContext(false);
+
 /** The workspace's groups and splits, as the layout says to draw them.
  *  `corner` is which of the window's edges they reach: all of them, unless
  *  something else (the new-session page's composer) sits on the left. */
 export function LayoutView({ corner = WINDOW_CORNER }: { corner?: Corner }) {
   const { layout } = useWorkspace();
   const width = useWorkspaceWidth();
+  const sideToggled = useChanged(sideVisible(layout));
   if (width !== 'wide') return <NarrowLayout phone={width === 'phone'} corner={corner} />;
   const root = visibleRoot(layout);
   return (
-    <TabDndProvider>
-      <NodeView node={root} corner={corner} multi={root.type === 'split'} />
-    </TabDndProvider>
+    <SideToggledContext.Provider value={sideToggled}>
+      <TabDndProvider>
+        <NodeView node={root} corner={corner} multi={root.type === 'split'} />
+      </TabDndProvider>
+    </SideToggledContext.Provider>
   );
 }
 
@@ -222,9 +232,12 @@ function GroupView({
   const focus = () => {
     if (ws.layout.focusedGroupId !== group.id) ws.update((l) => focusGroup(l, group.id));
   };
+  const sideToggled = useContext(SideToggledContext);
+  const [arrives] = useState(sideToggled && isSideGroup(group));
   return (
     <div
-      className="flex h-full min-h-0 w-full min-w-0 flex-col"
+      // Fades and never slides: the terminal layer measures the box.
+      className={cn('flex h-full min-h-0 w-full min-w-0 flex-col', arrives && 'motion-fade-in')}
       onPointerDownCapture={focus}
       onFocusCapture={focus}
       // Not a chat: ⌘F belongs to what is shown here, not the chat's find.
@@ -285,6 +298,7 @@ function TabStrip({
   const gap = useStripGap(group.id);
   const showGap = gap !== null && !folded;
   const topLeft = corner.top && corner.left;
+  const [firstTabIds] = useState(() => new Set(entries.map((e) => e.tab.id)));
   // Each tab's place among the strip's tabs other than the one dragged.
   let position = 0;
   const topRight = corner.top && corner.right;
@@ -335,6 +349,7 @@ function TabStrip({
               titleMode={titleMode}
               active={owner.id === group.id && group.activeTabId === tab.id}
               gapStyle={style}
+              opened={!firstTabIds.has(tab.id)}
             />
           );
         })}
@@ -356,7 +371,11 @@ function TabStrip({
           label={maximized ? 'Restore' : 'Maximize'}
           onClick={() => ws.update((l) => setMaximized(l, maximized ? null : group.id))}
         >
-          {maximized ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+          <IconSwap
+            active={maximized}
+            from={<Maximize2 className="h-3.5 w-3.5" />}
+            to={<Minimize2 className="h-3.5 w-3.5" />}
+          />
         </StripButton>
       )}
       {topRight && <SidePanelToggle />}
@@ -384,7 +403,7 @@ function StripButton({
       onClick={onClick}
       style={NO_DRAG}
       className={cn(
-        'inline-flex h-8 w-8 flex-shrink-0 cursor-pointer items-center justify-center rounded hover:bg-muted hover:text-foreground',
+        'inline-flex h-8 w-8 flex-shrink-0 cursor-pointer items-center justify-center rounded transition-colors hover:bg-muted hover:text-foreground',
         active ? 'text-foreground' : 'text-muted-foreground',
       )}
     >
@@ -399,6 +418,7 @@ function TabButton({
   titleMode,
   active = group.activeTabId === tab.id,
   gapStyle,
+  opened = false,
 }: {
   tab: Tab;
   group: Group;
@@ -407,6 +427,8 @@ function TabButton({
   active?: boolean;
   /** While a tab is dragged: the gap this tab opens before itself. */
   gapStyle?: React.CSSProperties;
+  /** Added since the strip was first drawn, so it fades in. */
+  opened?: boolean;
 }) {
   const ws = useWorkspace();
   const Label = tabKind(tab.ref).Label;
@@ -469,6 +491,7 @@ function TabButton({
         'group/tab flex h-8 min-w-[4.5rem] max-w-[15rem] items-center rounded-md font-mono text-xs',
         // The tab being looked at keeps its width; the others narrow first.
         active ? 'shrink-0 bg-foreground/[0.06] text-foreground' : 'text-muted-foreground hover:text-foreground',
+        opened && 'motion-fade-in',
         drag.isDragging && 'hidden',
       )}
     >
@@ -648,22 +671,14 @@ function NarrowLayout({ phone, corner }: { phone: boolean; corner: Corner }) {
         )}
       </BodyCoveredProvider>
       {overlay && shownSide && (
-        // Below dialogs and menus; the terminal layer (z-45) draws a side
-        // terminal over its box in here. No-drag over the whole window, as
-        // the window's drag area ignores stacking: without it the dimmed
-        // title bar beside the panel would move the window, not close the
-        // panel. The panel's own strip is a drag region again inside.
-        <div className="fixed inset-0 z-40" style={NO_DRAG}>
-          <div aria-hidden className="absolute inset-0 bg-black/30" onClick={ws.toggleSide} />
-          <div className="absolute inset-y-0 right-0 flex w-full max-w-[36rem] shadow-xl" style={{ backgroundColor: PANEL_BG }}>
-            <GroupView
-              group={shownSide}
-              corner={{ top: true, left: false, right: true }}
-              multi={false}
-              folded={{ groups: side, phone }}
-            />
-          </div>
-        </div>
+        <NarrowOverlay onClose={ws.toggleSide}>
+          <GroupView
+            group={shownSide}
+            corner={{ top: true, left: false, right: true }}
+            multi={false}
+            folded={{ groups: side, phone }}
+          />
+        </NarrowOverlay>
       )}
     </TabDndProvider>
   );

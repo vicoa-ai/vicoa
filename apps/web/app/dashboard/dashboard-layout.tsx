@@ -305,8 +305,10 @@ function DashboardSidebar({
   return (
     <aside
       ref={sidebarRef}
-      className={`fixed inset-y-0 left-0 z-50 bg-surface-nav border-r border-border flex flex-col xl:relative xl:translate-x-0 transform transition-[transform] duration-300 ease-in-out font-mono text-sm ${
-        isMobileOpen ? 'translate-x-0' : '-translate-x-full'
+      className={`fixed inset-y-0 left-0 z-50 bg-surface-nav border-r border-border flex flex-col xl:relative xl:translate-x-0 transform transition-transform font-mono text-sm ${
+        isMobileOpen
+          ? 'translate-x-0 duration-(--motion-panel-in)'
+          : '-translate-x-full duration-(--motion-panel-out)'
       } xl:block`}
       style={{ width: showSideBar ? sidebarWidth : 56 }}
     >

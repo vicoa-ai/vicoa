@@ -19,6 +19,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { AutomationIcon } from '@/components/dashboard/automation-icon';
+import { Collapse } from '@/components/ui/collapse';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -39,6 +40,7 @@ import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
 import { useSessionOperations, useCopyToClipboard } from '@/lib/hooks/use-session-operations';
 import { AgentTypeIcon } from '@/components/dashboard/agent-type-icon';
 import { PrincipalAvatar } from '@/components/ui/principal-avatar';
+import { useRevealClass } from '@/lib/hooks/use-reveal-class';
 import { SessionRowAvatars } from '@/components/dashboard/session-participants';
 import { agentPrincipal, useAgentProfiles } from '@/lib/use-agent-profiles';
 import { WorkingSpinner } from '@/components/dashboard/working-spinner';
@@ -1326,6 +1328,8 @@ export function SidebarSessions({
   // Scroll persistence across session navigations (restored after data loads).
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const [navigatingId, setNavigatingId] = useState<string | null>(null);
+  const isLoadingFirst = isLoading && recentInstances.length === 0;
+  const revealClass = useRevealClass(isLoadingFirst);
   const [, startTransition] = useTransition();
 
   const openSession = useCallback((instance: AgentInstanceResponse) => {
@@ -2483,7 +2487,7 @@ export function SidebarSessions({
           ) : (
             projectHeader
           ))}
-        {!isGroupCollapsed && (
+        <Collapse open={!isGroupCollapsed}>{() => (
           // Indent sessions a step in from their group header so they
           // read as children, not siblings — matching the worktree
           // split's pl-2, whether or not worktree display is on.
@@ -2538,19 +2542,19 @@ export function SidebarSessions({
                             : undefined
                         }
                       />
-                      {!isSubCollapsed && rsub.instances.length > 0 && (
+                      <Collapse open={!isSubCollapsed && rsub.instances.length > 0}>{() => (
                         <div className="space-y-0.5 pl-2">
                           {rsub.instances.map((instance) => renderSession(instance))}
                         </div>
-                      )}
+                      )}</Collapse>
                     </div>
                   );
                 })}
           </div>
-        )}
+        )}</Collapse>
         {/* Other people's sessions in this project, after your own
             and apart from them — a sibling of the branch rows. */}
-        {!isGroupCollapsed && team.length > 0 && (
+        <Collapse open={!isGroupCollapsed && team.length > 0}>{() => (
           <TeamSubGroup
             label={teamRowLabel(team, dbProject)}
             sessions={team}
@@ -2563,7 +2567,7 @@ export function SidebarSessions({
             )}
             renderSession={(instance) => renderSession(instance)}
           />
-        )}
+        )}</Collapse>
       </div>
     );
   };
@@ -2681,7 +2685,7 @@ export function SidebarSessions({
           className="flex-1 overflow-y-auto pl-2 pr-0.5 custom-scrollbar"
           onScroll={enableInfiniteScroll ? handleSessionListScroll : undefined}
         >
-          {isLoading && recentInstances.length === 0 ? (
+          {isLoadingFirst ? (
             <div className="px-2 py-4 space-y-3 animate-pulse">
               {Array.from({ length: 5 }).map((_, index) => (
                 <div key={`session-skeleton-${index}`} className="rounded-md bg-muted/20 p-2">
@@ -2703,7 +2707,7 @@ export function SidebarSessions({
               </p>
             </div>
           ) : (
-            <div className="space-y-1 pb-2">
+            <div className={cn('space-y-1 pb-2', revealClass)}>
               {!machineSections
                 ? renderLayout.map((entry) => renderEntry(entry, null))
                 : [
@@ -2753,11 +2757,11 @@ export function SidebarSessions({
                           {/* The rows sit where they do without the view:
                               the band above marks the machine, so they need
                               no indent or guide line of their own. */}
-                          {!collapsed && (
+                          <Collapse open={!collapsed}>{() => (
                             <div className="mt-1 space-y-1">
                               {section.entries.map((entry) => renderEntry(entry, `m:${machineKey}`))}
                             </div>
-                          )}
+                          )}</Collapse>
                         </div>
                       );
                     }),

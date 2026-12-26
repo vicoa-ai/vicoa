@@ -32,7 +32,7 @@ export function NavigationHeader() {
 
         <nav className="hidden md:flex items-center space-x-2">
           <DropdownMenu>
-            <DropdownMenuTrigger className="text-sm font-medium text-foreground/80 hover:text-foreground hover:bg-muted px-4 py-2 rounded-md transition-all focus:outline-none focus-visible:outline-none">
+            <DropdownMenuTrigger className="text-sm font-medium text-foreground/80 hover:text-foreground hover:bg-muted px-4 py-2 rounded-md transition-colors focus:outline-none focus-visible:outline-none">
               Resources
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="w-68">
@@ -85,14 +85,14 @@ export function NavigationHeader() {
 
           <Link
             href="/download"
-            className="text-sm font-medium text-foreground/80 hover:text-foreground hover:bg-muted px-4 py-2 rounded-md transition-all"
+            className="text-sm font-medium text-foreground/80 hover:text-foreground hover:bg-muted px-4 py-2 rounded-md transition-colors"
           >
             Download
           </Link>
 
           <Link
             href="/pricing"
-            className="text-sm font-medium text-foreground/80 hover:text-foreground hover:bg-muted px-4 py-2 rounded-md transition-all"
+            className="text-sm font-medium text-foreground/80 hover:text-foreground hover:bg-muted px-4 py-2 rounded-md transition-colors"
           >
             Pricing
           </Link>
@@ -101,7 +101,7 @@ export function NavigationHeader() {
         <div className="flex items-center space-x-4">
           <Suspense fallback={<div className="h-9" />}>
             <DropdownMenu>
-              <DropdownMenuTrigger className="md:hidden text-foreground/80 hover:text-foreground hover:bg-muted p-2 rounded-md transition-all">
+              <DropdownMenuTrigger className="md:hidden text-foreground/80 hover:text-foreground hover:bg-muted p-2 rounded-md transition-colors">
                 <Menu className="h-5 w-5" />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-56">
@@ -143,7 +143,7 @@ export function NavigationHeader() {
               rel="noopener noreferrer"
               aria-label="Vicoa on GitHub"
               title="Vicoa is open source — star us on GitHub"
-              className="flex h-10 w-10 items-center justify-center rounded-full text-foreground hover:bg-muted transition-all"
+              className="flex h-10 w-10 items-center justify-center rounded-full text-foreground hover:bg-muted transition-colors"
             >
               <GithubIcon className="h-6 w-6" />
             </a>

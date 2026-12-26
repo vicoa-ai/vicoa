@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '/components/motion.dart';
 import '/constants/slash_commands.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/l10n/app_localizations.dart';
@@ -88,7 +89,7 @@ class SlashCommandSuggestions extends StatelessWidget {
       return const SizedBox.shrink();
     }
 
-    return Container(
+    return FadeIn(child: Container(
       constraints: const BoxConstraints(
         maxHeight: 185.0,
       ),
@@ -188,6 +189,6 @@ class SlashCommandSuggestions extends StatelessWidget {
           );
         },
       ),
-    );
+    ));
   }
 }

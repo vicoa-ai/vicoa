@@ -5,6 +5,7 @@ import { Brain, ChevronRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { isTextSelectionClick } from '@/lib/text-selection';
 import { MessageMarkdown } from '@/components/ui/message-markdown';
+import { useChanged } from '@/lib/hooks/use-changed';
 import { HighlightedText, useFindHighlight } from '@/components/dashboard/chat-find-context';
 import type { MessageResponse } from '@/lib/backend-api';
 import { splitInlineReasoning } from '@/lib/inline-reasoning';
@@ -74,6 +75,7 @@ export function ThinkingCard({
   onToggle: () => void;
 }) {
   const { query: findQuery } = useFindHighlight();
+  const toggled = useChanged(expanded);
   const body = displayBody(content);
   const preview = body.split('\n').find((line) => line.trim())?.trim() ?? '';
   // Undefined unless the body really matches, so a non-matching card keeps
@@ -106,7 +108,7 @@ export function ThinkingCard({
         />
       </button>
       {expanded && (
-        <div className="ml-1.5 mt-1.5 border-l border-border/40 pl-2.5 italic text-muted-foreground">
+        <div className={cn('ml-1.5 mt-1.5 border-l border-border/40 pl-2.5 italic text-muted-foreground', toggled && 'motion-fade-in')}>
           <div className="markdown-content">
             <MessageMarkdown agentType={agentType} highlightQuery={highlightQuery}>
               {body}

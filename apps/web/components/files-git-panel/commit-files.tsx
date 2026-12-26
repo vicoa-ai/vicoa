@@ -1,6 +1,7 @@
 'use client';
 
-import { ChevronDown, ChevronRight } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
+import { cn } from '@/lib/utils';
 import type { CommitEntry } from './rpc';
 import type { CommitDiffEntry, CommitFilesEntry } from './use-commits';
 import { fileKey } from './use-commits';
@@ -54,11 +55,9 @@ export function CommitFiles({
                 onClick={() => onToggleFile(commit.id, f.path)}
                 className="w-full flex items-center gap-2 px-3 py-1.5 text-left hover:bg-muted/30"
               >
-                {open ? (
-                  <ChevronDown className="h-3 w-3 shrink-0 text-muted-foreground" />
-                ) : (
-                  <ChevronRight className="h-3 w-3 shrink-0 text-muted-foreground" />
-                )}
+                <ChevronRight
+                  className={cn('h-3 w-3 shrink-0 text-muted-foreground transition-transform', open && 'rotate-90')}
+                />
                 <span className="text-xs font-mono truncate flex-1" title={f.path}>
                   {basename(f.path)}
                 </span>

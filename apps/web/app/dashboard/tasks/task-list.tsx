@@ -18,6 +18,7 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { ChevronRight, Plus } from 'lucide-react';
+import { Collapse } from '@/components/ui/collapse';
 import { Button } from '@/components/ui/button';
 import {
   ProjectResponse,
@@ -271,7 +272,7 @@ function ListSection({
         )}
       </div>
 
-      {!collapsed && (
+      <Collapse open={!collapsed}>
         <SortableContext items={taskIds} strategy={verticalListSortingStrategy}>
           <div className="min-h-[2.25rem] py-0.5">
             {taskIds.length === 0 ? (
@@ -308,7 +309,7 @@ function ListSection({
             />
           </div>
         </SortableContext>
-      )}
+      </Collapse>
     </div>
   );
 }

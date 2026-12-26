@@ -1,0 +1,306 @@
+/* Motion: the timings and the named effects the whole app shares, so a menu, a
+   dialog and an onboarding step move like one product.
+
+   Opening is slower than closing, nothing bounces on its way out, and a
+   control used all day (a row highlight, a focus ring) does not animate. Under
+   `prefers-reduced-motion` the distances, scales and blurs below go neutral, so
+   a state change still fades but nothing travels. */
+
+@theme {
+  /* What every bare `transition-*` utility runs at. */
+  --default-transition-duration: 180ms;
+  --default-transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+
+  --ease-smooth: cubic-bezier(0.22, 1, 0.36, 1);
+  /* Overshoots a little. For something small landing: a check, a radio dot. */
+  --ease-pop: cubic-bezier(0.34, 1.36, 0.64, 1);
+}
+
+:root {
+  --motion-hover-in: 100ms;
+  --motion-press: 80ms;
+  --motion-surface-in: 220ms;
+  --motion-surface-out: 140ms;
+  --motion-panel-in: 320ms;
+  --motion-panel-out: 220ms;
+  --motion-toast-in: 320ms;
+  --motion-toast-out: 200ms;
+  --motion-swap: 200ms;
+  --motion-slide: 250ms;
+  --motion-collapse: 240ms;
+  --motion-rise: 420ms;
+  --motion-stagger: 40ms;
+
+  --motion-scale-dialog: 0.96;
+  --motion-scale-menu: 0.97;
+  --motion-scale-tooltip: 0.98;
+  --motion-scale-press: 0.97;
+  --motion-scale-icon: 0.4;
+  --motion-nudge: 4px;
+  --motion-step: 12px;
+  --motion-toast-travel: 16px;
+  --motion-blur: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-panel-in: 1ms;
+    --motion-panel-out: 1ms;
+    --motion-slide: 1ms;
+    --motion-collapse: 1ms;
+    --motion-stagger: 0ms;
+
+    --motion-scale-dialog: 1;
+    --motion-scale-menu: 1;
+    --motion-scale-tooltip: 1;
+    --motion-scale-press: 1;
+    --motion-scale-icon: 1;
+    --motion-nudge: 0px;
+    --motion-step: 0px;
+    --motion-toast-travel: 0px;
+    --motion-blur: 0px;
+  }
+}
+
+@layer base {
+  /* A highlight arrives quicker than it leaves. `--tw-duration` does not
+     inherit, so this reaches only the hovered control itself, and an explicit
+     `duration-*` still wins. */
+  @media (hover: hover) {
+    :where(a, button, [role='button'], [role='tab'], [role='menuitem']):hover {
+      --tw-duration: var(--motion-hover-in);
+    }
+  }
+}
+
+/* An effect's name says which way it goes: `-in` plays on arrival, `-out` on
+   the way out. `useLeaveAnimation` waits for the `-out` ones by that suffix. */
+@keyframes motion-fade-in {
+  from { opacity: 0; }
+}
+@keyframes motion-fade-out {
+  to { opacity: 0; }
+}
+@keyframes motion-surface-in {
+  from { opacity: 0; scale: var(--motion-scale); }
+}
+@keyframes motion-surface-out {
+  to { opacity: 0; scale: calc((1 + var(--motion-scale)) / 2); }
+}
+@keyframes motion-travel-in {
+  from { opacity: 0; transform: translateY(var(--motion-from)); }
+}
+@keyframes motion-travel-out {
+  to { opacity: 0; transform: translateY(calc(var(--motion-from) / 2)); }
+}
+@keyframes motion-rise-in {
+  from { opacity: 0; filter: blur(var(--motion-blur)); transform: translateY(var(--motion-step)); }
+}
+@keyframes motion-swap-in {
+  from { opacity: 0; filter: blur(var(--motion-blur)); transform: translateY(var(--motion-nudge)); }
+}
+@keyframes motion-pop-in {
+  from { opacity: 0; scale: var(--motion-scale-icon); }
+}
+@keyframes motion-step-in {
+  from {
+    opacity: 0;
+    filter: blur(var(--motion-blur));
+    transform: translateX(calc(var(--motion-step) * var(--motion-direction)));
+  }
+}
+@keyframes motion-step-out {
+  to {
+    opacity: 0;
+    filter: blur(var(--motion-blur));
+    transform: translateX(calc(var(--motion-step) * var(--motion-direction) * -1));
+  }
+}
+@keyframes motion-panel-in {
+  from { opacity: 0; transform: translateX(calc(var(--motion-step) * 2 * var(--motion-direction, 1))); }
+}
+@keyframes motion-draw-in {
+  from { opacity: 0; stroke-dashoffset: 1; }
+}
+@keyframes motion-shake {
+  20% { transform: translateX(calc(var(--motion-nudge) * -1.5)); }
+  45% { transform: translateX(calc(var(--motion-nudge) * 1.5)); }
+  70% { transform: translateX(calc(var(--motion-nudge) * -1)); }
+}
+
+@layer components {
+  /* Anything that opens from a trigger: menus, popovers, selects, hover cards,
+     suggestion lists. Radix publishes the corner it opened from on the popper
+     wrapper; a hand-placed panel sets `--motion-origin`. */
+  .motion-menu,
+  .motion-tooltip {
+    --motion-scale: var(--motion-scale-menu);
+    transform-origin: var(--radix-popper-transform-origin, var(--motion-origin, center));
+    animation: motion-surface-in var(--motion-surface-in) var(--ease-smooth);
+  }
+  .motion-tooltip {
+    --motion-scale: var(--motion-scale-tooltip);
+    animation-duration: var(--motion-surface-out);
+  }
+  .motion-menu[data-state='closed'] {
+    animation: motion-surface-out var(--motion-surface-out) var(--ease-smooth) forwards;
+  }
+  .motion-tooltip[data-state='closed'] {
+    animation: motion-fade-out 80ms ease-out forwards;
+  }
+  /* Moving along a toolbar: the next tooltip is simply there. */
+  .motion-tooltip[data-state='instant-open'] {
+    animation: none;
+  }
+
+  .motion-backdrop {
+    animation: motion-fade-in var(--motion-surface-in) ease-out;
+  }
+  .motion-dialog {
+    --motion-scale: var(--motion-scale-dialog);
+    animation: motion-surface-in var(--motion-surface-in) var(--ease-smooth);
+  }
+  /* Set by useLeaveAnimation on a layer that has already left the React tree. */
+  [data-leaving] :not(.motion-backdrop, .motion-dialog) {
+    animation: none;
+  }
+  .motion-backdrop:is([data-leaving], [data-leaving] *) {
+    animation: motion-fade-out var(--motion-surface-out) ease-out forwards;
+  }
+  .motion-dialog:is([data-leaving], [data-leaving] *) {
+    animation: motion-surface-out var(--motion-surface-out) var(--ease-smooth) forwards;
+  }
+
+  .motion-toast {
+    /* Toasts sit at the top on a phone and at the bottom from `sm` up. */
+    --motion-from: calc(var(--motion-toast-travel) * -1);
+    animation: motion-travel-in var(--motion-toast-in) var(--ease-smooth);
+  }
+  .motion-toast[data-state='closed'] {
+    animation: motion-travel-out var(--motion-toast-out) var(--ease-smooth) forwards;
+  }
+  @media (width >= 40rem) {
+    .motion-toast {
+      --motion-from: var(--motion-toast-travel);
+    }
+  }
+
+  /* A row that lands at the end of a live list. */
+  .motion-arrive {
+    --motion-from: calc(var(--motion-nudge) * 2);
+    animation: motion-travel-in var(--motion-slide) var(--ease-smooth);
+  }
+
+  .motion-fade-in {
+    animation: motion-fade-in var(--motion-slide) ease-out;
+  }
+  /* Text or a small part replaced in place. Give the element a `key` that
+     changes with the content, so it plays again. */
+  .motion-swap-in {
+    animation: motion-swap-in var(--motion-swap) var(--ease-smooth);
+  }
+  .motion-pop-in {
+    animation: motion-pop-in var(--motion-slide) var(--ease-pop);
+  }
+  /* From the right. A panel on the left sets `--motion-direction: -1`. */
+  .motion-panel-in {
+    animation: motion-panel-in var(--motion-panel-in) var(--ease-smooth);
+  }
+  .motion-shake {
+    animation: motion-shake 280ms ease-in-out;
+  }
+
+  .motion-rise-in,
+  .motion-stagger > * {
+    animation: motion-rise-in var(--motion-rise) var(--ease-smooth) backwards;
+  }
+  /* The delay stops growing at the seventh child: a long list must not keep
+     its last row waiting. */
+  .motion-stagger > :nth-child(2) { animation-delay: var(--motion-stagger); }
+  .motion-stagger > :nth-child(3) { animation-delay: calc(var(--motion-stagger) * 2); }
+  .motion-stagger > :nth-child(4) { animation-delay: calc(var(--motion-stagger) * 3); }
+  .motion-stagger > :nth-child(5) { animation-delay: calc(var(--motion-stagger) * 4); }
+  .motion-stagger > :nth-child(6) { animation-delay: calc(var(--motion-stagger) * 5); }
+  .motion-stagger > :nth-child(n + 7) { animation-delay: calc(var(--motion-stagger) * 6); }
+
+  /* components/ui/step-transition.tsx */
+  .motion-step {
+    animation: motion-step-in var(--motion-slide) var(--ease-smooth);
+  }
+  .motion-step[data-state='initial'] {
+    animation: none;
+  }
+  .motion-step[data-state='leaving'] {
+    animation: motion-step-out var(--motion-surface-out) ease-in forwards;
+  }
+
+  /* components/ui/collapse.tsx */
+  .motion-collapse {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 1fr;
+    transition:
+      grid-template-rows var(--motion-collapse) var(--ease-smooth),
+      opacity var(--motion-collapse) var(--ease-smooth);
+  }
+  .motion-collapse > * {
+    min-height: 0;
+  }
+  /* Clipped only while it moves, so an open section never cuts off a focus
+     ring or a sticky header. */
+  .motion-collapse:is([data-phase='opening'], [data-phase='closing']) > * {
+    overflow: hidden;
+  }
+  .motion-collapse[data-phase='closing'] {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+  @starting-style {
+    .motion-collapse[data-phase='opening'] {
+      grid-template-rows: 0fr;
+      opacity: 0;
+    }
+  }
+
+  /* components/ui/icon-swap.tsx */
+  .motion-icon-swap {
+    display: grid;
+    width: fit-content;
+    flex-shrink: 0;
+    place-items: center;
+  }
+  .motion-icon-swap > * {
+    grid-area: 1 / 1;
+    transition:
+      opacity var(--motion-swap) ease-in-out,
+      scale var(--motion-swap) var(--ease-smooth),
+      filter var(--motion-swap) ease-in-out;
+  }
+  .motion-icon-swap[data-active='false'] > :last-child,
+  .motion-icon-swap[data-active='true'] > :first-child {
+    opacity: 0;
+    scale: var(--motion-scale-icon);
+    filter: blur(var(--motion-blur));
+  }
+
+  /* components/ui/tab-indicator.tsx */
+  .motion-tab-indicator {
+    transition:
+      translate var(--motion-slide) var(--ease-smooth),
+      width var(--motion-slide) var(--ease-smooth);
+  }
+
+  /* components/ui/drawn-check.tsx. Its `pathLength={1}` is what makes the dash
+     length 1 whatever the icon's size. */
+  .motion-draw-in {
+    stroke-dasharray: 1;
+    animation: motion-draw-in 320ms var(--ease-smooth) 80ms backwards;
+  }
+
+  /* A menu trigger keeps still: its menu is placed against its edges at the
+     moment of the press. */
+  .motion-press:active:not(:disabled, [aria-haspopup]) {
+    scale: var(--motion-scale-press);
+    --tw-duration: var(--motion-press);
+  }
+}

@@ -27,6 +27,7 @@ import {
   PanelLeftOpen,
 } from 'lucide-react';
 import { AutomationIcon } from '@/components/dashboard/automation-icon';
+import { Collapse } from '@/components/ui/collapse';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -249,8 +250,8 @@ export function SidebarSharedWithMe({
           )}
         />
       </button>
-      {!sectionCollapsed &&
-        groups.map((group) => {
+      <Collapse open={!sectionCollapsed}>
+        {() => groups.map((group) => {
           const isCollapsed = collapsed.has(group.key);
           const project = group.project;
           const hasBoard = project?.scopes?.includes('tasks') ?? false;
@@ -344,7 +345,7 @@ export function SidebarSharedWithMe({
                   </DropdownMenu>
                 )}
               </div>
-              {!isCollapsed && (
+              <Collapse open={!isCollapsed}>{() => (
                 <div className="space-y-0.5 pl-2">
                   {group.instances.map((instance) => {
                     const href = sessionHref(instance.id);
@@ -371,10 +372,11 @@ export function SidebarSharedWithMe({
                     </button>
                   )}
                 </div>
-              )}
+              )}</Collapse>
             </div>
           );
         })}
+      </Collapse>
       <LeaveProjectDialog
         api={api}
         project={leaving}

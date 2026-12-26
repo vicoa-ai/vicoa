@@ -19,6 +19,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { ContentSwap } from '@/components/ui/swap';
 import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
 import { isMachineOnline, sortMachinesOnlineFirst } from '@/lib/session-liveness';
 import { readAvailableAgents } from '@/lib/desktop-agent-scan';
@@ -374,7 +375,7 @@ export default function SkillsPage() {
       )}
 
       {banner && (
-        <div className="border-b border-border bg-destructive/10 px-4 py-2 text-sm text-destructive">
+        <div className="motion-fade-in border-b border-border bg-destructive/10 px-4 py-2 text-sm text-destructive">
           {banner}
         </div>
       )}
@@ -385,7 +386,7 @@ export default function SkillsPage() {
         ) : rpcError ? (
           <EmptyNote title={machineLabel(selectedMachine!)} body={rpcError} />
         ) : effectiveAgent ? (
-          <div className="mx-auto max-w-3xl">
+          <ContentSwap value={effectiveAgent} className="mx-auto max-w-3xl">
             <AgentSkillsSection
               state={
                 selectedMachineId
@@ -397,7 +398,7 @@ export default function SkillsPage() {
               onSelect={(skill) => setDetailTarget({ agent: effectiveAgent, skill })}
               onAdd={() => setNewSkillOpen(true)}
             />
-          </div>
+          </ContentSwap>
         ) : null}
       </div>
 

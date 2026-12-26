@@ -68,6 +68,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { IconSwap } from '@/components/ui/icon-swap';
+import { TextSwap } from '@/components/ui/swap';
 import {
   getBackendAPI,
   type BillingSeats,
@@ -1011,8 +1013,12 @@ function InviteCard({
                   className="h-8 text-xs"
                   onClick={() => void copy(result.invite.join_url, 'invite')}
                 >
-                  {copied === 'invite' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                  {copied === 'invite' ? 'Copied' : 'Copy'}
+                  <IconSwap
+                    active={copied === 'invite'}
+                    from={<Copy className="h-3.5 w-3.5" />}
+                    to={<Check className="h-3.5 w-3.5" />}
+                  />
+                  <TextSwap>{copied === 'invite' ? 'Copied' : 'Copy'}</TextSwap>
                 </Button>
               </div>
             </div>
@@ -1403,8 +1409,12 @@ function InviteLinksCard({
                 aria-label="Copy invite link"
                 onClick={() => void copy(url, link.id)}
               >
-                {copied === link.id ? <Check className="h-3.5 w-3.5 text-success" /> : <Copy className="h-3.5 w-3.5" />}
-                {copied === link.id ? 'Copied' : 'Copy'}
+                <IconSwap
+                  active={copied === link.id}
+                  from={<Copy className="h-3.5 w-3.5" />}
+                  to={<Check className="h-3.5 w-3.5 text-success" />}
+                />
+                <TextSwap>{copied === link.id ? 'Copied' : 'Copy'}</TextSwap>
               </Button>
               <Button
                 type="button"

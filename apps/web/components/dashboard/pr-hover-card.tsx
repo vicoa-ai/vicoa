@@ -8,6 +8,8 @@ import {
   HoverCardContent,
   HoverCardTrigger,
 } from '@/components/ui/hover-card';
+import { IconSwap } from '@/components/ui/icon-swap';
+import { TextSwap } from '@/components/ui/swap';
 import { cn } from '@/lib/utils';
 import { openExternalUrl } from '@/lib/open-external';
 import {
@@ -167,8 +169,8 @@ export function PrHoverCard({
             aria-label="Copy pull request link"
             className="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded border px-2 py-1 text-[11px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
           >
-            {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-            {copied ? 'Copied' : 'Copy link'}
+            <IconSwap active={copied} from={<Copy className="h-3 w-3" />} to={<Check className="h-3 w-3" />} />
+            <TextSwap>{copied ? 'Copied' : 'Copy link'}</TextSwap>
           </button>
         </div>
       </HoverCardContent>

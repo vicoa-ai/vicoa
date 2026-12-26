@@ -107,6 +107,8 @@ All custom business logic is implemented as standalone action functions in `/cus
 ### Animation Consistency
 When adding new UI elements to a screen that already uses page-load animations (via `animateOnPageLoad` and `animationsMap`), apply matching animations to the new elements so the screen animates as a cohesive whole. Reuse the existing `AnimationInfo` entries in `animationsMap` when the motion (fade, slide direction, duration, curve) should match — only register a new key when a genuinely different motion is needed. This keeps screen entry transitions consistent across sections rather than having some elements pop in instantly while others animate.
 
+Everything else takes its timing from `lib/components/motion.dart`, the twin of `apps/web/styles/motion.css`: `menuFade` with `SurfaceEntrance.menu` for a menu opened by `showGeneralDialog`, `SurfaceEntrance.dialog` around a dialog's box, `Collapse` for a section that folds, `IconSwap` for an icon that changes state, `LoadedBody` for a page body that follows a spinner, `FloatingAppear` for a floating button, and `Motion.chevron` for a chevron that turns. In the chat transcript use `FadeIn` only: it pins its scroll position by row height, so a height tween makes it jump.
+
 ### Building a New Page
 
 Conventions for hand-written (non-FlutterFlow-generated) pages. See `lib/pages/machines/` and `lib/pages/machine_detail/` for a worked example.

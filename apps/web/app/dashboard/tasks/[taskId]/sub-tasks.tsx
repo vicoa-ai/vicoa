@@ -24,6 +24,7 @@ import {
   formatTaskDate,
   isPastDate,
 } from '@/components/dashboard/task-ui';
+import { Collapse } from '@/components/ui/collapse';
 import { PrincipalAvatar } from '@/components/ui/principal-avatar';
 import {
   type Principal,
@@ -333,7 +334,7 @@ export function SubTasksSection({
         )}
       </div>
 
-      {!collapsed && (
+      <Collapse open={!collapsed}>
         <div className="divide-y divide-border/60 overflow-hidden rounded-lg border bg-card/30">
           {subTasks.map((child) => (
             <SubTaskRow
@@ -351,7 +352,7 @@ export function SubTasksSection({
             <AddSubTaskInput onAdd={onAdd} onClose={() => setAdding(false)} />
           )}
         </div>
-      )}
+      </Collapse>
     </div>
   );
 }

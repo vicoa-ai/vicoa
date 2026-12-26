@@ -7,8 +7,7 @@ import { Virtuoso, type ItemProps, type VirtuosoHandle } from 'react-virtuoso';
 import { SessionParticipants } from '@/components/dashboard/session-participants';
 import { messageAuthorResolver, transcriptBylines } from '@/lib/session-people';
 import { useCurrentUserId } from '@/lib/hooks/use-current-user-id';
-import { Button } from '@/components/ui/button';
-import { X, ArrowDown, Loader2, Share } from 'lucide-react';
+import { X, Loader2, Share } from 'lucide-react';
 import { NO_DRAG } from '@/lib/app-region';
 import { attachSelectionDragFix } from '@/lib/selection-drag-fix';
 import { attachSelectionDragTrace, selectionTraceEnabled } from '@/lib/selection-drag-trace';
@@ -25,6 +24,8 @@ import { useScheduledRetry } from '@/lib/hooks/use-retrying-load';
 import { useMessageStream, type MessageDelivery } from '@/lib/hooks/use-ws-stream';
 import { getWsClient, type InstanceBody, type UpdatePayload } from '@/lib/ws-client';
 import { extractMessageOptions, formatTaskNotifications } from '@/components/ui/message-markdown-utils';
+import { cn } from '@/lib/utils';
+import { useRevealClass } from '@/lib/hooks/use-reveal-class';
 import { WorktreeSetupBadge } from '@/components/dashboard/worktree-setup-badge';
 import { commandAgentId } from '@/lib/command-agent';
 import { resolveAgentType, vibingMessages, VibingText } from '@/components/dashboard/chat-message-item';
@@ -34,12 +35,14 @@ import { FileLinkProvider } from '@/components/dashboard/file-link-context';
 import type { WorkspaceFileLink } from '@/lib/message-links';
 import {
   buildTranscriptItems,
+  JumpToLatestButton,
   computeTranscriptPrompts,
   computeTranscriptSpacing,
   computeTranscriptTurns,
   hasTranscriptMessages,
   orderTranscriptMessages,
   TranscriptRow,
+  useArrivedRows,
   type TranscriptItem,
   type TranscriptPrompt,
 } from '@/components/dashboard/session-transcript';
@@ -291,6 +294,7 @@ export function ChatView({
   // Loading = nothing to paint yet and no failure to report. Derived, not
   // state: a cached session is never "loading", even before its revalidate.
   const isLoading = !instance && !shownFailure && !accessLost;
+  const revealClass = useRevealClass(isLoading);
   // What a stored copy says about the agent (running, waiting for an answer)
   // may be hours old, so nothing acts on it until the server has answered.
   const isStoredCopy = !!instance && storeEntry?.lastFetchedAt === 0;
@@ -1818,6 +1822,7 @@ export function ChatView({
     return applyTurnFolds(unfoldedItems, turnFolds, expanded);
   }, [unfoldedItems, turnFolds, expandedToolItems, findOpenedFolds]);
   const rowSpacing = useMemo(() => computeTranscriptSpacing(chatItems), [chatItems]);
+  const arrivedRows = useArrivedRows(chatItems);
   const transcriptPrompts = useMemo(() => computeTranscriptPrompts(chatItems), [chatItems]);
 
   // Opening a fold adds its rows under the header. Following the bottom would
@@ -2556,7 +2561,7 @@ export function ChatView({
     <div className="h-full flex">
       <div
         ref={setSessionColumn}
-        className="relative flex-1 min-w-0 flex flex-col h-full"
+        className={cn('relative flex-1 min-w-0 flex flex-col h-full', revealClass)}
         {...drop.handlers}
       >
         {drop.dragging && <ComposerDropOverlay />}
@@ -2720,6 +2725,7 @@ export function ChatView({
                 forkingMessageId={forkingMessageId}
                 turnCopyText={turnCopyText}
                 spacing={rowSpacing.get(item.key)}
+                arrived={arrivedRows.has(item.key)}
                 bylines={bylines}
               />
             )}
@@ -2755,20 +2761,12 @@ export function ChatView({
           <div className="absolute inset-0 z-10 bg-background pointer-events-none" />
         )}
 
-        {isViewReady && !isNearBottom && hasMessageItems && (
-          <Button
-            type="button"
-            variant="secondary"
-            size="icon"
-            onClick={scrollToBottom}
-            className="absolute bottom-6 left-1/2 -translate-x-1/2 h-9 w-9 rounded-full border border-border/70 shadow-lg bg-background text-foreground"
-            // Centred on the lane, not the column, while the card is docked.
-            style={chatLane ? { left: `calc(50% + ${(chatLane.left - chatLane.right) / 2}px)` } : undefined}
-            aria-label="Scroll to latest message"
-          >
-            <ArrowDown className="w-3 h-3" />
-          </Button>
-        )}
+        <JumpToLatestButton
+          shown={isViewReady && !isNearBottom && hasMessageItems}
+          onClick={scrollToBottom}
+          // Centred on the lane, not the column, while the card is docked.
+          style={chatLane ? { left: `calc(50% + ${(chatLane.left - chatLane.right) / 2}px)` } : undefined}
+        />
 
         {/* Find-in-conversation bar. */}
         {findOpen && (
@@ -3038,7 +3036,7 @@ const VIRTUOSO_COMPONENTS = {
     <div style={lanePadding(context?.lane)}>
       <div className="h-32 max-w-4xl mx-auto px-6" role="status">
         {context?.vibing && (
-          <div className="px-4 pt-6 text-sm text-muted-foreground animate-in fade-in duration-200">
+          <div className="px-4 pt-6 text-sm text-muted-foreground motion-fade-in">
             <VibingText text={context.vibing} />
           </div>
         )}

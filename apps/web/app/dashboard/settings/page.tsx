@@ -37,6 +37,8 @@ import { TasksSettingsSection } from '@/components/dashboard/tasks-settings-sect
 import { TeamsSettingsSection } from '@/components/dashboard/teams-settings-section';
 import { ThemeSelect } from '@/components/plugins/theme-select';
 import { Switch } from '@/components/ui/switch';
+import { Collapse } from '@/components/ui/collapse';
+import { ContentSwap } from '@/components/ui/swap';
 import {
   SIDEBAR_NAV_ITEMS,
   setSidebarNavItemHidden,
@@ -254,7 +256,7 @@ function SettingsContent() {
                         Archived
                         <span className="text-muted-foreground/50">{archivedProjects.length}</span>
                       </button>
-                      {showArchived && archivedProjects.map(projectRow)}
+                      <Collapse open={showArchived}>{archivedProjects.map(projectRow)}</Collapse>
                     </>
                   )}
                 </div>
@@ -265,7 +267,7 @@ function SettingsContent() {
               its content's min-content width, and a `truncate` row inside a
               scroll container reports the full untruncated line there — so
               without this one long label pushes the whole page sideways. */}
-          <div className="min-w-0 flex-1 space-y-8">
+          <ContentSwap value={activeTab} className="min-w-0 flex-1 space-y-8">
             {activeTab === 'profile' && (
               <Card>
                 <CardHeader>
@@ -376,7 +378,7 @@ function SettingsContent() {
                             </DialogHeader>
                             <div className="space-y-4">
                               {deleteError && (
-                                <p className="text-sm text-destructive">{deleteError}</p>
+                                <p className="motion-swap-in text-sm text-destructive">{deleteError}</p>
                               )}
                               <DialogFooter>
                                 <Button
@@ -448,7 +450,7 @@ function SettingsContent() {
             {activeTab === 'billing' && (
               <BillingSettingsSection checkoutSuccess={searchParams.get('checkout') === 'success'} />
             )}
-          </div>
+          </ContentSwap>
         </div>
       </div>
     </div>
