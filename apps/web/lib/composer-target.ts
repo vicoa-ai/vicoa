@@ -8,6 +8,7 @@ export interface ComposerTarget {
   /** The one in use, when several are on screen. */
   inUse: boolean;
   addMention: (text: string) => void;
+  addFiles: (files: File[]) => void;
   /** Returns the annotation's id, or null if it couldn't be added. */
   addAnnotation: (quote: string) => string | null;
   /** With `send`, the message goes out too (only where `sendsComments`). */

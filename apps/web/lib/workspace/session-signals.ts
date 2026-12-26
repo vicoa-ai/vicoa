@@ -80,6 +80,23 @@ export function arrived(): void {
   arrivingWithNewChat = null;
 }
 
+type OpenUrlHandler = (url: string) => boolean;
+
+const openUrlHandlers = new Set<OpenUrlHandler>();
+
+/** Open a web page in the workspace in view. False when it has no browser tab to
+ *  open it in. */
+export function requestOpenUrl(url: string): boolean {
+  return [...openUrlHandlers].some((handle) => handle(url));
+}
+
+export function onOpenUrlRequest(handler: OpenUrlHandler): () => void {
+  openUrlHandlers.add(handler);
+  return () => {
+    openUrlHandlers.delete(handler);
+  };
+}
+
 /** The session was archived or deleted here: its tab closes. */
 export function announceSessionGone(instanceId: string): void {
   gone.emit(instanceId);

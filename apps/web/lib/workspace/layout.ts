@@ -37,6 +37,9 @@ export type TabRef =
       repo?: string;
     }
   | { kind: 'terminal'; terminalId: string }
+  /** Its address is kept with the page (lib/browser/pages.ts), as it changes with
+   *  every link followed. */
+  | { kind: 'browser'; browserId: string }
   | { kind: 'task'; taskId: string }
   | { kind: 'automation'; automationId: string }
   /** A session opened from a link in a chat: shown in the side panel like a
@@ -116,9 +119,9 @@ export const DEFAULT_SIDE_SIZE = 0.42;
 
 let idSeq = 0;
 
-/** A fresh id for a tab, group or split. Unique within a run and across runs
- *  (time + counter + random), which is all a persisted layout needs. */
-export function newId(prefix: 't' | 'g' | 's' | 'd'): string {
+/** Unique within a run and across runs (time + counter + random), which is all a
+ *  persisted layout needs. */
+export function newId(prefix: 't' | 'g' | 's' | 'd' | 'b'): string {
   idSeq += 1;
   return `${prefix}-${Date.now().toString(36)}${idSeq.toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 }
@@ -141,6 +144,8 @@ export function tabKey(ref: TabRef): string {
       return `file:${ref.mode}:${ref.path}`;
     case 'terminal':
       return `terminal:${ref.terminalId}`;
+    case 'browser':
+      return `browser:${ref.browserId}`;
     case 'task':
       return `task:${ref.taskId}`;
     case 'automation':

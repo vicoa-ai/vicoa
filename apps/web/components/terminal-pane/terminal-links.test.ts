@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { isLinkModifierHeld, shouldOpenTerminalLink, trackLinkModifier } from './terminal-links';
+import { openExternalUrl } from '@/lib/open-external';
+import { onOpenUrlRequest } from '@/lib/workspace/session-signals';
+import { isLinkModifierHeld, openTerminalLink, shouldOpenTerminalLink, trackLinkModifier } from './terminal-links';
+
+vi.mock('@/lib/open-external', () => ({ openExternalUrl: vi.fn() }));
 
 /** A left-click mouseup with no modifier, overridable per case. */
 const click = (over: Partial<MouseEvent> = {}): MouseEvent =>
@@ -7,7 +11,10 @@ const click = (over: Partial<MouseEvent> = {}): MouseEvent =>
 
 const URL = 'https://vicoa.ai/docs';
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.mocked(openExternalUrl).mockClear();
+});
 
 describe('isLinkModifierHeld', () => {
   it('is ⌘ on macOS and Ctrl elsewhere', () => {
@@ -50,6 +57,38 @@ describe('shouldOpenTerminalLink', () => {
     vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (Macintosh)' });
     expect(shouldOpenTerminalLink(click({ metaKey: true }), URL)).toBe(true);
     expect(shouldOpenTerminalLink(click({ ctrlKey: true }), URL)).toBe(false);
+  });
+});
+
+describe('openTerminalLink', () => {
+  const press = (url: string) => {
+    vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (Macintosh)' });
+    openTerminalLink(click({ metaKey: true }), url);
+  };
+
+  it("opens a local server's page in the workspace that takes it, and anything else outside", () => {
+    const inTab = vi.fn(() => true);
+    const stop = onOpenUrlRequest(inTab);
+    press('http://localhost:3000/a');
+    press(URL);
+    stop();
+    expect(inTab.mock.calls).toEqual([['http://localhost:3000/a']]);
+    expect(vi.mocked(openExternalUrl).mock.calls).toEqual([[URL]]);
+  });
+
+  it('opens any page in the workspace where the user chose so', () => {
+    vi.stubGlobal('window', { localStorage: { getItem: () => '"vicoa"' } });
+    const inTab = vi.fn(() => true);
+    const stop = onOpenUrlRequest(inTab);
+    press(URL);
+    stop();
+    expect(inTab.mock.calls).toEqual([[URL]]);
+    expect(openExternalUrl).not.toHaveBeenCalled();
+  });
+
+  it('opens a local page outside when no workspace can show it', () => {
+    press('http://localhost:3000/a');
+    expect(vi.mocked(openExternalUrl).mock.calls).toEqual([['http://localhost:3000/a']]);
   });
 });
 

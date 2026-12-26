@@ -13,6 +13,7 @@
  * terminal's own delete-word), and Ctrl+W closes it on Windows/Linux.
  */
 
+import { eventChord, pageCommand } from '@/lib/browser/keys';
 import { getPref, setPref } from '@/lib/desktop-prefs';
 import { isEditableTarget } from '@/lib/editable-target';
 import { getDesktopPlatform } from '@/lib/runtime-config';
@@ -41,6 +42,7 @@ export type ShortcutId =
   | 'open-diff'
   | 'open-files'
   | 'open-tasks'
+  | 'browser-new'
   | 'focus-mode'
   | 'split-right'
   | 'terminal-new'
@@ -157,6 +159,12 @@ export const SHORTCUT_DEFS: ShortcutDef[] = [
     // ⇧⌘B and ⇧⌘S are the rich text editor's quote and strikethrough.
     label: 'Open tasks tab',
     defaultCombo: { code: 'KeyO', meta: true, shift: true, alt: false },
+  },
+  {
+    id: 'browser-new',
+    section: 'Panel',
+    label: 'New browser tab',
+    defaultCombo: { code: 'KeyB', meta: true, shift: true, alt: false },
   },
   {
     id: 'focus-mode',
@@ -291,7 +299,7 @@ export function isMacPlatform(): boolean {
   return false;
 }
 
-function isPlainCombo(combo: ShortcutCombo): boolean {
+export function isPlainCombo(combo: ShortcutCombo): boolean {
   return !combo.meta && !combo.alt;
 }
 
@@ -300,6 +308,27 @@ function pageTakesKeys(event: KeyboardEvent): boolean {
     isEditableTarget(event.target) ||
     document.querySelector('[role="dialog"], [role="menu"], [role="listbox"]') !== null
   );
+}
+
+export const BROWSER_TAB_ATTR = 'data-browser-tab';
+export const ADDRESS_BAR_ATTR = 'data-address-bar';
+
+export const RICH_EDITOR_ATTR = 'data-rich-editor';
+const RICH_EDITOR_QUOTE: ShortcutCombo = { code: 'KeyB', meta: true, shift: true, alt: false };
+
+function isInside(target: EventTarget | null, attr: string): boolean {
+  if (!target || !('closest' in target) || typeof target.closest !== 'function') return false;
+  return Boolean(target.closest(`[${attr}]`));
+}
+
+function browserTabTakes(event: KeyboardEvent, mac: boolean): boolean {
+  if (!isInside(event.target, BROWSER_TAB_ATTR)) return false;
+  const command = pageCommand(eventChord(event), mac);
+  return command !== null && !(command === 'address' && isInside(event.target, ADDRESS_BAR_ATTR));
+}
+
+function richEditorTakes(event: KeyboardEvent, combo: ShortcutCombo): boolean {
+  return combosEqual(combo, RICH_EDITOR_QUOTE) && isInside(event.target, RICH_EDITOR_ATTR);
 }
 
 /**
@@ -330,7 +359,9 @@ export function matchesShortcut(event: KeyboardEvent, id: ShortcutId): boolean {
     !secondaryPressed &&
     event.shiftKey === combo.shift &&
     event.altKey === combo.alt &&
-    !(isPlainCombo(combo) && pageTakesKeys(event))
+    !(isPlainCombo(combo) && pageTakesKeys(event)) &&
+    !browserTabTakes(event, mac) &&
+    !richEditorTakes(event, combo)
   );
 }
 

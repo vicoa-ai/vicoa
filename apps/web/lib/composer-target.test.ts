@@ -7,6 +7,7 @@ function composer(inUse: boolean) {
   const remove = registerComposer({
     inUse,
     addMention,
+    addFiles: () => {},
     addAnnotation: () => null,
     commentAnnotation: () => {},
     sendsComments: true,

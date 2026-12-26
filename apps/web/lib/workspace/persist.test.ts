@@ -82,6 +82,18 @@ describe('layout persistence', () => {
     expect(loadLayout(storage, 'm1:/code/app')).toEqual(layout);
   });
 
+  it('keeps browser tabs, two of them side by side', () => {
+    const storage = memoryStorage();
+    const base = defaultLayout('a');
+    let layout = openBeside(base, { kind: 'browser', browserId: 'b1' }, base.root.id);
+    layout = openBeside(layout, { kind: 'browser', browserId: 'b2' }, base.root.id);
+    saveLayout(storage, 'm1:/code/app', layout);
+    const loaded = loadLayout(storage, 'm1:/code/app');
+    expect(loaded).toEqual(layout);
+    const keys = loaded ? allGroups(loaded.root).flatMap((g) => g.tabs.map((t) => tabKey(t.ref))) : [];
+    expect(keys).toEqual(['chat:a', 'browser:b1', 'browser:b2']);
+  });
+
   it('does not keep the maximized group', () => {
     const layout = sample();
     const maxed = setMaximized(layout, layout.root.type === 'split' ? layout.focusedGroupId : layout.root.id);
@@ -101,7 +113,7 @@ describe('layout persistence', () => {
   it('drops a tab of a kind it does not know and keeps the rest', () => {
     const layout = sample();
     const json = JSON.parse(serializeLayout(layout));
-    json.root.children[1].tabs.push({ id: 't-new', ref: { kind: 'browser', url: 'https://example.com' } });
+    json.root.children[1].tabs.push({ id: 't-new', ref: { kind: 'whiteboard', board: 'b1' } });
     const parsed = parseLayout(JSON.stringify(json));
     expect(parsed).not.toBeNull();
     const keys = allGroups(parsed?.root ?? layout.root).flatMap((g) => g.tabs.map((t) => tabKey(t.ref)));
@@ -111,7 +123,7 @@ describe('layout persistence', () => {
   it('repairs what it can: a group emptied by dropped tabs goes away', () => {
     const layout = sample();
     const json = JSON.parse(serializeLayout(layout));
-    json.root.children[1].tabs = [{ id: 't-new', ref: { kind: 'browser' } }];
+    json.root.children[1].tabs = [{ id: 't-new', ref: { kind: 'whiteboard' } }];
     const parsed = parseLayout(JSON.stringify(json));
     expect(parsed?.root.type).toBe('group');
   });

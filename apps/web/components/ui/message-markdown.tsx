@@ -12,6 +12,8 @@ import { ReferenceChipLink } from '@/components/dashboard/reference-chip';
 import { InLink, LocalPath, useOpenLinkedPath } from '@/components/dashboard/local-path-link';
 import { FileRefLabel } from '@/components/dashboard/file-chip';
 import { INLINE_LINK_CLASS, PathTooltip } from '@/components/dashboard/inline-ref';
+import { LocalPageCode, WebLink } from '@/components/dashboard/web-link';
+import { inlineLoopbackUrl } from '@/lib/browser/address';
 import { parseReferenceHref } from '@/lib/reference-links';
 import { fileMentionText } from '@/lib/user-message-parts';
 import { barePath, inlineCodePath, LOCAL_PATH_PROPERTY, rehypeLocalPaths } from '@/lib/message-paths';
@@ -298,6 +300,8 @@ const MARKDOWN_COMPONENTS: Components = {
           {restoredChildren}
         </code>
       );
+      const page = inlineLoopbackUrl(text);
+      if (page) return <LocalPageCode url={page}>{inline}</LocalPageCode>;
       const path = inlineCodePath(text);
       return path ? (
         <LocalPath candidate={path}>
@@ -419,23 +423,11 @@ const MARKDOWN_COMPONENTS: Components = {
     // Agents cite files as markdown links; only a real web URL may leave
     // the app. See lib/message-links.ts and vicoa-ai/vicoa#46.
     const link = parseMessageLink(href, fileLinks);
-    // Either link stays selectable text: `draggable={false}` stops a
-    // drag on a URL from becoming a link drag-and-drop, and a drag that
-    // ends on the link it started on must not also open it.
     if (link.kind === 'external') {
       return (
-        <a
-          href={link.href}
-          className={INLINE_LINK_CLASS}
-          target="_blank"
-          rel="noopener noreferrer"
-          draggable={false}
-          onClick={(e) => {
-            if (isTextSelectionClick(e)) e.preventDefault();
-          }}
-        >
+        <WebLink href={link.href}>
           <InLink>{children}</InLink>
-        </a>
+        </WebLink>
       );
     }
     // An @mention in a task comment: a name chip, never a link (the mention

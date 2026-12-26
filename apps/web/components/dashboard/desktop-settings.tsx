@@ -29,7 +29,9 @@ import {
   getDesktopWindowChrome,
   type DesktopRuntimeConfig,
 } from '@/lib/runtime-config';
+import { getDesktopBrowserBridge } from '@/lib/desktop-browser';
 import { getPref, setPref } from '@/lib/desktop-prefs';
+import { setLinkTarget, useLinkTarget, type LinkTarget } from '@/lib/link-target-pref';
 import { ThemeSelect } from '@/components/plugins/theme-select';
 import { Kbd } from '@/components/ui/kbd';
 import { Switch } from '@/components/ui/switch';
@@ -717,9 +719,51 @@ function GeneralSection() {
           </SettingsRow>
         </SettingsCard>
       </div>
+      <LinksCard />
       <CliCommandCard />
       <UpdatesCard />
     </section>
+  );
+}
+
+const LINK_TARGET_LABELS: Record<LinkTarget, string> = {
+  system: 'Default browser',
+  vicoa: 'Vicoa',
+};
+
+function LinksCard() {
+  const target = useLinkTarget();
+  if (getDesktopBrowserBridge() === null) return null;
+  return (
+    <div className="mt-8">
+      <h2 className="mb-3 text-sm text-foreground/90">Links</h2>
+      <SettingsCard>
+        <SettingsRow
+          title="Open links in"
+          description="For links in chats and terminals. Links to localhost always open in Vicoa"
+        >
+          <Select value={target} onValueChange={(value) => setLinkTarget(value === 'vicoa' ? 'vicoa' : 'system')}>
+            <SelectTrigger
+              aria-label="Open links in"
+              className="h-7 w-auto cursor-pointer gap-1.5 border-border/70 bg-foreground/[0.06] px-2.5 py-0 text-xs shadow-none focus:ring-0 focus:ring-offset-0"
+            >
+              <SelectValue>{LINK_TARGET_LABELS[target]}</SelectValue>
+            </SelectTrigger>
+            <SelectContent align="end" className="bg-menu font-mono">
+              {Object.entries(LINK_TARGET_LABELS).map(([value, label]) => (
+                <SelectItem
+                  key={value}
+                  value={value}
+                  className="cursor-pointer text-xs focus:bg-foreground/[0.06] dark:focus:bg-foreground/10 focus:text-foreground"
+                >
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </SettingsRow>
+      </SettingsCard>
+    </div>
   );
 }
 

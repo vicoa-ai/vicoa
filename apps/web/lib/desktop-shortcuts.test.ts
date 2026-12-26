@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  ADDRESS_BAR_ATTR,
+  BROWSER_TAB_ATTR,
   canBindShortcut,
   comboInline,
   comboKeycaps,
@@ -10,6 +12,7 @@ import {
   joinKeycaps,
   keycapForCode,
   matchesShortcut,
+  RICH_EDITOR_ATTR,
   SHORTCUT_DEFS,
 } from './desktop-shortcuts';
 
@@ -53,6 +56,47 @@ describe('matchesShortcut', () => {
   it('rejects extra modifiers', () => {
     usePlatform('Macintosh');
     expect(matchesShortcut(keyEvent({ code: 'KeyW', metaKey: true, altKey: true }), 'terminal-close')).toBe(false);
+  });
+});
+
+const within = (...attrs: string[]): EventTarget =>
+  Object.assign(new EventTarget(), {
+    closest: (selector: string) => (attrs.some((attr) => selector === `[${attr}]`) ? {} : null),
+  });
+
+describe('in the rich text editor', () => {
+  it('⇧⌘B quotes there and opens a browser tab anywhere else', () => {
+    usePlatform('Macintosh');
+    const press = (target: EventTarget) => keyEvent({ code: 'KeyB', metaKey: true, shiftKey: true, target });
+    expect(matchesShortcut(press(within(RICH_EDITOR_ATTR)), 'browser-new')).toBe(false);
+    expect(matchesShortcut(press(within()), 'browser-new')).toBe(true);
+  });
+
+  it("keeps the app's other keys", () => {
+    usePlatform('Macintosh');
+    const event = keyEvent({ code: 'KeyD', metaKey: true, shiftKey: true, target: within(RICH_EDITOR_ATTR) });
+    expect(matchesShortcut(event, 'open-diff')).toBe(true);
+  });
+});
+
+describe('in a browser tab', () => {
+  const press = (code: string, target: EventTarget) => keyEvent({ code, metaKey: true, target });
+
+  it("leaves the keys every browser has to the page: ⌘[ goes back, it doesn't switch the session", () => {
+    usePlatform('Macintosh');
+    expect(matchesShortcut(press('BracketLeft', within(BROWSER_TAB_ATTR)), 'session-prev')).toBe(false);
+    expect(matchesShortcut(press('BracketLeft', within()), 'session-prev')).toBe(true);
+  });
+
+  it("keeps the app's own keys", () => {
+    usePlatform('Macintosh');
+    expect(matchesShortcut(press('KeyW', within(BROWSER_TAB_ATTR)), 'terminal-close')).toBe(true);
+  });
+
+  it('⌘L leads to the address bar, and from there back to the chat', () => {
+    usePlatform('Macintosh');
+    expect(matchesShortcut(press('KeyL', within(BROWSER_TAB_ATTR)), 'focus-chat')).toBe(false);
+    expect(matchesShortcut(press('KeyL', within(BROWSER_TAB_ATTR, ADDRESS_BAR_ATTR)), 'focus-chat')).toBe(true);
   });
 });
 
@@ -211,9 +255,10 @@ describe('default bindings', () => {
   it("leaves the editors' ⇧⌘ keys alone", () => {
     // The app's chords run first (capture phase), so one of these would take
     // the key from the file editor (delete line, select matches, undo, redo,
-    // matching bracket) or the rich text editor (quote, strikethrough, lists).
+    // matching bracket) or the rich text editor (strikethrough, lists; its
+    // quote, ⇧⌘B, is left to it by matchesShortcut).
     const editorKeys = new Set([
-      'KeyK', 'KeyL', 'KeyU', 'KeyZ', 'Backslash', 'KeyB', 'KeyS', 'Digit7', 'Digit8', 'Digit9',
+      'KeyK', 'KeyL', 'KeyU', 'KeyZ', 'Backslash', 'KeyS', 'Digit7', 'Digit8', 'Digit9',
     ]);
     for (const def of SHORTCUT_DEFS) {
       const { code, meta, shift, alt } = def.defaultCombo;

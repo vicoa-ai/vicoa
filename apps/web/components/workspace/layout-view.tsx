@@ -16,6 +16,7 @@ import {
   ChevronDown,
   FileDiff,
   Files as FilesIcon,
+  Globe,
   ListTodo,
   Maximize2,
   Menu,
@@ -52,6 +53,7 @@ import { useFadeOnChange } from '@/lib/hooks/use-fade-on-change';
 import { useLayoutHold } from '@/lib/hooks/use-layout-hold';
 import { DRAG_REGION, NO_DRAG } from '@/lib/app-region';
 import type { AgentInstanceResponse } from '@/lib/backend-api';
+import { focusPage } from '@/lib/browser/pages';
 import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
 import { useDashboardNavigation } from '@/lib/contexts/dashboard-navigation-context';
 import { comboKeycaps, getShortcutCombo, type ShortcutId } from '@/lib/desktop-shortcuts';
@@ -585,6 +587,7 @@ function TabButton({
         onClick={() => {
           ws.update((l) => activateTab(l, tab.id));
           if (tab.ref.kind === 'terminal') ws.focusTerminal(tab.ref.terminalId);
+          if (tab.ref.kind === 'browser') focusPage(tab.ref.browserId);
         }}
         onDoubleClick={() => ws.update((l) => pinTab(l, tab.id))}
         className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 py-1 pl-2.5 pr-1 [&>img]:shrink-0 [&>svg]:shrink-0"
@@ -831,12 +834,14 @@ function useOpeners(group: Group) {
   return {
     folder: ws.identity.hasFolder,
     canUseTerminal: ws.canUseTerminal,
+    canUseBrowser: ws.canUseBrowser,
     linkedTaskId: session?.task_id ?? null,
     newChat: ws.chats && target ? () => ws.update((l) => openNewChat(l, group.id, { here: true })) : null,
     openChanges: () => open({ kind: 'changes' }),
     openFiles: () => open({ kind: 'files' }),
     openTasks: () => open({ kind: 'tasks' }),
     openTerminal: () => ws.newTerminal(group.id, { here: true }),
+    openBrowser: () => ws.newBrowser(group.id, { here: true }),
     openTask: (taskId: string) => open({ kind: 'task', taskId }),
   };
 }
@@ -881,6 +886,13 @@ function PlusMenu({ group }: { group: Group }) {
             <TerminalIcon className="h-4 w-4 text-muted-foreground" />
             Terminal
             <ShortcutKeys id="terminal-new" />
+          </DropdownMenuItem>
+        )}
+        {o.canUseBrowser && (
+          <DropdownMenuItem className="cursor-pointer gap-2" onSelect={o.openBrowser}>
+            <Globe className="h-4 w-4 text-muted-foreground" />
+            Browser
+            <ShortcutKeys id="browser-new" />
           </DropdownMenuItem>
         )}
         <DropdownMenuItem className="cursor-pointer gap-2" onSelect={o.openTasks}>
@@ -1032,6 +1044,7 @@ function EmptySideGroup({ group }: { group: Group }) {
     o.newChat && <OpenTile key="chat" icon={<MessageCircle />} label="Chat" onClick={o.newChat} />,
     o.folder && <OpenTile key="files" icon={<FilesIcon />} label="Files" onClick={o.openFiles} />,
     o.canUseTerminal && <OpenTile key="terminal" icon={<TerminalIcon />} label="Terminal" onClick={o.openTerminal} />,
+    o.canUseBrowser && <OpenTile key="browser" icon={<Globe />} label="Browser" onClick={o.openBrowser} />,
     <OpenTile key="tasks" icon={<ListTodo />} label="Tasks" onClick={o.openTasks} />,
     o.folder && <OpenTile key="changes" icon={<FileDiff />} label="Changes" onClick={o.openChanges} />,
   ].filter((tile): tile is React.JSX.Element => Boolean(tile));

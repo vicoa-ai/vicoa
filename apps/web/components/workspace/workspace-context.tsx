@@ -98,6 +98,14 @@ export interface WorkspaceApi {
   newTerminal: (fromGroupId: string, opts?: { here?: boolean }) => void;
   /** Put the caret in a terminal tab's shell. */
   focusTerminal: (terminalId: string) => void;
+  canUseBrowser: boolean;
+  /** Open a new browser tab where `newTerminal` would, at `url` or blank with
+   *  the caret in its address bar. In the `background` the tab in view stays. */
+  newBrowser: (fromGroupId: string, opts?: { here?: boolean; url?: string; background?: boolean }) => void;
+  /** Open a link's page in the browser tab that already has it (for a local
+   *  server's, any tab showing that server), else in a new one. False when
+   *  there are none here. */
+  openWebPage: (url: string, fromGroupId: string) => boolean;
   /** A chat reports its agent starting or ending a turn; the end of a turn
    *  refreshes Files and Changes. */
   reportAgentWorking: (instanceId: string, working: boolean) => void;

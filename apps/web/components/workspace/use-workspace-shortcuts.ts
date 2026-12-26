@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
+import { focusPage } from '@/lib/browser/pages';
 import { matchesShortcut } from '@/lib/desktop-shortcuts';
 import { getDesktopConfig } from '@/lib/runtime-config';
 import {
@@ -126,6 +127,11 @@ export function useWorkspaceShortcuts(api: WorkspaceApi): void {
         ws.openBeside({ kind: 'tasks' }, fromGroupId());
         return;
       }
+      if (ws.canUseBrowser && matchesShortcut(event, 'browser-new')) {
+        event.preventDefault();
+        ws.newBrowser(fromGroupId());
+        return;
+      }
       if (ws.isOwner && ws.chats && ws.identity.cwd !== null && matchesShortcut(event, 'chat-new')) {
         event.preventDefault();
         const from = fromGroupId();
@@ -164,8 +170,9 @@ export function useWorkspaceShortcuts(api: WorkspaceApi): void {
         const next = group.tabs[(index + step + group.tabs.length) % group.tabs.length];
         ws.update((l) => activateTab(l, next.id));
         // The outgoing tab's body is hidden, taking the caret with it: a
-        // terminal shown in its place gets it, so typing goes on there.
+        // terminal or a page shown in its place gets it, so typing goes on there.
         if (next.ref.kind === 'terminal') ws.focusTerminal(next.ref.terminalId);
+        if (next.ref.kind === 'browser') focusPage(next.ref.browserId);
       }
     };
 

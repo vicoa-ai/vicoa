@@ -115,10 +115,11 @@ function useWorkspaceRef(): React.MutableRefObject<WorkspaceApi> {
 }
 
 /** Links inside a tab open beside it, in the side panel: tasks, automations
- *  and sessions, from any folder. */
+ *  and sessions, from any folder, and web pages. */
 function useBesideLinks(): WorkspaceLinks {
   const wsRef = useWorkspaceRef();
   const groupId = useGroupId();
+  const { canUseBrowser } = useWorkspace();
   return useMemo<WorkspaceLinks>(
     () => ({
       openReference: (kind: ReferenceKind, id: string) => {
@@ -135,8 +136,9 @@ function useBesideLinks(): WorkspaceLinks {
         ws.openBeside({ kind: 'session', instanceId: id }, groupId);
         return true;
       },
+      openWebPage: canUseBrowser ? (url: string) => void wsRef.current.openWebPage(url, groupId) : null,
     }),
-    [wsRef, groupId],
+    [wsRef, groupId, canUseBrowser],
   );
 }
 

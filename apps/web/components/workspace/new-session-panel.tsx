@@ -11,6 +11,7 @@ import {
   carrySidePanel,
   defaultLayout,
   pruneTabs,
+  type TabRef,
   type WorkspaceLayout,
 } from '@/lib/workspace/layout';
 import { emptyPanel, fixPanel, panelLayoutKey } from '@/lib/workspace/new-session-panel';
@@ -81,8 +82,9 @@ export interface NewSessionPanelState {
   focusComposer: () => void;
   focusPanel: () => void;
   /** A session started in `startedIn`: what the panel shows goes along into
-   *  that session's workspace. Terminals move (their shells keep running);
-   *  only into the panel's own folder, since a new worktree is elsewhere. */
+   *  that session's workspace. Terminals and browser tabs move, shells and
+   *  pages as they are; a terminal only into the panel's own folder, since a
+   *  new worktree is elsewhere. */
   carryTo: (instanceId: string, startedIn: { machineId: string; cwd: string; homeDir: string | null }) => void;
 }
 
@@ -179,9 +181,8 @@ export function useNewSessionPanel(folder: PanelFolder, enabled: boolean): NewSe
       const sameFolder = target.key === panelKey;
       const into = loadLayout(store, target.key) ?? defaultLayout(instanceId);
       saveLayout(store, target.key, carrySidePanel(into, panel, (ref) => ref.kind !== 'terminal' || sameFolder));
-      if (!sameFolder) return;
-      // The terminals went with their tabs; the rest stays open here too.
-      const rest = fixPanel(pruneTabs(panel, (ref) => ref.kind !== 'terminal'));
+      const moved = (ref: TabRef) => ref.kind === 'browser' || (ref.kind === 'terminal' && sameFolder);
+      const rest = fixPanel(pruneTabs(panel, (ref) => !moved(ref)));
       if (tabCount(rest) === tabCount(panel)) return;
       saveLayout(store, panelLayoutKey(panelKey), rest);
       setState((prev) => (prev.key === panelKey ? { ...prev, layout: rest } : prev));
