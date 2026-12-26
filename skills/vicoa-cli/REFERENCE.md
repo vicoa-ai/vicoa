@@ -50,6 +50,7 @@ from `vicoa ls` (local processes only).
 |---|---|---|
 | `--active` | off | Only sessions still running |
 | `--rate-limited` | off | Only sessions currently blocked by a time-window rate limit |
+| `--started-by ID\|me` | — | Only sessions that session started (`me`: the session the command runs in) |
 | `--since WHEN` | — | Only sessions started at or after WHEN |
 | `--until WHEN` | — | Only sessions started before WHEN |
 | `--limit N` | 50 | Max sessions (1–100) |
@@ -172,9 +173,11 @@ not in this terminal.
 | `--agent-profile <NAME>` | — | Start from a saved agent (`vicoa agent ls`); explicit flags still win |
 | `--model <slug>` | — | Model slug |
 | `--effort <level>` | — | Effort for any agent except Antigravity (whose model id carries it). Checked against the efforts the target machine lists for the model (`--list-models --machine`); refused if that model doesn't list it |
-| `--permission-mode <mode>` | — | Permission mode (claude/codex/ACP agents) |
+| `--permission-mode <mode>` | — | Permission mode (claude/codex/ACP agents). Started from a session: the agent's mode that doesn't stop for approvals, where it has one |
 | `--opencode-mode <mode>` | — | OpenCode mode (`build`\|`plan`) |
-| `--prompt <text>` | — | First user message; omit to start blank |
+| `--prompt <text>` | — | First user message; omit to start blank. `-` reads it from standard input |
+| `--worktree [NAME]` | — | Start in a new git worktree of `--dir`'s repository, on a new branch (`NAME`, else one is made up). Works on another machine too |
+| `--detached` | off | Inside a session: start an independent one, which isn't told to report back and whose end you don't hear about |
 | `--name <text>` | — | Name for the new session |
 | `--task <TASK_UUID>` | — | Link the new session to a task |
 | `--wait` | off | Poll until the session leaves STARTING (needs the daemon online) |
@@ -201,14 +204,34 @@ vicoa session get "$VICOA_AGENT_INSTANCE_ID" --json --limit 1 \
 `model` only what it was spawned with. Efforts live under `reasoning_effort`
 (codex) or `thinking_effort` (every other agent) — both map to the one
 `--effort` flag.
-Carry model/effort/permission-mode only when the new session runs the **same**
-agent; those vocabularies are per-agent.
+Carry model/effort only when the new session runs the **same** agent; those
+vocabularies are per-agent. Leave the permission mode out: yours may be one that
+asks.
+
+**Started from inside a session** (`$VICOA_AGENT_INSTANCE_ID` is set), the new
+session is told who started it and to report back; what happens to it arrives in
+the starting session as a message. `--json` then carries
+`started_by_session_id`. At most 6 sessions of one run may be running at once; a
+start over that is refused. See "Hand work to other sessions" in
+[SKILL.md](SKILL.md).
 
 ### `vicoa session message <session_id> <text>`
 
 Send a message into a session. Inserts a USER message, flips the session back to
 `ACTIVE`, and delivers it to the running agent (the same primitive the web/app
 use), scoped to the caller's own sessions. `session_id` is the full UUID. Fails if the target machine is offline (retry when it's back).
+
+| Flag | Meaning |
+|---|---|
+| `-` as the text | Read it from standard input. Use it for anything with backticks, `$` or several lines |
+| `--answer <PROMPT_ID>` | Answer that session's open prompt or question; the text is the option to choose. Refused (409) once the prompt is no longer open. Only inside a session |
+| `--as-user` | Inside a session: send it as the user |
+
+Run inside a session, the message is written by that session: the agent that
+gets it sees `[From agent session "<name>" (<id>)]` on its first line, and the
+app shows it apart from what the user typed. It is stored first, so it isn't
+lost: a session whose agent has stopped is started again to read it, and if that
+can't be done now the command says `Stored, not delivered` with the reason.
 
 ### `vicoa session continue <session_id>`
 

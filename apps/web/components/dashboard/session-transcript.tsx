@@ -45,6 +45,7 @@ import { isPendingQueueStatus, parseQueuePayload } from '@/components/dashboard/
 import { FileLinkProvider } from '@/components/dashboard/file-link-context';
 import { extractChatAttachments } from '@/components/chat-attachments';
 import { descriptionPreview } from '@/lib/description-preview';
+import { sessionMessageOf } from '@/lib/session-messages';
 import { parseUserMessage, userMessagePreview } from '@/lib/user-message-parts';
 import { applyTurnFolds, computeTurnFolds, formatWorkDuration } from '@/components/dashboard/turn-folds';
 import { computeTurnFiles, turnFilesExpandedKey } from '@/components/dashboard/turn-files';
@@ -240,6 +241,7 @@ function rowMargins(item: TranscriptItem): RowSpacing {
     case 'thinking':
       return { top: 12, bottom: 12 };
     case 'message':
+      if (sessionMessageOf(item.message)?.event) return { top: 8, bottom: 8 };
       return isUserMessage(item.message) ? { top: 24, bottom: 24 } : { top: 0, bottom: 4 };
     case 'work-fold':
       return { top: 0, bottom: 8 };

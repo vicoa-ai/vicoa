@@ -316,6 +316,11 @@ export interface SessionInstanceMetadata {
    * pre-stamping sessions.
    */
   repo_root?: string | null;
+  started_by_session_id?: string | null;
+  start_error?: string | null;
+  /** The last turn was begun by another session, which hears of its end: the
+   *  session is idle without waiting on the user. */
+  quiet_turn_end?: boolean | null;
   [key: string]: unknown;
 }
 
@@ -2061,6 +2066,11 @@ class BackendAPI {
       method: 'PUT',
       body: JSON.stringify(statusUpdate),
     });
+  }
+
+  /** Interrupt a session and archive the open sessions it started. */
+  async stopRun(instanceId: string): Promise<{ archived: { id: string; task_id: string | null }[] }> {
+    return this.request(`/api/v1/agent-instances/${instanceId}/stop-run`, { method: 'POST' });
   }
 
   // Push Notifications

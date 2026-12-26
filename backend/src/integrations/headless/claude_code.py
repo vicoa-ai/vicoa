@@ -43,6 +43,7 @@ from vicoa.attachments import (
 from vicoa.sdk.async_client import AsyncVicoaClient
 from vicoa.session_markers import clear_session_registered, mark_session_registered
 from vicoa.session_ws_client import SessionMessagesWsClient
+from vicoa.started_session_watcher import StartedSessionWatcher
 from vicoa.standby import read_go_async, standby_requested, StandbyDiscarded
 from vicoa.utils import derive_ws_url, get_project_path
 from integrations.headless.session_lifecycle import instance_update_requests_stop
@@ -79,6 +80,7 @@ from integrations.headless.subagent import (
     build_metadata,
 )
 from integrations.headless.thinking import build_thinking_metadata
+from protocol.session_messages import has_session_header
 
 try:
     from claude_agent_sdk import (
@@ -382,20 +384,21 @@ def setup_logging(session_id: str, console_output: bool = True, debug: bool = Fa
         logger.addHandler(console_handler)
         logger.info(f"Logging to: {log_file}")
 
-    # Route the session WebSocket client's logger into the *same per-session
-    # log file* (never the UI). Its reconnect/drop/refetch lines live under the
-    # ``vicoa.session_ws_client`` namespace and otherwise vanish — a lost
-    # broadcast, a reconnect storm, or a wedged catch-up left no trace in the
-    # session log, which is exactly what made the "idle-session message
-    # swallow" so hard to see. Handlers are attached directly (not via root)
+    # Route the loggers of the session WebSocket client and the watcher it feeds
+    # into the *same per-session log file* (never the UI). Their lines live
+    # under their own namespaces and otherwise vanish — a lost broadcast, a
+    # reconnect storm, or a wedged catch-up left no trace in the session log,
+    # which is exactly what made the "idle-session message swallow" so hard to
+    # see. Handlers are attached directly (not via root)
     # and the logger is de-propagated so nothing double-prints elsewhere.
-    ws_logger = logging.getLogger("vicoa.session_ws_client")
-    ws_logger.setLevel(logging.DEBUG if debug else logging.INFO)
-    ws_logger.handlers.clear()
-    ws_logger.addHandler(file_handler)
-    if console_handler is not None:
-        ws_logger.addHandler(console_handler)
-    ws_logger.propagate = False
+    for name in ("vicoa.session_ws_client", "vicoa.started_session_watcher"):
+        ws_logger = logging.getLogger(name)
+        ws_logger.setLevel(logging.DEBUG if debug else logging.INFO)
+        ws_logger.handlers.clear()
+        ws_logger.addHandler(file_handler)
+        if console_handler is not None:
+            ws_logger.addHandler(console_handler)
+        ws_logger.propagate = False
 
     if debug:
         logger.info("DEBUG logging enabled")
@@ -2538,14 +2541,7 @@ class HeadlessClaudeRunner:
         """
         if not content or not self._auq_registry.has_pending():
             return False
-        payload: Dict[str, Any] = {
-            "cancelled": False,
-            "answers": [{"mode": "text", "text": content}],
-            "display_answers": [{"label": content}],
-            "request_id": None,
-            "message_id": None,
-        }
-        resolved = self._auq_registry.resolve(payload)
+        resolved = self._auq_registry.resolve(auq.typed_answer(content))
         if resolved:
             self.logger.info(
                 "Resolved pending AskUserQuestion from a typed chat answer"
@@ -2795,6 +2791,11 @@ class HeadlessClaudeRunner:
             cli_version=cli_version,
             on_message_update=self._schedule_message_update,
             on_instance_update=self._schedule_instance_update,
+            started_sessions=StartedSessionWatcher(
+                base_url=self.vicoa_base_url,
+                api_key=self.vicoa_api_key,
+                session_id=self.session_id,
+            ),
         )
         self._ws_thread = threading.Thread(
             target=self._ws_client.run,
@@ -2927,13 +2928,15 @@ class HeadlessClaudeRunner:
 
         Order matters: AUQ and permission replies resolve in-flight futures
         before they're seen as plain user input; control commands queue
-        out-of-band so a slow reconnect doesn't block this routing.
+        out-of-band so a slow reconnect doesn't block this routing. A message
+        with a session header is never a reply (protocol/session_messages.py),
+        so it goes straight to the queue.
         """
         if await self._is_adopted_prompt_echo(content, message_id):
             # Our own adopted-prompt row: it already ran. Checked first, before
             # it could be read as a reply or a control command.
             return
-        if content:
+        if content and not has_session_header(content):
             if await self._maybe_route_ask_user_question_reply(content):
                 return
             if await self._maybe_route_permission_reply(content):

@@ -45,11 +45,13 @@ from integrations.utils.registration import (
     register_with_retry,
     report_fatal_before_registration,
 )
+from protocol.session_messages import has_session_header
 from vicoa.attachments import AttachmentRef, extract_attachment_refs
 from vicoa.sdk.async_client import AsyncVicoaClient
 from vicoa.sdk.exceptions import AuthenticationError
 from vicoa.session_markers import clear_session_registered, mark_session_registered
 from vicoa.session_ws_client import SessionMessagesWsClient
+from vicoa.started_session_watcher import StartedSessionWatcher
 from vicoa.standby import (
     StandbyDiscarded,
     add_standby_argument,
@@ -628,6 +630,11 @@ class PiFamilyRunner:
             cli_version=os.environ.get("VICOA_CLI_VERSION"),
             on_message_update=self._on_ws_message_update,
             on_instance_update=self._on_ws_instance_update,
+            started_sessions=StartedSessionWatcher(
+                base_url=self.base_url,
+                api_key=self.api_key,
+                session_id=self.session_id,
+            ),
         )
         self._ws_thread = threading.Thread(
             target=self._ws_thread_target,
@@ -744,8 +751,11 @@ class PiFamilyRunner:
             await self._handle_control(parsed)
             return
         # A permission reply must resolve inline: the turn awaiting it is what
-        # would drain the queue, so enqueuing it behind that turn deadlocks.
-        if content and session.try_resolve_pending_reply(content):
+        # would drain the queue, so enqueuing it behind that turn deadlocks. One
+        # with a session header is never a reply.
+        if not has_session_header(content) and session.try_resolve_pending_reply(
+            content
+        ):
             await self._mark_message_consumed(message_id)
             return
         if message_id:

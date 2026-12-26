@@ -7,21 +7,25 @@
  * sidebar's filters and have been loaded count.
  */
 
+import type { SessionInstanceMetadata } from '@/lib/backend-api';
 import { isReachable, resolveLiveState, type LivenessInstanceFields } from '@/lib/session-liveness';
 import { isWithinResumeGrace } from '@/lib/session-resume';
+import { awaitsUser } from '@/lib/started-sessions';
 
 export interface RollupSession extends LivenessInstanceFields {
   id: string;
   status: string;
   latest_message_at?: string | null;
   started_at: string;
+  instance_metadata?: SessionInstanceMetadata | null;
   /** Set only on someone else's session: its waiting is its owner's. */
   owner?: unknown;
 }
 
 export interface WorkspaceRollup<T extends RollupSession> {
   count: number;
-  /** Some session is working (ACTIVE, and its agent is reachable). */
+  /** Sessions that are working: ACTIVE, and the agent is reachable. */
+  running: number;
   working: boolean;
   /** Some session of mine is waiting on me. */
   unread: boolean;
@@ -39,16 +43,16 @@ function lastMoved(session: RollupSession): number {
 }
 
 export function rollupOf<T extends RollupSession>(sessions: readonly T[], now: number): WorkspaceRollup<T> {
-  let working = false;
+  let running = 0;
   let waiting: T | null = null;
   let latest: T | null = null;
   for (const session of sessions) {
     const live = isWithinResumeGrace(session.id, now) ? 'live' : resolveLiveState(session, undefined, now);
-    if (session.status === 'ACTIVE' && isReachable(live)) working = true;
-    if (session.status === 'AWAITING_INPUT' && !session.owner) {
+    if (session.status === 'ACTIVE' && isReachable(live)) running += 1;
+    if (awaitsUser(session) && !session.owner) {
       if (!waiting || lastMoved(session) > lastMoved(waiting)) waiting = session;
     }
     if (!latest || lastMoved(session) > lastMoved(latest)) latest = session;
   }
-  return { count: sessions.length, working, unread: waiting !== null, waiting, latest };
+  return { count: sessions.length, running, working: running > 0, unread: waiting !== null, waiting, latest };
 }

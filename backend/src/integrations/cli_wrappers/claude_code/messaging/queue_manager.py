@@ -5,7 +5,7 @@ the web UI that need to be sent to Claude CLI.
 """
 
 from collections import deque
-from typing import Optional
+from typing import Callable, Optional
 
 
 class MessageQueue:
@@ -45,6 +45,21 @@ class MessageQueue:
             IndexError: If queue is empty
         """
         return self._queue.popleft()
+
+    def pop_first(self, wanted: Callable[[str], bool]) -> Optional[str]:
+        for index, message in enumerate(self._queue):
+            if wanted(message):
+                del self._queue[index]
+                return message
+        return None
+
+    def has(self, wanted: Callable[[str], bool]) -> bool:
+        return any(wanted(message) for message in self._queue)
+
+    def discard(self, unwanted: Callable[[str], bool]) -> None:
+        kept = [message for message in self._queue if not unwanted(message)]
+        self._queue.clear()
+        self._queue.extend(kept)
 
     def peek(self) -> Optional[str]:
         """Get the first message without removing it.

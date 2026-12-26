@@ -18,10 +18,14 @@ class QueuedMessageEntry {
     required this.id,
     required this.text,
     this.steering = false,
+    this.fromSessionTitle,
   });
   final String id;
   final String text;
   final bool steering;
+
+  /// The title of the agent session that sent it; null when a person did.
+  final String? fromSessionTitle;
 }
 
 /// Collapsed queue bar that sits directly above the chat input. Shows the
@@ -42,7 +46,9 @@ class QueuedMessagesBar extends StatelessWidget {
   Widget build(BuildContext context) {
     if (items.isEmpty) return const SizedBox.shrink();
     final theme = FlutterFlowTheme.of(context);
-    final preview = items.first.text.trim().replaceAll('\n', ' ');
+    final first = items.first;
+    final text = first.text.trim().replaceAll('\n', ' ');
+    final preview = first.fromSessionTitle == null ? text : '${first.fromSessionTitle}: $text';
     // A row being steered into the running turn shows progress even with the
     // sheet closed — the bar's leading glyph becomes a spinner until the
     // daemon settles it.
@@ -335,15 +341,35 @@ class _QueuedRow extends StatelessWidget {
         Expanded(
           child: Padding(
             padding: const EdgeInsetsDirectional.fromSTEB(0.0, 12.0, 0.0, 12.0),
-            child: Text(
-              referencePreview(splitReferenceBlock(entry.text).body),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: theme.bodyMedium.override(
-                font: GoogleFonts.sourceSans3(),
-                fontSize: 14.0,
-                letterSpacing: 0.0,
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (entry.fromSessionTitle case final title?)
+                  Row(
+                    children: [
+                      Icon(Icons.chat_bubble_outline_rounded, size: 13.0, color: theme.secondaryText),
+                      const SizedBox(width: 5.0),
+                      Expanded(
+                        child: Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.bodySmall.override(font: GoogleFonts.sourceSans3(), color: theme.secondaryText, fontSize: 13.0, letterSpacing: 0.0),
+                        ),
+                      ),
+                    ],
+                  ),
+                Text(
+                  referencePreview(splitReferenceBlock(entry.text).body),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.bodyMedium.override(
+                    font: GoogleFonts.sourceSans3(),
+                    fontSize: 14.0,
+                    letterSpacing: 0.0,
+                  ),
+                ),
+              ],
             ),
           ),
         ),
@@ -380,15 +406,16 @@ class _QueuedRow extends StatelessWidget {
                           onSteer();
                         },
                       ),
-                    _QueuedRowAction(
-                      icon: Icons.undo_rounded,
-                      tooltip: AppLocalizations.of(context)
-                          .agentChatRevertQueuedMessageTooltip,
-                      onTap: () {
-                        HapticFeedback.lightImpact();
-                        onRevert();
-                      },
-                    ),
+                    if (entry.fromSessionTitle == null)
+                      _QueuedRowAction(
+                        icon: Icons.undo_rounded,
+                        tooltip: AppLocalizations.of(context)
+                            .agentChatRevertQueuedMessageTooltip,
+                        onTap: () {
+                          HapticFeedback.lightImpact();
+                          onRevert();
+                        },
+                      ),
                     _QueuedRowAction(
                       icon: Icons.close_rounded,
                       tooltip: AppLocalizations.of(context)

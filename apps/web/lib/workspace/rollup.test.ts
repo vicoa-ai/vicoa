@@ -18,7 +18,10 @@ function session(id: string, status: string, minutes: number, extra: Partial<Rol
 
 describe('rollupOf', () => {
   it('says a workspace is working when a reachable session is active', () => {
-    expect(rollupOf([session('a', 'ACTIVE', 1), session('b', 'REVIEWED', 5)], now).working).toBe(true);
+    expect(rollupOf([session('a', 'ACTIVE', 1), session('b', 'REVIEWED', 5)], now)).toMatchObject({
+      working: true,
+      running: 1,
+    });
   });
 
   it('does not call a session with a long-dead heartbeat working', () => {
@@ -31,10 +34,22 @@ describe('rollupOf', () => {
     expect(rollupOf([session('a', 'AWAITING_INPUT', 1, { owner: { id: 'u2' } })], now).unread).toBe(false);
   });
 
+  it('shows no blue dot for a session whose turn another session began', () => {
+    const quiet = session('a', 'AWAITING_INPUT', 1, { instance_metadata: { quiet_turn_end: true } });
+    expect(rollupOf([quiet], now)).toMatchObject({ unread: false, waiting: null });
+  });
+
   it('picks the session that moved last', () => {
     const rollup = rollupOf([session('old', 'REVIEWED', 90), session('new', 'REVIEWED', 3)], now);
     expect(rollup.latest?.id).toBe('new');
-    expect(rollupOf([], now)).toEqual({ count: 0, working: false, unread: false, waiting: null, latest: null });
+    expect(rollupOf([], now)).toEqual({
+      count: 0,
+      running: 0,
+      working: false,
+      unread: false,
+      waiting: null,
+      latest: null,
+    });
   });
 
   it('points at the newest of my sessions waiting on me', () => {

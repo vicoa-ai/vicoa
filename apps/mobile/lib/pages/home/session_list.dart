@@ -13,6 +13,7 @@ import '/index.dart';
 import '/custom_code/actions/index.dart' as actions;
 import '/custom_code/actions/rpc_github.dart' show PrInfo;
 import '/custom_code/utils/pr_status.dart';
+import '/custom_code/utils/session_messages.dart' show awaitsUser, startedBySessionId;
 import 'session_card_text.dart';
 
 class SessionCard extends StatelessWidget {
@@ -241,9 +242,9 @@ class SessionCardContent extends StatelessWidget {
     final stoppedLabel = actions.liveStateShortLabel(liveStateForUi);
 
     final isActive = status == 'ACTIVE' && isReachable;
-    final isAwaiting = status == 'AWAITING_INPUT';
-    final isReviewed = status == 'REVIEWED';
-    final isClosed = !isActive && !isAwaiting && !isReviewed;
+    final isAwaiting = awaitsUser(instance, status);
+    final isIdle = status == 'AWAITING_INPUT' || status == 'REVIEWED';
+    final isClosed = !isActive && !isIdle;
 
     final titleWeight =
         (isAwaiting || isActive) ? FontWeight.w500 : FontWeight.w400;
@@ -313,16 +314,27 @@ class SessionCardContent extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                row1Text,
-                style: FlutterFlowTheme.of(context).titleMedium.override(
-                      font: GoogleFonts.sourceSans3(fontWeight: titleWeight),
-                      color: titleColor,
-                      fontSize: 17.0,
-                      fontWeight: titleWeight,
+              Row(
+                children: [
+                  if (startedBySessionId(instance) != null)
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(end: 4.0),
+                      child: Icon(Icons.subdirectory_arrow_right_rounded, size: 16.0, color: subtitleColor, semanticLabel: AppLocalizations.of(context).sessionListStartedBySession),
                     ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                  Expanded(
+                    child: Text(
+                      row1Text,
+                      style: FlutterFlowTheme.of(context).titleMedium.override(
+                            font: GoogleFonts.sourceSans3(fontWeight: titleWeight),
+                            color: titleColor,
+                            fontSize: 17.0,
+                            fontWeight: titleWeight,
+                          ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(height: 3.0),
               Row(

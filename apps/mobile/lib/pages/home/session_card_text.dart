@@ -2,6 +2,8 @@
 // instance + the list's group-by mode (so they can be unit-tested without
 // pumping the card, which pulls in theme, SVG assets and the resume registry).
 
+import '/custom_code/utils/session_messages.dart' show messagePreview;
+
 String displayAgentType(String? raw) {
   if (raw == null) return 'Agent';
   if (raw.toLowerCase() == 'claude') return 'Claude Code';
@@ -39,7 +41,7 @@ bool sessionHasTitle(Map<String, dynamic> instance) =>
 String sessionLatestMessage(Map<String, dynamic> instance) {
   final msg = instance['latest_message']?.toString().trim() ?? '';
   return (msg.isNotEmpty && !msg.contains('API Error') && !msg.contains('error'))
-      ? msg
+      ? messagePreview(msg)
       : '';
 }
 

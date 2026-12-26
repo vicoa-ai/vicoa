@@ -422,3 +422,27 @@ def test_a_child_that_dies_before_registering_is_exited_early(
     assert result["exit_code"] == 3221225794
     assert "0xC0000142" in result["error"]
     assert "agent_instance_id" not in result
+
+
+def test_both_spawn_paths_give_the_session_the_same_environment(
+    daemon: MachineDaemon, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    calls = _stub_launch(daemon, monkeypatch, _FakeProcess())
+    monkeypatch.setattr(daemon, "_monitor_session_process", lambda **kw: None)
+    monkeypatch.setattr(
+        daemon, "_wait_for_registration", lambda session_id, process, **kw: None
+    )
+    monkeypatch.setattr(daemon, "_wait_for_process_ready", lambda process: True)
+    monkeypatch.setattr(daemon, "report_request_status", lambda *a, **kw: True)
+
+    daemon.spawn_session_rpc({"params": {"directory": str(tmp_path), "agent": "codex"}})
+    daemon.process_request(
+        {"request_id": "r1", "directory": str(tmp_path), "agent": "codex"}
+    )
+
+    from_app, queued = (call["env"] for call in calls)
+    assert from_app.pop("VICOA_AGENT_INSTANCE_ID") == calls[0]["session_id"]
+    assert queued.pop("VICOA_AGENT_INSTANCE_ID") == calls[1]["session_id"]
+    assert from_app == queued
+    assert queued["VICOA_API_KEY"] == daemon.api_key
+    assert queued["VICOA_API_URL"] == daemon.base_url

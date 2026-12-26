@@ -91,6 +91,11 @@ class Settings(BaseSettings):
     # first of `frontend_urls`. A self-host sets it to wherever its web app is.
     web_app_url: str = ""
 
+    # How many sessions one run may have running at once: the sessions a session
+    # started, the ones those started, and so on (shared/database/session_runs.py).
+    # A safety limit against a run that keeps handing work on, not a plan limit.
+    session_run_max_running: int = 6
+
     # API Versioning
     api_v1_prefix: str = "/api/v1"
 

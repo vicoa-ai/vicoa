@@ -8,6 +8,7 @@ import { DeleteSessionDialog } from '@/components/dashboard/session-dialogs';
 import { SessionActionsMenu } from '@/components/dashboard/session-actions-menu';
 import { ShareLinkDialog, type ShareTarget } from '@/components/dashboard/share-link-dialog';
 import { isDesktopLocal } from '@/lib/runtime-config';
+import { messagePreview, newestBesidesSessionMessages } from '@/lib/session-messages';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -69,7 +70,7 @@ const columns: ColumnConfig[] = [
 ];
 
 function getLastMessage(detail?: AgentInstanceDetail): MessageResponse | undefined {
-  return detail?.messages[detail.messages.length - 1];
+  return newestBesidesSessionMessages(detail?.messages ?? []);
 }
 
 function classifyInstance(instance: AgentInstanceResponse, detail?: AgentInstanceDetail): ColumnKey {
@@ -138,7 +139,7 @@ function InstanceCard({
   const lastMessage = getLastMessage(detail);
   const askUserQuestion = lastMessage ? parseAskUserQuestionPayload(lastMessage) : null;
   const parsedOptions = extractMessageOptions(lastMessage?.content || '');
-  const preview = (instance.latest_message || parsedOptions.content || '').trim();
+  const preview = messagePreview(instance.latest_message || parsedOptions.content || '').trim();
   const canReplyInline = columnKey === 'running' || columnKey === 'toReview' || columnKey === 'done';
   const canMarkDone = columnKey !== 'closed';
   const [draftReply, setDraftReply] = useState('');

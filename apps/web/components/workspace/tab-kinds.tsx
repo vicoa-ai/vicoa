@@ -10,6 +10,7 @@ import {
   Terminal as TerminalIcon,
 } from 'lucide-react';
 import { AutomationIcon } from '@/components/dashboard/automation-icon';
+import { awaitsUser } from '@/lib/started-sessions';
 import { AgentTypeIcon } from '@/components/dashboard/agent-type-icon';
 import { getSessionTitle } from '@/components/dashboard/session-display';
 import { WorkingSpinner } from '@/components/dashboard/working-spinner';
@@ -97,7 +98,7 @@ export function useSessionLabel(instanceId: string) {
     profile: profileId ? (profiles.get(profileId) ?? null) : null,
     pinned: !!row?.pinned_at,
     working: statusRow?.status === 'ACTIVE' && isReachable(live),
-    unread: statusRow?.status === 'AWAITING_INPUT' && !foreign,
+    unread: !!statusRow && awaitsUser(statusRow) && !foreign,
   };
 }
 

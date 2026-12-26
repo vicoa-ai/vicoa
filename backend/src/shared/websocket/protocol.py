@@ -10,6 +10,8 @@ unit-testable.
 
 from dataclasses import dataclass
 
+from protocol.started_sessions import WATCH_STARTED_CAPABILITY
+
 from ..auth.ws import TokenType
 
 
@@ -24,9 +26,10 @@ def watcher_room(instance_id: str) -> str:
     """Room carrying one session's live updates to people it is shared with.
 
     The first room not keyed by a `user:` prefix (collaboration §9), so the
-    invariant is "rooms are either owner-keyed or grant-gated": nothing joins
-    this one at hello time — a user-scoped connection asks with a
-    `watch_instance` frame and the relay checks the grant first. What a
+    invariant is "rooms are either owner-keyed or grant-gated": no hello names
+    this one — a user-scoped connection asks with a `watch_instance` frame and
+    the relay checks the grant first; a session's runner is put in the rooms of
+    the sessions its own one started, which are the same user's. What a
     watcher receives is narrowed to the grantee view on the way out
     (`shared.websocket.watchers`), so a broadcast site only has to name the
     room.
@@ -56,6 +59,12 @@ class ResolvedHello:
     room: str
     instance_id: str | None
     machine_id: str | None
+    watches_started: bool = False
+
+
+def _declares(hello: dict, capability: str) -> bool:
+    capabilities = hello.get("capabilities")
+    return isinstance(capabilities, list) and capability in capabilities
 
 
 def resolve_hello(hello: dict, *, user_id: str, token_type: TokenType) -> ResolvedHello:
@@ -107,6 +116,7 @@ def resolve_hello(hello: dict, *, user_id: str, token_type: TokenType) -> Resolv
             room=f"user:{user_id}:session:{instance_id}",
             instance_id=instance_id,
             machine_id=None,
+            watches_started=_declares(hello, WATCH_STARTED_CAPABILITY),
         )
 
     if scope == "user-scoped":

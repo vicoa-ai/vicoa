@@ -231,10 +231,9 @@ class CodexAppServerSession:
         # chatgpt — otherwise the first turn fails with HTTP 400.
         self.model = model
         self.effort = effort
-        # Custom instructions from an agent profile. codex is the
-        # COLLAB_SETTINGS transport (protocol/system_prompt.py): the text rides
-        # the CollaborationMode Settings struct's own `developer_instructions`
-        # field, so it is a real system-level instruction, not prompt text.
+        # Custom instructions. codex is the THREAD_PARAM transport
+        # (protocol/system_prompt.py): the thread is opened with them, so they
+        # are a real system-level instruction, not prompt text.
         self.system_prompt = system_prompt
         # vicoa-side permission_mode ("default" / "bypassPermissions").
         # `default` inherits the user's codex config; `bypassPermissions`
@@ -359,7 +358,7 @@ class CodexAppServerSession:
             try:
                 result = await self.transport.send_request(
                     "thread/resume",
-                    {"threadId": self.thread_id, "cwd": self.cwd},
+                    {"threadId": self.thread_id, **self._thread_params()},
                 )
                 self.thread_id = result.get("thread", {}).get("id", self.thread_id)
                 self._model_provider = result.get("modelProvider")
@@ -381,11 +380,19 @@ class CodexAppServerSession:
                 )
                 self.thread_id = None
 
-        result = await self.transport.send_request("thread/start", {"cwd": self.cwd})
+        result = await self.transport.send_request(
+            "thread/start", self._thread_params()
+        )
         self.thread_id = result["thread"]["id"]
         self._model_provider = result.get("modelProvider")
         if report:
             await self.report_started()
+
+    def _thread_params(self) -> Dict[str, Any]:
+        params: Dict[str, Any] = {"cwd": self.cwd}
+        if self.system_prompt and self.system_prompt.strip():
+            params["developerInstructions"] = self.system_prompt.strip()
+        return params
 
     async def report_started(self) -> None:
         """Record the thread id and show the session as waiting for input."""
@@ -973,16 +980,20 @@ class CodexAppServerSession:
             await self.mark_awaiting_input()
 
     def try_resolve_pending_reply(self, text: str) -> bool:
-        """Resolve a pending permission prompt with ``text`` if one is open.
+        """Resolve an open permission prompt or question with ``text``.
 
-        Returns True when the text was consumed as a permission reply. The
-        runner calls this in ``_route`` BEFORE enqueuing a message onto the
-        serialized turn queue — a permission reply must resolve inline, since
-        the turn awaiting it is exactly what would drain the queue, so queuing
-        the reply behind that turn would deadlock.
+        Returns True when the text was consumed as the reply. The runner calls
+        this in ``_route`` BEFORE enqueuing a message onto the serialized turn
+        queue — a reply must resolve inline, since the turn awaiting it is
+        exactly what would drain the queue, so queuing the reply behind that
+        turn would deadlock.
         """
-        if text and self._permission_registry.has_pending():
+        if not text:
+            return False
+        if self._permission_registry.has_pending():
             return self._permission_registry.resolve_text(text)
+        if self._auq_registry.has_pending():
+            return self._auq_registry.resolve(auq.typed_answer(text))
         return False
 
     async def deliver_user_message(
@@ -1333,33 +1344,27 @@ class CodexAppServerSession:
         * ``collaborationMode``: ``{mode: "plan"|"default", settings: {...}}``
           (per ``codex-rs/app-server/tests/suite/v2/plan_item.rs`` fixture).
         """
-        mode = self.permission_mode
-        if mode == PERMISSION_MODE_BYPASS:
-            return {
-                "approvalPolicy": "never",
-                "sandboxPolicy": {"type": "dangerFullAccess"},
-                "collaborationMode": {
-                    "mode": "default",
-                    "settings": self._collab_settings(),
-                },
+        if self.permission_mode != PERMISSION_MODE_BYPASS:
+            # default / None / unknown: no overrides; codex uses its own config.
+            return {}
+        overrides: Dict[str, Any] = {
+            "approvalPolicy": "never",
+            "sandboxPolicy": {"type": "dangerFullAccess"},
+        }
+        # codex runs the turn on the model named here, and an empty one fails it.
+        if self.model:
+            overrides["collaborationMode"] = {
+                "mode": "default",
+                "settings": self._collab_settings(self.model),
             }
-        # default / None / unknown: no overrides; codex uses its own config.
-        return {}
+        return overrides
 
-    def _collab_settings(self) -> Dict[str, Any]:
-        """Settings sub-object on CollaborationMode.
-
-        ``model`` is required by the Rust ``Settings`` struct — fall back to
-        an empty string when we don't have an override, mirroring how the
-        codex TUI sends the user's selected preset name when no explicit
-        model is set. ``reasoning_effort`` and ``developer_instructions``
-        are optional.
-        """
-        settings: Dict[str, Any] = {"model": self.model or ""}
+    def _collab_settings(self, model: str) -> Dict[str, Any]:
+        """Settings sub-object on CollaborationMode; ``model`` is required by
+        the Rust ``Settings`` struct."""
+        settings: Dict[str, Any] = {"model": model}
         if self.effort:
             settings["reasoning_effort"] = self.effort
-        if self.system_prompt and self.system_prompt.strip():
-            settings["developer_instructions"] = self.system_prompt.strip()
         return settings
 
     async def _set_status(self, new_status: str, *, turn_end: bool = False) -> None:

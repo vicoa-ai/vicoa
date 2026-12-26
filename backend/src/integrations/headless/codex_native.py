@@ -47,6 +47,7 @@ from integrations.headless.codex_app_server import CodexAppServerSession
 from integrations.headless.session_lifecycle import instance_update_requests_stop
 from integrations.utils.heartbeat import AsyncSessionHeartbeat
 from protocol.agent_models import is_valid_effort_id
+from protocol.session_messages import has_session_header
 from integrations.utils.registration import (
     REGISTRATION_ATTEMPT_TIMEOUT_SECONDS,
     register_with_retry,
@@ -59,6 +60,7 @@ from vicoa.sdk.exceptions import AuthenticationError
 from vicoa.session_markers import clear_session_registered, mark_session_registered
 from vicoa.standby import read_go_async, standby_requested, StandbyDiscarded
 from vicoa.session_ws_client import SessionMessagesWsClient
+from vicoa.started_session_watcher import StartedSessionWatcher
 from vicoa.utils import derive_ws_url, get_project_path
 
 
@@ -539,6 +541,11 @@ class CodexNativeRunner:
             cli_version=cli_version,
             on_message_update=self._on_ws_message_update,
             on_instance_update=self._on_ws_instance_update,
+            started_sessions=StartedSessionWatcher(
+                base_url=self.base_url,
+                api_key=self.api_key,
+                session_id=self.session_id,
+            ),
         )
         self._ws_thread = threading.Thread(
             target=self._ws_thread_target,
@@ -748,9 +755,12 @@ class CodexNativeRunner:
         # A permission reply must resolve inline — the turn awaiting it is what
         # drains the queue, so enqueuing it behind that turn would deadlock the
         # single consumer. Clear its queued badge too (it was stamped queued if
-        # it landed while the row was ACTIVE).
-        if content and self.session.try_resolve_pending_reply(content):
-            logger.info("codex_native: resolved pending permission reply inline")
+        # it landed while the row was ACTIVE). One with a session header is never
+        # a reply.
+        if not has_session_header(content) and self.session.try_resolve_pending_reply(
+            content
+        ):
+            logger.info("codex_native: resolved pending reply inline")
             await self._mark_message_consumed(message_id)
             return
         # Hand the message to the serialized consumer, which runs one turn at a

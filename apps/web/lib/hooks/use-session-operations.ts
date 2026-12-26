@@ -69,22 +69,46 @@ export function useSessionOperations() {
     }
   }, [api, refreshData, closeArchived]);
 
-  /** Archive several sessions at once — one round-trip for the lot, not one
-   *  per session — and let the caller decide when to refresh. Rejects on the
-   *  first failure (no toast), for flows that surface errors in their own UI.
-   *  Then applies the standing answer (Settings → Tasks) to their tasks; a
-   *  task it could not update is a toast, since the sessions did archive. */
-  const archiveSessions = useCallback(async (sessions: { id: string; task_id?: string | null }[]) => {
-    if (!api) throw new Error('API not initialized');
-    await Promise.all(
-      sessions.map((s) => api.updateAgentStatus(s.id, { status: 'COMPLETED' })),
-    );
+  // Sessions archived together: applies the standing answer (Settings → Tasks)
+  // to their tasks. A task it could not update is a toast, since the sessions
+  // did archive.
+  const settleArchived = useCallback(async (sessions: { id: string; task_id?: string | null }[]) => {
+    if (!api) return;
     for (const s of sessions) closeArchived(s.id);
     const failed = await applyStandingAnswerToTasks(api, sessions);
     if (failed.length > 0) {
       toast.error(failed.length === 1 ? "Couldn't update the task" : "Couldn't update the tasks");
     }
   }, [api, closeArchived]);
+
+  /** Archive several sessions at once — one round-trip for the lot, not one
+   *  per session — and let the caller decide when to refresh. Rejects on the
+   *  first failure (no toast), for flows that surface errors in their own UI. */
+  const archiveSessions = useCallback(async (sessions: { id: string; task_id?: string | null }[]) => {
+    if (!api) throw new Error('API not initialized');
+    await Promise.all(
+      sessions.map((s) => api.updateAgentStatus(s.id, { status: 'COMPLETED' })),
+    );
+    await settleArchived(sessions);
+  }, [api, settleArchived]);
+
+  /** Resolves to the ids it archived. */
+  const stopRun = useCallback(async (sessionId: string): Promise<string[]> => {
+    if (!api) {
+      toast.error("Couldn't stop the run");
+      return [];
+    }
+    try {
+      const { archived } = await api.stopRun(sessionId);
+      await settleArchived(archived);
+      await refreshData();
+      return archived.map((session) => session.id);
+    } catch (error) {
+      console.error('Failed to stop the run:', error);
+      toast.error("Couldn't stop the run", { description: refusalReason(error) });
+      return [];
+    }
+  }, [api, refreshData, settleArchived]);
 
   const markAsUnread = useCallback(async (sessionId: string) => {
     if (!api) {
@@ -117,7 +141,7 @@ export function useSessionOperations() {
     }
   }, [api]);
 
-  return { renameSession, deleteSession, markAsComplete, archiveSessions, markAsUnread, togglePin };
+  return { renameSession, deleteSession, markAsComplete, archiveSessions, stopRun, markAsUnread, togglePin };
 }
 
 export function useCopyToClipboard(timeout = 2000) {

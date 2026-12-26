@@ -1,5 +1,6 @@
 """`get_user_activity`: what the profile page counts, and what keeps it cheap."""
 
+import re
 from datetime import datetime, timezone
 from uuid import uuid4
 
@@ -67,6 +68,22 @@ def test_counts_only_the_users_own_messages(
     }
 
 
+def test_leaves_out_messages_another_session_wrote(
+    test_db, test_user, test_agent_type, test_agent_instance
+):
+    _seed(test_db, test_agent_type, test_agent_instance)
+    for at in (NOV_2_10AM, datetime(2026, 11, 7)):
+        report = _message(test_agent_instance, SenderType.USER, at)
+        report.message_metadata = {"from_session_id": str(uuid4())}
+        test_db.add(report)
+    test_db.commit()
+
+    activity = get_user_activity(test_db, test_user.id)
+
+    assert activity["daily"] == {"2026-11-02": 2, "2026-11-03": 1}
+    assert activity["total_user_messages"] == 3
+
+
 def test_since_limits_the_days_but_not_the_total(
     test_db, test_user, test_agent_type, test_agent_instance
 ):
@@ -81,7 +98,7 @@ def test_since_limits_the_days_but_not_the_total(
 def test_message_counts_are_answered_from_the_user_message_index(
     test_db, test_user, test_agent_type, test_agent_instance
 ):
-    """Both message queries must stay index-only on the partial index.
+    """The message queries must stay index-only on the partial indexes.
 
     On a large account, reading the table row behind each index entry is the
     difference between milliseconds and a statement timeout, and it takes one
@@ -107,7 +124,9 @@ def test_message_counts_are_answered_from_the_user_message_index(
     finally:
         event.remove(test_db.bind, "before_cursor_execute", _record)
 
-    assert len(message_queries) == 2  # the daily counts and the total
+    # The daily counts and the total, each once for every message and once for
+    # the ones another session wrote.
+    assert len(message_queries) == 4
     connection = test_db.connection()
     connection.exec_driver_sql("SET LOCAL enable_seqscan = off")
     connection.exec_driver_sql("SET LOCAL enable_bitmapscan = off")
@@ -116,7 +135,9 @@ def test_message_counts_are_answered_from_the_user_message_index(
         other_indexes = connection.exec_driver_sql(
             "SELECT indexrelid::regclass::text FROM pg_index"
             " WHERE indrelid = 'messages'::regclass"
-            " AND indexrelid <> 'ix_messages_user_instance_created'::regclass"
+            " AND indexrelid <> ALL (ARRAY["
+            "'ix_messages_user_instance_created'::regclass,"
+            "'ix_messages_from_session_instance_created'::regclass])"
             " AND NOT EXISTS"
             " (SELECT 1 FROM pg_constraint WHERE conindid = indexrelid)"
         ).scalars()
@@ -135,5 +156,14 @@ def test_message_counts_are_answered_from_the_user_message_index(
     finally:
         savepoint.rollback()
 
-    for plan in plans:
-        assert "Index Only Scan using ix_messages_user_instance_created" in plan, plan
+    used = [
+        match[1]
+        for plan in plans
+        if (match := re.search(r"Index Only Scan using (ix_messages_\w+)", plan))
+    ]
+    assert used == [
+        "ix_messages_from_session_instance_created",
+        "ix_messages_user_instance_created",
+        "ix_messages_user_instance_created",
+        "ix_messages_from_session_instance_created",
+    ], "\n\n".join(plans)

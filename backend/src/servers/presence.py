@@ -54,7 +54,7 @@ from sqlalchemy import tuple_, update
 from sqlalchemy.orm import Session
 
 from shared.config import settings
-from shared.database.enums import AgentStatus
+from shared.database.enums import CLOSED_STATUSES
 from shared.database.liveness import LiveState, compute_live_state, is_fresh
 from shared.database.models import AgentInstance, Machine
 from shared.database.session import SessionLocal
@@ -435,17 +435,6 @@ def refresh_dashboards(db: Session, registry: PresenceRegistry) -> int:
     return frames
 
 
-# Sessions with no agent by design — nothing about their liveness can change,
-# so a watcher needs no refresh of them.
-_CLOSED_STATUSES = (
-    AgentStatus.COMPLETED,
-    AgentStatus.FAILED,
-    AgentStatus.KILLED,
-    AgentStatus.DISCONNECTED,
-    AgentStatus.DELETED,
-)
-
-
 def refresh_watchers(db: Session, registry: PresenceRegistry) -> int:
     """Push a fresh row, with the server's `live_state`, for every watched
     session that is not closed — to its watcher room only.
@@ -455,8 +444,10 @@ def refresh_watchers(db: Session, registry: PresenceRegistry) -> int:
     does; the verdict has to come from here, on the same cadence as the owner
     refresh. Every watched open session rather than only the live ones: a
     session that just went quiet must reach its watchers as no longer live,
-    or the last "live" they were sent would stand. The set is small — the
-    sessions someone has open or in a shared sidebar group.
+    or the last "live" they were sent would stand. A closed session has no
+    agent, so nothing about its liveness can change. The set is small — the
+    sessions someone has open or in a shared sidebar group, and the ones a
+    running session started.
     """
     watched = connection_manager.watchers()
     if not watched:
@@ -471,7 +462,7 @@ def refresh_watchers(db: Session, registry: PresenceRegistry) -> int:
         db.query(AgentInstance)
         .filter(
             AgentInstance.id.in_(ids),
-            AgentInstance.status.notin_(_CLOSED_STATUSES),
+            AgentInstance.status.notin_(CLOSED_STATUSES),
         )
         .all()
     )

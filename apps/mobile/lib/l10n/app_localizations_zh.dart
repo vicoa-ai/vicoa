@@ -1,5 +1,6 @@
 // ignore: unused_import
 import 'package:intl/intl.dart' as intl;
+
 import 'app_localizations.dart';
 
 // ignore_for_file: type=lint
@@ -2128,6 +2129,45 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sessionActionsRenaming => '正在重命名任务…';
 
   @override
+  String get sessionEventAgentStopped => '还没完成就停止了';
+
+  @override
+  String get sessionEventAsks => '在等待回答';
+
+  @override
+  String get sessionEventFailed => '失败了';
+
+  @override
+  String get sessionEventInterrupted => '被用户停止了';
+
+  @override
+  String get sessionEventKilled => '被终止了';
+
+  @override
+  String get sessionEventLimitOver => '用量已重置，可以继续';
+
+  @override
+  String get sessionEventOffline => '离线了';
+
+  @override
+  String get sessionEventRateLimited => '达到了用量上限';
+
+  @override
+  String get sessionEventRecovered => '恢复在线';
+
+  @override
+  String get sessionEventShowQuestion => '查看问题';
+
+  @override
+  String get sessionEventShowReason => '查看原因';
+
+  @override
+  String get sessionEventShowReply => '查看回复';
+
+  @override
+  String get sessionEventTurnEnded => '完成了这一轮';
+
+  @override
   String get sessionInfoAgent => 'Agent';
 
   @override
@@ -2206,6 +2246,18 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sessionListDeleted => '任务已删除';
+
+  @override
+  String get sessionListStartedBySession => '由另一个任务启动';
+
+  @override
+  String get sessionMessageAnswerFrom => '任务的回答';
+
+  @override
+  String get sessionMessageFrom => '来自任务';
+
+  @override
+  String get sessionMessageUnnamedSender => '另一个任务';
 
   @override
   String get setupReminderNotificationBody =>

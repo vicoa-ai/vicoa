@@ -44,12 +44,17 @@ from shared.database import (
 )
 from protocol.agent_models import normalize_model_entries, visible_entries
 from protocol.self_archive import TURN_END_PARAM
+from protocol.started_sessions import START_ERROR
 from shared.database.agent_instances import (
     archive_after_turn_requested,
     create_agent_instance,
+    forget_open_prompt,
+    note_archived_itself,
+    note_open_prompt,
+    noted_prompt_id,
     request_archive_after_turn,
-    withdraw_archive_after_turn,
 )
+from shared.database.session_messages import asks_the_user
 from shared.database.spawn_requests import queue_spawn_request
 from shared.database.project_matching import (
     resolve_or_create_project_id_for_session,
@@ -89,6 +94,17 @@ from servers.shared.db import (
 )
 from servers.shared.notification_utils import send_message_notifications
 from servers.presence import presence
+from servers.session_messages import open_prompt_id
+from servers.session_starts import (
+    StartRefused,
+    brief_new_session,
+    check_worktree_request,
+    claim_place_in_run,
+    resume_instructions_blocking,
+    resumed_session_id,
+    starter_for,
+)
+from servers.turn_ends import settle_turn_end
 from servers.worktree_naming import start_worktree_naming
 from .auth import get_current_user_id
 from .models import (
@@ -682,10 +698,28 @@ def create_spawn_request_endpoint(
     else:
         request_metadata.pop("prompt", None)
 
-    # Always server-set: a client-sent value never reaches the agent process.
+    # Always server-set: a client-sent value never reaches the daemon.
     request_metadata.pop("system_prompt", None)
     if profile is not None and (profile.system_prompt or "").strip():
         request_metadata["system_prompt"] = profile.system_prompt
+
+    starter: AgentInstance | None = None
+    if request.started_by_session_id is not None:
+        starter = starter_for(db, user_uuid, request.started_by_session_id)
+        if starter is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="The session starting this one was not found",
+            )
+    try:
+        check_worktree_request(request_metadata, machine)
+        if starter is not None:
+            claim_place_in_run(db, starter)
+            brief_new_session(request_metadata, starter, machine)
+    except StartRefused as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=str(exc)
+        ) from exc
 
     # Shared with the human-facing twin in `backend.api.machines` so the two
     # cannot drift again — that drift is what left CLI/agent-started sessions
@@ -701,6 +735,7 @@ def create_spawn_request_endpoint(
         if isinstance(request.metadata, dict)
         else None,
         agent_profile_id=profile.id if profile else None,
+        started_by_session_id=starter.id if starter else None,
     )
 
     # WebSocket spawn-request update to the machine room (§2.5). The
@@ -708,17 +743,20 @@ def create_spawn_request_endpoint(
     # callback closes over plain data, never the ORM row.
     spawn_payload = build_spawn_request_update(spawn_request)
     machine_room = f"user:{user_id}:machine:{machine_id}"
-    after_commit(
-        db,
-        lambda: connection_manager.broadcast_update(
-            user_id, spawn_payload, [machine_room]
-        ),
-    )
-
     response = SpawnSessionResponse(
         request_id=str(spawn_request.id),
         agent_instance_id=str(instance.id),
+        started_by_session_id=str(starter.id) if starter else None,
     )
+
+    def announce() -> None:
+        if response.started_by_session_id is not None:
+            connection_manager.watch_for_starter(
+                response.started_by_session_id, response.agent_instance_id
+            )
+        connection_manager.broadcast_update(user_id, spawn_payload, [machine_room])
+
+    after_commit(db, announce)
     db.commit()
 
     return response
@@ -907,6 +945,14 @@ def update_spawn_request_endpoint(
             )
             if orphan:
                 orphan.status = AgentStatus.FAILED
+                if update.message:
+                    metadata = orphan.instance_metadata
+                    orphan.instance_metadata = {
+                        **(metadata if isinstance(metadata, dict) else {}),
+                        START_ERROR: update.message,
+                    }
+                db.flush()
+                _broadcast_instance_update(db, orphan, user_id)
 
     db.commit()
     return {"success": True}
@@ -926,6 +972,20 @@ async def machine_rpc_endpoint(
     gets `no_handler`, so no separate ownership check is needed.
     """
     if request.method == "spawn-session":
+        resumed_id = resumed_session_id(request.params)
+        instructions = (
+            await run_in_threadpool(
+                resume_instructions_blocking, UUID(user_id), resumed_id
+            )
+            if resumed_id is not None
+            else None
+        )
+        if instructions:
+            metadata = request.params.get("metadata")
+            request.params["metadata"] = {
+                **(metadata if isinstance(metadata, dict) else {}),
+                "system_prompt": instructions,
+            }
         start_worktree_naming(user_id, machine_id, request.params)
     try:
         result = await rpc_router.call(
@@ -1431,7 +1491,7 @@ def _archived_at_turn_end(db: Session, instance: AgentInstance, user_id: str) ->
         return True
     if not archive_after_turn_requested(instance):
         return False
-    withdraw_archive_after_turn(instance)
+    note_archived_itself(instance)
     instance.status = AgentStatus.COMPLETED
     instance.ended_at = datetime.now(timezone.utc)
     _notify_terminate(db, instance.id)
@@ -1524,7 +1584,7 @@ def update_agent_instance_status_endpoint(
             AgentInstance.id == instance_id,
             AgentInstance.user_id == user_uuid,
         )
-        if turn_end:
+        if status_enum == AgentStatus.AWAITING_INPUT:
             query = query.with_for_update()
         instance = query.first()
         # A DELETED instance stays deleted — treated as not found.
@@ -1538,6 +1598,13 @@ def update_agent_instance_status_endpoint(
             status_enum = AgentStatus.COMPLETED
         else:
             instance.status = status_enum
+            if status_enum == AgentStatus.AWAITING_INPUT:
+                # Without `turn_end`: a prompt, a turn cut short, a settings
+                # change, or an older CLI's turn end.
+                if turn_end or open_prompt_id(db, instance) is None:
+                    forget_open_prompt(instance)
+                if noted_prompt_id(instance) is None:
+                    settle_turn_end(db, instance)
             if status_enum == AgentStatus.COMPLETED:
                 instance.ended_at = datetime.now(timezone.utc)
             # Legacy NOTIFY: wakes a listening headless process to exit
@@ -2162,20 +2229,24 @@ async def request_user_input_endpoint(
 
             agent_instance_id = message.agent_instance_id
             notify_content = message.content
-            archived = False
-            if turn_end:
-                locked = (
-                    db.query(AgentInstance)
-                    .filter(
-                        AgentInstance.id == agent_instance_id,
-                        AgentInstance.user_id == user_id,
-                    )
-                    .with_for_update()
-                    .first()
+            locked = (
+                db.query(AgentInstance)
+                .filter(
+                    AgentInstance.id == agent_instance_id,
+                    AgentInstance.user_id == user_id,
                 )
-                archived = locked is not None and _archived_at_turn_end(
-                    db, locked, user_id
-                )
+                .with_for_update()
+                .populate_existing()
+                .one()
+            )
+            archived = turn_end and _archived_at_turn_end(db, locked, user_id)
+            # The terminal wrapper marks its prompts here too, not only the
+            # last message of a turn.
+            is_prompt = asks_the_user(message)
+            if is_prompt:
+                note_open_prompt(locked, message_id)
+            else:
+                forget_open_prompt(locked)
 
             queued_messages: list[Message] | None = []
             should_notify = False
@@ -2184,17 +2255,11 @@ async def request_user_input_endpoint(
                 queued_messages = get_queued_user_messages(
                     db, agent_instance_id, message_id
                 )
-                should_notify = not queued_messages
-            if should_notify:
-                agent_instance = (
-                    db.query(AgentInstance)
-                    .filter(AgentInstance.id == agent_instance_id)
-                    .first()
-                )
-                if agent_instance:
-                    agent_instance.status = AgentStatus.AWAITING_INPUT
+                if not queued_messages:
+                    should_notify = is_prompt or not settle_turn_end(db, locked)
+                    locked.status = AgentStatus.AWAITING_INPUT
                     db.flush()
-                    _broadcast_instance_update(db, agent_instance, user_id)
+                    _broadcast_instance_update(db, locked, user_id)
 
             message_responses = [
                 MessageResponse(

@@ -10,10 +10,11 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ReferenceLink } from '@/components/workspace/reference-link';
 import useSWR from 'swr';
-import { FolderOpen, GitBranch, Laptop, ListCollapse } from 'lucide-react';
+import { FolderOpen, GitBranch, Laptop, ListCollapse, MessageCircle } from 'lucide-react';
 import { AutomationIcon } from '@/components/dashboard/automation-icon';
 
 import { NO_PROJECT_LABEL, ProjectIcon, StatusIcon, TaskIdentifier } from '@/components/dashboard/task-ui';
+import { getSessionTitle } from '@/components/dashboard/session-display';
 import { rpcGitStatus } from '@/components/files-git-panel/rpc';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { RollingNumber } from '@/components/ui/rolling-number';
@@ -28,6 +29,7 @@ import type {
 } from '@/lib/backend-api';
 import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
 import { machineDisplayName } from '@/lib/machine-display';
+import { sessionMessageOf } from '@/lib/session-messages';
 import {
   SUMMARY_CARD_WIDTH,
   SUMMARY_COLUMN_EDGE,
@@ -37,6 +39,7 @@ import {
 } from '@/lib/session-summary';
 import { useCollapsePhase } from '@/lib/hooks/use-collapse-phase';
 import { onLayoutAhead } from '@/lib/layout-motion';
+import { startedBySessionId } from '@/lib/started-sessions';
 import { cn } from '@/lib/utils';
 
 const STORAGE_KEY = 'session-summary-open';
@@ -247,6 +250,7 @@ export function SessionSummaryCard({
   const task = useLinkedTask(instance.task_id ?? null, messageCount);
   const created = useCreatedTasks(instance.id, messageCount).filter((t) => t.id !== task?.id);
   const automation = instance.automation ?? null;
+  const starter = useStarter(instance);
 
   const where: ReactNode[] = [];
   if (project || !projectId) {
@@ -329,6 +333,23 @@ export function SessionSummaryCard({
             ))}
           </>
         )}
+      </div>,
+    );
+  }
+  if (starter) {
+    groups.push(
+      <div key="starter">
+        <Label>Started by</Label>
+        <ReferenceLink
+          kind="session"
+          id={starter.id}
+          onOpenedBeside={onOpenedBeside}
+          title={starter.title}
+          className="flex min-w-0 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 hover:bg-muted"
+        >
+          <MessageCircle className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+          <span className="truncate">{starter.title}</span>
+        </ReferenceLink>
       </div>,
     );
   }
@@ -470,6 +491,21 @@ function useGitSummary(
   }, [machineId, cwd, agentWorking]);
 
   return summary;
+}
+
+/** The sidebar may not hold the starter; its title then comes from what it
+ *  sent. */
+function useStarter(instance: AgentInstanceDetail): { id: string; title: string } | null {
+  const { recentInstances } = useAgentDashboard();
+  const id = startedBySessionId(instance);
+  if (!id) return null;
+  const listed = recentInstances.find((session) => session.id === id);
+  if (listed) return { id, title: getSessionTitle(listed) };
+  for (const message of instance.messages) {
+    const sent = sessionMessageOf(message);
+    if (sent?.fromSessionId === id && sent.title) return { id, title: sent.title };
+  }
+  return { id, title: 'Another session' };
 }
 
 function useMachineName(machineId: string | null): string | null {

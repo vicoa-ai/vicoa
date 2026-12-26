@@ -22,7 +22,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, NamedTuple, Optional
 
 from integrations.headless import auq
 from integrations.headless.permission import PermissionReplyRegistry
@@ -100,6 +100,11 @@ _STATUS_SETTLE_IDLE_SECONDS = 600.0
 _STATUS_WATCHDOG_INTERVAL = 30.0
 
 
+class _OpenQuestion(NamedTuple):
+    frame: Dict[str, Any]
+    takes_free_text: bool
+
+
 class PiRuntimeSession:
     """Drives one ``pi``/``omp`` conversation for one Vicoa agent instance."""
 
@@ -149,6 +154,7 @@ class PiRuntimeSession:
         self._subagents = SubagentTracker()
         self._permission_registry = PermissionReplyRegistry()
         self._auq_registry = auq.AskUserQuestionRegistry()
+        self._open_question: Optional[_OpenQuestion] = None
         self._usage = UsageState()
         self._usage_last_core: Optional[dict] = None
 
@@ -819,6 +825,7 @@ class PiRuntimeSession:
         questions, is_text_mode = ui_requests.build_question(frame)
         request_id = uuid.uuid4().hex
         future = self._auq_registry.create(request_id)
+        self._open_question = _OpenQuestion(frame, is_text_mode)
         metadata = auq.build_metadata(
             questions=questions,
             prompt=auq.ASK_USER_QUESTION_PROMPT_LABEL,
@@ -854,6 +861,7 @@ class PiRuntimeSession:
                 return
         finally:
             self._auq_registry.cancel(request_id)
+            self._open_question = None
         self._respond(
             frame,
             ui_requests.answer_to_response(frame, decoded, is_text_mode=is_text_mode),
@@ -865,15 +873,24 @@ class PiRuntimeSession:
         self.transport.send("extension_ui_response", body)
 
     def try_resolve_pending_reply(self, text: str) -> bool:
-        """Consume ``text`` as a permission reply if one is pending.
+        """Consume ``text`` as the reply to an open permission prompt or question.
 
-        The runner calls this before enqueuing on the turn queue: a permission
-        reply must resolve inline, since the turn awaiting it is exactly what
-        would drain that queue.
+        The runner calls this before enqueuing on the turn queue: a reply must
+        resolve inline, since the turn awaiting it is exactly what would drain
+        that queue. Text an open question has no option for is left to the queue.
         """
-        if text and self._permission_registry.has_pending():
+        if not text:
+            return False
+        if self._permission_registry.has_pending():
             return self._permission_registry.resolve_text(text)
-        return False
+        if self._open_question is None or not self._auq_registry.has_pending():
+            return False
+        question = self._open_question
+        answer = auq.typed_answer(text)
+        response = ui_requests.answer_to_response(
+            question.frame, answer, is_text_mode=question.takes_free_text
+        )
+        return "cancelled" not in response and self._auq_registry.resolve(answer)
 
     async def maybe_route_auq_reply(self, content: str) -> bool:
         decoded = auq.decode_reply(content)

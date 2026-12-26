@@ -33,6 +33,7 @@ from protocol.self_archive import (
     SELF_ARCHIVE,
     SELF_ARCHIVE_AFTER_TURN,
 )
+from protocol.started_sessions import STARTED_BY_SESSION_ID, WORKTREE
 from vicoa.commands._api import RequestError, request, resolve_api_key
 from vicoa.utils import get_project_path
 
@@ -436,6 +437,9 @@ def _cmd_ls(args, api_key: str) -> int:
         params["since"] = since.isoformat()
     if until is not None:
         params["until"] = until.isoformat()
+    started_by = _started_by_filter(args)
+    if started_by is not None:
+        params["started_by"] = started_by
     if getattr(args, "active", False):
         params["active_only"] = "true"
     if getattr(args, "rate_limited", False):
@@ -450,6 +454,15 @@ def _cmd_ls(args, api_key: str) -> int:
     items = data.get("items", []) if isinstance(data, dict) else []
     if (since is not None or until is not None) and isinstance(data, dict):
         items = _apply_window_locally(data, since, until)
+    if started_by is not None:
+        items = [item for item in items if _started_by(item) == started_by]
+        if isinstance(data, dict) and len(items) != len(data.get("items") or []):
+            print(
+                "This Vicoa server doesn't know --started-by; it was applied "
+                "to the page it returned only.",
+                file=sys.stderr,
+            )
+            data["items"] = items
     if getattr(args, "json", False):
         print(_json.dumps(data, indent=2))
     else:
@@ -457,6 +470,27 @@ def _cmd_ls(args, api_key: str) -> int:
             items, total=data.get("total") if isinstance(data, dict) else None
         )
     return 0
+
+
+def _started_by_filter(args) -> Optional[str]:
+    ref = getattr(args, "started_by", None)
+    if ref is None:
+        return None
+    if ref != "me":
+        return _require_session_id(ref)
+    own = _own_session_id()
+    if own is None:
+        print(
+            "--started-by me only works inside a session; pass a session id.",
+            file=sys.stderr,
+        )
+        sys.exit(2)
+    return own
+
+
+def _started_by(item: dict) -> Optional[str]:
+    metadata = item.get("instance_metadata")
+    return metadata.get(STARTED_BY_SESSION_ID) if isinstance(metadata, dict) else None
 
 
 def _apply_window_locally(
@@ -835,18 +869,9 @@ def _send_user_message(args, api_key: str, instance_id: str, content: str) -> di
 
 
 def _cmd_message(args, api_key: str) -> int:
-    """Send an arbitrary message into a session (``vicoa session message``)."""
-    content = (getattr(args, "text", None) or "").strip()
-    if not content:
-        print("Message text is required.", file=sys.stderr)
-        return 2
-    instance_id = _require_session_id(args.session_id)
-    result = _send_user_message(args, api_key, instance_id, content)
-    if getattr(args, "json", False):
-        print(_json.dumps(result, indent=2))
-        return 0
-    print(f"Sent message to session {instance_id}.")
-    return 0
+    from vicoa.commands.session_message import cmd_message
+
+    return cmd_message(args, api_key)
 
 
 def _cmd_continue(args, api_key: str) -> int:
@@ -1721,16 +1746,46 @@ def _cmd_start(args, api_key: str) -> int:
         profile = resolve_profile_by_name(args, api_key, args.agent_profile)
         _apply_profile_defaults(args, profile)
 
+    from vicoa.commands.session_message import read_text
+    from vicoa.commands.session_started import (
+        UNATTENDED_PERMISSION_MODES,
+        can_start_in_new_worktree,
+        worktree_setup_needs_approval,
+    )
+
     agent = (getattr(args, "agent", None) or "claude").strip().lower()
+    starter_id = None if getattr(args, "detached", False) else _own_session_id()
+    if starter_id is not None and not getattr(args, "permission_mode", None):
+        args.permission_mode = UNATTENDED_PERMISSION_MODES.get(agent)
+        if args.permission_mode:
+            print(
+                f"Permission mode: {args.permission_mode}, so that it doesn't wait "
+                "for approvals. Pass --permission-mode to choose another.",
+                file=sys.stderr,
+            )
     metadata = _validate_and_build_metadata(args, agent)
 
     machine = _select_machine(args, api_key, machine_ref)
     machine_id = str(machine["machine_id"])
     _check_effort_on_machine(args, api_key, machine, agent, metadata)
 
-    resolved_dir = _resolve_spawn_directory(
-        directory, machine_id, _local_machine_id(args)
-    )
+    worktree = getattr(args, "worktree", None)
+    if worktree is not None:
+        if not can_start_in_new_worktree(machine):
+            print(
+                f"The Vicoa CLI on {_machine_label(machine)} is too old to start a "
+                "session in a new worktree. Update it there, or create the "
+                "worktree yourself and pass its path with --dir.",
+                file=sys.stderr,
+            )
+            return 1
+        metadata[WORKTREE] = {
+            "new": True,
+            **({"name": worktree.strip()} if worktree.strip() else {}),
+        }
+
+    local_machine_id = _local_machine_id(args)
+    resolved_dir = _resolve_spawn_directory(directory, machine_id, local_machine_id)
     if resolved_dir is None:
         print(
             f"--dir {directory!r} is a relative path, but the session runs on "
@@ -1767,9 +1822,11 @@ def _cmd_start(args, api_key: str) -> int:
     body: dict[str, Any] = {"directory": directory, "agent": agent}
     if profile is not None:
         body["agent_profile_id"] = profile["id"]
-    prompt = getattr(args, "prompt", None)
-    if prompt and prompt.strip():
+    prompt = read_text(getattr(args, "prompt", None))
+    if prompt:
         body["prompt"] = prompt
+    if starter_id is not None:
+        body["started_by_session_id"] = starter_id
     if metadata:
         body["metadata"] = metadata
 
@@ -1817,6 +1874,21 @@ def _cmd_start(args, api_key: str) -> int:
     )
     if final_status is not None:
         print(f"Status: {final_status}.")
+    if worktree is not None:
+        if machine_id == local_machine_id and worktree_setup_needs_approval(directory):
+            print(
+                "Its new worktree starts without the repository's setup commands: "
+                "they aren't approved on this machine. Starting a session in a new "
+                "worktree from the app asks for that."
+            )
+    if starter_id is not None:
+        print(
+            "When it finishes or needs something, that arrives here as a message; "
+            "end your turn rather than wait for it."
+            if result.get("started_by_session_id")
+            else "This Vicoa server is too old to tell it who started it, and won't "
+            "tell you when it finishes; check on it yourself."
+        )
     print(
         f"Track it with `vicoa session get {instance_id}` "
         f"or send input with `vicoa session message {instance_id} '...'`."

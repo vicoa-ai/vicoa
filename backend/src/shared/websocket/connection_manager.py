@@ -104,10 +104,12 @@ class Connection:
     # broadcasts to it are silent no-ops until the socket closes and
     # ConnectionManager.unregister drops it from the room index.
     overflowed: bool = False
-    # Sessions this (user-scoped) connection watches as a grantee — the
-    # instance ids behind its `instance:{id}:watchers` room memberships.
-    # Joined and left at runtime by `watch_instance` / `unwatch_instance`,
-    # unlike `rooms`, which is fixed at hello.
+    # Its hello declared `WATCH_STARTED_CAPABILITY`.
+    watches_started: bool = False
+    # The instance ids behind this connection's `instance:{id}:watchers` room
+    # memberships, joined and left at runtime unlike `rooms`, which is fixed at
+    # hello. A dashboard watches sessions shared with its user (`watch_instance`
+    # / `unwatch_instance`); a runner, the sessions its own one started.
     watching: set[str] = field(default_factory=set)
     # Per-connection access cache for grant-gated reads: instance id →
     # (monotonic time checked, role or None). Owned by `servers.watchers`.
@@ -144,15 +146,16 @@ class Connection:
         incremented, warning logged, `on_overflow` callback invoked. Further
         enqueues are silent no-ops until the socket actually closes.
         """
-        if self.overflowed:
-            return
+        if not self.overflowed:
+            self.run_on_loop(lambda: self._put(frame))
+
+    def run_on_loop(self, callback: Callable[[], object]) -> None:
+        """Now when already on that loop, soon when called from another thread."""
         loop = self.loop
-        if loop is not None and _running_loop_or_none() is not loop:
-            if loop.is_closed():
-                return
-            loop.call_soon_threadsafe(self._put, frame)
-            return
-        self._put(frame)
+        if loop is None or _running_loop_or_none() is loop:
+            callback()
+        elif not loop.is_closed():
+            loop.call_soon_threadsafe(callback)
 
     def _put(self, frame: dict) -> None:
         if self.overflowed:
@@ -281,12 +284,24 @@ class ConnectionManager:
     def has_watchers(self, instance_id: str) -> bool:
         return bool(self._rooms.get(watcher_room(instance_id)))
 
+    def watch_for_starter(self, starter_id: str, instance_id: str) -> None:
+        """Callable from any thread."""
+        for conn in tuple(self._sessions.get(starter_id, ())):
+            if conn.watches_started:
+                conn.run_on_loop(lambda conn=conn: self.watch(conn, instance_id))
+
+    def is_followed_by_starter(self, starter_id: str, instance_id: str) -> bool:
+        return any(
+            instance_id in conn.watching
+            for conn in tuple(self._sessions.get(starter_id, ()))
+        )
+
     def watchers(self) -> dict[str, list[Connection]]:
         """{instance_id: [watching connections]} for every non-empty room."""
         out: dict[str, list[Connection]] = defaultdict(list)
         for conns in self._connections.values():
             for conn in conns:
-                for instance_id in conn.watching:
+                for instance_id in tuple(conn.watching):
                     out[instance_id].append(conn)
         return dict(out)
 
@@ -333,19 +348,23 @@ class ConnectionManager:
         Watcher rooms get the grantee view of the payload (`watcher_view`),
         built once and only when a watcher is actually there — an empty
         watcher room costs a dict lookup. A connection reached through an
-        owner room is never sent the narrowed copy as well.
+        owner room is never sent the narrowed copy as well. The owner's own
+        runners there get the payload as it is.
         """
-        seen = self._fan_out(
-            [r for r in rooms if not is_watcher_room(r)],
-            {"type": "update", "payload": payload},
-        )
-        pending = [
-            conn
-            for room in rooms
-            if is_watcher_room(room)
-            for conn in self._rooms.get(room, ())
-            if conn.connection_id not in seen
-        ]
+        full = {"type": "update", "payload": payload}
+        seen = self._fan_out([r for r in rooms if not is_watcher_room(r)], full)
+        pending: list[Connection] = []
+        for room in rooms:
+            if not is_watcher_room(room):
+                continue
+            for conn in tuple(self._rooms.get(room, ())):
+                if conn.connection_id in seen:
+                    continue
+                if conn.scope == "session-scoped" and conn.user_id == user_id:
+                    seen.add(conn.connection_id)
+                    conn.enqueue(full)
+                else:
+                    pending.append(conn)
         if not pending:
             return
         narrowed = watcher_view(
@@ -456,7 +475,7 @@ class ConnectionManager:
     def _fan_out(self, rooms: list[str], frame: dict) -> set[str]:
         seen: set[str] = set()
         for room in rooms:
-            for conn in self._rooms.get(room, ()):
+            for conn in tuple(self._rooms.get(room, ())):
                 if conn.connection_id not in seen:
                     seen.add(conn.connection_id)
                     conn.enqueue(frame)

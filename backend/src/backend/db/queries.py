@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
+from protocol.started_sessions import STARTED_BY_SESSION_ID
 from shared import access, grantee_view
 
 # Imported by name: several functions below bind a local `access`.
@@ -30,11 +31,18 @@ from shared.database import (
     TaskActivity,
     TaskComment,
 )
-from shared.database.agent_instances import withdraw_archive_after_turn
+from shared.database.agent_instances import (
+    forget_quiet_turn_end,
+    lock_for_metadata,
+    withdraw_archive_after_turn,
+)
 from shared.database.liveness import LiveState, compute_live_state, is_fresh
 from shared.database.automation_models import Automation, AutomationRun
+from shared.database.session_messages import written_by_a_session
+from shared.database.session_runs import sessions_below
 from shared.hooks import CAPABILITY_GRANT_WRITE, run_user_delete_hooks
 from sqlalchemy import (
+    ColumnElement,
     case,
     cast,
     desc,
@@ -583,6 +591,7 @@ def get_all_agent_instances(
     caller_instance_id: UUID | str | None = None,
     started_after: datetime | None = None,
     started_before: datetime | None = None,
+    started_by: UUID | None = None,
 ) -> tuple[list[AgentInstanceResponse], int]:
     """Get agent instances for a user based on requested visibility scope.
 
@@ -605,6 +614,8 @@ def get_all_agent_instances(
     flag-and-continue its own runs — while leaving other automations' and users'
     rate-limited sessions visible (and continuable). A human/manual caller (no
     id, or an id not tied to an automation) sees everything.
+
+    ``started_by`` keeps the sessions another session started itself.
     """
 
     scope = (scope or "me").lower()
@@ -630,6 +641,12 @@ def get_all_agent_instances(
         query = query.filter(AgentInstance.started_at >= _naive_utc(started_after))
     if started_before is not None:
         query = query.filter(AgentInstance.started_at < _naive_utc(started_before))
+
+    if started_by is not None:
+        query = query.filter(
+            AgentInstance.instance_metadata[STARTED_BY_SESSION_ID].astext
+            == str(started_by)
+        )
 
     if rate_limited_only:
         cutoff = datetime.now(timezone.utc) - _RATE_LIMIT_MAX_AGE
@@ -725,9 +742,13 @@ def get_user_activity(
     - ``total_user_messages``: all-time count of user-sent messages.
     - ``total_sessions``: all-time session count.
 
-    Both message counts read only USER rows, through the partial index
-    ``ix_messages_user_instance_created``, so they cost what the user typed,
-    not what their agents wrote. Keep them to ``count(*)`` and ``created_at``:
+    A message another agent session wrote is stored as a USER message too. It is
+    not the user's activity, so those are counted apart and taken off.
+
+    The message counts read only USER rows, through the partial indexes
+    ``ix_messages_user_instance_created`` and
+    ``ix_messages_from_session_instance_created``, so they cost what the user
+    typed, not what their agents wrote. Keep them to ``count(*)`` and ``created_at``:
     any other message column, ``count(Message.id)`` included, is not in that
     index, and needing one reads the table row behind every entry again.
     There is no all-messages total any more: counting the agents' messages too
@@ -738,29 +759,40 @@ def get_user_activity(
     ``to_char`` directly.
     """
     day_expr = func.to_char(Message.created_at, "YYYY-MM-DD")
-    daily_query = (
-        db.query(day_expr.label("day"), func.count().label("n"))
-        .select_from(Message)
-        .join(AgentInstance, Message.agent_instance_id == AgentInstance.id)
-        .filter(
-            AgentInstance.user_id == user_id,
-            Message.sender_type == SenderType.USER,
-        )
-    )
-    if since is not None:
-        daily_query = daily_query.filter(Message.created_at >= since)
-    daily = {row.day: int(row.n) for row in daily_query.group_by(day_expr).all()}
 
-    total_user_messages = (
-        db.query(func.count())
-        .select_from(Message)
-        .join(AgentInstance, Message.agent_instance_id == AgentInstance.id)
-        .filter(
-            AgentInstance.user_id == user_id,
-            Message.sender_type == SenderType.USER,
+    def _daily(*extra: ColumnElement[bool]) -> dict[str, int]:
+        query = (
+            db.query(day_expr.label("day"), func.count().label("n"))
+            .select_from(Message)
+            .join(AgentInstance, Message.agent_instance_id == AgentInstance.id)
+            .filter(
+                AgentInstance.user_id == user_id,
+                Message.sender_type == SenderType.USER,
+                *extra,
+            )
         )
-        .scalar()
-    )
+        if since is not None:
+            query = query.filter(Message.created_at >= since)
+        return {row.day: int(row.n) for row in query.group_by(day_expr).all()}
+
+    def _total(*extra: ColumnElement[bool]) -> int:
+        count = (
+            db.query(func.count())
+            .select_from(Message)
+            .join(AgentInstance, Message.agent_instance_id == AgentInstance.id)
+            .filter(
+                AgentInstance.user_id == user_id,
+                Message.sender_type == SenderType.USER,
+                *extra,
+            )
+            .scalar()
+        )
+        return int(count or 0)
+
+    from_sessions = _daily(written_by_a_session())
+    typed = {day: count - from_sessions.get(day, 0) for day, count in _daily().items()}
+    daily = {day: count for day, count in typed.items() if count > 0}
+    total_user_messages = _total() - _total(written_by_a_session())
 
     total_sessions = (
         db.query(func.count(AgentInstance.id))
@@ -770,7 +802,7 @@ def get_user_activity(
 
     return {
         "daily": daily,
-        "total_user_messages": int(total_user_messages or 0),
+        "total_user_messages": total_user_messages,
         "total_sessions": int(total_sessions or 0),
     }
 
@@ -1198,6 +1230,8 @@ _TERMINAL_STATUSES = frozenset(
     }
 )
 
+_STOP_RUN_PASSES = 5
+
 # String values of terminal statuses — used by SSE generators for status-string comparison.
 TERMINAL_STATUS_VALUES: frozenset[str] = frozenset(s.value for s in _TERMINAL_STATUSES)
 
@@ -1216,7 +1250,7 @@ def _notify_terminate(db: Session, instance_id: UUID) -> None:
         )
 
 
-def _get_managed_instance(
+def get_managed_instance(
     db: Session, instance_id: UUID, user_id: UUID, *, load_agent_type: bool = False
 ) -> AgentInstance | None:
     """Load a session the caller may *manage* — rename, pin, archive, delete,
@@ -1241,13 +1275,18 @@ def update_instance_status(
 ) -> AgentInstanceResponse | None:
     """Update an agent instance status (archive/complete). Owner or project admin."""
 
-    instance = _get_managed_instance(db, instance_id, user_id)
+    instance = get_managed_instance(db, instance_id, user_id)
     if not instance:
         return None
 
     # Do not allow updating DELETED instances - they should stay deleted
     if instance.status == AgentStatus.DELETED:
         return None
+
+    # Marked unread: the user wants to come back to it, however its turn ended.
+    if new_status == AgentStatus.AWAITING_INPUT:
+        lock_for_metadata(db, instance)
+        forget_quiet_turn_end(instance)
 
     # Update status
     instance.status = new_status
@@ -1279,6 +1318,38 @@ def update_instance_status(
     message_stats = _get_instance_message_stats(db, [instance.id])
 
     return format_agent_instance(instance, message_stats)
+
+
+def archive_sessions_below(
+    db: Session, instance_id: UUID, user_id: UUID
+) -> list[tuple[UUID, UUID | None]]:
+    """Archive every open session that ``instance_id`` started, and those
+    started in turn, as far as the caller may manage them. Commits, and returns
+    the id and the linked task of each."""
+    starter = get_managed_instance(db, instance_id, user_id)
+    if starter is None:
+        return []
+    archived: list[tuple[UUID, UUID | None]] = []
+    # A session can still start one while the rest are being archived.
+    for _ in range(_STOP_RUN_PASSES):
+        found = [
+            session
+            for member in sessions_below(db, starter)
+            if member.status not in _TERMINAL_STATUSES
+            and (session := db.get(AgentInstance, member.id)) is not None
+            and access.role_at_least(
+                access.instance_role(db, user_id, session), "admin"
+            )
+        ]
+        for session in found:
+            session.status = AgentStatus.COMPLETED
+            session.ended_at = datetime.now(timezone.utc)
+            _notify_terminate(db, session.id)
+        archived.extend((session.id, session.task_id) for session in found)
+        db.commit()
+        if not found:
+            break
+    return archived
 
 
 def mark_instance_completed(
@@ -1506,7 +1577,7 @@ def delete_user_account(db: Session, user_id: UUID) -> None:
 def delete_agent_instance(db: Session, instance_id: UUID, user_id: UUID) -> bool:
     """Soft delete an agent instance. Owner or project admin."""
 
-    instance = _get_managed_instance(db, instance_id, user_id)
+    instance = get_managed_instance(db, instance_id, user_id)
 
     if not instance:
         return False
@@ -1529,7 +1600,7 @@ def update_agent_instance_name(
 ) -> AgentInstanceResponse | None:
     """Rename an agent instance. Owner or project admin."""
 
-    instance = _get_managed_instance(db, instance_id, user_id, load_agent_type=True)
+    instance = get_managed_instance(db, instance_id, user_id, load_agent_type=True)
 
     if not instance:
         return None
@@ -1555,7 +1626,7 @@ def update_agent_instance_pinned(
     so the shared pin order remains stable across redundant client requests.
     """
 
-    instance = _get_managed_instance(db, instance_id, user_id, load_agent_type=True)
+    instance = get_managed_instance(db, instance_id, user_id, load_agent_type=True)
 
     if not instance:
         return None
@@ -1584,7 +1655,7 @@ def link_instance_to_task(
     """
     from .task_queries import get_task
 
-    instance = _get_managed_instance(db, instance_id, user_id, load_agent_type=True)
+    instance = get_managed_instance(db, instance_id, user_id, load_agent_type=True)
     if instance is None:
         return None
     if task_id is not None:
@@ -1618,7 +1689,7 @@ def move_instance_to_project(
     """
     from .task_queries import get_accessible_project
 
-    instance = _get_managed_instance(db, instance_id, user_id, load_agent_type=True)
+    instance = get_managed_instance(db, instance_id, user_id, load_agent_type=True)
     if instance is None:
         return None
     if project_id is not None:
@@ -2125,6 +2196,19 @@ def cancel_user_message(db: Session, message_id: UUID) -> bool:
     result = db.execute(stmt)
     db.flush()
     return result.rowcount > 0
+
+
+def cancel_queued_session_messages(db: Session, instance_id: UUID) -> list[Message]:
+    waiting = db.scalars(
+        select(Message.id).where(
+            Message.agent_instance_id == instance_id,
+            Message.sender_type == SenderType.USER,
+            written_by_a_session(),
+            Message.message_metadata[("queue", "status")].astext == "queued",
+        )
+    ).all()
+    cancelled = [id_ for id_ in waiting if cancel_user_message(db, id_)]
+    return list(db.scalars(select(Message).where(Message.id.in_(cancelled))))
 
 
 def steer_user_message(db: Session, message_id: UUID) -> bool:

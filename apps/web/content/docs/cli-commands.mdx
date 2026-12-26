@@ -173,6 +173,7 @@ vicoa session start --dir ~/projects/api \
 |---|---|---|
 | `--machine <ID\|NAME>` | this host's daemon | Target machine: full id, or a display-name/hostname substring (`--list-machines` to see them) |
 | `--dir <PATH>` | — (**required**) | Directory on the target machine to start the session in |
+| `--worktree [NAME]` | — | Start in a new git worktree of that directory's repository, on a new branch (`NAME`, or a made-up one). The machine's daemon creates it, so it works on another machine too |
 | `--allow-offline` | off | Queue the request even if the daemon looks offline (it runs when the daemon next reconnects) |
 
 **What to run**
@@ -185,8 +186,9 @@ vicoa session start --dir ~/projects/api \
 | `--permission-mode <mode>` | agent default | Permission mode (claude/codex/ACP agents) |
 | `--opencode-mode <build\|plan>` | — | OpenCode agent mode (opencode only) |
 | `--name <text>` | — | Name for the new session |
-| `--prompt <text>` | — | Optional first user message; omit to start the session blank |
+| `--prompt <text>` | — | Optional first user message; omit to start the session blank. `-` reads it from standard input |
 | `--task <TASK_UUID>` | — | Link the new session to a task (full UUID, from `vicoa task ls`) |
+| `--detached` | off | When a session runs this command: start an independent session (see [below](#one-session-starting-another)) |
 
 **Kick-off & discovery**
 
@@ -219,6 +221,20 @@ Track it with `vicoa session get inst-123` or send input with `vicoa session mes
 
 Add `--wait` when you want the command to block until the session is actually `ACTIVE` (or surfaces the error the daemon reported) instead of returning as soon as the request is accepted.
 
+#### One session starting another
+
+An agent can hand part of its work to other sessions: ask it to, and it runs `vicoa session start` itself. Any agent can start any other, on any of your machines, so a Claude Code session on your laptop can give a job to Codex on your desktop.
+
+- **They report back.** The new session is told who started it and sends its result there as a message. The session that started it can end its turn, and is woken when the other one reports, finishes, asks something, fails, or when its computer goes offline and comes back.
+- **You see it as one piece of work.** The sessions are listed under the one that started them, and messages between sessions look different from what you typed. You get a notification when the whole thing is done, not for every part.
+- **They don't wait for approvals.** Without `--permission-mode`, a session started this way uses its agent's mode that doesn't stop to ask, where it has one: `auto` for Claude Code, full access for Codex. Pass a mode to choose another. When one does ask, you are notified as usual, and either you or the session that started it can answer.
+- **There is a limit.** At most 6 sessions of one run (the first session and everything started from it) can be running at once. A start over that is refused until one finishes.
+- **Stop run**, in the menu of the session that started them, interrupts it and archives every session below it.
+
+With `--detached` the new session is independent: it isn't told to report back, and it isn't listed under the one that started it. Sessions you start yourself, in a terminal or in the app, are not affected by any of this.
+
+[Install the Vicoa CLI skill](https://github.com/vicoa-ai/vicoa/tree/main/skills#install) so that your agent knows how to do this well.
+
 ### vicoa session ls
 
 List your sessions, newest first.
@@ -238,6 +254,7 @@ vicoa session ls --json
 |---|---|---|
 | `--active` | off | Only sessions still running |
 | `--rate-limited` | off | Only sessions a rate-limit window is currently blocking (adds a `RESET` column showing when each unblocks) |
+| `--started-by ID\|me` | | Only the sessions that session started. `me` is the session the command runs in |
 | `--since WHEN` | | Only sessions started at or after `WHEN` |
 | `--until WHEN` | | Only sessions started before `WHEN` |
 | `--limit N` | 50 | Max sessions to return (1–100) |
@@ -342,6 +359,14 @@ vicoa session message <SESSION_ID> "run the tests and fix any failures"
 ```
 
 If the target machine is offline the message can't be delivered — retry once its daemon is back.
+
+Run by an agent inside a session, the message is written by that session: the other agent sees which session it is from, and the app shows it apart from what you typed. It is kept even when it can't be delivered now, and a session whose agent has stopped is started again to read it.
+
+| Flag | Meaning |
+|---|---|
+| `-` as the text | Read the text from standard input |
+| `--answer <PROMPT_ID>` | Inside a session: answer the other session's open prompt or question. The text is the option to choose. Refused once the prompt is no longer open |
+| `--as-user` | Inside a session: send it as you, without naming the session |
 
 ### vicoa session continue
 

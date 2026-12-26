@@ -23,6 +23,8 @@ import { useChanged } from '@/lib/hooks/use-changed';
 import { CONTROL_COMMAND_JSON_REGEX, isControlEnvelope } from '@/lib/control-messages';
 import { useFindHighlight } from '@/components/dashboard/chat-find-context';
 import { splitInlineReasoning } from '@/lib/inline-reasoning';
+import { SessionMessageRow } from '@/components/dashboard/session-message';
+import { sessionMessageOf } from '@/lib/session-messages';
 
 export type UiAgentType = 'claude' | 'codex' | 'opencode';
 
@@ -33,6 +35,8 @@ const USER_SENDER_TYPES = new Set(['user', 'human', 'USER', 'HUMAN']);
  * applies.
  */
 export function getMessageVisibleText(message: MessageResponse): string {
+  const fromSession = sessionMessageOf(message);
+  if (fromSession) return fromSession.body;
   const { content } = extractMessageOptions(message.content);
   if (USER_SENDER_TYPES.has(message.sender_type)) {
     return formatTaskNotifications(stripPermissionModeCommandTokens(content) || content);
@@ -156,6 +160,19 @@ export const MessageItem = memo(function MessageItem({ message, onOptionClick, o
   const findHit = !!findQuery && getMessageFindText(message).toLowerCase().includes(findQuery.toLowerCase());
   const isFindActive = findHit && activeKey === message.id;
   const turnFilesArrive = useChanged(turnFiles !== undefined);
+
+  const fromSession = sessionMessageOf(message);
+  if (fromSession) {
+    return (
+      <SessionMessageRow
+        message={fromSession}
+        createdAt={message.created_at}
+        agentType={agentType}
+        findQuery={findHit ? findQuery : undefined}
+        isFindActive={isFindActive}
+      />
+    );
+  }
 
   const hasAnsi = isUser && hasAnsiCodes(userVisibleContent);
 

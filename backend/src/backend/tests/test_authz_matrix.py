@@ -749,6 +749,12 @@ ENDPOINTS: list[Endpoint] = [
         ),
     ),
     Endpoint(
+        "POST /agent-instances/{id}/stop-run",
+        "sessions",
+        "admin",
+        lambda c, w: c.post(f"/api/v1/agent-instances/{w.instance.id}/stop-run"),
+    ),
+    Endpoint(
         "DELETE /agent-instances/{id}",
         "sessions",
         "admin",
@@ -1104,6 +1110,7 @@ def test_every_dashboard_route_is_in_the_matrix_or_owner_only():
         "/agent-instances/{instance_id}/messages/{message_id}/cancel": "/agent-instances/{id}/messages/{mid}/cancel",
         "/agent-instances/{instance_id}/messages/{message_id}/steer": "/agent-instances/{id}/messages/{mid}/steer",
         "/agent-instances/{instance_id}/status": "/agent-instances/{id}/status",
+        "/agent-instances/{instance_id}/stop-run": "/agent-instances/{id}/stop-run",
         "/agent-instances/{instance_id}/access": "/agent-instances/{id}/access",
         "/agent-instances/{instance_id}/access/{access_id}": "/agent-instances/{id}/access/{aid}",
         "/projects/{project_id}/grants": "/projects/{id}/grants",

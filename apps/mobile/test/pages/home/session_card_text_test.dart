@@ -119,4 +119,9 @@ void main() {
       expect(sessionCardRow1(session(agentType: 'Claude')), 'Claude Code');
     });
   });
+
+  test('a message from another session is previewed without its header line', () {
+    const header = '[From agent session "Fix login" (7a3c0f5e-2222-4444-8888-0123456789ab)]';
+    expect(sessionCardRow1(session(latestMessage: '$header\nTests pass.')), '↪ Fix login: Tests pass.');
+  });
 }

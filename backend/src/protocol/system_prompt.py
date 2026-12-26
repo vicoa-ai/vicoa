@@ -15,9 +15,10 @@ Why each agent lands where it does:
 ``SDK_APPEND``      Claude's Agent SDK takes ``system_prompt={"type": "preset",
                     "preset": "claude_code", "append": ...}`` — a real system
                     prompt layered onto the stock Claude Code preset.
-``COLLAB_SETTINGS`` codex's app-server ``CollaborationMode.Settings`` struct has
-                    a ``developer_instructions`` field. It already existed and
-                    was simply never populated.
+``THREAD_PARAM``    codex's app-server takes ``developerInstructions`` when a
+                    thread starts or resumes. The ``developer_instructions`` of a
+                    turn's ``CollaborationMode.Settings`` is no substitute: codex
+                    accepts it and never shows it to the model (0.176.0).
 ``CLI_FLAG``        pi/omp expose ``--append-system-prompt <text>``.
 ``PROMPT_PREFIX``   ACP has no system-prompt slot in v1 **or** v2 (``session/new``
                     is cwd / mcpServers / additionalDirectories / _meta, and no
@@ -48,8 +49,9 @@ class SystemPromptTransport(str, Enum):
 
     #: Claude Agent SDK ``ClaudeAgentOptions.system_prompt``'s ``append`` member.
     SDK_APPEND = "sdk_append"
-    #: codex app-server ``CollaborationMode.Settings.developer_instructions``.
-    COLLAB_SETTINGS = "collab_settings"
+    #: codex app-server ``developerInstructions`` on ``thread/start`` and
+    #: ``thread/resume``.
+    THREAD_PARAM = "thread_param"
     #: A CLI flag on the agent binary (pi/omp ``--append-system-prompt``).
     CLI_FLAG = "cli_flag"
     #: A leading text block prepended to every ACP ``session/prompt``.
@@ -62,7 +64,7 @@ class SystemPromptTransport(str, Enum):
 #: rather than silently losing them.
 TRANSPORT_BY_AGENT: dict[str, SystemPromptTransport] = {
     "claude": SystemPromptTransport.SDK_APPEND,
-    "codex": SystemPromptTransport.COLLAB_SETTINGS,
+    "codex": SystemPromptTransport.THREAD_PARAM,
     "pi": SystemPromptTransport.CLI_FLAG,
     "omp": SystemPromptTransport.CLI_FLAG,
 }

@@ -2,6 +2,7 @@ from enum import Enum
 from uuid import UUID
 import json
 import logging
+from collections.abc import Sequence
 from typing import AsyncGenerator
 import asyncio
 
@@ -48,10 +49,12 @@ from ..db import (
 )
 from ..models import (
     AgentInstanceDetail,
+    ArchivedSession,
     PaginatedAgentInstanceResponse,
     AgentInstanceResponse,
     AgentTypeOverview,
     MessageResponse,
+    StopRunResponse,
     UserMessageRequest,
     InstanceShareCreateRequest,
     InstanceShareResponse,
@@ -68,16 +71,24 @@ from shared.websocket import (
 from shared.websocket.protocol import watcher_room
 from ..broadcast_bridge import post_broadcast
 from ..db.queries import (
+    archive_sessions_below,
     bind_attachments_to_message,
+    cancel_queued_session_messages,
     cancel_user_message,
     create_user_message_with_access,
     get_instance_and_access,
+    get_managed_instance,
     steer_user_message,
 )
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["agents"])
+
+#: What the clients' Stop button sends.
+_INTERRUPT = "Stop current task. " + json.dumps(
+    {"type": "control", "setting": "interrupt"}
+)
 
 
 @router.get("/agent-types", response_model=list[AgentTypeOverview])
@@ -350,6 +361,92 @@ def remove_instance_access(
         raise HTTPException(status_code=403, detail=str(e)) from e
 
 
+def _session_rooms(owner_id: UUID, instance_id: UUID) -> list[str]:
+    """Rooms are keyed by the session's OWNER, not by who is acting: what a
+    collaborator does has to reach the owner's open clients, and everyone else
+    it is shared with through the watcher room."""
+    return [
+        f"user:{owner_id}:user-scoped",
+        f"user:{owner_id}:session:{instance_id}",
+        watcher_room(str(instance_id)),
+    ]
+
+
+def _announce_message_change(db: Session, message: Message, owner_id: UUID) -> None:
+    payload = build_message_update(message)
+    rooms = _session_rooms(owner_id, message.agent_instance_id)
+    after_commit(db, lambda: post_broadcast(str(owner_id), payload, rooms))
+
+
+def _write_user_message(
+    db: Session,
+    instance_id: UUID,
+    sender: User,
+    content: str,
+    attachment_ids: Sequence[UUID] = (),
+) -> MessageResponse:
+    """Store a message from ``sender`` and announce it once the caller commits."""
+    # `create_user_message_with_access` unconditionally flips the
+    # instance to ACTIVE as part of creating the message (see below), so
+    # the pre-existing status must be captured *before* that call — it's
+    # the only way to tell whether the agent was already busy (this
+    # message queues behind its current turn) or idle/awaiting input
+    # (this message becomes the next thing it processes).
+    prior_status = (
+        db.query(AgentInstance.status).filter(AgentInstance.id == instance_id).scalar()
+    )
+    message = create_user_message_with_access(
+        db=db,
+        instance_id=instance_id,
+        user_id=sender.id,
+        content=content,
+        mark_as_read=False,
+    )
+    if attachment_ids:
+        # Stamps message_metadata["attachments"] pre-commit so the
+        # response and broadcast envelope below both carry it.
+        bind_attachments_to_message(
+            db=db,
+            attachment_ids=list(attachment_ids),
+            user_id=sender.id,
+            message=message,
+        )
+    # A persist-only artifact (the AskUserQuestion "Q:/A:" answer summary,
+    # "Declined to answer") is a record of something the user already did,
+    # not input waiting for the agent: every runner acks it without ever
+    # marking it consumed. Stamped `queued`, it would stay pending forever,
+    # and the clients keep pending user messages out of the transcript and
+    # control messages out of the queue bar, so the answer vanished. The
+    # session reads ACTIVE while a question is open whenever the agent
+    # posts anything after the prompt.
+    if prior_status == AgentStatus.ACTIVE and not is_persist_only_message(content):
+        md = dict(message.message_metadata or {})
+        md["queue"] = {"status": "queued"}
+        message.message_metadata = md
+        attributes.flag_modified(message, "message_metadata")
+    # Snapshot all ORM attributes before commit — expire_on_commit makes
+    # attribute access after commit unsafe (§2.7).
+    response = MessageResponse(
+        id=str(message.id),
+        content=message.content,
+        sender_type=message.sender_type.value,
+        sender_user_id=str(sender.id),
+        sender_user_email=sender.email,
+        sender_user_display_name=sender.display_name,
+        created_at=message.created_at,
+        requires_user_input=message.requires_user_input,
+        message_metadata=message.message_metadata,
+    )
+    payload = build_new_message_update(message)
+    owner_id = (
+        db.query(AgentInstance.user_id).filter(AgentInstance.id == instance_id).scalar()
+        or sender.id
+    )
+    rooms = _session_rooms(owner_id, instance_id)
+    after_commit(db, lambda: post_broadcast(str(owner_id), payload, rooms))
+    return response
+
+
 @router.post("/agent-instances/{instance_id}/messages", response_model=MessageResponse)
 def create_user_message_endpoint(
     instance_id: UUID,
@@ -359,83 +456,14 @@ def create_user_message_endpoint(
     db: Session = Depends(get_db),
 ):
     """Send a message to an agent instance (answers questions or provides feedback)"""
-    user_id = current_user.id
     try:
         attachment_uuids = [UUID(a) for a in request.attachment_ids]
     except ValueError:
         raise HTTPException(status_code=400, detail="Invalid attachment id")
     try:
-        # `create_user_message_with_access` unconditionally flips the
-        # instance to ACTIVE as part of creating the message (see below), so
-        # the pre-existing status must be captured *before* that call — it's
-        # the only way to tell whether the agent was already busy (this
-        # message queues behind its current turn) or idle/awaiting input
-        # (this message becomes the next thing it processes).
-        prior_status = (
-            db.query(AgentInstance.status)
-            .filter(AgentInstance.id == instance_id)
-            .scalar()
+        response = _write_user_message(
+            db, instance_id, current_user, request.content, attachment_uuids
         )
-        message = create_user_message_with_access(
-            db=db,
-            instance_id=instance_id,
-            user_id=user_id,
-            content=request.content,
-            mark_as_read=False,
-        )
-        if attachment_uuids:
-            # Stamps message_metadata["attachments"] pre-commit so the
-            # response and broadcast envelope below both carry it.
-            bind_attachments_to_message(
-                db=db,
-                attachment_ids=attachment_uuids,
-                user_id=user_id,
-                message=message,
-            )
-        # A persist-only artifact (the AskUserQuestion "Q:/A:" answer summary,
-        # "Declined to answer") is a record of something the user already did,
-        # not input waiting for the agent: every runner acks it without ever
-        # marking it consumed. Stamped `queued`, it would stay pending forever,
-        # and the clients keep pending user messages out of the transcript and
-        # control messages out of the queue bar, so the answer vanished. The
-        # session reads ACTIVE while a question is open whenever the agent
-        # posts anything after the prompt.
-        if prior_status == AgentStatus.ACTIVE and not is_persist_only_message(
-            request.content
-        ):
-            md = dict(message.message_metadata or {})
-            md["queue"] = {"status": "queued"}
-            message.message_metadata = md
-            attributes.flag_modified(message, "message_metadata")
-        # Snapshot all ORM attributes before commit — expire_on_commit makes
-        # attribute access after commit unsafe (§2.7).
-        response = MessageResponse(
-            id=str(message.id),
-            content=message.content,
-            sender_type=message.sender_type.value,
-            sender_user_id=str(user_id),
-            sender_user_email=current_user.email,
-            sender_user_display_name=current_user.display_name,
-            created_at=message.created_at,
-            requires_user_input=message.requires_user_input,
-            message_metadata=message.message_metadata,
-        )
-        payload = build_new_message_update(message)
-        # Rooms are keyed by the session's OWNER, not the sender: a
-        # collaborator's message has to reach the owner's open clients, and
-        # everyone else it is shared with through the watcher room.
-        owner_id = (
-            db.query(AgentInstance.user_id)
-            .filter(AgentInstance.id == instance_id)
-            .scalar()
-            or user_id
-        )
-        rooms = [
-            f"user:{owner_id}:session:{instance_id}",
-            f"user:{owner_id}:user-scoped",
-            watcher_room(str(instance_id)),
-        ]
-        after_commit(db, lambda: post_broadcast(str(owner_id), payload, rooms))
         db.commit()
 
         def update_title_with_session():
@@ -503,14 +531,7 @@ def cancel_queued_message_endpoint(
         # cannot have vanished between the two queries in the same
         # transaction — the `is not None` narrowing is for pyright.
         assert fresh is not None
-        payload = build_message_update(fresh)
-        owner_id = instance.user_id
-        rooms = [
-            f"user:{owner_id}:user-scoped",
-            f"user:{owner_id}:session:{instance_id}",
-            watcher_room(str(instance_id)),
-        ]
-        after_commit(db, lambda: post_broadcast(str(owner_id), payload, rooms))
+        _announce_message_change(db, fresh, instance.user_id)
     db.commit()
     return {"cancelled": cancelled}
 
@@ -557,14 +578,7 @@ def steer_queued_message_endpoint(
     if steered:
         fresh = db.query(Message).filter(Message.id == message_id).first()
         assert fresh is not None
-        payload = build_message_update(fresh)
-        owner_id = instance.user_id
-        rooms = [
-            f"user:{owner_id}:user-scoped",
-            f"user:{owner_id}:session:{instance_id}",
-            watcher_room(str(instance_id)),
-        ]
-        after_commit(db, lambda: post_broadcast(str(owner_id), payload, rooms))
+        _announce_message_change(db, fresh, instance.user_id)
     db.commit()
     return {"steered": steered}
 
@@ -798,6 +812,40 @@ def update_agent_status(
 
     _bridge_instance_update(db, instance_id, current_user.id)
     return result
+
+
+@router.post(
+    "/agent-instances/{instance_id}/stop-run",
+    response_model=StopRunResponse,
+)
+def stop_run_endpoint(
+    instance_id: UUID,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> StopRunResponse:
+    """Interrupt a session and archive every open session it started, and those
+    started in turn. The session itself stays open. Owner or project admin."""
+    starter = get_managed_instance(db, instance_id, current_user.id)
+    if starter is None or starter.status == AgentStatus.DELETED:
+        raise HTTPException(status_code=404, detail="Agent instance not found")
+
+    # What they have already sent it would start its next turn.
+    for message in cancel_queued_session_messages(db, instance_id):
+        _announce_message_change(db, message, starter.user_id)
+    if starter.status == AgentStatus.ACTIVE:
+        _write_user_message(db, instance_id, current_user, _INTERRUPT)
+
+    # Last, so that the starter can't hand the work out again. Commits the
+    # messages above too.
+    archived = archive_sessions_below(db, instance_id, current_user.id)
+    for session_id, _ in archived:
+        _bridge_instance_update(db, session_id, current_user.id)
+    return StopRunResponse(
+        archived=[
+            ArchivedSession(id=str(id_), task_id=str(task_id) if task_id else None)
+            for id_, task_id in archived
+        ]
+    )
 
 
 @router.delete("/agent-instances/{instance_id}")

@@ -36,6 +36,17 @@ function bodyOf(text: string): string {
 }
 
 describe('buildForkTranscript', () => {
+  test('says which session a message came from', () => {
+    const content = '[From agent session "Review" (7d0b0f0e-4a51-4c55-9f0c-2f6f5a0d9a11)]\nTwo issues.';
+    const sent = { ...user('s1', content), message_metadata: { from_session_id: '7d0b0f0e-4a51-4c55-9f0c-2f6f5a0d9a11' } };
+    const { text } = buildForkTranscript({
+      messages: [sent, agent('a1', 'Fixing both.')],
+      boundaryMessageId: 'a1',
+      agentType: 'claude',
+    });
+    expect(bodyOf(text)).toContain(content);
+  });
+
   test('stops at the boundary message, inclusive', () => {
     const { text, messageCount, omittedCount } = buildForkTranscript({
       messages: transcript,

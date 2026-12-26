@@ -6,6 +6,7 @@ catch-up buffer that holds live `new-message` frames until the
 """
 
 import json
+from unittest.mock import Mock
 
 import pytest
 
@@ -384,3 +385,98 @@ def test_session_connect_and_serve_returns_silently_on_non_4401_close() -> None:
     for code in (None, 1001, 1006, 1008, 4400, 4403):
         socket = _FakeSocket(incoming=[], close_code=code)
         _client(socket)._connect_and_serve()  # returns, not raises
+
+
+def _update(body: dict) -> dict:
+    return {"type": "update", "payload": {"body": body}}
+
+
+def test_frames_of_a_watched_session_stay_out_of_this_one() -> None:
+    """A watched session's output must not reach this agent, move this
+    session's reconnect cursor, or stop this session when that one ends."""
+    messages: list[dict] = []
+    rows: list[dict] = []
+    watcher = Mock()
+    client = SessionMessagesWsClient(
+        ws_url="wss://agents.example/ws",
+        api_key="k",
+        instance_id="mine",
+        on_user_message=messages.append,
+        on_message_update=messages.append,
+        on_instance_update=rows.append,
+        started_sessions=watcher,
+    )
+    client._buffer.complete_fetch([])
+
+    theirs = [
+        {"t": "new-message", "id": "m1", "instance_id": "other", "created_at": "9"},
+        {"t": "message-update", "id": "m1", "instance_id": "other"},
+        {"t": "instance-update", "id": "other", "status": "COMPLETED"},
+    ]
+    for body in theirs:
+        client._handle_frame(_update(body), None)
+
+    assert (messages, rows, client.watermark) == ([], [], None)
+    assert [
+        call.args[0] for call in watcher.on_other_session_frame.call_args_list
+    ] == theirs
+
+    client._handle_frame(
+        _update(
+            {"t": "new-message", "id": "m2", "instance_id": "MINE", "created_at": "1"}
+        ),
+        None,
+    )
+    client._handle_frame(
+        _update({"t": "instance-update", "id": "mine", "status": "ACTIVE"}), None
+    )
+    assert [body["id"] for body in messages] == ["m2"]
+    assert watcher.on_own_message.call_args.args == (messages[0],)
+    assert [body["status"] for body in rows] == ["ACTIVE"]
+    assert client.watermark == {"created_at": "1"}
+
+
+@pytest.mark.parametrize(
+    ("server_info", "has_started"),
+    [({"has_started_sessions": True}, True), ({}, None)],
+)
+def test_only_a_client_with_a_watcher_asks_to_follow_started_sessions(
+    server_info: dict, has_started: bool | None
+) -> None:
+    hello = {"type": "hello", "scope": "session-scoped", "instance_id": "mine"}
+    for watcher in (None, Mock()):
+        socket = _FakeSocket(
+            incoming=[json.dumps({"type": "server_info", "body": server_info})],
+            close_code=1000,
+        )
+        SessionMessagesWsClient(
+            ws_url="wss://agents.example/ws",
+            api_key="k",
+            instance_id="mine",
+            on_user_message=lambda body: None,
+            connect_fn=lambda *args, **kwargs: socket,
+            started_sessions=watcher,
+        )._connect_and_serve()
+        sent = json.loads(socket.sent[0])
+        if watcher is None:
+            assert sent == hello
+        else:
+            assert sent == {**hello, "capabilities": ["watch-started"]}
+            watcher.connected.assert_called_once_with(has_started=has_started)
+
+
+def test_watched_frames_are_dropped_when_nobody_listens() -> None:
+    messages: list[dict] = []
+    client = SessionMessagesWsClient(
+        ws_url="wss://agents.example/ws",
+        api_key="k",
+        instance_id="mine",
+        on_user_message=messages.append,
+    )
+    client._buffer.complete_fetch([])
+
+    client._handle_frame(
+        _update({"t": "new-message", "id": "m1", "instance_id": "other"}), None
+    )
+
+    assert messages == []

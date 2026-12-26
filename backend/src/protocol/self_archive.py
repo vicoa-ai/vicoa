@@ -19,12 +19,14 @@ the turn to end, and the server decides when that is:
    /agent-instances/{id}/status`` or ``PATCH /messages/{id}/request-input``.
    With the flag set, the server archives the session instead, and the wrapper
    stops as it does for any archive. A write marked this way never re-opens an
-   archived session.
+   archived session. ``instance_metadata.self_archived`` then tells it from one
+   a person archived, until the next user message.
 
 An older server ignores ``TURN_END_PARAM``, so a newer wrapper settles as usual.
 """
 
 ARCHIVE_AFTER_TURN = "archive_after_turn"
+SELF_ARCHIVED = "self_archived"
 
 SELF_ARCHIVE = "self_archive"
 SELF_ARCHIVE_AFTER_TURN = "after_turn"

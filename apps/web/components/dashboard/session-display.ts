@@ -3,6 +3,8 @@
  * (dashboard-layout.tsx) and the desktop sidebar (desktop-sidebar.tsx).
  */
 
+import { messagePreview } from '@/lib/session-messages';
+
 export function formatSidebarTime(instance: {
   latest_message_at?: string | null;
   started_at?: string | null;
@@ -36,7 +38,7 @@ export function getSessionTitle(instance: {
   const isErrorMessage = instance.latest_message?.includes('API Error') ||
     instance.latest_message?.includes('error') ||
     instance.latest_message?.includes('Error');
-  if (!isErrorMessage && instance.latest_message) return instance.latest_message;
+  if (!isErrorMessage && instance.latest_message) return messagePreview(instance.latest_message);
   // Only an explicit null: a caller whose rows do not carry the field keeps
   // the agent name rather than calling every unnamed session new.
   if (instance.latest_message_at === null) return 'New session';

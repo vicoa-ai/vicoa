@@ -11,7 +11,9 @@
  * Null bridge on plain web / SSR — every consumer no-ops there.
  */
 
+import type { SessionInstanceMetadata } from '@/lib/backend-api';
 import { getPref, setPref } from '@/lib/desktop-prefs';
+import { awaitsUser, startedBySessionId } from '@/lib/started-sessions';
 
 export interface SessionNotificationPayload {
   /** Empty string = no session to route to on click (test notification). */
@@ -182,10 +184,15 @@ const NOTIFY_BODY: Readonly<Partial<Record<string, string>>> = {
   FAILED: 'Session failed',
 };
 
+/** Idle without waiting on the user: kept apart from `AWAITING_INPUT` in the
+ *  snapshot, so that a prompt which follows is still a transition into it. */
+const QUIET = 'QUIET';
+
 interface SessionStatusRow {
   id: string;
   status: string;
   name?: string | null;
+  instance_metadata?: SessionInstanceMetadata | null;
 }
 
 export interface SessionStatusDiff {
@@ -204,6 +211,7 @@ export interface SessionStatusDiff {
  *   so app start / list reset never fires a burst of stale banners.
  * - Ids absent from `prev` are new arrivals, not transitions — skipped. Their
  *   next real status change diffs normally.
+ * - A turn that ended quietly (`awaitsUser`) neither notifies nor counts.
  * - Reconnect catch-up diffs like any other update: a session that flipped to
  *   AWAITING_INPUT while the machine slept still produces its banner.
  */
@@ -216,14 +224,18 @@ export function diffSessionStatuses(
   let awaitingCount = 0;
 
   for (const instance of instances) {
-    statuses.set(instance.id, instance.status);
-    if (instance.status === 'AWAITING_INPUT') {
+    const status =
+      instance.status === 'AWAITING_INPUT' && !awaitsUser(instance) ? QUIET : instance.status;
+    statuses.set(instance.id, status);
+    if (status === 'AWAITING_INPUT') {
       awaitingCount += 1;
     }
     if (prev === null) continue;
     const before = prev.get(instance.id);
-    if (before === undefined || before === instance.status) continue;
-    const body = NOTIFY_BODY[instance.status];
+    if (before === undefined || before === status) continue;
+    // Whoever started it is told, and stopping a run archives them all at once.
+    if (status === 'COMPLETED' && startedBySessionId(instance)) continue;
+    const body = NOTIFY_BODY[status];
     if (body === undefined) continue;
     transitions.push({
       instanceId: instance.id,

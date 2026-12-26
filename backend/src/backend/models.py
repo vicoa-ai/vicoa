@@ -357,6 +357,17 @@ class MessageResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class ArchivedSession(BaseModel):
+    id: str
+    task_id: str | None = None
+
+
+class StopRunResponse(BaseModel):
+    """The sessions a stopped run archived, with the task each worked on."""
+
+    archived: list[ArchivedSession]
+
+
 # Complete detailed view of a specific agent instance
 # with full message history
 class AgentInstanceDetail(BaseModel):

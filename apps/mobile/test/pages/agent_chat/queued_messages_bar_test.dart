@@ -65,6 +65,18 @@ Future<void> _pumpThrough(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('a message from another session names it and is not editable', (tester) async {
+    const item = QueuedMessageEntry(id: 'm1', text: 'done', fromSessionTitle: 'Fix login');
+    await tester.pumpWidget(_app(Scaffold(body: QueuedMessagesBar(items: const [item], onTap: () {}))));
+    expect(find.text('Fix login: done'), findsOneWidget);
+
+    await _openSheet(tester, items: [item], revision: ValueNotifier(0));
+    expect(find.text('Fix login'), findsOneWidget);
+    expect(find.text('done'), findsOneWidget);
+    expect(find.byIcon(_revertIcon), findsNothing);
+    expect(find.byIcon(_cancelIcon), findsOneWidget);
+  });
+
   group('QueuedMessagesBar', () {
     testWidgets('shows the pending glyph while nothing is being steered',
         (tester) async {

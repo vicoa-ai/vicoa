@@ -21,6 +21,7 @@ import { parseToolUse, type ToolUseAgentType } from '@/components/dashboard/tool
 import { parseThinkingPayload } from '@/components/dashboard/thinking-card';
 import { shouldHideControlMessage } from '@/lib/session-control-messages';
 import { groupTurns, type TurnMessageKind } from '@/lib/agent-turns';
+import { sessionMessageOf } from '@/lib/session-messages';
 
 const FORK_KEY = 'vicoa:fork-context';
 
@@ -146,7 +147,7 @@ function classify(message: MessageResponse, agentType: ToolUseAgentType): ForkEn
 }
 
 function proseText(message: MessageResponse): string | null {
-  const text = getMessageVisibleText(message).trim();
+  const text = (sessionMessageOf(message) ? message.content : getMessageVisibleText(message)).trim();
   if (!text || text === 'Waiting for your input...') return null;
   return text;
 }

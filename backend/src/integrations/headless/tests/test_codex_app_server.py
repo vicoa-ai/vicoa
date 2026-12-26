@@ -17,6 +17,7 @@ import json
 from collections import defaultdict
 from typing import Any, Dict, List
 
+import pytest
 from _fakes import FakeAsyncVicoaClient
 
 from integrations.headless.codex.transport import CodexTransport
@@ -366,6 +367,8 @@ async def test_start_with_thread_id_calls_resume_and_keeps_id():
 
     assert "thread/resume" in s2c.requests_by_method
     assert "thread/start" not in s2c.requests_by_method
+    resumed = s2c.requests_by_method["thread/resume"][0]["params"]
+    assert "developerInstructions" not in resumed
     assert session.thread_id == "existing-thread-id"
     assert session.status == "AWAITING_INPUT"
 
@@ -381,6 +384,7 @@ async def test_start_with_thread_id_falls_back_when_resume_errors():
         cwd="/tmp/codex-resume-cwd",
         transport=transport,
         thread_id="stale-thread-id",
+        system_prompt="Refactor ruthlessly.",
     )
 
     script = asyncio.create_task(
@@ -402,8 +406,9 @@ async def test_start_with_thread_id_falls_back_when_resume_errors():
                 await script
         await session.aclose()
 
-    assert "thread/resume" in s2c.requests_by_method
-    assert "thread/start" in s2c.requests_by_method
+    for method in ("thread/resume", "thread/start"):
+        params = s2c.requests_by_method[method][0]["params"]
+        assert params["developerInstructions"] == "Refactor ruthlessly."
     # Stale id is replaced with the fresh one — callers (daemon) read this
     # back to persist into instance_metadata.codex_thread_id.
     assert session.thread_id == "fresh-thread-id"
@@ -1263,7 +1268,17 @@ async def test_failed_turn_surfaces_error_to_vicoa():
     assert '"status":400' not in surfaced
 
 
-async def test_turn_start_bypass_mode_sets_overrides():
+@pytest.mark.parametrize(
+    ("model", "collaboration_mode"),
+    [
+        ("gpt-5", {"mode": "default", "settings": {"model": "gpt-5"}}),
+        # An empty model here fails the turn, whatever the user's config says.
+        (None, None),
+    ],
+)
+async def test_turn_start_bypass_mode_sets_overrides(
+    model: str | None, collaboration_mode: dict[str, object] | None
+):
     s2c = FakeCodexPipe()
     c2s = FakeCodexPipe()
     transport = CodexTransport(reader=c2s, writer=s2c)
@@ -1274,6 +1289,7 @@ async def test_turn_start_bypass_mode_sets_overrides():
         cwd="/tmp/codex-yolo-cwd",
         transport=transport,
         permission_mode="bypassPermissions",
+        model=model,
     )
 
     script_task = asyncio.create_task(
@@ -1295,7 +1311,7 @@ async def test_turn_start_bypass_mode_sets_overrides():
     params = s2c.requests_by_method["turn/start"][0]["params"]
     assert params["approvalPolicy"] == "never"
     assert params["sandboxPolicy"] == {"type": "dangerFullAccess"}
-    assert params["collaborationMode"]["mode"] == "default"
+    assert params.get("collaborationMode") == collaboration_mode
 
 
 async def test_turn_start_default_mode_sends_no_overrides():

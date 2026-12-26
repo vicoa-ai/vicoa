@@ -40,6 +40,11 @@ def isolate_user_config(
     # function), so patching the attribute is enough.
     monkeypatch.setattr(cli, "get_user_config_path", lambda: path)
 
+    # A daemon under test links its own `vicoa` for the sessions it starts.
+    import vicoa.cli_shim as cli_shim
+
+    monkeypatch.setattr(cli_shim, "LINK_ROOT", path.parent / "bin")
+
     # The effective spec table is cached per process, keyed on the config's
     # mtime — drop it so neither the real file nor another test's writes leak
     # in. Only when the module is already loaded: importing it here would pull

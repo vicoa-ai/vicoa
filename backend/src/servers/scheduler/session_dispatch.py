@@ -27,11 +27,13 @@ from shared.database import AgentInstance, Message
 from shared.database.agent_instances import withdraw_archive_after_turn
 from shared.database.enums import AgentStatus, SenderType
 from shared.database.session import SessionLocal
+from shared.database.session_runs import starter_of
 from shared.session_resume import (
     agent_session_handle,
     expand_project_path,
     resume_agent_slug,
 )
+from shared.started_session_prompt import join_instructions, started_session_brief
 from shared.websocket.connection_manager import connection_manager
 from shared.websocket.envelope import build_new_message_update
 from shared.websocket.in_tx import after_commit
@@ -50,6 +52,7 @@ class _Target:
     directory: str | None
     session_config: dict
     agent_session_id: str | None
+    starter_brief: str | None
 
 
 def _load_target_blocking(user_id: UUID, instance_id: UUID) -> _Target | None:
@@ -72,6 +75,7 @@ def _load_target_blocking(user_id: UUID, instance_id: UUID) -> _Target | None:
         config["agent"] = resume_agent_slug(
             instance.session_config, instance.agent_type.name
         )
+        starter = starter_of(db, instance)
         return _Target(
             machine_id=instance.machine_id,
             directory=(
@@ -81,6 +85,9 @@ def _load_target_blocking(user_id: UUID, instance_id: UUID) -> _Target | None:
             ),
             session_config=config,
             agent_session_id=agent_session_handle(instance.instance_metadata),
+            starter_brief=(
+                started_session_brief(starter.id, starter.name) if starter else None
+            ),
         )
 
 
@@ -215,6 +222,52 @@ async def deliver_to_session(
             extra_metadata,
         )
 
+    resumed = await _resume(
+        user_id,
+        instance_id,
+        target,
+        prompt=prompt,
+        system_prompt=join_instructions(system_prompt, target.starter_brief),
+    )
+    if resumed.status == "already_running":
+        # The daemon reopened a live agent instead of launching one, and a
+        # reopen ignores the launch prompt: deliver it as a message instead.
+        return await asyncio.to_thread(
+            _post_prompt_blocking,
+            user_id,
+            instance_id,
+            posted,
+            marker,
+            extra_metadata,
+        )
+    return resumed
+
+
+async def resume_session(
+    *, user_id: UUID, instance_id: UUID, system_prompt: str | None
+) -> DispatchResult:
+    """Relaunch a stopped session's agent with no prompt: it reads whatever
+    messages its session has not read yet.
+
+    ``status`` is ``fired``, ``already_running`` when the daemon finds the
+    agent alive after all, ``missed_offline``, or ``failed``.
+    """
+    target = await asyncio.to_thread(_load_target_blocking, user_id, instance_id)
+    if target is None:
+        return DispatchResult(status="failed", detail="session deleted")
+    return await _resume(
+        user_id, instance_id, target, prompt=None, system_prompt=system_prompt
+    )
+
+
+async def _resume(
+    user_id: UUID,
+    instance_id: UUID,
+    target: _Target,
+    *,
+    prompt: str | None,
+    system_prompt: str | None,
+) -> DispatchResult:
     if target.machine_id is None or not target.directory:
         return DispatchResult(
             status="failed",
@@ -249,15 +302,8 @@ async def deliver_to_session(
             detail=str(result["error"]),
         )
     if isinstance(result, dict) and result.get("already_running"):
-        # The daemon reopened a live agent instead of launching one, and a
-        # reopen ignores the launch prompt: deliver it as a message instead.
-        return await asyncio.to_thread(
-            _post_prompt_blocking,
-            user_id,
-            instance_id,
-            posted,
-            marker,
-            extra_metadata,
+        return DispatchResult(
+            status="already_running", agent_instance_id=str(instance_id)
         )
     return DispatchResult(
         status="fired", agent_instance_id=str(instance_id), via="resume"

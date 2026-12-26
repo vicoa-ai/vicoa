@@ -11,6 +11,8 @@ import json
 import re
 from typing import Dict, Optional
 
+from protocol.session_messages import has_session_header
+
 
 # Same regex as ``auq.CONTROL_JSON_PATTERN``. Kept here too so callers that
 # only need the generic parser don't have to import the AUQ module.
@@ -37,7 +39,7 @@ def is_control_envelope(content: str) -> bool:
     WS ``CatchUpBuffer._seen`` set on the way out, the reconcile backstop could
     never recover it.
     """
-    if not content:
+    if not content or has_session_header(content):
         return False
     first = CONTROL_JSON_PATTERN.search(content)
     if first is None:

@@ -28,6 +28,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from starlette.websockets import WebSocketState
 
+from protocol.started_sessions import HAS_STARTED_SESSIONS
 from protocol.ws_frames import frame_text
 from shared.auth import (
     Principal,
@@ -62,10 +63,11 @@ from servers.presence import broadcast_session_connected, presence
 from servers.profile_provenance import stamp_agent_profile_in_background
 from servers.worktree_naming import start_worktree_naming
 from servers.scheduler.task_dispatcher import (
-    brief_for_resume_blocking,
     mark_brief_in_background,
     task_visible_blocking,
 )
+from servers.session_starts import resume_briefs_blocking, resumed_session_id
+from shared.started_session_prompt import join_instructions
 from shared.task_dispatch_prompts import system_prompt_with_brief
 from servers.watchers import (
     cached_role,
@@ -73,6 +75,7 @@ from servers.watchers import (
     handle_unwatch_instance,
     handle_watch_instance,
     revalidate_watchers_blocking,
+    watch_started_sessions,
 )
 from servers.shared.db.queries import (
     FetchMessagesResult,
@@ -177,14 +180,6 @@ def _task_visible(user_id: str, task_id: str) -> bool:
         return task_visible_blocking(UUID(user_id), UUID(task_id))
     except ValueError:
         return False
-
-
-def _task_brief_for_resume(user_id: str, instance_id: object) -> str | None:
-    """The task brief for a resumed session that carries one, else None."""
-    try:
-        return brief_for_resume_blocking(UUID(user_id), UUID(str(instance_id)))
-    except (TypeError, ValueError):
-        return None
 
 
 def verify_ws_credentials(creds: WsCredentials) -> str:
@@ -535,22 +530,18 @@ async def handle_rpc_call(conn: Connection, frame: dict) -> None:
                     metadata.get("system_prompt")
                 )
                 started_with_brief = True
-        # Resuming a task session: it was started with the task brief after its
-        # profile's instructions (servers/scheduler/task_dispatcher.py), and a
-        # resume relaunches the agent, so the brief has to come back too.
-        resume = params.get("resume")
-        if (
-            method == "spawn-session"
-            and isinstance(resume, dict)
-            and not started_with_brief
-        ):
-            brief = await asyncio.to_thread(
-                _task_brief_for_resume, conn.user_id, resume.get("agent_instance_id")
+        # A resume relaunches the agent, so what the session was told when it
+        # started has to come back too.
+        resumed_id = resumed_session_id(params)
+        if method == "spawn-session" and resumed_id and not started_with_brief:
+            instructions = join_instructions(
+                metadata.get("system_prompt"),
+                await asyncio.to_thread(
+                    resume_briefs_blocking, UUID(conn.user_id), resumed_id
+                ),
             )
-            if brief:
-                metadata["system_prompt"] = system_prompt_with_brief(
-                    metadata.get("system_prompt"), brief
-                )
+            if instructions:
+                metadata["system_prompt"] = instructions
         if metadata:
             params["metadata"] = metadata
         if method == "spawn-session":
@@ -850,6 +841,7 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
         rooms=frozenset({resolved.room}),
         machine_id=resolved.machine_id,
         instance_id=resolved.instance_id,
+        watches_started=resolved.watches_started,
         on_overflow=_on_overflow,
         on_revoked=_on_revoked,
         principal_kind="user" if creds.token_type == "vicoa-supabase" else "agent",
@@ -870,14 +862,12 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
         # is the moment the session reads as live again — say so right away
         # rather than on the next refresh sweep.
         presence.note_connected(conn)
+        server_info: dict = {"server_version": SERVER_VERSION, "user_id": user_id}
         if conn.scope == "session-scoped":
             await asyncio.to_thread(broadcast_session_connected, conn)
-        await websocket.send_json(
-            {
-                "type": "server_info",
-                "body": {"server_version": SERVER_VERSION, "user_id": user_id},
-            }
-        )
+            if conn.watches_started:
+                server_info[HAS_STARTED_SESSIONS] = await watch_started_sessions(conn)
+        await websocket.send_json({"type": "server_info", "body": server_info})
         await _serve_connection(websocket, conn, session_token)
     except WebSocketDisconnect:
         # Client dropped between accept and the server_info send — nothing to

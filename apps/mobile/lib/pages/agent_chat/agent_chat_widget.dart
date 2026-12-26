@@ -13,6 +13,8 @@ import '/custom_code/utils/chat_annotations.dart';
 import '/custom_code/utils/user_message_parts.dart';
 import '/custom_code/utils/fork_transcript.dart';
 import '/custom_code/utils/message_time.dart';
+import '/custom_code/utils/session_messages.dart';
+import '/pages/common/open_reference.dart' show openSessionChat;
 import '/pages/common/session_actions.dart';
 import '/pages/message_selection_sheet/message_selection_sheet_widget.dart';
 import '/pages/share_options_sheet/share_options_sheet_widget.dart';
@@ -34,6 +36,7 @@ import '/pages/confirm_dialog/confirm_dialog_widget.dart';
 import '/pages/agent_chat/components/queued_messages_bar.dart';
 import '/pages/agent_chat/components/read_only_composer.dart';
 import '/pages/agent_chat/components/session_loading_indicator.dart';
+import '/pages/agent_chat/components/session_message_row.dart';
 import '/pages/agent_chat/components/chat_block_spacing.dart';
 import '/pages/files_screen/file_viewer/file_viewer_widget.dart' show FileViewerWidget, kFileViewerAddToContextKey;
 import '/components/welcome_demo/welcome_demo_cta.dart';
@@ -213,12 +216,8 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
   String? _cachedAgentTypeName;
   bool? _cachedSupportsControlSettings;
 
-  Map<String, dynamic>? _getLastMessage() {
-    if (_model.messages.isEmpty) {
-      return null;
-    }
-
-    final lastMessage = _model.messages.last;
+  Map<String, dynamic>? _newestBesidesSessionMessages() {
+    final lastMessage = newestBesidesSessionMessages(_model.messages);
     if (lastMessage is! Map) {
       return null;
     }
@@ -359,7 +358,7 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
       return;
     }
 
-    final lastMessage = _getLastMessage();
+    final lastMessage = _newestBesidesSessionMessages();
     if (lastMessage == null) {
       return;
     }
@@ -1172,6 +1171,9 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
       return const SizedBox.shrink();
     }
 
+    final sessionMessage = sessionMessageOf(message);
+    if (sessionMessage != null) return _buildSessionMessage(sessionMessage, message, messageIndex);
+
     // Image attachments stamped into message_metadata at send time, plus the
     // local-file render hint carried by optimistic/just-sent entries.
     final metadata = message['message_metadata'];
@@ -1883,6 +1885,40 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
     return RegExp(r'^\s*(`{3,}|~{3,})').hasMatch(remaining);
   }
 
+  Widget _buildSessionMessage(SessionMessage sent, Map message, int messageIndex) {
+    final gap = sent.event == null ? 16.0 : 8.0;
+    final sentAt = parseMessageTimestamp(message['created_at']);
+    return RepaintBoundary(
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: 16.0, vertical: gap),
+        child: SessionMessageRow(
+          message: sent,
+          time: sentAt == null ? '' : dateTimeFormat('jm', sentAt),
+          onOpenSender: () => unawaited(openSessionChat(context, sent.fromSessionId)),
+          onBeforeToggle: () => _pinListItemPosition(messageIndex),
+          body: (context) {
+            final text = TranscriptSelectionArea(
+              child: custom_widgets.buildMarkdownText(
+                context,
+                sent.body,
+                true,
+                onSendMessage: (_) {},
+                filterProjectRoot: _model.filterProjectRootFromContent,
+                agentTypeName: _model.instanceData?['agent_type_name'] ?? widget.instanceData?['agent_type_name'],
+              ),
+            );
+            if (sent.event != null) return text;
+            return _CollapsibleUserMessage(
+              fadeColor: sessionMessageSurface(context),
+              iconColor: FlutterFlowTheme.of(context).secondaryText,
+              child: text,
+            );
+          },
+        ),
+      ),
+    );
+  }
+
   Widget _buildMessageContent(
     String content, {
     required bool isUser,
@@ -2056,14 +2092,14 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
       // current turn but get stamped `queued` and never consumed — keep these
       // phantoms out of the bar (see AgentChatModel.optionResponseMessageIds).
       if (_model.optionResponseMessageIds.contains(id)) continue;
-      final text = _model
-          .sanitizeMessageContent(message['content']?.toString() ?? '')
-          .trim();
+      final sent = sessionMessageOf(message);
+      final text = (sent?.body ?? _model.sanitizeMessageContent(message['content']?.toString() ?? '')).trim();
       if (text.isEmpty) continue;
       result.add(QueuedMessageEntry(
         id: id,
         text: text,
         steering: status == kQueueStatusSteer,
+        fromSessionTitle: sent == null ? null : sent.title ?? AppLocalizations.of(context).sessionMessageUnnamedSender,
       ));
     }
     return result;

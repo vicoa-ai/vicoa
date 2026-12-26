@@ -28,7 +28,7 @@ _PROMPT = "Refactor ruthlessly."
 class TestTransportTable:
     def test_each_agent_gets_its_best_channel(self):
         assert transport_for("claude") is SystemPromptTransport.SDK_APPEND
-        assert transport_for("codex") is SystemPromptTransport.COLLAB_SETTINGS
+        assert transport_for("codex") is SystemPromptTransport.THREAD_PARAM
         assert transport_for("pi") is SystemPromptTransport.CLI_FLAG
         assert transport_for("omp") is SystemPromptTransport.CLI_FLAG
 
@@ -107,29 +107,6 @@ class TestClaudeSdkAppend:
             "type": "preset",
             "preset": "claude_code",
         }
-
-
-class TestCodexDeveloperInstructions:
-    def _session(self, system_prompt: Optional[str], effort: Optional[str] = None):
-        from integrations.headless.codex_app_server import CodexAppServerSession
-
-        session: Any = CodexAppServerSession.__new__(CodexAppServerSession)
-        session.model = "gpt-5.5"
-        session.effort = effort
-        session.system_prompt = system_prompt
-        return session
-
-    def test_rides_the_settings_struct_field_codex_already_has(self):
-        settings = self._session(_PROMPT)._collab_settings()
-        assert settings["developer_instructions"] == _PROMPT
-
-    def test_absent_when_no_profile(self):
-        assert "developer_instructions" not in self._session(None)._collab_settings()
-
-    def test_does_not_disturb_the_other_settings(self):
-        settings = self._session(_PROMPT, effort="high")._collab_settings()
-        assert settings["model"] == "gpt-5.5"
-        assert settings["reasoning_effort"] == "high"
 
 
 class _TestConfig(ACPWrapperConfig):
