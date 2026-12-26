@@ -102,7 +102,7 @@ export type DemoAutomation = {
 export type DemoView = 'chat' | 'tasks' | 'automations' | 'new';
 /** `file:<path>` opens that file, `diff:<path>` what changed in it, `terminal:<name>` one with something running. */
 export type PanelTab = 'changes' | 'tasks' | 'terminal' | `terminal:${string}` | `file:${string}` | `diff:${string}`;
-export type PhoneScreen = 'lock' | 'sessions' | 'chat' | 'files' | 'changes' | 'tasks' | 'automations';
+export type PhoneScreen = 'lock' | 'sessions' | 'chat' | 'files' | 'changes' | 'tasks' | 'automations' | 'preview';
 
 export type DemoPane = { tabs: PanelTab[]; active: PanelTab | null };
 /** `below` is a second pane, under the first. */
@@ -233,6 +233,12 @@ export function worktreeOf(state: DemoState, session: DemoSession): DemoWorktree
 export function openQuestion(session: DemoSession): Extract<DemoItem, { kind: 'question' }> | null {
   const last = session.items.at(-1);
   return last?.kind === 'question' && last.answer === null ? last : null;
+}
+
+/** What the last question in a session was answered with. */
+export function answerTo(session: DemoSession): string | null {
+  const asked = session.items.findLast((i) => i.kind === 'question');
+  return asked?.answer == null ? null : asked.question.options[asked.answer].label;
 }
 
 /** Everyone who has written in a session. */
@@ -376,7 +382,7 @@ const send = (state: DemoState, id: string, item: Extract<DemoItem, { kind: 'use
     ...s,
     status: 'working',
     items: [...s.items, item],
-    queue: [...s.queue, ...(SCRIPTED[item.text] ?? demoReply(s.agent))],
+    queue: [...s.queue, ...(SCRIPTED[item.text || (item.quotes?.[0]?.comment ?? '')] ?? demoReply(s.agent))],
   }));
 
 const MENTION = /@(claude code|claude|codex|opencode|gemini)\b\s*/i;

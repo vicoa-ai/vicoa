@@ -29,6 +29,15 @@ function PickableLines({ path, lines, folded, state, dispatch, className }: Omit
 }) {
   const { selection, typing } = state;
   const picked = selection?.kind === 'line' && selection.path === path ? selection.line : null;
+  const commentRef = useRef<HTMLDivElement>(null);
+  // Not scrollIntoView, which would scroll the page as well.
+  useEffect(() => {
+    const comment = commentRef.current;
+    const list = comment?.closest('.overflow-y-auto');
+    if (picked === null || !comment || !list) return;
+    const hidden = comment.getBoundingClientRect().bottom + 28 - list.getBoundingClientRect().bottom;
+    if (hidden > 0) list.scrollBy({ top: hidden, behavior: 'smooth' });
+  }, [picked]);
   const addToChat = (comment: string) => {
     if (picked === null || !lines[picked]) return;
     const number = lines.slice(0, picked + 1).filter((l) => l.kind !== 'del').length;
@@ -45,12 +54,14 @@ function PickableLines({ path, lines, folded, state, dispatch, className }: Omit
       picked={picked}
       onPick={(line) => dispatch({ type: 'select', selection: picked === line ? null : { kind: 'line', path, line, byHand: true } })}
       below={
-        <CommentBox
-          typing={typing?.field === 'comment' ? typing.text : undefined}
-          focus={selection?.byHand}
-          onDone={addToChat}
-          className="sticky left-10 my-1.5 w-[min(20rem,calc(100cqw-3.25rem))]"
-        />
+        <div ref={commentRef}>
+          <CommentBox
+            typing={typing?.field === 'comment' ? typing.text : undefined}
+            focus={selection?.byHand}
+            onDone={addToChat}
+            className="sticky left-10 my-1.5 w-[min(20rem,calc(100cqw-3.25rem))]"
+          />
+        </div>
       }
       className={className}
     />
@@ -226,7 +237,7 @@ function FileTab({ path, inDiff, worktree, state, dispatch }: PanelProps & { pat
       </div>
       <div className="flex min-h-0 flex-1">
         <PickableLines key={`${path}-${inDiff}`} path={path} lines={shown} state={state} dispatch={dispatch} className="site-fade min-w-0 flex-1" />
-        <div className="site-bare w-[168px] shrink-0 overflow-y-auto border-l border-border">
+        <div className="site-bare w-[clamp(8.25rem,36cqw,10.5rem)] shrink-0 overflow-y-auto border-l border-border">
           <p className="flex h-8 items-center gap-2 border-b border-border px-2.5 text-muted-foreground/60"><Search className="size-3.5" />Search files</p>
           <div className="py-1.5">
             {treeRows(files, folded).map((row) => {
@@ -268,7 +279,7 @@ function FileTab({ path, inDiff, worktree, state, dispatch }: PanelProps & { pat
 }
 
 const OUTPUT: [RegExp, string][] = [
-  [/^(✓|PASS)/, 'text-emerald-300'],
+  [/^(✓|PASS|All \d+ tests)/, 'text-emerald-300'],
   [/^RERUN/, 'text-sky-300'],
   [/^▲/, 'text-slate-100'],
 ];
@@ -306,7 +317,7 @@ function TerminalTab({ tab, worktree, state }: PanelProps & { tab: PanelTab }) {
         <>
           <p>{prompt} {running.command}</p>
           {running.lines.map((text, i) => <Output key={i} text={text} delay={i < running.start ? undefined : ((i - running.start) % 4) * 110} />)}
-          <span aria-hidden className="mt-1 block h-[14px] w-[7px] bg-slate-300/80" />
+          {!running.over && <span aria-hidden className="mt-1 block h-[14px] w-[7px] bg-slate-300/80" />}
         </>
       )}
       {lines.map((line, i) => (
@@ -315,7 +326,7 @@ function TerminalTab({ tab, worktree, state }: PanelProps & { tab: PanelTab }) {
           {line.output.map((text, j) => <Output key={j} text={text} />)}
         </div>
       ))}
-      {!running && (
+      {(!running || running.over) && (
         <form
           className="flex gap-[1ch]"
           onSubmit={(e) => {
@@ -440,7 +451,12 @@ function TabLabel({ tab, worktree, panel }: { tab: PanelTab; worktree: DemoWorkt
 }
 
 /** A row of tabs and what the active one shows. */
-function Pane({ pane: { tabs, active }, below = false, ...props }: PanelProps & { pane: DemoPane; below?: boolean }) {
+export function Pane({ pane: { tabs, active }, below = false, fixed = false, ...props }: PanelProps & {
+  pane: DemoPane;
+  below?: boolean;
+  /** It has nowhere to hide. */
+  fixed?: boolean;
+}) {
   const { worktree, state, dispatch } = props;
   const path = active && filePath(active);
   return (
@@ -448,10 +464,10 @@ function Pane({ pane: { tabs, active }, below = false, ...props }: PanelProps & 
       <div className="flex h-11 shrink-0 items-center gap-1 border-b border-border px-1.5">
         {tabs.map((tab) => (
           <span key={tab} className={cn('site-fade group/tab flex h-8 min-w-0 items-center rounded-lg transition-colors', tab === active ? 'bg-foreground/10' : 'text-foreground/75 hover:bg-foreground/[0.05]')}>
-            <button type="button" aria-pressed={tab === active} data-tour={`tab:${tab}`} onClick={() => dispatch({ type: 'open-tab', tab })} className="flex h-full min-w-0 cursor-pointer items-center gap-1.5 pl-2.5">
+            <button type="button" aria-pressed={tab === active} data-tour={`tab:${tab}`} onClick={() => dispatch({ type: 'open-tab', tab })} className="flex h-full min-w-0 cursor-pointer items-center gap-1.5 pl-2.5 @max-sm:pr-2.5">
               <TabLabel tab={tab} worktree={worktree} panel={state.panel} />
             </button>
-            <button type="button" aria-label="Close tab" onClick={() => dispatch({ type: 'close-tab', tab })} className="mx-1 cursor-pointer rounded p-0.5 text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground">
+            <button type="button" aria-label="Close tab" onClick={() => dispatch({ type: 'close-tab', tab })} className="mx-1 cursor-pointer rounded p-0.5 text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground @max-sm:hidden">
               <X className="size-3" />
             </button>
           </span>
@@ -459,7 +475,7 @@ function Pane({ pane: { tabs, active }, below = false, ...props }: PanelProps & 
         <button type="button" aria-label="Open a tab" onClick={() => dispatch({ type: 'new-tab', below })} className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors hover:bg-foreground/10">
           <Plus className="size-4 text-foreground/75" />
         </button>
-        {!below && (
+        {!below && !fixed && (
           <>
             <Maximize2 aria-hidden className={cn(ICON, 'ml-auto mr-1.5')} />
             <button type="button" aria-label="Hide side panel" onClick={() => dispatch({ type: 'toggle-panel' })} className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors hover:bg-foreground/10">

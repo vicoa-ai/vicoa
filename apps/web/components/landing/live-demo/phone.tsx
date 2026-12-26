@@ -15,6 +15,7 @@ import {
   type DemoAction, type DemoSession, type DemoState, type DemoWorktree, type PhoneScreen, type TaskStatus,
 } from './demo-state';
 import { AgentMark, Code, Composer, countDiff, DiffCount, DiffLines, EDITOR, FileIcon, LabelChip, PriorityBars, ProjectIcon, StatusMark, TASK_STATUSES, TaskStatusIcon, Transcript, taskStatus } from './parts';
+import { PreviewScreen } from './preview-screen';
 import { treeRows } from './side-panel';
 
 type SurfaceProps = { state: DemoState; dispatch: Dispatch<DemoAction> };
@@ -23,7 +24,7 @@ const CARD = 'border border-black/[0.06] bg-white dark:border-white/[0.07] dark:
 const TAP = 'cursor-pointer transition-colors active:bg-foreground/10';
 const LIST = 'site-bare min-h-0 flex-1 overflow-y-auto px-4 pb-28';
 
-export function StatusBar({ time }: { time: string | null }) {
+function StatusBar({ time }: { time: string | null }) {
   return (
     <div aria-hidden className="flex h-[54px] shrink-0 items-center justify-between px-9 pt-3 text-[16px] font-semibold">
       <span>{time}</span>
@@ -105,6 +106,7 @@ function ChatScreen({ session, state, dispatch }: SurfaceProps & { session: Demo
         marked={state.selection?.kind === 'reply' ? state.selection.text : null}
         onAnswer={(option) => dispatch({ type: 'answer', id: session.id, option })}
         onOpenFile={(path) => {
+          if (path.startsWith('https://')) return dispatch({ type: 'open-phone', screen: 'preview' });
           dispatch({ type: 'open-tab', tab: `file:${path}` });
           dispatch({ type: 'open-phone', screen: 'files' });
         }}
@@ -373,8 +375,8 @@ function LockScreen({ state, dispatch }: SurfaceProps) {
   );
 }
 
-/** Drawn at the size of a real phone, then shown at `--fit` of it. */
-export function PhoneFrame({ label, className, children }: { label: string; className?: string; children: ReactNode }) {
+/** Drawn at the size of a real phone, then shown at `--fit` of it. What is on it stays clear of the lowest `--crop`, for one that is cut off there. */
+function PhoneFrame({ label, className, children }: { label: string; className?: string; children: ReactNode }) {
   return (
     <div role="region" aria-label={label} className={cn('h-[calc(868px*var(--fit))] w-[calc(414px*var(--fit))]', className)}>
       <div className="site-app relative h-[868px] w-[414px] origin-top-left scale-(--fit) text-left text-foreground">
@@ -383,7 +385,7 @@ export function PhoneFrame({ label, className, children }: { label: string; clas
         ))}
         <div className="absolute inset-0 rounded-[66px] bg-[linear-gradient(135deg,#f4f4f5_0%,#8b8d94_22%,#e4e4e7_48%,#74767d_74%,#f4f4f5_100%)] p-[3.5px] shadow-[0_50px_110px_-24px_rgb(3_8_30/0.85)]">
           <div className="h-full rounded-[62.5px] bg-black p-[8.5px]">
-            <div className="relative flex h-full flex-col overflow-hidden rounded-[54px] bg-[#f5f6f8] dark:bg-[#151b23]">
+            <div className="relative flex h-full flex-col overflow-hidden rounded-[54px] bg-[#f5f6f8] pb-[var(--crop,0px)] dark:bg-[#151b23]">
               <span aria-hidden className="absolute left-1/2 top-3 z-30 h-[31px] w-[108px] -translate-x-1/2 rounded-full bg-black" />
               {children}
             </div>
@@ -394,11 +396,11 @@ export function PhoneFrame({ label, className, children }: { label: string; clas
   );
 }
 
-export function Phone({ run, state, dispatch, className }: SurfaceProps & { run: number; className?: string }) {
+export function Phone({ run, state, dispatch, label = 'Interactive demo of the Vicoa phone app', className }: SurfaceProps & { run: number; label?: string; className?: string }) {
   const session = state.sessions.find((s) => s.id === state.activeId) ?? state.sessions[0];
   const tabbed = state.phone === 'sessions' || state.phone === 'tasks' || state.phone === 'automations';
   return (
-    <PhoneFrame label="Interactive demo of the Vicoa phone app" className={className}>
+    <PhoneFrame label={label} className={className}>
       {state.phone === 'lock' && <LockScreen state={state} dispatch={dispatch} />}
       <div className={state.phone === 'lock' ? 'absolute inset-x-0 top-0 text-white' : 'contents'}><StatusBar time={state.phone === 'lock' ? null : state.clock} /></div>
       <Notice state={state} dispatch={dispatch} />
@@ -406,11 +408,12 @@ export function Phone({ run, state, dispatch, className }: SurfaceProps & { run:
         {state.phone === 'sessions' && <SessionsScreen state={state} dispatch={dispatch} />}
         {state.phone === 'chat' && <ChatScreen session={session} state={state} dispatch={dispatch} />}
         {(state.phone === 'files' || state.phone === 'changes') && <WorkspaceScreen worktree={worktreeOf(state, session)} state={state} dispatch={dispatch} />}
+        {state.phone === 'preview' && <PreviewScreen session={session} onBack={() => dispatch({ type: 'open-phone', screen: 'chat' })} />}
         {state.phone === 'tasks' && <TasksScreen state={state} dispatch={dispatch} />}
         {state.phone === 'automations' && <AutomationsScreen state={state} dispatch={dispatch} />}
       </div>
       {tabbed && (
-        <nav aria-label="Phone app" className="absolute bottom-7 left-1/2 z-10 flex -translate-x-1/2 gap-1 rounded-full border border-black/10 bg-white/80 p-1.5 shadow-[0_10px_30px_rgb(0_0_0/0.3)] backdrop-blur-xl dark:border-white/10 dark:bg-[#1c232c]/85">
+        <nav aria-label="Phone app" className="absolute bottom-[calc(1.75rem+var(--crop,0px))] left-1/2 z-10 flex -translate-x-1/2 gap-1 rounded-full border border-black/10 bg-white/80 p-1.5 shadow-[0_10px_30px_rgb(0_0_0/0.3)] backdrop-blur-xl dark:border-white/10 dark:bg-[#1c232c]/85">
           {TABS.map(({ screen, label, Icon }) => (
             <button
               key={screen}

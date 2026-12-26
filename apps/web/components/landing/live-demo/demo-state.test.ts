@@ -318,6 +318,12 @@ describe('runDemoCommand', () => {
     expect(answer('clear')).toBe('clear');
     expect(answer('sudo rm')[0]).toContain('"sudo"');
   });
+
+  it('knows which project it is in', () => {
+    const there = worktree(settled, 'freeze');
+    expect(runDemoCommand('ls', there, settled)).not.toEqual(answer('ls'));
+    expect(runDemoCommand('flutter test', there, settled)).toContain('All 98 tests passed!');
+  });
 });
 
 describe('a running terminal', () => {
@@ -329,5 +335,10 @@ describe('a running terminal', () => {
     expect(after.length).toBeGreaterThan(before.length);
     expect(lines(run(settled, { type: 'commit', worktree: 'quote-replies', message: 'Quote' }))).toEqual(after);
     expect(runningIn('terminal', worktree(settled, 'quote'))).toBeNull();
+  });
+
+  it('gives the prompt back once its command is over', () => {
+    expect(runningIn('terminal:dev', worktree(settled, 'quote'))?.over).toBe(false);
+    expect(runningIn('terminal:shop', worktree(settled, 'freeze'))?.over).toBe(true);
   });
 });

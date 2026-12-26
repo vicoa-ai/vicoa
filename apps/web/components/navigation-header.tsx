@@ -7,6 +7,7 @@ import { usePathname } from 'next/navigation';
 import { SiteLogo } from '@/components/site-logo';
 import { Bell, BookOpen, Menu, Newspaper, Sparkles } from 'lucide-react';
 
+import { GithubIcon } from '@/components/github-icon';
 import { UnifiedUserMenu } from '@/components/unified-user-menu';
 import {
   DropdownMenu,
@@ -14,6 +15,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger
 } from '@/components/ui/dropdown-menu';
+import { GITHUB_REPO_URL } from '@/lib/constants/links';
 
 /** Whether a page's sky (`data-sky`) has scrolled out from under the header. */
 function usePastSky() {
@@ -106,8 +108,18 @@ export function NavigationHeader() {
           </Link>
         </nav>
 
-        <div className="flex items-center space-x-4">
+        <div className="flex items-center gap-1 md:gap-4">
           <Suspense fallback={<div className="h-9" />}>
+            <a
+              href={GITHUB_REPO_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Vicoa on GitHub"
+              title="Vicoa is open source. Star us on GitHub"
+              className="flex size-9 items-center justify-center rounded-full text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06] transition-colors"
+            >
+              <GithubIcon className="size-5" />
+            </a>
             <DropdownMenu>
               <DropdownMenuTrigger className="md:hidden text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06] p-2 rounded-full transition-colors">
                 <Menu className="h-5 w-5" />

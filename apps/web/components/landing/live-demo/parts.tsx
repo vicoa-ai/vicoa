@@ -292,7 +292,7 @@ function QuestionCard({ item, tour, onAnswer }: {
   );
 }
 
-const INLINE = /(\*\*[^*]+\*\*|`[^`]+`|\[\[[^\]]+\]\]|@(?:Claude Code|Codex|OpenCode|Gemini|Maya|Nick)\b)/;
+const INLINE = /(https:\/\/\S+|\*\*[^*]+\*\*|`[^`]+`|\[\[[^\]]+\]\]|@(?:Claude Code|Codex|OpenCode|Gemini|Maya|Nick)\b)/;
 
 /** All of the text is laid out at once, so nothing below it moves as it fills in. */
 export function RichText({ text, fresh = false, marked = null, onOpenFile }: { text: string; fresh?: boolean; marked?: string | null; onOpenFile: OpenFile }) {
@@ -304,6 +304,12 @@ export function RichText({ text, fresh = false, marked = null, onOpenFile }: { t
   };
   const inline = (line: string) =>
     line.split(INLINE).flatMap((part, i) => {
+      if (part.startsWith('https://')) {
+        return word(
+          <button type="button" onClick={() => onOpenFile(part)} className="cursor-pointer break-all text-left text-reference underline underline-offset-2">{part}</button>,
+          i,
+        );
+      }
       if (part.startsWith('**')) return word(part.slice(2, -2), i, 'font-medium');
       if (part.startsWith('@')) return word(part, i, 'rounded bg-sky-500/15 px-1 py-px text-sky-700 dark:text-sky-300');
       if (part.startsWith('`')) return word(part.slice(1, -1), i, 'site-mono text-[0.92em] text-inline-code');

@@ -35,6 +35,11 @@ export const SKY_HOURS = {
     far: rgb(0x7f9cc9), near: rgb(0x16264f), cloud: rgb(0xffdcc4), glow: rgb(0xffc9a0),
     light: [0.09, 0.62], stars: 0.12,
   },
+  morning: {
+    zenith: rgb(0x2b6cbd), middle: rgb(0x74b6ea), horizon: rgb(0xfde4cc),
+    far: rgb(0x97b9dc), near: rgb(0x1a3866), cloud: rgb(0xfff2e4), glow: rgb(0xffe9c9),
+    light: [0.94, 0.66], stars: 0,
+  },
   noon: {
     zenith: rgb(0x0f63c4), middle: rgb(0x3ea0ec), horizon: rgb(0xcdeefb),
     far: rgb(0x84bfe6), near: rgb(0x12406f), cloud: rgb(0xffffff), glow: rgb(0xfff6dc),

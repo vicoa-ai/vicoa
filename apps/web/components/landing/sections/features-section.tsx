@@ -1,10 +1,11 @@
 import type { ReactNode } from 'react';
 import Link from 'next/link';
-import { ArrowRight, Bot, CodeXml, Mic, type LucideIcon } from 'lucide-react';
+import { AppWindow, ArrowRight, Bot, CodeXml, Gauge, Mic, SquareTerminal, type LucideIcon } from 'lucide-react';
 import { MachinesVisual } from '@/components/landing/features/machines-visual';
-import { PreviewVisual } from '@/components/landing/features/preview-visual';
+import { PhoneVisual } from '@/components/landing/features/phone-visual';
+import { ReviewVisual } from '@/components/landing/features/review-visual';
+import { ScheduleVisual } from '@/components/landing/features/schedule-visual';
 import { TeamVisual } from '@/components/landing/features/team-visual';
-import { UsageVisual } from '@/components/landing/features/usage-visual';
 import { WorktreesVisual } from '@/components/landing/features/worktrees-visual';
 import { SectionHeading } from '@/components/landing/section-heading';
 import { SkyStill, type SkyHourId } from '@/components/landing/sky';
@@ -25,8 +26,14 @@ const FEATURES: Feature[] = [
   {
     title: 'Each agent on its own worktree',
     text: 'Agents working at the same time never touch each other’s files, and every branch shows where its pull request stands.',
-    hour: 'noon',
+    hour: 'morning',
     visual: <WorktreesVisual />,
+  },
+  {
+    title: 'Review what each agent did',
+    text: 'The diff, a file explorer, and a real terminal sit next to the chat. Comment on a line, and it goes straight to the agent.',
+    hour: 'noon',
+    visual: <ReviewVisual />,
   },
   {
     title: 'Teammates and agents, side by side',
@@ -35,22 +42,24 @@ const FEATURES: Feature[] = [
     visual: <TeamVisual />,
   },
   {
-    title: 'See it before it ships',
-    text: 'Open the web app an agent is building right on your phone, in its mobile and its desktop size.',
-    more: { label: 'How live preview works', href: '/docs/live-preview' },
+    title: 'Steer any agent from your phone',
+    text: 'Get a notification when an agent needs you. Answer it, send the next prompt, and open the app it is building, wherever you are.',
     hour: 'dusk',
-    visual: <PreviewVisual />,
+    visual: <PhoneVisual />,
   },
   {
-    title: 'Know what’s left of your plan',
-    text: 'See when each limit resets. If a session runs into one, an automation can pick it up again once it does.',
+    title: 'Put your agents on a schedule',
+    text: 'Have one build the next task and another ship a growth idea every night. You wake up to pull requests.',
     hour: 'night',
-    visual: <UsageVisual />,
+    visual: <ScheduleVisual />,
   },
 ];
 
 const ALSO: { title: string; text: string; Icon: LucideIcon; more?: More }[] = [
   { title: 'Bring your own agents', text: 'Use the subscriptions you already pay for, with 40+ coding agents.', Icon: Bot, more: { label: 'See all agents', href: '/coding-agents' } },
+  { title: 'Live preview', text: 'Open a web app on your phone while the agent builds it, in mobile or desktop size.', Icon: AppWindow, more: { label: 'How it works', href: '/docs/live-preview' } },
+  { title: 'Know what’s left of your plan', text: 'See the usage of every account, and when each limit resets.', Icon: Gauge },
+  { title: 'Agents can drive it too', text: 'With the vicoa command, an agent can start sessions, file tasks, and set schedules.', Icon: SquareTerminal, more: { label: 'See the commands', href: '/docs/cli-commands' } },
   { title: 'Talk instead of type', text: 'Dictate a prompt from the mobile app, and edit it before it goes.', Icon: Mic },
   { title: 'Open source', text: 'Read the code, or host the whole stack yourself.', Icon: CodeXml, more: { label: 'View on GitHub', href: GITHUB_REPO_URL } },
 ];
@@ -91,7 +100,7 @@ export function FeaturesSection() {
             </article>
           ))}
         </div>
-        <ul className="mt-20 grid gap-x-10 gap-y-10 border-t border-border pt-12 sm:mt-28 sm:grid-cols-3">
+        <ul className="mt-20 grid gap-x-10 gap-y-12 border-t border-border pt-12 sm:mt-28 sm:grid-cols-2 lg:grid-cols-3">
           {ALSO.map(({ title, text, Icon, more }) => (
             <li key={title} className="site-reveal">
               <Icon aria-hidden className="size-5 text-muted-foreground" strokeWidth={1.6} />
