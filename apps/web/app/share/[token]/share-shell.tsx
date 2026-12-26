@@ -344,16 +344,23 @@ export function ShareShell({
       <PrincipalAvatarSrcProvider resolve={resolveAvatar}>
       <div className="flex h-dvh max-w-full overflow-hidden bg-background text-foreground">
         {/* Mobile scrim: the sidebar is a drawer below lg. */}
-        {mobileOpen && (
-          <div className="fixed inset-0 z-40 bg-background/80 backdrop-blur-sm lg:hidden" onClick={closeSidebar} />
-        )}
+        <div
+          aria-hidden
+          className={cn(
+            'fixed inset-0 z-40 bg-background/80 backdrop-blur-sm transition-opacity lg:hidden',
+            !mobileOpen && 'pointer-events-none opacity-0',
+          )}
+          onClick={closeSidebar}
+        />
 
         <aside
           ref={asideRef}
           className={cn(
             // max-w: a width dragged wide on a desktop must not swallow a phone as a drawer.
-            'fixed inset-y-0 left-0 z-50 flex max-w-[85vw] shrink-0 transform flex-col border-r border-border bg-surface-nav font-mono text-sm transition-[transform] duration-300 ease-in-out lg:relative lg:translate-x-0',
-            mobileOpen ? 'translate-x-0' : '-translate-x-full',
+            'fixed inset-y-0 left-0 z-50 flex max-w-[85vw] shrink-0 transform flex-col border-r border-border bg-surface-nav font-mono text-sm transition-transform lg:relative lg:translate-x-0',
+            mobileOpen
+              ? 'translate-x-0 ease-slide duration-(--motion-panel-in)'
+              : '-translate-x-full ease-slide duration-(--motion-panel-out)',
           )}
           style={{ width: sidebarWidth }}
         >

@@ -20,6 +20,7 @@ import { useRouter } from 'next/navigation';
 
 import { projectRoleAtLeast, TaskCommentResponse, TaskResponse } from '@/lib/backend-api';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { useRevealClass } from '@/lib/hooks/use-reveal-class';
 import { cn } from '@/lib/utils';
 import { CommentComposer } from './comment-composer';
 import { EditableDescription, EditableTitle } from './inline-fields';
@@ -79,6 +80,7 @@ function TaskDetailBody({
   const router = useRouter();
   const model = useTaskDetail(taskId, reference, onLoaded);
   const { task, allTasks, comments, isLoading, error, errorStatus } = model;
+  const revealClass = useRevealClass(isLoading);
 
   // Properties the user asked for that have no value yet. A property shows
   // when it is set OR revealed — the rail stays short by default instead of
@@ -179,7 +181,7 @@ function TaskDetailBody({
       <TaskDetailPanel
         task={task}
         model={model}
-        className={className}
+        className={cn(className, revealClass)}
         onStartSession={startSession}
         onOpenSession={onOpenSession}
         onRequestDeleteComment={requestDeleteComment}
@@ -194,6 +196,7 @@ function TaskDetailBody({
     <TaskDetailPage
       task={task}
       model={model}
+      className={revealClass}
       revealed={revealed}
       onReveal={(key) => setRevealed((prev) => new Set(prev).add(key))}
       onStartSession={startSession}
@@ -209,6 +212,7 @@ function TaskDetailBody({
 function TaskDetailPage({
   task,
   model,
+  className,
   revealed,
   onReveal,
   onStartSession,
@@ -219,6 +223,7 @@ function TaskDetailPage({
 }: {
   task: TaskResponse;
   model: TaskDetailModel;
+  className?: string;
   revealed: Set<string>;
   onReveal: (key: string) => void;
   onStartSession: () => void;
@@ -254,7 +259,7 @@ function TaskDetailPage({
   } = model;
 
   return (
-    <div className="mx-auto max-w-5xl px-6 py-8">
+    <div className={cn('mx-auto max-w-5xl px-6 py-8', className)}>
       <div className="flex gap-10">
         <div className="min-w-0 flex-1 space-y-6">
           <div className="space-y-3">

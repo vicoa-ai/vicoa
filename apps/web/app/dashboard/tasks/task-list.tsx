@@ -6,6 +6,7 @@
 // reorder within a section writes {position} — the same midpoint scheme the
 // board uses, shared via use-status-dnd.
 
+import { useRef } from 'react';
 import {
   DndContext,
   DragOverlay,
@@ -18,7 +19,9 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { ChevronRight, Plus } from 'lucide-react';
+import { Collapse } from '@/components/ui/collapse';
 import { Button } from '@/components/ui/button';
+import { FlipList, NO_LAYOUT_ANIMATION } from '@/components/ui/flip-list';
 import {
   ProjectResponse,
   TaskResponse,
@@ -44,11 +47,16 @@ import { WaitingOnPill } from '@/components/dashboard/waiting-on-pill';
 import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
 import { useCurrentUserId } from '@/lib/hooks/use-current-user-id';
 import { waitingOnPeople } from '@/lib/task-questions';
+import { settleDrop } from '@/lib/settle-drop';
 import { cn } from '@/lib/utils';
 import type { ChildProgressMap, TasksById } from './task-board';
 import { TaskViewProperties } from './task-views';
 import { ColumnShowMore } from './column-show-more';
-import { columnDroppableId, useStatusColumnsDnd } from './use-status-dnd';
+import {
+  MAX_GLIDING_TASKS,
+  columnDroppableId,
+  useStatusColumnsDnd,
+} from './use-status-dnd';
 
 type RowProps = {
   task: TaskResponse;
@@ -89,9 +97,12 @@ function TaskRow({
 
   return (
     <div
+      data-lifted={dragOverlay || undefined}
       className={cn(
-        'group/row flex h-9 items-center gap-2 rounded-md px-3 text-sm transition-colors',
-        dragOverlay ? 'bg-card shadow-lg' : 'cursor-pointer hover:bg-accent/50',
+        'group/row flex h-9 items-center gap-2 rounded-md px-3 text-sm',
+        dragOverlay
+          ? 'motion-lift bg-card opacity-95 shadow-lg'
+          : 'cursor-pointer transition-colors hover:bg-accent/50',
       )}
       onClick={dragOverlay ? undefined : () => onEdit(task)}
     >
@@ -155,12 +166,16 @@ function TaskRow({
 
 function SortableTaskRow(props: RowProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
-    useSortable({ id: props.task.id, disabled: props.readOnly });
+    useSortable({
+      id: props.task.id,
+      disabled: props.readOnly,
+      animateLayoutChanges: NO_LAYOUT_ANIMATION,
+    });
 
   if (props.readOnly) {
     // No drag, no context menu: the row only opens.
     return (
-      <div ref={setNodeRef}>
+      <div ref={setNodeRef} data-flip={props.task.id}>
         <TaskRow {...props} />
       </div>
     );
@@ -178,6 +193,8 @@ function SortableTaskRow(props: RowProps) {
     >
       <div
         ref={setNodeRef}
+        data-flip={props.task.id}
+        data-flip-held={isDragging || undefined}
         style={{ transform: CSS.Transform.toString(transform), transition }}
         className={cn(isDragging && 'opacity-30')}
         {...attributes}
@@ -242,7 +259,10 @@ function ListSection({
   return (
     <div ref={setNodeRef} className={cn('rounded-lg transition-colors', isOver && 'bg-accent/40')}>
       {/* Sticky section header */}
-      <div className="group/header sticky top-0 z-10 flex h-10 items-center rounded-lg bg-muted transition-colors hover:bg-accent">
+      <div
+        data-flip={`section:${status}`}
+        className="group/header sticky top-0 z-10 flex h-10 items-center rounded-lg bg-muted transition-colors hover:bg-accent"
+      >
         <button
           type="button"
           onClick={() => onToggle(status)}
@@ -271,11 +291,11 @@ function ListSection({
         )}
       </div>
 
-      {!collapsed && (
+      <Collapse open={!collapsed}>
         <SortableContext items={taskIds} strategy={verticalListSortingStrategy}>
-          <div className="min-h-[2.25rem] py-0.5">
+          <div data-flip-box={status} className="min-h-[2.25rem] py-0.5">
             {taskIds.length === 0 ? (
-              <p className="px-3 py-1.5 text-xs text-muted-foreground/60">No tasks</p>
+              <p data-flip={`none:${status}`} className="px-3 py-1.5 text-xs text-muted-foreground/60">No tasks</p>
             ) : (
               taskIds.map((taskId) => {
                 const task = tasksById.get(taskId);
@@ -300,6 +320,7 @@ function ListSection({
               })
             )}
             <ColumnShowMore
+              status={status}
               variant="list"
               total={total}
               visible={taskIds.length}
@@ -308,7 +329,7 @@ function ListSection({
             />
           </div>
         </SortableContext>
-      )}
+      </Collapse>
     </div>
   );
 }
@@ -354,6 +375,7 @@ export function TaskList({
   const {
     columns,
     visibleColumns,
+    order,
     expanded,
     toggleExpanded,
     tasksById,
@@ -363,39 +385,44 @@ export function TaskList({
     dndHandlers,
   } = useStatusColumnsDnd(tasks, onPatch, manualOrder);
   const viewerId = useCurrentUserId(useAgentDashboard().api);
+  const listRef = useRef<HTMLDivElement>(null);
 
   return (
     <DndContext sensors={sensors} collisionDetection={collisionDetection} {...dndHandlers}>
-      <div className="space-y-1">
-        {STATUS_ORDER.map((status) => (
-          <ListSection
-            key={status}
-            status={status}
-            taskIds={visibleColumns[status]}
-            total={columns[status].length}
-            expanded={expanded.has(status)}
-            onToggleExpanded={toggleExpanded}
-            tasksById={tasksById}
-            projects={projects}
-            parentById={parentById}
-            childProgressMap={childProgressMap}
-            display={display}
-            collapsed={collapsed.has(status)}
-            onToggle={onToggle}
-            onCreate={onCreate}
-            onEdit={onEdit}
-            onPatch={onPatch}
-            onDelete={onDelete}
-            onStartSession={onStartSession}
-            onCreateAutomation={onCreateAutomation}
-            canEdit={canEdit}
-            viewerId={viewerId}
-          />
-        ))}
-      </div>
-      <DragOverlay dropAnimation={null}>
+      <FlipList listRef={listRef} order={order} most={MAX_GLIDING_TASKS}>
+        <div ref={listRef}>
+          <div className="space-y-1">
+            {STATUS_ORDER.map((status) => (
+              <ListSection
+                key={status}
+                status={status}
+                taskIds={visibleColumns[status]}
+                total={columns[status].length}
+                expanded={expanded.has(status)}
+                onToggleExpanded={toggleExpanded}
+                tasksById={tasksById}
+                projects={projects}
+                parentById={parentById}
+                childProgressMap={childProgressMap}
+                display={display}
+                collapsed={collapsed.has(status)}
+                onToggle={onToggle}
+                onCreate={onCreate}
+                onEdit={onEdit}
+                onPatch={onPatch}
+                onDelete={onDelete}
+                onStartSession={onStartSession}
+                onCreateAutomation={onCreateAutomation}
+                canEdit={canEdit}
+                viewerId={viewerId}
+              />
+            ))}
+          </div>
+        </div>
+      </FlipList>
+      <DragOverlay dropAnimation={settleDrop}>
         {activeTask ? (
-          <div className="cursor-grabbing opacity-95">
+          <div className="cursor-grabbing">
             <TaskRow
               task={activeTask}
               projects={projects}

@@ -38,6 +38,9 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { useChanged } from '@/lib/hooks/use-changed';
+import { cn } from '@/lib/utils';
+import { useRevealClass } from '@/lib/hooks/use-reveal-class';
 import {
   projectRoleAtLeast,
   refusalReason,
@@ -153,6 +156,9 @@ export function TasksTabBody() {
     () => api?.listTasks(projectId ? { projectId } : {}) ?? [],
     { revalidateOnFocus: true },
   );
+  const loadedClass = useRevealClass(isLoading && !data);
+  const viewSwitched = useChanged(view.mode);
+  const revealClass = viewSwitched ? 'motion-fade-in' : loadedClass;
   const { data: labelData, mutate: mutateLabels } = useSWR(
     api ? ['workspace-task-labels'] : null,
     () => api?.listTaskLabels() ?? [],
@@ -413,7 +419,7 @@ export function TasksTabBody() {
             </Button>
           </div>
         ) : view.mode === 'board' ? (
-          <div className="custom-scrollbar min-h-0 flex-1 overflow-auto p-3">
+          <div key="board" className={cn('custom-scrollbar min-h-0 flex-1 overflow-auto p-3', revealClass)}>
             <TaskBoard
               tasks={visibleTasks}
               projects={projects}
@@ -429,7 +435,7 @@ export function TasksTabBody() {
             />
           </div>
         ) : (
-          <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto p-2 pt-1">
+          <div key="list" className={cn('custom-scrollbar min-h-0 flex-1 overflow-y-auto p-2 pt-1', revealClass)}>
             <TaskList
               tasks={visibleTasks}
               projects={projects}

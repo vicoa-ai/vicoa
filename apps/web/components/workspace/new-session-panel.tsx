@@ -3,9 +3,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { clearWorkspaceLayout, loadPanelSessionView } from '@/components/files-git-panel/panel-storage';
-import { PANEL_BG } from '@/components/files-git-panel/styles';
-import { NO_DRAG } from '@/lib/app-region';
+import { SlidePanel } from '@/components/ui/slide-panel';
 import { getPref, setPref } from '@/lib/desktop-prefs';
+import { useChanged } from '@/lib/hooks/use-changed';
 import {
   DEFAULT_SIDE_SIZE,
   carrySidePanel,
@@ -17,6 +17,7 @@ import { emptyPanel, fixPanel, panelLayoutKey } from '@/lib/workspace/new-sessio
 import { loadLayout, saveLayout, tabCount } from '@/lib/workspace/persist';
 import { workspaceFor, type WorkspaceIdentity } from '@/lib/workspace/workspace-key';
 import { LayoutView, type Corner } from './layout-view';
+import { NarrowOverlay } from './narrow-overlay';
 import { ResizeHandle } from './resize-handle';
 import { useWorkspaceApi } from './use-workspace-api';
 import { useWorkspaceWidth } from './use-workspace-width';
@@ -244,9 +245,10 @@ export function NewSessionPanel({
     machineOnline,
   });
   const width = useWorkspaceWidth();
+  const toggled = useChanged(panel.shown);
   return (
     <WorkspaceProvider value={api}>
-      {panel.shown && (width === 'wide' ? <WidePanel panel={panel} /> : <OverlayPanel panel={panel} />)}
+      {width === 'wide' ? <WidePanel panel={panel} /> : panel.shown && <OverlayPanel panel={panel} arrives={toggled} />}
       {dialogs}
     </WorkspaceProvider>
   );
@@ -281,36 +283,30 @@ function WidePanel({ panel }: { panel: NewSessionPanelState }) {
   };
   return (
     <>
-      <ResizeHandle row onPointerDown={startDrag} />
-      <div
-        className="relative flex min-h-0 min-w-0"
+      {panel.shown && <ResizeHandle row onPointerDown={startDrag} />}
+      <SlidePanel
+        open={panel.shown}
+        side="right"
+        className="relative"
         style={{ flex: `0 0 ${size * 100}%`, minWidth: PANEL_MIN_PX, maxWidth: `calc(100% - ${COMPOSER_MIN_PX}px)` }}
         onPointerDownCapture={panel.focusPanel}
         onFocusCapture={panel.focusPanel}
       >
         <LayoutView corner={PANEL_CORNER} />
-      </div>
+      </SlidePanel>
     </>
   );
 }
 
-/** Over the page from the right; a click beside it puts it away. Below
- *  dialogs and menus; the terminal layer (z-45) draws a terminal over its box
- *  in here. No-drag over the whole window, so the page's title bar beside the
- *  panel closes it instead of moving the window (see the workspace's own
- *  overlay in layout-view). */
-function OverlayPanel({ panel }: { panel: NewSessionPanelState }) {
+function OverlayPanel({ panel, arrives }: { panel: NewSessionPanelState; arrives: boolean }) {
   return (
-    <div className="fixed inset-0 z-40" style={NO_DRAG}>
-      <div aria-hidden className="absolute inset-0 bg-black/30" onClick={panel.toggle} />
-      <div
-        className="absolute inset-y-0 right-0 flex w-full max-w-[36rem] shadow-xl"
-        style={{ backgroundColor: PANEL_BG }}
-        onPointerDownCapture={panel.focusPanel}
-        onFocusCapture={panel.focusPanel}
-      >
-        <LayoutView corner={PANEL_CORNER} />
-      </div>
-    </div>
+    <NarrowOverlay
+      arrives={arrives}
+      onClose={panel.toggle}
+      onPointerDownCapture={panel.focusPanel}
+      onFocusCapture={panel.focusPanel}
+    >
+      <LayoutView corner={PANEL_CORNER} />
+    </NarrowOverlay>
   );
 }

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { Collapse } from '@/components/ui/collapse';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -8,6 +9,7 @@ import { Label } from '@/components/ui/label';
 import { Eye, EyeOff, Copy, Check, Trash2, Plus, Loader2 } from 'lucide-react';
 import { getBackendAPI, APIKeyResponse } from '@/lib/backend-api';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { IconSwap } from '@/components/ui/icon-swap';
 
 export default function ApiKeysPage() {
   // Add CSS to hide scrollbar
@@ -168,7 +170,7 @@ export default function ApiKeysPage() {
         </Button>
       </div>
 
-      {showCreateForm && (
+      <Collapse open={showCreateForm}>
         <Card className="mb-6">
           <CardHeader>
             <CardTitle className="text-lg">Create New API Key</CardTitle>
@@ -226,10 +228,10 @@ export default function ApiKeysPage() {
             )}
           </CardContent>
         </Card>
-      )}
+      </Collapse>
 
       {error && (
-        <Card className="mb-6 border-destructive">
+        <Card className="motion-swap-in mb-6 border-destructive">
           <CardContent>
             <p className="text-destructive">{error}</p>
           </CardContent>
@@ -298,22 +300,22 @@ export default function ApiKeysPage() {
                     size="sm"
                     onClick={() => toggleKeyVisibility(key.id)}
                   >
-                    {visibleKeys.has(key.id) ? (
-                      <EyeOff className="h-4 w-4" />
-                    ) : (
-                      <Eye className="h-4 w-4" />
-                    )}
+                    <IconSwap
+                      active={visibleKeys.has(key.id)}
+                      from={<Eye className="h-4 w-4" />}
+                      to={<EyeOff className="h-4 w-4" />}
+                    />
                   </Button>
                   <Button
                     variant="outline"
                     size="sm"
                     onClick={() => copyToClipboard(key.id, key.api_key)}
                   >
-                    {copiedKeys.has(key.id) ? (
-                      <Check className="h-4 w-4 text-green-600" />
-                    ) : (
-                      <Copy className="h-4 w-4" />
-                    )}
+                    <IconSwap
+                      active={copiedKeys.has(key.id)}
+                      from={<Copy className="h-4 w-4" />}
+                      to={<Check className="h-4 w-4 text-green-600" />}
+                    />
                   </Button>
                 </div>
               </CardContent>

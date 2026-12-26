@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowRight, ChevronLeft } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { StepTransition, useStepSlide } from '@/components/ui/step-transition';
 import { cn } from '@/lib/utils';
 import {
   DESKTOP_INTRO_SLIDES,
@@ -35,8 +36,7 @@ const SLIDES = DESKTOP_INTRO_SLIDES;
 export default function DesktopIntroPage() {
   const router = useRouter();
   const [currentStep, setCurrentStep] = useState(0);
-  const [isAnimating, setIsAnimating] = useState(false);
-  const [animationDir, setAnimationDir] = useState<'forward' | 'back'>('forward');
+  const slideMotion = useStepSlide(currentStep);
 
   useEffect(() => {
     trackIntroStarted();
@@ -56,42 +56,34 @@ export default function DesktopIntroPage() {
   );
 
   const goNext = useCallback(() => {
-    if (isAnimating) return;
+    if (slideMotion.leaving) return;
     if (currentStep === SLIDES.length - 1) {
       finish(false);
       return;
     }
-    setAnimationDir('forward');
-    setIsAnimating(true);
-    setTimeout(() => {
-      const next = currentStep + 1;
-      setCurrentStep(next);
-      setIsAnimating(false);
-      trackStep(next);
-    }, 200);
-  }, [currentStep, isAnimating, finish, trackStep]);
+    const next = currentStep + 1;
+    setCurrentStep(next);
+    trackStep(next);
+  }, [currentStep, slideMotion.leaving, finish, trackStep]);
 
   const goBack = useCallback(() => {
-    if (isAnimating || currentStep === 0) return;
-    setAnimationDir('back');
-    setIsAnimating(true);
-    setTimeout(() => {
-      const prev = currentStep - 1;
-      setCurrentStep(prev);
-      setIsAnimating(false);
-      trackStep(prev);
-    }, 200);
-  }, [currentStep, isAnimating, trackStep]);
+    if (slideMotion.leaving || currentStep === 0) return;
+    const prev = currentStep - 1;
+    setCurrentStep(prev);
+    trackStep(prev);
+  }, [currentStep, slideMotion.leaving, trackStep]);
 
-  const slide = SLIDES[currentStep];
+  // The buttons slide with the text, so everything here follows the slide on
+  // screen rather than the step being moved to.
+  const slide = SLIDES[slideMotion.shown];
   const isWelcome = slide.id === 'welcome';
-  const isLast = currentStep === SLIDES.length - 1;
+  const isLast = slideMotion.shown === SLIDES.length - 1;
 
   const actions = (
     <div className="flex flex-col items-center gap-3">
       <div className="relative flex items-center">
         {/* Hangs off the button's left edge, so the button itself stays centered. */}
-        {currentStep > 0 && (
+        {slideMotion.shown > 0 && (
           <button
             type="button"
             onClick={goBack}
@@ -128,16 +120,7 @@ export default function DesktopIntroPage() {
       <div style={DRAG_REGION} className="h-11 shrink-0" />
 
       <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col p-6 sm:p-8 min-h-0">
-        <div
-          className={cn(
-            'flex flex-1 flex-col min-h-0 transition-all duration-200',
-            isAnimating && animationDir === 'forward'
-              ? 'opacity-0 translate-x-4'
-              : isAnimating && animationDir === 'back'
-              ? 'opacity-0 -translate-x-4'
-              : 'opacity-100 translate-x-0'
-          )}
-        >
+        <StepTransition slide={slideMotion} className="flex flex-1 flex-col min-h-0">
           {/* Center the slide as a group. The screenshots are landscape
               (4116×2488) and width-capped by the `max-w-5xl` column, so on a very
               tall window they can't grow to fill the height — letting the image
@@ -150,13 +133,13 @@ export default function DesktopIntroPage() {
           <div
             className={cn(
               'flex w-full flex-1 flex-col min-h-0 justify-center',
-              isWelcome && 'items-center text-center'
+              isWelcome && 'motion-stagger items-center text-center'
             )}
           >
             <SlideView slide={slide} size="lg" fillHeight={false} />
             <div className="mt-8 flex shrink-0 justify-center">{actions}</div>
           </div>
-        </div>
+        </StepTransition>
       </div>
     </div>
   );

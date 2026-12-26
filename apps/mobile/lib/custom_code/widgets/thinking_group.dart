@@ -6,6 +6,7 @@
 // available without flooding the transcript. Collapsed by default.
 
 import 'package:flutter/material.dart';
+import '/components/motion.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/custom_code/widgets/markdown_text_builder.dart'
     show buildMarkdownText, buildToolGroupHeader;
@@ -63,6 +64,14 @@ class ThinkingGroup extends StatefulWidget {
 }
 
 class _ThinkingGroupState extends State<ThinkingGroup> {
+  bool _justOpened = false;
+
+  @override
+  void didUpdateWidget(ThinkingGroup oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.expanded != oldWidget.expanded) _justOpened = widget.expanded;
+  }
+
   void _toggle() {
     widget.onBeforeToggle?.call();
     widget.onToggle();
@@ -98,7 +107,7 @@ class _ThinkingGroupState extends State<ThinkingGroup> {
           agentTypeName: widget.agentTypeName,
         ),
         const SizedBox(height: 8.0),
-        _buildBody(context, body),
+        FadeIn(play: _justOpened, child: _buildBody(context, body)),
       ],
     );
   }

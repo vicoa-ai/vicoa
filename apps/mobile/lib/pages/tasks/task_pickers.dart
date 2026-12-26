@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '/components/motion.dart';
 import '/custom_code/utils/keyboard_utils.dart';
 import '/custom_code/utils/task_utils.dart' as tutils;
 import '/flutter_flow/flutter_flow_theme.dart';
@@ -104,12 +105,12 @@ Future<R?> _showAnchoredDropdown<R>({
     barrierDismissible: true,
     barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
     barrierColor: Colors.transparent,
-    transitionDuration: const Duration(milliseconds: 140),
+    transitionDuration: Motion.surface,
     pageBuilder: (dialogCtx, _, __) {
       final theme = FlutterFlowTheme.of(dialogCtx);
       return StatefulBuilder(
         builder: (dialogCtx, setDrop) {
-          final panel = Material(
+          final panel = SurfaceEntrance.menu(alignment: placeAbove ? (alignRight ? Alignment.bottomRight : Alignment.bottomLeft) : (alignRight ? Alignment.topRight : Alignment.topLeft), child: Material(
             color: Colors.transparent,
             child: Container(
               constraints: const BoxConstraints(maxHeight: 320.0),
@@ -136,7 +137,7 @@ Future<R?> _showAnchoredDropdown<R>({
                 ),
               ),
             ),
-          );
+          ));
           return Stack(
             children: [
               if (placeAbove)
@@ -158,23 +159,7 @@ Future<R?> _showAnchoredDropdown<R>({
         },
       );
     },
-    transitionBuilder: (ctx, animation, _, child) {
-      final curved = CurvedAnimation(
-        parent: animation,
-        curve: Curves.easeOutCubic,
-        reverseCurve: Curves.easeInCubic,
-      );
-      return FadeTransition(
-        opacity: curved,
-        child: ScaleTransition(
-          scale: Tween<double>(begin: 0.9, end: 1.0).animate(curved),
-          alignment: placeAbove
-              ? (alignRight ? Alignment.bottomRight : Alignment.bottomLeft)
-              : (alignRight ? Alignment.topRight : Alignment.topLeft),
-          child: child,
-        ),
-      );
-    },
+    transitionBuilder: menuFade,
   );
 }
 

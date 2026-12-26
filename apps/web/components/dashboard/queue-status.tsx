@@ -182,7 +182,8 @@ function QueuedMessageRow({
   const showSteering = !!steering || isSteering;
 
   return (
-    <div className="group flex items-start gap-2 px-1 py-1">
+    // The optimistic row only: its stored twin takes its place a moment later.
+    <div className={cn('group flex items-start gap-2 px-1 py-1', pending && 'motion-swap-in')}>
       <span className="flex-1 min-w-0 text-xs leading-5 text-muted-foreground/80 whitespace-pre-wrap break-words line-clamp-2">
         {author && <QueuedAuthor person={author} />}
         {userMessagePreview(text)}

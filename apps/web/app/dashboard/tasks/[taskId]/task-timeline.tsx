@@ -48,7 +48,10 @@ import { createContext, useCallback, useContext, useMemo, useRef, useState } fro
 import { ChevronDown, ExternalLink, MoreHorizontal, Pencil, SmilePlus, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 
+import { Arrival } from '@/components/ui/arrival';
+import { Collapse } from '@/components/ui/collapse';
 import { PrincipalAvatar } from '@/components/ui/principal-avatar';
+import { RollingNumber } from '@/components/ui/rolling-number';
 import { MessageMarkdown } from '@/components/ui/message-markdown';
 import { SessionAgentIcon } from '@/components/dashboard/agent-type-icon';
 import { formatSidebarTime, getSessionTitle } from '@/components/dashboard/session-display';
@@ -84,6 +87,7 @@ import {
   principalFromResponse,
   type Principal,
 } from '@/lib/principals';
+import { useArrivals } from '@/lib/hooks/use-arrivals';
 import { cn } from '@/lib/utils';
 import { isNoteComment, stripNotePrefix, type WaitingAgent } from '@/lib/task-mentions';
 import { askersFromComments, openQuestion } from '@/lib/task-questions';
@@ -441,6 +445,7 @@ export function ReactionRow({
   className?: string;
 }) {
   const [picking, setPicking] = useState(false);
+  const arrived = useArrivals(reactions.map((reaction) => reaction.emoji));
   if (!onToggle) {
     if (reactions.length === 0) return null;
     return (
@@ -473,12 +478,13 @@ export function ReactionRow({
                 onClick={() => onToggle(reaction.emoji)}
                 className={cn(
                   'flex cursor-pointer items-center gap-1 rounded-full border px-1.5 py-0.5 text-[11px] transition-colors',
+                  arrived(reaction.emoji) && 'motion-pop-in',
                   reaction.reacted
                     ? 'border-primary/40 bg-primary/10 text-foreground'
                     : 'bg-muted/50 hover:bg-muted',
                 )}
               >
-                {reaction.emoji} {reaction.count}
+                {reaction.emoji} <RollingNumber value={reaction.count} />
               </button>
             </TooltipTrigger>
             <TooltipContent className="max-w-56">
@@ -694,6 +700,7 @@ function ThreadCard({
   onReply?: (parentCommentId: string, body: string) => Promise<void>;
 } & CommentActions) {
   const cardRef = useRef<HTMLDivElement>(null);
+  const arrived = useArrivals(thread.replies.map((reply) => reply.id));
   const composerRef = useRef<CommentComposerHandle>(null);
   const getCard = useCallback(() => cardRef.current, []);
   const addAnnotation = useCallback(
@@ -720,16 +727,18 @@ function ThreadCard({
           reply cannot itself be replied to, so an indent would only encode
           depth that cannot exist. */}
       {thread.replies.map((reply) => (
-        <div key={reply.id} className="border-t px-3 py-2.5">
-          <CommentBody
-            comment={reply}
-            viewer={viewer}
-            sessionRefs={sessionRefs}
-            onToggleReaction={onToggleReaction}
-            onEdit={onEdit}
-            onDelete={onDelete}
-          />
-        </div>
+        <Arrival key={reply.id} on={arrived(reply.id)}>
+          <div className="border-t px-3 py-2.5">
+            <CommentBody
+              comment={reply}
+              viewer={viewer}
+              sessionRefs={sessionRefs}
+              onToggleReaction={onToggleReaction}
+              onEdit={onEdit}
+              onDelete={onDelete}
+            />
+          </div>
+        </Arrival>
       ))}
       {onReply && (
         <SelectionActionsMenu
@@ -835,13 +844,13 @@ function ActivityRun({
         <span className="opacity-50">{timeLabel(rows[0].created_at)}</span>
         <ChevronDown className={cn('size-3 transition-transform', open && 'rotate-180')} />
       </button>
-      {open && (
+      <Collapse open={open}>
         <div className="ml-5 mt-1 space-y-0.5 border-l">
           {rows.map((row) => (
             <ActivityLine key={row.id} row={row} viewer={viewer} sessionRefs={sessionRefs} />
           ))}
         </div>
-      )}
+      </Collapse>
     </div>
   );
 }
@@ -900,13 +909,13 @@ function SessionCard({
             <ChevronDown className={cn('size-3 transition-transform', open && 'rotate-180')} />
             {absorbed.length} status change{absorbed.length === 1 ? '' : 's'} from this session
           </button>
-          {open && (
+          <Collapse open={open}>
             <div className="space-y-1 border-t px-3 py-2 text-[11px] text-muted-foreground">
               {absorbed.map((row) => (
                 <div key={row.id}>{activityText(row)}</div>
               ))}
             </div>
-          )}
+          </Collapse>
         </>
       )}
     </div>
@@ -963,15 +972,15 @@ export function TaskTimeline({
   // Agents waiting on the viewer: any reply of theirs answers them.
   const viewerId = viewer?.id ?? null;
   const askers = useMemo(() => askersFromComments(comments, viewerId), [comments, viewerId]);
+  const arrived = useArrivals(entries.map((entry) => entry.id));
 
   return (
     <OpenSessionContext.Provider value={onOpenSession}>
       <div className="space-y-1.5">
-        {entries.map((entry) => {
-          if (entry.kind === 'thread') {
-            return (
+        {entries.map((entry) => (
+          <Arrival key={entry.id} on={arrived(entry.id)} className="[--motion-gap:0.375rem]">
+            {entry.kind === 'thread' ? (
               <ThreadCard
-                key={entry.id}
                 thread={entry.thread}
                 viewer={viewer}
                 sessionRefs={refs}
@@ -984,15 +993,13 @@ export function TaskTimeline({
                 onEdit={onEditComment}
                 onDelete={onDeleteComment}
               />
-            );
-          }
-          if (entry.kind === 'activity') {
-            return (
-              <ActivityRun key={entry.id} rows={entry.items} viewer={viewer} sessionRefs={refs} />
-            );
-          }
-          return <SessionCard key={entry.id} session={entry.session} absorbed={entry.absorbed} />;
-        })}
+            ) : entry.kind === 'activity' ? (
+              <ActivityRun rows={entry.items} viewer={viewer} sessionRefs={refs} />
+            ) : (
+              <SessionCard session={entry.session} absorbed={entry.absorbed} />
+            )}
+          </Arrival>
+        ))}
       </div>
     </OpenSessionContext.Provider>
   );

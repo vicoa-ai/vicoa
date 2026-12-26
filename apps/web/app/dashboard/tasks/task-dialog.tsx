@@ -404,7 +404,7 @@ export function TaskDialog({
               onClick={toggleExpanded}
               aria-label={expanded ? 'Collapse dialog' : 'Expand dialog'}
               title={expanded ? 'Collapse' : 'Expand'}
-              className="cursor-pointer rounded-sm p-1.5 opacity-70 transition-all hover:bg-accent/60 hover:opacity-100"
+              className="cursor-pointer rounded-sm p-1.5 opacity-70 transition-[opacity,background-color] hover:bg-accent/60 hover:opacity-100"
             >
               {expanded ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
             </button>
@@ -412,7 +412,7 @@ export function TaskDialog({
               type="button"
               onClick={onClose}
               aria-label="Close"
-              className="cursor-pointer rounded-sm p-1.5 opacity-70 transition-all hover:bg-accent/60 hover:opacity-100"
+              className="cursor-pointer rounded-sm p-1.5 opacity-70 transition-[opacity,background-color] hover:bg-accent/60 hover:opacity-100"
             >
               <X className="size-4" />
             </button>
@@ -799,7 +799,7 @@ export function CreateProjectDialog({
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="cursor-pointer rounded-sm p-1.5 opacity-70 transition-all hover:bg-accent/60 hover:opacity-100"
+            className="cursor-pointer rounded-sm p-1.5 opacity-70 transition-[opacity,background-color] hover:bg-accent/60 hover:opacity-100"
           >
             <X className="size-4" />
           </button>

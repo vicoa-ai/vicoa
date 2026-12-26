@@ -77,7 +77,7 @@ export function StartSessionDialog({
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="cursor-pointer rounded-sm p-1.5 opacity-70 transition-all hover:bg-accent/60 hover:opacity-100"
+            className="cursor-pointer rounded-sm p-1.5 opacity-70 transition-[opacity,background-color] hover:bg-accent/60 hover:opacity-100"
           >
             <X className="size-4" />
           </button>

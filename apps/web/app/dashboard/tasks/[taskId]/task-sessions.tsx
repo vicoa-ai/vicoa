@@ -9,11 +9,12 @@
 // so a row is one line: the agent mark, the title, and the strongest relation.
 // The rest (every relation, when it was last active) is the row's tooltip.
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import Link from 'next/link';
 
 import { SessionAgentIcon } from '@/components/dashboard/agent-type-icon';
 import { formatSidebarTime, getSessionTitle } from '@/components/dashboard/session-display';
+import { FlipList } from '@/components/ui/flip-list';
 import type { TaskSessionRelation, TaskSessionResponse } from '@/lib/backend-api';
 import { sessionLinkClick } from './task-timeline';
 
@@ -56,6 +57,7 @@ function TaskSessionRow({
   const relation = session.task_relations[0];
   return (
     <Link
+      data-flip={session.id}
       href={`/dashboard/sessions/${session.id}`}
       onClick={sessionLinkClick(session.id, onOpenSession)}
       title={rowTooltip(session)}
@@ -86,20 +88,24 @@ export function TaskSessionList({
 }) {
   const [expanded, setExpanded] = useState(false);
   const shown = expanded ? sessions : sessions.slice(0, COLLAPSED_ROWS);
+  const listRef = useRef<HTMLDivElement>(null);
   return (
-    <div className="space-y-0.5">
-      {shown.map((session) => (
-        <TaskSessionRow key={session.id} session={session} onOpenSession={onOpenSession} />
-      ))}
-      {sessions.length > COLLAPSED_ROWS && (
-        <button
-          type="button"
-          onClick={() => setExpanded((value) => !value)}
-          className="w-full cursor-pointer rounded-md px-2 py-1 text-left text-xs text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground"
-        >
-          {expanded ? 'Show fewer' : `Show all (${sessions.length})`}
-        </button>
-      )}
-    </div>
+    <FlipList listRef={listRef} order={shown.map((session) => session.id).join()}>
+      <div ref={listRef} className="space-y-0.5">
+        {shown.map((session) => (
+          <TaskSessionRow key={session.id} session={session} onOpenSession={onOpenSession} />
+        ))}
+        {sessions.length > COLLAPSED_ROWS && (
+          <button
+            type="button"
+            data-flip="more"
+            onClick={() => setExpanded((value) => !value)}
+            className="w-full cursor-pointer rounded-md px-2 py-1 text-left text-xs text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground"
+          >
+            {expanded ? 'Show fewer' : `Show all (${sessions.length})`}
+          </button>
+        )}
+      </div>
+    </FlipList>
   );
 }

@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 
 import '/components/floating_tab_bar.dart';
+import '/components/motion.dart';
 import '/custom_code/utils/task_relation.dart';
 import '/custom_code/utils/task_utils.dart' as tutils;
 import '/flutter_flow/flutter_flow_icon_button.dart';
@@ -236,12 +237,14 @@ class _TasksWidgetState extends State<TasksWidget> {
           ),
         ],
       ),
-      body: SafeArea(bottom: false, child: _buildBody(theme, l10n)),
+      body: SafeArea(bottom: false, child: LoadedBody(loading: _isFirstLoad, child: _buildBody(theme, l10n))),
     );
   }
 
+  bool get _isFirstLoad => _model.isLoading && _model.tasks.isEmpty;
+
   Widget _buildBody(FlutterFlowTheme theme, AppLocalizations l10n) {
-    if (_model.isLoading && _model.tasks.isEmpty) {
+    if (_isFirstLoad) {
       return Center(
         child: CircularProgressIndicator(
           valueColor: AlwaysStoppedAnimation<Color>(theme.primary),
@@ -331,7 +334,7 @@ class _TasksWidgetState extends State<TasksWidget> {
           children: [
             AnimatedRotation(
               turns: collapsed ? -0.25 : 0.0,
-              duration: const Duration(milliseconds: 150),
+              duration: Motion.chevron,
               child: Icon(Icons.keyboard_arrow_down_rounded,
                   color: theme.secondaryText, size: 20.0),
             ),

@@ -6,6 +6,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '/app_state.dart';
 import '/backend/posthog/posthog_analytics.dart';
+import '/components/motion.dart';
 import '/custom_code/actions/index.dart' as actions;
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_util.dart';
@@ -213,8 +214,16 @@ class _GettingStartedChecklistState extends State<GettingStartedChecklist> {
     if (!_synced) return const SizedBox.shrink();
     _logShown(completed, total);
 
-    if (_collapsed) return _buildCollapsed(theme, l10n, completed, total);
+    return AnimatedSize(
+      duration: Motion.reduced(context) ? Duration.zero : Motion.collapse,
+      curve: Motion.smooth,
+      alignment: Alignment.topCenter,
+      child: _collapsed ? _buildCollapsed(theme, l10n, completed, total) : _buildExpanded(theme, l10n, steps, completed),
+    );
+  }
 
+  Widget _buildExpanded(FlutterFlowTheme theme, AppLocalizations l10n, List<_StepData> steps, int completed) {
+    final total = steps.length;
     final activeIndex = steps.indexWhere((s) => !s.done);
 
     return Container(

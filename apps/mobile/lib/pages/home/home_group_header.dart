@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '/components/motion.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import 'home_model.dart' show localizedFilterLabel;
 import 'project_group_icon.dart';
@@ -66,7 +67,7 @@ class HomeGroupHeader extends StatelessWidget {
               const SizedBox(width: 4.0),
               AnimatedRotation(
                 turns: collapsed ? -0.25 : 0.0,
-                duration: const Duration(milliseconds: 200),
+                duration: Motion.chevron,
                 curve: Curves.easeInOut,
                 child: Icon(
                   Icons.expand_more_rounded,

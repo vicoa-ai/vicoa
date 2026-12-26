@@ -32,6 +32,7 @@ import { ArrowLeft, Clock, Loader2, Minus, Plus, Users } from 'lucide-react';
 import { ConfirmChargeDialog } from '@/components/billing/confirm-charge-dialog';
 import { BILLING_SEATS_KEY } from '@/components/billing/seats-card';
 import { Button } from '@/components/ui/button';
+import { TextSwap } from '@/components/ui/swap';
 import {
   getBackendAPI,
   type BackendApiError,
@@ -351,7 +352,7 @@ export function SeatsCheckout() {
                     <span
                       aria-hidden
                       className={cn(
-                        'size-3.5 rounded-full border',
+                        'size-3.5 rounded-full border transition-[border-width,border-color]',
                         checked ? 'border-[4px] border-primary' : 'border-muted-foreground/60',
                       )}
                     />
@@ -488,7 +489,7 @@ export function SeatsCheckout() {
         summary={
           <div className="flex items-baseline justify-between gap-4">
             <span className="text-muted-foreground">New total</span>
-            <span className="tabular-nums text-foreground">{newTotal}</span>
+            <TextSwap className="tabular-nums text-foreground">{newTotal}</TextSwap>
           </div>
         }
         confirmLabel={cta}

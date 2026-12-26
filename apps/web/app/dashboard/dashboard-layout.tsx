@@ -12,7 +12,10 @@ import {
   DropdownMenuTrigger,
   DropdownMenuSeparator
 } from '@/components/ui/dropdown-menu';
+import { BeforeChange } from '@/components/ui/before-change';
 import { Kbd } from '@/components/ui/kbd';
+import { isSliding, slideWidth, stopSlide, useSlidePhase } from '@/components/ui/slide-panel';
+import { useChanged } from '@/lib/hooks/use-changed';
 import { cn } from '@/lib/utils';
 import {
   Kanban,
@@ -125,7 +128,10 @@ function DashboardSidebar({
 }) {
   const { api, billingSubscription, isStoredList } = useAgentDashboard();
   const { data: user } = useSWR<AuthUser>('/api/supabase-user', fetcher);
-  const showSideBar = !isCollapsed;
+  const [phase, settleSlide] = useSlidePhase(!isCollapsed);
+  const sliding = phase === 'opening' || phase === 'closing';
+  const showSideBar = phase !== 'closed';
+  const railArrives = useChanged(isCollapsed);
 
   // Nav rows the user has hidden in Settings → Appearance.
   const hiddenNav = useHiddenSidebarNavItems();
@@ -181,10 +187,10 @@ function DashboardSidebar({
   useEffect(() => {
     liveSidebarWidthRef.current = sidebarWidth;
 
-    if (showSideBar && sidebarRef.current) {
+    if (!isCollapsed && sidebarRef.current) {
       sidebarRef.current.style.width = `${sidebarWidth}px`;
     }
-  }, [showSideBar, sidebarWidth]);
+  }, [isCollapsed, sidebarWidth]);
 
   useEffect(() => {
     return () => {
@@ -302,13 +308,24 @@ function DashboardSidebar({
     onMobileClose();
   }, [api, isStoredList, onMobileClose]);
 
-  return (
+  const slide = (from: number) => {
+    const sidebar = sidebarRef.current;
+    if (!sidebar || !sliding) return;
+    stopSlide(sidebar);
+    void slideWidth(sidebar, from, phase === 'opening' ? 'in' : 'out').then(() => {
+      if (!isSliding(sidebar)) settleSlide();
+    });
+  };
+
+  const sidebar = (
     <aside
       ref={sidebarRef}
-      className={`fixed inset-y-0 left-0 z-50 bg-surface-nav border-r border-border flex flex-col xl:relative xl:translate-x-0 transform transition-[transform] duration-300 ease-in-out font-mono text-sm ${
-        isMobileOpen ? 'translate-x-0' : '-translate-x-full'
-      } xl:block`}
-      style={{ width: showSideBar ? sidebarWidth : 56 }}
+      className={`fixed inset-y-0 left-0 z-50 bg-surface-nav border-r border-border flex flex-col xl:relative xl:translate-x-0 transform transition-transform font-mono text-sm ${
+        isMobileOpen
+          ? 'translate-x-0 ease-slide duration-(--motion-panel-in)'
+          : '-translate-x-full ease-slide duration-(--motion-panel-out)'
+      } xl:block ${sliding ? 'xl:overflow-hidden' : ''}`}
+      style={{ width: isCollapsed ? 56 : sidebarWidth }}
     >
       {/* Mobile close overlay */}
       {isMobileOpen && (
@@ -319,7 +336,11 @@ function DashboardSidebar({
       )}
 
       {/* Sidebar content */}
-      <div className="relative z-50 flex flex-col h-full bg-surface-nav">
+      <div
+        // Its full width all the way, so the labels are uncovered, not re-wrapped.
+        style={sliding ? { width: sidebarWidth - 1 } : undefined}
+        className={cn('relative z-50 flex flex-col h-full bg-surface-nav', !showSideBar && railArrives && 'motion-fade-in')}
+      >
         {/* Logo Header */}
         <div className={cn("flex items-center", showSideBar ? "justify-between pl-5 pr-3 pt-2 pb-3" : "justify-center px-2 py-3")}>
           {!showSideBar ? (
@@ -738,6 +759,12 @@ function DashboardSidebar({
 
     </aside>
   );
+
+  return (
+    <BeforeChange of={phase} read={() => sidebarRef.current?.getBoundingClientRect().width ?? 0} play={slide}>
+      {sidebar}
+    </BeforeChange>
+  );
 }
 
 /**
@@ -747,11 +774,11 @@ function DashboardSidebar({
  * keep the window movable, the traffic-light inset, and an expand button. It sits
  * above the panel content (absolute) so the panels still fill the full height.
  */
-function DesktopCollapsedTitlebar({ onExpand }: { onExpand: () => void }) {
+function DesktopCollapsedTitlebar({ arrives, onExpand }: { arrives: boolean; onExpand: () => void }) {
   return (
     <div
       style={DRAG_REGION}
-      className="absolute left-0 top-0 z-30 flex h-11 items-center gap-1.5 pl-2 xl:pl-6 pr-1.5"
+      className={cn('absolute left-0 top-0 z-30 flex h-11 items-center gap-1.5 pl-2 xl:pl-6 pr-1.5', arrives && 'motion-fade-in')}
     >
       <DesktopTitlebarLead />
       <span className="text-sm font-normal text-foreground">Vicoa</span>
@@ -834,6 +861,7 @@ function DashboardShell({
   setIsSpawnDialogOpen,
 }: DashboardShellProps) {
   const shellPathname = usePathname();
+  const sidebarToggled = useChanged(isDesktopSidebarCollapsed);
   // Memoised: the session page reads this context, and a fresh object per
   // layout render would re-render it (and its whole transcript) on every
   // sidebar/WS-driven layout update.
@@ -964,7 +992,7 @@ function DashboardShell({
               header, so float the overlay control instead. With our own window
               controls it overlays the reserved strip above. */}
           {IS_DESKTOP && isDesktopSidebarCollapsed && !hasOwnHeaderChrome && !isSettingsPage && (
-            <DesktopCollapsedTitlebar onExpand={() => setIsDesktopSidebarCollapsed(false)} />
+            <DesktopCollapsedTitlebar arrives={sidebarToggled} onExpand={() => setIsDesktopSidebarCollapsed(false)} />
           )}
           {IS_DESKTOP && <DesktopConnectionBanner />}
           {/* No top-right controls to clear (macOS traffic lights sit over the

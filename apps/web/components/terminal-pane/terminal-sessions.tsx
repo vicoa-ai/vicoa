@@ -10,6 +10,7 @@ import {
   useState,
 } from 'react';
 import { getPtyRpc } from '@/lib/pty-rpc';
+import { onLayoutFrame } from '@/lib/layout-motion';
 import { RpcError } from '@/lib/ws-client';
 import { TerminalPane, createRpcPtyTransport } from '@/components/terminal-pane';
 import {
@@ -475,6 +476,11 @@ export function TerminalSessionsProvider({ children }: { children: React.ReactNo
   );
 }
 
+function clipInset(box: DOMRect, clip: DOMRect): string {
+  const sides = [clip.top - box.top, box.right - clip.right, box.bottom - clip.bottom, clip.left - box.left];
+  return sides.some((side) => side > 0) ? `inset(${sides.map((side) => `${Math.max(0, side)}px`).join(' ')})` : 'none';
+}
+
 /** One keep-alive pane: mounted for the tab's whole life, shown as a fixed
     overlay tracking the registered viewport, display:none otherwise. */
 function TerminalKeepAlive({
@@ -501,6 +507,26 @@ function TerminalKeepAlive({
   );
 
   const [rect, setRect] = useState<{ top: number; left: number; width: number; height: number } | null>(null);
+  const paneRef = useRef<HTMLDivElement | null>(null);
+
+  // While a panel slides, its terminal moves with it: written straight to the
+  // node, as state would land a frame late.
+  useEffect(() => {
+    if (viewportEl === null) return;
+    return onLayoutFrame(() => {
+      const pane = paneRef.current;
+      if (!pane) return;
+      const box = viewportEl.getBoundingClientRect();
+      const clip = viewportEl.closest('[data-pane]')?.getBoundingClientRect() ?? box;
+      Object.assign(pane.style, {
+        top: `${box.top}px`,
+        left: `${box.left}px`,
+        width: `${box.width}px`,
+        height: `${box.height}px`,
+        clipPath: clipInset(box, clip),
+      });
+    });
+  }, [viewportEl]);
 
   useEffect(() => {
     if (viewportEl === null) {
@@ -535,7 +561,10 @@ function TerminalKeepAlive({
     <div
       data-terminal-pane
       data-terminal-id={info.id}
-      ref={registerEl}
+      ref={(el) => {
+        paneRef.current = el;
+        registerEl(el);
+      }}
       style={
         visible
           ? {

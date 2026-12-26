@@ -65,6 +65,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { IconSwap } from '@/components/ui/icon-swap';
+import { ContentSwap, TextSwap } from '@/components/ui/swap';
+import { Collapse } from '@/components/ui/collapse';
+import { TabIndicator } from '@/components/ui/tab-indicator';
 import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
 import type BackendAPI from '@/lib/backend-api';
 import type {
@@ -248,7 +252,7 @@ function Disclosure({
   children: React.ReactNode;
 }) {
   return (
-    <div className="grid gap-3">
+    <div className="grid">
       <button
         type="button"
         onClick={onToggle}
@@ -261,7 +265,9 @@ function Disclosure({
         <ChevronRight className={cn('h-3 w-3 transition-transform', open && 'rotate-90')} />
         {label}
       </button>
-      {open && children}
+      <Collapse open={open}>
+        <div className="pt-3">{children}</div>
+      </Collapse>
     </div>
   );
 }
@@ -937,14 +943,18 @@ export function ShareLinkPanel({ api, target }: { api: BackendAPI | null; target
               className="h-9 w-[6.5rem] shrink-0 gap-1.5 px-3 text-xs"
               onClick={() => void copy(shareUrl(current.token), current.id)}
             >
-              {copied === current.id ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-              {copied === current.id ? 'Copied' : 'Copy link'}
+              <IconSwap
+                active={copied === current.id}
+                from={<Copy className="h-3.5 w-3.5" />}
+                to={<Check className="h-3.5 w-3.5" />}
+              />
+              <TextSwap>{copied === current.id ? 'Copied' : 'Copy link'}</TextSwap>
             </Button>
           </div>
           {/* The facts line is also the way into the settings: it already says
               what the controls say, so it opens them instead of standing next
               to a button that does. */}
-          <div className="grid gap-4">
+          <div className="grid">
             <div className="flex min-w-0 items-center gap-2">
               <button
                 type="button"
@@ -965,8 +975,8 @@ export function ShareLinkPanel({ api, target }: { api: BackendAPI | null; target
                 <Loader2 className="h-3 w-3 shrink-0 animate-spin text-muted-foreground" />
               )}
             </div>
-            {settingsOpen && (
-              <div className="grid gap-5">
+            <Collapse open={settingsOpen}>
+              <div className="grid gap-5 pt-4">
                 {settingsControls}
                 <p className="text-[11px] leading-snug text-muted-foreground">
                   Changes apply as you make them and keep this same URL, so everyone you have already sent it to
@@ -976,7 +986,7 @@ export function ShareLinkPanel({ api, target }: { api: BackendAPI | null; target
                   <p className="text-[11px] leading-snug text-destructive">Nothing changed: {saveError}</p>
                 )}
               </div>
-            )}
+            </Collapse>
           </div>
           {/* With the settings open, the controls carry this prompt themselves. */}
           {!settingsOpen && current.show_owner && needsName && <OwnerNameField api={api} onSaved={setOwnName} />}
@@ -1034,7 +1044,11 @@ export function ShareLinkPanel({ api, target }: { api: BackendAPI | null; target
                     aria-label="Copy link"
                     onClick={() => void copy(url, link.id)}
                   >
-                    {copied === link.id ? <Check className="h-3 w-3 text-success" /> : <Copy className="h-3 w-3" />}
+                    <IconSwap
+                      active={copied === link.id}
+                      from={<Copy className="h-3 w-3" />}
+                      to={<Check className="h-3 w-3 text-success" />}
+                    />
                   </Button>
                   <Button
                     type="button"
@@ -1191,7 +1205,8 @@ export function ShareLinkDialog({
           <DialogTitle className="truncate">{copy?.title}</DialogTitle>
           <DialogDescription>{copy?.description}</DialogDescription>
         </DialogHeader>
-        <div role="tablist" aria-label="Share with" className="-mt-2 flex gap-1 border-b border-border/60">
+        <div role="tablist" aria-label="Share with" className="relative -mt-2 flex gap-1 border-b border-border/60">
+          <TabIndicator value={tab} className="-bottom-px h-0.5 bg-foreground" />
           {(['link', 'people'] as const).map((id) => {
             const active = id === tab;
             return (
@@ -1202,11 +1217,9 @@ export function ShareLinkDialog({
                 aria-selected={active}
                 onClick={() => setTab(id)}
                 className={cn(
-                  '-mb-px cursor-pointer border-b-2 px-3 py-2 text-xs transition-colors',
+                  '-mb-px cursor-pointer border-b-2 border-transparent px-3 py-2 text-xs transition-colors',
                   FOCUS_RING,
-                  active
-                    ? 'border-foreground text-foreground'
-                    : 'border-transparent text-muted-foreground hover:text-foreground',
+                  active ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
                 )}
               >
                 {id === 'link' ? 'Link' : 'People'}
@@ -1214,6 +1227,7 @@ export function ShareLinkDialog({
             );
           })}
         </div>
+        <ContentSwap value={tab} className="min-w-0">
         {shown && tab === 'link' && (
           <ShareLinkPanel key={shareTargetKey(shown)} api={api} target={shown} />
         )}
@@ -1228,6 +1242,7 @@ export function ShareLinkDialog({
             }
           />
         )}
+        </ContentSwap>
       </DialogContent>
     </Dialog>
   );

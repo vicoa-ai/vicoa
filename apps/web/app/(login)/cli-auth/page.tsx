@@ -7,6 +7,7 @@ import { isBuiltinAuth } from '@/lib/auth/auth-provider';
 import { getBuiltinClaims, getBuiltinToken } from '@/lib/auth/builtin-client';
 import { leaveRejectedSession } from '@/lib/auth/rejected-session';
 import { Button } from '@/components/ui/button';
+import { IconSwap } from '@/components/ui/icon-swap';
 import posthog from 'posthog-js';
 import { CheckCircle, ExternalLink, Copy, Eye, EyeOff } from 'lucide-react';
 import Image from 'next/image';
@@ -339,7 +340,7 @@ function CliAuthContent() {
                     </Button>
                     
                     {generatedApiKey ? (
-                      <div className="space-y-3 pt-4">
+                      <div className="motion-swap-in space-y-3 pt-4">
                         <p className="text-sm text-muted-foreground text-left">
                           Copy this API key and paste it in your terminal:
                         </p>
@@ -355,11 +356,11 @@ function CliAuthContent() {
                             onClick={() => setShowApiKey(!showApiKey)}
                             className="h-12 w-12"
                           >
-                            {showApiKey ? (
-                              <EyeOff className="h-4 w-4" />
-                            ) : (
-                              <Eye className="h-4 w-4" />
-                            )}
+                            <IconSwap
+                              active={showApiKey}
+                              from={<Eye className="h-4 w-4" />}
+                              to={<EyeOff className="h-4 w-4" />}
+                            />
                           </Button>
                           <Button
                             variant="outline"
@@ -367,11 +368,11 @@ function CliAuthContent() {
                             onClick={handleCopyApiKey}
                             className="h-12 w-12"
                           >
-                            {copiedKey ? (
-                              <CheckCircle className="h-4 w-4 text-green-500" />
-                            ) : (
-                              <Copy className="h-4 w-4" />
-                            )}
+                            <IconSwap
+                              active={copiedKey}
+                              from={<Copy className="h-4 w-4" />}
+                              to={<CheckCircle className="h-4 w-4 text-green-500" />}
+                            />
                           </Button>
                         </div>
                         {/* <p className="text-sm text-muted-foreground text-left">
@@ -402,7 +403,7 @@ function CliAuthContent() {
                 ) : (
                   <>
                     {generatedApiKey ? (
-                      <div className="space-y-3">
+                      <div className="motion-swap-in space-y-3">
                         <p className="text-sm text-muted-foreground text-left">
                           Copy this API key and paste it in your terminal
                         </p>
@@ -418,11 +419,11 @@ function CliAuthContent() {
                             onClick={() => setShowApiKey(!showApiKey)}
                             className="h-12 w-12"
                           >
-                            {showApiKey ? (
-                              <EyeOff className="h-4 w-4" />
-                            ) : (
-                              <Eye className="h-4 w-4" />
-                            )}
+                            <IconSwap
+                              active={showApiKey}
+                              from={<Eye className="h-4 w-4" />}
+                              to={<EyeOff className="h-4 w-4" />}
+                            />
                           </Button>
                           <Button
                             variant="outline"
@@ -430,11 +431,11 @@ function CliAuthContent() {
                             onClick={handleCopyApiKey}
                             className="h-12 w-12"
                           >
-                            {copiedKey ? (
-                              <CheckCircle className="h-4 w-4 text-green-500" />
-                            ) : (
-                              <Copy className="h-4 w-4" />
-                            )}
+                            <IconSwap
+                              active={copiedKey}
+                              from={<Copy className="h-4 w-4" />}
+                              to={<CheckCircle className="h-4 w-4 text-green-500" />}
+                            />
                           </Button>
                         </div>
                         <p className="text-xs text-muted-foreground text-left">

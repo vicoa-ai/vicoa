@@ -13,6 +13,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '/components/motion.dart';
 import '/custom_code/actions/file_icon.dart' show fileIconFor;
 import '/custom_code/utils/edited_files.dart';
 import '/custom_code/widgets/markdown_text_builder.dart'
@@ -466,6 +467,13 @@ class ToolUseGroup extends StatefulWidget {
 
 class _ToolUseGroupState extends State<ToolUseGroup> {
   final Set<int> _expandedChildren = <int>{};
+  bool _justOpened = false;
+
+  @override
+  void didUpdateWidget(ToolUseGroup oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.expanded != oldWidget.expanded) _justOpened = widget.expanded;
+  }
 
   /// Run-level toggle (header or single row), owned by the parent.
   void _toggleRun() {
@@ -504,6 +512,7 @@ class _ToolUseGroupState extends State<ToolUseGroup> {
         toolUseIsFirst: true,
         toolUseIsLast: true,
         expanded: widget.expanded,
+        fadeDetailIn: _justOpened,
         onToggle: _toggleRun,
         onOpenFile: widget.onOpenFile,
       );
@@ -547,17 +556,26 @@ class _ToolUseGroupState extends State<ToolUseGroup> {
           agentTypeName: widget.agentTypeName,
           body: filesFlow,
         ),
-        for (int i = 0; i < contents.length; i++)
-          buildCollapsibleToolRow(
-            context,
-            contents[i],
-            agentTypeName: widget.agentTypeName,
-            toolUseIsFirst: false,
-            toolUseIsLast: i == contents.length - 1,
-            expanded: _expandedChildren.contains(i),
-            onToggle: () => _toggleChild(i),
-            onOpenFile: widget.onOpenFile,
+        FadeIn(
+          play: _justOpened,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (int i = 0; i < contents.length; i++)
+                buildCollapsibleToolRow(
+                  context,
+                  contents[i],
+                  agentTypeName: widget.agentTypeName,
+                  toolUseIsFirst: false,
+                  toolUseIsLast: i == contents.length - 1,
+                  expanded: _expandedChildren.contains(i),
+                  fadeDetailIn: true,
+                  onToggle: () => _toggleChild(i),
+                  onOpenFile: widget.onOpenFile,
+                ),
+            ],
           ),
+        ),
       ],
     );
   }

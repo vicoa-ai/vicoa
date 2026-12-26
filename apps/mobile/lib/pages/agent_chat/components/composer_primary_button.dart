@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '/components/motion.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/l10n/app_localizations.dart';
 
@@ -51,12 +52,10 @@ class _ComposerPrimaryButtonState extends State<ComposerPrimaryButton> {
     final busy = widget.isSending || (showStop && _pendingStops > 0);
     final Widget child;
     if (busy) {
-      child = Center(
-        child: SizedBox(
-          width: 20.0,
-          height: 20.0,
-          child: CircularProgressIndicator(strokeWidth: 2.0, valueColor: AlwaysStoppedAnimation<Color>(theme.secondaryText)),
-        ),
+      child = SizedBox(
+        width: 20.0,
+        height: 20.0,
+        child: CircularProgressIndicator(strokeWidth: 2.0, valueColor: AlwaysStoppedAnimation<Color>(theme.secondaryText)),
       );
     } else if (showStop) {
       child = Icon(Icons.stop_rounded, color: theme.primaryText, size: 22.0);
@@ -75,7 +74,7 @@ class _ComposerPrimaryButtonState extends State<ComposerPrimaryButton> {
         child: InkWell(
           borderRadius: BorderRadius.circular(20.0),
           onTap: widget.isSending ? null : (showStop ? _stop : widget.onSend),
-          child: SizedBox(width: 40.0, height: 40.0, child: child),
+          child: SizedBox(width: 40.0, height: 40.0, child: IconSwap(state: busy ? 'busy' : (showStop ? 'stop' : 'send'), child: Center(child: child))),
         ),
       ),
     );

@@ -6,6 +6,7 @@ import { RotateCw, Settings2 } from 'lucide-react';
 
 import { AgentTypeIcon } from '@/components/dashboard/agent-type-icon';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { RollingNumber } from '@/components/ui/rolling-number';
 import { UsageBar } from '@/components/usage/usage-bar';
 import { UsageAccounts } from '@/components/usage/usage-cards';
 import { UsageRing } from '@/components/usage/usage-ring';
@@ -161,6 +162,11 @@ function highestOnly(windows: SidebarLineProvider['windows']): SidebarLineProvid
   );
 }
 
+/** The unseen copies that are measured keep still: their widths pick the layout. */
+function Percent({ pct, measuring }: { pct: number; measuring: boolean }) {
+  return measuring ? <>{Math.round(pct)}%</> : <RollingNumber value={Math.round(pct)} suffix="%" />;
+}
+
 function LineItems({
   line,
   percentMode,
@@ -186,7 +192,9 @@ function LineItems({
             return (
               <span key={w.key} className="flex items-center gap-1">
                 {!compact && <UsageRing pct={pct} size={12} />}
-                <span className="tabular-nums">{Math.round(pct)}%</span>
+                <span className="tabular-nums">
+                  <Percent pct={pct} measuring={measuring} />
+                </span>
                 {layout === 'named-rings' && <span className="text-muted-foreground/60">{w.short}</span>}
               </span>
             );
@@ -231,7 +239,9 @@ function BarItems({
                   pct={pct}
                   className={cn('h-1', measuring ? 'w-8' : 'min-w-8 flex-1', !named && i > 0 && 'ml-1')}
                 />
-                <span className="tabular-nums">{Math.round(pct)}%</span>
+                <span className="tabular-nums">
+                  <Percent pct={pct} measuring={measuring} />
+                </span>
               </Fragment>
             );
           })}

@@ -14,6 +14,7 @@ import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMe
 import { Input } from '@/components/ui/input';
 import { StartEllipsisText } from '@/components/ui/start-ellipsis-text';
 import { extractMessageOptions } from '@/components/ui/message-markdown-utils';
+import { useRevealClass } from '@/lib/hooks/use-reveal-class';
 import { AgentInstanceDetail, AgentInstanceResponse, MessageResponse, refusalReason } from '@/lib/backend-api';
 import { useArchiveSession } from '@/components/dashboard/archive-session';
 import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
@@ -197,7 +198,7 @@ function InstanceCard({
       <Card
         className={cn(
           "min-w-0 max-w-full cursor-pointer gap-1 overflow-hidden border border-border/70 bg-card/70 shadow-sm transition-[transform,box-shadow,opacity] hover:shadow-md",
-          highlight && "animate-in fade-in zoom-in-95 duration-300 ring-1 ring-border/60"
+          highlight && "motion-arrive ring-1 ring-border/60"
         )}
         onClick={() => onOpen(instance, columnKey)}
       >
@@ -353,6 +354,8 @@ function InstanceCard({
 export default function AgentManagerPage() {
   const router = useRouter();
   const { api, recentInstances, isStoredList, isLoading, error, refreshData, updateInstanceStatus, updateInstance, removeInstance } = useAgentDashboard();
+  const isLoadingFirst = isLoading && recentInstances.length === 0;
+  const revealClass = useRevealClass(isLoadingFirst);
   const [detailsById, setDetailsById] = useState<Record<string, AgentInstanceDetail>>({});
   const [loadingDetails, setLoadingDetails] = useState<Record<string, boolean>>({});
   const [busyInstanceId, setBusyInstanceId] = useState<string | null>(null);
@@ -625,7 +628,7 @@ export default function AgentManagerPage() {
     return 'xl:grid-cols-5';
   }, [activeColumns.length]);
 
-  if (isLoading && recentInstances.length === 0) {
+  if (isLoadingFirst) {
     return (
       <div className="mx-auto flex max-w-[1800px] flex-col gap-6 px-4 py-8 font-mono sm:px-6 lg:px-8">
         <div className="flex flex-col gap-3">
@@ -672,7 +675,7 @@ export default function AgentManagerPage() {
   }
 
   return (
-    <div className="mx-auto flex max-w-[1800px] flex-col gap-6 px-4 py-8 font-mono sm:px-6 lg:px-8">
+    <div className={cn('mx-auto flex max-w-[1800px] flex-col gap-6 px-4 py-8 font-mono sm:px-6 lg:px-8', revealClass)}>
       <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <h2 className="text-2xl tracking-tight">Agent Kanban</h2>
 
@@ -711,7 +714,7 @@ export default function AgentManagerPage() {
           return (
             <section
               key={column.key}
-              className="flex min-h-[520px] min-w-0 flex-col overflow-x-hidden rounded-2xl bg-muted/20 transition-all"
+              className="flex min-h-[520px] min-w-0 flex-col overflow-x-hidden rounded-2xl bg-muted/20"
             >
               <div className="border-b border-border/60 px-4 py-4">
                 <div className="flex items-center justify-between gap-3">

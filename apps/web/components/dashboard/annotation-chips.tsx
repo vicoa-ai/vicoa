@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { MessageSquareQuote, Pencil, Trash2, X } from 'lucide-react';
+import { FlipList } from '@/components/ui/flip-list';
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover';
 import { AnnotationCommentField } from '@/components/dashboard/annotation-comment-field';
 import type { ChatAnnotation } from '@/lib/chat-annotations';
@@ -186,45 +187,49 @@ export function AnnotationChips({
   });
 
   return (
-    <div ref={rowRef} className="relative flex w-full min-w-0 items-center gap-1.5 overflow-hidden">
-      {candidates.map((annotation, index) => (
-        <Chip
-          key={annotation.id}
-          {...chipProps(annotation.id)}
-          // Kept in place unseen, so its width is known when room comes back.
-          className={index < chips.length ? (chips.length > 1 ? 'shrink-0' : undefined) : 'invisible absolute w-max'}
-          label={<ChipLabel annotation={annotation} />}
-          onRemove={() => remove(annotation.id)}
-        >
-          <AnnotationRow {...row(annotation)} />
-        </Chip>
-      ))}
-      {folded > 0 && (
-        <Chip
-          {...chipProps(MORE_CHIP_ID)}
-          className="shrink-0"
-          label={`+${folded}`}
-          ariaLabel={`Show all ${annotations.length} quotes`}
-        >
-          <ol className="custom-scrollbar max-h-80 divide-y divide-border overflow-y-auto">
-            {annotations.map((annotation, index) => (
-              <li key={annotation.id}>
-                <AnnotationRow {...row(annotation)} number={index + 1} />
-              </li>
-            ))}
-          </ol>
-          <div className="flex justify-end border-t border-border p-1">
-            <button
-              type="button"
-              onClick={clear}
-              className="cursor-pointer rounded px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
-            >
-              Remove all
-            </button>
-          </div>
-        </Chip>
-      )}
-    </div>
+    <FlipList listRef={rowRef} order={[...chips.map((chip) => chip.id), folded].join()}>
+      <div ref={rowRef} className="relative flex w-full min-w-0 items-center gap-1.5 overflow-hidden">
+        {candidates.map((annotation, index) => (
+          <Chip
+            key={annotation.id}
+            {...chipProps(annotation.id)}
+            flip={index < chips.length ? annotation.id : undefined}
+            // Kept in place unseen, so its width is known when room comes back.
+            className={index < chips.length ? (chips.length > 1 ? 'shrink-0' : undefined) : 'invisible absolute w-max'}
+            label={<ChipLabel annotation={annotation} />}
+            onRemove={() => remove(annotation.id)}
+          >
+            <AnnotationRow {...row(annotation)} />
+          </Chip>
+        ))}
+        {folded > 0 && (
+          <Chip
+            {...chipProps(MORE_CHIP_ID)}
+            flip={MORE_CHIP_ID}
+            className="shrink-0"
+            label={`+${folded}`}
+            ariaLabel={`Show all ${annotations.length} quotes`}
+          >
+            <ol className="custom-scrollbar max-h-80 divide-y divide-border overflow-y-auto">
+              {annotations.map((annotation, index) => (
+                <li key={annotation.id}>
+                  <AnnotationRow {...row(annotation)} number={index + 1} />
+                </li>
+              ))}
+            </ol>
+            <div className="flex justify-end border-t border-border p-1">
+              <button
+                type="button"
+                onClick={clear}
+                className="cursor-pointer rounded px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+              >
+                Remove all
+              </button>
+            </div>
+          </Chip>
+        )}
+      </div>
+    </FlipList>
   );
 }
 
@@ -259,6 +264,7 @@ function Chip({
   label,
   ariaLabel,
   onRemove,
+  flip,
   className,
   children,
 }: {
@@ -272,6 +278,7 @@ function Chip({
   label: ReactNode;
   ariaLabel?: string;
   onRemove?: () => void;
+  flip?: string;
   className?: string;
   children: ReactNode;
 }) {
@@ -281,11 +288,12 @@ function Chip({
       <PopoverAnchor asChild>
         <div
           ref={chipRef}
+          data-flip={flip}
           data-annotation-chip={onRemove ? '' : undefined}
           onPointerEnter={onPointerEnter}
           onPointerLeave={onPointerLeave}
           className={cn(
-            'flex h-7 min-w-0 max-w-full items-center rounded-full border border-border bg-muted-foreground/5 text-xs',
+            'motion-swap-in flex h-7 min-w-0 max-w-full items-center rounded-full border border-border bg-muted-foreground/5 text-xs',
             onRemove && 'pr-1',
             className,
           )}

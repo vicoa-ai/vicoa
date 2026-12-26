@@ -181,19 +181,19 @@ function ResetPasswordForm() {
 
           {sessionError && (
             <div className="flex flex-col items-center">
-              <div className="w-full max-w-xs text-red-500 text-sm">{sessionError}</div>
+              <div className="motion-shake w-full max-w-xs text-red-500 text-sm">{sessionError}</div>
             </div>
           )}
 
           {formError && (
             <div className="flex flex-col items-center">
-              <div className="w-full max-w-xs text-red-500 text-sm">{formError}</div>
+              <div className="motion-shake w-full max-w-xs text-red-500 text-sm">{formError}</div>
             </div>
           )}
 
           {formSuccess && (
             <div className="flex flex-col items-center">
-              <div className="w-full max-w-xs text-green-500 text-sm">{formSuccess}</div>
+              <div className="motion-swap-in w-full max-w-xs text-green-500 text-sm">{formSuccess}</div>
             </div>
           )}
 

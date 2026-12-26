@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '/components/motion.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/custom_code/widgets/index.dart';
 import 'home_model.dart';
@@ -53,7 +54,7 @@ Future<void> showAgentFiltersPanel({
     barrierDismissible: true,
     barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
     barrierColor: Colors.transparent,
-    transitionDuration: const Duration(milliseconds: 180),
+    transitionDuration: Motion.surface,
     pageBuilder: (dialogContext, _, __) {
       return Stack(
         children: [
@@ -61,7 +62,7 @@ Future<void> showAgentFiltersPanel({
             top: top,
             right: clampedRight,
             width: dropdownWidth,
-            child: ClipRRect(
+            child: SurfaceEntrance.menu(alignment: Alignment.topRight, child: ClipRRect(
               borderRadius: BorderRadius.circular(16.0),
               child: Material(
                 type: MaterialType.transparency,
@@ -70,26 +71,12 @@ Future<void> showAgentFiltersPanel({
                   onStateChanged: onStateChanged,
                 ),
               ),
-            ),
+            )),
           ),
         ],
       );
     },
-    transitionBuilder: (ctx, animation, _, child) {
-      final curved = CurvedAnimation(
-        parent: animation,
-        curve: Curves.easeOutCubic,
-        reverseCurve: Curves.easeInCubic,
-      );
-      return FadeTransition(
-        opacity: curved,
-        child: ScaleTransition(
-          scale: Tween<double>(begin: 0.88, end: 1.0).animate(curved),
-          alignment: Alignment.topRight,
-          child: child,
-        ),
-      );
-    },
+    transitionBuilder: menuFade,
   );
 }
 
@@ -355,7 +342,7 @@ class _AgentFiltersPanelState extends State<AgentFiltersPanel> {
                 ),
                 AnimatedRotation(
                   turns: isExpanded ? 0.25 : 0.0,
-                  duration: const Duration(milliseconds: 200),
+                  duration: Motion.chevron,
                   curve: Curves.easeInOut,
                   child: Icon(
                     Icons.chevron_right_rounded,
@@ -367,14 +354,7 @@ class _AgentFiltersPanelState extends State<AgentFiltersPanel> {
             ),
           ),
         ),
-        ClipRect(
-          child: AnimatedSize(
-            duration: const Duration(milliseconds: 220),
-            curve: Curves.easeInOut,
-            alignment: Alignment.topCenter,
-            child: isExpanded ? content : const SizedBox.shrink(),
-          ),
-        ),
+        Collapse(open: isExpanded, builder: (context) => content),
       ],
     );
   }

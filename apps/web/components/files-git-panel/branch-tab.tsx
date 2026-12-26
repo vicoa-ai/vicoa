@@ -1,7 +1,9 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { GitCompareArrows } from 'lucide-react';
+import { CollapseOf } from '@/components/ui/collapse';
+import { RollingNumber } from '@/components/ui/rolling-number';
 import type { BranchCompare, BranchCompareSnapshot } from './branch-compare';
 import { shortRef } from './base-choices';
 import {
@@ -14,6 +16,9 @@ import {
 } from './git-tab';
 import type { GitCompareResult } from './rpc';
 import { SCROLL_STYLE } from './styles';
+import { useFadeOnChange } from '@/lib/hooks/use-fade-on-change';
+import { useRevealClass } from '@/lib/hooks/use-reveal-class';
+import { cn } from '@/lib/utils';
 
 const NO_SUBMODULES: SubmoduleView = {
   enabled: false,
@@ -95,8 +100,8 @@ function Summary({ result, uncommittedCount }: { result: GitCompareResult; uncom
     <div className="flex items-center gap-2">
       <span className="flex-shrink-0">{plural(result.file_count ?? result.files.length, 'file')}</span>
       <span className="flex-shrink-0">
-        <span className="text-emerald-600 dark:text-emerald-400">+{additions}</span>
-        <span className="ml-1 text-red-600 dark:text-red-400">-{deletions}</span>
+        <span className="text-emerald-600 dark:text-emerald-400"><RollingNumber prefix="+" value={additions} /></span>
+        <span className="ml-1 text-red-600 dark:text-red-400"><RollingNumber prefix="-" value={deletions} /></span>
       </span>
       <span
         className="ml-auto min-w-0 truncate"
@@ -133,17 +138,20 @@ export function BranchTab({
   onOpenFile: (path: string, opts?: { newTab?: boolean }) => void;
 }) {
   const { result, error, diffs, expanded } = compare;
+  const revealClass = useRevealClass(!result);
+  const listRef = useRef<HTMLDivElement>(null);
+  useFadeOnChange(listRef, `${treeView} ${splitView} ${wrapLines}`);
   if (!result) {
     if (error) return <CompareError code={error} base={base} onUseDefault={onUseDefaultBase} />;
     return <ChangesSkeleton />;
   }
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      {error && <GitOfflineBanner code={error} />}
+    <div className={cn('flex h-full min-h-0 flex-col', revealClass)}>
+      <CollapseOf value={error}>{(code) => <GitOfflineBanner code={code} />}</CollapseOf>
       {result.files.length === 0 ? (
         <Message>No changes compared with {result.base_name}</Message>
       ) : (
-        <div className={`min-h-0 flex-1 overflow-auto ${SCROLL_STYLE}`}>
+        <div ref={listRef} className={`min-h-0 flex-1 overflow-auto ${SCROLL_STYLE}`}>
           <Section
             header={<Summary result={result} uncommittedCount={uncommittedCount} />}
             entries={result.files}

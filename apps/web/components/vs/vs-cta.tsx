@@ -61,7 +61,7 @@ export function VsCta({
           >
             <Button
               size="lg"
-              className="h-12 rounded-full border-0 bg-white px-8 text-base font-medium text-slate-900 shadow-lg transition-all duration-300 hover:scale-105 hover:bg-slate-100 hover:shadow-2xl"
+              className="h-12 rounded-full border-0 bg-white px-8 text-base font-medium text-slate-900 shadow-lg transition-[background-color,box-shadow,scale] duration-300 hover:scale-105 hover:bg-slate-100 hover:shadow-2xl"
             >
               {cta}
             </Button>

@@ -46,7 +46,7 @@ function Toaster() {
             // barely shows, the card is also a step lighter than the composer.
             "shadow-[0_0_0_1px_rgb(0_0_0/0.04),0_-2px_28px_rgb(0_0_0/0.16),0_2px_8px_rgb(0_0_0/0.08)]",
             "dark:bg-[color-mix(in_srgb,hsl(var(--menu))_94%,white)] dark:shadow-[0_0_0_1px_rgb(0_0_0/0.5),0_-4px_36px_rgb(0_0_0/0.7),0_2px_10px_rgb(0_0_0/0.5)]",
-            "data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:slide-in-from-top-2 sm:data-[state=open]:slide-in-from-bottom-2 data-[state=closed]:animate-out data-[state=closed]:fade-out-0",
+            "motion-toast",
             "data-[swipe=move]:translate-x-(--radix-toast-swipe-move-x) data-[swipe=cancel]:translate-x-0 data-[swipe=cancel]:transition-transform data-[swipe=end]:translate-x-(--radix-toast-swipe-end-x)"
           )}
         >

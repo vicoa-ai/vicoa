@@ -2,6 +2,7 @@
 
 import { AgentTypeIcon } from '@/components/dashboard/agent-type-icon';
 import { UsageBar } from '@/components/usage/usage-bar';
+import { RollingNumber } from '@/components/ui/rolling-number';
 import type { SessionUsageWindow } from '@/lib/backend-api';
 import {
   percentFor,
@@ -148,7 +149,7 @@ function UsageWindowRow({
         <div className="flex items-baseline gap-2 text-xs">
           <span className="min-w-0 flex-1 truncate text-foreground/90">{window.label}</span>
           <span className="shrink-0 tabular-nums text-muted-foreground">
-            {Math.round(pct)}% {percentMode}
+            <RollingNumber value={Math.round(pct)} suffix="%" /> {percentMode}
           </span>
         </div>
         <UsageBar pct={pct} className="h-1.5 w-full" />

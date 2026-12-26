@@ -15,6 +15,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Kbd } from '@/components/ui/kbd';
+import { SlidePanel } from '@/components/ui/slide-panel';
 import { cn } from '@/lib/utils';
 import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
 import { signOutBrowser } from '@/lib/auth/sign-out';
@@ -179,12 +180,7 @@ export function DesktopSidebar({
     document.addEventListener('mouseup', onMouseUp);
   }, []);
 
-  // Collapsed: the panel yields all width to the chat/files columns. The window
-  // stays draggable + re-expandable via the floating control the shell overlays
-  // on the middle panel (see DesktopCollapsedTitlebar in dashboard-layout).
-  if (isCollapsed) return null;
-
-  return (
+  const sidebar = (
     <aside
       ref={asideRef}
       style={{ width }}
@@ -368,6 +364,15 @@ export function DesktopSidebar({
         <div className="absolute right-0 top-0 bottom-0 w-px bg-transparent transition-colors duration-150 group-hover:bg-muted-foreground/60 group-active:bg-muted-foreground/70" />
       </div>
     </aside>
+  );
+
+  // Collapsed: the panel yields all width to the chat/files columns. The window
+  // stays draggable + re-expandable via the floating control the shell overlays
+  // on the middle panel (see DesktopCollapsedTitlebar in dashboard-layout).
+  return (
+    <SlidePanel open={!isCollapsed} side="left">
+      {sidebar}
+    </SlidePanel>
   );
 }
 

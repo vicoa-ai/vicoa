@@ -1,7 +1,9 @@
 'use client';
 
 import { useState } from 'react';
+import { Collapse } from '@/components/ui/collapse';
 import { Card } from '@/components/ui/card';
+import { TabIndicator } from '@/components/ui/tab-indicator';
 import { ReportIssueDialog } from '@/components/dashboard/report-issue-dialog';
 import { IOS_APP_URL } from '@/components/download/download-catalog';
 import useSWR from 'swr';
@@ -24,7 +26,7 @@ interface StepCardProps {
 
 function StepCard({ step, title, subtitle, children }: StepCardProps) {
   return (
-    <Card className="group relative overflow-hidden border border-border/60 bg-gradient-to-br from-card/90 to-card/50 p-5 shadow-md backdrop-blur hover:shadow-lg hover:border-border transition-all duration-300">
+    <Card className="group relative overflow-hidden border border-border/60 bg-gradient-to-br from-card/90 to-card/50 p-5 shadow-md backdrop-blur hover:shadow-lg hover:border-border transition-[box-shadow,border-color] duration-300">
       <div className="absolute inset-0 bg-gradient-to-r from-primary/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
       <div className="relative flex items-start gap-4">
         <div className="h-7 w-7 shrink-0 rounded-lg text-primary flex items-center justify-center text-sm ring-1 ring-primary/30">
@@ -83,16 +85,16 @@ function AgentStep({ osTab }: { osTab: OsTab }) {
   return (
     <div className="space-y-3">
       {/* Underline tabs */}
-      <div className="flex border-b border-border/60">
+      <div className="relative flex border-b border-border/60">
+        <TabIndicator value={selected} className="-bottom-px h-0.5 bg-primary" />
         {agents.map((a) => (
           <button
             key={a.id}
             type="button"
+            aria-pressed={selected === a.id}
             onClick={() => setSelected(a.id)}
-            className={`px-4 py-2 text-sm font-medium transition-colors border-b-2 -mb-px ${
-              selected === a.id
-                ? 'border-primary text-foreground'
-                : 'border-transparent text-muted-foreground hover:text-foreground'
+            className={`px-4 py-2 text-sm font-medium transition-colors border-b-2 border-transparent -mb-px ${
+              selected === a.id ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'
             }`}
           >
             {a.label}
@@ -173,7 +175,7 @@ function MobileAppDownload() {
         href="https://vicoa.app.link/download"
         target="_blank"
         rel="noopener noreferrer"
-        className="group/qr relative bg-gradient-to-br from-muted/80 to-muted/40 p-3 rounded-lg border border-border/60 inline-flex hover:border-primary/40 hover:shadow-md transition-all duration-300"
+        className="group/qr relative bg-gradient-to-br from-muted/80 to-muted/40 p-3 rounded-lg border border-border/60 inline-flex hover:border-primary/40 hover:shadow-md transition-[box-shadow,border-color] duration-300"
       >
         <div className="absolute inset-0 bg-gradient-to-br from-primary/10 to-transparent opacity-0 group-hover/qr:opacity-100 rounded-lg transition-opacity duration-300" />
         <Image
@@ -287,16 +289,16 @@ function WebDashboardPage() {
 
         {/* OS Tabs */}
         <div className="max-w-xl mx-auto mb-6">
-          <div className="flex rounded-lg border border-border/60 bg-muted/30 p-1 gap-1">
+          <div className="relative flex rounded-lg border border-border/60 bg-muted/30 p-1 gap-1">
+            <TabIndicator value={osTab} className="inset-y-1 rounded-md bg-primary shadow-sm" />
             {(['mac-linux', 'windows'] as OsTab[]).map((tab) => (
               <button
                 key={tab}
                 type="button"
+                aria-pressed={osTab === tab}
                 onClick={() => setOsTab(tab)}
-                className={`flex-1 rounded-md px-3 py-2 text-sm font-medium transition-all ${
-                  osTab === tab
-                    ? 'bg-primary text-primary-foreground shadow-sm'
-                    : 'text-muted-foreground hover:text-foreground'
+                className={`relative flex-1 rounded-md px-3 py-2 text-sm font-medium transition-colors ${
+                  osTab === tab ? 'text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
                 }`}
               >
                 {tab === 'mac-linux' ? 'macOS / Linux' : 'Windows'}
@@ -351,7 +353,7 @@ function WebDashboardPage() {
             />
           </button>
 
-          {showCli && (
+          <Collapse open={showCli}>
             <div className="mt-4 space-y-5">
               <StepCard step={1} title="Install the Vicoa CLI">
                 <Terminal commands={['npm i -g @vicoa/cli']} className="max-w-none w-full -ml-2" />
@@ -387,7 +389,7 @@ function WebDashboardPage() {
                 )}
               </StepCard>
             </div>
-          )}
+          </Collapse>
         </div>
       </div>
 

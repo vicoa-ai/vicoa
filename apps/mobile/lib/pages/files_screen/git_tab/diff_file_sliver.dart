@@ -16,6 +16,7 @@ import 'package:flutter_highlight/themes/atom-one-dark.dart';
 import 'package:flutter_highlight/themes/atom-one-light.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '/components/motion.dart';
 import '/custom_code/actions/git_tab_model.dart';
 import '/custom_code/actions/rpc_git.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
@@ -159,7 +160,7 @@ class DiffFileHeaderRow extends StatelessWidget {
             children: [
               AnimatedRotation(
                 turns: collapsed ? -0.25 : 0,
-                duration: const Duration(milliseconds: 150),
+                duration: Motion.chevron,
                 child: Icon(
                   Icons.expand_more_rounded,
                   size: 20,

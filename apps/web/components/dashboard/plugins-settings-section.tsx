@@ -289,7 +289,7 @@ export function PluginsSettingsSection() {
                     </div>
                   </div>
                   {open && open.machineId === machine.machine_id && open.dir === p.dir && (
-                    <div className="border-t border-border/50 px-4 py-4">
+                    <div key={open.view} className="motion-fade-in border-t border-border/50 px-4 py-4">
                       {open.view === 'settings' ? (
                         <PluginSettingsForm machineId={machine.machine_id} pluginId={p.dir} />
                       ) : (

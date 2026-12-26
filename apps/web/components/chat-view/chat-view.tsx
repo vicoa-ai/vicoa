@@ -7,8 +7,7 @@ import { Virtuoso, type ItemProps, type VirtuosoHandle } from 'react-virtuoso';
 import { SessionParticipants } from '@/components/dashboard/session-participants';
 import { messageAuthorResolver, transcriptBylines } from '@/lib/session-people';
 import { useCurrentUserId } from '@/lib/hooks/use-current-user-id';
-import { Button } from '@/components/ui/button';
-import { X, ArrowDown, Loader2, Share } from 'lucide-react';
+import { X, Loader2, Share } from 'lucide-react';
 import { NO_DRAG } from '@/lib/app-region';
 import { attachSelectionDragFix } from '@/lib/selection-drag-fix';
 import { attachSelectionDragTrace, selectionTraceEnabled } from '@/lib/selection-drag-trace';
@@ -25,6 +24,8 @@ import { useScheduledRetry } from '@/lib/hooks/use-retrying-load';
 import { useMessageStream, type MessageDelivery } from '@/lib/hooks/use-ws-stream';
 import { getWsClient, type InstanceBody, type UpdatePayload } from '@/lib/ws-client';
 import { extractMessageOptions, formatTaskNotifications } from '@/components/ui/message-markdown-utils';
+import { cn } from '@/lib/utils';
+import { useRevealClass } from '@/lib/hooks/use-reveal-class';
 import { WorktreeSetupBadge } from '@/components/dashboard/worktree-setup-badge';
 import { commandAgentId } from '@/lib/command-agent';
 import { resolveAgentType, vibingMessages, VibingText } from '@/components/dashboard/chat-message-item';
@@ -34,12 +35,14 @@ import { FileLinkProvider } from '@/components/dashboard/file-link-context';
 import type { WorkspaceFileLink } from '@/lib/message-links';
 import {
   buildTranscriptItems,
+  JumpToLatestButton,
   computeTranscriptPrompts,
   computeTranscriptSpacing,
   computeTranscriptTurns,
   hasTranscriptMessages,
   orderTranscriptMessages,
   TranscriptRow,
+  useArrivedRows,
   type TranscriptItem,
   type TranscriptPrompt,
 } from '@/components/dashboard/session-transcript';
@@ -72,6 +75,7 @@ import {
   useSessionSummary,
 } from '@/components/dashboard/session-summary';
 import { SUMMARY_CHAT_LANE, type ChatLane } from '@/lib/session-summary';
+import { useLaneGlide } from './use-lane-glide';
 import { toAbsolutePath } from '@/lib/utils';
 import { RenameSessionDialog, DeleteSessionDialog } from '@/components/dashboard/session-dialogs';
 import { useArchiveSession } from '@/components/dashboard/archive-session';
@@ -291,6 +295,7 @@ export function ChatView({
   // Loading = nothing to paint yet and no failure to report. Derived, not
   // state: a cached session is never "loading", even before its revalidate.
   const isLoading = !instance && !shownFailure && !accessLost;
+  const revealClass = useRevealClass(isLoading);
   // What a stored copy says about the agent (running, waiting for an answer)
   // may be hours old, so nothing acts on it until the server has answered.
   const isStoredCopy = !!instance && storeEntry?.lastFetchedAt === 0;
@@ -1818,6 +1823,7 @@ export function ChatView({
     return applyTurnFolds(unfoldedItems, turnFolds, expanded);
   }, [unfoldedItems, turnFolds, expandedToolItems, findOpenedFolds]);
   const rowSpacing = useMemo(() => computeTranscriptSpacing(chatItems), [chatItems]);
+  const arrivedRows = useArrivedRows(chatItems);
   const transcriptPrompts = useMemo(() => computeTranscriptPrompts(chatItems), [chatItems]);
 
   // Opening a fold adds its rows under the header. Following the bottom would
@@ -2183,6 +2189,9 @@ export function ChatView({
   // scrollbar stays at the window's edge); what the transcript shows keeps to
   // the lane left of it.
   const chatLane = summary.docked ? SUMMARY_CHAT_LANE : null;
+  // Undocked for lack of room, the card gives way to a side panel coming in.
+  const panelComesIn = summary.change === 'click' ? summary.docked : !summary.docked;
+  useLaneGlide(sessionColumn, chatLane, summary.change === null ? null : panelComesIn ? 'panel-in' : 'panel-out');
 
   // The list's header, footer and item wrapper are module-level components;
   // what they show, and the lane they keep to, come through Virtuoso's
@@ -2556,7 +2565,7 @@ export function ChatView({
     <div className="h-full flex">
       <div
         ref={setSessionColumn}
-        className="relative flex-1 min-w-0 flex flex-col h-full"
+        className={cn('relative flex-1 min-w-0 flex flex-col h-full', revealClass)}
         {...drop.handlers}
       >
         {drop.dragging && <ComposerDropOverlay />}
@@ -2606,7 +2615,7 @@ export function ChatView({
       {/* The transcript spans the column, so its scrollbar runs down the
           window's edge; the docked summary card sits over its top right, and
           the rows keep to the lane left of the card (`chatLane`). */}
-      <div className="relative flex min-h-0 flex-1 flex-col">
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-x-clip">
       {/* Messages Area - virtualized via react-virtuoso */}
       <FileLinkProvider
         cwd={instance?.project ?? null}
@@ -2622,7 +2631,7 @@ export function ChatView({
           // would otherwise render as just the bare vibing text). A freshly
           // spawned / still-working session reads as active work; an idle or
           // closed session shows the static "Session ready" card.
-          <div className="absolute inset-0" style={laneBox(chatLane)}>
+          <div data-lane="center" className="absolute inset-0" style={laneBox(chatLane)}>
             <SessionEmptyState
               // Only the prompt-started flow shows the active "Starting your
               // session" loader; a session with no prompt (or unknown origin,
@@ -2720,6 +2729,7 @@ export function ChatView({
                 forkingMessageId={forkingMessageId}
                 turnCopyText={turnCopyText}
                 spacing={rowSpacing.get(item.key)}
+                arrived={arrivedRows.has(item.key)}
                 bylines={bylines}
               />
             )}
@@ -2755,20 +2765,12 @@ export function ChatView({
           <div className="absolute inset-0 z-10 bg-background pointer-events-none" />
         )}
 
-        {isViewReady && !isNearBottom && hasMessageItems && (
-          <Button
-            type="button"
-            variant="secondary"
-            size="icon"
-            onClick={scrollToBottom}
-            className="absolute bottom-6 left-1/2 -translate-x-1/2 h-9 w-9 rounded-full border border-border/70 shadow-lg bg-background text-foreground"
-            // Centred on the lane, not the column, while the card is docked.
-            style={chatLane ? { left: `calc(50% + ${(chatLane.left - chatLane.right) / 2}px)` } : undefined}
-            aria-label="Scroll to latest message"
-          >
-            <ArrowDown className="w-3 h-3" />
-          </Button>
-        )}
+        <JumpToLatestButton
+          shown={isViewReady && !isNearBottom && hasMessageItems}
+          onClick={scrollToBottom}
+          // Centred on the lane, not the column, while the card is docked.
+          style={chatLane ? { left: `calc(50% + ${(chatLane.left - chatLane.right) / 2}px)` } : undefined}
+        />
 
         {/* Find-in-conversation bar. */}
         {findOpen && (
@@ -2787,7 +2789,7 @@ export function ChatView({
       </div>
       </FindHighlightProvider>
       </FileLinkProvider>
-      {summary.docked && <SessionSummaryColumn>{summaryCard}</SessionSummaryColumn>}
+      <SessionSummaryColumn state={summary}>{summaryCard}</SessionSummaryColumn>
       </div>
 
       {/* Git Changes Button */}
@@ -2834,7 +2836,7 @@ export function ChatView({
             chatLane ? { paddingLeft: 16 + chatLane.left, paddingRight: 16 + chatLane.right } : undefined
           }
         >
-          <div className="max-w-4xl mx-auto">
+          <div data-lane="center" className="max-w-4xl mx-auto">
             {!composerClosed && permissionModeError && (
               <div
                 role="alert"
@@ -3038,7 +3040,7 @@ const VIRTUOSO_COMPONENTS = {
     <div style={lanePadding(context?.lane)}>
       <div className="h-32 max-w-4xl mx-auto px-6" role="status">
         {context?.vibing && (
-          <div className="px-4 pt-6 text-sm text-muted-foreground animate-in fade-in duration-200">
+          <div className="px-4 pt-6 text-sm text-muted-foreground motion-fade-in">
             <VibingText text={context.vibing} />
           </div>
         )}

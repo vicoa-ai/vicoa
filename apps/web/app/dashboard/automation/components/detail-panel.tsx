@@ -414,7 +414,7 @@ export function DetailPanel({
         )}
 
         {error && (
-          <div className="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">
+          <div className="motion-swap-in rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">
             {error}
           </div>
         )}

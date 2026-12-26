@@ -82,7 +82,7 @@ export default function DesktopWelcomePage() {
           `pb-11` cancels the 44px top drag strip so the group reads as truly
           centered on screen. */}
       <div className="flex flex-1 flex-col items-center justify-center px-4 pb-11 sm:px-6 lg:px-8">
-        <div className="flex w-full max-w-md flex-col items-center">
+        <div className="motion-stagger flex w-full max-w-md flex-col items-center">
           <Image
             src="/images/vicoa-light.webp"
             alt="Vicoa"
@@ -98,14 +98,14 @@ export default function DesktopWelcomePage() {
 
           <div className="mt-8 flex w-full flex-col items-center gap-4">
             {connecting ? (
-              <div className="flex items-center justify-center gap-2 text-sm text-muted-foreground">
+              <div className="motion-swap-in flex items-center justify-center gap-2 text-sm text-muted-foreground">
                 <Loader2 className="h-4 w-4 animate-spin" />
                 Signing you in…
               </div>
             ) : (
               <>
                 {error && (
-                  <p className="max-w-xs text-center text-sm text-destructive">{error}</p>
+                  <p key={error} className="motion-shake max-w-xs text-center text-sm text-destructive">{error}</p>
                 )}
                 <Button
                   type="button"
@@ -117,7 +117,7 @@ export default function DesktopWelcomePage() {
                 <button
                   type="button"
                   onClick={() => start('signup')}
-                  className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+                  className="cursor-pointer text-sm text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline"
                 >
                   Sign up
                 </button>

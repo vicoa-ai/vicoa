@@ -5,6 +5,9 @@ import { ChevronRight, Folder, FolderOpen, Loader2, Search, Terminal, WifiOff, X
 import { startMentionDrag } from '@/lib/mention-drag';
 import { fileMentionText } from '@/lib/user-message-parts';
 import { cn } from '@/lib/utils';
+import { CollapseOf } from '@/components/ui/collapse';
+import { FLIP_MAX_ROWS, FlipList } from '@/components/ui/flip-list';
+import { useRevealClass } from '@/lib/hooks/use-reveal-class';
 import { flattenTree, treeKeyAction, type TreeRow } from './tree';
 import { FileTypeIcon } from './file-type-icon';
 import { rankFileMatches } from './file-search';
@@ -63,6 +66,9 @@ const FOCUS_FLASH_MS = 1600;
 /** A Files tab mounted longer than this after the click doesn't act on it: it
  *  was opened for some other reason. */
 const FOCUS_FRESH_MS = 5000;
+/** A folder's rows come in this long after the click on it, or without motion:
+ *  the first time, they are fetched from the machine. */
+const TOGGLE_FRESH_MS = 1500;
 
 function findRow(container: HTMLElement | null, path: string): HTMLElement | null {
   return container?.querySelector<HTMLElement>(`[data-tree-path="${CSS.escape(path)}"]`) ?? null;
@@ -369,6 +375,13 @@ export function FilesTab({
 }: FilesTabProps) {
   const rows = flattenTree(listings, expanded);
   const containerRef = React.useRef<HTMLDivElement | null>(null);
+  // Rows move for the reader's own click only: the tree also opens folders to
+  // reveal a file, and scrolls to it by where its row is.
+  const toggledAt = React.useRef(-Infinity);
+  const toggleDir = (path: string) => {
+    toggledAt.current = performance.now();
+    onToggleDir(path);
+  };
   const flashPath = useFocusedRow(containerRef, focused, rows.length);
   useActiveRow(containerRef, activePath, rows.length, flashPath !== null);
   const onKeyDown = (event: React.KeyboardEvent) => {
@@ -377,11 +390,12 @@ export function FilesTab({
     const action = path ? treeKeyAction(rows, path, event.key) : null;
     if (!action) return;
     event.preventDefault();
-    if ('toggle' in action) onToggleDir(action.toggle);
+    if ('toggle' in action) toggleDir(action.toggle);
     else findRow(containerRef.current, action.focus)?.focus();
   };
   const rootListing = listings.get('');
   const hasCachedRoot = Array.isArray(rootListing);
+  const revealClass = useRevealClass(!hasCachedRoot);
 
   // Error AND no cached content → full-screen error card.
   if (rootError && !hasCachedRoot) {
@@ -417,63 +431,67 @@ export function FilesTab({
     );
   }
 
+  const order = rows.length > FLIP_MAX_ROWS ? '' : rows.map((row) => row.path).join('\n');
   return (
-    <div ref={containerRef} onKeyDown={onKeyDown} className={`h-full overflow-auto py-2 ${SCROLL_STYLE}`}>
-      {rootError && <OfflineBanner code={rootError} />}
-      {rows.map((row) => {
-        // Changed files get the status color + a right-edge letter; folders that
-        // contain a change get a subtle tint so it shows while collapsed.
-        const fileStatus = row.type === 'file' ? statuses?.get(row.path) : undefined;
-        const nameColor =
-          fileStatus !== undefined
-            ? gitStatusColor(fileStatus)
-            : row.type === 'dir' && changedDirs?.has(row.path)
-              ? 'text-amber-700/80 dark:text-amber-300/70'
-              : '';
-        return (
-          <button
-            key={row.path}
-            type="button"
-            onClick={() => row.type === 'dir' ? onToggleDir(row.path) : onOpenFile(row.path)}
-            onDoubleClick={
-              row.type === 'file' ? () => onOpenFile(row.path, { newTab: true }) : undefined
-            }
-            {...rowProps(row.path, row.type)}
-            aria-current={row.path === activePath || undefined}
-            aria-expanded={row.type === 'dir' ? row.expanded : undefined}
-            title={row.path}
-            className={cn(
-              'flex w-full cursor-pointer items-center px-3 py-1 text-left text-xs font-mono transition-colors',
-              ROW_FOCUS,
-              flashPath === row.path ? 'bg-accent' : rowSurface(row.path, activePath, menuPath),
-            )}
-            style={{ paddingLeft: 12 + row.depth * 14 }}
-          >
-            {row.type === 'dir' ? (
-              <ChevronRight
-                className={`h-3 w-3 text-muted-foreground mr-1 transition-transform ${
-                  row.expanded ? 'rotate-90' : ''
-                }`}
-              />
-            ) : (
-              <span className="inline-block w-3 mr-1" />
-            )}
-            <span className="mr-2 flex flex-shrink-0">{rowIcon(row)}</span>
-            <span className={`truncate flex-1 ${nameColor}`}>{row.name}</span>
-            {fileStatus !== undefined && (
-              <span className={`ml-2 flex-shrink-0 text-[10px] ${gitStatusColor(fileStatus)}`}>
-                {gitStatusLetter(fileStatus)}
-              </span>
-            )}
-            {row.type === 'file' && dirtyPaths?.has(row.path) && (
-              <span className="ml-2 h-1 w-1 flex-shrink-0 rounded-full bg-foreground/60" />
-            )}
-            {row.type === 'dir' && row.loading && (
-              <span className="ml-2 inline-block h-3 w-3 rounded-full border-2 border-muted-foreground/30 border-t-muted-foreground animate-spin" />
-            )}
-          </button>
-        );
-      })}
-    </div>
+    <FlipList listRef={containerRef} order={order} when={() => performance.now() - toggledAt.current < TOGGLE_FRESH_MS}>
+      <div ref={containerRef} onKeyDown={onKeyDown} className={cn('h-full overflow-auto py-2', SCROLL_STYLE, revealClass)}>
+        <CollapseOf value={rootError}>{(code) => <OfflineBanner code={code} />}</CollapseOf>
+        {rows.map((row) => {
+          // Changed files get the status color + a right-edge letter; folders that
+          // contain a change get a subtle tint so it shows while collapsed.
+          const fileStatus = row.type === 'file' ? statuses?.get(row.path) : undefined;
+          const nameColor =
+            fileStatus !== undefined
+              ? gitStatusColor(fileStatus)
+              : row.type === 'dir' && changedDirs?.has(row.path)
+                ? 'text-amber-700/80 dark:text-amber-300/70'
+                : '';
+          return (
+            <button
+              key={row.path}
+              type="button"
+              data-flip={row.path}
+              onClick={() => row.type === 'dir' ? toggleDir(row.path) : onOpenFile(row.path)}
+              onDoubleClick={
+                row.type === 'file' ? () => onOpenFile(row.path, { newTab: true }) : undefined
+              }
+              {...rowProps(row.path, row.type)}
+              aria-current={row.path === activePath || undefined}
+              aria-expanded={row.type === 'dir' ? row.expanded : undefined}
+              title={row.path}
+              className={cn(
+                'flex w-full cursor-pointer items-center px-3 py-1 text-left text-xs font-mono transition-colors',
+                ROW_FOCUS,
+                flashPath === row.path ? 'bg-accent' : rowSurface(row.path, activePath, menuPath),
+              )}
+              style={{ paddingLeft: 12 + row.depth * 14 }}
+            >
+              {row.type === 'dir' ? (
+                <ChevronRight
+                  className={`h-3 w-3 text-muted-foreground mr-1 transition-transform ${
+                    row.expanded ? 'rotate-90' : ''
+                  }`}
+                />
+              ) : (
+                <span className="inline-block w-3 mr-1" />
+              )}
+              <span className="mr-2 flex flex-shrink-0">{rowIcon(row)}</span>
+              <span className={`truncate flex-1 ${nameColor}`}>{row.name}</span>
+              {fileStatus !== undefined && (
+                <span className={`ml-2 flex-shrink-0 text-[10px] ${gitStatusColor(fileStatus)}`}>
+                  {gitStatusLetter(fileStatus)}
+                </span>
+              )}
+              {row.type === 'file' && dirtyPaths?.has(row.path) && (
+                <span className="ml-2 h-1 w-1 flex-shrink-0 rounded-full bg-foreground/60" />
+              )}
+              {row.type === 'dir' && row.loading && (
+                <span className="ml-2 inline-block h-3 w-3 rounded-full border-2 border-muted-foreground/30 border-t-muted-foreground animate-spin" />
+              )}
+            </button>
+          );
+        })}
+      </div>
+    </FlipList>
   );
 }

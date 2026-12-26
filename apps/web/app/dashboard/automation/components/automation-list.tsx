@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   DndContext,
   KeyboardSensor,
@@ -46,6 +46,8 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
+import { FlipList, NO_LAYOUT_ANIMATION } from '@/components/ui/flip-list';
+import { StateIcon } from '@/components/ui/icon-swap';
 import { PrincipalAvatar } from '@/components/ui/principal-avatar';
 import { ProjectIcon } from '@/components/dashboard/task-ui';
 import type { AutomationResponse, ProjectResponse } from '@/lib/backend-api';
@@ -77,6 +79,9 @@ const restrictToGroup: Modifier = ({ transform, draggingNodeRect, containerNodeR
       : transform.y,
 });
 
+/** More rows than this changing places at once is another filter or sort. */
+const MAX_GLIDING_ROWS = 6;
+
 // A row's own controls must not start a drag: a press that wobbles past the
 // activation distance would drag the row instead of toggling or opening the menu.
 const stopDragStart = (e: React.PointerEvent) => e.stopPropagation();
@@ -98,6 +103,7 @@ const summary = (a: AutomationResponse): string =>
   isCompleted(a) ? summarizeCompleted(a) : summarizeSchedule(a);
 
 export function AutomationList({
+  className,
   automations,
   groupProjects = null,
   emptyLabel = 'No automations yet.',
@@ -113,6 +119,7 @@ export function AutomationList({
   onReorder,
   busyId,
 }: {
+  className?: string;
   /** Yours and collaborators' mixed: a row with `owner` set is a
    *  collaborator's, drawn read-only (no pause toggle, no actions). */
   automations: AutomationResponse[];
@@ -138,6 +145,8 @@ export function AutomationList({
   busyId: string | null;
 }) {
   const [query, setQuery] = useState('');
+  const [draggedId, setDraggedId] = useState<string | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -187,7 +196,7 @@ export function AutomationList({
     return (
       <>
         {live.length > 0 && (
-          <SortableRows rows={live} enabled={dragEnabled} onReorder={onReorder}>
+          <SortableRows rows={live} enabled={dragEnabled} onReorder={onReorder} onDraggedIdChange={setDraggedId}>
             {live.map((a) => renderRow(a, dragEnabled))}
           </SortableRows>
         )}
@@ -198,7 +207,7 @@ export function AutomationList({
 
   return (
     <TooltipProvider delayDuration={200}>
-      <div className="flex h-full flex-col">
+      <div className={cn('flex h-full flex-col', className)}>
         {/* Search */}
         <div className="border-b border-border p-2">
           <div className="flex items-center gap-2 rounded-lg bg-muted/40 px-2.5">
@@ -213,34 +222,47 @@ export function AutomationList({
         </div>
 
         {/* List */}
-        <div className="custom-scrollbar flex-1 overflow-y-auto">
+        <div ref={listRef} className="custom-scrollbar flex-1 overflow-y-auto">
           {visible.length === 0 ? (
             <div className="px-4 py-10 text-center text-xs text-muted-foreground">
               {automations.length === 0 ? emptyLabel : 'No matches.'}
             </div>
-          ) : groups ? (
-            <ul>
-              {groups.map((group) => (
-                <li key={group.key}>
-                  <div className="flex items-center gap-1.5 px-3 pb-1 pt-3 text-[0.8rem] font-normal text-muted-foreground">
-                    {/* A project the viewer can't see is still a project. */}
-                    <ProjectIcon
-                      project={
-                        group.project ??
-                        (group.key === NO_PROJECT ? null : { name: 'Other project' })
-                      }
-                    />
-                    <span className="truncate">
-                      {group.project?.name ??
-                        (group.key === NO_PROJECT ? 'No project' : 'Other project')}
-                    </span>
-                  </div>
-                  {renderRows(group.rows)}
-                </li>
-              ))}
-            </ul>
           ) : (
-            renderRows(visible)
+            <FlipList
+              listRef={listRef}
+              order={[draggedId, ...(groups ?? []).map((group) => group.key), ...visible.map((a) => a.id)].join()}
+              most={MAX_GLIDING_ROWS}
+              // What is typed in the search box filters the list as it goes.
+              when={() => query === ''}
+            >
+              {groups ? (
+                <ul>
+                  {groups.map((group) => (
+                    <li key={group.key}>
+                      <div
+                        data-flip={`group:${group.key}`}
+                        className="flex items-center gap-1.5 px-3 pb-1 pt-3 text-[0.8rem] font-normal text-muted-foreground"
+                      >
+                        {/* A project the viewer can't see is still a project. */}
+                        <ProjectIcon
+                          project={
+                            group.project ??
+                            (group.key === NO_PROJECT ? null : { name: 'Other project' })
+                          }
+                        />
+                        <span className="truncate">
+                          {group.project?.name ??
+                            (group.key === NO_PROJECT ? 'No project' : 'Other project')}
+                        </span>
+                      </div>
+                      {renderRows(group.rows)}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                renderRows(visible)
+              )}
+            </FlipList>
           )}
         </div>
       </div>
@@ -256,6 +278,7 @@ function SortableRows({
   rows,
   enabled,
   onReorder,
+  onDraggedIdChange,
   children,
 }: {
   rows: AutomationResponse[];
@@ -263,6 +286,7 @@ function SortableRows({
    *  rows are then plain (their `sortable` is off too). */
   enabled: boolean;
   onReorder: (rendered: string[]) => void;
+  onDraggedIdChange: (draggedId: string | null) => void;
   children: ReactNode;
 }) {
   // A small activation distance keeps a plain click opening the row. A focused
@@ -274,6 +298,7 @@ function SortableRows({
   const ids = rows.map((a) => a.id);
 
   const handleDragEnd = ({ active, over }: DragEndEvent) => {
+    onDraggedIdChange(null);
     if (!over) return;
     const from = ids.indexOf(String(active.id));
     const to = ids.indexOf(String(over.id));
@@ -288,6 +313,8 @@ function SortableRows({
       sensors={sensors}
       collisionDetection={closestCenter}
       modifiers={[restrictToGroup]}
+      onDragStart={({ active }) => onDraggedIdChange(String(active.id))}
+      onDragCancel={() => onDraggedIdChange(null)}
       onDragEnd={handleDragEnd}
     >
       <SortableContext items={ids} strategy={verticalListSortingStrategy}>
@@ -320,7 +347,7 @@ function RowItem({
       {children}
     </SortableItem>
   ) : (
-    <li onClick={onClick} className={className}>
+    <li data-flip={id} onClick={onClick} className={className}>
       {children}
     </li>
   );
@@ -338,15 +365,16 @@ function SortableItem({
   children: ReactNode;
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
-    useSortable({ id });
+    useSortable({ id, animateLayoutChanges: NO_LAYOUT_ANIMATION });
   return (
     <li
       ref={setNodeRef}
+      data-flip={id}
       style={{ transform: CSS.Transform.toString(transform), transition }}
       {...attributes}
       {...listeners}
       onClick={onClick}
-      className={cn(className, isDragging && 'relative z-10 bg-background shadow-md')}
+      className={cn('relative z-0', className, isDragging ? 'z-10 bg-background shadow-md' : 'motion-putdown')}
     >
       {children}
     </li>
@@ -424,14 +452,16 @@ function OwnRow({
               }}
               className="group/status flex-shrink-0 text-muted-foreground hover:text-foreground"
             >
-              {a.enabled ? (
-                <>
-                  <Circle className="h-4 w-4 group-hover/status:hidden" />
-                  <CirclePause className="hidden h-4 w-4 group-hover/status:block" />
-                </>
-              ) : (
-                <CirclePlay className="h-4 w-4" />
-              )}
+              <StateIcon state={a.enabled ? 'on' : 'paused'}>
+                {a.enabled ? (
+                  <>
+                    <Circle className="h-4 w-4 group-hover/status:hidden" />
+                    <CirclePause className="hidden h-4 w-4 group-hover/status:block" />
+                  </>
+                ) : (
+                  <CirclePlay className="h-4 w-4" />
+                )}
+              </StateIcon>
             </button>
           </TooltipTrigger>
           <TooltipContent>{a.enabled ? 'Pause' : 'Resume'}</TooltipContent>

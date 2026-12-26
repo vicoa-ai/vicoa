@@ -190,7 +190,7 @@ export function WorktreeDeleteDialog({
           </ul>
         )}
         {error && (
-          <div className="text-xs text-destructive break-words">
+          <div className="motion-swap-in text-xs text-destructive break-words">
             Couldn&apos;t delete: {error}
           </div>
         )}

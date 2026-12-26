@@ -104,8 +104,22 @@ All custom business logic is implemented as standalone action functions in `/cus
 - Firebase Crashlytics integration for production error tracking
 - Graceful degradation for network failures
 
-### Animation Consistency
-When adding new UI elements to a screen that already uses page-load animations (via `animateOnPageLoad` and `animationsMap`), apply matching animations to the new elements so the screen animates as a cohesive whole. Reuse the existing `AnimationInfo` entries in `animationsMap` when the motion (fade, slide direction, duration, curve) should match — only register a new key when a genuinely different motion is needed. This keeps screen entry transitions consistent across sections rather than having some elements pop in instantly while others animate.
+### Motion
+Motion is part of building a widget: what appears, leaves or changes in place is animated in the change that builds it, without being asked. The timings and pieces are in `lib/components/motion.dart`, the twin of `apps/web/styles/motion.css`:
+
+| On screen | Use |
+| --- | --- |
+| A menu opened by `showGeneralDialog` | `transitionBuilder: menuFade` with `transitionDuration: Motion.surface`, its box in `SurfaceEntrance.menu` |
+| A dialog | `SurfaceEntrance.dialog` around its box |
+| A section that folds | `Collapse`, and `Motion.chevron` for its chevron |
+| An icon that changes state | `IconSwap` |
+| A page body that follows a spinner | `LoadedBody` |
+| A floating button | `FloatingAppear` |
+| A new row in the chat transcript | `FadeIn` only: the transcript pins its scroll position by row height, so a height tween makes it jump |
+
+When nothing fits, add a piece to `motion.dart` rather than a one-off duration or curve in the page. Check `Motion.reduced(context)`, so that with "Reduce Motion" on a state change fades and nothing travels. A page painted from the cache does not animate. Watch the way out as well as the way in: a widget dropped by an `if` in `build` has none.
+
+**Page-load animations.** On a screen that already uses `animateOnPageLoad` and `animationsMap`, give a new element a matching animation, so the screen arrives as a whole. Reuse an `AnimationInfo` already in `animationsMap` when the motion (fade, slide direction, duration, curve) should match, and register a new key only for a genuinely different one.
 
 ### Building a New Page
 

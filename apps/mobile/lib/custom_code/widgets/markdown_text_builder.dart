@@ -1,4 +1,5 @@
 // Automatic FlutterFlow imports
+import '/components/motion.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
@@ -1791,7 +1792,7 @@ class _ToolMessageFormat {
 /// The affordance for expanding a collapsed tool row / group.
 Widget _toolChevron(BuildContext context, bool expanded) => AnimatedRotation(
       turns: expanded ? 0.25 : 0.0,
-      duration: const Duration(milliseconds: 150),
+      duration: Motion.chevron,
       child: Icon(
         Icons.chevron_right,
         size: 18.0,
@@ -1934,7 +1935,7 @@ Widget buildToolDiffStat(BuildContext context, DiffStat stat, {double fontSize =
   ]));
 }
 
-Widget _buildUsingToolMessage(BuildContext context, String content, {String? agentTypeName, bool toolUseIsFirst = true, bool toolUseIsLast = true, bool collapsible = false, bool expanded = false, VoidCallback? onToggle, void Function(String path, String name)? onOpenFile}) {
+Widget _buildUsingToolMessage(BuildContext context, String content, {String? agentTypeName, bool toolUseIsFirst = true, bool toolUseIsLast = true, bool collapsible = false, bool expanded = false, bool fadeDetailIn = false, VoidCallback? onToggle, void Function(String path, String name)? onOpenFile}) {
   final toolFormat = _formatToolPattern(content);
   final toolName = toolFormat.toolName;
   final inlineDesc = toolFormat.isMultilineDescription ? null : toolFormat.toolDescription;
@@ -2169,7 +2170,7 @@ Widget _buildUsingToolMessage(BuildContext context, String content, {String? age
   }
 
   final boxChildren = <Widget>[headerRow];
-  if (showDetail) boxChildren.addAll(innerDetail);
+  if (showDetail) boxChildren.addAll([for (final part in innerDetail) FadeIn(play: fadeDetailIn, child: part)]);
 
   // A fused code block only renders below the box when the detail is shown.
   final renderCode = showDetail && effectiveRemaining.isNotEmpty && remainingIsCodeBlock;
@@ -2221,7 +2222,7 @@ Widget _buildUsingToolMessage(BuildContext context, String content, {String? age
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
-      children: [toolRow, codeSection],
+      children: [toolRow, FadeIn(play: fadeDetailIn, child: codeSection)],
     );
   }
 
@@ -2230,13 +2231,13 @@ Widget _buildUsingToolMessage(BuildContext context, String content, {String? age
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         toolRow,
-        buildMarkdownText(
+        FadeIn(play: fadeDetailIn, child: buildMarkdownText(
           context,
           effectiveRemaining,
           false,
           onSendMessage: (content) {},
           agentTypeName: agentTypeName,
-        ),
+        )),
       ],
     );
   }
@@ -2294,6 +2295,7 @@ Widget buildCollapsibleToolRow(
   bool toolUseIsFirst = true,
   bool toolUseIsLast = true,
   bool expanded = false,
+  bool fadeDetailIn = false,
   VoidCallback? onToggle,
   void Function(String path, String name)? onOpenFile,
 }) =>
@@ -2305,6 +2307,7 @@ Widget buildCollapsibleToolRow(
       toolUseIsLast: toolUseIsLast,
       collapsible: true,
       expanded: expanded,
+      fadeDetailIn: fadeDetailIn,
       onToggle: onToggle,
       onOpenFile: onOpenFile,
     );

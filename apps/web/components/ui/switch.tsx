@@ -23,7 +23,7 @@ function Switch({
       <SwitchPrimitive.Thumb
         data-slot="switch-thumb"
         className={cn(
-          "pointer-events-none block size-3 rounded-full shadow-sm ring-0 transition-transform",
+          "pointer-events-none block size-3 rounded-full shadow-sm ring-0 transition-[translate,background-color]",
           // Thumb contrasts with the track in both states: dark on the light
           // "on" track, light on the dark "off" track.
           "data-[state=checked]:bg-background data-[state=unchecked]:bg-foreground",

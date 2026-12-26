@@ -7,16 +7,19 @@
 // rows, the chevron in the priority slot.
 
 import { ChevronDown, ChevronUp } from 'lucide-react';
+import type { TaskStatus } from '@/lib/backend-api';
 import { cn } from '@/lib/utils';
 import { CLOSED_COLUMN_LIMIT } from './task-views';
 
 export function ColumnShowMore({
+  status,
   total,
   visible,
   expanded,
   onToggle,
   variant,
 }: {
+  status: TaskStatus;
   /** Cards in the column, hidden ones included. */
   total: number;
   /** Cards the column renders right now. */
@@ -34,6 +37,7 @@ export function ColumnShowMore({
   return (
     <button
       type="button"
+      data-flip={`more:${status}`}
       onClick={onToggle}
       className={cn(
         'flex w-full cursor-pointer items-center text-xs text-muted-foreground transition-colors hover:text-foreground',

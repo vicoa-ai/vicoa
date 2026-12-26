@@ -57,6 +57,7 @@ import type { MachineSummary } from '@/lib/backend-api';
 import { readAvailableAgents } from '@/lib/desktop-agent-scan';
 import { subscribeOnboardingProgress } from '@/lib/onboarding-progress';
 import { useMachines } from '@/lib/use-machines';
+import { useChanged } from '@/lib/hooks/use-changed';
 
 const DISMISSED_KEY = 'vicoa_setup_checklist_dismissed';
 const COLLAPSED_KEY = 'vicoa_setup_checklist_collapsed';
@@ -344,10 +345,12 @@ export function SetupChecklist() {
     }
   }, [known, allDone]);
 
+  const toggled = useChanged(collapsed);
+
   if (!visible) return null;
 
   return (
-    <div className="w-full">
+    <div key={collapsed ? 'pill' : 'card'} className={cn('w-full', toggled && 'motion-swap-in')}>
       {collapsed ? (
         <button
           type="button"
@@ -429,7 +432,10 @@ export function SetupChecklist() {
                       : 'border-muted-foreground/50 text-transparent group-hover:border-primary/60',
                   )}
                 >
-                  <Check className="h-2.5 w-2.5" strokeWidth={3} />
+                  <Check
+                    className={cn('h-2.5 w-2.5 transition-[scale] duration-300 ease-pop', !step.done && 'scale-0')}
+                    strokeWidth={3}
+                  />
                 </span>
 
                 <span

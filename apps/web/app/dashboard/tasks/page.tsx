@@ -47,6 +47,9 @@ import { TaskBoard } from './task-board';
 import { TaskList } from './task-list';
 import { StartSessionDialog } from './start-session-dialog';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { useChanged } from '@/lib/hooks/use-changed';
+import { cn } from '@/lib/utils';
+import { useRevealClass } from '@/lib/hooks/use-reveal-class';
 import { CreateProjectDialog, TaskDialog, TaskFormValues } from './task-dialog';
 import { TaskViewsBar } from './task-views-bar';
 import { TaskViewModeMenu } from './task-view-mode-menu';
@@ -122,6 +125,7 @@ function TasksPageInner() {
   );
   const [tasks, setTasks] = useState<TaskResponse[]>(() => getTasksCache()?.tasks ?? []);
   const [isLoading, setIsLoading] = useState(() => getTasksCache() === null);
+  const loadedClass = useRevealClass(isLoading);
   const fromServerRef = useRef(getTasksCache() !== null);
   // Saved views (local, per device). `views` is empty until the first
   // client-side load resolves; the active view drives mode/filter/collapse.
@@ -217,6 +221,8 @@ function TasksPageInner() {
     [views, activeViewId],
   );
   const view = activeView.mode;
+  const viewSwitched = useChanged(view);
+  const revealClass = viewSwitched ? 'motion-fade-in' : loadedClass;
   // The projects the view shows (empty = every project), narrowed to ones that
   // still exist once the list has loaded; before that the saved ids stand, so
   // a cold start doesn't flash "All projects" on a filtered view.
@@ -927,7 +933,7 @@ function TasksPageInner() {
           )}
         </div>
       ) : view === 'board' ? (
-        <div className="custom-scrollbar min-h-0 flex-1 overflow-x-auto p-3">
+        <div key="board" className={cn('custom-scrollbar min-h-0 flex-1 overflow-x-auto p-3', revealClass)}>
           <TaskBoard
             tasks={visibleTasks}
             projects={projects}
@@ -945,7 +951,7 @@ function TasksPageInner() {
           />
         </div>
       ) : (
-        <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto p-2 pt-1">
+        <div key="list" className={cn('custom-scrollbar min-h-0 flex-1 overflow-y-auto p-2 pt-1', revealClass)}>
           <TaskList
             tasks={visibleTasks}
             projects={projects}

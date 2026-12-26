@@ -52,6 +52,7 @@ import {
 } from '@/lib/desktop-cli';
 import { DRAG_REGION } from '@/lib/app-region';
 import { PrincipalAvatar } from '@/components/ui/principal-avatar';
+import { ContentSwap } from '@/components/ui/swap';
 import { AvatarEditor } from '@/components/dashboard/avatar-editor';
 import type { UserProfile } from '@/lib/backend-api';
 import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
@@ -110,7 +111,7 @@ export function DesktopSettings() {
       {/* No header on settings routes, so the top strip is the drag region. */}
       <div style={DRAG_REGION} className="h-11 shrink-0" />
       <div className="flex-1 overflow-y-auto custom-scrollbar">
-        <div className="mx-auto w-full max-w-3xl px-8 pb-12">
+        <ContentSwap value={tab} className="mx-auto w-full max-w-3xl px-8 pb-12">
           {tab === 'shortcuts' ? (
             <ShortcutsSection />
           ) : tab === 'appearance' ? (
@@ -137,7 +138,7 @@ export function DesktopSettings() {
           ) : (
             <GeneralSection />
           )}
-        </div>
+        </ContentSwap>
       </div>
     </div>
   );

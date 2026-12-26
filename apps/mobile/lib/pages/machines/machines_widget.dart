@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 
+import '/components/motion.dart';
 import '/custom_code/utils/machine_utils.dart' as mutils;
 import '/flutter_flow/flutter_flow_icon_button.dart';
 import '/l10n/app_localizations.dart';
@@ -104,13 +105,15 @@ class _MachinesWidgetState extends State<MachinesWidget> {
         centerTitle: true,
         elevation: 0.0,
       ),
-      body: SafeArea(bottom: false, child: _buildBody(theme)),
+      body: SafeArea(bottom: false, child: LoadedBody(loading: _isFirstLoad, child: _buildBody(theme))),
     );
   }
 
+  bool get _isFirstLoad => _model.isLoading && _model.machines.isEmpty;
+
   Widget _buildBody(FlutterFlowTheme theme) {
     final l10n = AppLocalizations.of(context);
-    if (_model.isLoading && _model.machines.isEmpty) {
+    if (_isFirstLoad) {
       return Center(
         child: CircularProgressIndicator(
           valueColor: AlwaysStoppedAnimation<Color>(theme.primary),

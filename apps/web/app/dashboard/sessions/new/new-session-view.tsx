@@ -44,6 +44,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { StateIcon } from '@/components/ui/icon-swap';
 import {
   readSpawnFailure,
   resetNewSessionGuards,
@@ -153,6 +154,7 @@ import { collectComposerPaste } from '@/lib/chat-paste';
 import { FolderRefChip } from '@/components/folder-ref-chip';
 import { ForkContextChip } from '@/components/dashboard/fork-context-chip';
 import { AnnotationChips } from '@/components/dashboard/annotation-chips';
+import { ComposerTray, type TrayItem } from '@/components/composer-tray';
 import {
   appendAnnotations,
   clearAnnotationHandoff,
@@ -2469,6 +2471,80 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
     onCommentAnnotation: updateHandoffComment,
   });
 
+  const trayItems: TrayItem[] = [
+    ...(handoffAnnotations.length > 0
+      ? [
+          {
+            key: 'quotes',
+            wide: true,
+            node: (
+              <AnnotationChips
+                annotations={handoffAnnotations}
+                onUpdateComment={updateHandoffComment}
+                onRemove={removeHandoffAnnotation}
+                onClear={clearHandoffAnnotations}
+              />
+            ),
+          },
+        ]
+      : []),
+    ...(forkContext
+      ? [
+          {
+            key: 'fork',
+            node: (
+              <ForkContextChip
+                title={forkContext.sourceTitle}
+                messageCount={forkContext.messageCount}
+                omittedCount={forkContext.omittedCount}
+                onRemove={removeForkContext}
+              />
+            ),
+          },
+        ]
+      : []),
+    ...pendingFolderRefs.map((path) => ({
+      key: `folder:${path}`,
+      node: <FolderRefChip path={path} onRemove={() => removeFolderRef(path)} />,
+    })),
+    ...pendingImages.map((image) => ({
+      key: image.key,
+      node: (
+        <div className="motion-swap-in relative">
+          {image.isImage ? (
+            <span className="block rounded-lg overflow-hidden" title={image.file.name}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={image.previewUrl}
+                alt={image.file.name}
+                className="w-14 h-14 object-cover"
+              />
+            </span>
+          ) : (
+            <span
+              className="flex items-center gap-2 h-14 w-40 px-3 rounded-lg border border-border bg-muted-foreground/5"
+              title={image.file.name}
+            >
+              <FileIcon className="w-4 h-4 flex-shrink-0 text-muted-foreground" />
+              <span className="flex min-w-0 flex-col text-left">
+                <span className="truncate text-[11px] font-medium">{image.file.name}</span>
+                <span className="text-[10px] text-muted-foreground">{formatFileSize(image.file.size)}</span>
+              </span>
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => removeImage(image.key)}
+            className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-background border border-border flex items-center justify-center hover:bg-accent"
+            title="Remove attachment"
+          >
+            <X className="w-3 h-3" />
+          </button>
+        </div>
+      ),
+    })),
+  ];
+
   return (
     <div className="h-full flex">
       <div
@@ -2490,8 +2566,11 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
             <DesktopCollapsedLead />
             <h1 className="text-sm font-normal font-mono text-muted-foreground">New Session</h1>
           </div>
-          <div style={NO_DRAG} className="flex items-center gap-0.5">
-            {/* Shown, the panel's own strip has its button. */}
+          {/* The panel's own strip has its button, until it has slid away. */}
+          <div
+            style={NO_DRAG}
+            className="flex items-center gap-0.5 [:has(>[data-panel=closing])_&]:invisible"
+          >
             {panel.offered && !panel.shown && <SidePanelButton shown={false} onToggle={panel.toggle} />}
             {!panel.shown && <DesktopWindowControlsSpacer />}
           </div>
@@ -2520,7 +2599,10 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
                 {directory.trim() ? (
                   <>
                     {' '}in{' '}
-                    <span className="underline decoration-muted-foreground/50 decoration-dotted underline-offset-8">
+                    {/* The unseen shadow is for Chromium, which paints a dotted
+                        underline 1px outside the area it repaints: moving with
+                        the composer, the heading would leave dots behind. */}
+                    <span className="underline decoration-muted-foreground/50 decoration-dotted underline-offset-8 [text-shadow:0_8px_transparent]">
                       {directory.replace(/\/+$/, '').split('/').pop() || directory}
                     </span>
                   </>
@@ -2556,7 +2638,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
           {(errorMessage || blockedNotice) && (
             <div className="mb-3 space-y-2">
               {errorMessage && (
-                <div className="bg-destructive/10 text-destructive text-sm px-3 py-2 rounded-lg font-mono">
+                <div className="motion-swap-in bg-destructive/10 text-destructive text-sm px-3 py-2 rounded-lg font-mono">
                   {errorMessage}
                 </div>
               )}
@@ -2577,7 +2659,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
               with the two ways forward. Setting it up happens in Providers;
               with none installed the panel under the hero says it instead. */}
           {selectedAgentMissing && !noAgentInstalled && (
-            <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-muted px-3 py-2 font-mono text-sm">
+            <div className="motion-swap-in mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-muted px-3 py-2 font-mono text-sm">
               <AgentTypeIcon agentTypeName={activeAgent} size={14} whiteForOpenAI />
               <span className="min-w-0 flex-1 text-muted-foreground">
                 {activeAgentLabel} isn&apos;t installed on {machineName}.
@@ -2760,68 +2842,15 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
             <div className="flex-1 min-w-0">
               {/* Rejected-pick notice (too large / too many) */}
               {attachmentError && (
-                <div className="mb-2 text-[11px] text-destructive">{attachmentError}</div>
+                <div key={attachmentError} className="motion-shake mb-2 text-[11px] text-destructive">
+                  {attachmentError}
+                </div>
               )}
 
               {/* Pending attachments — previews only; these upload after the
                   session exists (see handleSubmit). Folder chips reference a
                   path and fold into the prompt on submit. */}
-              {(pendingImages.length > 0 || pendingFolderRefs.length > 0 || !!forkContext || handoffAnnotations.length > 0) && (
-                <div className="flex items-center gap-2 mb-2 flex-wrap">
-                  {handoffAnnotations.length > 0 && (
-                    <AnnotationChips
-                      annotations={handoffAnnotations}
-                      onUpdateComment={updateHandoffComment}
-                      onRemove={removeHandoffAnnotation}
-                      onClear={clearHandoffAnnotations}
-                    />
-                  )}
-                  {forkContext && (
-                    <ForkContextChip
-                      title={forkContext.sourceTitle}
-                      messageCount={forkContext.messageCount}
-                      omittedCount={forkContext.omittedCount}
-                      onRemove={removeForkContext}
-                    />
-                  )}
-                  {pendingFolderRefs.map((path) => (
-                    <FolderRefChip key={path} path={path} onRemove={() => removeFolderRef(path)} />
-                  ))}
-                  {pendingImages.map((image) => (
-                    <div key={image.key} className="relative">
-                      {image.isImage ? (
-                        <span className="block rounded-lg overflow-hidden" title={image.file.name}>
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={image.previewUrl}
-                            alt={image.file.name}
-                            className="w-14 h-14 object-cover"
-                          />
-                        </span>
-                      ) : (
-                        <span
-                          className="flex items-center gap-2 h-14 w-40 px-3 rounded-lg border border-border bg-muted-foreground/5"
-                          title={image.file.name}
-                        >
-                          <FileIcon className="w-4 h-4 flex-shrink-0 text-muted-foreground" />
-                          <span className="flex min-w-0 flex-col text-left">
-                            <span className="truncate text-[11px] font-medium">{image.file.name}</span>
-                            <span className="text-[10px] text-muted-foreground">{formatFileSize(image.file.size)}</span>
-                          </span>
-                        </span>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => removeImage(image.key)}
-                        className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-background border border-border flex items-center justify-center hover:bg-accent"
-                        title="Remove attachment"
-                      >
-                        <X className="w-3 h-3" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
+              <ComposerTray items={trayItems} />
 
               {/* Hidden file picker for the "Add files" action (all types; the
                   backend enforces the blocklist and size cap) */}
@@ -3112,7 +3141,9 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
                     canSubmit && !selectedAgentMissing ? '' : 'opacity-50'
                   }`}
                 >
-                  {isSubmitting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ArrowUp className="h-3.5 w-3.5" />}
+                  <StateIcon state={isSubmitting ? 'busy' : 'send'}>
+                    {isSubmitting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ArrowUp className="h-3.5 w-3.5" />}
+                  </StateIcon>
                 </Button>
               </div>
             </div>

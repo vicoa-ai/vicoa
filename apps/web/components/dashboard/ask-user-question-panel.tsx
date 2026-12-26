@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, ListChecks, Maximize2, X } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { ContentSwap } from '@/components/ui/swap';
 import { MessageResponse } from '@/lib/backend-api';
 
 export type AskUserQuestionOption = {
@@ -440,7 +441,7 @@ export function AskUserQuestionPanel({ message, onSubmit, onCancel }: AskUserQue
         </div>
       )}
 
-      <div>
+      <ContentSwap value={String(activeTab)}>
         <div className="mb-3 select-text whitespace-pre-wrap text-xs font-mono text-foreground">
           {activeQuestion?.question}
         </div>
@@ -504,7 +505,7 @@ export function AskUserQuestionPanel({ message, onSubmit, onCancel }: AskUserQue
                       <div className="select-text text-xs font-medium text-foreground font-mono">{option.label}</div>
                       <div className="mt-1 select-text text-xs text-muted-foreground font-mono whitespace-pre-wrap">{option.description}</div>
                     </div>
-                    {isSelected && <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-foreground" />}
+                    {isSelected && <Check className="motion-pop-in mt-0.5 h-3.5 w-3.5 shrink-0 text-foreground" />}
                   </div>
                 </button>
               );
@@ -541,7 +542,7 @@ export function AskUserQuestionPanel({ message, onSubmit, onCancel }: AskUserQue
               <div className="flex items-center justify-between gap-2">
                 <div className="text-xs font-medium text-foreground font-mono">Type something</div>
                 {answers[activeTab]?.mode === 'text' && (
-                  <Check className="h-3.5 w-3.5 shrink-0 text-foreground" />
+                  <Check className="motion-pop-in h-3.5 w-3.5 shrink-0 text-foreground" />
                 )}
               </div>
             </button>
@@ -557,13 +558,13 @@ export function AskUserQuestionPanel({ message, onSubmit, onCancel }: AskUserQue
                   });
                 }}
                 rows={3}
-                className="custom-scrollbar w-full resize-y rounded-md bg-foreground/5 px-2.5 py-1.5 text-xs font-mono text-foreground placeholder:text-muted-foreground/50 focus:outline-none"
+                className="motion-swap-in custom-scrollbar w-full resize-y rounded-md bg-foreground/5 px-2.5 py-1.5 text-xs font-mono text-foreground placeholder:text-muted-foreground/50 focus:outline-none"
                 placeholder="Type your answer"
               />
             )}
           </div>
         </div>
-      </div>
+      </ContentSwap>
 
       <div className="mt-3 flex items-center gap-1.5">
         <button

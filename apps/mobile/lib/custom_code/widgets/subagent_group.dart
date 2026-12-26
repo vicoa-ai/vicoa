@@ -12,6 +12,7 @@
 // bucketing; the widget itself only renders.
 
 import 'package:flutter/material.dart';
+import '/components/motion.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/custom_code/widgets/markdown_text_builder.dart'
     show
@@ -212,6 +213,13 @@ class _SubagentGroupState extends State<SubagentGroup> {
   // sanitized `contents` list. Mirrors `_ToolUseGroupState._expandedChildren`;
   // resets if the row is recycled offscreen, which is acceptable.
   final Set<int> _expandedChildren = <int>{};
+  bool _justOpened = false;
+
+  @override
+  void didUpdateWidget(SubagentGroup oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.expanded != oldWidget.expanded) _justOpened = widget.expanded;
+  }
 
   void _toggleRun() {
     widget.onBeforeToggle?.call();
@@ -305,7 +313,10 @@ class _SubagentGroupState extends State<SubagentGroup> {
           body: filesFlow,
         ),
         if (!firstIsTool && contents.isNotEmpty) const SizedBox(height: 8.0),
-        ..._buildChildren(context, contents),
+        FadeIn(
+          play: _justOpened,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: _buildChildren(context, contents)),
+        ),
       ],
     );
   }
@@ -340,6 +351,7 @@ class _SubagentGroupState extends State<SubagentGroup> {
             toolUseIsFirst: k == i && !firstBlock,
             toolUseIsLast: k == j - 1,
             expanded: _expandedChildren.contains(k),
+            fadeDetailIn: true,
             onToggle: () => _toggleChild(k),
             onOpenFile: widget.onOpenFile,
           ));

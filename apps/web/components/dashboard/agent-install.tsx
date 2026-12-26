@@ -6,6 +6,7 @@ import { formatFileSize } from '@/components/chat-attachments';
 import { CopyCommand } from '@/components/copy-command';
 import { AgentTypeIcon } from '@/components/dashboard/agent-type-icon';
 import { Button } from '@/components/ui/button';
+import { Collapse } from '@/components/ui/collapse';
 import { installFailureText, type AgentInstallProgress } from '@/lib/agent-install-rpc';
 import type { MachineSummary } from '@/lib/backend-api';
 import { PLAN_CHOICES, installStepFor, type InstallOs } from '@/lib/desktop-agent-install';
@@ -83,11 +84,11 @@ function Radio({ on }: { on: boolean }) {
   return (
     <span
       className={cn(
-        'flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border',
+        'flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border transition-colors',
         on ? 'border-primary' : 'border-muted-foreground/40',
       )}
     >
-      {on && <span className="h-1.5 w-1.5 rounded-full bg-primary" />}
+      {on && <span className="motion-pop-in h-1.5 w-1.5 rounded-full bg-primary" />}
     </span>
   );
 }
@@ -225,11 +226,11 @@ export function AgentChoiceRowView({
           </>
         )}
       </div>
-      {open && (
+      <Collapse open={open}>
         <div className="px-4 pb-4 pl-[3.75rem]">
           <ChoiceDetails row={row} os={os} install={install} />
         </div>
-      )}
+      </Collapse>
     </div>
   );
 }

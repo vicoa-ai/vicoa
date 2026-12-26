@@ -2,6 +2,8 @@
 
 import { useState, useRef, useCallback, useEffect, useMemo, memo, forwardRef, useImperativeHandle } from 'react';
 import { Button } from '@/components/ui/button';
+import { CollapseOf } from '@/components/ui/collapse';
+import { StateIcon } from '@/components/ui/icon-swap';
 import { RefreshCw, ArrowUp, Square, X, File as FileIcon } from 'lucide-react';
 import { formatFileSize } from '@/components/chat-attachments';
 import { useMessageDraft } from '@/lib/hooks/use-message-draft';
@@ -37,6 +39,7 @@ import { folderPathToMention } from '@/lib/chat-drop';
 import { collectComposerPaste } from '@/lib/chat-paste';
 import { FolderRefChip } from '@/components/folder-ref-chip';
 import { AnnotationChips } from '@/components/dashboard/annotation-chips';
+import { ComposerTray, type TrayItem } from '@/components/composer-tray';
 import { useChatAnnotations } from '@/lib/hooks/use-chat-annotations';
 import { appendAnnotations, createAnnotation, type ChatAnnotation } from '@/lib/chat-annotations';
 import { getDesktopShellBridge } from '@/lib/desktop-shell';
@@ -810,31 +813,110 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [slashMenu.wordOpen, closeSlashMenu]);
 
+  const trayItems: TrayItem[] = [
+    ...(annotations.length > 0
+      ? [
+          {
+            key: 'quotes',
+            wide: true,
+            node: (
+              <AnnotationChips
+                annotations={annotations}
+                onUpdateComment={updateAnnotationComment}
+                onRemove={removeAnnotation}
+                onClear={clearAnnotations}
+              />
+            ),
+          },
+        ]
+      : []),
+    ...pendingFolderRefs.map((path) => ({
+      key: `folder:${path}`,
+      node: <FolderRefChip path={path} onRemove={() => removeFolderRef(path)} />,
+    })),
+    ...pendingUploads.map((upload) => ({
+      key: upload.key,
+      node: (
+        <div className="motion-swap-in relative">
+          <button
+            type="button"
+            onClick={upload.failed ? () => uploadAttachment(upload.key, upload.file) : undefined}
+            className={`block rounded-lg overflow-hidden ${upload.failed ? 'cursor-pointer' : 'cursor-default'}`}
+            title={upload.failed ? 'Upload failed — click to retry' : upload.file.name}
+          >
+            {upload.isImage ? (
+              <>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={upload.previewUrl}
+                  alt={upload.file.name}
+                  className={`w-14 h-14 object-cover ${upload.failed ? 'opacity-40' : ''}`}
+                />
+                {(upload.uploading || upload.failed) && (
+                  <span className="absolute inset-0 flex items-center justify-center bg-black/40 rounded-lg">
+                    <RefreshCw className={`w-4 h-4 text-white ${upload.uploading ? 'animate-spin' : ''}`} />
+                  </span>
+                )}
+              </>
+            ) : (
+              <span
+                className={`flex items-center gap-2 h-14 w-40 px-3 rounded-lg border border-border bg-muted-foreground/5 ${upload.failed ? 'opacity-60' : ''}`}
+              >
+                <RefreshCw
+                  className={`w-4 h-4 flex-shrink-0 text-muted-foreground ${upload.uploading ? 'animate-spin' : ''} ${!upload.uploading && !upload.failed ? 'hidden' : ''}`}
+                />
+                {!upload.uploading && !upload.failed && (
+                  <FileIcon className="w-4 h-4 flex-shrink-0 text-muted-foreground" />
+                )}
+                <span className="flex min-w-0 flex-col text-left">
+                  <span className="truncate text-[11px] font-medium">{upload.file.name}</span>
+                  <span className="text-[10px] text-muted-foreground">{formatFileSize(upload.file.size)}</span>
+                </span>
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => removeUpload(upload.key)}
+            className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-background border border-border flex items-center justify-center hover:bg-accent"
+            title="Remove attachment"
+          >
+            <X className="w-3 h-3" />
+          </button>
+        </div>
+      ),
+    })),
+  ];
+
   // When messages are queued they render as a stack glued to the top of the
   // input; the input then squares its top corners so the two read as one piece.
-  const showQueued = !!instanceId && queuedItems.length > 0;
+  const queued = instanceId && queuedItems.length > 0 ? queuedItems : null;
+
+  const sendIcon = isSending || (showStopButton && stopping) ? 'busy' : showStopButton ? 'stop' : 'send';
 
   return (
     <div className="w-full">
-      {showQueued && (
-        <QueuedMessagesBar
-          instanceId={instanceId}
-          items={queuedItems}
-          canSteer={canSteer}
-          onRetrieve={(text) => {
-            // Append below any in-progress draft so it's never clobbered. The
-            // chips in the text bring their reference details back.
-            const body = userMessageBody(text);
-            setMessage(message && body ? `${message}\n${body}` : message || body);
-            for (const passage of parseUserMessage(text).passages) {
-              const annotation = createAnnotation(passage.quote);
-              addAnnotationItem(annotation);
-              if (passage.comment) updateAnnotationComment(annotation.id, passage.comment);
-            }
-            focusTextarea();
-          }}
-        />
-      )}
+      <CollapseOf value={queued}>
+        {(items) => (
+          <QueuedMessagesBar
+            instanceId={instanceId ?? ''}
+            items={items}
+            canSteer={canSteer}
+            onRetrieve={(text) => {
+              // Append below any in-progress draft so it's never clobbered. The
+              // chips in the text bring their reference details back.
+              const body = userMessageBody(text);
+              setMessage(message && body ? `${message}\n${body}` : message || body);
+              for (const passage of parseUserMessage(text).passages) {
+                const annotation = createAnnotation(passage.quote);
+                addAnnotationItem(annotation);
+                if (passage.comment) updateAnnotationComment(annotation.id, passage.comment);
+              }
+              focusTextarea();
+            }}
+          />
+        )}
+      </CollapseOf>
       <div
         ref={containerRef}
         className="w-full bg-composer border border-border/50 rounded-3xl px-4 py-3 relative font-mono shadow-sm"
@@ -852,75 +934,12 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
 
       {/* Rejected-pick notice (too large / too many) */}
       {attachmentError && (
-        <div className="mb-2 text-[11px] text-destructive">{attachmentError}</div>
-      )}
-
-      {/* Pending annotations + attachments (uploads) + folder
-          references (path chips) */}
-      {(annotations.length > 0 || pendingUploads.length > 0 || pendingFolderRefs.length > 0) && (
-        <div className="flex items-center gap-2 mb-2 flex-wrap">
-          {annotations.length > 0 && (
-            <AnnotationChips
-              annotations={annotations}
-              onUpdateComment={updateAnnotationComment}
-              onRemove={removeAnnotation}
-              onClear={clearAnnotations}
-            />
-          )}
-          {pendingFolderRefs.map((path) => (
-            <FolderRefChip key={path} path={path} onRemove={() => removeFolderRef(path)} />
-          ))}
-          {pendingUploads.map((upload) => (
-            <div key={upload.key} className="relative">
-              <button
-                type="button"
-                onClick={upload.failed ? () => uploadAttachment(upload.key, upload.file) : undefined}
-                className={`block rounded-lg overflow-hidden ${upload.failed ? 'cursor-pointer' : 'cursor-default'}`}
-                title={upload.failed ? 'Upload failed — click to retry' : upload.file.name}
-              >
-                {upload.isImage ? (
-                  <>
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={upload.previewUrl}
-                      alt={upload.file.name}
-                      className={`w-14 h-14 object-cover ${upload.failed ? 'opacity-40' : ''}`}
-                    />
-                    {(upload.uploading || upload.failed) && (
-                      <span className="absolute inset-0 flex items-center justify-center bg-black/40 rounded-lg">
-                        <RefreshCw className={`w-4 h-4 text-white ${upload.uploading ? 'animate-spin' : ''}`} />
-                      </span>
-                    )}
-                  </>
-                ) : (
-                  <span
-                    className={`flex items-center gap-2 h-14 w-40 px-3 rounded-lg border border-border bg-muted-foreground/5 ${upload.failed ? 'opacity-60' : ''}`}
-                  >
-                    <RefreshCw
-                      className={`w-4 h-4 flex-shrink-0 text-muted-foreground ${upload.uploading ? 'animate-spin' : ''} ${!upload.uploading && !upload.failed ? 'hidden' : ''}`}
-                    />
-                    {!upload.uploading && !upload.failed && (
-                      <FileIcon className="w-4 h-4 flex-shrink-0 text-muted-foreground" />
-                    )}
-                    <span className="flex min-w-0 flex-col text-left">
-                      <span className="truncate text-[11px] font-medium">{upload.file.name}</span>
-                      <span className="text-[10px] text-muted-foreground">{formatFileSize(upload.file.size)}</span>
-                    </span>
-                  </span>
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => removeUpload(upload.key)}
-                className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-background border border-border flex items-center justify-center hover:bg-accent"
-                title="Remove attachment"
-              >
-                <X className="w-3 h-3" />
-              </button>
-            </div>
-          ))}
+        <div key={attachmentError} className="motion-shake mb-2 text-[11px] text-destructive">
+          {attachmentError}
         </div>
       )}
+
+      <ComposerTray items={trayItems} />
 
       {/* Hidden file picker for the "Add files" action (all types; the backend
           enforces the blocklist and size cap) */}
@@ -1042,18 +1061,20 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
           size="icon"
           className="shrink-0 rounded-full w-7 h-7 p-0 border-0 focus:outline-none focus:ring-0 focus-visible:ring-0 focus-visible:border-transparent focus-visible:outline-none"
         >
-          {isSending || (showStopButton && stopping) ? (
-            <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-          ) : showStopButton ? (
-            // `size-*`, not `w-*`/`h-*`: the Button base class carries
-            // `[&_svg:not([class*='size-'])]:size-4`, a descendant selector
-            // that outspecifies plain width/height utilities and pins any
-            // bare svg to 16px. A class containing `size-` is the opt-out the
-            // guard is there for.
-            <Square className="size-3" fill="currentColor" strokeWidth={0} />
-          ) : (
-            <ArrowUp className="w-3.5 h-3.5" />
-          )}
+          <StateIcon state={sendIcon}>
+            {sendIcon === 'busy' ? (
+              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+            ) : sendIcon === 'stop' ? (
+              // `size-*`, not `w-*`/`h-*`: the Button base class carries
+              // `[&_svg:not([class*='size-'])]:size-4`, a descendant selector
+              // that outspecifies plain width/height utilities and pins any
+              // bare svg to 16px. A class containing `size-` is the opt-out the
+              // guard is there for.
+              <Square className="size-3" fill="currentColor" strokeWidth={0} />
+            ) : (
+              <ArrowUp className="w-3.5 h-3.5" />
+            )}
+          </StateIcon>
         </Button>
       </div>
       </div>

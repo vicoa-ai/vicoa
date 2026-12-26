@@ -5,6 +5,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 
 import '/components/floating_tab_bar.dart';
+import '/components/motion.dart';
 import '/custom_code/utils/automation_utils.dart' as autils;
 import '/flutter_flow/flutter_flow_icon_button.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
@@ -244,12 +245,14 @@ class _AutomationsWidgetState extends State<AutomationsWidget> {
           ),
         ],
       ),
-      body: SafeArea(bottom: false, child: _buildBody(theme, l10n)),
+      body: SafeArea(bottom: false, child: LoadedBody(loading: _isFirstLoad, child: _buildBody(theme, l10n))),
     );
   }
 
+  bool get _isFirstLoad => _model.isLoading && _model.automations.isEmpty;
+
   Widget _buildBody(FlutterFlowTheme theme, AppLocalizations l10n) {
-    if (_model.isLoading && _model.automations.isEmpty) {
+    if (_isFirstLoad) {
       return Center(
         child: CircularProgressIndicator(
           valueColor: AlwaysStoppedAnimation<Color>(theme.primary),

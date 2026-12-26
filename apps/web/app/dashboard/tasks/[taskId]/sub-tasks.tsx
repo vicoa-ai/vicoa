@@ -24,7 +24,11 @@ import {
   formatTaskDate,
   isPastDate,
 } from '@/components/dashboard/task-ui';
+import { Arrival } from '@/components/ui/arrival';
+import { Collapse } from '@/components/ui/collapse';
 import { PrincipalAvatar } from '@/components/ui/principal-avatar';
+import { RollingNumber } from '@/components/ui/rolling-number';
+import { useArrivals } from '@/lib/hooks/use-arrivals';
 import {
   type Principal,
   principalDisplayName,
@@ -275,6 +279,7 @@ export function SubTasksSection({
 }) {
   const [collapsed, setCollapsed] = useState(false);
   const [adding, setAdding] = useState(false);
+  const arrived = useArrivals(subTasks.map((child) => child.id));
 
   if (subTasks.length === 0 && !adding) {
     if (!canAdd) return null;
@@ -316,7 +321,7 @@ export function SubTasksSection({
           <span className="inline-flex items-center gap-1.5 rounded-full bg-muted/60 px-2 py-0.5">
             <ProgressRing done={progress.done} total={progress.total} size={11} />
             <span className="text-[11px] font-medium tabular-nums text-muted-foreground">
-              {progress.done}/{progress.total}
+              <RollingNumber value={progress.done} />/<RollingNumber value={progress.total} />
             </span>
           </span>
         )}
@@ -333,25 +338,26 @@ export function SubTasksSection({
         )}
       </div>
 
-      {!collapsed && (
+      <Collapse open={!collapsed}>
         <div className="divide-y divide-border/60 overflow-hidden rounded-lg border bg-card/30">
           {subTasks.map((child) => (
-            <SubTaskRow
-              key={child.id}
-              task={child}
-              childProgress={progressById.get(child.id)}
-              viewer={viewer}
-              onStatusChange={
-                canEditTask(child) ? (status) => onStatusChange(child, status) : undefined
-              }
-              compact={compact}
-            />
+            <Arrival key={child.id} on={arrived(child.id)}>
+              <SubTaskRow
+                task={child}
+                childProgress={progressById.get(child.id)}
+                viewer={viewer}
+                onStatusChange={
+                  canEditTask(child) ? (status) => onStatusChange(child, status) : undefined
+                }
+                compact={compact}
+              />
+            </Arrival>
           ))}
-          {adding && canAdd && (
+          <Collapse open={adding && canAdd}>
             <AddSubTaskInput onAdd={onAdd} onClose={() => setAdding(false)} />
-          )}
+          </Collapse>
         </div>
-      )}
+      </Collapse>
     </div>
   );
 }

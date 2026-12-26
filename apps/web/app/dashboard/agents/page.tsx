@@ -320,7 +320,7 @@ function AgentsPageInner() {
             className="relative w-px shrink-0 cursor-col-resize bg-border transition-colors before:absolute before:inset-y-0 before:-left-1.5 before:-right-1.5 before:content-[''] hover:bg-primary/40"
             title="Drag to resize"
           />
-          <div className="min-w-0 flex-1">
+          <div className="motion-panel-in min-w-0 flex-1">
             <AgentDetailPanel
               key={selected.id}
               api={api}

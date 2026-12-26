@@ -3,6 +3,7 @@
 import { useEffect, useRef, type KeyboardEvent } from 'react';
 import { ChevronDown, ChevronUp, Search, X } from 'lucide-react';
 import { NO_DRAG } from '@/lib/app-region';
+import { useLeaveAnimation } from '@/lib/hooks/use-leave-animation';
 
 interface ChatFindBarProps {
   query: string;
@@ -42,6 +43,8 @@ export function ChatFindBar({
   clearRight = 0,
 }: ChatFindBarProps) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
+  useLeaveAnimation(barRef, 'parent');
 
   useEffect(() => {
     // Autofocus + select on open, and again on every later ⌘F (the token
@@ -69,7 +72,10 @@ export function ChatFindBar({
 
   return (
     <div
-      className="absolute top-3 z-30 flex items-center gap-1.5 rounded-lg border border-border bg-background/95 px-2 py-1.5 shadow-lg backdrop-blur supports-[backdrop-filter]:bg-background/80"
+      ref={barRef}
+      data-lane="end"
+      data-edge="end"
+      className="motion-menu absolute top-3 z-30 [--motion-origin:top_right] flex items-center gap-1.5 rounded-lg border border-border bg-background/95 px-2 py-1.5 shadow-lg backdrop-blur supports-[backdrop-filter]:bg-background/80"
       style={{ ...NO_DRAG, right: FIND_BAR_EDGE + clearRight }}
       role="search"
     >

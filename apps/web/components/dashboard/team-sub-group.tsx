@@ -15,6 +15,7 @@ import { ChevronRight, Users } from 'lucide-react';
 
 import { WorkingSpinner } from '@/components/dashboard/working-spinner';
 import { TEAM_ROWS_SHOWN } from '@/components/dashboard/team-sessions';
+import { Collapse } from '@/components/ui/collapse';
 import type { AgentInstanceResponse } from '@/lib/backend-api';
 import { cn } from '@/lib/utils';
 
@@ -42,6 +43,7 @@ export function TeamSubGroup({
     <div>
       <button
         type="button"
+        data-flip={`team:${label}`}
         onClick={onToggle}
         aria-expanded={expanded}
         className="group/label flex w-full cursor-pointer select-none items-center gap-1 py-0.5 pl-3 pr-2 text-left"
@@ -61,7 +63,7 @@ export function TeamSubGroup({
           </span>
         )}
       </button>
-      {expanded && (
+      <Collapse open={expanded}>{() => (
         <div className="space-y-0.5 pl-2">
           {shown.map(renderSession)}
           {more > 0 && (
@@ -74,7 +76,7 @@ export function TeamSubGroup({
             </button>
           )}
         </div>
-      )}
+      )}</Collapse>
     </div>
   );
 }

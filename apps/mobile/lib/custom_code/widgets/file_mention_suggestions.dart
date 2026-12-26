@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '/components/motion.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/custom_code/utils/file_mention_utils.dart';
 
@@ -38,7 +39,7 @@ class FileMentionSuggestions extends StatelessWidget {
     // the same width and inset so it reads as this same panel surface.
     final resolvedMargin = margin.resolve(Directionality.of(context));
 
-    return Container(
+    return FadeIn(child: Container(
       constraints: const BoxConstraints(maxHeight: 210.0),
       margin: margin,
       decoration: BoxDecoration(
@@ -142,7 +143,7 @@ class FileMentionSuggestions extends StatelessWidget {
           );
         },
       ),
-    );
+    ));
   }
 }
 

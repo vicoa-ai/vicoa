@@ -18,7 +18,7 @@ export function FolderRefChip({
   onRemove: () => void;
 }) {
   return (
-    <div className="relative">
+    <div className="motion-swap-in relative">
       <span
         className="flex items-center gap-2 h-14 w-40 px-3 rounded-lg border border-border bg-muted-foreground/5"
         title={path}

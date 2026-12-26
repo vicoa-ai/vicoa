@@ -10,7 +10,7 @@ export function VsComparisonCard({ page }: { page: VsPage }) {
 
   return (
     <Link href={url} className="group block">
-      <Card className="flex h-full flex-col gap-3 border border-border p-6 transition-all duration-300 hover:border-primary/50">
+      <Card className="flex h-full flex-col gap-3 border border-border p-6 transition-colors duration-300 hover:border-primary/50">
         {/* "Vicoa vs <competitor>" doubles as the card title */}
         <h2 className="flex flex-wrap items-center gap-2">
           <span className="text-lg font-semibold text-foreground/80 transition-colors group-hover:text-primary">

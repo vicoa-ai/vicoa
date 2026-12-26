@@ -9,7 +9,6 @@ import {
   useRef,
   useState,
 } from 'react';
-import { createPortal } from 'react-dom';
 import { ChipTextarea, type ChipTextareaHandle } from '@/components/chip-textarea/chip-textarea';
 import { useFileMentions } from '@/lib/hooks/use-file-mentions';
 import { useReferenceCandidates } from '@/lib/hooks/use-references';
@@ -21,6 +20,7 @@ import { fileMentionText } from '@/lib/user-message-parts';
 import { isImeComposing } from '@/lib/ime';
 import { matchFileMentions, searchableFileMentions } from '@/lib/file-mention-match';
 import { FileMentionRows } from '@/components/dashboard/file-mention-suggestions';
+import { SuggestionPanel } from '@/components/dashboard/suggestion-panel';
 
 /** Keep in sync with the panel's `max-h-[320px]` class. */
 const MENTION_PANEL_MAX_HEIGHT = 320;
@@ -516,15 +516,7 @@ export const MentionTextarea = forwardRef<ChipTextareaHandle, MentionTextareaPro
     }, [portalMentionPanel, panelOpen, filteredFiles.length, referenceItems.length, value]);
 
     const panel = panelOpen && (
-      <div
-        ref={fileListRef}
-        style={portalMentionPanel ? portalPanelStyle : undefined}
-        className={
-          portalMentionPanel
-            ? 'fixed bg-popover border border-border rounded-lg shadow-lg overflow-y-auto z-50 max-h-[320px] custom-scrollbar'
-            : 'absolute bottom-full left-0 right-0 mb-2 bg-popover border border-border rounded-lg shadow-lg overflow-y-auto z-50 max-h-[320px] custom-scrollbar'
-        }
-      >
+      <SuggestionPanel ref={fileListRef} portal={portalMentionPanel} panelStyle={portalPanelStyle}>
         {showReferences ? (
           <ReferenceSuggestions
             items={referenceItems}
@@ -546,14 +538,12 @@ export const MentionTextarea = forwardRef<ChipTextareaHandle, MentionTextareaPro
           onHover={setSelectedFileIndex}
         />
         )}
-      </div>
+      </SuggestionPanel>
     );
 
     return (
       <div ref={containerRef} className={`relative w-full ${containerClassName}`}>
-        {portalMentionPanel
-          ? panel && createPortal(panel, document.body)
-          : panel}
+        {panel}
         <ChipTextarea
           ref={setField}
           value={value}

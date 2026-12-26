@@ -17,10 +17,11 @@
 //    and find-highlight contexts both have safe defaults, and this component
 //    pins the file-link one to "no panel to open into" so paths render as text.
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import { ArrowDown, ChevronRight, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { arrivedKeys } from '@/lib/arrived-rows';
 import { cn } from '@/lib/utils';
 import { isTextSelectionClick } from '@/lib/text-selection';
 import type { MessageResponse, PrincipalResponse } from '@/lib/backend-api';
@@ -293,6 +294,8 @@ export interface TranscriptRowProps {
    * Only a session with more than one writer has any (collaboration §8.2).
    */
   bylines?: ReadonlyMap<string, PrincipalResponse>;
+  /** It just landed at the end of a live transcript (see `useArrivedRows`). */
+  arrived?: boolean;
 }
 
 // flow-root keeps any margin inside the row's measured box (see computeTranscriptSpacing).
@@ -342,19 +345,22 @@ export function TranscriptRow({
   turnCopyText,
   spacing,
   bylines,
+  arrived = false,
 }: TranscriptRowProps) {
+  // As it was when the row mounted, or the next arrival would cut this one short.
+  const [arrives] = useState(arrived);
   const agentType = resolveAgentType(agentTypeName || undefined);
   const shellStyle = { paddingTop: spacing?.top, paddingBottom: spacing?.bottom };
   const inFold = 'inFold' in item && item.inFold === true;
   const shell = (content: ReactNode) =>
     inFold ? (
-      <div className={ROW_SHELL}>
+      <div className={cn(ROW_SHELL, arrives && 'motion-arrive')}>
         <div className={FOLD_RAIL} style={shellStyle}>
           {content}
         </div>
       </div>
     ) : (
-      <div className={ROW_SHELL} style={shellStyle}>
+      <div className={cn(ROW_SHELL, arrives && 'motion-arrive')} style={shellStyle}>
         {content}
       </div>
     );
@@ -431,6 +437,29 @@ export function TranscriptRow({
   );
 }
 
+/**
+ * The rows that just arrived, by key, for `TranscriptRow`'s `arrived`. The
+ * stored copy of your own message doesn't count: it takes the place of the row
+ * that was drawn the moment you sent it.
+ */
+export function useArrivedRows(items: readonly TranscriptItem[]): ReadonlySet<string> {
+  const lastRef = useRef<{ items: readonly TranscriptItem[]; keys: string[]; arrived: ReadonlySet<string> } | null>(null);
+  return useMemo(() => {
+    const last = lastRef.current;
+    if (last?.items === items) return last.arrived;
+    const rows = items.filter((item) => item.type !== 'thinking');
+    const stored = new Set(
+      rows.flatMap((item) =>
+        item.type === 'message' && isUserMessage(item.message) && !item.key.startsWith('optimistic-') ? [item.key] : [],
+      ),
+    );
+    const keys = rows.map((item) => item.key);
+    const arrived = new Set(arrivedKeys(last?.keys ?? [], keys).filter((key) => !stored.has(key)));
+    lastRef.current = { items, keys, arrived };
+    return arrived;
+  }, [items]);
+}
+
 /** Expansion state for tool/sub-agent groups, held above Virtuoso since it recycles rows. */
 export function useExpandedTranscriptKeys(): [Set<string>, (key: string) => void] {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -466,6 +495,36 @@ export function orderTranscriptMessages(messages: MessageResponse[]): MessageRes
     const kb = messageSortKey(b);
     return ka < kb ? -1 : ka > kb ? 1 : 0;
   });
+}
+
+/** Always in the page, so it can fade both ways. */
+export function JumpToLatestButton({
+  shown,
+  onClick,
+  style,
+}: {
+  shown: boolean;
+  onClick: () => void;
+  style?: CSSProperties;
+}) {
+  return (
+    <Button
+      type="button"
+      variant="secondary"
+      size="icon"
+      onClick={onClick}
+      data-lane="center"
+      inert={!shown}
+      className={cn(
+        'absolute bottom-6 left-1/2 -translate-x-1/2 h-9 w-9 rounded-full border border-border/70 shadow-lg bg-background text-foreground',
+        !shown && 'scale-90 opacity-0',
+      )}
+      style={style}
+      aria-label="Scroll to latest message"
+    >
+      <ArrowDown className="w-3 h-3" />
+    </Button>
+  );
 }
 
 interface ListContext {
@@ -562,6 +621,7 @@ export function SessionTranscript({
   // Over every row, folded or not: copying a turn copies all of its prose.
   const turnCopyText = useMemo(() => computeTranscriptTurns(transcript), [transcript]);
   const rowSpacing = useMemo(() => computeTranscriptSpacing(items), [items]);
+  const arrivedRows = useArrivedRows(items);
   const virtuosoRef = useRef<VirtuosoHandle>(null);
   const [atBottom, setAtBottom] = useState(startAt === 'bottom');
 
@@ -623,24 +683,14 @@ export function SessionTranscript({
                 onToggleExpanded={toggleExpanded}
                 turnCopyText={turnCopyText}
                 spacing={rowSpacing.get(item.key)}
+                arrived={arrivedRows.has(item.key)}
               />
             )}
             context={context}
             components={LIST_COMPONENTS}
           />
         )}
-        {hasRows && !atBottom && (
-          <Button
-            type="button"
-            variant="secondary"
-            size="icon"
-            onClick={scrollToBottom}
-            className="absolute bottom-6 left-1/2 -translate-x-1/2 h-9 w-9 rounded-full border border-border/70 shadow-lg bg-background text-foreground"
-            aria-label="Scroll to latest message"
-          >
-            <ArrowDown className="w-3 h-3" />
-          </Button>
-        )}
+        <JumpToLatestButton shown={hasRows && !atBottom} onClick={scrollToBottom} />
       </div>
     </FileLinkProvider>
   );

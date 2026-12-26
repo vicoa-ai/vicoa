@@ -3,6 +3,7 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { Check, Copy, Loader2, Split } from 'lucide-react';
 import { formatDateGroup, parseUTCTimestamp } from '@/lib/message-grouping';
+import { IconSwap } from '@/components/ui/icon-swap';
 
 /**
  * Local time for the message footer — bare "10:30 AM" today, and widening to
@@ -79,7 +80,7 @@ export const MessageActions = memo(function MessageActions({
       aria-label={copied ? 'Copied' : 'Copy message'}
       className={ACTION_BUTTON_CLASS}
     >
-      {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+      <IconSwap active={copied} from={<Copy className="h-3.5 w-3.5" />} to={<Check className="h-3.5 w-3.5" />} />
     </button>
   ) : null;
 

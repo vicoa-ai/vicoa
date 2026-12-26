@@ -89,12 +89,12 @@ export function BillingSettingsSection({
       </CardHeader>
       <CardContent className="space-y-6 px-6 py-0">
         {billingNotice && (
-          <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-700 dark:text-emerald-300">
+          <div className="motion-swap-in rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-700 dark:text-emerald-300">
             {billingNotice}
           </div>
         )}
         {billingError && (
-          <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+          <div className="motion-swap-in rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
             {billingError}
           </div>
         )}

@@ -208,7 +208,7 @@ export function StepDots({
           onClick={() => onSelect(i)}
           aria-label={`Go to step ${i + 1}`}
           className={cn(
-            'rounded-full transition-all duration-300 cursor-pointer',
+            'rounded-full transition-[width,background-color] duration-300 cursor-pointer',
             i === current
               ? 'h-2 w-6 bg-primary'
               : i < current

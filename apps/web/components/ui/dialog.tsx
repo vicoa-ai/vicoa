@@ -4,6 +4,7 @@ import * as React from "react"
 import { createPortal } from "react-dom"
 import { cn } from "@/lib/utils"
 import { dialogKeyAction, ENTER_OWNER_SELECTOR } from "@/lib/dialog-keys"
+import { OverlayLayer } from "@/components/ui/overlay-layer"
 
 interface DialogProps {
   open?: boolean
@@ -101,13 +102,9 @@ const Dialog = ({ open, onOpenChange, focusField = true, children }: DialogProps
   if (!open) return null
 
   const layer = (
-    <div ref={layerRef} className="fixed inset-0 z-50">
-      <div
-        className="fixed inset-0 bg-background/80 backdrop-blur-sm"
-        onClick={() => onOpenChange?.(false)}
-      />
+    <OverlayLayer ref={layerRef} onDismiss={() => onOpenChange?.(false)}>
       {children}
-    </div>
+    </OverlayLayer>
   )
   // `position: fixed` is laid out against the nearest *transformed* ancestor,
   // not the viewport. The web sidebar slides in with a CSS transform, so a
@@ -128,7 +125,7 @@ const DialogContent = React.forwardRef<
     role="dialog"
     aria-modal="true"
     className={cn(
-      "fixed left-[50%] top-[50%] z-50 grid w-full max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 border bg-background p-6 shadow-lg duration-200 sm:rounded-lg",
+      "motion-dialog fixed left-[50%] top-[50%] z-50 grid w-full max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 border bg-background p-6 shadow-lg sm:rounded-lg",
       className
     )}
     onClick={(e) => e.stopPropagation()}

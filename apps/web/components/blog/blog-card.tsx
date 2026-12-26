@@ -27,7 +27,7 @@ export function BlogCard({ post, priority = false }: BlogCardProps) {
 
   return (
     <Link href={url} className="block group">
-      <Card className="h-full overflow-hidden border border-border hover:border-primary/50 transition-all duration-300 py-0 pb-4">
+      <Card className="h-full overflow-hidden border border-border hover:border-primary/50 transition-colors duration-300 py-0 pb-4">
         {image && (
           <div className="relative w-full aspect-video overflow-hidden bg-muted">
             <Image
