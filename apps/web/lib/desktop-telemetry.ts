@@ -57,6 +57,10 @@ export interface ScanPayload {
   installed_count: number;
 }
 
+export type ImportHiddenReason = 'no_agent' | 'unsupported' | 'nothing_found' | 'failed' | 'slow';
+/** Where the user started an import of past sessions. */
+export type SessionImportEntry = 'onboarding' | 'project_menu' | 'machines';
+
 /**
  * The event catalog: name → payload shape.
  *
@@ -111,6 +115,17 @@ type EventMap = {
   };
   desktop_onboarding_scan_rescanned: { installed_count: number };
   desktop_onboarding_scan_continued: { skipped: boolean };
+  /** How much the past-sessions step offered. */
+  desktop_onboarding_import_viewed: { project_count: number; session_count: number };
+  /** The step was left out. `slow`: the list wasn't ready soon after Continue. */
+  desktop_onboarding_import_hidden: { reason: ImportHiddenReason };
+  desktop_onboarding_import_continued: {
+    skipped: boolean;
+    project_count: number;
+    session_count: number;
+  };
+  /** Fires once per `entry` when the import queue runs empty. */
+  sessions_imported: { entry: SessionImportEntry; imported: number; failed: number };
   /** The daemon did not answer in 30s and the app is starting it a second time. */
   desktop_daemon_start_slow: Record<string, never>;
   desktop_daemon_start_failed: { failure: DaemonFailure | 'unknown' };
@@ -367,6 +382,35 @@ export function trackScanRescanned(installedCount: number): void {
 
 export function trackScanContinued(skipped: boolean): void {
   capture('desktop_onboarding_scan_continued', { skipped });
+}
+
+// ── Past sessions ───────────────────────────────────────────────────────────
+
+export function trackImportViewed(projectCount: number, sessionCount: number): void {
+  capture('desktop_onboarding_import_viewed', {
+    project_count: projectCount,
+    session_count: sessionCount,
+  });
+}
+
+export function trackImportHidden(reason: ImportHiddenReason): void {
+  capture('desktop_onboarding_import_hidden', { reason });
+}
+
+export function trackImportContinued(pickedProjects: number, pickedSessions: number): void {
+  capture('desktop_onboarding_import_continued', {
+    skipped: pickedSessions === 0,
+    project_count: pickedProjects,
+    session_count: pickedSessions,
+  });
+}
+
+export function trackSessionsImported(
+  entry: SessionImportEntry,
+  imported: number,
+  failed: number,
+): void {
+  capture('sessions_imported', { entry, imported, failed });
 }
 
 export function trackAgentInstallStarted(agent: string): void {

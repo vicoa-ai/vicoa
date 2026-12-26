@@ -81,11 +81,12 @@ automations' rate-limited sessions and a manual `session ls` are unaffected.
 
 Lists the sessions agents keep on **this computer** instead of the backend's,
 including ones started outside Vicoa (a terminal, the Claude/Codex desktop app,
-an editor). Claude Code and Codex. Flags: `--agent claude|codex`, `--dir PATH`
-(this folder or below), `--scripted` (also SDK / `claude -p` / `codex exec`
-runs, hidden by default), `--limit`, `--offset`, `--json`. Columns: `AGENT`,
-`SOURCE`, `FOLDER`, `UPDATED`, `IN VICOA` (`yes` = already a Vicoa session),
-`ID` (the agent's own id: Claude session id, Codex thread id), `TITLE`.
+an editor). Flags: `--agent claude|codex|opencode|antigravity`, `--dir PATH`
+(this folder or below), `--scripted` (also `claude -p` / `codex exec` and
+Python SDK runs, hidden by default), `--limit`, `--offset`, `--json`. Columns:
+`AGENT`, `SOURCE` (OpenCode and Antigravity don't record it), `FOLDER`,
+`UPDATED`, `IN VICOA` (`yes` = already a Vicoa session), `ID` (the agent's own
+id), `TITLE`.
 
 ### `vicoa session import <native_id> [<native_id> ...]`
 
@@ -94,7 +95,7 @@ this computer, history included. Importing again brings in what is new in the
 transcript since (turns run in the terminal) and prints `Updated "<title>" as
 <id>: N new messages`; with nothing new it prints `Already in Vicoa:` with the
 existing session id. A session running in Vicoa right now is refused (409):
-stop it there, then import again. `--agent claude|codex`
+stop it there, then import again. `--agent claude|codex|opencode|antigravity`
 overrides detection. Needs this computer registered (`vicoa daemon` ran once).
 The imported session is continued with Resume (app/dashboard); for Claude,
 `vicoa --resume <id>` also works and, for an id not yet imported, offers to

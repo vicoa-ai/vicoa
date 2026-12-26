@@ -2459,7 +2459,7 @@ Examples:
         "native_ids",
         nargs="+",
         metavar="ID",
-        help="The agent's own session id (Claude session id, Codex thread id)",
+        help="The agent's own session id, as `vicoa session ls --local` prints it",
     )
     session_import.add_argument(
         "--agent",

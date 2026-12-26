@@ -244,11 +244,7 @@ class EventMapper:
             message = _as_str(error.get("message")) or "the tool reported an error"
             if is_permission_denial(message):
                 self._denials_this_turn.append(message.lower())
-                rows.extend(
-                    self._emit(f"⛔ Permission denied — {_strip_tool_prefix(header)}")
-                )
-            else:
-                rows.extend(self._emit(f"⚠️ Tool failed: {_truncate(message, 400)}"))
+            rows.extend(self._emit(render_tool_error(header, message)))
             return rows
 
         output = info.get("output")
@@ -434,6 +430,12 @@ def _summarize(parameters: Dict[str, Any]) -> str:
     return f"`{_truncate(rendered, 120)}`"
 
 
+def render_tool_error(header: str, message: str) -> str:
+    if is_permission_denial(message):
+        return f"⛔ Permission denied — {_strip_tool_prefix(header)}"
+    return f"⚠️ Tool failed: {_truncate(message, 400)}"
+
+
 def is_permission_denial(message: str) -> bool:
     lowered = message.lower()
     return any(marker in lowered for marker in _PERMISSION_DENIAL_MARKERS)
@@ -555,5 +557,6 @@ __all__ = [
     "context_used_tokens",
     "denied_actions_notice",
     "is_permission_denial",
+    "render_tool_error",
     "render_tool_header",
 ]

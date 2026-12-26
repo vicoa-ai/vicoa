@@ -29,7 +29,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import UUID as PostgresUUID, JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship, validates
 
-from shared.git_remotes import canonical_git_remote
+from protocol.git_remotes import canonical_git_remote
 
 from .models import Base
 

@@ -250,16 +250,16 @@ Columns: `AGENT`, `MODEL`, `STATUS`, `NAME`, `PROJECT`, `MSGS`, `STARTED`, `ID` 
 
 #### Sessions on this computer: `--local`
 
-`vicoa session ls --local` lists the sessions your agents keep on this computer instead, including ones you started outside Vicoa: in a terminal, the Claude or Codex desktop app, or an editor. Claude Code and Codex are supported.
+`vicoa session ls --local` lists the sessions your agents keep on this computer instead, including ones you started outside Vicoa: in a terminal, the Claude or Codex desktop app, or an editor. Claude Code, Codex, OpenCode and Antigravity are supported.
 
 ```bash
 vicoa session ls --local                  # newest 50, every supported agent
 vicoa session ls --local --agent codex    # only Codex
 vicoa session ls --local --dir .          # only sessions in this folder or below it
-vicoa session ls --local --scripted       # also sessions run by scripts and SDKs (claude -p, codex exec)
+vicoa session ls --local --scripted       # also sessions run by scripts (claude -p, codex exec, the Python SDK)
 ```
 
-Columns: `AGENT`, `SOURCE` (where it was started: Terminal, Claude desktop, Codex desktop, VS Code), `FOLDER`, `UPDATED`, `IN VICOA` (`yes` once it has been imported or was started in Vicoa), `ID` (the agent's own session id), `TITLE`. `--limit`, `--offset` and `--json` work as above.
+Columns: `AGENT`, `SOURCE` (where it was started: Terminal, Claude desktop, Codex desktop, VS Code, or another app that ran the agent; OpenCode and Antigravity don't record it), `FOLDER`, `UPDATED`, `IN VICOA` (`yes` once it has been imported or was started in Vicoa), `ID` (the agent's own session id), `TITLE`. `--limit`, `--offset` and `--json` work as above.
 
 ### vicoa session import
 
@@ -270,7 +270,9 @@ vicoa session import 5e6f0c1a-...-full-uuid
 vicoa session import 0199a3b2-... 0198f7c4-... --agent codex
 ```
 
-Each one becomes an ordinary Vicoa session on this computer: it shows up in the app and the dashboard, can be shared, and continues with **Resume**, which reopens the agent's own session, so you and the agent pick up where you left off. Importing a session again brings in what happened in it since, such as turns you ran in the terminal, and prints `Updated "<title>" as <id>: N new messages`; with nothing new it prints `Already in Vicoa:` and the session's id. A session running in Vicoa at that moment is left as it is: stop it there, then import it again. The agent is detected from the id; pass `--agent claude|codex` to say which. The computer must be connected to Vicoa (`vicoa daemon` has run on it once).
+Each one becomes an ordinary Vicoa session on this computer: it shows up in the app and the dashboard, can be shared, and continues with **Resume**, which reopens the agent's own session, so you and the agent pick up where you left off, with the model, effort and permission mode the session last used. Importing a session again brings in what happened in it since, such as turns you ran in the terminal, and prints `Updated "<title>" as <id>: N new messages`; with nothing new it prints `Already in Vicoa:` and the session's id. A session running in Vicoa at that moment is left as it is: stop it there, then import it again. The agent is detected from the id; pass `--agent claude|codex|opencode|antigravity` to say which. The computer must be connected to Vicoa (`vicoa daemon` has run on it once).
+
+In the app and the dashboard, **Import sessions** in a project's `⋯` menu lists that project's sessions, and the same button in **Settings → Machines** lists every project on a machine that is online. When more than one agent has sessions there, pick the agents above the list to see and import only theirs.
 
 ### vicoa session get
 

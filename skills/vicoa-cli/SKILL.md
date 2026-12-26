@@ -124,7 +124,7 @@ vicoa session get <SESSION_ID> --full # + timestamps, emails, control msgs, tool
 vicoa session get <SESSION_ID> --json # {"instance": {...}, "messages": [...]}
 
 # Sessions the agents keep on THIS computer, incl. ones never started via Vicoa
-vicoa session ls --local                 # Claude Code + Codex, newest first; IN VICOA column
+vicoa session ls --local                 # every agent it can read, newest first; IN VICOA column
 vicoa session ls --local --dir . --agent claude
 vicoa session import <NATIVE_ID>         # with its history; then Resume continues it; again = bring in what is new
 

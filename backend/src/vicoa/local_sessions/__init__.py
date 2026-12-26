@@ -4,8 +4,9 @@ Agents run outside Vicoa (a terminal, a desktop app, an editor) keep their own
 transcripts. Each supported agent has a source module here that lists them and
 reads one back as Vicoa messages; this module merges the lists, marks the ones
 already in Vicoa, and posts an import. The machine daemon serves it as the
-``list-local-sessions`` / ``import-local-session`` RPCs and ``vicoa session``
-uses it directly, so the app and the CLI behave the same.
+``list-local-sessions`` / ``list-local-projects`` / ``import-local-session``
+RPCs and ``vicoa session`` uses it directly, so the app and the CLI behave the
+same.
 
 An imported session is an ordinary Vicoa session from then on; continuing it
 is the existing Resume, which relaunches the agent with its native handle.
@@ -16,12 +17,20 @@ from __future__ import annotations
 import importlib
 import logging
 import os
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import ModuleType
 from typing import Any, Protocol
 
 from vicoa.utils import get_git_identity, get_project_path, get_worktree_name
 
+from .projects import (
+    DEFAULT_SESSIONS_PER_PROJECT,
+    SCAN_LIMIT,
+    ProjectClient,
+    ProjectGroup,
+    pending_projects,
+)
 from .types import (
     HistoryMessage,
     LocalSession,
@@ -42,6 +51,8 @@ logger = logging.getLogger(__name__)
 #: first, ones that need a process started (Codex's app-server) last.
 _SOURCE_MODULES: dict[str, str] = {
     "claude": "vicoa.local_sessions.claude",
+    "opencode": "vicoa.local_sessions.opencode",
+    "antigravity": "vicoa.local_sessions.antigravity",
     "codex": "vicoa.local_sessions.codex",
 }
 SUPPORTED_AGENTS: tuple[str, ...] = tuple(_SOURCE_MODULES)
@@ -68,7 +79,9 @@ __all__ = [
     "Transcript",
     "build_import_payload",
     "import_local_session",
+    "list_local_projects",
     "list_local_sessions",
+    "list_project_sessions",
     "mark_linked",
 ]
 
@@ -108,7 +121,7 @@ def agent_label(agent: str) -> str:
 def find_agent(native_id: str, agents: list[str] | None = None) -> str:
     """Which agent a native session id belongs to, by asking each in turn.
 
-    Session ids are random UUIDs, so two agents never share one; the first to
+    Session ids are random, so two agents never share one; the first to
     recognise it wins, and the cheap file-based checks run before any that
     start a process.
     """
@@ -120,6 +133,34 @@ def find_agent(native_id: str, agents: list[str] | None = None) -> str:
     raise LocalSessionNotFound(
         f"No session {native_id} on this computer (looked in {looked_in})"
     )
+
+
+def _collect(
+    agents: list[str],
+    *,
+    directory: str | None = None,
+    limit: int,
+    include_scripted: bool = False,
+) -> tuple[list[LocalSession], dict[str, str]]:
+    """Merged newest first, with the error of each agent that couldn't be read."""
+
+    def read(name: str) -> tuple[list[LocalSession], str | None]:
+        try:
+            found = source(name).list_sessions(
+                directory=directory, limit=limit, include_scripted=include_scripted
+            )
+            return found, None
+        except LocalSessionError as exc:
+            return [], str(exc)
+        except Exception as exc:  # one broken source must not hide the rest
+            logger.exception("listing %s sessions failed", name)
+            return [], f"Couldn't read {name} sessions: {exc}"
+
+    with ThreadPoolExecutor(max_workers=max(len(agents), 1)) as pool:
+        results = dict(zip(agents, pool.map(read, agents), strict=True))
+    found = [session for sessions, _ in results.values() for session in sessions]
+    found.sort(key=lambda session: session.updated_at or 0.0, reverse=True)
+    return found, {name: error for name, (_, error) in results.items() if error}
 
 
 def list_local_sessions(
@@ -139,26 +180,57 @@ def list_local_sessions(
     limit = max(1, min(int(limit), MAX_LIMIT))
     offset = max(0, int(offset))
     agents = [agent] if agent else list(SUPPORTED_AGENTS)
-    wanted = offset + limit + 1
-    found: list[LocalSession] = []
-    errors: dict[str, str] = {}
-    for name in agents:
-        try:
-            found.extend(
-                source(name).list_sessions(
-                    directory=directory, limit=wanted, include_scripted=include_scripted
-                )
-            )
-        except LocalSessionError as exc:
-            errors[name] = str(exc)
-        except Exception as exc:  # one broken source must not hide the rest
-            logger.exception("listing %s sessions failed", name)
-            errors[name] = f"Couldn't read {name} sessions: {exc}"
-    found.sort(key=lambda session: session.updated_at or 0.0, reverse=True)
+    found, errors = _collect(
+        agents,
+        directory=directory,
+        limit=offset + limit + 1,
+        include_scripted=include_scripted,
+    )
     page = found[offset : offset + limit]
     return {
         "sessions": [session.to_wire() for session in page],
         "has_more": len(found) > offset + limit,
+        "errors": errors,
+    }
+
+
+def _pending(
+    client: ProjectClient, machine_id: str
+) -> tuple[list[ProjectGroup], dict[str, str]]:
+    found, errors = _collect(list(SUPPORTED_AGENTS), limit=SCAN_LIMIT)
+    return pending_projects(client, machine_id, found), errors
+
+
+def list_local_projects(
+    client: ProjectClient,
+    machine_id: str,
+    *,
+    limit: int = DEFAULT_SESSIONS_PER_PROJECT,
+) -> dict[str, Any]:
+    """The projects this machine's not-yet-imported sessions belong to, the
+    most recently used first, each naming the newest ``limit`` sessions of
+    each agent."""
+    groups, errors = _pending(client, machine_id)
+    return {
+        "projects": [group.to_wire(max(1, limit)) for group in groups],
+        "errors": errors,
+    }
+
+
+def list_project_sessions(
+    client: ProjectClient, machine_id: str, project_id: str
+) -> dict[str, Any]:
+    """Every session on this machine that isn't in Vicoa yet and would join
+    this project, newest first."""
+    groups, errors = _pending(client, machine_id)
+    return {
+        "sessions": [
+            session.to_wire()
+            for group in groups
+            if group.project_id == project_id
+            for session in group.sessions
+        ],
+        "has_more": False,
         "errors": errors,
     }
 
@@ -202,8 +274,23 @@ def _trim(messages: list[HistoryMessage]) -> list[HistoryMessage]:
     return [note, *kept]
 
 
-def build_import_payload(transcript: Transcript, *, machine_id: str) -> dict[str, Any]:
-    """The ``POST /agent-instances/import`` body for one transcript."""
+def _project_root(project_dir: str, repo_root: str | None) -> str | None:
+    """``None`` for a git session unless it is a main checkout: a linked worktree can be
+    deleted at any time, so a project is never linked to one."""
+    path = os.path.expanduser(project_dir)
+    if repo_root and not os.path.isdir(os.path.join(path, ".git")):
+        return None
+    return get_project_path(path)
+
+
+def build_import_payload(
+    transcript: Transcript, *, machine_id: str, project_dir: str | None = None
+) -> dict[str, Any]:
+    """The ``POST /agent-instances/import`` body.
+
+    ``project_dir`` is the folder to link the project to if the import creates one; by
+    default the repository's main checkout, or the session's own folder.
+    """
     session = transcript.session
     if not session.cwd:
         raise LocalSessionError(
@@ -229,17 +316,25 @@ def build_import_payload(transcript: Transcript, *, machine_id: str) -> dict[str
     started = session.created_at or first
     if started is not None:
         payload["started_at"] = iso(started)
+    payload["session_config"] = transcript.config
     # The same git identity registration probes, so the session lands in the
     # project its folder belongs to (a worktree is matched by its repo).
-    if os.path.isdir(session.cwd):
-        worktree = get_worktree_name(session.cwd)
-        if worktree:
-            payload["worktree_name"] = worktree
-        repo_root, remote = get_git_identity(session.cwd)
-        if repo_root:
-            payload["repo_root"] = repo_root
-        if remote:
-            payload["git_remote_url"] = remote
+    if not os.path.isdir(session.cwd):
+        payload["folder_missing"] = True
+        if session.git_remote_url:
+            payload["git_remote_url"] = session.git_remote_url
+        return payload
+    worktree = get_worktree_name(session.cwd)
+    if worktree:
+        payload["worktree_name"] = worktree
+    repo_root, remote = get_git_identity(session.cwd)
+    if repo_root:
+        payload["repo_root"] = repo_root
+    if remote:
+        payload["git_remote_url"] = remote
+    project_root = _project_root(project_dir, repo_root) if project_dir else None
+    if project_root:
+        payload["project_root"] = project_root
     return payload
 
 
@@ -249,6 +344,7 @@ def import_local_session(
     machine_id: str,
     native_id: str,
     agent: str | None = None,
+    project_dir: str | None = None,
 ) -> dict[str, Any]:
     """Read one native session and import it. Returns the server's answer plus
     the agent and the session title, for the caller to show.
@@ -257,7 +353,9 @@ def import_local_session(
     """
     agent = agent or find_agent(native_id)
     transcript = source(agent).read_transcript(native_id)
-    payload = build_import_payload(transcript, machine_id=machine_id)
+    payload = build_import_payload(
+        transcript, machine_id=machine_id, project_dir=project_dir
+    )
     result = client.import_session(payload)
     return {
         "agent": agent,

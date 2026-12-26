@@ -34,6 +34,7 @@ import { SidebarUpdateCallout } from '@/components/dashboard/sidebar-update-call
 import { comboKeycaps, getShortcutCombo } from '@/lib/desktop-shortcuts';
 import { SidebarSessions } from '@/components/dashboard/sidebar-sessions';
 import { PluginSidebarItems } from '@/components/plugins/plugin-sidebar-items';
+import { SessionImportProgress } from '@/components/dashboard/session-import-progress';
 import { SetupChecklist } from '@/components/dashboard/setup-checklist';
 import { PrincipalAvatar } from '@/components/ui/principal-avatar';
 import { AccountMenuInvitations } from '@/components/dashboard/account-menu-invitations';
@@ -341,6 +342,7 @@ export function DesktopSidebar({
       {/* Onboarding guide — floats just above the account row. Hides itself in
           local (signed-out) mode. */}
       <div className="shrink-0 px-2 pb-2 pt-1">
+        <SessionImportProgress />
         <SetupChecklist />
       </div>
 

@@ -19,7 +19,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ExternalLink, Loader2, Monitor, Server, Trash2 } from 'lucide-react';
+import { Download, ExternalLink, Loader2, Monitor, Server, Trash2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import {
@@ -31,6 +31,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { CopyCommand } from '@/components/copy-command';
+import { ImportMachineSessionsDialog } from '@/components/dashboard/import-sessions-dialog';
 import type { MachineSummary } from '@/lib/backend-api';
 import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
 import { ensureLocalMachineId } from '@/lib/local-machine';
@@ -41,6 +42,7 @@ import {
   machinePlatformLabel,
 } from '@/lib/machine-display';
 import { openExternalUrl } from '@/lib/open-external';
+import { canImportFrom } from '@/lib/session-import';
 import { getDesktopConfig, isDesktopLocal } from '@/lib/runtime-config';
 import { isMachineOnline, sortMachinesOnlineFirst } from '@/lib/session-liveness';
 
@@ -63,12 +65,15 @@ function MachineRow({
   isThisComputer,
   canRemove,
   onRemove,
+  onImport,
   now,
 }: {
   machine: MachineSummary;
   isThisComputer: boolean;
   canRemove: boolean;
   onRemove: () => void;
+  /** Null when this machine can't import right now (offline, or an older daemon). */
+  onImport: (() => void) | null;
   now: number;
 }) {
   const online = isMachineOnline(machine, now);
@@ -104,6 +109,12 @@ function MachineRow({
         <span className={cn('h-1.5 w-1.5 rounded-full', online ? 'bg-green-500' : 'bg-border')} />
         {lastSeenLabel(machine, now)}
       </span>
+      {onImport && (
+        <Button variant="outline" size="sm" className="shrink-0 text-xs" onClick={onImport}>
+          <Download className="h-3.5 w-3.5" />
+          Import sessions
+        </Button>
+      )}
       {canRemove && (
         <button
           type="button"
@@ -125,6 +136,7 @@ export function MachinesSettingsSection() {
   const [loadError, setLoadError] = useState(false);
   const [localMachineId, setLocalMachineId] = useState<string | null>(null);
   const [localMode, setLocalMode] = useState(false);
+  const [importTarget, setImportTarget] = useState<MachineSummary | null>(null);
   const [removeTarget, setRemoveTarget] = useState<MachineSummary | null>(null);
   const [removing, setRemoving] = useState(false);
   const [removeError, setRemoveError] = useState<string | null>(null);
@@ -205,6 +217,9 @@ export function MachinesSettingsSection() {
                 now={now}
                 isThisComputer={machine.machine_id === localMachineId}
                 canRemove={!localMode && machine.machine_id !== localMachineId}
+                onImport={
+                  !localMode && canImportFrom(machine, now) ? () => setImportTarget(machine) : null
+                }
                 onRemove={() => {
                   setRemoveError(null);
                   setRemoveTarget(machine);
@@ -260,6 +275,10 @@ export function MachinesSettingsSection() {
           </div>
         </SectionCard>
       </div>
+
+      {importTarget && (
+        <ImportMachineSessionsDialog machine={importTarget} onClose={() => setImportTarget(null)} />
+      )}
 
       <Dialog
         open={removeTarget !== null}

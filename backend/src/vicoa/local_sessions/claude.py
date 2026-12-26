@@ -21,14 +21,14 @@ import json
 import os
 import re
 from dataclasses import dataclass
-from datetime import datetime
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Iterable, Iterator
 from uuid import UUID
 
 from integrations.cli_wrappers.claude_code.format_utils import format_content_block
 from integrations.headless.thinking import build_thinking_metadata
 
+from .common import image_note, one_line, seconds, within
 from .types import HistoryMessage, LocalSession, LocalSessionNotFound, Transcript
 
 AGENT = "claude"
@@ -50,6 +50,11 @@ SOURCE_LABELS = {
     "claude-vscode": "VS Code",
 }
 
+APP_LABELS = {
+    "t3-code": "T3 Code",
+    "orca": "Orca",
+}
+
 
 def projects_dir() -> Path:
     """Where Claude keeps transcripts (honours ``CLAUDE_CONFIG_DIR``, as Claude does)."""
@@ -58,9 +63,19 @@ def projects_dir() -> Path:
     return base / "projects"
 
 
+#: The Python SDK (Vicoa's own runs among them) and ``claude -p``. The TypeScript
+#: SDK isn't here: apps people chat in are built on it, and those that don't
+#: name themselves leave ``sdk-ts``.
+SCRIPT_ENTRYPOINTS = frozenset({"sdk-py", "sdk-cli"})
+
+
 def is_scripted(entrypoint: str | None) -> bool:
-    """SDK runs (``sdk-py``, ``sdk-ts``) and ``claude -p`` (``sdk-cli``)."""
-    return entrypoint is not None and entrypoint.startswith("sdk-")
+    return entrypoint in SCRIPT_ENTRYPOINTS
+
+
+def _source_label(entrypoint: str | None) -> str | None:
+    key = entrypoint or ""
+    return SOURCE_LABELS.get(key) or APP_LABELS.get(key)
 
 
 def _is_uuid(value: str) -> bool:
@@ -114,7 +129,7 @@ def _read_head(path: Path) -> _Head:
                 if branch is None and isinstance(entry.get("gitBranch"), str):
                     branch = entry["gitBranch"]
                 if created is None:
-                    created = _timestamp(entry)
+                    created = seconds(entry.get("timestamp"))
                 if prompt is None:
                     prompt = next(
                         (
@@ -129,19 +144,6 @@ def _read_head(path: Path) -> _Head:
     except OSError:
         pass
     return _Head(entrypoint, cwd, branch, created, prompt)
-
-
-def _one_line(text: str, limit: int = 200) -> str:
-    first = next((line.strip() for line in text.splitlines() if line.strip()), "")
-    return first if len(first) <= limit else first[: limit - 1].rstrip() + "…"
-
-
-def _within(cwd: str | None, directory: str) -> bool:
-    if not cwd:
-        return False
-    root = os.path.realpath(os.path.expanduser(directory)).rstrip(os.sep)
-    path = os.path.realpath(cwd).rstrip(os.sep)
-    return path == root or path.startswith(root + os.sep)
 
 
 def _transcripts() -> list[tuple[float, Path]]:
@@ -178,27 +180,29 @@ def _session_from(path: Path, mtime: float, head: _Head) -> LocalSession | None:
         return LocalSession(
             agent=AGENT,
             native_id=path.stem,
-            title=_one_line(head.first_prompt),
+            title=one_line(head.first_prompt),
             cwd=cwd,
             updated_at=mtime,
             created_at=head.created_at,
             git_branch=head.git_branch,
             source=entrypoint,
-            source_label=SOURCE_LABELS.get(entrypoint or ""),
+            source_label=_source_label(entrypoint),
+            app=APP_LABELS.get(entrypoint or ""),
             scripted=is_scripted(entrypoint),
         )
     return LocalSession(
         agent=AGENT,
         native_id=path.stem,
-        title=_one_line(info.summary or "")
-        or _one_line(head.first_prompt or "")
+        title=one_line(info.summary or "")
+        or one_line(head.first_prompt or "")
         or "Untitled session",
         cwd=info.cwd or cwd,
         updated_at=(info.last_modified / 1000) if info.last_modified else mtime,
         created_at=(info.created_at / 1000) if info.created_at else head.created_at,
         git_branch=info.git_branch or head.git_branch,
         source=entrypoint,
-        source_label=SOURCE_LABELS.get(entrypoint or ""),
+        source_label=_source_label(entrypoint),
+        app=APP_LABELS.get(entrypoint or ""),
         scripted=is_scripted(entrypoint),
     )
 
@@ -212,7 +216,7 @@ def list_sessions(
         head = _read_head(path)
         if not include_scripted and is_scripted(head.entrypoint):
             continue
-        if directory and not _within(head.cwd, directory):
+        if directory and not within(head.cwd, directory):
             continue
         session = _session_from(path, mtime, head)
         if session is None or not session.cwd:
@@ -252,16 +256,6 @@ def _entries(path: Path) -> Iterator[dict[str, Any]]:
                 yield entry
 
 
-def _timestamp(entry: dict[str, Any]) -> float | None:
-    raw = entry.get("timestamp")
-    if not isinstance(raw, str) or not raw:
-        return None
-    try:
-        return datetime.fromisoformat(raw.replace("Z", "+00:00")).timestamp()
-    except ValueError:
-        return None
-
-
 def _user_text(content: Any) -> str:
     if isinstance(content, str):
         text = content
@@ -276,7 +270,7 @@ def _user_text(content: Any) -> str:
             elif block.get("type") == "image":
                 images += 1
         if images and not parts:
-            parts.append("[Image]" if images == 1 else f"[{images} images]")
+            parts.append(image_note(images))
         text = "\n".join(parts)
     else:
         return ""
@@ -292,7 +286,7 @@ def convert_entry(entry: dict[str, Any]) -> list[HistoryMessage]:
     # leaves behind (the turns it summarises are already in the file).
     if entry.get("isSidechain") or entry.get("isMeta") or entry.get("isCompactSummary"):
         return []
-    at = _timestamp(entry)
+    at = seconds(entry.get("timestamp"))
     if at is None:
         return []
     message = entry.get("message")
@@ -344,6 +338,29 @@ def convert_entry(entry: dict[str, Any]) -> list[HistoryMessage]:
     return rows
 
 
+def recorded_config(entries: Iterable[dict[str, Any]]) -> dict[str, str]:
+    """Claude Code stamps the model and (newer versions) the effort on each reply, and
+    the permission mode on each prompt and whenever it changes."""
+    config: dict[str, str] = {}
+    for entry in entries:
+        if entry.get("isSidechain"):
+            continue
+        mode = entry.get("permissionMode")
+        if isinstance(mode, str) and mode:
+            config["permission_mode"] = mode
+        if entry.get("type") != "assistant":
+            continue
+        message = entry.get("message")
+        model = message.get("model") if isinstance(message, dict) else None
+        # "<synthetic>" marks a reply Claude Code wrote itself (an API error).
+        if isinstance(model, str) and model and not model.startswith("<"):
+            config["model"] = model
+        effort = entry.get("effort")
+        if isinstance(effort, str) and effort:
+            config["thinking_effort"] = effort
+    return config
+
+
 def read_transcript(native_id: str) -> Transcript:
     path = find_transcript(native_id)
     if path is None:
@@ -355,5 +372,9 @@ def read_transcript(native_id: str) -> Transcript:
         raise LocalSessionNotFound(
             f"Claude Code session {native_id} has nothing to import"
         )
-    messages = [row for entry in _entries(path) for row in convert_entry(entry)]
-    return Transcript(session=session, messages=messages)
+    entries = list(_entries(path))
+    return Transcript(
+        session=session,
+        messages=[row for entry in entries for row in convert_entry(entry)],
+        config=recorded_config(entries),
+    )
