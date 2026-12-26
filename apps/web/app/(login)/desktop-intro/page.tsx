@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, ChevronLeft } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { StepTransition, useStepSlide } from '@/components/ui/step-transition';
 import { cn } from '@/lib/utils';
@@ -66,13 +66,6 @@ export default function DesktopIntroPage() {
     trackStep(next);
   }, [currentStep, slideMotion.leaving, finish, trackStep]);
 
-  const goBack = useCallback(() => {
-    if (slideMotion.leaving || currentStep === 0) return;
-    const prev = currentStep - 1;
-    setCurrentStep(prev);
-    trackStep(prev);
-  }, [currentStep, slideMotion.leaving, trackStep]);
-
   // The buttons slide with the text, so everything here follows the slide on
   // screen rather than the step being moved to.
   const slide = SLIDES[slideMotion.shown];
@@ -81,23 +74,10 @@ export default function DesktopIntroPage() {
 
   const actions = (
     <div className="flex flex-col items-center gap-3">
-      <div className="relative flex items-center">
-        {/* Hangs off the button's left edge, so the button itself stays centered. */}
-        {slideMotion.shown > 0 && (
-          <button
-            type="button"
-            onClick={goBack}
-            className="absolute right-full mr-2 cursor-pointer rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
-            aria-label="Previous step"
-          >
-            <ChevronLeft className="h-4 w-4" />
-          </button>
-        )}
-        <Button onClick={goNext} className="min-w-[160px] gap-2">
-          {isLast ? 'Get Started' : 'Continue'}
-          {!isLast && <ArrowRight className="h-4 w-4" />}
-        </Button>
-      </div>
+      <Button onClick={goNext} className="min-w-[160px] gap-2">
+        {isLast ? 'Get Started' : 'Continue'}
+        {!isLast && <ArrowRight className="h-4 w-4" />}
+      </Button>
       {isWelcome && (
         <button
           type="button"
@@ -112,7 +92,7 @@ export default function DesktopIntroPage() {
 
   return (
     <div className="flex h-screen flex-col bg-background">
-      {/* Fetch every slide screenshot up front so forward/back navigation paints
+      {/* Fetch every slide screenshot up front so moving to the next one paints
           instantly instead of loading the image on arrival. */}
       <SlideImagePreloader slides={SLIDES} />
 
