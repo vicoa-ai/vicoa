@@ -7,21 +7,26 @@
 // stays open, remembered across sessions; without, it opens over the chat like
 // a menu and closes on a click elsewhere.
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ReferenceLink } from '@/components/workspace/reference-link';
 import useSWR from 'swr';
-import { FolderOpen, GitBranch, Laptop, ListCollapse, MessageCircle } from 'lucide-react';
+import { FolderOpen, GitBranch, Laptop, ListCollapse } from 'lucide-react';
+import { AgentTypeIcon } from '@/components/dashboard/agent-type-icon';
 import { AutomationIcon } from '@/components/dashboard/automation-icon';
 
 import { NO_PROJECT_LABEL, ProjectIcon, StatusIcon, TaskIdentifier } from '@/components/dashboard/task-ui';
-import { getSessionTitle } from '@/components/dashboard/session-display';
+import { formatSidebarTime, getSessionTitle } from '@/components/dashboard/session-display';
+import { CLOSED_STATUSES } from '@/components/dashboard/session-grouping';
+import { WorkingSpinner } from '@/components/dashboard/working-spinner';
 import { rpcGitStatus } from '@/components/files-git-panel/rpc';
+import { Collapse } from '@/components/ui/collapse';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { RollingNumber } from '@/components/ui/rolling-number';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { NO_DRAG } from '@/lib/app-region';
 import type {
   AgentInstanceDetail,
+  AgentInstanceResponse,
   BackendApiError,
   MachineSummary,
   ProjectResponse,
@@ -38,9 +43,11 @@ import {
   compactPath,
 } from '@/lib/session-summary';
 import { useCollapsePhase } from '@/lib/hooks/use-collapse-phase';
+import { useNow } from '@/lib/hooks/use-session-liveness';
 import { onLayoutAhead } from '@/lib/layout-motion';
-import { startedBySessionId } from '@/lib/started-sessions';
+import { awaitsUser, sessionsStartedBelow, startedBySessionId } from '@/lib/started-sessions';
 import { cn } from '@/lib/utils';
+import { rollupOf } from '@/lib/workspace/rollup';
 
 const STORAGE_KEY = 'session-summary-open';
 
@@ -251,6 +258,7 @@ export function SessionSummaryCard({
   const created = useCreatedTasks(instance.id, messageCount).filter((t) => t.id !== task?.id);
   const automation = instance.automation ?? null;
   const starter = useStarter(instance);
+  const started = useStartedSessions(instance.id);
 
   const where: ReactNode[] = [];
   if (project || !projectId) {
@@ -336,20 +344,16 @@ export function SessionSummaryCard({
       </div>,
     );
   }
-  if (starter) {
+  if (starter || started.length > 0) {
     groups.push(
-      <div key="starter">
-        <Label>Started by</Label>
-        <ReferenceLink
-          kind="session"
-          id={starter.id}
-          onOpenedBeside={onOpenedBeside}
-          title={starter.title}
-          className="flex min-w-0 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 hover:bg-muted"
-        >
-          <MessageCircle className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-          <span className="truncate">{starter.title}</span>
-        </ReferenceLink>
+      <div key="sessions">
+        {starter && (
+          <>
+            <Label>Started by</Label>
+            <SessionRow {...starter} onOpenedBeside={onOpenedBeside} />
+          </>
+        )}
+        {started.length > 0 && <StartedSessions sessions={started} onOpenedBeside={onOpenedBeside} />}
       </div>,
     );
   }
@@ -449,6 +453,97 @@ function TaskRow({ task, onOpenedBeside }: { task: TaskResponse; onOpenedBeside?
   );
 }
 
+function SessionRow({
+  id,
+  title,
+  agentTypeName,
+  trailing,
+  onOpenedBeside,
+}: {
+  id: string;
+  title: string;
+  agentTypeName: string | null;
+  trailing?: ReactNode;
+  onOpenedBeside?: () => void;
+}) {
+  return (
+    <ReferenceLink
+      kind="session"
+      id={id}
+      onOpenedBeside={onOpenedBeside}
+      title={title}
+      className="flex min-w-0 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 hover:bg-muted"
+    >
+      <span className="flex shrink-0 items-center">
+        <AgentTypeIcon agentTypeName={agentTypeName} size={14} whiteForOpenAI />
+      </span>
+      <span className="min-w-0 flex-1 truncate">{title}</span>
+      {trailing}
+    </ReferenceLink>
+  );
+}
+
+const STARTED_SHOWN = 6;
+
+function StartedSessions({
+  sessions,
+  onOpenedBeside,
+}: {
+  sessions: AgentInstanceResponse[];
+  onOpenedBeside?: () => void;
+}) {
+  const now = useNow();
+  const [showAll, setShowAll] = useState(false);
+  const row = (session: AgentInstanceResponse) => (
+    <SessionRow
+      key={session.id}
+      id={session.id}
+      title={getSessionTitle(session)}
+      agentTypeName={session.agent_type_name ?? null}
+      onOpenedBeside={onOpenedBeside}
+      trailing={
+        <span className="flex shrink-0 items-center text-[11px] text-muted-foreground">
+          {rollupOf([session], now).working ? (
+            <span className="flex" aria-label="Working" title="Working">
+              <WorkingSpinner />
+            </span>
+          ) : awaitsUser(session) ? (
+            <span className="size-2 rounded-full bg-sky-400" aria-label="Awaiting input" title="Awaiting input" />
+          ) : (
+            formatSidebarTime(session)
+          )}
+        </span>
+      }
+    />
+  );
+  const rest = sessions.slice(STARTED_SHOWN);
+  return (
+    <>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <div className="w-fit">
+            <Label>Sessions</Label>
+          </div>
+        </TooltipTrigger>
+        <TooltipContent align="start">
+          <p>Started by this session</p>
+        </TooltipContent>
+      </Tooltip>
+      {sessions.slice(0, STARTED_SHOWN).map(row)}
+      <Collapse open={showAll}>{() => rest.map(row)}</Collapse>
+      {rest.length > 0 && !showAll && (
+        <button
+          type="button"
+          onClick={() => setShowAll(true)}
+          className="w-full cursor-pointer rounded-md px-2 py-1 text-left text-xs text-muted-foreground hover:bg-muted"
+        >
+          Show {rest.length} more
+        </button>
+      )}
+    </>
+  );
+}
+
 /** The folder's branch and its uncommitted line counts, over the machine's git-status RPC. */
 function useGitSummary(
   machineId: string | null,
@@ -495,17 +590,32 @@ function useGitSummary(
 
 /** The sidebar may not hold the starter; its title then comes from what it
  *  sent. */
-function useStarter(instance: AgentInstanceDetail): { id: string; title: string } | null {
+function useStarter(
+  instance: AgentInstanceDetail,
+): { id: string; title: string; agentTypeName: string | null } | null {
   const { recentInstances } = useAgentDashboard();
   const id = startedBySessionId(instance);
   if (!id) return null;
   const listed = recentInstances.find((session) => session.id === id);
-  if (listed) return { id, title: getSessionTitle(listed) };
+  if (listed) {
+    return { id, title: getSessionTitle(listed), agentTypeName: listed.agent_type_name ?? null };
+  }
   for (const message of instance.messages) {
     const sent = sessionMessageOf(message);
-    if (sent?.fromSessionId === id && sent.title) return { id, title: sent.title };
+    if (sent?.fromSessionId === id && sent.title) return { id, title: sent.title, agentTypeName: null };
   }
-  return { id, title: 'Another session' };
+  return { id, title: 'Another session', agentTypeName: null };
+}
+
+function useStartedSessions(id: string): AgentInstanceResponse[] {
+  const { recentInstances } = useAgentDashboard();
+  return useMemo(
+    () =>
+      sessionsStartedBelow(id, recentInstances)
+        .filter((session) => !CLOSED_STATUSES.has(session.status))
+        .sort((a, b) => a.started_at.localeCompare(b.started_at)),
+    [id, recentInstances],
+  );
 }
 
 function useMachineName(machineId: string | null): string | null {

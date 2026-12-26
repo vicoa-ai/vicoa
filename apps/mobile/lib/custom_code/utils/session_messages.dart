@@ -35,7 +35,7 @@ enum SessionEvent {
 }
 
 class SessionMessage {
-  const SessionMessage({required this.fromSessionId, required this.title, required this.event, required this.isAnswer, required this.body});
+  const SessionMessage({required this.fromSessionId, required this.title, required this.event, required this.isAnswer, required this.isInstruction, required this.body});
 
   final String fromSessionId;
   final String? title;
@@ -43,7 +43,12 @@ class SessionMessage {
 
   final bool isAnswer;
 
-  /// Without the header line written for the agent.
+  /// It takes the user's part here: the session that started this one says what
+  /// to do, or answers for the user. Any other is news of how something went.
+  final bool isInstruction;
+
+  /// Without what was written for the agent: the header line and, of an event,
+  /// all but its detail.
   final String body;
 }
 
@@ -65,13 +70,31 @@ SessionMessage? sessionMessageOf(dynamic message) {
   final content = message['content']?.toString() ?? '';
   final header = _header.firstMatch(content);
   final title = metadata['from_session_title'] ?? header?.group(1);
+  final event = SessionEvent.named(metadata['session_event']);
+  final isAnswer = metadata['answers'] is String;
+  final detail = metadata['session_event_detail'];
+  final written = header == null ? content : content.substring(header.end);
   return SessionMessage(
     fromSessionId: fromSessionId,
     title: title is String && title.isNotEmpty ? title : null,
-    event: SessionEvent.named(metadata['session_event']),
-    isAnswer: metadata['answers'] is String,
-    body: header == null ? content : content.substring(header.end),
+    event: event,
+    isAnswer: isAnswer,
+    isInstruction: isAnswer || metadata['from_starter'] == true,
+    body: event == null ? written : (detail is String ? detail : ''),
   );
+}
+
+final RegExp _lineMark = RegExp(r'^(?:#{1,6}\s+|>\s?|[-*+]\s+|\d+[.)]\s+|```.*)');
+final RegExp _link = RegExp(r'!?\[([^\]]*)\]\([^)]*\)');
+final RegExp _emphasis = RegExp(r'\*\*|__|~~|`');
+
+/// The first line that says something, without its markdown.
+String firstLine(String body) {
+  for (final line in body.split('\n')) {
+    final text = line.trim().replaceFirst(_lineMark, '').replaceAllMapped(_link, (m) => m[1]!).replaceAll(_emphasis, '').trim();
+    if (text.isNotEmpty) return text;
+  }
+  return '';
 }
 
 String messagePreview(String text) {

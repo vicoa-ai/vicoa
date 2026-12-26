@@ -156,6 +156,17 @@ describe('computeTranscriptPrompts', () => {
     const items = build([user('u1', '', { attachments: [{ id: 'f1' }, { id: 'f2' }] })]);
     expect(computeTranscriptPrompts(items)[0]?.prompt).toBe('2 attachments');
   });
+
+  it('counts what the starter asks as a prompt, and not how a started session did', () => {
+    const from = { from_session_id: 's1', from_session_title: 'Docs' };
+    const items = build([
+      user('u1', 'Fix the tests', { ...from, from_starter: true }),
+      agent('a1', 'On it'),
+      user('u2', 'Written', { ...from, session_event: 'turn_ended', session_event_detail: 'Written' }),
+      agent('a2', 'Both done'),
+    ]);
+    expect(computeTranscriptPrompts(items)).toMatchObject([{ key: 'u1', reply: 'Both done' }]);
+  });
 });
 
 describe('computeTranscriptTurns', () => {

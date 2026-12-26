@@ -22,8 +22,14 @@ from typing import Final, NamedTuple
 
 FROM_SESSION_ID: Final = "from_session_id"
 FROM_SESSION_TITLE: Final = "from_session_title"
+#: True when the sender started the session it writes to: what it sends is what
+#: to do, where anything else is word of how something went.
+FROM_STARTER: Final = "from_starter"
 #: One of the ``SESSION_EVENTS``; absent on a message a session wrote.
 SESSION_EVENT: Final = "session_event"
+#: What a person reading along needs of an event: the reply, the question, the
+#: reason. The content says the same to the agent, with how to act on it.
+EVENT_DETAIL: Final = "session_event_detail"
 #: Names one delivery: a second message with the same key is dropped.
 EVENT_KEY: Final = "event_key"
 #: Id of the prompt message this one answers.

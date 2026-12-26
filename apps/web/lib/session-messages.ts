@@ -1,4 +1,5 @@
 import type { MessageResponse } from '@/lib/backend-api';
+import { descriptionPreview } from '@/lib/description-preview';
 
 /**
  * Messages one agent session sent to another. They are stored as user
@@ -19,27 +20,25 @@ export type SessionEvent =
   | 'agent_stopped'
   | 'recovered';
 
-export type SessionEventTone = 'neutral' | 'warning' | 'error' | 'success';
+export type SessionEventTone = 'neutral' | 'warning' | 'error';
 
 interface SessionEventStyle {
   /** Follows the session's title. */
   words: string;
   tone: SessionEventTone;
-  /** Absent when the words say it all. */
-  showBodyLabel?: string;
 }
 
 const SESSION_EVENTS: Record<SessionEvent, SessionEventStyle> = {
-  turn_ended: { words: 'finished its turn', tone: 'neutral', showBodyLabel: 'Show reply' },
-  asks: { words: 'is asking something', tone: 'warning', showBodyLabel: 'Show question' },
+  turn_ended: { words: 'finished its turn', tone: 'neutral' },
+  asks: { words: 'is asking', tone: 'warning' },
   interrupted: { words: 'was stopped by the user', tone: 'neutral' },
-  rate_limited: { words: 'reached a usage limit', tone: 'warning', showBodyLabel: 'Show reply' },
-  limit_over: { words: 'can continue, its usage limit has reset', tone: 'warning' },
-  failed: { words: 'failed', tone: 'error', showBodyLabel: 'Show reason' },
+  rate_limited: { words: 'reached a usage limit', tone: 'warning' },
+  limit_over: { words: 'can continue, its usage limit has reset', tone: 'neutral' },
+  failed: { words: 'failed', tone: 'error' },
   killed: { words: 'was killed', tone: 'error' },
   offline: { words: 'went offline', tone: 'warning' },
   agent_stopped: { words: 'stopped before finishing', tone: 'warning' },
-  recovered: { words: 'is back online', tone: 'success' },
+  recovered: { words: 'is back online', tone: 'neutral' },
 };
 
 export interface SessionMessage {
@@ -48,7 +47,11 @@ export interface SessionMessage {
   /** Something that happened to the sender, rather than something it wrote. */
   event: SessionEventStyle | null;
   isAnswer: boolean;
-  /** Without the header line written for the agent. */
+  /** It takes the user's part here: the session that started this one says what
+   *  to do, or answers for the user. Any other is news of how something went. */
+  isInstruction: boolean;
+  /** Without what was written for the agent: the header line and, of an event,
+   *  all but its detail. */
   body: string;
 }
 
@@ -72,14 +75,30 @@ export function sessionMessageOf(
   if (typeof fromSessionId !== 'string') return null;
   const header = HEADER.exec(message.content);
   const title = metadata?.from_session_title ?? header?.[1];
-  const event = metadata?.session_event;
+  const event = isSessionEvent(metadata?.session_event) ? SESSION_EVENTS[metadata.session_event] : null;
+  const isAnswer = typeof metadata?.answers === 'string';
+  const detail = metadata?.session_event_detail;
+  const written = header ? message.content.slice(header[0].length) : message.content;
   return {
     fromSessionId,
     title: typeof title === 'string' && title ? title : null,
-    event: isSessionEvent(event) ? SESSION_EVENTS[event] : null,
-    isAnswer: typeof metadata?.answers === 'string',
-    body: header ? message.content.slice(header[0].length) : message.content,
+    event,
+    isAnswer,
+    isInstruction: isAnswer || metadata?.from_starter === true,
+    body: event ? (typeof detail === 'string' ? detail : '') : written,
   };
+}
+
+/** The body's first line, as plain text. */
+export function firstLine(body: string): string {
+  return descriptionPreview(body).split('\n')[0].trim();
+}
+
+/** On one line, to follow the sender's title. */
+export function sessionMessageLine({ event, body }: SessionMessage): string {
+  const line = firstLine(body);
+  if (!event) return line;
+  return line ? `${event.words}: ${line}` : event.words;
 }
 
 export function messagePreview(text: string): string {

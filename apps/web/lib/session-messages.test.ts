@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  firstLine,
   messagePreview,
   newestBesidesSessionMessages,
+  sessionMessageLine,
   sessionMessageOf,
 } from '@/lib/session-messages';
 
@@ -23,6 +25,7 @@ describe('sessionMessageOf', () => {
       title: 'Review the plan',
       event: null,
       isAnswer: false,
+      isInstruction: false,
       body: 'Two issues.\n\nBoth in step 3.',
     });
   });
@@ -36,8 +39,23 @@ describe('sessionMessageOf', () => {
   it('knows an answer, which has no header', () => {
     expect(sessionMessageOf(sent('Yes, allow it', { answers: 'm1' }))).toMatchObject({
       isAnswer: true,
+      isInstruction: true,
       body: 'Yes, allow it',
     });
+  });
+
+  it('knows what the session that started this one asks of it', () => {
+    expect(sessionMessageOf(sent(`${HEADER}\nFix the tests.`, { from_starter: true }))).toMatchObject({
+      isInstruction: true,
+      body: 'Fix the tests.',
+    });
+  });
+
+  it('shows what an event carries for people, not what it tells the agent', () => {
+    const told = `${HEADER}\nIt is asking which port.\n\nTo answer, run a command.`;
+    const asks = sessionMessageOf(sent(told, { session_event: 'asks', session_event_detail: 'Which port?' }));
+    expect(asks?.body).toBe('Which port?');
+    expect(sessionMessageOf(sent(told, { session_event: 'asks' }))?.body).toBe('');
   });
 
   it('knows an event, and shows one it has no words for as a message', () => {
@@ -52,6 +70,26 @@ describe('sessionMessageOf', () => {
   it('manages without a title', () => {
     const untitled = message(`[From agent session (${SENDER})]\nHi`, { from_session_id: SENDER });
     expect(sessionMessageOf(untitled)).toMatchObject({ title: null, body: 'Hi' });
+  });
+});
+
+describe('sessionMessageLine', () => {
+  const line = (content: string, extra: Record<string, unknown> = {}) => {
+    const message = sessionMessageOf(sent(`${HEADER}\n${content}`, extra));
+    return message && sessionMessageLine(message);
+  };
+
+  it('is what happened, then the first line of what was said', () => {
+    expect(line('**Two** issues.\n\nBoth in step 3.')).toBe('Two issues.');
+    expect(line('For the agent', { session_event: 'failed' })).toBe('failed');
+    expect(line('For the agent', { session_event: 'asks', session_event_detail: 'Which port?\n1. 80' })).toBe(
+      'is asking: Which port?',
+    );
+  });
+
+  it('starts at the first line with text', () => {
+    expect(firstLine('\n\nHello')).toBe('Hello');
+    expect(firstLine('')).toBe('');
   });
 });
 

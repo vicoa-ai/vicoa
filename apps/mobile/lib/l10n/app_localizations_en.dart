@@ -2228,7 +2228,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sessionEventAgentStopped => 'stopped before finishing';
 
   @override
-  String get sessionEventAsks => 'is asking something';
+  String get sessionEventAsks => 'is asking';
 
   @override
   String get sessionEventFailed => 'failed';
@@ -2250,15 +2250,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sessionEventRecovered => 'is back online';
-
-  @override
-  String get sessionEventShowQuestion => 'Show question';
-
-  @override
-  String get sessionEventShowReason => 'Show reason';
-
-  @override
-  String get sessionEventShowReply => 'Show reply';
 
   @override
   String get sessionEventTurnEnded => 'finished its turn';
@@ -2345,12 +2336,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sessionListStartedBySession => 'Started by another session';
-
-  @override
-  String get sessionMessageAnswerFrom => 'Answer from session';
-
-  @override
-  String get sessionMessageFrom => 'From session';
 
   @override
   String get sessionMessageUnnamedSender => 'another session';

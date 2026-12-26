@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 import servers.session_messages as session_messages
 from protocol.session_messages import format_session_message
-from protocol.started_sessions import OPEN_PROMPT
+from protocol.started_sessions import OPEN_PROMPT, STARTED_BY_SESSION_ID
 from servers.api.auth import get_current_user_id
 from servers.api.routers import agent_router
 from servers.api.session_messages import session_message_router
@@ -186,6 +186,20 @@ class TestDelivery:
         for _, _, rooms in sockets.broadcasts:
             assert f"user:{user.id}:session:{worker.id}" in rooms
 
+    def test_what_the_starter_sends_is_marked(
+        self, client, test_db, starter, worker, sockets
+    ):
+        worker.instance_metadata = {STARTED_BY_SESSION_ID: str(starter.id)}
+        test_db.commit()
+
+        _send(client, worker, starter)
+        _send(client, starter, worker)
+
+        (instruction,) = _messages(test_db, worker)
+        (report,) = _messages(test_db, starter)
+        assert _metadata(instruction)["from_starter"] is True
+        assert "from_starter" not in _metadata(report)
+
     def test_mid_turn_it_waits(self, client, test_db, user, starter, sockets, machine):
         busy = _session(test_db, user, AgentStatus.ACTIVE, machine=machine)
         sockets.connected.add(str(busy.id))
@@ -266,7 +280,11 @@ class TestDelivery:
         self, client, test_db, starter, worker, sockets
     ):
         sockets.connected.add(str(worker.id))
-        body = {"event_key": "w:turn_ended:1", "session_event": "turn_ended"}
+        body = {
+            "event_key": "w:turn_ended:1",
+            "session_event": "turn_ended",
+            "event_detail": "All green.",
+        }
 
         first = _send(client, worker, starter, **body).json()
         again = _send(client, worker, starter, **body).json()
@@ -278,6 +296,7 @@ class TestDelivery:
         }
         (message,) = _messages(test_db, worker)
         assert _metadata(message)["session_event"] == "turn_ended"
+        assert _metadata(message)["session_event_detail"] == "All green."
 
 
 class TestRefusals:

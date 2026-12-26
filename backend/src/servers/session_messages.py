@@ -25,13 +25,12 @@ from sqlalchemy.orm import Session, aliased, joinedload
 from integrations.headless.control_command import parse_control_command
 from protocol.session_messages import (
     ANSWERS,
+    EVENT_DETAIL,
     EVENT_KEY,
     FROM_SESSION_ID,
-    FROM_SESSION_TITLE,
     SESSION_EVENT,
     format_session_message,
     has_session_header,
-    session_header_title,
 )
 from servers.scheduler.session_dispatch import resume_session
 from servers.session_starts import resume_instructions_blocking
@@ -42,6 +41,7 @@ from shared.database.agent_instances import (
 from shared.database.enums import AgentStatus, SenderType
 from shared.database.models import AgentInstance, Message
 from shared.database.session import SessionLocal
+from shared.database.session_messages import sender_metadata
 from shared.database.session_runs import started_by
 from shared.websocket.connection_manager import connection_manager
 from shared.websocket.envelope import build_instance_update, build_new_message_update
@@ -89,6 +89,7 @@ async def send_session_message(
     content: str,
     event_key: str | None = None,
     session_event: str | None = None,
+    event_detail: str | None = None,
     answers: UUID | None = None,
 ) -> Delivery:
     """Store the message in ``target_id``'s session and see that it is read.
@@ -108,6 +109,7 @@ async def send_session_message(
         content=content,
         event_key=event_key,
         session_event=session_event,
+        event_detail=event_detail,
         answers=answers,
         connected=connected,
     )
@@ -141,6 +143,7 @@ def _store_blocking(
     content: str,
     event_key: str | None,
     session_event: str | None,
+    event_detail: str | None,
     answers: UUID | None,
     connected: bool,
 ) -> _Stored:
@@ -167,13 +170,11 @@ def _store_blocking(
         if answers is not None and answers != prompt_id:
             raise PromptClosed
 
-        title = session_header_title(sender.name)
-        metadata: dict[str, object] = {
-            FROM_SESSION_ID: str(sender.id),
-            FROM_SESSION_TITLE: title,
-        }
+        metadata = sender_metadata(sender.id, sender.name, target)
         if session_event is not None:
             metadata[SESSION_EVENT] = session_event
+        if event_detail:
+            metadata[EVENT_DETAIL] = event_detail
         if event_key is not None:
             metadata[EVENT_KEY] = event_key
         if answers is not None:
@@ -181,7 +182,7 @@ def _store_blocking(
             metadata[ANSWERS] = str(answers)
             text = content
         else:
-            text = format_session_message(str(sender.id), title, content)
+            text = format_session_message(str(sender.id), sender.name, content)
 
         starts_a_turn = (
             connected

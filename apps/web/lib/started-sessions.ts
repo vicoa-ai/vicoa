@@ -1,5 +1,4 @@
 import type { AgentInstanceResponse, SessionInstanceMetadata } from '@/lib/backend-api';
-import { pathBasename } from '@/lib/project-paths';
 
 /** Sessions that other sessions started (the backend's
  *  `protocol/started_sessions.py`). */
@@ -43,44 +42,46 @@ export function awaitsUser(session: WithMetadata & { status: string }): boolean 
   return session.status === 'AWAITING_INPUT' && session.instance_metadata?.quiet_turn_end !== true;
 }
 
-export interface StartedSessions {
-  byStarterId: ReadonlyMap<string, AgentInstanceResponse[]>;
-  isUnder: (session: AgentInstanceResponse) => boolean;
-  spansMachines: boolean;
-  /** `sessions` with, after each, everything drawn under it at any depth. */
-  withStarted: (sessions: readonly AgentInstanceResponse[]) => AgentInstanceResponse[];
+export interface StarterGroup {
+  session: AgentInstanceResponse;
+  /** At any depth: a session that a started one started stands beside it. */
+  started: AgentInstanceResponse[];
 }
 
 /**
- * Which of the listed sessions go under the one that started them. One whose
- * starter isn't listed (archived, filtered out, not loaded yet) stays where it
- * is, so none disappears; so does a pinned one.
+ * One group of the sidebar, with each session it holds under the one there
+ * that started it. A session whose starter is elsewhere (another worktree,
+ * pinned, archived) keeps its own place, so the list goes on saying where each
+ * one runs.
  */
-export function groupStartedSessions(listed: readonly AgentInstanceResponse[]): StartedSessions {
-  const byId = new Map(listed.map((session) => [session.id, session] as const));
-  const byStarterId = new Map<string, AgentInstanceResponse[]>();
-  const nested = new Set<string>();
-  let spansMachines = false;
-  for (const session of listed) {
-    const starter = byId.get(startedBySessionId(session) ?? '');
-    if (!starter || session.pinned_at || nested.has(session.id)) continue;
-    nested.add(session.id);
-    if (session.machine_id !== starter.machine_id) spansMachines = true;
-    const group = byStarterId.get(starter.id);
-    if (group) group.push(session);
-    else byStarterId.set(starter.id, [session]);
+export function groupByStarter(sessions: readonly AgentInstanceResponse[]): StarterGroup[] {
+  const byId = new Map(sessions.map((session) => [session.id, session] as const));
+  const topOf = (session: AgentInstanceResponse): AgentInstanceResponse => {
+    const seen = new Set([session.id]);
+    let top = session;
+    for (;;) {
+      const starter = byId.get(startedBySessionId(top) ?? '');
+      if (!starter) return top;
+      if (seen.has(starter.id)) return session;
+      seen.add(starter.id);
+      top = starter;
+    }
+  };
+  const under = new Map<string, AgentInstanceResponse[]>();
+  const tops: AgentInstanceResponse[] = [];
+  for (const session of sessions) {
+    const top = topOf(session);
+    if (top === session) {
+      tops.push(session);
+      continue;
+    }
+    const started = under.get(top.id);
+    if (started) started.push(session);
+    else under.set(top.id, [session]);
   }
-  const withStarted = (sessions: readonly AgentInstanceResponse[]): AgentInstanceResponse[] =>
-    sessions.flatMap((session) => [session, ...withStarted(byStarterId.get(session.id) ?? [])]);
-  return { byStarterId, isUnder: (session) => nested.has(session.id), spansMachines, withStarted };
+  return tops.map((session) => ({ session, started: under.get(session.id) ?? [] }));
 }
 
-/** The folder a session runs in, when its starter's row doesn't tell: the
- *  worktree's name, else the folder's own. */
-export function folderApart(
-  session: AgentInstanceResponse,
-  starter: AgentInstanceResponse,
-): string | null {
-  if (!session.project || session.project === starter.project) return null;
-  return session.worktree_name || pathBasename(session.project);
+export function inDrawnOrder(sessions: readonly AgentInstanceResponse[]): AgentInstanceResponse[] {
+  return groupByStarter(sessions).flatMap(({ session, started }) => [session, ...started]);
 }

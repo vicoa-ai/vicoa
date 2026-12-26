@@ -84,6 +84,7 @@ class _Event:
     kind: str
     occurrence: str
     text: str
+    detail: str = ""
 
 
 @dataclass
@@ -226,6 +227,7 @@ class _Started:
                 FAILED,
                 self._turn_key,
                 f"It failed: {reason}" if reason else "It failed.",
+                detail=str(reason or ""),
             )
         if self.status == "KILLED":
             return _Event(KILLED, self._turn_key, "It was killed.")
@@ -236,6 +238,7 @@ class _Started:
                 FAILED,
                 self._turn_key,
                 f"Its agent exited, and that closed it. {self._last_reply()}",
+                detail=self._reply_start(),
             )
         # One a person archived is no longer the starter's concern.
         return None
@@ -246,16 +249,21 @@ class _Started:
             TURN_ENDED,
             self._turn_key,
             f"Its turn is over and it sent you no message. {reply}",
+            detail=self._reply_start(),
         )
+
+    def _reply_start(self) -> str:
+        if not self._has_replied():
+            return ""
+        return _start_of(_plain(self.last_message), _REPLY_CHARS)
 
     def _last_reply(self) -> str:
         if not self._has_replied():
             return "It wrote no reply."
-        text = _plain(self.last_message)
-        shown = _start_of(text, _REPLY_CHARS)
+        shown = self._reply_start()
         rest = (
             f"\n\nThe rest: vicoa session get {self.id} --limit 1"
-            if shown != text
+            if shown != _plain(self.last_message)
             else ""
         )
         return f"Its last reply:\n\n{shown}{rest}"
@@ -279,12 +287,13 @@ class _Started:
                 occurrence,
                 "Its usage limit has reset. Send it a message to continue.",
             )
+        resets_at = f"{until.astimezone():%Y-%m-%d %H:%M %Z}"
         return _Event(
             RATE_LIMITED,
             occurrence,
             "Its turn ended at a usage limit, so its work may be unfinished. The "
-            f"limit resets at {until.astimezone():%Y-%m-%d %H:%M %Z}; you will be "
-            f"told then. {self._last_reply()}",
+            f"limit resets at {resets_at}; you will be told then. {self._last_reply()}",
+            detail=f"The limit resets at {resets_at}.\n\n{self._reply_start()}".strip(),
         )
 
     def _connection_event(self) -> _Event | None:
@@ -322,13 +331,20 @@ class _Started:
         prompt = next(
             (m for m in self.agent_messages if _is(m.get("id"), prompt_id)), None
         )
-        return _Event(ASKS, prompt_id, _asks_text(self.id, prompt_id, prompt))
+        questions = _questions(prompt)
+        asked, options = _asked(prompt, questions)
+        return _Event(
+            ASKS,
+            prompt_id,
+            _asks_text(self.id, prompt_id, asked, options, len(questions)),
+            detail=asked,
+        )
 
 
-def _asks_text(
-    session_id: str, prompt_id: str, prompt: Mapping[str, Any] | None
-) -> str:
-    questions = _questions(prompt)
+def _asked(
+    prompt: Mapping[str, Any] | None, questions: list[Mapping[str, Any]]
+) -> tuple[str, list[str]]:
+    """The question as asked, and the answers it offers."""
     if questions:
         asked = "\n\n".join(_question_text(question) for question in questions)
         options = [
@@ -342,17 +358,27 @@ def _asks_text(
         asked = _start_of(without_options(content), _PROMPT_CHARS)
         if options:
             asked += "\n\nOptions:\n" + "\n".join(f"- {option}" for option in options)
+    return asked.strip(), options
+
+
+def _asks_text(
+    session_id: str,
+    prompt_id: str,
+    asked: str,
+    options: list[str],
+    question_count: int,
+) -> str:
     answer = _shell_quoted(options[0]) if options else '"<your answer>"'
     lines = [
         "It is waiting for an answer:",
         "",
-        asked.strip() or f"(read it with: vicoa session get {session_id})",
+        asked or f"(read it with: vicoa session get {session_id})",
         "",
         "To answer, for example:",
         f"vicoa session message {session_id} --answer {prompt_id} {answer}",
         "",
     ]
-    if len(questions) > 1:
+    if question_count > 1:
         lines.append(
             "That answers the first question and leaves the others blank; put "
             "anything else it needs in the same text."
@@ -581,6 +607,7 @@ class StartedSessionWatcher:
                 from_session_id=session.id,
                 content=event.text,
                 session_event=event.kind,
+                event_detail=event.detail or None,
                 event_key=key,
             )
         except AuthenticationError:

@@ -717,6 +717,7 @@ class VicoaClient:
         content: str,
         event_key: str,
         session_event: Optional[str] = None,
+        event_detail: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Write into a session as another of the user's sessions
         (``protocol/session_messages.py``). ``event_key`` names the delivery: a
@@ -728,6 +729,8 @@ class VicoaClient:
         }
         if session_event is not None:
             body["session_event"] = session_event
+        if event_detail is not None:
+            body["event_detail"] = event_detail
         return self._make_request(
             "POST",
             f"/api/v1/agent-instances/{agent_instance_id}/session-messages",

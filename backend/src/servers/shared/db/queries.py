@@ -31,10 +31,7 @@ from protocol.agent_models import (
 )
 from protocol.session_messages import (
     ANSWERS,
-    FROM_SESSION_ID,
-    FROM_SESSION_TITLE,
     parse_session_message,
-    session_header_title,
 )
 from shared.agent_profile_resolution import usable_profile_filter
 from shared.database.agent_instances import (
@@ -44,7 +41,10 @@ from shared.database.agent_instances import (
     withdraw_archive_after_turn,
 )
 from shared.database.agent_profile_models import AgentProfile
-from shared.database.session_messages import not_written_by_a_session
+from shared.database.session_messages import (
+    not_written_by_a_session,
+    sender_metadata,
+)
 from shared.database.session import SessionLocal
 from shared.database.utils import sanitize_git_diff
 from shared.llms import generate_conversation_title
@@ -1100,7 +1100,7 @@ def create_user_message(
         sender_user_id=instance.user_id,
         content=content,
         requires_user_input=False,
-        message_metadata=_written_by(db, content, user_id),
+        message_metadata=_written_by(db, content, user_id, instance),
     )
     db.add(message)
     db.flush()  # Get the message ID
@@ -1128,8 +1128,8 @@ def create_user_message(
 
 
 def _written_by(
-    db: Session, content: str, user_id: str
-) -> dict[str, str | None] | None:
+    db: Session, content: str, user_id: str, instance: AgentInstance
+) -> dict[str, object] | None:
     """A session's launch prompt is posted here by its own runner. One another
     session wrote says so in its header."""
     header = parse_session_message(content)
@@ -1145,10 +1145,7 @@ def _written_by(
     )
     if sender is None:
         return None
-    return {
-        FROM_SESSION_ID: str(sender.id),
-        FROM_SESSION_TITLE: session_header_title(sender.name),
-    }
+    return sender_metadata(sender.id, sender.name, instance)
 
 
 def resolve_spawn_agent_profile(user_id: str, agent_profile_id: str) -> dict | None:

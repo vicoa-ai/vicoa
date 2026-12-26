@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest';
 import type { AgentInstanceResponse } from '@/lib/backend-api';
 import {
   awaitsUser,
-  folderApart,
-  groupStartedSessions,
+  groupByStarter,
+  inDrawnOrder,
   sessionsStartedBelow,
 } from '@/lib/started-sessions';
 
@@ -31,45 +31,30 @@ function session(
 
 const ids = (sessions: readonly AgentInstanceResponse[]) => sessions.map((s) => s.id);
 
-describe('groupStartedSessions', () => {
-  it('puts started sessions under their starter, chains included', () => {
-    const [starter, other, child, grandchild] = [
+describe('groupByStarter', () => {
+  const groups = (sessions: AgentInstanceResponse[]) =>
+    groupByStarter(sessions).map((group) => [group.session.id, ...ids(group.started)]);
+
+  it('puts every session of a chain beside the others, under the first', () => {
+    const sessions = [
+      session('grandchild', 'child'),
       session('starter'),
       session('other'),
       session('child', 'starter'),
-      session('grandchild', 'child'),
     ];
-    const started = groupStartedSessions([grandchild, starter, other, child]);
-
-    expect(ids(started.byStarterId.get('starter') ?? [])).toEqual(['child']);
-    expect(ids(started.byStarterId.get('child') ?? [])).toEqual(['grandchild']);
-    const drawn = [grandchild, starter, other, child].filter((s) => !started.isUnder(s));
-    expect(ids(started.withStarted(drawn))).toEqual(['starter', 'child', 'grandchild', 'other']);
+    expect(groups(sessions)).toEqual([['starter', 'grandchild', 'child'], ['other']]);
+    expect(ids(inDrawnOrder(sessions))).toEqual(['starter', 'grandchild', 'child', 'other']);
   });
 
-  it('leaves one where it is when its starter is not listed', () => {
-    const [child, grandchild] = [session('child', 'archived'), session('grandchild', 'child')];
-    const started = groupStartedSessions([child, grandchild]);
-    expect(started.isUnder(child)).toBe(false);
-    expect(started.isUnder(grandchild)).toBe(true);
+  it('leaves one where it is when its starter is not in the list', () => {
+    expect(groups([session('child', 'elsewhere'), session('grandchild', 'child')])).toEqual([
+      ['child', 'grandchild'],
+    ]);
   });
 
-  it('leaves a pinned one where the pin puts it', () => {
-    const pinned = session('child', 'starter', { pinned_at: '2026-01-02T00:00:00.000Z' });
-    expect(groupStartedSessions([session('starter'), pinned]).isUnder(pinned)).toBe(false);
-  });
-
-  it('draws a session listed twice once', () => {
-    const child = session('child', 'starter');
-    const started = groupStartedSessions([session('starter'), child, child]);
-    expect(ids(started.byStarterId.get('starter') ?? [])).toEqual(['child']);
-  });
-
-  it('says when machines need naming', () => {
-    const starter = session('starter');
-    expect(groupStartedSessions([starter, session('a', 'starter')]).spansMachines).toBe(false);
-    const away = session('b', 'starter', { machine_id: 'm2' });
-    expect(groupStartedSessions([starter, away]).spansMachines).toBe(true);
+  it('draws every session once, even where they name each other', () => {
+    const sessions = [session('a', 'b'), session('b', 'a'), session('c', 'a'), session('self', 'self')];
+    expect(ids(inDrawnOrder(sessions)).sort()).toEqual(['a', 'b', 'c', 'self']);
   });
 });
 
@@ -91,17 +76,5 @@ describe('awaitsUser', () => {
     expect(awaitsUser({ status: 'AWAITING_INPUT' })).toBe(true);
     expect(awaitsUser({ status: 'AWAITING_INPUT', instance_metadata: { quiet_turn_end: true } })).toBe(false);
     expect(awaitsUser({ status: 'REVIEWED' })).toBe(false);
-  });
-});
-
-describe('folderApart', () => {
-  const starter = session('starter', null, { project: '/repo' });
-
-  it('names the worktree, else the folder, and nothing for the same folder', () => {
-    const at = (project: string, worktree_name: string | null = null) =>
-      folderApart(session('child', 'starter', { project, worktree_name }), starter);
-    expect(at('/repo')).toBeNull();
-    expect(at('/repo-worktrees/fix', 'fix-login')).toBe('fix-login');
-    expect(at('/elsewhere/docs')).toBe('docs');
   });
 });

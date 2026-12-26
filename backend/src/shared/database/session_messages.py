@@ -1,11 +1,31 @@
 """Queries over the messages ``protocol/session_messages.py`` describes."""
 
+from uuid import UUID
+
 from sqlalchemy import ColumnElement, false, func
 
 from protocol.prompt_options import prompt_options
-from protocol.session_messages import FROM_SESSION_ID
+from protocol.session_messages import (
+    FROM_SESSION_ID,
+    FROM_SESSION_TITLE,
+    FROM_STARTER,
+    session_header_title,
+)
 
-from .models import Message
+from .models import AgentInstance, Message
+from .session_runs import started_by
+
+
+def sender_metadata(
+    sender_id: UUID, sender_name: str | None, receiver: AgentInstance
+) -> dict[str, object]:
+    metadata: dict[str, object] = {
+        FROM_SESSION_ID: str(sender_id),
+        FROM_SESSION_TITLE: session_header_title(sender_name),
+    }
+    if started_by(receiver) == sender_id:
+        metadata[FROM_STARTER] = True
+    return metadata
 
 
 def written_by_a_session() -> ColumnElement[bool]:

@@ -4061,7 +4061,7 @@ abstract class AppLocalizations {
   /// No description provided for @sessionEventAsks.
   ///
   /// In en, this message translates to:
-  /// **'is asking something'**
+  /// **'is asking'**
   String get sessionEventAsks;
 
   /// No description provided for @sessionEventFailed.
@@ -4105,24 +4105,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'is back online'**
   String get sessionEventRecovered;
-
-  /// No description provided for @sessionEventShowQuestion.
-  ///
-  /// In en, this message translates to:
-  /// **'Show question'**
-  String get sessionEventShowQuestion;
-
-  /// No description provided for @sessionEventShowReason.
-  ///
-  /// In en, this message translates to:
-  /// **'Show reason'**
-  String get sessionEventShowReason;
-
-  /// No description provided for @sessionEventShowReply.
-  ///
-  /// In en, this message translates to:
-  /// **'Show reply'**
-  String get sessionEventShowReply;
 
   /// No description provided for @sessionEventTurnEnded.
   ///
@@ -4291,18 +4273,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Started by another session'**
   String get sessionListStartedBySession;
-
-  /// No description provided for @sessionMessageAnswerFrom.
-  ///
-  /// In en, this message translates to:
-  /// **'Answer from session'**
-  String get sessionMessageAnswerFrom;
-
-  /// No description provided for @sessionMessageFrom.
-  ///
-  /// In en, this message translates to:
-  /// **'From session'**
-  String get sessionMessageFrom;
 
   /// No description provided for @sessionMessageUnnamedSender.
   ///

@@ -1886,16 +1886,21 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
   }
 
   Widget _buildSessionMessage(SessionMessage sent, Map message, int messageIndex) {
-    final gap = sent.event == null ? 16.0 : 8.0;
-    final sentAt = parseMessageTimestamp(message['created_at']);
+    final key = 'session_message_${message['id']}';
     return RepaintBoundary(
       child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: 16.0, vertical: gap),
+        padding: EdgeInsets.symmetric(horizontal: 16.0, vertical: sent.isInstruction ? 16.0 : 6.0),
         child: SessionMessageRow(
           message: sent,
-          time: sentAt == null ? '' : dateTimeFormat('jm', sentAt),
+          senderAgentType: _agentTypeOf(sent.fromSessionId),
+          expanded: _expandedToolGroups.contains(key),
+          onToggle: () {
+            _pinListItemPosition(messageIndex);
+            safeSetState(() {
+              if (!_expandedToolGroups.remove(key)) _expandedToolGroups.add(key);
+            });
+          },
           onOpenSender: () => unawaited(openSessionChat(context, sent.fromSessionId)),
-          onBeforeToggle: () => _pinListItemPosition(messageIndex),
           body: (context) {
             final text = TranscriptSelectionArea(
               child: custom_widgets.buildMarkdownText(
@@ -1907,7 +1912,7 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
                 agentTypeName: _model.instanceData?['agent_type_name'] ?? widget.instanceData?['agent_type_name'],
               ),
             );
-            if (sent.event != null) return text;
+            if (!sent.isInstruction) return text;
             return _CollapsibleUserMessage(
               fadeColor: sessionMessageSurface(context),
               iconColor: FlutterFlowTheme.of(context).secondaryText,
@@ -1917,6 +1922,13 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
         ),
       ),
     );
+  }
+
+  String? _agentTypeOf(String sessionId) {
+    for (final session in FFAppState().cachedAgentInstances) {
+      if (session is Map && session['id'] == sessionId) return session['agent_type_name']?.toString();
+    }
+    return null;
   }
 
   Widget _buildMessageContent(
@@ -2093,7 +2105,9 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
       // phantoms out of the bar (see AgentChatModel.optionResponseMessageIds).
       if (_model.optionResponseMessageIds.contains(id)) continue;
       final sent = sessionMessageOf(message);
-      final text = (sent?.body ?? _model.sanitizeMessageContent(message['content']?.toString() ?? '')).trim();
+      final text = sent == null
+          ? _model.sanitizeMessageContent(message['content']?.toString() ?? '').trim()
+          : sessionMessageLine(AppLocalizations.of(context), sent);
       if (text.isEmpty) continue;
       result.add(QueuedMessageEntry(
         id: id,

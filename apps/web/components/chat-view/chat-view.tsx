@@ -12,7 +12,7 @@ import { NO_DRAG } from '@/lib/app-region';
 import { attachSelectionDragFix } from '@/lib/selection-drag-fix';
 import { attachSelectionDragTrace, selectionTraceEnabled } from '@/lib/selection-drag-trace';
 import { isDesktopLocal } from '@/lib/runtime-config';
-import { newestBesidesSessionMessages, sessionMessageOf } from '@/lib/session-messages';
+import { newestBesidesSessionMessages, sessionMessageLine, sessionMessageOf } from '@/lib/session-messages';
 import { trackFirstMessageSent } from '@/lib/desktop-telemetry';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
@@ -1558,7 +1558,7 @@ export function ChatView({
       })
       .map((m) => {
         const sent = sessionMessageOf(m);
-        const { content } = extractMessageOptions(sent?.body ?? m.content);
+        const { content } = extractMessageOptions(sent ? sessionMessageLine(sent) : m.content);
         const text = formatTaskNotifications(stripPermissionModeCommandTokens(content) || content) || m.content;
         // Optimistic rows have no backend id yet, so cancel/retrieve can't reach
         // the server until the echo swaps in the real id — flagged so the row's

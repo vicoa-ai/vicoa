@@ -1,38 +1,48 @@
 'use client';
 
-import { useState } from 'react';
-import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { ChevronRight, MessageCircle } from 'lucide-react';
 
+import { AgentTypeIcon } from '@/components/dashboard/agent-type-icon';
 import { CollapsibleUserMessage } from '@/components/dashboard/collapsible-user-message';
+import { MessageActions, formatMessageTime } from '@/components/dashboard/message-actions';
 import { MessageMarkdown } from '@/components/ui/message-markdown';
-import { formatDateGroup, parseUTCTimestamp } from '@/lib/message-grouping';
-import type { SessionEventTone, SessionMessage } from '@/lib/session-messages';
+import { ReferenceLink } from '@/components/workspace/reference-link';
+import { useListedSession } from '@/lib/contexts/agent-dashboard-context';
+import { useChanged } from '@/lib/hooks/use-changed';
+import { firstLine, type SessionEventTone, type SessionMessage } from '@/lib/session-messages';
+import { isTextSelectionClick } from '@/lib/text-selection';
 import { cn } from '@/lib/utils';
 
-const DOT: Record<SessionEventTone, string> = {
-  neutral: 'bg-muted-foreground/50',
-  warning: 'bg-warning',
-  error: 'bg-destructive',
-  success: 'bg-success',
+const TONE: Record<SessionEventTone, string> = {
+  neutral: 'text-muted-foreground',
+  warning: 'text-warning',
+  error: 'text-destructive',
 };
+
+const FIND_RING = 'find-active-message ring-2 ring-amber-400 dark:ring-amber-500';
+
+function SenderIcon({ sessionId }: { sessionId: string }) {
+  const agentTypeName = useListedSession(sessionId)?.agent_type_name;
+  if (agentTypeName) return <AgentTypeIcon agentTypeName={agentTypeName} size={14} whiteForOpenAI />;
+  return <MessageCircle className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />;
+}
 
 /** Plain text on a public share page, whose reader has no dashboard to open it
  *  in. */
-function SenderTitle({ message }: { message: SessionMessage }) {
+function SenderTitle({ message, className }: { message: SessionMessage; className?: string }) {
   const linked = usePathname()?.startsWith('/dashboard') ?? false;
-  const title = message.title ?? 'another session';
-  const className = 'min-w-0 truncate font-medium text-foreground';
-  if (!linked) return <span className={className}>{title}</span>;
+  const title = message.title ?? 'Another session';
+  if (!linked) return <span className={cn('truncate', className)}>{title}</span>;
   return (
-    <Link
-      href={`/dashboard/sessions/${encodeURIComponent(message.fromSessionId)}`}
-      title={title}
-      className={cn(className, 'cursor-pointer hover:underline hover:underline-offset-2')}
+    <ReferenceLink
+      kind="session"
+      id={message.fromSessionId}
+      title={`Open "${title}"`}
+      className={cn('cursor-pointer truncate hover:underline hover:underline-offset-2', className)}
     >
       {title}
-    </Link>
+    </ReferenceLink>
   );
 }
 
@@ -40,41 +50,112 @@ interface SessionMessageProps {
   message: SessionMessage;
   createdAt: string;
   agentType: 'claude' | 'codex' | 'opencode';
+  expanded: boolean;
+  onToggle: () => void;
   findQuery?: string;
   isFindActive?: boolean;
 }
 
-const FIND_RING = 'find-active-message rounded-xl ring-2 ring-amber-400 dark:ring-amber-500';
-
-function SessionEventLine({ message, findQuery, isFindActive, agentType }: SessionMessageProps) {
-  const [open, setOpen] = useState(false);
-  const { event } = message;
-  if (!event) return null;
-  const shown = open || !!findQuery;
+/** Where the user's own messages are, since it does the same here, but only
+ *  outlined, and signed. */
+function SessionInstruction({ message, createdAt, agentType, findQuery, isFindActive }: SessionMessageProps) {
   return (
-    <div className={cn('px-4 font-mono text-xs text-muted-foreground', isFindActive && FIND_RING)}>
-      <div className="flex min-w-0 items-center gap-2">
-        <span className={cn('size-1.5 shrink-0 rounded-full', DOT[event.tone])} aria-hidden />
-        <span className="flex min-w-0 items-baseline gap-1">
-          <SenderTitle message={message} />
-          <span className="shrink-0">{event.words}</span>
+    <div className="group/message flex justify-end">
+      <div className="flex min-w-0 max-w-[85%] flex-col items-end gap-1.5">
+        <span className="flex max-w-full items-center gap-1.5 px-1">
+          <SenderTitle message={message} className="text-xs font-medium text-muted-foreground" />
+          <SenderIcon sessionId={message.fromSessionId} />
         </span>
-        {event.showBodyLabel && (
+        <div
+          className={cn(
+            'min-w-0 max-w-full rounded-xl rounded-tr-sm border border-border px-4 py-2 font-mono text-sm leading-relaxed',
+            isFindActive && FIND_RING,
+          )}
+        >
+          <CollapsibleUserMessage fade="to-background">
+            <div className="markdown-content">
+              <MessageMarkdown agentType={agentType} highlightQuery={findQuery}>
+                {message.body}
+              </MessageMarkdown>
+            </div>
+          </CollapsibleUserMessage>
+        </div>
+        <MessageActions timestamp={createdAt} text={message.body} align="right" />
+      </div>
+    </div>
+  );
+}
+
+/** One line, laid out as a tool run is; the click that opens it shows the rest. */
+function SessionReport({
+  message,
+  createdAt,
+  agentType,
+  expanded,
+  onToggle,
+  findQuery,
+  isFindActive,
+}: SessionMessageProps) {
+  const { event, body } = message;
+  const open = body !== '' && (expanded || !!findQuery);
+  const toggled = useChanged(expanded);
+  const preview = open ? '' : firstLine(body);
+  const line = (
+    <>
+      {event && (
+        <span className={cn('shrink-0', TONE[event.tone])}>
+          {event.words}
+          {preview && ':'}
+        </span>
+      )}
+      {preview && <span className="min-w-0 truncate text-muted-foreground">{preview}</span>}
+      {body !== '' && (
+        <ChevronRight
+          className={cn('size-3.5 shrink-0 text-muted-foreground/60 transition-transform', open && 'rotate-90')}
+        />
+      )}
+      <span className="ml-auto shrink-0 max-sm:hidden pl-2 text-[11px] text-muted-foreground/60 opacity-0 transition-opacity group-hover/report:opacity-100">
+        {formatMessageTime(createdAt)}
+      </span>
+    </>
+  );
+  const rest = 'flex min-w-0 flex-1 items-center gap-1.5 text-left select-text';
+  return (
+    <div className={cn('rounded-xl px-4 py-0.5 font-mono text-sm leading-relaxed', isFindActive && FIND_RING)}>
+      <div
+        className={cn(
+          // -mx cancels the hover padding, so the text lines up with the prose.
+          'group/report -mx-0.5 flex min-w-0 items-center gap-1.5 rounded px-0.5 py-0.5',
+          body !== '' && 'hover:bg-muted/40',
+        )}
+      >
+        <SenderIcon sessionId={message.fromSessionId} />
+        <SenderTitle message={message} className="max-w-[45%] shrink-0 text-foreground" />
+        {body === '' ? (
+          <span className={rest}>{line}</span>
+        ) : (
           <button
             type="button"
-            onClick={() => setOpen((current) => !current)}
-            aria-expanded={shown}
-            className="inline-flex shrink-0 cursor-pointer items-center gap-0.5 text-[11px] text-muted-foreground/60 transition-colors hover:text-muted-foreground"
+            aria-expanded={open}
+            aria-label={open ? 'Hide the message' : undefined}
+            onClick={(event) => {
+              if (!isTextSelectionClick(event)) onToggle();
+            }}
+            className={cn(rest, 'cursor-pointer')}
           >
-            <ChevronRight className={cn('size-3 transition-transform', shown && 'rotate-90')} />
-            {event.showBodyLabel}
+            {line}
           </button>
         )}
       </div>
-      {event.showBodyLabel && shown && (
-        <div className="markdown-content mt-1.5 ml-[3px] border-l-2 border-border pl-4 text-xs leading-relaxed">
+      {open && (
+        <div
+          className={cn(
+            'markdown-content my-1.5 rounded-lg border border-border/60 px-3 py-2',
+            toggled && 'motion-fade-in',
+          )}
+        >
           <MessageMarkdown agentType={agentType} highlightQuery={findQuery}>
-            {message.body}
+            {body}
           </MessageMarkdown>
         </div>
       )}
@@ -83,30 +164,5 @@ function SessionEventLine({ message, findQuery, isFindActive, agentType }: Sessi
 }
 
 export function SessionMessageRow(props: SessionMessageProps) {
-  const { message, createdAt, agentType, findQuery, isFindActive } = props;
-  if (message.event) return <SessionEventLine {...props} />;
-  return (
-    <div
-      className={cn(
-        'rounded-md border-l-2 border-ring/60 bg-muted px-4 py-2.5 font-mono',
-        isFindActive && FIND_RING,
-      )}
-    >
-      <div className="mb-1.5 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-        <MessageCircle className="size-3.5 shrink-0" aria-hidden />
-        <span className="shrink-0">{message.isAnswer ? 'Answer from session' : 'From session'}</span>
-        <SenderTitle message={message} />
-        <span className="ml-auto shrink-0 pl-2 text-[11px] text-muted-foreground/70">
-          {createdAt ? formatDateGroup(parseUTCTimestamp(createdAt)) : ''}
-        </span>
-      </div>
-      <CollapsibleUserMessage>
-        <div className="markdown-content text-sm leading-relaxed">
-          <MessageMarkdown agentType={agentType} highlightQuery={findQuery}>
-            {message.body}
-          </MessageMarkdown>
-        </div>
-      </CollapsibleUserMessage>
-    </div>
-  );
+  return props.message.isInstruction ? <SessionInstruction {...props} /> : <SessionReport {...props} />;
 }

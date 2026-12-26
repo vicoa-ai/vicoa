@@ -52,6 +52,7 @@ class FakeServer:
         content: str,
         event_key: str,
         session_event: str,
+        event_detail: str | None,
     ) -> dict[str, Any]:
         assert session_id == ME
         if self.fail_with is not None:
@@ -61,6 +62,7 @@ class FakeServer:
                 "from": from_session_id,
                 "event": session_event,
                 "text": content,
+                "detail": event_detail,
                 "key": event_key,
             }
         )
@@ -167,6 +169,10 @@ class World:
     def last_text(self) -> str:
         return self.server.posted[-1]["text"]
 
+    @property
+    def last_detail(self) -> str | None:
+        return self.server.posted[-1]["detail"]
+
 
 @pytest.fixture
 def world() -> World:
@@ -189,6 +195,7 @@ class TestTurnEnd:
         assert world.wait(1) == []
         assert world.wait() == ["turn_ended"]
         assert "All tests pass." in world.last_text
+        assert world.last_detail == "All tests pass."
         assert world.server.posted[0]["from"] == CHILD
 
         world.frame()
@@ -234,6 +241,7 @@ class TestTurnEnd:
         assert world.wait() == []
         assert world.wait(NO_REPLY_SECONDS) == ["turn_ended"]
         assert "It wrote no reply." in world.last_text
+        assert world.last_detail is None
 
     def test_nothing_while_it_waits_on_sessions_of_its_own(self, world: World) -> None:
         world.message("Handed out the work.")
@@ -265,6 +273,7 @@ class TestTurnEnd:
         world.message("Codex exited unexpectedly")
         assert world.wait() == ["failed"]
         assert "Codex exited unexpectedly" in world.last_text
+        assert world.last_detail == "Codex exited unexpectedly"
 
     @pytest.mark.parametrize("status", ["COMPLETED", "DELETED"])
     def test_nothing_when_the_user_closed_it(self, world: World, status: str) -> None:
@@ -333,6 +342,9 @@ class TestPrompts:
             f'vicoa session message {CHILD} --answer {PROMPT} "Allow once"'
             in world.last_text
         )
+        assert (
+            world.last_detail == "Run `rm -r build`?\n\nOptions:\n- Allow once\n- Deny"
+        )
         assert world.wait(600) == []
 
         world.frame(status="ACTIVE", instance_metadata={})
@@ -384,6 +396,9 @@ class TestUsageLimit:
         self._limited(world, 3600)
         assert world.wait() == ["rate_limited"]
         assert "You've hit your limit." in world.last_text
+        detail = world.last_detail or ""
+        assert detail.startswith("The limit resets at ")
+        assert detail.endswith("\n\nYou've hit your limit.")
         assert world.wait(1800) == []
         assert world.wait(3600) == ["limit_over"]
         assert world.wait(3600) == []
@@ -410,6 +425,7 @@ class TestFailure:
         )
         assert world.wait() == ["failed"]
         assert "No such folder" in world.last_text
+        assert world.last_detail == "No such folder"
         assert world.wait(600) == []
 
     def test_it_was_killed(self, world: World) -> None:

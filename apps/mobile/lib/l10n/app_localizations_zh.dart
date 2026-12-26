@@ -2132,7 +2132,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sessionEventAgentStopped => '还没完成就停止了';
 
   @override
-  String get sessionEventAsks => '在等待回答';
+  String get sessionEventAsks => '在询问';
 
   @override
   String get sessionEventFailed => '失败了';
@@ -2154,15 +2154,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sessionEventRecovered => '恢复在线';
-
-  @override
-  String get sessionEventShowQuestion => '查看问题';
-
-  @override
-  String get sessionEventShowReason => '查看原因';
-
-  @override
-  String get sessionEventShowReply => '查看回复';
 
   @override
   String get sessionEventTurnEnded => '完成了这一轮';
@@ -2249,12 +2240,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sessionListStartedBySession => '由另一个任务启动';
-
-  @override
-  String get sessionMessageAnswerFrom => '任务的回答';
-
-  @override
-  String get sessionMessageFrom => '来自任务';
 
   @override
   String get sessionMessageUnnamedSender => '另一个任务';

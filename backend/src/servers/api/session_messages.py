@@ -44,6 +44,7 @@ async def send_session_message_endpoint(
             content=request.content,
             event_key=request.event_key,
             session_event=request.session_event,
+            event_detail=request.event_detail,
             answers=request.answers,
         )
     except SessionNotFound as exc:

@@ -107,7 +107,7 @@ export function resolveAgentType(agentTypeName?: string): UiAgentType {
   return 'claude';
 }
 
-export const MessageItem = memo(function MessageItem({ message, onOptionClick, onAskUserQuestionSubmit, onAskUserQuestionCancel, onFork, forkBusy = false, turnCopyText, turnFiles, turnFilesExpanded = false, onToggleExpanded, agentTypeName, projectPath, compact = false, byline = null }: {
+export const MessageItem = memo(function MessageItem({ message, onOptionClick, onAskUserQuestionSubmit, onAskUserQuestionCancel, onFork, forkBusy = false, turnCopyText, turnFiles, turnFilesExpanded = false, sessionMessageExpanded = false, onToggleExpanded, agentTypeName, projectPath, compact = false, byline = null }: {
   message: MessageResponse;
   onOptionClick?: (option: string) => void;
   onAskUserQuestionSubmit?: (payload: AskUserQuestionSubmitPayload) => void;
@@ -124,6 +124,7 @@ export const MessageItem = memo(function MessageItem({ message, onOptionClick, o
   turnCopyText?: string;
   turnFiles?: EditedFileSummary[];
   turnFilesExpanded?: boolean;
+  sessionMessageExpanded?: boolean;
   onToggleExpanded?: (key: string) => void;
   agentTypeName?: string;
   /** Project root, so tool-use file paths render relative to it. */
@@ -168,6 +169,8 @@ export const MessageItem = memo(function MessageItem({ message, onOptionClick, o
         message={fromSession}
         createdAt={message.created_at}
         agentType={agentType}
+        expanded={sessionMessageExpanded}
+        onToggle={() => onToggleExpanded?.(message.id)}
         findQuery={findHit ? findQuery : undefined}
         isFindActive={isFindActive}
       />

@@ -198,6 +198,12 @@ function replyPreview(text: string): string | null {
   return previewLine(descriptionPreview(text.slice(0, 4 * PREVIEW_CHARS))) || null;
 }
 
+/** Word from another session of how something went, where a prompt says what to
+ *  do. */
+function isReport(message: MessageResponse): boolean {
+  return sessionMessageOf(message)?.isInstruction === false;
+}
+
 export function computeTranscriptPrompts(items: TranscriptItem[]): TranscriptPrompt[] {
   const prompts: TranscriptPrompt[] = [];
   const lastReplies: string[] = [];
@@ -205,6 +211,7 @@ export function computeTranscriptPrompts(items: TranscriptItem[]): TranscriptPro
     const item = items[index];
     if (item.type !== 'message') continue;
     const { message } = item;
+    if (isReport(message)) continue;
     if (USER_SENDER_TYPES.has(message.sender_type)) {
       prompts.push({ key: item.key, itemIndex: index, prompt: promptPreview(message), reply: null });
       lastReplies.push('');
@@ -241,7 +248,7 @@ function rowMargins(item: TranscriptItem): RowSpacing {
     case 'thinking':
       return { top: 12, bottom: 12 };
     case 'message':
-      if (sessionMessageOf(item.message)?.event) return { top: 8, bottom: 8 };
+      if (isReport(item.message)) return { top: 8, bottom: 8 };
       return isUserMessage(item.message) ? { top: 24, bottom: 24 } : { top: 0, bottom: 4 };
     case 'work-fold':
       return { top: 0, bottom: 8 };
@@ -429,6 +436,7 @@ export function TranscriptRow({
     );
   }
   const files = turnFiles?.get(item.key);
+  const fromSession = sessionMessageOf(item.message) !== null;
   return shell(
     <MessageItem
       message={item.message}
@@ -440,7 +448,8 @@ export function TranscriptRow({
       turnCopyText={turnCopyText?.get(item.message.id)}
       turnFiles={files}
       turnFilesExpanded={files !== undefined && expandedKeys.has(turnFilesExpandedKey(item.key))}
-      onToggleExpanded={files && onToggleExpanded}
+      sessionMessageExpanded={fromSession && expandedKeys.has(item.message.id)}
+      onToggleExpanded={files || fromSession ? onToggleExpanded : undefined}
       agentTypeName={agentTypeName ?? undefined}
       projectPath={projectPath}
       byline={bylines?.get(item.message.id) ?? null}

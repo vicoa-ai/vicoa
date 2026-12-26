@@ -453,6 +453,12 @@ class SessionMessageRequest(BaseModel):
         default=None,
         description="One of protocol.session_messages.SESSION_EVENTS.",
     )
+    event_detail: StoredText | None = Field(
+        default=None,
+        description=(
+            "What a person needs of the event: the reply, the question, the reason."
+        ),
+    )
     answers: UUID | None = Field(
         default=None,
         description=(

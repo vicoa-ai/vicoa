@@ -22,12 +22,14 @@ void main() {
       expect(sent.body, 'Tests pass.\n\nMerged.');
       expect(sent.event, isNull);
       expect(sent.isAnswer, isFalse);
+      expect(sent.isInstruction, isFalse);
     });
 
     test('an answer has no header; the title comes from the metadata', () {
       final sent = sessionMessageOf(_sent('Yes', metadata: {'from_session_title': 'Release', 'answers': 'm9'}))!;
       expect(sent.title, 'Release');
       expect(sent.isAnswer, isTrue);
+      expect(sent.isInstruction, isTrue);
       expect(sent.body, 'Yes');
     });
 
@@ -36,11 +38,31 @@ void main() {
       expect(sessionMessageOf(_sent(_header, metadata: {'session_event': 'later'}))!.event, isNull);
     });
 
+    test('knows what the session that started this one asks of it', () {
+      final sent = sessionMessageOf(_sent('${_header}Fix the tests.', metadata: {'from_starter': true}))!;
+      expect(sent.isInstruction, isTrue);
+      expect(sent.body, 'Fix the tests.');
+    });
+
+    test('shows what an event carries for people, not what it tells the agent', () {
+      const told = '${_header}It is asking which port.\n\nTo answer, run a command.';
+      expect(sessionMessageOf(_sent(told, metadata: {'session_event': 'asks', 'session_event_detail': 'Which port?'}))!.body, 'Which port?');
+      expect(sessionMessageOf(_sent(told, metadata: {'session_event': 'asks'}))!.body, '');
+    });
+
     test('is null for what a person typed, header or not, and for agent text', () {
       expect(sessionMessageOf({'sender_type': 'USER', 'content': '${_header}hi'}), isNull);
       expect(sessionMessageOf(_sent('${_header}hi', sender: 'AGENT')), isNull);
       expect(sessionMessageOf('text'), isNull);
     });
+  });
+
+  test('firstLine is the first line that says something, without its markdown', () {
+    expect(firstLine('\n\n## Done\nrest'), 'Done');
+    expect(firstLine('The table reads `next_cursor`, see [the diff](https://x.test).'), 'The table reads next_cursor, see the diff.');
+    expect(firstLine('```ts\nconst a = 1;\n```'), 'const a = 1;');
+    expect(firstLine('a_b stays, 2 * 3 too'), 'a_b stays, 2 * 3 too');
+    expect(firstLine(''), '');
   });
 
   test('messagePreview names the sender', () {
