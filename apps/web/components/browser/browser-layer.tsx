@@ -9,6 +9,7 @@ import {
   idOfPage,
   rereadZoom,
   runPageCommand,
+  setNewErrorCount,
   setPageIcon,
   sweepPages,
   useBrowserPage,
@@ -17,6 +18,7 @@ import {
   viewOf,
   viewerOf,
 } from '@/lib/browser/pages';
+import { fitPage } from '@/lib/browser/page-width';
 import { createWebview } from '@/lib/browser/webview';
 import { getDesktopBrowserBridge, type BrowserPageEvent } from '@/lib/desktop-browser';
 import { isMacPlatform, subscribeShortcuts } from '@/lib/desktop-shortcuts';
@@ -51,11 +53,12 @@ export function BrowserLayer() {
 
 function LivePage({ id }: { id: string }) {
   const ref = useRef<HTMLDivElement>(null);
+  const holderRef = useRef<HTMLDivElement>(null);
   const { box, tick } = usePageViewport(id);
-  const { painted } = useBrowserPage(id);
+  const { painted, width } = useBrowserPage(id);
   const style = useBoxOverlay(ref, box, tick);
   useEffect(() => {
-    const holder = ref.current;
+    const holder = holderRef.current;
     const { url } = getPage(id);
     if (!holder || url === null) return;
     const view = createWebview(url);
@@ -67,8 +70,10 @@ function LivePage({ id }: { id: string }) {
       ref={ref}
       style={style}
       // White, as pages that set no background of their own expect.
-      className={cn('bg-white group-data-[held]/pages:pointer-events-none', !painted && 'opacity-0')}
-    />
+      className={cn('overflow-hidden bg-white group-data-[held]/pages:pointer-events-none', !painted && 'opacity-0')}
+    >
+      <div ref={holderRef} style={fitPage(width, typeof style.width === 'number' ? style.width : 0)} />
+    </div>
   );
 }
 
@@ -93,6 +98,10 @@ function onPageEvent(event: BrowserPageEvent): void {
   if (id === null) return;
   if (event.type === 'favicon') {
     setPageIcon(id, event.icon);
+    return;
+  }
+  if (event.type === 'errors') {
+    setNewErrorCount(id, event.count);
     return;
   }
   if (event.type === 'open-tab') {

@@ -27,6 +27,8 @@ import {
   parseChords,
   type Chord,
 } from './browser-address';
+import { PageErrors, type PageError } from './browser-errors';
+import { cropTo, outlineAt, parseSpot, readElement, type ElementOutline, type PickedElement } from './browser-inspect';
 
 const PARTITION = 'persist:vicoa-browser';
 const ALLOWED_PERMISSIONS = new Set(['fullscreen', 'clipboard-sanitized-write']);
@@ -44,12 +46,14 @@ const SCROLLBAR_CSS = `
 type PageEvent =
   | ({ type: 'key'; pageId: number; key: string; repeat: boolean } & Chord)
   | { type: 'open-tab'; pageId: number; url: string; background: boolean }
-  | { type: 'favicon'; pageId: number; icon: string };
+  | { type: 'favicon'; pageId: number; icon: string }
+  | { type: 'errors'; pageId: number; count: number };
 
 interface Page {
   host: WebContents;
   mayHaveUnsentInput: boolean;
   downloads: number;
+  errors: PageErrors;
 }
 
 const pages = new Map<number, Page>();
@@ -102,13 +106,16 @@ export function allowBrowserTabs(host: WebContents): void {
     webPreferences.sandbox = true;
     webPreferences.webSecurity = true;
     webPreferences.webviewTag = false;
+    // Electron makes a webview see-through by default: a page that sets no
+    // background would come out black in a screenshot.
+    webPreferences.transparent = false;
   });
   host.on('did-attach-webview', (_event, guest) => setUpPage(host, guest));
 }
 
 function setUpPage(host: WebContents, guest: WebContents): void {
   const pageId = guest.id;
-  const page: Page = { host, mayHaveUnsentInput: false, downloads: 0 };
+  const page: Page = { host, mayHaveUnsentInput: false, downloads: 0, errors: new PageErrors() };
   pages.set(pageId, page);
   guest.once('destroyed', () => pages.delete(pageId));
 
@@ -125,8 +132,17 @@ function setUpPage(host: WebContents, guest: WebContents): void {
     }
     if ((key.length === 1 || key === 'Process') && !ctrl && !meta) page.mayHaveUnsentInput = true;
   });
+  const reportErrors = (): void => send(host, { type: 'errors', pageId, count: page.errors.waiting });
   guest.on('did-navigate', () => {
     page.mayHaveUnsentInput = false;
+    page.errors.clear();
+    reportErrors();
+  });
+  guest.on('console-message', ({ level, message, sourceId, lineNumber }) => {
+    if (level !== 'error') return;
+    const before = page.errors.waiting;
+    page.errors.add(message, sourceId, lineNumber);
+    if (page.errors.waiting !== before) reportErrors();
   });
   guest.on('context-menu', (_event, params) => showContextMenu(host, guest, params));
   guest.on('will-prevent-unload', (event) => {
@@ -301,11 +317,45 @@ export function registerBrowserTabsIpc(): void {
     // Rejects only when the page is gone by then.
     pageOf(event.sender, id)?.guest.insertCSS(SCROLLBAR_CSS, { cssOrigin: 'user' }).catch(() => undefined);
   });
-  ipcMain.handle('vicoa:browser-capture', async (event, id: unknown): Promise<Uint8Array | null> => {
+  ipcMain.handle('vicoa:browser-capture', async (event, id: unknown, area: unknown): Promise<Uint8Array | null> => {
     const found = pageOf(event.sender, id);
     if (found === null) return null;
     const image = await found.guest.capturePage();
-    return image.isEmpty() ? null : image.toPNG();
+    if (image.isEmpty()) return null;
+    if (area === undefined) return image.toPNG();
+    const crop = cropTo(area, image.getSize());
+    return crop === null ? null : image.crop(crop).toPNG();
+  });
+  ipcMain.handle('vicoa:browser-outline-at', async (event, id: unknown, at: unknown): Promise<ElementOutline | null> => {
+    const found = pageOf(event.sender, id);
+    const spot = parseSpot(at);
+    return found === null || spot === null ? null : outlineAt(found.guest, spot);
+  });
+  ipcMain.handle('vicoa:browser-read-element', async (event, id: unknown, at: unknown): Promise<PickedElement | null> => {
+    const found = pageOf(event.sender, id);
+    const spot = parseSpot(at);
+    return found === null || spot === null ? null : readElement(found.guest, spot);
+  });
+  ipcMain.on('vicoa:browser-scroll', (event, id: unknown, x: unknown, y: unknown, deltaX: unknown, deltaY: unknown) => {
+    const found = pageOf(event.sender, id);
+    if (found === null || ![x, y, deltaX, deltaY].every(Number.isFinite)) return;
+    const zoom = event.sender.getZoomFactor();
+    found.guest.sendInputEvent({
+      type: 'mouseWheel',
+      x: Math.round(Number(x) * zoom),
+      y: Math.round(Number(y) * zoom),
+      deltaX: -Number(deltaX) * zoom,
+      deltaY: -Number(deltaY) * zoom,
+      hasPreciseScrollingDeltas: true,
+      canScroll: true,
+    });
+  });
+  ipcMain.handle('vicoa:browser-take-errors', (event, id: unknown): PageError[] => {
+    const found = pageOf(event.sender, id);
+    if (found === null) return [];
+    const taken = found.page.errors.take();
+    send(event.sender, { type: 'errors', pageId: found.guest.id, count: 0 });
+    return taken;
   });
   ipcMain.handle('vicoa:browser-is-busy', (event, id: unknown): boolean => {
     const found = pageOf(event.sender, id);

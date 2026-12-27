@@ -52,7 +52,7 @@ import { PromptRail } from '@/components/chat-view/prompt-rail';
 import { LoadError } from '@/components/dashboard/load-error';
 import { getChatItemSearchText } from '@/lib/chat-search';
 import { buildForkTranscript, lastAgentMessage, saveForkContext } from '@/lib/fork-session';
-import { createAnnotation, saveAnnotationHandoff } from '@/lib/chat-annotations';
+import { createAnnotation, saveAnnotationHandoff, type AnnotationSubject } from '@/lib/chat-annotations';
 import { SelectionActionsMenu } from '@/components/dashboard/selection-actions-menu';
 import { loadFullHistory } from '@/lib/fork-history';
 import { OpenInSubMenu } from '@/components/files-git-panel';
@@ -1717,7 +1717,7 @@ export function ChatView({
   // optional comment, and a ⌘⏎ send, follow from the menu's comment field.
   const getTranscriptScroller = useCallback(() => scrollerElRef.current, []);
   const handleAddAnnotation = useCallback(
-    (quote: string) => chatInputRef.current?.addAnnotation(quote) ?? null,
+    (quote: string, subject?: AnnotationSubject) => chatInputRef.current?.addAnnotation(quote, subject) ?? null,
     [],
   );
   const handleCommentAnnotation = useCallback((id: string, comment: string, send: boolean) => {

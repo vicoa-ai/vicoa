@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { PageWidth } from '@/lib/browser/page-width';
 
 const STORAGE_KEY = 'vicoa.browser-tabs';
 /** Closing a tab drops its record; this bounds those whose workspace went away. */
@@ -9,6 +10,7 @@ const savedTabSchema = z.object({
   title: z.string().max(500).nullable(),
   savedAt: z.number(),
   localhostIsThisComputer: z.literal(true).optional(),
+  width: z.enum(['phone', 'tablet']).optional().catch(undefined),
 });
 
 export interface SavedTab {
@@ -16,6 +18,7 @@ export interface SavedTab {
   title: string | null;
   savedAt: number;
   localhostIsThisComputer?: true;
+  width?: PageWidth;
 }
 
 export function parseSavedTabs(raw: string | null): Map<string, SavedTab> {

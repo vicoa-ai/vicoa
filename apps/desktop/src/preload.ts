@@ -207,9 +207,22 @@ contextBridge.exposeInMainWorld('vicoaDesktopBrowser', {
   },
   /** Give the document the page shows now the app's thin scrollbars. */
   styleScrollbars: (pageId: number): void => ipcRenderer.send('vicoa:browser-style-scrollbars', pageId),
-  /** What the page shows, as PNG bytes; null when there is nothing to capture. */
-  capture: (pageId: number): Promise<Uint8Array | null> =>
-    ipcRenderer.invoke('vicoa:browser-capture', pageId),
+  /** What the page shows, or an area of it in fractions of its view, as PNG
+   *  bytes; null when there is nothing to capture. */
+  capture: (pageId: number, area?: unknown): Promise<Uint8Array | null> =>
+    ipcRenderer.invoke('vicoa:browser-capture', pageId, area),
+  /** The element at a spot (src/browser-inspect.ts): where it is, for a highlight. */
+  outlineAt: (pageId: number, spot: unknown): Promise<unknown> =>
+    ipcRenderer.invoke('vicoa:browser-outline-at', pageId, spot),
+  /** The same element, with what an agent needs to find it in the code. */
+  readElement: (pageId: number, spot: unknown): Promise<unknown> =>
+    ipcRenderer.invoke('vicoa:browser-read-element', pageId, spot),
+  /** Turn the wheel over the page. `x` and `y` are pixels from the top left of
+   *  its box on screen. */
+  scroll: (pageId: number, x: number, y: number, deltaX: number, deltaY: number): void =>
+    ipcRenderer.send('vicoa:browser-scroll', pageId, x, y, deltaX, deltaY),
+  /** The console errors an `errors` event counted, each handed over once. */
+  takeErrors: (pageId: number): Promise<unknown> => ipcRenderer.invoke('vicoa:browser-take-errors', pageId),
   /** It plays sound, downloads something, or was typed in. */
   isBusy: (pageId: number): Promise<boolean> => ipcRenderer.invoke('vicoa:browser-is-busy', pageId),
   /** Something listens at this address of this computer. */
