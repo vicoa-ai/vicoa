@@ -1,3 +1,4 @@
+import { CLOSED_STATUSES } from '@/components/dashboard/session-grouping';
 import type { AgentInstanceResponse, SessionInstanceMetadata } from '@/lib/backend-api';
 import { pathBasename } from '@/lib/project-paths';
 
@@ -33,6 +34,29 @@ export function sessionsStartedBelow(
     level = next;
   }
   return found;
+}
+
+/** Both lists as one. Of a session in both, `listed` has the newer word. */
+export function withListed(
+  stored: readonly AgentInstanceResponse[],
+  listed: readonly AgentInstanceResponse[],
+): AgentInstanceResponse[] {
+  return [...new Map([...stored, ...listed].map((session) => [session.id, session] as const)).values()];
+}
+
+/** Every session `id` started, in the order they began, open ones apart from
+ *  closed ones. */
+export function openAndClosedBelow(
+  id: string,
+  sessions: readonly AgentInstanceResponse[],
+): { open: AgentInstanceResponse[]; closed: AgentInstanceResponse[] } {
+  const below = sessionsStartedBelow(id, sessions)
+    .filter((session) => session.status !== 'DELETED')
+    .sort((a, b) => a.started_at.localeCompare(b.started_at));
+  return {
+    open: below.filter((session) => !CLOSED_STATUSES.has(session.status)),
+    closed: below.filter((session) => CLOSED_STATUSES.has(session.status)),
+  };
 }
 
 /**

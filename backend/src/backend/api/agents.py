@@ -137,6 +137,13 @@ def list_all_agent_instances(
     offset: int = Query(default=0, ge=0),
     scope: AgentInstanceScope = AgentInstanceScope.ME,
     active_only: bool = Query(default=False),
+    started_below: UUID | None = Query(
+        default=None,
+        description=(
+            "Keep the sessions that this one of the caller's started, and those "
+            "started in turn, archived ones included."
+        ),
+    ),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -148,6 +155,7 @@ def list_all_agent_instances(
         offset=offset,
         scope=scope.value,
         active_only=active_only,
+        started_below=started_below,
     )
     return PaginatedAgentInstanceResponse(
         items=instances,

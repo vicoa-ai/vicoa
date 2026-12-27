@@ -1,6 +1,5 @@
 """Stop run: `POST /agent-instances/{id}/stop-run`."""
 
-from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
 import pytest
@@ -10,35 +9,6 @@ from backend.db import queries
 from shared.database.enums import AgentStatus, SenderType
 from shared.database.models import AgentInstance, Message, User
 from shared.database.task_models import Task
-
-EARLIER = datetime.now(timezone.utc) - timedelta(hours=1)
-
-
-@pytest.fixture
-def add_session(test_db, test_user, test_agent_type):
-    def _add(
-        starter: AgentInstance | None = None,
-        *,
-        status: AgentStatus = AgentStatus.ACTIVE,
-        user_id: UUID | None = None,
-    ) -> AgentInstance:
-        session = AgentInstance(
-            id=uuid4(),
-            agent_type_id=test_agent_type.id,
-            user_id=user_id or test_user.id,
-            status=status,
-            started_at=starter.started_at + timedelta(minutes=1)
-            if starter
-            else EARLIER,
-            instance_metadata={"started_by_session_id": str(starter.id)}
-            if starter
-            else None,
-        )
-        test_db.add(session)
-        test_db.commit()
-        return session
-
-    return _add
 
 
 @pytest.fixture

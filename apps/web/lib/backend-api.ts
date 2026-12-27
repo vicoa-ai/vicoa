@@ -202,6 +202,8 @@ export interface ListAgentInstancesOptions {
   offset?: number;
   scope?: AgentInstanceScope;
   activeOnly?: boolean;
+  /** Only what this session started, and those started in turn. */
+  startedBelow?: string;
 }
 
 export interface AgentInstancesPage {
@@ -1898,6 +1900,7 @@ class BackendAPI {
     if (options.offset) params.append('offset', options.offset.toString());
     if (options.scope) params.append('scope', options.scope);
     if (options.activeOnly) params.append('active_only', 'true');
+    if (options.startedBelow) params.append('started_below', options.startedBelow);
     const endpoint = `/api/v1/agent-instances${params.toString() ? `?${params.toString()}` : ''}`;
     const response = await this.request<AgentInstanceResponse[] | PaginatedAgentInstanceResponse>(endpoint);
 

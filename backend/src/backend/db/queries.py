@@ -592,6 +592,7 @@ def get_all_agent_instances(
     started_after: datetime | None = None,
     started_before: datetime | None = None,
     started_by: UUID | None = None,
+    started_below: UUID | None = None,
 ) -> tuple[list[AgentInstanceResponse], int]:
     """Get agent instances for a user based on requested visibility scope.
 
@@ -615,7 +616,9 @@ def get_all_agent_instances(
     rate-limited sessions visible (and continuable). A human/manual caller (no
     id, or an id not tied to an automation) sees everything.
 
-    ``started_by`` keeps the sessions another session started itself.
+    ``started_by`` keeps the sessions another session started itself,
+    ``started_below`` also those started in turn. The latter only of one of the
+    user's own sessions.
     """
 
     scope = (scope or "me").lower()
@@ -647,6 +650,17 @@ def get_all_agent_instances(
             AgentInstance.instance_metadata[STARTED_BY_SESSION_ID].astext
             == str(started_by)
         )
+
+    if started_below is not None:
+        starter = (
+            db.query(AgentInstance)
+            .filter(AgentInstance.id == started_below, AgentInstance.user_id == user_id)
+            .first()
+        )
+        below = sessions_below(db, starter) if starter is not None else []
+        if not below:
+            return [], 0
+        query = query.filter(AgentInstance.id.in_([member.id for member in below]))
 
     if rate_limited_only:
         cutoff = datetime.now(timezone.utc) - _RATE_LIMIT_MAX_AGE

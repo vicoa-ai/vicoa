@@ -5,7 +5,9 @@ import {
   awaitsUser,
   folderApart,
   groupStartedSessions,
+  openAndClosedBelow,
   sessionsStartedBelow,
+  withListed,
 } from '@/lib/started-sessions';
 
 function session(
@@ -95,6 +97,30 @@ describe('sessionsStartedBelow', () => {
     ];
     expect(ids(sessionsStartedBelow('starter', sessions))).toEqual(['child', 'grandchild']);
     expect(sessionsStartedBelow('other', sessions)).toEqual([]);
+  });
+});
+
+describe('openAndClosedBelow', () => {
+  const at = (minute: number) => ({ started_at: `2026-01-01T00:0${minute}:00.000Z` });
+
+  it('takes the closed ones from the server, and what is live from the list', () => {
+    const stored = [
+      session('open', 'starter', at(3)),
+      session('closing', 'starter', at(2)),
+      session('closed', 'starter', { ...at(1), status: 'COMPLETED' }),
+      session('grandchild', 'closed', at(4)),
+      session('deleted', 'starter', at(5)),
+    ];
+    const listed = [
+      session('open', 'starter', { ...at(3), name: 'renamed' }),
+      session('closing', 'starter', { ...at(2), status: 'COMPLETED' }),
+      session('deleted', 'starter', { ...at(5), status: 'DELETED' }),
+      session('other'),
+    ];
+    const { open, closed } = openAndClosedBelow('starter', withListed(stored, listed));
+    expect(ids(open)).toEqual(['open', 'grandchild']);
+    expect(open[0].name).toBe('renamed');
+    expect(ids(closed)).toEqual(['closed', 'closing']);
   });
 });
 
