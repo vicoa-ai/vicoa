@@ -49,9 +49,7 @@ export function useSessionOperations() {
     announceSessionGone(sessionId);
   }, [updateInstanceStatus]);
 
-  // Sessions archived together: applies the standing answer (Settings → Tasks)
-  // to their tasks. A task it could not update is a toast, since the sessions
-  // did archive.
+  // A task it could not update is a toast, since the sessions did archive.
   const settleArchived = useCallback(async (sessions: readonly ArchivedSession[]) => {
     if (!api) return;
     for (const s of sessions) closeArchived(s.id);

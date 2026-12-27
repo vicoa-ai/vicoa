@@ -103,12 +103,10 @@ export function sessionMessageOf(
   };
 }
 
-/** The body's first line, as plain text. */
 export function firstLine(body: string): string {
   return descriptionPreview(body).split('\n')[0].trim();
 }
 
-/** On one line, to follow the sender's title. */
 export function sessionMessageLine({ event, body }: SessionMessage): string {
   const line = firstLine(body);
   if (!event) return line;
@@ -121,8 +119,6 @@ export function messagePreview(text: string): string {
   return `↪ ${header[1] || 'Another session'}: ${text.slice(header[0].length)}`;
 }
 
-/** What other sessions wrote can land while the agent's question is still open,
- *  and doesn't answer it. */
 export function newestBesidesSessionMessages<
   T extends Pick<MessageResponse, 'content' | 'message_metadata' | 'sender_type'>,
 >(messages: readonly T[]): T | undefined {

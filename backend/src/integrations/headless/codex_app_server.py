@@ -241,9 +241,8 @@ class CodexAppServerSession:
         # chatgpt — otherwise the first turn fails with HTTP 400.
         self.model = model
         self.effort = effort
-        # Custom instructions. codex is the THREAD_PARAM transport
-        # (protocol/system_prompt.py): the thread is opened with them, so they
-        # are a real system-level instruction, not prompt text.
+        # Custom instructions, passed when the thread is opened (THREAD_PARAM in
+        # protocol/system_prompt.py).
         self.system_prompt = system_prompt
         # A ``protocol/codex_modes.py`` id. ``start`` turns the one asked for
         # into one this Codex offers.

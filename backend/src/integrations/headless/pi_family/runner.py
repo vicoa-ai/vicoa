@@ -751,8 +751,7 @@ class PiFamilyRunner:
             await self._handle_control(parsed)
             return
         # A permission reply must resolve inline: the turn awaiting it is what
-        # would drain the queue, so enqueuing it behind that turn deadlocks. One
-        # with a session header is never a reply.
+        # would drain the queue, so enqueuing it behind that turn deadlocks.
         if not has_session_header(content) and session.try_resolve_pending_reply(
             content
         ):

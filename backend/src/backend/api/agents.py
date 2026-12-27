@@ -79,7 +79,7 @@ from shared.websocket.protocol import watcher_room
 from ..broadcast_bridge import post_broadcast
 from ..db.history_queries import list_session_history, session_history_agents
 from ..db.queries import (
-    archive_sessions,
+    archive_and_commit,
     archive_sessions_below,
     bind_attachments_to_message,
     cancel_queued_session_messages,
@@ -914,8 +914,7 @@ def stop_all_work_endpoint(
         if has_turn_to_interrupt(session):
             _write_user_message(db, session.id, current_user, _INTERRUPT)
 
-    # Commits all of the above.
-    archive_sessions(db, [s for s in below if s.status == AgentStatus.STARTING])
+    archive_and_commit(db, [s for s in below if s.status == AgentStatus.STARTING])
     for session in below:
         _bridge_instance_update(db, session.id, current_user.id)
     return {"message": "All work stopped"}

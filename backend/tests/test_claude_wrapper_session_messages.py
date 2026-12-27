@@ -1,8 +1,4 @@
-"""Terminal Claude: another session's message waits while a prompt is on screen.
-
-The wrapper types queued messages into the terminal. With a permission prompt
-open, typing would dismiss or confirm it.
-"""
+"""Terminal Claude: another session's message waits while a prompt is on screen."""
 
 from __future__ import annotations
 

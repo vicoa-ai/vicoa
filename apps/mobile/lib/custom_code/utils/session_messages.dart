@@ -91,7 +91,6 @@ final RegExp _lineMark = RegExp(r'^(?:#{1,6}\s+|>\s?|[-*+]\s+|\d+[.)]\s+|```.*)'
 final RegExp _link = RegExp(r'!?\[([^\]]*)\]\([^)]*\)');
 final RegExp _emphasis = RegExp(r'\*\*|__|~~|`');
 
-/// The first line that says something, without its markdown.
 String firstLine(String body) {
   for (final line in body.split('\n')) {
     final text = line.trim().replaceFirst(_lineMark, '').replaceAllMapped(_link, (m) => m[1]!).replaceAll(_emphasis, '').trim();
@@ -107,8 +106,6 @@ String messagePreview(String text) {
   return '↪ ${title.isEmpty ? tr().sessionMessageUnnamedSender : title}: ${text.substring(header.end)}';
 }
 
-/// What other sessions wrote can land while the agent's question is still open,
-/// and doesn't answer it.
 dynamic newestBesidesSessionMessages(List<dynamic> messages) {
   for (final message in messages.reversed) {
     final sent = sessionMessageOf(message);

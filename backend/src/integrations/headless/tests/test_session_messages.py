@@ -1,9 +1,5 @@
-"""A message another agent session sends must not answer an open prompt.
-
-While a permission prompt or question is open, runners take the next user
-message as the reply. Another session can write at any time, so its message
-waits in the queue, unless it is explicitly the answer (which has no header).
-"""
+"""A message another agent session sends must not answer an open prompt
+(``protocol/session_messages.py``)."""
 
 from __future__ import annotations
 

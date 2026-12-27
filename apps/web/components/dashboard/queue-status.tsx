@@ -87,7 +87,6 @@ export interface QueuedMessageItem {
   steering?: boolean;
   /** Who queued it — set only in a session more than one person writes in. */
   author?: PrincipalResponse | null;
-  /** Set when another session sent it, not a person. */
   fromSessionTitle?: string | null;
 }
 

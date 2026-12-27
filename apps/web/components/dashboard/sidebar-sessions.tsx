@@ -267,9 +267,7 @@ interface SessionRowOptions {
   /** Where it runs, when that isn't clear from where the row is. */
   machineLabel?: string | null;
   folderLabel?: string | null;
-  /** Drawn under the session that started it. */
   underStarter?: boolean;
-  /** Set on a session with others under it. */
   fold?: { started: readonly AgentInstanceResponse[]; folded: boolean; onToggle: () => void };
 }
 
@@ -2044,8 +2042,6 @@ export function SidebarSessions({
     const foldedRollup = fold?.folded
       ? { ...rollupOf([instance, ...fold.started], livenessNow), count: fold.started.length }
       : null;
-    // Folded over the session in view, the row is highlighted as that
-    // session's own row would be.
     const isSelected =
       instance.id === selectedInstanceId ||
       (!!fold?.folded && fold.started.some((session) => session.id === selectedInstanceId));

@@ -715,7 +715,7 @@ def create_spawn_request_endpoint(
         check_worktree_request(request_metadata, machine)
         if starter is not None:
             claim_place_in_run(db, starter)
-            brief_new_session(request_metadata, starter, machine)
+            request_metadata = brief_new_session(request_metadata, starter, machine)
     except StartRefused as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail=str(exc)

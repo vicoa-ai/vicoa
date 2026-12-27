@@ -21,7 +21,6 @@ String _words(AppLocalizations l10n, SessionEvent event) => switch (event) {
       SessionEvent.recovered => l10n.sessionEventRecovered,
     };
 
-/// On one line, to follow the sender's title.
 String sessionMessageLine(AppLocalizations l10n, SessionMessage message) {
   final event = message.event;
   final line = firstLine(message.body);

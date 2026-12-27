@@ -31,7 +31,6 @@ from shared.database.models import AgentInstance, MachineSpawnRequest, Message
 from shared.database.session_messages import written_by_a_session
 from shared.websocket.connection_manager import MAX_WATCHES_PER_CONNECTION
 
-#: A starter's runner can watch no more than this.
 MAX_STARTED_SESSIONS = MAX_WATCHES_PER_CONNECTION
 
 

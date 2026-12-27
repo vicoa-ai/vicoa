@@ -3,8 +3,7 @@
 import { WorkingSpinner } from '@/components/dashboard/working-spinner';
 import type { RollupSession, WorkspaceRollup } from '@/lib/workspace/rollup';
 
-/** What the sessions behind a folded row are doing, and how many they are. The
- *  count keeps a column apart from the dot, so it never reads as an unread
+/** The count keeps a column apart from the dot, so it never reads as an unread
  *  count, and lines up from row to row. */
 export function RollupMarks({ rollup }: { rollup: WorkspaceRollup<RollupSession> }) {
   const { count, working, unread } = rollup;

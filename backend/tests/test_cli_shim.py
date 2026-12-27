@@ -79,8 +79,7 @@ def test_no_command_leaves_path_alone(
 
 
 @pytest.fixture
-def user_home(tmp_path: Path) -> Path:
-    """A home whose login files put another ``vicoa`` first on PATH."""
+def home_with_another_vicoa(tmp_path: Path) -> Path:
     home = tmp_path / "home"
     other = home / "other"
     other.mkdir(parents=True)
@@ -108,9 +107,9 @@ def _run(shell: str, home: Path, flags: str = "-lc", **extra: str) -> list[str]:
 @posix_only
 @pytest.mark.parametrize("shell", ["zsh", "bash"])
 def test_a_login_shell_runs_our_command_and_keeps_the_users_setup(
-    python_install: Path, user_home: Path, shell: str
+    python_install: Path, home_with_another_vicoa: Path, shell: str
 ) -> None:
-    ours, environment, on_path = _run(shell, user_home)
+    ours, environment, on_path = _run(shell, home_with_another_vicoa)
 
     assert ours == "own"
     assert environment.split()[0] == "yes"
@@ -120,22 +119,24 @@ def test_a_login_shell_runs_our_command_and_keeps_the_users_setup(
 @posix_only
 @pytest.mark.parametrize(("shell", "position"), [("zsh", 1), ("bash", 2)])
 def test_a_command_does_not_see_how_it_got_there(
-    python_install: Path, user_home: Path, shell: str, position: int
+    python_install: Path, home_with_another_vicoa: Path, shell: str, position: int
 ) -> None:
-    environment = _run(shell, user_home)[1]
+    environment = _run(shell, home_with_another_vicoa)[1]
 
     assert environment.split()[position] == "unset"
 
 
 @posix_only
 def test_a_users_own_zdotdir_is_used_and_handed_back(
-    python_install: Path, user_home: Path, tmp_path: Path
+    python_install: Path, home_with_another_vicoa: Path, tmp_path: Path
 ) -> None:
     dotfiles = tmp_path / "dot files"
     dotfiles.mkdir()
     (dotfiles / ".zshenv").write_text("export LOADED=theirs\n")
 
-    ours, environment = _run("zsh", user_home, "-c", ZDOTDIR=str(dotfiles))[:2]
+    ours, environment = _run(
+        "zsh", home_with_another_vicoa, "-c", ZDOTDIR=str(dotfiles)
+    )[:2]
 
     assert ours == "own"
     assert environment.startswith(f"theirs {dotfiles}")
@@ -144,13 +145,13 @@ def test_a_users_own_zdotdir_is_used_and_handed_back(
 @posix_only
 @pytest.mark.parametrize("shell", ["zsh", "bash"])
 def test_the_shell_codex_wraps_around_a_command_passes_it_on(
-    python_install: Path, user_home: Path, tmp_path: Path, shell: str
+    python_install: Path, home_with_another_vicoa: Path, tmp_path: Path, shell: str
 ) -> None:
     if shutil.which(shell) is None:
         pytest.skip(f"no {shell}")
     snapshot = tmp_path / "shell_snapshots" / "one.sh"
     snapshot.parent.mkdir()
-    snapshot.write_text(f'export PATH="{user_home / "other"}:$PATH"\n')
+    snapshot.write_text(f'export PATH="{home_with_another_vicoa / "other"}:$PATH"\n')
     # Codex sets its own overrides again after the snapshot, from the values
     # this shell started with.
     wrapped = f"""
@@ -159,7 +160,7 @@ def test_the_shell_codex_wraps_around_a_command_passes_it_on(
       export ZDOTDIR="$zdotdir" BASH_ENV="$bash_env"
       exec {shell} -c 'vicoa; env vicoa'
     """
-    env = {"HOME": str(user_home), "PATH": "/usr/bin:/bin"}
+    env = {"HOME": str(home_with_another_vicoa), "PATH": "/usr/bin:/bin"}
     env.update(cli_shim.codex_shell_env(env))
 
     done = subprocess.run(

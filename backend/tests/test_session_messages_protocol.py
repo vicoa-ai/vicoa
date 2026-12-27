@@ -1,5 +1,3 @@
-"""The header line that marks a message another agent session wrote."""
-
 import pytest
 
 from protocol.session_messages import (

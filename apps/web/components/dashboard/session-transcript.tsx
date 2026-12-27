@@ -198,8 +198,6 @@ function replyPreview(text: string): string | null {
   return previewLine(descriptionPreview(text.slice(0, 4 * PREVIEW_CHARS))) || null;
 }
 
-/** Word from another session of how something went, where a prompt says what to
- *  do. */
 function isReport(message: MessageResponse): boolean {
   return sessionMessageOf(message)?.isInstruction === false;
 }

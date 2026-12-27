@@ -752,8 +752,7 @@ class CodexNativeRunner:
         # A permission reply must resolve inline — the turn awaiting it is what
         # drains the queue, so enqueuing it behind that turn would deadlock the
         # single consumer. Clear its queued badge too (it was stamped queued if
-        # it landed while the row was ACTIVE). One with a session header is never
-        # a reply.
+        # it landed while the row was ACTIVE).
         answer = (
             Answer.NONE
             if has_session_header(content)

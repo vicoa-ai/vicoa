@@ -131,8 +131,6 @@ def sessions_below(db: Session, session: AgentInstance) -> list[RunMember]:
 
 
 def lock_run(db: Session, starter: AgentInstance) -> AgentInstance:
-    """So that two sessions starting at once can't both take the run's last free
-    place."""
     root = run_root(db, starter)
     return (
         db.query(AgentInstance)

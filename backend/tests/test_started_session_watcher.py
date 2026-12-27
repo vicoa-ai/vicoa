@@ -1,5 +1,3 @@
-"""What a session hears about the ones it started, and when it hears nothing."""
-
 from __future__ import annotations
 
 import json
@@ -159,7 +157,6 @@ class World:
         )
 
     def wait(self, seconds: float = SETTLE_SECONDS) -> list[str]:
-        """The events posted once this much time has gone by."""
         before = len(self.server.posted)
         self.now += seconds
         self.watcher._tell_what_is_owed()
@@ -270,7 +267,6 @@ class TestTurnEnd:
         world.frame(status="AWAITING_INPUT")
         assert world.wait(600) == []
 
-        # Asked again, it is waited for again.
         world.ask()
         world.frame(status="ACTIVE")
         world.message("Done.", id="m2")

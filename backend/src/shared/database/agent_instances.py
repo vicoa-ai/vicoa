@@ -103,7 +103,7 @@ def create_agent_instance(
 
 
 def _set_metadata(instance: AgentInstance, changes: dict[str, object]) -> None:
-    """Change these ``instance_metadata`` keys; ``None`` removes one."""
+    """``None`` removes a key."""
     metadata = instance.instance_metadata
     current = metadata if isinstance(metadata, dict) else {}
     changed = {
@@ -174,7 +174,7 @@ def note_stopped_with_starter(instance: AgentInstance) -> None:
 
 
 def stopped_with_starter_at(instance: AgentInstance) -> datetime | None:
-    """In UTC without saying so, like the columns it is compared with."""
+    """Naive UTC, like the columns it is compared with."""
     metadata = instance.instance_metadata
     noted = (
         metadata.get(STOPPED_WITH_STARTER_AT) if isinstance(metadata, dict) else None

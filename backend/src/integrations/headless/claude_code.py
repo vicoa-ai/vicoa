@@ -385,12 +385,10 @@ def setup_logging(session_id: str, console_output: bool = True, debug: bool = Fa
         logger.info(f"Logging to: {log_file}")
 
     # Route the loggers of the session WebSocket client and the watcher it feeds
-    # into the *same per-session log file* (never the UI). Their lines live
-    # under their own namespaces and otherwise vanish — a lost broadcast, a
-    # reconnect storm, or a wedged catch-up left no trace in the session log,
-    # which is exactly what made the "idle-session message swallow" so hard to
-    # see. Handlers are attached directly (not via root)
-    # and the logger is de-propagated so nothing double-prints elsewhere.
+    # into the per-session log file (never the UI): a lost broadcast, a reconnect
+    # storm or a wedged catch-up shows nowhere else. Handlers are attached
+    # directly (not via root) and the logger is de-propagated so nothing
+    # double-prints elsewhere.
     for name in ("vicoa.session_ws_client", "vicoa.started_session_watcher"):
         ws_logger = logging.getLogger(name)
         ws_logger.setLevel(logging.DEBUG if debug else logging.INFO)

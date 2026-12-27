@@ -30,8 +30,7 @@ export type BylineMessage = Pick<
   | 'sender_user_display_name'
 >;
 
-/** Another person's message, or another session's: never the server's copy of
- *  one sent from here. */
+/** Never the server's copy of a message sent from here. */
 export function isFromSomeoneElse(message: BylineMessage, viewerId: string | null): boolean {
   if (sessionMessageOf(message)) return true;
   return !!message.sender_user_id && !!viewerId && message.sender_user_id !== viewerId;

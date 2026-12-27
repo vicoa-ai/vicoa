@@ -398,7 +398,7 @@ class ArchivedSession(BaseModel):
 
 
 class AgentStatusResponse(AgentInstanceResponse):
-    #: Archived along with it, as sessions it started, with the task of each.
+    #: The sessions it started that were archived along with it.
     archived_below: list[ArchivedSession] = []
 
 

@@ -419,9 +419,8 @@ class Message(Base):
             "created_at",
             postgresql_where=text("sender_type = 'USER'"),
         ),
-        # The part of the rows above that another agent session wrote
-        # (protocol/session_messages.py), so that counting what a person typed
-        # can leave them out and still read only indexes. Built CONCURRENTLY,
+        # The rows above that another agent session wrote, so that counts of what a
+        # person typed can leave them out and stay index-only. Built CONCURRENTLY,
         # see migration 3f9a6d2b8c04.
         Index(
             "ix_messages_from_session_instance_created",

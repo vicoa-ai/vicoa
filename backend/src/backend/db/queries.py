@@ -1338,8 +1338,7 @@ def update_instance_status(
 def open_sessions_below(
     db: Session, starter: AgentInstance, user_id: UUID
 ) -> list[AgentInstance]:
-    """The open sessions ``starter`` started, and those started in turn, that
-    the caller may manage."""
+    """Only those the caller may manage."""
     return [
         session
         for member in sessions_below(db, starter)
@@ -1349,8 +1348,7 @@ def open_sessions_below(
     ]
 
 
-def archive_sessions(db: Session, sessions: Sequence[AgentInstance]) -> None:
-    """Commits, also when there are none."""
+def archive_and_commit(db: Session, sessions: Sequence[AgentInstance]) -> None:
     for session in sessions:
         session.status = AgentStatus.COMPLETED
         session.ended_at = datetime.now(timezone.utc)
@@ -1361,8 +1359,7 @@ def archive_sessions(db: Session, sessions: Sequence[AgentInstance]) -> None:
 def archive_sessions_below(
     db: Session, instance_id: UUID, user_id: UUID
 ) -> list[tuple[UUID, UUID | None]]:
-    """Archive the :func:`open_sessions_below` a session. Commits, and returns
-    the id and the linked task of each."""
+    """Commits. Returns the id and the linked task of each."""
     starter = get_managed_instance(db, instance_id, user_id)
     if starter is None:
         return []
@@ -1373,12 +1370,11 @@ def archive_sessions_below(
         if not found:
             break
         archived.extend((session.id, session.task_id) for session in found)
-        archive_sessions(db, found)
+        archive_and_commit(db, found)
     return archived
 
 
 def has_turn_to_interrupt(session: AgentInstance) -> bool:
-    """Whether its agent is working, or waits for the answer to a prompt."""
     waits_on_a_prompt = (
         session.status in (AgentStatus.AWAITING_INPUT, AgentStatus.REVIEWED)
         and noted_prompt_id(session) is not None

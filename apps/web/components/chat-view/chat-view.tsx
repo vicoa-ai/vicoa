@@ -1864,8 +1864,6 @@ export function ChatView({
   const arrivedRows = useArrivedRows(chatItems);
   const transcriptPrompts = useMemo(() => computeTranscriptPrompts(chatItems), [chatItems]);
 
-  // Following the bottom would scroll the line away from the reader who just
-  // clicked it.
   const toggleTranscriptItem = useCallback(
     (key: string) => {
       if (opensUnderItsLine(key) && !expandedToolItems.has(key)) setFollowBottom(false);

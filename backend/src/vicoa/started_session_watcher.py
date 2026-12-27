@@ -272,7 +272,6 @@ class _Started:
         return f"Its last reply:\n\n{shown}{rest}"
 
     def _limit_event(self, now: float) -> _Event | None:
-        """What to say of a turn that a full usage window ended."""
         if self.limited_until is None:
             until = project_rate_limited_until(self.metadata.get("usage"))
             last = _time((self.last_message or {}).get("created_at"))
@@ -347,7 +346,6 @@ class _Started:
 def _asked(
     prompt: Mapping[str, Any] | None, questions: list[Mapping[str, Any]]
 ) -> tuple[str, list[str]]:
-    """The question as asked, and the answers it offers."""
     if questions:
         asked = "\n\n".join(_question_text(question) for question in questions)
         options = [
@@ -438,13 +436,10 @@ def _time(raw: object) -> datetime | None:
 
 
 class StartedSessionWatcher:
-    """Follows the sessions ``session_id`` started and posts it their events.
-
-    ``connected``, ``on_other_session_frame`` and ``on_own_message`` are called
+    """``connected``, ``on_other_session_frame`` and ``on_own_message`` are called
     on the WebSocket reader's thread and only queue: everything else, HTTP
     included, happens on a thread of its own, started the first time there is
-    something to follow.
-    """
+    something to follow."""
 
     def __init__(
         self,
@@ -464,7 +459,6 @@ class StartedSessionWatcher:
         self._thread: threading.Thread | None = None
         self._sessions: dict[str, _Started] = {}
         self._told: set[str] = set()
-        #: Heard of, but not among the ones the server lists as started here.
         self._not_started_here: set[str] = set()
         self._reload_at: float | None = None
         self._liveness_known_from = 0.0

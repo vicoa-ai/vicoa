@@ -36,7 +36,7 @@ export function sessionsStartedBelow(
   return found;
 }
 
-/** Both lists as one. Of a session in both, `listed` has the newer word. */
+/** Of a session in both, `listed` has the newer word. */
 export function withListed(
   stored: readonly AgentInstanceResponse[],
   listed: readonly AgentInstanceResponse[],
@@ -44,8 +44,6 @@ export function withListed(
   return [...new Map([...stored, ...listed].map((session) => [session.id, session] as const)).values()];
 }
 
-/** Every session `id` started, in the order they began, open ones apart from
- *  closed ones. */
 export function openAndClosedBelow(
   id: string,
   sessions: readonly AgentInstanceResponse[],
@@ -59,24 +57,17 @@ export function openAndClosedBelow(
   };
 }
 
-/** In the middle of a turn, or coming up to begin one. */
 function isAtWork(session: AgentInstanceResponse): boolean {
   if (session.live_state === 'agent_stopped') return false;
   if (session.status === 'ACTIVE' || session.status === 'STARTING') return true;
   return !CLOSED_STATUSES.has(session.status) && !!session.instance_metadata?.open_prompt;
 }
 
-/** Whether to offer `Stop all work`: session `id` has open ones below it, and
- *  it or any of them is at work. */
 export function hasWorkToStop(id: string, sessions: readonly AgentInstanceResponse[]): boolean {
   const { open } = openAndClosedBelow(id, sessions);
   return open.length > 0 && [...sessions.filter((session) => session.id === id), ...open].some(isAtWork);
 }
 
-/**
- * Whether the session's agent is waiting on the user. A turn another session
- * began, and will hear the end of, leaves the session idle without that.
- */
 export function awaitsUser(session: WithMetadata & { status: string }): boolean {
   return session.status === 'AWAITING_INPUT' && session.instance_metadata?.quiet_turn_end !== true;
 }
@@ -135,8 +126,7 @@ export function groupStartedSessions(listed: readonly AgentInstanceResponse[]): 
   };
 }
 
-/** The folder a session runs in, when its starter's row doesn't tell: the
- *  worktree's name, else the folder's own. */
+/** The folder a session runs in, when its starter's row doesn't tell. */
 export function folderApart(
   session: AgentInstanceResponse,
   starter: AgentInstanceResponse,

@@ -93,9 +93,8 @@ export function useArchiveSession(archive: (id: string) => Promise<boolean>) {
       if (target.task_id && action !== 'leave' && !isDesktopLocal()) {
         checking.current = true;
         try {
-          // The sessions it started are archived with it.
-          const below = sessionsStartedBelow(target.id, recentInstances).map((session) => session.id);
-          context = await loadArchiveTaskContext(getBackendAPI(true), target.task_id, [target.id, ...below]);
+          const archivedWithIt = sessionsStartedBelow(target.id, recentInstances).map((session) => session.id);
+          context = await loadArchiveTaskContext(getBackendAPI(true), target.task_id, [target.id, ...archivedWithIt]);
         } catch (error) {
           // The archive does not touch the task, so not knowing about it costs
           // only the offer: archive without it.

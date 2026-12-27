@@ -84,7 +84,7 @@ function SessionInstruction({ message, createdAt, agentType, findQuery, isFindAc
   );
 }
 
-/** One line, laid out as a tool run is; the click that opens it shows the rest. */
+/** One line, laid out as a tool run is. */
 function SessionReport({
   message,
   createdAt,

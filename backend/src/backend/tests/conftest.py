@@ -220,7 +220,6 @@ def _block_real_email_providers(monkeypatch):
 
 @pytest.fixture
 def add_session(test_db, test_user, test_agent_type):
-    """Adds a session, started by another one when given that."""
     earlier = datetime.now(timezone.utc) - timedelta(hours=1)
 
     def _add(

@@ -1,5 +1,3 @@
-"""Sessions started by another session: who may, how many, what each is told."""
-
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
@@ -348,9 +346,8 @@ class TestLimit:
         test_db.add(away)
         test_db.commit()
         add_session(starter=starter, machine_id=away.id, last_heartbeat_at=long_ago)
-        # Another run of the same user.
+        # Other runs of the same user.
         add_session(starter=add_session())
-        # Started by the user, not part of any run.
         for _ in range(3):
             add_session()
 
@@ -567,8 +564,6 @@ class TestStartedSessions:
 
 
 class TestTurnEnds:
-    """Who is told that a turn ended. ``turn_ends`` has the rule."""
-
     @pytest.fixture(autouse=True)
     def notified(self, monkeypatch) -> list[UUID]:
         sent: list[UUID] = []
@@ -582,7 +577,6 @@ class TestTurnEnds:
 
     @pytest.fixture
     def follow(self) -> Iterator[Callable[..., None]]:
-        """Connect a session's runner and let it follow the ones it started."""
         made: list[Connection] = []
 
         def connect(session: AgentInstance, *started: AgentInstance) -> None:
@@ -605,7 +599,7 @@ class TestTurnEnds:
 
     @staticmethod
     def _end_turn(client, test_db, session: AgentInstance, reply="Done") -> dict:
-        """As headless Claude does. Returns the session's metadata after."""
+        """As headless Claude does."""
         message = create_agent_message(test_db, session.id, reply)
         test_db.commit()
         response = client.patch(

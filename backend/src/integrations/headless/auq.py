@@ -168,12 +168,9 @@ def is_persist_only_message(content: str) -> bool:
 
 
 def typed_answer(text: str) -> Dict[str, Any]:
-    """The reply payload for an answer typed as plain text.
-
-    It carries no ids, so the registry gives it to the oldest open question. The
+    """It carries no ids, so the registry gives it to the oldest open question. The
     text answers that question's first part; ``reshape_answers`` leaves any
-    further parts blank.
-    """
+    further parts blank."""
     return {
         "cancelled": False,
         "answers": [{"mode": "text", "text": text}],

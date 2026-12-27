@@ -1,5 +1,3 @@
-"""Stopping and archiving a session along with the ones it started."""
-
 from uuid import UUID, uuid4
 
 import pytest
@@ -15,7 +13,6 @@ INTERRUPT = '"setting": "interrupt"'
 
 @pytest.fixture
 def broadcasts(monkeypatch) -> list[tuple[str, str]]:
-    """(update type, session it is about), in the order they went out."""
     sent: list[tuple[str, str]] = []
 
     def _record(user_id: str, payload: dict, rooms: list[str]) -> None:
@@ -32,8 +29,6 @@ def broadcasts(monkeypatch) -> list[tuple[str, str]]:
 
 @pytest.fixture
 def written(test_db):
-    """What was written to a session, oldest first."""
-
     def _written(session: AgentInstance) -> list[Message]:
         return (
             test_db.query(Message)

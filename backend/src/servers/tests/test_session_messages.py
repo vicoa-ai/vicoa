@@ -1,5 +1,3 @@
-"""Messages one session sends to another: stored first, then read by someone."""
-
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID, uuid4

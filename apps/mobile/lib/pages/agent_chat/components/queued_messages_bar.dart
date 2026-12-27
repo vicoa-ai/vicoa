@@ -24,7 +24,6 @@ class QueuedMessageEntry {
   final String text;
   final bool steering;
 
-  /// The title of the agent session that sent it; null when a person did.
   final String? fromSessionTitle;
 }
 

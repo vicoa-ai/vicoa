@@ -49,21 +49,22 @@ def claim_place_in_run(db: Session, starter: AgentInstance) -> None:
 
 def brief_new_session(
     request_metadata: dict, starter: AgentInstance, machine: Machine
-) -> None:
-    """Changes ``request_metadata``, which the new session's daemon receives."""
+) -> dict:
+    briefed = dict(request_metadata)
     brief = started_session_brief(starter.id, starter.name)
     prompt = request_metadata.get("prompt")
     if _capable(machine, SYSTEM_PROMPT_CAPABILITY):
-        request_metadata["system_prompt"] = join_instructions(
+        briefed["system_prompt"] = join_instructions(
             request_metadata.get("system_prompt"), brief
         )
     elif prompt:
-        # This daemon drops instructions without a word.
+        # An older daemon silently drops ``system_prompt``.
         prompt = f"{brief}\n\n---\n\n{prompt}"
     if prompt:
-        request_metadata["prompt"] = format_session_message(
+        briefed["prompt"] = format_session_message(
             str(starter.id), starter.name, prompt
         )
+    return briefed
 
 
 def check_worktree_request(request_metadata: dict, machine: Machine) -> None:

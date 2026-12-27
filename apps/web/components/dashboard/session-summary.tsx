@@ -468,7 +468,6 @@ function SessionRow({
   id: string;
   title: string;
   agentTypeName: string | null;
-  /** Null when it isn't known. */
   status: string | null;
   trailing?: ReactNode;
   onOpenedBeside?: () => void;
@@ -493,8 +492,7 @@ function SessionRow({
 }
 
 const OPEN_SHOWN = 6;
-/** More closed ones than this are one line, until it is clicked. */
-const CLOSED_SHOWN = 3;
+const FOLD_CLOSED_ABOVE = 3;
 
 function StartedSessions({
   open,
@@ -541,7 +539,7 @@ function StartedSessions({
     </div>
   );
   const rest = open.slice(OPEN_SHOWN);
-  const folds = closed.length > CLOSED_SHOWN;
+  const folds = closed.length > FOLD_CLOSED_ABOVE;
   return (
     <FlipList
       listRef={listRef}

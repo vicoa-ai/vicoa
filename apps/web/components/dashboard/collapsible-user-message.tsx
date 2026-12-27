@@ -8,8 +8,8 @@ import { cn } from '@/lib/utils';
 // User messages can be arbitrarily long (pasted logs, specs, stack traces).
 // Collapse ones taller than COLLAPSED_MAX_HEIGHT_PX behind a bottom fade + a
 // chevron toggle — the web port of the mobile app's _CollapsibleUserMessage.
-// Only the text body collapses; the fade blends into the bubble's background
-// (`fade`; the user bubble's is `bg-muted`). ~250px ≈ 10 lines at text-sm/leading-relaxed.
+// Only the text body collapses; `fade` matches the bubble's background.
+// ~250px ≈ 10 lines at text-sm/leading-relaxed.
 const COLLAPSED_MAX_HEIGHT_PX = 250;
 
 export function CollapsibleUserMessage({

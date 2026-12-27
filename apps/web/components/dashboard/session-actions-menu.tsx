@@ -65,7 +65,6 @@ export interface SessionActionsConfig {
   onUnread?: () => void;
   showUnread?: boolean;
   onDelete?: () => void;
-  /** Set on a session with others below it, while any of them is at work. */
   onStopAllWork?: () => void;
   onResume?: () => void;
   showResume?: boolean;

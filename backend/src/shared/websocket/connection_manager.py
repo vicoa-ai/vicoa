@@ -150,7 +150,6 @@ class Connection:
             self.run_on_loop(lambda: self._put(frame))
 
     def run_on_loop(self, callback: Callable[[], object]) -> None:
-        """Now when already on that loop, soon when called from another thread."""
         loop = self.loop
         if loop is None or _running_loop_or_none() is loop:
             callback()
