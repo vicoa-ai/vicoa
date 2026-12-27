@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:vicoa/components/agent_type_icon/agent_type_icon_widget.dart';
 import 'package:vicoa/custom_code/utils/session_messages.dart';
 import 'package:vicoa/l10n/app_localizations.dart';
 import 'package:vicoa/l10n/app_localizations_en.dart';
 import 'package:vicoa/pages/agent_chat/components/session_message_row.dart';
 
-SessionMessage _message({SessionEvent? event, bool isInstruction = false, String? title = 'Fix login', String body = 'All tests pass.\n\nMerged.'}) =>
-    SessionMessage(fromSessionId: 's1', title: title, event: event, isAnswer: false, isInstruction: isInstruction, body: body);
+SessionMessage _message({SessionEvent? event, bool isInstruction = false, String? title = 'Fix login', String? agentType, String body = 'All tests pass.\n\nMerged.'}) =>
+    SessionMessage(fromSessionId: 's1', title: title, agentType: agentType, event: event, isAnswer: false, isInstruction: isInstruction, body: body);
 
 class _Host extends StatefulWidget {
   const _Host({super.key, required this.message, required this.onOpenSender});
@@ -24,7 +25,6 @@ class _HostState extends State<_Host> {
   @override
   Widget build(BuildContext context) => SessionMessageRow(
         message: widget.message,
-        senderAgentType: null,
         expanded: _expanded,
         onToggle: () => setState(() => _expanded = !_expanded),
         body: (_) => Text(widget.message.body),
@@ -48,6 +48,13 @@ void main() {
     expect(find.byIcon(Icons.keyboard_arrow_right_rounded), findsNothing);
     await tester.tap(find.text('Fix login'));
     expect(opened, 1);
+  });
+
+  testWidgets('is signed with the logo of the agent that sent it', (tester) async {
+    await _pump(tester, _message(agentType: 'codex'));
+    expect(find.byType(AgentTypeIconWidget), findsOneWidget);
+    await _pump(tester, _message());
+    expect(find.byType(AgentTypeIconWidget), findsNothing);
   });
 
   testWidgets('a report is one line that opens to the rest and folds again', (tester) async {

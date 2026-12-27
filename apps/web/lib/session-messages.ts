@@ -44,6 +44,7 @@ const SESSION_EVENTS: Record<SessionEvent, SessionEventStyle> = {
 export interface SessionMessage {
   fromSessionId: string;
   title: string | null;
+  agentTypeName: string | null;
   /** Something that happened to the sender, rather than something it wrote. */
   event: SessionEventStyle | null;
   isAnswer: boolean;
@@ -86,6 +87,7 @@ export function sessionMessageOf(
   if (typeof fromSessionId !== 'string') return null;
   const header = HEADER.exec(message.content);
   const title = metadata?.from_session_title ?? header?.[1];
+  const agentTypeName = metadata?.from_session_agent;
   const event = isSessionEvent(metadata?.session_event) ? SESSION_EVENTS[metadata.session_event] : null;
   const isAnswer = typeof metadata?.answers === 'string';
   const detail = metadata?.session_event_detail;
@@ -93,6 +95,7 @@ export function sessionMessageOf(
   return {
     fromSessionId,
     title: typeof title === 'string' && title ? title : null,
+    agentTypeName: typeof agentTypeName === 'string' && agentTypeName ? agentTypeName : null,
     event,
     isAnswer,
     isInstruction: isAnswer || metadata?.from_starter === true,

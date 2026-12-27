@@ -178,6 +178,7 @@ class TestDelivery:
         assert message.message_metadata == {
             "from_session_id": str(starter.id),
             "from_session_title": "Ship the plan",
+            "from_session_agent": starter.agent_type.name,
         }
         assert _status(test_db, worker) == AgentStatus.ACTIVE
         assert rpc.calls == []
@@ -476,6 +477,7 @@ class TestLaunchPrompt:
         assert message.message_metadata == {
             "from_session_id": str(starter.id),
             "from_session_title": "Ship the plan",
+            "from_session_agent": starter.agent_type.name,
         }
         assert titles == ["Build it"]
 

@@ -35,10 +35,11 @@ enum SessionEvent {
 }
 
 class SessionMessage {
-  const SessionMessage({required this.fromSessionId, required this.title, required this.event, required this.isAnswer, required this.isInstruction, required this.body});
+  const SessionMessage({required this.fromSessionId, required this.title, required this.agentType, required this.event, required this.isAnswer, required this.isInstruction, required this.body});
 
   final String fromSessionId;
   final String? title;
+  final String? agentType;
   final SessionEvent? event;
 
   final bool isAnswer;
@@ -70,6 +71,7 @@ SessionMessage? sessionMessageOf(dynamic message) {
   final content = message['content']?.toString() ?? '';
   final header = _header.firstMatch(content);
   final title = metadata['from_session_title'] ?? header?.group(1);
+  final agentType = metadata['from_session_agent'];
   final event = SessionEvent.named(metadata['session_event']);
   final isAnswer = metadata['answers'] is String;
   final detail = metadata['session_event_detail'];
@@ -77,6 +79,7 @@ SessionMessage? sessionMessageOf(dynamic message) {
   return SessionMessage(
     fromSessionId: fromSessionId,
     title: title is String && title.isNotEmpty ? title : null,
+    agentType: agentType is String && agentType.isNotEmpty ? agentType : null,
     event: event,
     isAnswer: isAnswer,
     isInstruction: isAnswer || metadata['from_starter'] == true,

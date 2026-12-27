@@ -45,10 +45,9 @@ Color sessionMessageSurface(BuildContext context) => FlutterFlowTheme.of(context
 /// messages do, since it does the same here, but only outlined, and signed. A
 /// report is one line, which opens to the rest.
 class SessionMessageRow extends StatelessWidget {
-  const SessionMessageRow({super.key, required this.message, required this.senderAgentType, required this.expanded, required this.onToggle, required this.body, required this.onOpenSender});
+  const SessionMessageRow({super.key, required this.message, required this.expanded, required this.onToggle, required this.body, required this.onOpenSender});
 
   final SessionMessage message;
-  final String? senderAgentType;
   final bool expanded;
   final VoidCallback onToggle;
   final WidgetBuilder body;
@@ -56,7 +55,7 @@ class SessionMessageRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final icon = _SenderIcon(agentType: senderAgentType);
+    final icon = _SenderIcon(agentType: message.agentType);
     final title = _SenderTitle(message: message, onOpen: onOpenSender);
     if (!message.isInstruction) return _SessionReport(message: message, icon: icon, title: title, expanded: expanded, onToggle: onToggle, body: body);
     return Padding(

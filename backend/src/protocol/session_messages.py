@@ -22,6 +22,9 @@ from typing import Final, NamedTuple
 
 FROM_SESSION_ID: Final = "from_session_id"
 FROM_SESSION_TITLE: Final = "from_session_title"
+#: Its agent type's name, for its logo. Kept with the message: clients list open
+#: sessions only, and the sender may be closed by the time this is read.
+FROM_SESSION_AGENT: Final = "from_session_agent"
 #: True when the sender started the session it writes to: what it sends is what
 #: to do, where anything else is word of how something went.
 FROM_STARTER: Final = "from_starter"

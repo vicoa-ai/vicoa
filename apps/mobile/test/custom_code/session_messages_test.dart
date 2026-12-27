@@ -19,6 +19,7 @@ void main() {
       final sent = sessionMessageOf(_sent('${_header}Tests pass.\n\nMerged.'))!;
       expect(sent.fromSessionId, _id);
       expect(sent.title, 'Fix login');
+      expect(sent.agentType, isNull);
       expect(sent.body, 'Tests pass.\n\nMerged.');
       expect(sent.event, isNull);
       expect(sent.isAnswer, isFalse);
@@ -26,8 +27,9 @@ void main() {
     });
 
     test('an answer has no header; the title comes from the metadata', () {
-      final sent = sessionMessageOf(_sent('Yes', metadata: {'from_session_title': 'Release', 'answers': 'm9'}))!;
+      final sent = sessionMessageOf(_sent('Yes', metadata: {'from_session_title': 'Release', 'from_session_agent': 'codex', 'answers': 'm9'}))!;
       expect(sent.title, 'Release');
+      expect(sent.agentType, 'codex');
       expect(sent.isAnswer, isTrue);
       expect(sent.isInstruction, isTrue);
       expect(sent.body, 'Yes');

@@ -1136,7 +1136,7 @@ def _written_by(
     if header is None:
         return None
     sender = (
-        db.query(AgentInstance.id, AgentInstance.name)
+        db.query(AgentInstance)
         .filter(
             AgentInstance.id == UUID(header.session_id),
             AgentInstance.user_id == UUID(user_id),
@@ -1145,7 +1145,7 @@ def _written_by(
     )
     if sender is None:
         return None
-    return sender_metadata(sender.id, sender.name, instance)
+    return sender_metadata(sender, instance)
 
 
 def resolve_spawn_agent_profile(user_id: str, agent_profile_id: str) -> dict | None:

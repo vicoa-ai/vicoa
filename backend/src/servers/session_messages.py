@@ -175,7 +175,7 @@ def _store_blocking(
         if answers is not None and answers != prompt_id:
             raise PromptClosed
 
-        metadata = sender_metadata(sender.id, sender.name, target)
+        metadata = sender_metadata(sender, target)
         if session_event is not None:
             metadata[SESSION_EVENT] = session_event
         if event_detail:

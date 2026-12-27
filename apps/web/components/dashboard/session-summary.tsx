@@ -602,7 +602,7 @@ function useStarter(
   }
   for (const message of instance.messages) {
     const sent = sessionMessageOf(message);
-    if (sent?.fromSessionId === id && sent.title) return { id, title: sent.title, agentTypeName: null };
+    if (sent?.fromSessionId === id && sent.title) return { id, title: sent.title, agentTypeName: sent.agentTypeName };
   }
   return { id, title: 'Another session', agentTypeName: null };
 }

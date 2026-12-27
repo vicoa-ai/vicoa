@@ -54,12 +54,6 @@ export function useAgentDashboard() {
   return context;
 }
 
-/** A session the dashboard has loaded. Null for one it hasn't, and on a public
- *  share page, which has no dashboard. */
-export function useListedSession(id: string): AgentInstanceResponse | null {
-  return useContext(AgentDashboardContext)?.recentInstances.find((session) => session.id === id) ?? null;
-}
-
 interface AgentDashboardProviderProps {
   children: ReactNode;
 }

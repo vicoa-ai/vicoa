@@ -1892,7 +1892,6 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
         padding: EdgeInsets.symmetric(horizontal: 16.0, vertical: sent.isInstruction ? 16.0 : 6.0),
         child: SessionMessageRow(
           message: sent,
-          senderAgentType: _agentTypeOf(sent.fromSessionId),
           expanded: _expandedToolGroups.contains(key),
           onToggle: () {
             _pinListItemPosition(messageIndex);
@@ -1922,13 +1921,6 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
         ),
       ),
     );
-  }
-
-  String? _agentTypeOf(String sessionId) {
-    for (final session in FFAppState().cachedAgentInstances) {
-      if (session is Map && session['id'] == sessionId) return session['agent_type_name']?.toString();
-    }
-    return null;
   }
 
   Widget _buildMessageContent(

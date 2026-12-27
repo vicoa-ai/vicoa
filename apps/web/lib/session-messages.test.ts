@@ -16,13 +16,14 @@ function message(content: string, metadata: Record<string, unknown> | null, send
 }
 
 const sent = (content: string, extra: Record<string, unknown> = {}) =>
-  message(content, { from_session_id: SENDER, from_session_title: 'Review the plan', ...extra });
+  message(content, { from_session_id: SENDER, from_session_title: 'Review the plan', from_session_agent: 'codex', ...extra });
 
 describe('sessionMessageOf', () => {
   it('reads the sender and drops the header line', () => {
     expect(sessionMessageOf(sent(`${HEADER}\nTwo issues.\n\nBoth in step 3.`))).toEqual({
       fromSessionId: SENDER,
       title: 'Review the plan',
+      agentTypeName: 'codex',
       event: null,
       isAnswer: false,
       isInstruction: false,

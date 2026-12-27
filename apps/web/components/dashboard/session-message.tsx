@@ -8,7 +8,6 @@ import { CollapsibleUserMessage } from '@/components/dashboard/collapsible-user-
 import { MessageActions, formatMessageTime } from '@/components/dashboard/message-actions';
 import { MessageMarkdown } from '@/components/ui/message-markdown';
 import { ReferenceLink } from '@/components/workspace/reference-link';
-import { useListedSession } from '@/lib/contexts/agent-dashboard-context';
 import { useChanged } from '@/lib/hooks/use-changed';
 import { firstLine, type SessionEventTone, type SessionMessage } from '@/lib/session-messages';
 import { isTextSelectionClick } from '@/lib/text-selection';
@@ -22,8 +21,7 @@ const TONE: Record<SessionEventTone, string> = {
 
 const FIND_RING = 'find-active-message ring-2 ring-amber-400 dark:ring-amber-500';
 
-function SenderIcon({ sessionId }: { sessionId: string }) {
-  const agentTypeName = useListedSession(sessionId)?.agent_type_name;
+function SenderIcon({ agentTypeName }: { agentTypeName: string | null }) {
   if (agentTypeName) return <AgentTypeIcon agentTypeName={agentTypeName} size={14} whiteForOpenAI />;
   return <MessageCircle className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />;
 }
@@ -64,7 +62,7 @@ function SessionInstruction({ message, createdAt, agentType, findQuery, isFindAc
       <div className="flex min-w-0 max-w-[85%] flex-col items-end gap-1.5">
         <span className="flex max-w-full items-center gap-1.5 px-1">
           <SenderTitle message={message} className="text-xs font-medium text-muted-foreground" />
-          <SenderIcon sessionId={message.fromSessionId} />
+          <SenderIcon agentTypeName={message.agentTypeName} />
         </span>
         <div
           className={cn(
@@ -129,7 +127,7 @@ function SessionReport({
           body !== '' && 'hover:bg-muted/40',
         )}
       >
-        <SenderIcon sessionId={message.fromSessionId} />
+        <SenderIcon agentTypeName={message.agentTypeName} />
         <SenderTitle message={message} className="max-w-[45%] shrink-0 text-foreground" />
         {body === '' ? (
           <span className={rest}>{line}</span>
