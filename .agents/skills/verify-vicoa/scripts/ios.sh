@@ -10,7 +10,7 @@
 #   ios.sh boot                       # create + boot a simulator (newest iOS runtime, an iPhone)
 #   ios.sh build --url URL [--env-json FILE]
 #                                     # debug simulator build of the checkout's apps/mobile, pointed
-#                                     # at URL (a stack-preview: http://127.0.0.1:<port>)
+#                                     # at URL (a stack-preview: $PREVIEW_LOOPBACK_URL)
 #   ios.sh install                    # fresh install (Keychain reset) and launch
 #   ios.sh doctor                     # read-only: simulator, app, backend, disk
 #   ios.sh udid                       # the simulator's UDID, for axe: $AXE tap --label X --udid "$(ios.sh udid)"

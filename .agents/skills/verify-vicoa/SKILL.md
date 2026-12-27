@@ -63,7 +63,7 @@ git worktree add --detach "$T/base" "$(git merge-base origin/main <head-sha>)"  
 
 ```bash
 SP=<this repo>/.agents/skills/stack-preview/scripts/stack-preview.sh
-$SP up --provider local --repo "$T/head"    # Postgres, servers and web on 127.0.0.1, owner Ada
+$SP up --provider local --repo "$T/head"    # Postgres, servers and web on this machine, owner Ada
 eval "$($SP env --repo "$T/head")"          # PREVIEW_URL, PREVIEW_BACKEND, PREVIEW_SERVER, DATABASE_URL, ...
 $SP status --repo "$T/head"                 # the doctor: every service up
 ```
@@ -156,7 +156,7 @@ I=scripts/ios.sh
 $SP up --provider local --auth supabase --repo "$T/head"   # the app signs in only with Supabase
 scripts/account.sh --repo "$T/head"   # the verification account's users row, before it signs in
 $I boot --repo "$T/head"       # a new simulator (newest iOS, an iPhone); opens Device Hub
-$I build --repo "$T/head" --url "$PREVIEW_URL" --env-json <file with SUPABASE_URL, SUPABASE_ANON_KEY>
+$I build --repo "$T/head" --url "$PREVIEW_LOOPBACK_URL" --env-json <file with SUPABASE_URL, SUPABASE_ANON_KEY>
 $I install --repo "$T/head"    # fresh install (Keychain reset) and launch
 $I doctor --repo "$T/head"     # simulator, built = head, URL compiled in, installed, backend, Device Hub, axe
 $I tree --repo "$T/head"       # what is on screen: labels and frames, as JSON
@@ -212,7 +212,7 @@ $I shot <name> --repo "$T/head" --out <evidence dir>
 ```bash
 A=scripts/android.sh
 $A boot --repo "$T/head"       # an emulator from an existing AVD, read-only, on its own port
-$A build --repo "$T/head" --url "$PREVIEW_URL" --env-json <file>
+$A build --repo "$T/head" --url "$PREVIEW_LOOPBACK_URL" --env-json <file>
 $A install --repo "$T/head"
 $A doctor --repo "$T/head"     # the same checks as ios, for the emulator
 $A tree --repo "$T/head"       # uiautomator dump (XML)
@@ -245,7 +245,7 @@ head as well:
 ```bash
 git worktree add --detach "$T/released" <that commit or tag>
 scripts/cli.sh --repo "$T/head" --client "$T/released" <the commands that reach the change>
-$I build --repo "$T/released" --url "$PREVIEW_URL" --env-json <file>   # then install and drive it as above
+$I build --repo "$T/released" --url "$PREVIEW_LOOPBACK_URL" --env-json <file>   # then install and drive it as above
 ```
 
 - Head's stack, the released client: drive what the old client does with the

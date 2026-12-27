@@ -31,8 +31,9 @@
 #                with Supabase. Signs in with a hosted Supabase project (SUPABASE_URL
 #                and SUPABASE_ANON_KEY from the environment); data stays in the preview DB.
 #   --provider   cloudflare (tried first by default), ngrok, or local: no tunnel; the
-#                preview lives at http://127.0.0.1:<port> on this machine only, for
-#                an agent checking its own work or an iOS simulator on this Mac.
+#                preview lives at http://<parent-dir>-<dir>.localhost:<port> on this
+#                machine only, for an agent checking its own work or an iOS simulator
+#                on this Mac.
 #   --viewer     also seed a second person, Bea (bea@example.com), for reviewing
 #                sharing and permissions. Builtin auth only. Without it the preview
 #                has just the owner, Ada. Once seeded, Bea stays in that database.
@@ -212,6 +213,14 @@ expected_services() {
   if [ "${TUNNEL_PROVIDER:-}" = local ]; then echo "proxy server backend web"; else echo "$SERVICES"; fi
 }
 
+# Cookies are kept per host whatever the port, so previews sharing 127.0.0.1 sign
+# each other out; *.localhost is always this machine. A DNS label holds 63 characters.
+local_host() {
+  local label
+  label=$(printf '%s' "$SLUG" | cut -c1-63 | sed 's/^-*//; s/-*$//')
+  echo "${label:-preview}.localhost"
+}
+
 # The realtime URL that goes with PUBLIC_URL: wss behind a tunnel, ws locally.
 ws_url() {
   case $PUBLIC_URL in
@@ -296,6 +305,7 @@ preview_vars() {
     "PREVIEW_REPO=$REPO" \
     "PREVIEW_STATE=$STATE" \
     "PREVIEW_URL=$PUBLIC_URL" \
+    "PREVIEW_LOOPBACK_URL=http://127.0.0.1:$PROXY_PORT" \
     "PREVIEW_BACKEND=http://127.0.0.1:$BACKEND_PORT" \
     "PREVIEW_SERVER=http://127.0.0.1:$SERVER_PORT" \
     "PREVIEW_BACKEND_PORT=$BACKEND_PORT" \
@@ -416,7 +426,7 @@ migrate() {
 start_tunnel() {
   local provider url
   if [ "$PROVIDER" = local ]; then
-    PUBLIC_URL="http://127.0.0.1:$PROXY_PORT" TUNNEL_PROVIDER=local CLIENT_IP_HEADER=""
+    PUBLIC_URL="http://$(local_host):$PROXY_PORT" TUNNEL_PROVIDER=local CLIENT_IP_HEADER=""
     return 0
   fi
   for provider in ${PROVIDER:-cloudflare ngrok}; do
@@ -745,7 +755,7 @@ print_result() { # STATUS MESSAGE
   printf '%s\n' \
     "* status: $1" \
     "* provider: ${TUNNEL_PROVIDER:-none}" \
-    "* local_url: http://127.0.0.1:$PROXY_PORT" \
+    "* local_url: $([ "${TUNNEL_PROVIDER:-}" = local ] && echo "$PUBLIC_URL" || echo "http://127.0.0.1:$PROXY_PORT")" \
     "* port: $PROXY_PORT" \
     "* pid: $(pid_of proxy)" \
     "* message: $2" \
