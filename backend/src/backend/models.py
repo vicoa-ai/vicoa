@@ -1487,8 +1487,9 @@ class AutomationResponse(BaseModel):
     id: UUID
     title: str
     prompt: str
-    # None only on someone else's automation (see `owner` below): the row is
-    # read-only to them and carries nothing that locates the author's machine.
+    # None once its machine was removed (which also pauses it), and always on
+    # someone else's automation (see `owner` below): that row is read-only and
+    # carries nothing that locates the machine.
     machine_id: UUID | None
     directory: str
     worktree: dict | None = None

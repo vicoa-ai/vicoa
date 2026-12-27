@@ -6,16 +6,20 @@ the whole setup flow down with a traceback. A plan-capacity refusal has to wind
 the daemon down with a message the user can act on, and — unlike a 401 — must
 leave the credential alone, because signing in again fixes nothing.
 
-Pure unit tests: no DB, no real network, no state-file writes.
+Unit tests: no DB, no real network, and never the real ~/.vicoa state file.
 """
 
 from __future__ import annotations
 
+import sys
+
 import pytest
 import requests
 
+from vicoa import machine_daemon as md
 from vicoa.agent_install import AgentInstaller
 from vicoa.machine_daemon import MachineDaemon
+from vicoa.machine_state import write_daemon_entry
 from vicoa.sdk.exceptions import MachineLimitReached
 
 
@@ -203,46 +207,68 @@ def test_a_successful_register_clears_the_stamp(
     assert stamped[-1]["machine_limit_detail"] is None
 
 
-class TestSpawnGate:
-    """`ensure_background_daemon_running` must not re-spawn into the same
-    refusal. A CLI-spawned daemon runs with stdout at DEVNULL, so a retry loop
-    here would be both silent to the user and a stream of 402s at the server.
-    """
+BASE_URL = "https://api.example.com"
+EARLIER = "2026-11-01T00:00:00+00:00"
+AGAIN = "2026-12-27T00:00:00+00:00"
 
-    def _state(self, tmp_path, entry: dict):
-        """Written through the real writer so the test cannot drift from the
-        on-disk schema."""
-        from vicoa.machine_state import write_daemon_entry
 
-        path = tmp_path / "daemon_state.json"
-        write_daemon_entry("https://api.example.com", entry, path)
-        return path
-
-    def test_a_stamped_limit_stops_the_spawn(self, tmp_path, monkeypatch) -> None:
-        from vicoa import machine_daemon as md
-
-        state = self._state(tmp_path, {"machine_limit_at": "2026-11-01T00:00:00+00:00"})
+class TestStartingAfterARefusal:
+    @pytest.fixture
+    def start(self, tmp_path, monkeypatch):
+        """Starts a stand-in daemon that writes ``answer`` to the state file."""
         monkeypatch.setattr(md, "migrate_legacy_flat_state", lambda *a, **k: None)
         monkeypatch.setattr(md, "_reset_state_on_identity_change", lambda *a, **k: None)
+        monkeypatch.setattr(md, "MACHINE_LIMIT_ANSWER_TIMEOUT_SECONDS", 10.0)
+        state = tmp_path / "daemon_state.json"
 
-        result = md.ensure_background_daemon_running(
-            api_key="k", base_url="https://api.example.com", state_path=state
-        )
+        def run(entry: dict, answer: dict | None) -> md.DaemonStartResult:
+            write_daemon_entry(BASE_URL, entry, state)
+            script = (
+                ""
+                if answer is None
+                else (
+                    "import time; from pathlib import Path;"
+                    "from vicoa.machine_state import update_daemon_entry;"
+                    "time.sleep(0.2);"
+                    f"update_daemon_entry({BASE_URL!r}, {answer!r}, Path({str(state)!r}))"
+                )
+            )
+            monkeypatch.setattr(
+                md, "build_daemon_command", lambda **k: [sys.executable, "-c", script]
+            )
+            return md.ensure_background_daemon_running(
+                api_key="k", base_url=BASE_URL, state_path=state
+            )
+
+        return run
+
+    def test_connects_once_the_plan_has_room(self, start) -> None:
+        answer = {"machine_id": "m1", "machine_limit_at": None}
+        result = start({"machine_limit_at": EARLIER}, answer)
+        assert result is md.DaemonStartResult.SPAWNED
+
+    def test_says_so_when_the_plan_is_still_full(self, start) -> None:
+        answer = {"daemon_pid": None, "machine_limit_at": AGAIN}
+        result = start({"machine_limit_at": EARLIER}, answer)
         assert result is md.DaemonStartResult.MACHINE_LIMIT
 
-    def test_no_stamp_spawns_as_usual(self, tmp_path, monkeypatch) -> None:
-        from vicoa import machine_daemon as md
+    def test_a_daemon_that_dies_without_an_answer_is_not_a_refusal(self, start) -> None:
+        result = start({"machine_limit_at": EARLIER}, None)
+        assert result is md.DaemonStartResult.SPAWNED
 
-        state = self._state(tmp_path, {})
-        monkeypatch.setattr(md, "migrate_legacy_flat_state", lambda *a, **k: None)
-        monkeypatch.setattr(md, "_reset_state_on_identity_change", lambda *a, **k: None)
-        monkeypatch.setattr(md, "find_running_daemon_pid", lambda *a, **k: None)
-        monkeypatch.setattr(md, "build_daemon_command", lambda **k: ["true"])
+    def test_does_not_hold_up_the_session_for_a_slow_answer(
+        self, start, monkeypatch
+    ) -> None:
+        monkeypatch.setattr(md, "MACHINE_LIMIT_ANSWER_TIMEOUT_SECONDS", 0.0)
+        result = start({"machine_limit_at": EARLIER}, {"machine_limit_at": AGAIN})
+        assert result is md.DaemonStartResult.SPAWNED
 
-        result = md.ensure_background_daemon_running(
-            api_key="k", base_url="https://api.example.com", state_path=state
-        )
-        assert result is not md.DaemonStartResult.MACHINE_LIMIT
+    def test_a_first_start_does_not_wait(self, start, monkeypatch) -> None:
+        def never(*args: object) -> bool:
+            raise AssertionError("waited for an answer")
+
+        monkeypatch.setattr(md, "_refused_again", never)
+        assert start({}, None) is md.DaemonStartResult.SPAWNED
 
 
 class TestTheMessage:

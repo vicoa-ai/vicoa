@@ -172,7 +172,7 @@ def _denial_reason(resource: LimitedResource, limit: int) -> str:
     # would be the second or third "upgrade" in the same breath.
     if limit == 1:
         return f"Your plan includes 1 {resource.noun}, and it's already in use."
-    return f"You've used all {limit} {resource.noun}s your plan includes."
+    return f"Your plan includes {limit} {resource.noun}s, and they're all in use."
 
 
 def check_limit(db: Session, user_id: UUID, key: str, *, requested: int = 1) -> None:

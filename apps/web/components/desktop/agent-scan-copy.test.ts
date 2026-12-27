@@ -72,7 +72,6 @@ describe('agent scan copy', () => {
     for (const reason of [
       'not_started',
       'not_connected',
-      'machine_limit',
       'auth_failed',
       'not_desktop',
     ] as const) {

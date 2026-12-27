@@ -5,10 +5,12 @@ import { ChevronDown, Loader2, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Collapse } from '@/components/ui/collapse';
 import { DrawnCheck } from '@/components/ui/drawn-check';
+import { openUpgradeDialog, UpgradeDialog } from '@/components/billing/upgrade-dialog';
 import { AgentInstallChoices, AgentInstallSteps } from '@/components/dashboard/agent-install';
 import { AgentTypeIcon } from '@/components/dashboard/agent-type-icon';
 import { ReportIssueDialog } from '@/components/dashboard/report-issue-dialog';
 import { daemonReport } from '@/components/desktop/daemon-offline-notice';
+import { MachineLimitPrompt } from '@/components/desktop/machine-limit-prompt';
 import { AGENT_CATALOG_FALLBACK } from '@/lib/agent-catalog';
 import { getBackendAPI, type MachineSummary } from '@/lib/backend-api';
 import {
@@ -33,6 +35,7 @@ import {
   trackScanViewed,
 } from '@/lib/desktop-telemetry';
 import { getAppVersion } from '@/lib/desktop-updates';
+import { useMachineLimitRecovery } from '@/lib/hooks/use-machine-limit-recovery';
 import { cn } from '@/lib/utils';
 
 /**
@@ -62,17 +65,15 @@ const STUCK_TIMEOUT_MS = 30_000;
 /** Poll cadence while waiting for the daemon to finish cloud registration. */
 const POLL_INTERVAL_MS = 2000;
 
+/** A full plan has a prompt of its own (`MachineLimitPrompt`). */
+type HeadingReason = Exclude<ScanStuckReason, 'machine_limit'>;
+
 /**
  * Copy for a step that has stopped waiting. Each one says what is going on
  * and what the user can do; skipping is always on screen next to it.
  */
-function stuckHeading(reason: ScanStuckReason): { title: string; body: string } {
+function stuckHeading(reason: HeadingReason): { title: string; body: string } {
   switch (reason) {
-    case 'machine_limit':
-      return {
-        title: 'Upgrade to connect this computer',
-        body: 'Your plan has no room for another computer, so Vicoa can\'t check which AI agents are on this one. Free up a machine in Settings → Machines, or upgrade to connect this one.',
-      };
     case 'auth_failed':
       return {
         title: 'Sign in again to connect this computer',
@@ -113,7 +114,7 @@ export function headingFor(
   phase: ScanPhase,
   installedCount: number,
   canRefresh: boolean,
-  stuckReason: ScanStuckReason = 'not_started'
+  stuckReason: HeadingReason = 'not_started'
 ): { title: string; body: string } {
   if (phase === 'stuck') return stuckHeading(stuckReason);
 
@@ -263,6 +264,7 @@ export function AgentScanStep({
     waitedTooLong,
   });
   const stuckReason = daemonFailed ? 'not_started' : wait?.reason;
+  const planFull = phase === 'stuck' && stuckReason === 'machine_limit';
 
   useEffect(() => {
     trackScanViewed();
@@ -364,6 +366,7 @@ export function AgentScanStep({
     setScanEpoch((n) => n + 1);
     void restartDesktopDaemon();
   }, []);
+  useMachineLimitRecovery({ surface: 'setup', reconnect: retry });
 
   const openReport = async () =>
     setReport(daemonReport(daemonState.failure, daemonState.error, await getAppVersion()));
@@ -395,29 +398,50 @@ export function AgentScanStep({
   }, [machine, refreshing, installedCount, rescan]);
 
   const canRefresh = machineSupportsAgentScan(machine);
-  const heading = headingFor(phase, installedCount, canRefresh, stuckReason);
+  const heading = headingFor(
+    phase,
+    installedCount,
+    canRefresh,
+    stuckReason === 'machine_limit' ? undefined : stuckReason
+  );
   const os = installOsForPlatform(machine?.platform);
+
+  // One button, not a "Skip" beside "Continue": both would do the same thing. It
+  // always advances, so this step can't trap anyone.
+  const continueButton = (
+    <Button
+      onClick={() => onContinue(installedCount === 0, installedCount)}
+      disabled={continuing}
+      className={planFull ? '-ml-3 text-muted-foreground' : 'min-w-[140px]'}
+      variant={planFull ? 'ghost' : installedCount > 0 ? 'default' : 'secondary'}
+    >
+      {continuing && <Loader2 className="animate-spin" />}
+      {installedCount > 0 ? 'Continue' : "I'll do this later"}
+    </Button>
+  );
 
   return (
     <div className="mx-auto flex min-h-0 w-full max-w-xl flex-1 flex-col justify-center gap-5 px-6 py-8">
-      <div className="space-y-2">
-        <div className="flex items-center gap-3">
-          {phase === 'found' && installedCount > 0 && (
-            <span
-              aria-hidden
-              className="motion-pop-in flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-500/15"
-            >
-              <DrawnCheck className="h-4 w-4 text-emerald-500" strokeWidth={2.5} />
-            </span>
-          )}
-          <h1 key={heading.title} className="motion-swap-in text-2xl font-semibold text-foreground">
-            {heading.title}
-          </h1>
+      {!planFull && (
+        <div className="space-y-2">
+          <div className="flex items-center gap-3">
+            {phase === 'found' && installedCount > 0 && (
+              <span
+                aria-hidden
+                className="motion-pop-in flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-500/15"
+              >
+                <DrawnCheck className="h-4 w-4 text-emerald-500" strokeWidth={2.5} />
+              </span>
+            )}
+            <h1 key={heading.title} className="motion-swap-in text-2xl font-semibold text-foreground">
+              {heading.title}
+            </h1>
+          </div>
+          <p key={heading.body} className="motion-swap-in text-sm leading-relaxed text-muted-foreground">
+            {heading.body}
+          </p>
         </div>
-        <p key={heading.body} className="motion-swap-in text-sm leading-relaxed text-muted-foreground">
-          {heading.body}
-        </p>
-      </div>
+      )}
 
       {phase === 'found' && installedCount === 0 && (
         <p className="text-xs text-muted-foreground">None found on this computer yet</p>
@@ -442,11 +466,20 @@ export function AgentScanStep({
             onInstalled={rescan}
           />
         </div>
-      ) : phase === 'stuck' ? (
-        // The server's own sentence (which limit, how many machines), quoted
-        // as is. The heading already says what to do, so nothing else goes here.
-        wait?.detail ? <p className="text-sm text-foreground/90">{wait.detail}</p> : null
-      ) : (
+      ) : planFull ? (
+        <MachineLimitPrompt
+          surface="setup"
+          detail={wait?.detail ?? ''}
+          onGetPro={() => openUpgradeDialog('desktop_setup')}
+          heading={({ title, body }) => (
+            <div className="space-y-2">
+              <h1 className="text-2xl font-semibold text-foreground">{title}</h1>
+              <p className="text-sm leading-relaxed text-muted-foreground">{body}</p>
+            </div>
+          )}
+          later={continueButton}
+        />
+      ) : phase === 'stuck' ? null : (
       <div className="relative flex min-h-0 flex-col">
         <div
           className={cn(
@@ -471,43 +504,35 @@ export function AgentScanStep({
       </div>
       )}
 
-      {/* One button, not two. A "Skip" beside "Continue" did the identical
-          thing when nothing was found, and meant nothing once something was —
-          so the label carries the situation instead. It always advances, so
-          this step can never trap anyone. */}
-      <div className="flex items-center justify-end gap-3">
-        {phase === 'found' && canRefresh && (
-          <Button
-            variant="ghost"
-            onClick={refresh}
-            disabled={refreshing}
-            className="-ml-3 mr-auto text-muted-foreground"
-          >
-            <RefreshCw className={cn('h-3.5 w-3.5', refreshing && 'animate-spin')} />
-            {refreshing ? 'Refreshing…' : 'Refresh'}
-          </Button>
-        )}
-        {daemonFailed && phase === 'stuck' && (
-          <Button variant="ghost" onClick={() => void openReport()}>
-            Report issue
-          </Button>
-        )}
-        {phase === 'stuck' && stuckReason !== 'not_desktop' && (
-          <Button variant="outline" onClick={retry}>
-            <RefreshCw className="h-3.5 w-3.5" />
-            Try again
-          </Button>
-        )}
-        <Button
-          onClick={() => onContinue(installedCount === 0, installedCount)}
-          disabled={continuing}
-          className="min-w-[140px]"
-          variant={installedCount > 0 ? 'default' : 'secondary'}
-        >
-          {continuing && <Loader2 className="animate-spin" />}
-          {installedCount > 0 ? 'Continue' : "I'll do this later"}
-        </Button>
-      </div>
+      {!planFull && (
+        <div className="flex items-center justify-end gap-3">
+          {phase === 'found' && canRefresh && (
+            <Button
+              variant="ghost"
+              onClick={refresh}
+              disabled={refreshing}
+              className="-ml-3 mr-auto text-muted-foreground"
+            >
+              <RefreshCw className={cn('h-3.5 w-3.5', refreshing && 'animate-spin')} />
+              {refreshing ? 'Refreshing…' : 'Refresh'}
+            </Button>
+          )}
+          {daemonFailed && phase === 'stuck' && (
+            <Button variant="ghost" onClick={() => void openReport()}>
+              Report issue
+            </Button>
+          )}
+          {phase === 'stuck' && stuckReason !== 'not_desktop' && (
+            <Button variant="outline" onClick={retry}>
+              <RefreshCw className="h-3.5 w-3.5" />
+              Try again
+            </Button>
+          )}
+          {continueButton}
+        </div>
+      )}
+      {/* Setup is outside the dashboard shell, which mounts it everywhere else. */}
+      <UpgradeDialog offerSeats={false} />
       {report !== null && (
         <ReportIssueDialog open initialMessage={report} onOpenChange={() => setReport(null)} />
       )}

@@ -6,9 +6,8 @@
  * the status comes from polling that daemon's own `/healthz`. The web build
  * has no bridge, so every consumer no-ops there.
  *
- * `detail` is the server's own sentence for a refused link. It is shown
- * verbatim — only the server knows which limit was hit and what the plan
- * allows, so rewording it here would eventually lie.
+ * `detail` is the server's own sentence for a refused link, shown when the
+ * plan's numbers (`GET /limits`) can't be read.
  */
 
 import { useSyncExternalStore } from 'react';

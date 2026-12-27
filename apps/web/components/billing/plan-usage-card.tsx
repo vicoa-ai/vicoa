@@ -15,19 +15,15 @@
  * than what it tells you.
  */
 
-import useSWR from 'swr';
-import { getBackendAPI, type LimitStatus } from '@/lib/backend-api';
-
-const LIMITS_KEY = 'plan-limits';
+import type { LimitStatus } from '@/lib/backend-api';
+import { usePlanLimits } from '@/lib/plan-limits';
 
 function usageLine(row: LimitStatus): string {
   return `${row.used} of ${row.limit}`;
 }
 
 export function PlanUsageCard({ className }: { className?: string }) {
-  const { data } = useSWR(LIMITS_KEY, () => getBackendAPI().getLimits());
-
-  const capped = (data?.limits ?? []).filter((row) => !row.unlimited && row.limit !== null);
+  const capped = (usePlanLimits()?.limits ?? []).filter((row) => !row.unlimited && row.limit !== null);
   if (capped.length === 0) return null;
 
   return (

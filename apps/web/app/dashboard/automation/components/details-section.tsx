@@ -234,7 +234,9 @@ export function DetailsSection({
                       />
                     </>
                   ) : (
-                    <span className="text-muted-foreground">No machines</span>
+                    <span className="text-muted-foreground">
+                      {machines.length === 0 ? 'No machines' : 'Choose machine'}
+                    </span>
                   )}
                   <ChevronDown className="h-3.5 w-3.5 flex-shrink-0 opacity-60" />
                 </button>

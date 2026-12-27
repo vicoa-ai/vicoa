@@ -113,7 +113,7 @@ export function PricingCards({
     'Mobile & web remote control',
     '40+ coding agents',
     'Bring your own subscriptions & API keys',
-    '1 remote machine',
+    '2 remote machines',
     '10 automations',
     'Community support',
   ];
@@ -273,7 +273,7 @@ export function PricingCards({
           <CardHeader className="pb-0">
             <CardTitle className="text-2xl mb-0">Free</CardTitle>
             <p className="text-sm text-muted-foreground">
-              Everything you need to run agents on your machine.
+              Everything you need to run agents on your machines.
             </p>
           </CardHeader>
 

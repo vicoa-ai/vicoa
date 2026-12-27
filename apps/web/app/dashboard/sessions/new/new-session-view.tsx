@@ -1246,6 +1246,17 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
     void loadMachines();
   }, [machines.length, selectedMachineId, isLoadingMachines, loadMachines]);
 
+  // The plan refused this computer, so the page opened on another machine.
+  // Once it connects, choose again, unless the chosen machine can be used.
+  const wasRefusedRef = useRef(false);
+  const currentMachineOffline = !currentMachine || !isMachineOnline(currentMachine);
+  useEffect(() => {
+    if (daemonState.status === 'machine_limit') wasRefusedRef.current = true;
+    if (!wasRefusedRef.current || daemonState.status !== 'connected' || machineState !== 'online') return;
+    wasRefusedRef.current = false;
+    if (currentMachineOffline) void loadMachines();
+  }, [daemonState.status, machineState, currentMachineOffline, loadMachines]);
+
   // Liveness clock. `isMachineOnline` is a function of elapsed time since the
   // last heartbeat, and the backend emits NO event when a daemon goes offline —
   // it simply stops beating. Without a periodic re-render the online dot would

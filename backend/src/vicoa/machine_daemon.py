@@ -123,6 +123,7 @@ DEFAULT_HEARTBEAT_INTERVAL_SECONDS = 30
 # but successful spawn reads as a timeout to the caller.
 REGISTRATION_WAIT_SECONDS = 24.0
 REQUEST_TIMEOUT_SECONDS = 15
+MACHINE_LIMIT_ANSWER_TIMEOUT_SECONDS = 5.0
 
 # Opaque CLI keys expire in ~90 days; the server only extends one with <7 days
 # left. Checking every ~3 days lands ~2 renewal attempts inside that window well
@@ -871,13 +872,37 @@ def machine_limit_message(detail: str, upgrade_url: str = "") -> str:
     return "\n".join(lines)
 
 
+def _refused_again(
+    base_url: str,
+    earlier_refusal: str,
+    process: subprocess.Popen[Any],
+    state_path: Path,
+) -> bool:
+    """Waits for the spawned daemon to stamp the state file again, or to clear the
+    stamp by registering. No answer in time counts as "no"."""
+    deadline = time.monotonic() + MACHINE_LIMIT_ANSWER_TIMEOUT_SECONDS
+    while time.monotonic() < deadline:
+        # Before the read: a daemon that is refused stamps the file, then exits.
+        exited = process.poll() is not None
+        entry = read_daemon_entry(base_url, state_path)
+        # An entry caught half-written reads as empty, which says nothing.
+        if entry:
+            stamp = entry.get("machine_limit_at")
+            if stamp != earlier_refusal:
+                return bool(stamp)
+        if exited:
+            return False
+        time.sleep(0.1)
+    return False
+
+
 class DaemonStartResult(enum.Enum):
     """Outcome of ``ensure_background_daemon_running``.
 
     Replaces the old bool so the foreground caller can distinguish a
-    deliberately-not-spawned dead credential (``AUTH_INVALID``) or a plan with
-    no room for this host (``MACHINE_LIMIT``) from a normal spawn/skip, and say
-    so once instead of spawning a daemon that will be refused again.
+    deliberately-not-spawned dead credential (``AUTH_INVALID``) or a plan that
+    still has no room for this host (``MACHINE_LIMIT``) from a normal
+    spawn/skip, and say so.
     """
 
     SPAWNED = "spawned"
@@ -919,14 +944,6 @@ def ensure_background_daemon_running(
     ) == api_key_fingerprint(api_key):
         return DaemonStartResult.AUTH_INVALID
 
-    # Same idea for a full plan: a previous daemon was refused registration and
-    # nulled its PID. Re-spawning would just be refused again — silently, since
-    # a spawned daemon's stdout goes to DEVNULL — so stop here and let the
-    # caller say why. Unlike a dead credential this is not about the key, so it
-    # is not fingerprint-gated: the next successful register clears the stamp.
-    if entry.get("machine_limit_at"):
-        return DaemonStartResult.MACHINE_LIMIT
-
     running_pid = find_running_daemon_pid(base_url, state_path)
     if running_pid is not None:
         return DaemonStartResult.ALREADY_RUNNING
@@ -948,6 +965,15 @@ def ensure_background_daemon_running(
 
     process = subprocess.Popen(command, **popen_kwargs)
     update_daemon_entry(base_url, {"daemon_pid": process.pid}, state_path)
+
+    # An earlier daemon found the plan full. Only the server knows whether that
+    # still holds, and a refusal would be silent: the daemon's stdout goes to
+    # DEVNULL.
+    earlier_refusal = entry.get("machine_limit_at")
+    if earlier_refusal and _refused_again(
+        base_url, earlier_refusal, process, state_path
+    ):
+        return DaemonStartResult.MACHINE_LIMIT
     return DaemonStartResult.SPAWNED
 
 
@@ -2725,7 +2751,7 @@ class MachineDaemon:
         *,
         request_id: str,
         session_id: str,
-        process: subprocess.Popen[bytes],
+        process: subprocess.Popen[Any],
     ) -> None:
         """Monitor a running headless process and report its completion status."""
         try:
@@ -4621,7 +4647,7 @@ class MachineDaemon:
     def _wait_for_registration(
         self,
         session_id: str,
-        process: subprocess.Popen[bytes],
+        process: subprocess.Popen[Any],
         *,
         timeout: float = REGISTRATION_WAIT_SECONDS,
         interval: float = 0.1,
@@ -4718,7 +4744,7 @@ class MachineDaemon:
 
     def _wait_for_process_ready(
         self,
-        process: subprocess.Popen[bytes],
+        process: subprocess.Popen[Any],
         *,
         timeout: float = 5.0,
         interval: float = 0.1,

@@ -60,6 +60,7 @@ export interface ScanPayload {
 export type ImportHiddenReason = 'no_agent' | 'unsupported' | 'nothing_found' | 'failed' | 'slow';
 /** Where the user started an import of past sessions. */
 export type SessionImportEntry = 'onboarding' | 'project_menu' | 'machines';
+export type MachineLimitSurface = 'setup' | 'dialog';
 
 /**
  * The event catalog: name → payload shape.
@@ -138,6 +139,13 @@ type EventMap = {
     error_code?: string;
   };
   desktop_onboarding_completed: { installed_count: number };
+
+  // ── The plan has no room for this computer. The upgrade path in between is
+  //    `upgrade_page_viewed` → `checkout_started` → `checkout_completed`, by `entry`.
+  machine_limit_shown: { surface: MachineLimitSurface };
+  machine_limit_machine_removed: { surface: MachineLimitSurface };
+  /** It connected after all: a machine was removed, or the plan was upgraded. */
+  machine_limit_cleared: { surface: MachineLimitSurface };
 
   // ── Shared business events (existing names, split by the `source` super
   //    property rather than by a name prefix) ────────────────────────────────
@@ -382,6 +390,20 @@ export function trackScanRescanned(installedCount: number): void {
 
 export function trackScanContinued(skipped: boolean): void {
   capture('desktop_onboarding_scan_continued', { skipped });
+}
+
+// ── Machine limit ───────────────────────────────────────────────────────────
+
+export function trackMachineLimitShown(surface: MachineLimitSurface): void {
+  capture('machine_limit_shown', { surface });
+}
+
+export function trackMachineLimitMachineRemoved(surface: MachineLimitSurface): void {
+  capture('machine_limit_machine_removed', { surface });
+}
+
+export function trackMachineLimitCleared(surface: MachineLimitSurface): void {
+  capture('machine_limit_cleared', { surface });
 }
 
 // ── Past sessions ───────────────────────────────────────────────────────────

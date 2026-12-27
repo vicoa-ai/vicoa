@@ -16,6 +16,7 @@ function render(cause: Props['cause'], props: Partial<Props> = {}): string {
       restartFailed={false}
       onRestart={() => {}}
       onReport={() => {}}
+      onSeeOptions={() => {}}
       {...props}
     />,
   );
@@ -47,6 +48,12 @@ describe('DaemonOfflineNoticeView', () => {
 
   it('offers no restart for a rejected sign-in', () => {
     expect(render('signed_out')).not.toContain('<button');
+  });
+
+  it('leads to the ways out when the plan is full, where a restart is refused again', () => {
+    const html = render('plan_full');
+    expect(html).toContain('>See options</button>');
+    expect(html).not.toContain('Restart');
   });
 
   it.each(['starting', 'stopped'] as const)('cannot be pressed twice while %s', (cause) => {
