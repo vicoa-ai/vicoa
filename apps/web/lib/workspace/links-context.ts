@@ -10,8 +10,8 @@ import type { ReferenceKind } from '@/lib/backend-api';
  */
 export interface WorkspaceLinks {
   /** Open a `#` reference (task, automation, session) beside the tab the
-   *  click came from. False when it should go to its page as before. */
-  openReference: (kind: ReferenceKind, id: string) => boolean;
+   *  click came from. */
+  openReference: (kind: ReferenceKind, id: string) => void;
   /** Open a web page in a browser tab beside. Null where there are none, and
    *  every web link leaves the app. */
   openWebPage: ((url: string) => void) | null;

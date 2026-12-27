@@ -4,9 +4,9 @@ Agents run outside Vicoa (a terminal, a desktop app, an editor) keep their own
 transcripts. Each supported agent has a source module here that lists them and
 reads one back as Vicoa messages; this module merges the lists, marks the ones
 already in Vicoa, and posts an import. The machine daemon serves it as the
-``list-local-sessions`` / ``list-local-projects`` / ``import-local-session``
-RPCs and ``vicoa session`` uses it directly, so the app and the CLI behave the
-same.
+``list-local-sessions`` / ``list-local-projects`` / ``read-local-session`` /
+``import-local-session`` RPCs and ``vicoa session`` uses it directly, so the app
+and the CLI behave the same.
 
 An imported session is an ordinary Vicoa session from then on; continuing it
 is the existing Resume, which relaunches the agent with its native handle.
@@ -65,6 +65,7 @@ SOURCES: dict[str, ModuleType] = {}
 #: session keeps its most recent messages and says how many it left out.
 MAX_IMPORTED_MESSAGES = 5000
 DEFAULT_LIMIT = 50
+DEFAULT_MESSAGES = 100
 MAX_LIMIT = 200
 
 __all__ = [
@@ -81,8 +82,9 @@ __all__ = [
     "import_local_session",
     "list_local_projects",
     "list_local_sessions",
-    "list_project_sessions",
+    "list_pending_sessions",
     "mark_linked",
+    "read_local_session",
 ]
 
 
@@ -217,21 +219,54 @@ def list_local_projects(
     }
 
 
-def list_project_sessions(
-    client: ProjectClient, machine_id: str, project_id: str
+def list_pending_sessions(
+    client: ProjectClient, machine_id: str, project_id: str | None = None
 ) -> dict[str, Any]:
-    """Every session on this machine that isn't in Vicoa yet and would join
-    this project, newest first."""
+    """This machine's sessions that aren't in Vicoa yet, newest first, each with the
+    project it would join."""
     groups, errors = _pending(client, machine_id)
+    found = [
+        (group, session)
+        for group in groups
+        if project_id is None or group.project_id == project_id
+        for session in group.sessions
+    ]
+    found.sort(key=lambda entry: entry[1].updated_at or 0.0, reverse=True)
     return {
         "sessions": [
-            session.to_wire()
-            for group in groups
-            if group.project_id == project_id
-            for session in group.sessions
+            {
+                **session.to_wire(),
+                "project_id": group.project_id,
+                "project_name": group.name,
+                "project_dir": get_project_path(group.root),
+            }
+            for group, session in found
         ],
         "has_more": False,
         "errors": errors,
+    }
+
+
+def read_local_session(
+    agent: str,
+    native_id: str,
+    *,
+    before: int | None = None,
+    limit: int = DEFAULT_MESSAGES,
+) -> dict[str, Any]:
+    """The newest ``limit`` messages as an import would post them, or those before the
+    message numbered ``before``, counting from the session's first, 0."""
+    transcript = source(agent).read_transcript(native_id)
+    messages = transcript.messages
+    end = len(messages) if before is None else max(0, min(before, len(messages)))
+    start = max(0, end - max(1, min(limit, MAX_LIMIT)))
+    return {
+        "session": transcript.session.to_wire(),
+        "config": transcript.config,
+        "messages": [
+            {"index": index, **messages[index].to_wire()} for index in range(start, end)
+        ],
+        "has_more": start > 0,
     }
 
 

@@ -123,18 +123,12 @@ function useBesideLinks(): WorkspaceLinks {
   return useMemo<WorkspaceLinks>(
     () => ({
       openReference: (kind: ReferenceKind, id: string) => {
-        const ws = wsRef.current;
-        if (kind === 'task') {
-          ws.openBeside({ kind: 'task', taskId: id }, groupId);
-          return true;
-        }
-        if (kind === 'automation') {
-          ws.openBeside({ kind: 'automation', automationId: id }, groupId);
-          return true;
-        }
-        if (!ws.chats) return false;
-        ws.openBeside({ kind: 'session', instanceId: id }, groupId);
-        return true;
+        const refs: Record<ReferenceKind, TabRef> = {
+          task: { kind: 'task', taskId: id },
+          automation: { kind: 'automation', automationId: id },
+          session: { kind: 'session', instanceId: id },
+        };
+        wsRef.current.openBeside(refs[kind], groupId);
       },
       openWebPage: canUseBrowser ? (url: string) => void wsRef.current.openWebPage(url, groupId) : null,
     }),
@@ -230,7 +224,6 @@ export function ChatTabBody({ tab, actionsContainer }: TabBodyProps) {
   );
 }
 
-/** A session opened from a link, in the side panel. */
 export function SessionTabBody({ tab, actionsContainer }: TabBodyProps) {
   const ws = useWorkspace();
   const groupId = useGroupId();
@@ -255,6 +248,7 @@ export function SessionTabBody({ tab, actionsContainer }: TabBodyProps) {
         onShowChanges={worksInThisFolder ? openers.onShowChanges : undefined}
         onNewChat={worksInThisFolder && ws.chats ? openers.onNewChat : undefined}
         onAskInNewChat={worksInThisFolder && ws.chats ? openers.onAskInNewChat : undefined}
+        onSent={tab.preview ? () => ws.update((l) => pinTab(l, tab.id)) : undefined}
         focused={inUse}
       />
     </WorkspaceLinksProvider>

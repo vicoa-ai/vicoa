@@ -19,6 +19,7 @@ import {
   openInGroup,
   openNewChat,
   openTab,
+  pinTab,
   pruneTabs,
   resizeSplit,
   setMaximized,
@@ -41,6 +42,13 @@ const chat = (instanceId: string): TabRef => ({ kind: 'chat', instanceId });
 const file = (path: string, mode: 'edit' | 'diff' = 'edit'): TabRef => ({ kind: 'file', path, mode });
 const task = (taskId: string): TabRef => ({ kind: 'task', taskId });
 const session = (instanceId: string): TabRef => ({ kind: 'session', instanceId });
+const localSession = (nativeId: string): TabRef => ({
+  kind: 'local-session',
+  machineId: 'm1',
+  agent: 'claude',
+  nativeId,
+  title: 'Fix the cart',
+});
 
 /** The root, which the test expects to be a lone group. */
 function rootGroup(layout: WorkspaceLayout): Group {
@@ -288,6 +296,22 @@ describe('openBeside', () => {
     layout = openBeside(layout, session('c'), groupOf(layout, 'session:b').id);
     layout = openBeside(layout, file('x.ts'), groupOf(layout, 'session:c').id);
     expect(shape(layout.root)).toEqual({ row: [['chat:a'], ['session:b', 'session:c', 'file:edit:x.ts']] });
+  });
+
+  it('shows one preview at a time in the list it came from, until one is kept', () => {
+    const base = defaultLayout('a');
+    let layout = openBeside(base, { kind: 'history' }, base.root.id);
+    const side = groupOf(layout, 'history').id;
+    layout = openTab(layout, session('b'), { groupId: side, preview: true });
+    layout = openTab(layout, localSession('n1'), { groupId: side, preview: true });
+    expect(shape(layout.root)).toEqual({ row: [['chat:a'], ['history', 'local-session:m1:claude:n1']] });
+    layout = pinTab(layout, groupOf(layout, 'local-session:m1:claude:n1').tabs[1].id);
+    layout = openTab(layout, session('a'), { groupId: side, preview: true });
+    layout = openTab(layout, session('c'), { groupId: side, preview: true });
+    expect(shape(layout.root)).toEqual({
+      row: [['chat:a'], ['history', 'local-session:m1:claude:n1', 'session:c']],
+    });
+    expect(isSideGroup(groupOf(layout, 'history'))).toBe(true);
   });
 
   it('shows a session that is open as a chat where it is', () => {

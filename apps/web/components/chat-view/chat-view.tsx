@@ -19,7 +19,9 @@ import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
 import { AgentInstanceDetail, MessageResponse, SessionInstanceMetadata } from '@/lib/backend-api';
 import { getInstanceDetail, postInstanceMessage } from '@/lib/agent-instance-api';
 import { recordLoadFailure, shouldShowLoadFailure, type LoadFailure } from '@/lib/load-failure';
+import type { ChatUploadedAttachment } from '@/lib/attachment-upload';
 import { getMessageStore } from '@/lib/message-store';
+import { isAwaitingFirstReply, resumeForSentMessage } from '@/lib/first-send';
 import { useMessageStoreEntry } from '@/lib/hooks/use-message-store-entry';
 import { useScheduledRetry } from '@/lib/hooks/use-retrying-load';
 import { useMessageStream, type MessageDelivery } from '@/lib/hooks/use-ws-stream';
@@ -58,7 +60,7 @@ import { createAnnotation, saveAnnotationHandoff, type AnnotationSubject } from 
 import { SelectionActionsMenu } from '@/components/dashboard/selection-actions-menu';
 import { loadFullHistory } from '@/lib/fork-history';
 import { OpenInSubMenu } from '@/components/files-git-panel';
-import { ChatInput, PermissionModeValue, OpencodeAgentModeValue, type ChatUploadedAttachment, type ChatInputHandle } from '@/components/chat-input';
+import { ChatInput, PermissionModeValue, OpencodeAgentModeValue, type ChatInputHandle } from '@/components/chat-input';
 import { ComposerDropOverlay, useComposerDropZone } from '@/components/composer-drop-zone';
 import { matchesShortcut } from '@/lib/desktop-shortcuts';
 import { extractChatAttachments } from '@/components/chat-attachments';
@@ -242,6 +244,7 @@ export interface ChatViewProps {
   /** Opens a new chat on a passage selected in the transcript, beside this one
    *  and on its agent. Without it, the passage goes to the new-session page. */
   onAskInNewChat?: (quote: string, agent: string | null) => void;
+  onSent?: () => void;
   /** The chat in use, of those on screen: the window's shortcuts (⌘F, ⌘L,
    *  ⇧⌘A) and pastes with no target act on it alone. */
   focused?: boolean;
@@ -256,6 +259,7 @@ export function ChatView({
   onAgentWorkingChange,
   onNewChat,
   onAskInNewChat,
+  onSent,
   focused = true,
 }: ChatViewProps) {
   const router = useRouter();
@@ -307,7 +311,7 @@ export function ChatView({
   // A resume is in flight, from the menu or from a send to a stopped session.
   const [isResuming, setIsResuming] = useState(false);
   const [streamEnabled] = useState(true);
-  const [isAgentThinking, setIsAgentThinking] = useState(false);
+  const [isAgentThinking, setIsAgentThinking] = useState(() => isAwaitingFirstReply(instanceId));
   // The vibing row's *visibility*, debounced. `isAgentThinking` gets toggled
   // off→on by separate stream events (every agent message clears it; mode/status
   // pings clear it with nothing re-arming until the next content message), which
@@ -1116,23 +1120,19 @@ export function ChatView({
     resumeInFlightRef.current = true;
     setIsResuming(true);
     try {
-      await resumeSession(target);
-      await fetchInstanceDetail();
-    } catch (err) {
-      console.error('Failed to resume session after send:', err);
-      setIsAgentThinking(false);
-      const reason = err instanceof Error ? err.message.trim().replace(/\.$/, '') : '';
-      toast.error("Couldn't resume the session", {
-        description: `${reason ? `${reason}. ` : ''}Your message is saved. Resume the session from its menu to deliver it.`,
-      });
+      if (await resumeForSentMessage(target)) await fetchInstanceDetail();
+      else setIsAgentThinking(false);
     } finally {
       resumeInFlightRef.current = false;
       setIsResuming(false);
     }
   }, [fetchInstanceDetail]);
 
+  const onSentRef = useRef(onSent);
+  onSentRef.current = onSent;
   const sendMessage = useCallback(async (messageContent: string, attachments: ChatUploadedAttachment[] = []) => {
     if ((!messageContent && attachments.length === 0) || isSending) return;
+    onSentRef.current?.();
     // Read before the POST: a send to a stopped session resumes it afterwards.
     const resumeTarget = resumeOnSendRef.current;
 

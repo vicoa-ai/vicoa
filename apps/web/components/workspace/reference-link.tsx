@@ -28,10 +28,9 @@ export function ReferenceLink({ kind, id, onOpenedBeside, onClick, ...rest }: Re
       onClick={(event) => {
         onClick?.(event);
         if (event.defaultPrevented || !links || !isPlainClick(event)) return;
-        if (links.openReference(kind, id)) {
-          event.preventDefault();
-          onOpenedBeside?.();
-        }
+        event.preventDefault();
+        links.openReference(kind, id);
+        onOpenedBeside?.();
       }}
     />
   );

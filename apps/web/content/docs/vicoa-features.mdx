@@ -628,11 +628,12 @@ and what you open from it goes in tabs beside it.
   own. A new chat with that text opens beside the one you are in, on the same
   agent and folder, and the session it starts stays there.
 - The **+** at the end of a tab strip opens a new **Chat**, **Files**, a
-  **Terminal**, the project's **Tasks** or **Changes** as a tab in that strip,
-  and in the desktop app a **Browser**. The empty side panel offers the same.
+  **Terminal**, the project's **Tasks**, [**History**](#find-a-past-session) or
+  **Changes** as a tab in that strip, and in the desktop app a **Browser**. The
+  empty side panel offers the same.
   **Tasks** lists the project's tasks with the Tasks page's Filter, Display and
   **New task**, as a list or a board. Click a task to open it beside the list.
-- In the desktop app each has a shortcut, shown in the **+** menu:
+- In the desktop app each but History has a shortcut, shown in the **+** menu:
   `Cmd+Shift+N` a new chat, `Cmd+Shift+F` Files, `Cmd+Shift+T` a terminal,
   `Cmd+Shift+B` a browser tab, `Cmd+Shift+O` Tasks and `Cmd+Shift+D` Changes
   (`Ctrl` for `Cmd` on Windows and Linux). A new chat opens with the other chats, the rest beside the chat
@@ -683,6 +684,23 @@ the app an agent is working on.
 - When a session runs on another computer, its `localhost` is that computer's.
   The tab says so instead of showing what runs on yours.
 
+### Find a Past Session
+
+**History** in the **+** menu lists the project's sessions by date: the open
+ones, the archived ones, and the ones you ran outside Vicoa, in a terminal or
+another app. Search by title, switch the project's name to **All projects**, or
+use the filter to show only archived sessions, ones not imported yet, or one
+agent's.
+
+- Click a session to open it beside the list. The next one you click takes its
+  place, unless you wrote in it or double-clicked its tab.
+- Write in an archived session and its agent starts again where it stopped.
+- **Import** marks a session you ran outside Vicoa. It brings the session in
+  with its history. You can also open it first and read it: it is imported when
+  you send a message, and the agent answers from there.
+- Sessions outside Vicoa (from Claude Code, Codex, OpenCode and Antigravity) are
+  read from your computer, so they are listed while it is online.
+
 ### Several Chats in a Workspace
 
 Click another session of the same folder in the sidebar and it opens as
@@ -709,8 +727,8 @@ Each workspace remembers its tabs and splits on this device.
 ### Before the Session Starts
 
 The New Session page has the same side panel, for the folder you picked:
-**Files**, a **Terminal**, the project's **Tasks** or **Changes**, and in the
-desktop app a **Browser**, in tabs and splits as in a workspace. Each folder keeps its own tabs. **Start session** on
+**Files**, a **Terminal**, the project's **Tasks**, **History** or **Changes**,
+and in the desktop app a **Browser**, in tabs and splits as in a workspace. Each folder keeps its own tabs. **Start session** on
 a task there picks the task in the new-session box. Start the session with
 the panel open and its tabs go along into the side panel of the session's
 workspace. A terminal moves there with its shell still running (a session

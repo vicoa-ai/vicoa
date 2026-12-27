@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DaemonError, type ImportItem } from '@/lib/session-import';
+import { DaemonError, importKey, type ImportItem } from '@/lib/session-import';
 import { RpcError } from '@/lib/ws-client';
 
 const { importSession, trackSessionsImported, toastError } = vi.hoisted(() => ({
-  importSession: vi.fn<(item: ImportItem) => Promise<void>>(),
+  importSession: vi.fn<(item: ImportItem) => Promise<string>>(),
   trackSessionsImported: vi.fn(),
   toastError: vi.fn(),
 }));
@@ -14,25 +14,25 @@ vi.mock('@/lib/session-import', async (original) => ({
 vi.mock('@/lib/desktop-telemetry', () => ({ trackSessionsImported }));
 vi.mock('@/lib/toast', () => ({ toast: { error: toastError } }));
 
-import { getImportProgress, startImport } from '@/lib/session-import-queue';
+import { getImportProgress, getImportStates, importNow, startImport } from '@/lib/session-import-queue';
 
 const item = (nativeId: string): ImportItem => ({ machineId: 'm1', agent: 'claude', nativeId });
 const started = () => importSession.mock.calls.map(([sent]) => sent.nativeId);
 
 function heldImports() {
-  const open = new Map<string, () => void>();
+  const open = new Map<string, (instanceId: string) => void>();
   importSession.mockImplementation(
     ({ nativeId }) => new Promise((resolve) => open.set(nativeId, resolve)),
   );
   return async (nativeId: string) => {
-    open.get(nativeId)?.();
+    open.get(nativeId)?.(`i-${nativeId}`);
     await vi.advanceTimersByTimeAsync(0);
   };
 }
 
 beforeEach(() => {
   vi.useFakeTimers();
-  importSession.mockReset().mockResolvedValue(undefined);
+  importSession.mockReset().mockImplementation(async ({ nativeId }) => `i-${nativeId}`);
   trackSessionsImported.mockReset();
   toastError.mockReset();
 });
@@ -98,6 +98,7 @@ describe('startImport', () => {
   it('says once how many failed, with the reason when they share one', async () => {
     importSession.mockImplementation(async ({ nativeId }) => {
       if (nativeId !== 'ok') throw new DaemonError('The session file is gone');
+      return 'i-ok';
     });
     startImport([item('a'), item('ok'), item('b')], 'machines');
     await vi.advanceTimersByTimeAsync(0);
@@ -113,5 +114,39 @@ describe('startImport', () => {
     startImport([item('a')], 'onboarding');
     await vi.advanceTimersByTimeAsync(5_000);
     expect(toastError.mock.calls).toEqual([["Couldn't import 1 session", { description: undefined }]]);
+  });
+});
+
+describe('what became of a session', () => {
+  const stateOf = (nativeId: string) => getImportStates().get(importKey(item(nativeId)));
+
+  it('is importing from the moment it is queued, then the session it became', async () => {
+    const end = heldImports();
+    startImport([item('s1'), item('s2'), item('s3')], 'history');
+    expect(stateOf('s3')).toEqual({ phase: 'importing' });
+    for (const id of ['s1', 's2', 's3']) await end(id);
+    expect(stateOf('s3')).toEqual({ phase: 'done', instanceId: 'i-s3' });
+  });
+
+  it('is nothing again when the import failed', async () => {
+    importSession.mockRejectedValue(new DaemonError('The session file is gone'));
+    startImport([item('s4')], 'history');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(stateOf('s4')).toBeUndefined();
+  });
+});
+
+describe('importNow', () => {
+  it('gives the session, without the progress card or a toast', async () => {
+    await expect(importNow(item('n1'), 'history')).resolves.toBe('i-n1');
+    expect(getImportProgress()).toBeNull();
+    expect(trackSessionsImported.mock.calls).toEqual([['history', 1, 0]]);
+  });
+
+  it('throws why it failed', async () => {
+    importSession.mockRejectedValue(new DaemonError('The session file is gone'));
+    await expect(importNow(item('n2'), 'history')).rejects.toThrow('The session file is gone');
+    expect(toastError).not.toHaveBeenCalled();
+    expect(trackSessionsImported.mock.calls).toEqual([['history', 0, 1]]);
   });
 });

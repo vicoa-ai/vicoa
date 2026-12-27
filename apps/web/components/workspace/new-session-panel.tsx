@@ -8,8 +8,10 @@ import { getPref, setPref } from '@/lib/desktop-prefs';
 import { useChanged } from '@/lib/hooks/use-changed';
 import {
   DEFAULT_SIDE_SIZE,
+  activeTab,
   carrySidePanel,
   defaultLayout,
+  findGroup,
   pruneTabs,
   type TabRef,
   type WorkspaceLayout,
@@ -81,6 +83,9 @@ export interface NewSessionPanelState {
   /** The composer, or the panel, is what the user works in now. */
   focusComposer: () => void;
   focusPanel: () => void;
+  /** The panel's session, not the page's composer, takes the window's
+   *  shortcuts, pastes and quotes. */
+  sessionInUse: boolean;
   /** A session started in `startedIn`: what the panel shows goes along into
    *  that session's workspace. Terminals and browser tabs move, shells and
    *  pages as they are; a terminal only into the panel's own folder, since a
@@ -164,6 +169,9 @@ export function useNewSessionPanel(folder: PanelFolder, enabled: boolean): NewSe
     [composerFocused, current.layout],
   );
 
+  const groupInUse = findGroup(layout.root, layout.focusedGroupId);
+  const kindInUse = groupInUse ? activeTab(groupInUse)?.ref.kind : undefined;
+
   const homeDir = identity.homeDir;
   const carryTo = useCallback<NewSessionPanelState['carryTo']>(
     (instanceId, startedIn) => {
@@ -200,6 +208,7 @@ export function useNewSessionPanel(folder: PanelFolder, enabled: boolean): NewSe
     offered: identity.hasFolder || tabCount(current.layout) > 0,
     focusComposer,
     focusPanel,
+    sessionInUse: !hidden && (kindInUse === 'session' || kindInUse === 'local-session'),
     carryTo,
   };
 }
