@@ -2569,10 +2569,9 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
       >
       {drop.dragging && <ComposerDropOverlay />}
       {/* Header. On desktop this is the window's top strip: a drag region that
-          hosts the collapsed-sidebar lead (brand + expand — clears the macOS
-          traffic lights when the sidebar is hidden) and reserves the Windows
-          controls when the right panel is closed. Interactive children opt out
-          with NO_DRAG. */}
+          leaves room for the window's corner when the sidebar is collapsed and
+          reserves the Windows controls when the right panel is closed.
+          Interactive children opt out with NO_DRAG. */}
       {/* In a workspace tab, the tab strip is the header. */}
       {!embedded && (
         <div style={DRAG_REGION} className="flex items-center justify-between pl-2 sm:pl-6 pr-2 py-2 flex-shrink-0">

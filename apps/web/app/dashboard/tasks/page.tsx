@@ -722,9 +722,9 @@ function TasksPageInner() {
   return (
     <main className="flex h-full flex-col overflow-hidden">
       {/* Page header. On desktop it is the window titlebar: a drag region
-          whose interactive controls opt back out via NO_DRAG, with the
-          collapsed-sidebar lead clearing the macOS traffic lights. Draggable
-          from the title area + any empty toolbar space. */}
+          whose interactive controls opt back out via NO_DRAG, with
+          `PageHeaderLead` leaving room for the window's corner. Draggable from
+          the title area + any empty toolbar space. */}
       <div
         style={DRAG_REGION}
         className="flex h-11 shrink-0 items-center gap-2 border-b border-border/60 px-4"

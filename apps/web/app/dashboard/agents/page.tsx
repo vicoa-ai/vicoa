@@ -222,8 +222,8 @@ function AgentsPageInner() {
         style={panelOpen ? { width: listWidth } : { flex: 1 }}
       >
         {/* On desktop this header is the window titlebar: a drag region with the
-            controls opting back out via NO_DRAG (and the collapsed-sidebar lead
-            clearing the macOS traffic lights). */}
+            controls opting back out via NO_DRAG (and `PageHeaderLead` leaving
+            room for the window's corner). */}
         <div
           style={DRAG_REGION}
           className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-4"

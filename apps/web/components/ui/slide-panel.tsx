@@ -24,15 +24,20 @@ const atWidth = (width: number): Keyframe => ({
   maxWidth: 'none',
 });
 
-/** One animation of a slide, which `isSliding` and `stopSlide` know it by. */
 export function slideStep(panel: HTMLElement, keyframes: Keyframe[], way: 'in' | 'out'): Animation {
   return panel.animate(keyframes, { id: SLIDE, ...motionTiming(`panel-${way}`) });
 }
 
-/** `to` is measured before the slide: `playLayoutMotion` fixes boxes in place,
- *  and a panel as wide as its content would lose its width to that. */
+/** Measure `to` before `playLayoutMotion`, which takes the boxes inside out of
+ *  the flow. */
 export function widthStep(panel: HTMLElement, from: number, to: number, way: 'in' | 'out'): Animation {
   return slideStep(panel, [atWidth(from), atWidth(to)], way);
+}
+
+/** For a panel whose width is still being dragged: closes a gap of `by` px to the
+ *  hand. The panel's own width must include `var(--motion-lag)`. */
+export function catchUpStep(panel: HTMLElement, by: number): Animation {
+  return slideStep(panel, [{ '--motion-lag': `${by}px` }, { '--motion-lag': '0px' }], 'in');
 }
 
 export function isSliding(panel: HTMLElement): boolean {
@@ -44,22 +49,19 @@ export function stopSlide(panel: HTMLElement): void {
 }
 
 /**
- * A panel at the side of a row that slides in from that side and back out,
+ * A panel at the right side of a row that slides in from there and back out,
  * while what is beside it takes or gives the room. Put away, it renders
- * nothing. On the left it can take the width of its content; on the right,
- * `className` or `style` gives it one. What must stay at the window's edge while
- * a right panel slides adds `--panel-cut` to its `right`.
+ * nothing. `className` or `style` gives it a width. What must stay at the
+ * window's edge while it slides adds `--panel-cut` to its `right`.
  */
 export function SlidePanel({
   open,
-  side,
   className,
   style,
   children,
   ...rest
 }: HTMLAttributes<HTMLDivElement> & {
   open: boolean;
-  side: 'left' | 'right';
   style?: CSSProperties;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -79,10 +81,8 @@ export function SlidePanel({
     } else if (!content.style.width) {
       content.style.width = `${from}px`;
     }
-    if (side === 'right') {
-      panel.style.containerType = 'inline-size';
-      content.style.setProperty('--panel-cut', `calc(${content.style.width} - 100cqw)`);
-    }
+    panel.style.containerType = 'inline-size';
+    content.style.setProperty('--panel-cut', `calc(${content.style.width} - 100cqw)`);
     const to = panel.getBoundingClientRect().width;
     void playLayoutMotion(() => [widthStep(panel, from, to, phase === 'opening' ? 'in' : 'out')]).then(() => {
       if (isSliding(panel)) return;
@@ -100,7 +100,7 @@ export function SlidePanel({
           ref={ref}
           data-panel={phase}
           {...rest}
-          className={cn('flex min-h-0 shrink-0', className, moving && 'overflow-hidden', side === 'left' && 'justify-end')}
+          className={cn('flex min-h-0 shrink-0', className, moving && 'overflow-hidden')}
           style={phase === 'closing' ? { ...style, width: 0, minWidth: 0, flex: '0 0 0px' } : style}
         >
           <div ref={contentRef} className="flex min-h-0 w-full shrink-0">

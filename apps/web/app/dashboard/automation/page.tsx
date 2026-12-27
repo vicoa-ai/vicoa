@@ -688,8 +688,8 @@ function AutomationPageInner() {
         style={panelOpen ? { width: listWidth } : { flex: 1 }}
       >
         {/* On desktop this header is the window titlebar: a drag region with the
-            controls opting back out via NO_DRAG (and the collapsed-sidebar lead
-            clearing the macOS traffic lights). As the column narrows, labels
+            controls opting back out via NO_DRAG (and `PageHeaderLead` leaving
+            room for the window's corner). As the column narrows, labels
             give way to icons and the title truncates; `overflow-hidden` is the
             backstop that keeps it from ever painting into the detail panel. */}
         <div

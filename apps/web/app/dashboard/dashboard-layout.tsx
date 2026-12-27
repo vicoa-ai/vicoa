@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, type ComponentType, type CSSProperties } from 'react';
+import { Suspense, useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, type CSSProperties } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Button } from '@/components/ui/button';
@@ -12,12 +12,10 @@ import {
   DropdownMenuSeparator
 } from '@/components/ui/dropdown-menu';
 import { BeforeChange } from '@/components/ui/before-change';
-import { Kbd } from '@/components/ui/kbd';
-import { isSliding, slideStep, stopSlide, widthStep } from '@/components/ui/slide-panel';
-import { useChanged } from '@/lib/hooks/use-changed';
+import { catchUpStep, isSliding, slideStep, stopSlide, widthStep } from '@/components/ui/slide-panel';
 import { useMediaQuery } from '@/lib/hooks/use-media-query';
 import { isEditableTarget } from '@/lib/editable-target';
-import { playLayoutMotion } from '@/lib/layout-motion';
+import { followAnimations, playLayoutMotion } from '@/lib/layout-motion';
 import { cn } from '@/lib/utils';
 import {
   ListTodo,
@@ -31,7 +29,6 @@ import {
   Plus,
   Sidebar,
   Flag,
-  PanelLeft,
   Search,
   Settings,
 } from 'lucide-react';
@@ -57,6 +54,8 @@ import { OnboardingModal } from '@/components/dashboard/onboarding-modal';
 import { DesktopSidebar } from '@/components/dashboard/desktop-sidebar';
 import { SidebarSessions } from '@/components/dashboard/sidebar-sessions';
 import { SessionImportProgress } from '@/components/dashboard/session-import-progress';
+import { NavRow, NOT_IN_RAIL, RAIL_LABEL, RailButton, STAYS_PUT, type NavRowLook } from '@/components/dashboard/sidebar-rail';
+import { RAIL_WIDTH, useSidebarDrag } from '@/components/dashboard/use-sidebar-drag';
 import { SetupChecklist } from '@/components/dashboard/setup-checklist';
 import { SiteLogo } from '@/components/site-logo';
 import { SidebarUsage } from '@/components/dashboard/sidebar-usage';
@@ -77,8 +76,8 @@ import { PluginSidebarItems } from '@/components/plugins/plugin-sidebar-items';
 import { PLUGIN_ROUTE_PREFIX } from '@/lib/plugins/sidebar';
 import { PluginCatalogSync } from '@/components/plugins/plugin-catalog-sync';
 import { PluginTrustGate } from '@/components/plugins/plugin-trust-gate';
-import { DRAG_REGION, NO_DRAG } from '@/lib/app-region';
-import { DesktopTitlebarLead, useDesktopWindowControls } from '@/components/desktop/window-chrome';
+import { DRAG_REGION } from '@/lib/app-region';
+import { DesktopTitlebarCorner, useDesktopWindowControls } from '@/components/desktop/window-chrome';
 import type { AgentInstanceResponse } from '@/lib/backend-api';
 
 const fetcher = (url: string) => fetch(url).then((res) => {
@@ -98,73 +97,27 @@ const fetcher = (url: string) => fetch(url).then((res) => {
 // the desktop components.
 const IS_DESKTOP = process.env.NEXT_PUBLIC_VICOA_DESKTOP === '1';
 
-const SIDEBAR_MIN_WIDTH = 180;
-const SIDEBAR_MAX_WIDTH = 600;
+const SIDEBAR_BOUNDS = { min: 180, max: 600 };
 const SIDEBAR_DEFAULT_WIDTH = 256; // w-64
 
 
 /** Below Tailwind's `xl`, where the full sidebar is a drawer over the page. */
 const NARROW_WINDOW = '(width < 80rem)';
 
-const sidebarItemSelected = "bg-foreground/10 text-foreground";
+const NAV: NavRowLook = {
+  rowClassName: 'w-full justify-start h-auto py-1.5 mt-1 text-xs overflow-hidden',
+  iconClassName: 'h-4 w-4 mr-2',
+  labelClassName: `${RAIL_LABEL} w-[calc(var(--sidebar-full)-73px)]`,
+  selectedClassName: 'bg-foreground/10 text-foreground',
+};
 
-/** The rail of icons the sidebar is put away to: `w-14`. */
-const RAIL_WIDTH = 56;
-
-/** Laid out at the open sidebar's width whatever the panel's, less its border:
- *  the panel's edge covers it, and nothing in it re-wraps or shifts. */
-const STAYS_PUT = 'w-[calc(var(--sidebar-full)-1px)]';
-const NOT_IN_RAIL = 'transition-[opacity,visibility] rail:invisible rail:opacity-0';
-
-const NAV_ROW = 'w-full justify-start h-auto py-1.5 mt-1 text-xs overflow-hidden';
-const NAV_ICON = 'h-4 w-4 mr-2';
-/** An open row's width less its icon and the space around the two. */
-const NAV_LABEL =
-  'flex w-[calc(var(--sidebar-full)-73px)] shrink-0 items-center text-left transition-opacity rail:opacity-0';
-
-/** Where the sidebar was: the room it took in the row, and the panel itself. */
 interface SidebarBox {
-  slot: number;
-  width: number;
-  left: number;
+  slotWidth: number;
+  panelWidth: number;
+  panelLeft: number;
 }
 
-function NavRow({
-  icon: Icon,
-  label,
-  title = label,
-  selected = false,
-  keys = null,
-  className,
-  ...button
-}: {
-  icon: ComponentType<{ className?: string }>;
-  label: string;
-  title?: string;
-  selected?: boolean;
-  keys?: string[] | null;
-  className?: string;
-  disabled?: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <Button
-      variant="subtle"
-      title={title}
-      className={cn(NAV_ROW, selected && sidebarItemSelected, className)}
-      {...button}
-    >
-      <Icon className={NAV_ICON} />
-      <span className={NAV_LABEL}>
-        {label}
-        {keys && <Kbd className="ml-auto" keys={keys} />}
-      </span>
-    </Button>
-  );
-}
-
-/** Calls `run` when the page changes, its query included. In a component of its
- *  own because `useSearchParams` needs a Suspense boundary for prerender. */
+/** Its own component: `useSearchParams` needs a Suspense boundary for prerender. */
 function OnPageChange({ run }: { run: () => void }) {
   const page = `${usePathname()}?${useSearchParams()}`;
   useEffect(() => run(), [page, run]);
@@ -222,88 +175,7 @@ function DashboardSidebar({
   // Dedupe in-flight "mark reviewed on open" inspections.
   const autoReviewingSessionIdsRef = useRef<Set<string>>(new Set());
 
-  const isDraggingRef = useRef(false);
-  const dragStartXRef = useRef(0);
-  const dragStartWidthRef = useRef(0);
   const sidebarRef = useRef<HTMLElement>(null);
-  const liveSidebarWidthRef = useRef(sidebarWidth);
-  const pendingSidebarWidthRef = useRef<number | null>(null);
-  const dragAnimationFrameRef = useRef<number | null>(null);
-
-  const flushSidebarWidth = useCallback(() => {
-    dragAnimationFrameRef.current = null;
-
-    if (pendingSidebarWidthRef.current === null) {
-      return;
-    }
-
-    const nextWidth = pendingSidebarWidthRef.current;
-    pendingSidebarWidthRef.current = null;
-    liveSidebarWidthRef.current = nextWidth;
-
-    sidebarRef.current?.style.setProperty('--sidebar-width', `${nextWidth}px`);
-  }, []);
-
-  const scheduleSidebarWidth = useCallback((width: number) => {
-    pendingSidebarWidthRef.current = width;
-
-    if (dragAnimationFrameRef.current !== null) {
-      return;
-    }
-
-    dragAnimationFrameRef.current = window.requestAnimationFrame(flushSidebarWidth);
-  }, [flushSidebarWidth]);
-
-  useEffect(() => {
-    liveSidebarWidthRef.current = sidebarWidth;
-  }, [sidebarWidth]);
-
-  useEffect(() => {
-    return () => {
-      if (dragAnimationFrameRef.current !== null) {
-        window.cancelAnimationFrame(dragAnimationFrameRef.current);
-      }
-    };
-  }, []);
-
-  const handleDragStart = useCallback((e: React.MouseEvent) => {
-    e.preventDefault();
-    isDraggingRef.current = true;
-    dragStartXRef.current = e.clientX;
-    dragStartWidthRef.current = liveSidebarWidthRef.current;
-    document.body.style.cursor = 'col-resize';
-    document.body.style.userSelect = 'none';
-
-    const onMouseMove = (moveEvent: MouseEvent) => {
-      if (!isDraggingRef.current) return;
-      const delta = moveEvent.clientX - dragStartXRef.current;
-      const newWidth = Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, dragStartWidthRef.current + delta));
-      if (newWidth !== liveSidebarWidthRef.current || pendingSidebarWidthRef.current !== null) {
-        scheduleSidebarWidth(newWidth);
-      }
-    };
-
-    const onMouseUp = () => {
-      isDraggingRef.current = false;
-
-      if (dragAnimationFrameRef.current !== null) {
-        window.cancelAnimationFrame(dragAnimationFrameRef.current);
-        flushSidebarWidth();
-      }
-
-      if (liveSidebarWidthRef.current !== sidebarWidth) {
-        onSidebarWidthChange(liveSidebarWidthRef.current);
-      }
-
-      document.body.style.cursor = '';
-      document.body.style.userSelect = '';
-      document.removeEventListener('mousemove', onMouseMove);
-      document.removeEventListener('mouseup', onMouseUp);
-    };
-
-    document.addEventListener('mousemove', onMouseMove);
-    document.addEventListener('mouseup', onMouseUp);
-  }, [flushSidebarWidth, onSidebarWidthChange, scheduleSidebarWidth, sidebarWidth]);
 
   const router = useRouter();
 
@@ -370,7 +242,19 @@ function DashboardSidebar({
       });
   }, [api, isStoredList]);
 
-  // Not still open when the window is next narrow.
+  const expand = narrow ? onDrawerOpen : onToggleCollapsed;
+  const hide = narrow ? onDrawerClose : onToggleCollapsed;
+  const { startDrag, draggingRef } = useSidebarDrag({
+    sidebarRef,
+    property: '--sidebar-width',
+    width: sidebarWidth,
+    inRail: !inFull,
+    bounds: SIDEBAR_BOUNDS,
+    onRailChange: (rail) => (rail ? hide() : expand()),
+    onWidthChange: onSidebarWidthChange,
+  });
+
+  // Otherwise the drawer would be open again the next time the window is narrowed.
   useEffect(() => {
     if (narrow === false) onDrawerClose();
   }, [narrow, onDrawerClose]);
@@ -393,8 +277,6 @@ function DashboardSidebar({
     };
   }, [drawerOpen, onDrawerClose]);
 
-  // The panel's edge moves, and the row makes room for it on a wide window.
-  // Nothing in it does: the edge passes over the labels and leaves the icons.
   const shownRef = useRef({ narrow, inFull });
   useLayoutEffect(() => {
     shownRef.current = { narrow, inFull };
@@ -406,13 +288,14 @@ function DashboardSidebar({
     const shown = shownRef.current;
     if (!slot || !panel || shown.narrow === null) return null;
     if (shown.narrow !== narrow && !isSliding(panel)) {
-      // The stylesheet followed the window at once: this is what it showed.
+      // The window just crossed the breakpoint and the media queries have already
+      // applied the new layout, so the old one is worked out here, not measured.
       const full = Math.min(sidebarWidth, window.innerWidth * 0.85);
       const width = shown.inFull ? full : RAIL_WIDTH;
-      return { slot: shown.narrow ? RAIL_WIDTH : width, width, left: 0 };
+      return { slotWidth: shown.narrow ? RAIL_WIDTH : width, panelWidth: width, panelLeft: 0 };
     }
     const { width, left } = panel.getBoundingClientRect();
-    return { slot: slot.getBoundingClientRect().width, width, left };
+    return { slotWidth: slot.getBoundingClientRect().width, panelWidth: width, panelLeft: left };
   };
 
   const playSlide = (from: SidebarBox | null) => {
@@ -424,27 +307,28 @@ function DashboardSidebar({
     const way = inFull ? 'in' : 'out';
     const room = slot.getBoundingClientRect().width;
     const { width } = panel.getBoundingClientRect();
-    // Over the page until it is all the way back.
+    if (draggingRef.current && inFull) {
+      void followAnimations([catchUpStep(slot, from.panelWidth - width)]);
+      return;
+    }
+    // Keeps a closing panel above the page, and visible on a phone, until the slide ends.
     const onTop = { zIndex: 50, visibility: 'visible' };
     const slidePanel = () => {
       slideStep(panel, [onTop, onTop], way);
-      if (room > 0) return widthStep(panel, from.width, width, way);
-      return slideStep(panel, [{ translate: `${from.left}px` }, { translate: `${inFull ? 0 : -width}px` }], way);
+      if (room > 0) return widthStep(panel, from.panelWidth, width, way);
+      return slideStep(panel, [{ translate: `${from.panelLeft}px` }, { translate: `${inFull ? 0 : -width}px` }], way);
     };
-    if (room !== from.slot) void playLayoutMotion(() => [widthStep(slot, from.slot, room, way), slidePanel()]);
-    else if (room === 0 || width !== from.width) slidePanel();
+    if (room !== from.slotWidth) void playLayoutMotion(() => [widthStep(slot, from.slotWidth, room, way), slidePanel()]);
+    else if (room === 0 || width !== from.panelWidth) slidePanel();
   };
 
   const sidebarStyle: CSSProperties & Record<'--sidebar-width', string> = {
     '--sidebar-width': `${sidebarWidth}px`,
   };
-  const expand = narrow ? onDrawerOpen : onToggleCollapsed;
-  const hide = narrow ? onDrawerClose : onToggleCollapsed;
 
-  // The aside is the room the sidebar takes in the row: the rail's on a narrow
-  // window, none on a phone. The panel lies over it, and over the page where it
-  // is wider. All of that is CSS (`rail:` is in globals.css), so the first paint
-  // is right before the window's width is known here.
+  // The aside only holds the sidebar's place in the row; the panel lies over it.
+  // Both are sized in CSS (`rail:` is in globals.css), so the first paint is
+  // right before `narrow` is known.
   const sidebar = (
     <aside
       ref={sidebarRef}
@@ -454,7 +338,7 @@ function DashboardSidebar({
       data-column={isCollapsed ? 'rail' : 'full'}
       className={cn(
         'w-0 shrink-0 bg-surface-nav font-mono text-sm [--sidebar-full:min(var(--sidebar-width),85vw)] sm:w-14',
-        !isCollapsed && 'xl:w-(--sidebar-full)',
+        !isCollapsed && 'xl:w-[calc(var(--sidebar-full)+var(--motion-lag))]',
       )}
     >
       <div
@@ -472,13 +356,13 @@ function DashboardSidebar({
         aria-label={drawerOpen ? 'Sidebar' : undefined}
         tabIndex={drawerOpen ? -1 : undefined}
         className={cn(
-          'fixed inset-y-0 left-0 flex w-(--sidebar-full) flex-col overflow-clip border-r border-border bg-surface-nav outline-none transition-shadow rail:w-14 xl:z-50',
+          'fixed inset-y-0 left-0 flex w-[calc(var(--sidebar-full)+var(--motion-lag))] flex-col overflow-clip border-r border-border bg-surface-nav outline-none transition-shadow rail:w-14 xl:z-50',
           drawerOpen ? 'z-50 shadow-xl xl:shadow-none' : 'max-sm:invisible max-sm:-translate-x-full',
         )}
       >
         <div className={cn('relative flex items-center justify-between pb-3 pl-5 pr-3 pt-2', STAYS_PUT)}>
           <Link href="/dashboard" onClick={onDrawerClose} tabIndex={inFull ? undefined : -1} className="flex items-center">
-            {/* Its mark is a rail icon's size, at a rail icon's place. */}
+            {/* In the rail only the logo's mark shows: 1rem wide, in line with the icons below it. */}
             <SiteLogo className="h-6 transition-[clip-path] [clip-path:inset(0)] rail:[clip-path:inset(0_calc(100%-1rem)_0_0)]" />
           </Link>
           <Button
@@ -508,6 +392,7 @@ function DashboardSidebar({
         <div className="px-2">
           {!hiddenNav.has('new-session') && (
             <NavRow
+              {...NAV}
               icon={Plus}
               label="New Session"
               title="Start new session"
@@ -519,55 +404,47 @@ function DashboardSidebar({
 
           {/* Human task backlog — distinct from Kanban (agent sessions). */}
           {!hiddenNav.has('tasks') && (
-            <NavRow icon={ListTodo} label="Tasks" selected={activeTab === 'tasks'} onClick={() => handleTabClick('tasks')} />
+            <NavRow {...NAV} icon={ListTodo} label="Tasks" selected={activeTab === 'tasks'} onClick={() => handleTabClick('tasks')} />
           )}
 
           {/* Scheduled agent runs. */}
           {!hiddenNav.has('automations') && (
-            <NavRow icon={AutomationIcon} label="Automations" selected={activeTab === 'automation'} onClick={() => handleTabClick('automation')} />
+            <NavRow {...NAV} icon={AutomationIcon} label="Automations" selected={activeTab === 'automation'} onClick={() => handleTabClick('automation')} />
           )}
 
           {/* Saved agent presets (provider + model + instructions). Distinct
               from the session list below, which is what those agents are doing. */}
           {!hiddenNav.has('agents') && (
-            <NavRow icon={Bot} label="Agents" selected={activeTab === 'agents'} onClick={() => handleTabClick('agents')} />
+            <NavRow {...NAV} icon={Bot} label="Agents" selected={activeTab === 'agents'} onClick={() => handleTabClick('agents')} />
           )}
 
           {/* Agent skills installed per machine. */}
           {!hiddenNav.has('skills') && (
-            <NavRow icon={Layers2} label="Skills" selected={activeTab === 'skills'} onClick={() => handleTabClick('skills')} />
+            <NavRow {...NAV} icon={Layers2} label="Skills" selected={activeTab === 'skills'} onClick={() => handleTabClick('skills')} />
           )}
 
           {/* Nav entries contributed by installed plugins (Tier 1). */}
           <PluginSidebarItems
             slot="nav"
-            rowClassName={NAV_ROW}
-            iconClassName={NAV_ICON}
-            labelClassName={NAV_LABEL}
-            selectedClassName={sidebarItemSelected}
+            {...NAV}
             onNavigate={onDrawerClose}
           />
 
           {/* Workspace search across sessions, tasks, automations (also ⌘K). */}
           {!hiddenNav.has('search') && (
-            <NavRow icon={Search} label="Search" keys={searchKeys} onClick={() => { onOpenSearch(); onDrawerClose(); }} />
+            <NavRow {...NAV} icon={Search} label="Search" keys={searchKeys} onClick={() => { onOpenSearch(); onDrawerClose(); }} />
           )}
         </div>
 
         <div className="relative flex min-h-0 flex-1 flex-col">
-          {/* What the rail has for the sessions, in the place of their heading:
-              each waits for the other to be gone. */}
-          <div className="invisible absolute left-2 top-1 w-[39px] opacity-0 transition-[opacity,visibility] duration-(--motion-press) rail:visible rail:opacity-100 rail:delay-(--motion-surface-out) rail:duration-(--motion-swap)">
-            <Button
-              variant="subtle"
-              className={cn(NAV_ROW, 'mt-0', activeTab === 'session' && selectedInstanceId && sidebarItemSelected)}
-              onClick={expand}
-              title="Sessions"
-              aria-label="Sessions"
-            >
-              <MessageCircle className={NAV_ICON} />
-            </Button>
-          </div>
+          <RailButton
+            {...NAV}
+            icon={MessageCircle}
+            label="Sessions"
+            selected={activeTab === 'session' && !!selectedInstanceId}
+            className="top-1"
+            onClick={expand}
+          />
 
           {/* Agent Sessions (shared with the desktop sidebar). Web enables
               infinite scroll and, like desktop, tears down a closed session's
@@ -585,8 +462,6 @@ function DashboardSidebar({
               enableWorktrees
               enableInfiniteScroll
             />
-            {/* Onboarding guide — floats just above the account row. It hides
-                itself when signed-out. */}
             <div className="shrink-0 px-2 pb-2 pt-1">
               <SessionImportProgress />
               <SetupChecklist />
@@ -601,7 +476,7 @@ function DashboardSidebar({
                 <SidebarUsage />
               </div>
               <div className="flex items-center gap-1">
-                {/* As wide as the rail lets it be, so its highlight is not cut off. */}
+                {/* 47px: the rail's 56 less its border and `p-1`, so the button's highlight isn't cut off. */}
                 <div className="min-w-0 max-w-(--sidebar-full) flex-1 transition-[max-width] duration-(--motion-panel-in) ease-slide rail:max-w-[47px] rail:duration-(--motion-panel-out)">
                   <DropdownMenu
                     onOpenChange={(open) => {
@@ -729,10 +604,7 @@ function DashboardSidebar({
                   </DropdownMenu>
                 </div>
                 <div className={cn('ml-auto flex shrink-0 items-center gap-1', NOT_IN_RAIL)}>
-                  {/* Free's plan, left of the Settings shortcut. */}
                   <SidebarPlanButton subscription={billingSubscription} />
-                  {/* Settings shortcut beside the avatar — straight to the page,
-                      skipping the account menu (session ask). */}
                   <Link
                     href="/dashboard/settings"
                     onClick={onDrawerClose}
@@ -754,8 +626,8 @@ function DashboardSidebar({
 
         {/* Drag resize handle */}
         <div
-          className="absolute bottom-0 right-0 top-0 z-[60] hidden w-1 cursor-col-resize transition-colors hover:bg-primary/30 active:bg-primary/50 sm:block rail:hidden"
-          onMouseDown={handleDragStart}
+          className="absolute bottom-0 right-0 top-0 z-[60] hidden w-1 cursor-col-resize transition-colors hover:bg-primary/30 active:bg-primary/50 touch-none select-none sm:block"
+          onPointerDown={startDrag}
         />
       </div>
     </aside>
@@ -768,35 +640,6 @@ function DashboardSidebar({
       </Suspense>
       {sidebar}
     </BeforeChange>
-  );
-}
-
-/**
- * When the desktop sidebar is collapsed, the window's top-left corner belongs to
- * the middle (chat) panel. The macOS traffic lights sit there and the window has
- * no other titlebar, so we overlay a minimal strip: a drag region wide enough to
- * keep the window movable, the traffic-light inset, and an expand button. It sits
- * above the panel content (absolute) so the panels still fill the full height.
- */
-function DesktopCollapsedTitlebar({ arrives, onExpand }: { arrives: boolean; onExpand: () => void }) {
-  return (
-    <div
-      style={DRAG_REGION}
-      className={cn('absolute left-0 top-0 z-30 flex h-11 items-center gap-1.5 pl-6 pr-1.5', arrives && 'motion-fade-in')}
-    >
-      <DesktopTitlebarLead />
-      <span className="text-sm font-normal text-foreground">Vicoa</span>
-      <button
-        type="button"
-        onClick={onExpand}
-        style={NO_DRAG}
-        title="Expand sidebar"
-        aria-label="Expand sidebar"
-        className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-      >
-        <PanelLeft className="h-4 w-4" />
-      </button>
-    </div>
   );
 }
 
@@ -867,27 +710,14 @@ function DashboardShell({
   setIsSpawnDialogOpen,
 }: DashboardShellProps) {
   const shellPathname = usePathname();
-  const sidebarToggled = useChanged(isDesktopSidebarCollapsed);
-  // Memoised: the session page reads this context, and a fresh object per
-  // layout render would re-render it (and its whole transcript) on every
-  // sidebar/WS-driven layout update.
-  const desktopChrome = useMemo(
-    () => ({
-      isDesktop: IS_DESKTOP,
-      sidebarCollapsed: isDesktopSidebarCollapsed,
-      expandSidebar: () => setIsDesktopSidebarCollapsed(false),
-    }),
-    [isDesktopSidebarCollapsed, setIsDesktopSidebarCollapsed],
-  );
   const isInstancePage = !!shellPathname?.match(/^\/dashboard\/sessions\/[^\/]+$/);
   const isSettingsPage = !!shellPathname?.startsWith('/dashboard/settings');
-  // App-shell pages whose own top header IS the window titlebar: it renders
-  // <DesktopCollapsedLead /> when the sidebar is hidden and is itself the drag
-  // region (with NO_DRAG controls). They must NOT get the shell's floating
-  // DesktopCollapsedTitlebar (the lead would double) nor the macOS drag overlay
-  // (it would sit on top of the header and swallow the controls' clicks).
+  // Pages with a header of their own: on desktop it is the window's drag region,
+  // on a phone it holds the button that opens the sidebar. The shell gives every
+  // other page both.
   const hasOwnHeaderChrome =
     isInstancePage ||
+    shellPathname === '/dashboard/mobile' ||
     shellPathname === '/dashboard/automation' ||
     shellPathname === '/dashboard/tasks' ||
     shellPathname === '/dashboard/skills' ||
@@ -899,6 +729,15 @@ function DashboardShell({
   // headers; every other page needs a reserved titlebar-height strip so its
   // content isn't overlapped. false on macOS/web and until mount.
   const hasWindowControls = useDesktopWindowControls();
+  const hasTitlebarStrip = hasWindowControls && !isInstancePage;
+
+  // Memoised: the session page reads this context, and a fresh object per
+  // layout render would re-render it (and its whole transcript) on every
+  // sidebar/WS-driven layout update.
+  const desktopChrome = useMemo(
+    () => ({ isDesktop: IS_DESKTOP, cornerInHeader: IS_DESKTOP && isDesktopSidebarCollapsed && !hasTitlebarStrip }),
+    [isDesktopSidebarCollapsed, hasTitlebarStrip],
+  );
 
   // Remember the last non-settings dashboard path so the settings sidebar's
   // "Back to app" returns exactly where the user left off.
@@ -940,7 +779,7 @@ function DashboardShell({
           ) : (
             <DesktopSidebar
               isCollapsed={isDesktopSidebarCollapsed}
-              onToggleCollapsed={() => setIsDesktopSidebarCollapsed((current) => !current)}
+              onCollapsedChange={setIsDesktopSidebarCollapsed}
               onOpenSearch={() => setSearchOpen(true)}
             />
           )
@@ -972,15 +811,8 @@ function DashboardShell({
               strip (in flow, so content sits below it) so nothing is overlapped
               by the fixed min/max/close controls at the top-right. It's also a
               drag region, so it doubles as the draggable top edge. */}
-          {IS_DESKTOP && hasWindowControls && !isInstancePage && (
+          {IS_DESKTOP && hasTitlebarStrip && (
             <div style={DRAG_REGION} className="h-11 shrink-0" aria-hidden />
-          )}
-          {/* On the chat page the header hosts the collapsed control inline (so
-              the title flows after Vicoa + the panel icon); elsewhere there's no
-              header, so float the overlay control instead. With our own window
-              controls it overlays the reserved strip above. */}
-          {IS_DESKTOP && isDesktopSidebarCollapsed && !hasOwnHeaderChrome && !isSettingsPage && (
-            <DesktopCollapsedTitlebar arrives={sidebarToggled} onExpand={() => setIsDesktopSidebarCollapsed(false)} />
           )}
           {IS_DESKTOP && <DesktopConnectionBanner />}
           {/* No top-right controls to clear (macOS traffic lights sit over the
@@ -991,7 +823,7 @@ function DashboardShell({
               for hasOwnHeaderChrome pages: their header is the drag region, and
               an overlay on top would swallow its controls' clicks. Frameless
               windows use the reserved in-flow strip above instead. */}
-          {IS_DESKTOP && !hasWindowControls && !hasOwnHeaderChrome && !isSettingsPage && !isDesktopSidebarCollapsed && (
+          {IS_DESKTOP && !hasWindowControls && !hasOwnHeaderChrome && !isSettingsPage && (
             <div style={DRAG_REGION} className="absolute inset-x-0 top-0 z-10 h-11" aria-hidden />
           )}
           <DesktopChromeProvider value={desktopChrome}>
@@ -1000,6 +832,12 @@ function DashboardShell({
             </DashboardContent>
           </DesktopChromeProvider>
         </div>
+        {IS_DESKTOP && !isSettingsPage && (
+          <DesktopTitlebarCorner
+            sidebarCollapsed={isDesktopSidebarCollapsed}
+            onToggleSidebar={() => setIsDesktopSidebarCollapsed((current) => !current)}
+          />
+        )}
       </div>
 
       <StartRemoteSessionDialog
@@ -1037,7 +875,7 @@ export default function DashboardLayout({
     const saved = localStorage.getItem('sidebar-width');
     const parsed = saved ? parseInt(saved, 10) : NaN;
     if (Number.isFinite(parsed)) {
-      setSidebarWidthState(Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, parsed)));
+      setSidebarWidthState(Math.min(SIDEBAR_BOUNDS.max, Math.max(SIDEBAR_BOUNDS.min, parsed)));
     }
   }, []);
 

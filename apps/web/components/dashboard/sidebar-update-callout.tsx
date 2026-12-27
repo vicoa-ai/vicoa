@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { Gift, TriangleAlert, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { NOT_IN_RAIL, RailButton, STAYS_PUT, type NavRowLook } from '@/components/dashboard/sidebar-rail';
 import { cn } from '@/lib/utils';
 import { getDesktopAuthBridge } from '@/lib/desktop-auth';
 import {
@@ -47,9 +48,10 @@ function openChangelog() {
  * only appears once the update is ready and asks for a single click: Install &
  * Restart. A user-triggered failure (the install itself, or a retry check)
  * shows an error/retry card. Renders nothing on web/SSR (null bridge → idle
- * status) or in non-actionable states.
+ * status) or in non-actionable states. In the rail it is an icon that opens the
+ * sidebar.
  */
-export function SidebarUpdateCallout() {
+export function SidebarUpdateCallout({ rail, onExpand }: { rail: NavRowLook; onExpand: () => void }) {
   const status = useDesktopUpdateStatus();
   const [dismissedVersion, setDismissedVersion] = useState<string | null>(null);
   const [userActed, setUserActed] = useState(false);
@@ -79,51 +81,57 @@ export function SidebarUpdateCallout() {
   };
 
   const isError = view.kind === 'error';
+  const title = isError ? 'Update failed' : 'Update available';
 
   return (
-    <div
-      role="alert"
-      data-testid="sidebar-update-callout"
-      className={cn(
-        'flex flex-col gap-2 border-t px-3 py-3',
-        isError ? 'border-amber-500/40' : 'border-border',
-      )}
-    >
-      <div className="flex items-start gap-2">
-        <div className="flex min-w-0 flex-1 items-center gap-2">
-          {isError ? (
-            <TriangleAlert className="h-3.5 w-3.5 shrink-0 text-warning" />
-          ) : (
-            <Gift className="h-3.5 w-3.5 shrink-0 text-foreground" />
-          )}
-          <span className="truncate text-xs text-foreground">
-            {isError ? 'Update failed' : 'Update available'}
-          </span>
+    <>
+      <RailButton {...rail} icon={isError ? TriangleAlert : Gift} label={title} className="bottom-1" onClick={onExpand} />
+      <div
+        role="alert"
+        data-testid="sidebar-update-callout"
+        className={cn(
+          'flex shrink-0 flex-col gap-2 border-t px-3 py-3',
+          STAYS_PUT,
+          NOT_IN_RAIL,
+          isError ? 'border-amber-500/40' : 'border-border',
+        )}
+      >
+        <div className="flex items-start gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            {isError ? (
+              <TriangleAlert className="h-3.5 w-3.5 shrink-0 text-warning" />
+            ) : (
+              <Gift className="h-3.5 w-3.5 shrink-0 text-foreground" />
+            )}
+            <span className="truncate text-xs text-foreground">
+              {title}
+            </span>
+          </div>
+          <button
+            type="button"
+            aria-label="Dismiss"
+            onClick={handleDismiss}
+            className="flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground/70 transition-colors hover:bg-foreground/[0.06] dark:hover:bg-foreground/10 hover:text-foreground"
+          >
+            <X className="h-3 w-3" />
+          </button>
         </div>
-        <button
-          type="button"
-          aria-label="Dismiss"
-          onClick={handleDismiss}
-          className="flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground/70 transition-colors hover:bg-foreground/[0.06] dark:hover:bg-foreground/10 hover:text-foreground"
-        >
-          <X className="h-3 w-3" />
-        </button>
-      </div>
 
-      <div className="flex flex-col gap-1">
-        {descriptionLinesFor(view).map((line) => (
-          <p key={line} className="text-[11px] leading-relaxed text-muted-foreground">
-            {line}
-          </p>
-        ))}
-      </div>
+        <div className="flex flex-col gap-1">
+          {descriptionLinesFor(view).map((line) => (
+            <p key={line} className="text-[11px] leading-relaxed text-muted-foreground">
+              {line}
+            </p>
+          ))}
+        </div>
 
-      {isError ? (
-        <CalloutActions primaryLabel="Retry" onPrimary={retry} />
-      ) : (
-        <CalloutActions primaryLabel="Install & Restart" onPrimary={install} />
-      )}
-    </div>
+        {isError ? (
+          <CalloutActions primaryLabel="Retry" onPrimary={retry} />
+        ) : (
+          <CalloutActions primaryLabel="Install & Restart" onPrimary={install} />
+        )}
+      </div>
+    </>
   );
 }
 

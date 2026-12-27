@@ -572,8 +572,8 @@ export interface SidebarSessionsProps {
       auto-review). The shared component already handles navigation + spinner +
       scroll persistence, so this is *only* the post-open bookkeeping. */
   onSessionOpened?: (instance: AgentInstanceResponse) => void;
-  /** Called when something here takes the person to a page, the one already on
-      screen included: a sidebar laid over that page gets out of its way. */
+  /** Called when something here opens a page, even the one already on screen, so
+      a drawer over it can close. */
   onNavigate?: () => void;
   /** Called after a session is archived or deleted, so the caller can tear its
       terminals + persisted layout down (web). Desktop omits it. */

@@ -3,7 +3,7 @@
 import { useContext } from 'react';
 import { Menu } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { DesktopCollapsedLead } from '@/components/desktop/window-chrome';
+import { DesktopTitlebarCornerSpacer } from '@/components/desktop/window-chrome';
 import { useDesktopChrome } from '@/components/dashboard/desktop-chrome-context';
 import { NO_DRAG } from '@/lib/app-region';
 import { DashboardNavigationContext } from '@/lib/contexts/dashboard-navigation-context';
@@ -32,14 +32,14 @@ export function OpenSidebarButton({ className }: { className?: string }) {
 }
 
 /**
- * What every page header starts with: the way back to a sidebar that is not
- * beside it. `className` places the phone's button, which stands in for the
- * page's icon there (hide that below `sm`).
+ * What every page header starts with: on desktop, room for the window's corner;
+ * on a phone, the button that opens the sidebar. That button takes the place of
+ * the page's icon, so hide the icon below `sm`. `className` is the button's.
  */
 export function PageHeaderLead({ className }: { className?: string }) {
   return (
     <>
-      <DesktopCollapsedLead />
+      <DesktopTitlebarCornerSpacer />
       <OpenSidebarButton className={className} />
     </>
   );

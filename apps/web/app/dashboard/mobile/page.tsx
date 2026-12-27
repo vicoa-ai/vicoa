@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { MobileAppDownload } from '@/components/dashboard/mobile-app-download';
 import { X, Eye, EyeOff, Zap, History, Bell, Send } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { PageHeaderLead } from '@/components/dashboard/page-header-lead';
 import { DRAG_REGION, NO_DRAG } from '@/lib/app-region';
 import { useMobileSidebarHidden, setMobileSidebarHidden } from '@/lib/mobile-sidebar-pref';
 
@@ -59,26 +60,29 @@ export default function MobilePage() {
         style={DRAG_REGION}
         className="sticky top-0 z-10 flex items-center justify-between border-b border-border/60 bg-background/80 px-6 py-2 backdrop-blur"
       >
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          style={NO_DRAG}
-          className="h-7 text-xs"
-          onClick={() => setMobileSidebarHidden(!hidden)}
-        >
-          {hidden ? (
-            <>
-              <Eye className="mr-1.5 h-3.5 w-3.5" />
-              Show in sidebar
-            </>
-          ) : (
-            <>
-              <EyeOff className="mr-1.5 h-3.5 w-3.5" />
-              Hide from sidebar
-            </>
-          )}
-        </Button>
+        <div className="flex h-7 items-center gap-2">
+          <PageHeaderLead className="-ml-2" />
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            style={NO_DRAG}
+            className="h-7 text-xs"
+            onClick={() => setMobileSidebarHidden(!hidden)}
+          >
+            {hidden ? (
+              <>
+                <Eye className="mr-1.5 h-3.5 w-3.5" />
+                Show in sidebar
+              </>
+            ) : (
+              <>
+                <EyeOff className="mr-1.5 h-3.5 w-3.5" />
+                Hide from sidebar
+              </>
+            )}
+          </Button>
+        </div>
         <button
           type="button"
           aria-label="Close"

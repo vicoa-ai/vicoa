@@ -12,6 +12,7 @@
  */
 
 import { usePathname, useRouter } from 'next/navigation';
+import type { NavRowLook } from '@/components/dashboard/sidebar-rail';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { usePluginSidebarItems } from '@/lib/plugins/hooks';
@@ -26,16 +27,8 @@ export function PluginSidebarItems({
   labelClassName,
   selectedClassName,
   onNavigate,
-}: {
+}: NavRowLook & {
   slot?: 'nav' | 'footer';
-  /** The host's classes for one nav row. */
-  rowClassName: string;
-  /** The host's classes for a row's icon. */
-  iconClassName: string;
-  /** The host's classes for a row's label. */
-  labelClassName?: string;
-  /** The host's selected-row classes; omit where the host shows no selection. */
-  selectedClassName?: string;
   onNavigate?: () => void;
 }) {
   const items = usePluginSidebarItems(slot);
