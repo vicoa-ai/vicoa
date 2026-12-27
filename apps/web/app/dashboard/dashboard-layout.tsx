@@ -58,6 +58,7 @@ import { DesktopSidebar } from '@/components/dashboard/desktop-sidebar';
 import { SidebarSessions } from '@/components/dashboard/sidebar-sessions';
 import { SessionImportProgress } from '@/components/dashboard/session-import-progress';
 import { SetupChecklist } from '@/components/dashboard/setup-checklist';
+import { SiteLogo } from '@/components/site-logo';
 import { SidebarUsage } from '@/components/dashboard/sidebar-usage';
 import { GlobalUsageProvider } from '@/lib/contexts/global-usage-context';
 import { DeferredPaywall } from '@/components/dashboard/deferred-paywall';
@@ -365,14 +366,7 @@ function DashboardSidebar({
           ) : (
             <>
               <Link href="/dashboard" className="flex items-center">
-                <Image
-                  src="/images/vicoa-logo-text.webp"
-                  alt="Vicoa Logo"
-                  width={0}
-                  height={0}
-                  sizes="100vw"
-                  className="h-6 w-auto"
-                />
+                <SiteLogo className="h-6" />
               </Link>
               <div className="flex items-center gap-1">
                 <Button
@@ -943,14 +937,7 @@ function DashboardShell({
                 <Menu className="h-5 w-5" />
                 <span className="sr-only">Toggle sidebar</span>
               </Button>
-              <Image
-                src="/images/vicoa-logo-text.webp"
-                alt="Vicoa Logo"
-                width={0}
-                height={0}
-                sizes="100vw"
-                className="h-6 w-auto ml-2"
-              />
+              <SiteLogo className="ml-2 h-6" />
             </div>
           </div>
         )}
@@ -1107,10 +1094,7 @@ export default function DashboardLayout({
 
   // Update active tab based on current route
   useEffect(() => {
-    if (pathname === '/dashboard') {
-      setActiveTab('dashboard');
-      setSelectedInstanceId(null);
-    } else if (pathname === '/dashboard/kanban') {
+    if (pathname === '/dashboard/kanban') {
       setActiveTab('agent-hub');
       setSelectedInstanceId(null);
     } else if (pathname === '/dashboard/tasks') {

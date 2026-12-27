@@ -316,6 +316,15 @@ class OnboardingStatusResponse(BaseModel):
     automation_created: bool = Field(..., description="The user owns an automation")
 
 
+class DownloadLinkResponse(BaseModel):
+    """Where `POST /onboarding/download-link` would send the desktop download link."""
+
+    email: str | None = Field(
+        ...,
+        description="The account's address, or null when this server can't send mail",
+    )
+
+
 # Overview of an agent type with recent instances
 # and summary statistics for dashboard cards
 class AgentTypeOverview(BaseModel):
