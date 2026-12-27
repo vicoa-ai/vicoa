@@ -59,6 +59,20 @@ export function openAndClosedBelow(
   };
 }
 
+/** In the middle of a turn, or coming up to begin one. */
+function isAtWork(session: AgentInstanceResponse): boolean {
+  if (session.live_state === 'agent_stopped') return false;
+  if (session.status === 'ACTIVE' || session.status === 'STARTING') return true;
+  return !CLOSED_STATUSES.has(session.status) && !!session.instance_metadata?.open_prompt;
+}
+
+/** Whether to offer `Stop all work`: session `id` has open ones below it, and
+ *  it or any of them is at work. */
+export function hasWorkToStop(id: string, sessions: readonly AgentInstanceResponse[]): boolean {
+  const { open } = openAndClosedBelow(id, sessions);
+  return open.length > 0 && [...sessions.filter((session) => session.id === id), ...open].some(isAtWork);
+}
+
 /**
  * Whether the session's agent is waiting on the user. A turn another session
  * began, and will hear the end of, leaves the session idle without that.

@@ -42,19 +42,22 @@ import {
   type ArchiveTaskContext,
 } from '@/lib/archive-task';
 import { archiveTaskAction } from '@/lib/archive-task-pref';
-import { getBackendAPI, refusalReason, type TaskResponse, type TaskStatus } from '@/lib/backend-api';
+import {
+  getBackendAPI,
+  refusalReason,
+  type ArchivedSession,
+  type TaskResponse,
+  type TaskStatus,
+} from '@/lib/backend-api';
+import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
 import { descriptionPreview } from '@/lib/description-preview';
 import { isImeComposing } from '@/lib/ime';
 import { isDesktopLocal } from '@/lib/runtime-config';
+import { sessionsStartedBelow } from '@/lib/started-sessions';
 import { toast } from '@/lib/toast';
 
-export interface ArchiveTarget {
-  id: string;
-  task_id?: string | null;
-}
-
 interface PendingArchive {
-  target: ArchiveTarget;
+  target: ArchivedSession;
   context: ArchiveTaskContext;
 }
 
@@ -64,6 +67,7 @@ interface PendingArchive {
  * was archived.
  */
 export function useArchiveSession(archive: (id: string) => Promise<boolean>) {
+  const { recentInstances } = useAgentDashboard();
   const [pending, setPending] = useState<PendingArchive | null>(null);
   const checking = useRef(false);
 
@@ -81,7 +85,7 @@ export function useArchiveSession(archive: (id: string) => Promise<boolean>) {
   );
 
   const requestArchive = useCallback(
-    async (target: ArchiveTarget) => {
+    async (target: ArchivedSession) => {
       if (checking.current) return;
       // Read at click time: the answer may have changed since this rendered.
       const action = archiveTaskAction();
@@ -89,7 +93,9 @@ export function useArchiveSession(archive: (id: string) => Promise<boolean>) {
       if (target.task_id && action !== 'leave' && !isDesktopLocal()) {
         checking.current = true;
         try {
-          context = await loadArchiveTaskContext(getBackendAPI(true), target.task_id, [target.id]);
+          // The sessions it started are archived with it.
+          const below = sessionsStartedBelow(target.id, recentInstances).map((session) => session.id);
+          context = await loadArchiveTaskContext(getBackendAPI(true), target.task_id, [target.id, ...below]);
         } catch (error) {
           // The archive does not touch the task, so not knowing about it costs
           // only the offer: archive without it.
@@ -105,7 +111,7 @@ export function useArchiveSession(archive: (id: string) => Promise<boolean>) {
       const status = standingTaskStatus(action, context);
       await archiveThenMoveTask(target.id, context && status ? { task: context.task, status } : null);
     },
-    [archiveThenMoveTask],
+    [archiveThenMoveTask, recentInstances],
   );
 
   const archiveDialog = pending ? (

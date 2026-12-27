@@ -44,7 +44,7 @@ from shared.database import (
 )
 from protocol.agent_models import normalize_model_entries, visible_entries
 from protocol.self_archive import TURN_END_PARAM
-from protocol.started_sessions import START_ERROR
+from protocol.started_sessions import ARCHIVE_STARTED_PARAM, START_ERROR
 from shared.database.agent_instances import (
     archive_after_turn_requested,
     create_agent_instance,
@@ -1548,9 +1548,16 @@ def update_agent_instance_status_endpoint(
     archived then, it is archived instead (``protocol/self_archive.py``), and
     an archived session is left as it is. ``status`` in the reply is the one
     the session ends up with.
+
+    ``"archive_started": true`` (only alongside ``COMPLETED``) also archives
+    the open sessions it started, and those started in turn.
     """
     # Imported here to avoid a circular import at module load.
-    from backend.db.queries import _notify_terminate, _TERMINAL_STATUSES
+    from backend.db.queries import (
+        _TERMINAL_STATUSES,
+        _notify_terminate,
+        archive_sessions_below,
+    )
 
     try:
         user_uuid = UUID(user_id)
@@ -1614,6 +1621,13 @@ def update_agent_instance_status_endpoint(
 
             db.flush()
             _broadcast_instance_update(db, instance, user_id)
+            if (
+                status_enum == AgentStatus.COMPLETED
+                and status_data.get(ARCHIVE_STARTED_PARAM) is True
+            ):
+                for id_, _ in archive_sessions_below(db, instance_id, user_uuid):
+                    if (session := db.get(AgentInstance, id_)) is not None:
+                        _broadcast_instance_update(db, session, user_id)
         db.commit()
 
         return {

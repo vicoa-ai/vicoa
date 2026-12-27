@@ -65,8 +65,8 @@ export interface SessionActionsConfig {
   onUnread?: () => void;
   showUnread?: boolean;
   onDelete?: () => void;
-  /** Set on a session with open sessions it started. */
-  onStopRun?: () => void;
+  /** Set on a session with others below it, while any of them is at work. */
+  onStopAllWork?: () => void;
   onResume?: () => void;
   showResume?: boolean;
   /** Set when Resume is visible but not possible right now (e.g. the computer
@@ -106,7 +106,7 @@ export interface SessionActionDescriptor {
 
 /** Resolve the config into an ordered action list. Order is the canonical one
     shared by every menu: extras, Resume, Pin, Share, Rename, Project, Copy ID,
-    Unread, Stop run, Archive, Delete. Items whose handler/flag is absent are omitted. */
+    Unread, Stop all work, Archive, Delete. Items whose handler/flag is absent are omitted. */
 export function buildSessionActions({
   onRename,
   onCopyId,
@@ -116,7 +116,7 @@ export function buildSessionActions({
   onUnread,
   showUnread = false,
   onDelete,
-  onStopRun,
+  onStopAllWork,
   onResume,
   showResume = false,
   resumeDisabledReason = null,
@@ -185,8 +185,8 @@ export function buildSessionActions({
   if (showUnread && onUnread) {
     actions.push({ key: 'unread', icon: Mail, label: 'Unread', onSelect: onUnread });
   }
-  if (onStopRun) {
-    actions.push({ key: 'stop-run', icon: CircleStop, label: 'Stop run', onSelect: onStopRun });
+  if (onStopAllWork) {
+    actions.push({ key: 'stop-all-work', icon: CircleStop, label: 'Stop all work', onSelect: onStopAllWork });
   }
   if (showMarkDone && onMarkDone) {
     actions.push({

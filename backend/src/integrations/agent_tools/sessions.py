@@ -25,6 +25,7 @@ from integrations.agent_tools.context import (
     require_str,
 )
 from integrations.agent_tools.registry import AgentTool, ToolResult, object_schema
+from protocol.started_sessions import ARCHIVE_STARTED_PARAM
 
 
 #: The control envelope the dashboard's Stop button sends. Kept in sync with
@@ -278,7 +279,7 @@ async def end_session(
     await context.client.request(
         "PUT",
         f"/api/v1/agent-instances/{session_id}/status",
-        json={"status": "COMPLETED"},
+        json={"status": "COMPLETED", ARCHIVE_STARTED_PARAM: True},
     )
     return ToolResult(
         text=f"Session {session_id} marked complete; its agent will shut down.",
@@ -434,8 +435,9 @@ TOOLS = (
         name="vicoa_end_session",
         label="End a Vicoa session",
         description=(
-            "Mark another Vicoa session complete and shut its agent down. Use "
-            "when a session you started has finished its work."
+            "Mark another Vicoa session complete and shut its agent down, along "
+            "with the open sessions it started. Use when a session you started "
+            "has finished its work."
         ),
         parameters=object_schema(
             {"session_id": {"type": "string", "description": _SESSION_ID_HELP}},

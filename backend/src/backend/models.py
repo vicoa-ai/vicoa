@@ -362,10 +362,9 @@ class ArchivedSession(BaseModel):
     task_id: str | None = None
 
 
-class StopRunResponse(BaseModel):
-    """The sessions a stopped run archived, with the task each worked on."""
-
-    archived: list[ArchivedSession]
+class AgentStatusResponse(AgentInstanceResponse):
+    #: Archived along with it, as sessions it started, with the task of each.
+    archived_below: list[ArchivedSession] = []
 
 
 # Complete detailed view of a specific agent instance

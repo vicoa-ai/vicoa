@@ -100,6 +100,7 @@ def sessions_below(db: Session, session: AgentInstance) -> list[RunMember]:
             AgentInstance.started_at >= session.started_at,
             AgentInstance.instance_metadata[STARTED_BY_SESSION_ID].astext.isnot(None),
         )
+        .order_by(AgentInstance.started_at, AgentInstance.id)
         .all()
     )
     children: dict[str, list[RunMember]] = defaultdict(list)

@@ -61,7 +61,8 @@ confirm intent before running them:
 - `worktree remove` — **deletes the worktree's folder** (the branch stays) and
   archives the open sessions filed under it. It refuses uncommitted changes
   unless `--force`, which deletes them, so confirm before forcing. `session
-  archive` archives sessions the way the app's Archive does.
+  archive` archives sessions the way the app's Archive does, the open ones
+  they started included.
 - `session archive "$VICOA_AGENT_INSTANCE_ID"` — archives **your own session**
   when your current turn ends. Do it only when the user, or the prompt that
   started you (an automation's, say), asks for it: your last reply then sits in
@@ -142,7 +143,8 @@ vicoa session message <SESSION_ID> "run the tests and fix failures"
 vicoa session message <SESSION_ID> - < report.md    # text from stdin
 vicoa session continue <SESSION_ID>  # sugar: sends the literal "continue"
 
-# Archive sessions (the app's Archive; a linked task is left as it is)
+# Archive sessions and the ones they started (the app's Archive; a linked task
+# is left as it is)
 vicoa session archive <SESSION_ID> [<SESSION_ID> ...]
 # Your own session: archived when this turn ends (only when asked to)
 vicoa session archive "$VICOA_AGENT_INSTANCE_ID"
@@ -327,6 +329,10 @@ vicoa session message <SESSION_ID> "Use the existing index, not a new one"
 vicoa session start --dir ~/other --detached     # a separate session: no reports
 ```
 
+- The user can stop you and every session below at once (**Stop all work**).
+  You aren't told about each: if you were interrupted, see how they are doing
+  with `vicoa session ls --started-by me`, and write to the ones that should go
+  on once the user asks you to continue.
 - Use `--detached` when the user just wants another session, not a part of your
   work.
 - One run (the first session and everything started below it) has at most 6

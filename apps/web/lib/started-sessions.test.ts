@@ -5,6 +5,7 @@ import {
   awaitsUser,
   folderApart,
   groupStartedSessions,
+  hasWorkToStop,
   openAndClosedBelow,
   sessionsStartedBelow,
   withListed,
@@ -129,5 +130,31 @@ describe('awaitsUser', () => {
     expect(awaitsUser({ status: 'AWAITING_INPUT' })).toBe(true);
     expect(awaitsUser({ status: 'AWAITING_INPUT', instance_metadata: { quiet_turn_end: true } })).toBe(false);
     expect(awaitsUser({ status: 'REVIEWED' })).toBe(false);
+  });
+});
+
+describe('hasWorkToStop', () => {
+  const idle = { status: 'REVIEWED' } as const;
+
+  it('needs open sessions below, and one at work anywhere', () => {
+    const working = session('child', 'starter');
+    const resting = session('child', 'starter', idle);
+    expect(hasWorkToStop('starter', [session('starter', null, idle), working])).toBe(true);
+    expect(hasWorkToStop('starter', [session('starter'), resting])).toBe(true);
+    expect(hasWorkToStop('starter', [session('starter', null, idle), resting])).toBe(false);
+    expect(hasWorkToStop('starter', [session('starter')])).toBe(false);
+    const closed = session('child', 'starter', { status: 'COMPLETED' });
+    expect(hasWorkToStop('starter', [session('starter'), closed])).toBe(false);
+  });
+
+  it('counts one that waits for an answer, not one whose agent is gone', () => {
+    const starter = session('starter', null, idle);
+    const asking = session('child', 'starter', {
+      status: 'AWAITING_INPUT',
+      instance_metadata: { started_by_session_id: 'starter', open_prompt: 'p' },
+    });
+    const gone = session('child', 'starter', { live_state: 'agent_stopped' });
+    expect(hasWorkToStop('starter', [starter, asking])).toBe(true);
+    expect(hasWorkToStop('starter', [starter, gone])).toBe(false);
   });
 });

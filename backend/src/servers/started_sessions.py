@@ -24,6 +24,7 @@ from protocol.session_messages import (
 )
 from protocol.started_sessions import STARTED_BY_SESSION_ID
 from servers.presence import presence
+from shared.database.agent_instances import stopped_with_starter_at
 from shared.database.enums import AgentStatus, SenderType
 from shared.database.liveness import LiveState
 from shared.database.models import AgentInstance, MachineSpawnRequest, Message
@@ -49,8 +50,12 @@ class StartedSession:
     def is_awaited(self) -> bool:
         if self.asked_at is None:
             return False
-        heard_at = max(filter(None, (self.reported_at, self.told_at)), default=None)
-        return heard_at is None or heard_at < self.asked_at
+        settled = (
+            self.reported_at,
+            self.told_at,
+            stopped_with_starter_at(self.session),
+        )
+        return all(at is None or at < self.asked_at for at in settled)
 
 
 def started_sessions(db: Session, starter: AgentInstance) -> list[StartedSession]:

@@ -17,6 +17,10 @@ from fastapi import (
 )
 from fastapi.responses import Response, StreamingResponse
 from shared.agent_catalog import AGENT_CATALOG_ETAG, AGENT_CATALOG_JSON
+from shared.database.agent_instances import (
+    lock_for_metadata,
+    note_stopped_with_starter,
+)
 from shared.database.models import AgentInstance, Message, User
 from shared.database.session import get_db, SessionLocal
 from shared.database.enums import AgentStatus, InstanceAccessLevel
@@ -49,12 +53,12 @@ from ..db import (
 )
 from ..models import (
     AgentInstanceDetail,
+    AgentStatusResponse,
     ArchivedSession,
     PaginatedAgentInstanceResponse,
     AgentInstanceResponse,
     AgentTypeOverview,
     MessageResponse,
-    StopRunResponse,
     UserMessageRequest,
     InstanceShareCreateRequest,
     InstanceShareResponse,
@@ -71,6 +75,7 @@ from shared.websocket import (
 from shared.websocket.protocol import watcher_room
 from ..broadcast_bridge import post_broadcast
 from ..db.queries import (
+    archive_sessions,
     archive_sessions_below,
     bind_attachments_to_message,
     cancel_queued_session_messages,
@@ -78,6 +83,8 @@ from ..db.queries import (
     create_user_message_with_access,
     get_instance_and_access,
     get_managed_instance,
+    has_turn_to_interrupt,
+    open_sessions_below,
     steer_user_message,
 )
 
@@ -782,7 +789,7 @@ def _bridge_instance_update(db: Session, instance_id: UUID, user_id: UUID) -> No
 
 @router.put(
     "/agent-instances/{instance_id}/status",
-    response_model=AgentInstanceResponse,
+    response_model=AgentStatusResponse,
 )
 def update_agent_status(
     instance_id: UUID,
@@ -791,6 +798,8 @@ def update_agent_status(
     db: Session = Depends(get_db),
 ):
     """Update an agent instance status (archive / complete).
+
+    Archiving a session also archives the open ones it started.
 
     Owner or project admin (collaboration §4): the query layer answers None for
     an invisible session (→ 404) and raises AccessDenied for a visible one the
@@ -818,42 +827,51 @@ def update_agent_status(
     if not result:
         raise HTTPException(status_code=404, detail="Agent instance not found")
 
-    _bridge_instance_update(db, instance_id, current_user.id)
-    return result
+    archived = (
+        archive_sessions_below(db, instance_id, current_user.id)
+        if status_enum == AgentStatus.COMPLETED
+        else []
+    )
+    for id_ in (instance_id, *(id_ for id_, _ in archived)):
+        _bridge_instance_update(db, id_, current_user.id)
+    return AgentStatusResponse(
+        **dict(result),
+        archived_below=[
+            ArchivedSession(id=str(id_), task_id=str(task_id) if task_id else None)
+            for id_, task_id in archived
+        ],
+    )
 
 
-@router.post(
-    "/agent-instances/{instance_id}/stop-run",
-    response_model=StopRunResponse,
-)
-def stop_run_endpoint(
+@router.post("/agent-instances/{instance_id}/stop-all")
+def stop_all_work_endpoint(
     instance_id: UUID,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-) -> StopRunResponse:
-    """Interrupt a session and archive every open session it started, and those
-    started in turn. The session itself stays open. Owner or project admin."""
+) -> dict[str, str]:
+    """Interrupt a session and every session it started, and those started in
+    turn. All stay open, except one that hasn't come up yet: that has no turn
+    to interrupt, and is archived. Owner or project admin."""
     starter = get_managed_instance(db, instance_id, current_user.id)
     if starter is None or starter.status == AgentStatus.DELETED:
         raise HTTPException(status_code=404, detail="Agent instance not found")
 
-    # What they have already sent it would start its next turn.
-    for message in cancel_queued_session_messages(db, instance_id):
-        _announce_message_change(db, message, starter.user_id)
-    if starter.status == AgentStatus.ACTIVE:
-        _write_user_message(db, instance_id, current_user, _INTERRUPT)
+    below = open_sessions_below(db, starter, current_user.id)
+    for session in below:
+        lock_for_metadata(db, session)
+        note_stopped_with_starter(session)
+    for session in (starter, *below):
+        # What they have already sent each other would start its next turn.
+        for message in cancel_queued_session_messages(db, session.id):
+            _announce_message_change(db, message, session.user_id)
+        if has_turn_to_interrupt(session):
+            _write_user_message(db, session.id, current_user, _INTERRUPT)
 
-    # Last, so that the starter can't hand the work out again. Commits the
-    # messages above too.
-    archived = archive_sessions_below(db, instance_id, current_user.id)
-    for session_id, _ in archived:
-        _bridge_instance_update(db, session_id, current_user.id)
-    return StopRunResponse(
-        archived=[
-            ArchivedSession(id=str(id_), task_id=str(task_id) if task_id else None)
-            for id_, task_id in archived
-        ]
-    )
+    # Commits all of the above.
+    archive_sessions(db, [s for s in below if s.status == AgentStatus.STARTING])
+    for session in below:
+        _bridge_instance_update(db, session.id, current_user.id)
+    return {"message": "All work stopped"}
 
 
 @router.delete("/agent-instances/{instance_id}")

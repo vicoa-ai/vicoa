@@ -261,6 +261,22 @@ class TestTurnEnd:
         assert world.wait() == ["interrupted"]
         assert "The user stopped it" in world.last_text
 
+    def test_the_user_stopped_both(self, world: World) -> None:
+        stopped = {"stopped_with_starter_at": _iso(world.now)}
+        interrupt = json.dumps({"type": "control", "setting": "interrupt"})
+        world.message(interrupt, sender="USER")
+        world.frame(instance_metadata=stopped)
+        world.message("Stopped.")
+        world.frame(status="AWAITING_INPUT")
+        assert world.wait(600) == []
+
+        # Asked again, it is waited for again.
+        world.ask()
+        world.frame(status="ACTIVE")
+        world.message("Done.", id="m2")
+        world.frame(status="AWAITING_INPUT")
+        assert world.wait() == ["turn_ended"]
+
     def test_it_archived_itself(self, world: World) -> None:
         world.message("Done, archiving.")
         world.frame(status="COMPLETED", instance_metadata={"self_archived": True})

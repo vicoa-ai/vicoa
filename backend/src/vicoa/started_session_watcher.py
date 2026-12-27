@@ -51,6 +51,7 @@ from protocol.started_sessions import (
     OPEN_PROMPT,
     RUNNER_EXITED,
     START_ERROR,
+    STOPPED_WITH_STARTER_AT,
     WAITING_ON_SESSIONS,
 )
 from vicoa.sdk.client import VicoaClient
@@ -137,6 +138,8 @@ class _Started:
         was_idle, was_closed = self.is_idle, self.is_closed
         prompt_before = self.open_prompt
         self.row = row
+        if stopped_at := _time(self.metadata.get(STOPPED_WITH_STARTER_AT)):
+            self.heard(stopped_at)
         if self.is_idle:
             if not was_idle or prompt_before != self.open_prompt:
                 self.stopped_at = now

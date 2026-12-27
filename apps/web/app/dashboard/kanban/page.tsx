@@ -19,6 +19,7 @@ import { useRevealClass } from '@/lib/hooks/use-reveal-class';
 import { AgentInstanceDetail, AgentInstanceResponse, MessageResponse, refusalReason } from '@/lib/backend-api';
 import { useArchiveSession } from '@/components/dashboard/archive-session';
 import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
+import { useSessionOperations } from '@/lib/hooks/use-session-operations';
 import { forgetSession } from '@/lib/session-cache';
 import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
@@ -355,6 +356,7 @@ function InstanceCard({
 export default function AgentManagerPage() {
   const router = useRouter();
   const { api, recentInstances, isStoredList, isLoading, error, refreshData, updateInstanceStatus, updateInstance, removeInstance } = useAgentDashboard();
+  const { settleArchived } = useSessionOperations();
   const isLoadingFirst = isLoading && recentInstances.length === 0;
   const revealClass = useRevealClass(isLoadingFirst);
   const [detailsById, setDetailsById] = useState<Record<string, AgentInstanceDetail>>({});
@@ -510,7 +512,7 @@ export default function AgentManagerPage() {
 
     setBusyInstanceId(instanceId);
     try {
-      await api.updateAgentStatus(instanceId, { status: 'COMPLETED' });
+      const { archived_below: below = [] } = await api.updateAgentStatus(instanceId, { status: 'COMPLETED' });
       updateInstanceStatus(instanceId, 'COMPLETED');
       setDetailsById((prev) => {
         const existing = prev[instanceId];
@@ -523,6 +525,7 @@ export default function AgentManagerPage() {
           },
         };
       });
+      await settleArchived(below);
       return true;
     } catch (markDoneError) {
       console.error(`Failed to mark ${instanceId} as completed:`, markDoneError);
@@ -532,7 +535,7 @@ export default function AgentManagerPage() {
     } finally {
       setBusyInstanceId((current) => (current === instanceId ? null : current));
     }
-  }, [api, refreshData, updateInstanceStatus]);
+  }, [api, refreshData, updateInstanceStatus, settleArchived]);
 
   // A session on a task still under way may ask what the task should become.
   const { requestArchive, archiveDialog } = useArchiveSession(markDone);

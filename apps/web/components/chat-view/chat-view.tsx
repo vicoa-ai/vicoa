@@ -82,9 +82,7 @@ import { useLaneGlide } from './use-lane-glide';
 import { toAbsolutePath } from '@/lib/utils';
 import { RenameSessionDialog, DeleteSessionDialog } from '@/components/dashboard/session-dialogs';
 import { useArchiveSession } from '@/components/dashboard/archive-session';
-import { CLOSED_STATUSES } from '@/components/dashboard/session-grouping';
-import { useStopRun } from '@/components/dashboard/stop-run';
-import { sessionsStartedBelow } from '@/lib/started-sessions';
+import { hasWorkToStop } from '@/lib/started-sessions';
 import { ShareLinkDialog } from '@/components/dashboard/share-link-dialog';
 import { useSessionOperations, useCopyToClipboard } from '@/lib/hooks/use-session-operations';
 import { useNow, useSessionLiveness } from '@/lib/hooks/use-session-liveness';
@@ -382,7 +380,7 @@ export function ChatView({
   const currentInstanceIdRef = useRef(instanceId);
   currentInstanceIdRef.current = instanceId;
   const { copied: copiedSessionId, copy: copySessionId } = useCopyToClipboard();
-  const { renameSession, deleteSession, markAsComplete: markComplete, markAsUnread, togglePin } = useSessionOperations();
+  const { renameSession, deleteSession, markAsComplete: markComplete, markAsUnread, stopAllWork, togglePin } = useSessionOperations();
   const virtuosoRef = useRef<VirtuosoHandle>(null);
   // `isNearBottom === true` hides the floating ↓ button; it mirrors our intent
   // to follow the bottom, NOT Virtuoso's raw "is the scroller at the geometric
@@ -1334,11 +1332,6 @@ export function ChatView({
   const archiveSession = useCallback(() => {
     void requestArchive({ id: instanceId, task_id: taskId });
   }, [requestArchive, instanceId, taskId]);
-
-  const { requestStopRun, stopRunDialog } = useStopRun();
-  const openStarted = sessionsStartedBelow(instanceId, dashboardContext.recentInstances).filter(
-    (session) => !CLOSED_STATUSES.has(session.status),
-  ).length;
 
   const handleMarkSessionUnread = useCallback(async (sessionId: string) => {
     updateInstanceStatus(sessionId, 'AWAITING_INPUT');
@@ -2559,7 +2552,11 @@ export function ChatView({
             instance.status !== 'COMPLETED' ? archiveSession : undefined
           }
           showMarkDone={instance.status !== 'COMPLETED'}
-          onStopRun={openStarted > 0 ? () => requestStopRun(instanceId, openStarted) : undefined}
+          onStopAllWork={
+            isOwner && hasWorkToStop(instanceId, dashboardContext.recentInstances)
+              ? () => void stopAllWork(instanceId)
+              : undefined
+          }
           onUnread={
             instance.status === 'REVIEWED'
               ? () => {
@@ -3032,7 +3029,6 @@ export function ChatView({
       />
 
       {archiveDialog}
-      {stopRunDialog}
 
       <DeleteSessionDialog
         open={deleteDialog.open}

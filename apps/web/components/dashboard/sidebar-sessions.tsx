@@ -73,7 +73,7 @@ import {
   awaitsUser,
   folderApart,
   groupStartedSessions,
-  sessionsStartedBelow,
+  hasWorkToStop,
 } from '@/lib/started-sessions';
 import { useProjects } from '@/lib/use-projects';
 import { sessionForNewChat } from '@/lib/workspace/new-chat-session';
@@ -95,7 +95,6 @@ import {
   toggleRowCollapsed,
   type CollapseOverrides,
 } from '@/lib/sidebar-collapse';
-import { useStopRun } from '@/components/dashboard/stop-run';
 import { RollupMarks, WorkspaceRollupMark } from '@/components/dashboard/workspace-rollup-mark';
 import { machineLabeler, useMachines } from '@/lib/use-machines';
 import { toast } from '@/lib/toast';
@@ -643,7 +642,8 @@ export function SidebarSessions({
 
   // Row hover actions reuse the shared session-operations hook. `togglePin`
   // doesn't refetch on its own, so we drive `refreshData`.
-  const { togglePin, markAsComplete, archiveSessions, renameSession, deleteSession } = useSessionOperations();
+  const { togglePin, markAsComplete, archiveSessions, stopAllWork, renameSession, deleteSession } =
+    useSessionOperations();
   const { copied: copiedSessionId, copy: copySessionId } = useCopyToClipboard();
 
   // Rename/delete confirmations reuse the shared dialogs, held locally.
@@ -677,7 +677,7 @@ export function SidebarSessions({
   }, [resumingId, refreshData]);
 
   const archiveAndClose = useCallback(async (instanceId: string) => {
-    const archived = await markAsComplete(instanceId);
+    const archived = await markAsComplete(instanceId, onAfterCloseSession);
     // Archiving closes the session's workspace: let the caller tear down its
     // terminals + persisted layout (both web and desktop wire this).
     onAfterCloseSession?.(instanceId);
@@ -696,8 +696,6 @@ export function SidebarSessions({
     await deleteSession(instanceId);
     onAfterCloseSession?.(instanceId);
   }, [deleteSession, onAfterCloseSession]);
-
-  const { requestStopRun, stopRunDialog } = useStopRun(onAfterCloseSession);
 
   // Marks a reviewed session unread again (back to awaiting-input), restoring
   // the blue dot. Optimistic flip first, then the API call; WS reconciles.
@@ -1272,8 +1270,7 @@ export function SidebarSessions({
       // go one at a time, each with a full list refresh — that was the wait that
       // grew with every open terminal). Archiving closes each session's
       // workspace, so tear its terminals + layout down as Archive does.
-      await archiveSessions(sessions);
-      for (const { id } of sessions) onAfterCloseSession?.(id);
+      for (const id of await archiveSessions(sessions)) onAfterCloseSession?.(id);
       void refreshData();
       await performWorktreeRemove(target, { force: true, missing });
     } catch (e) {
@@ -2069,11 +2066,6 @@ export function SidebarSessions({
     // "awaiting input" is the owner's to-do too, so it gets no blue dot here.
     const foreign = !!instance.owner;
     const unread = awaitsUser(instance) && !foreign;
-    const openStarted = foreign
-      ? 0
-      : sessionsStartedBelow(instance.id, recentInstances).filter(
-          (session) => !CLOSED_STATUSES.has(session.status),
-        ).length;
     const pinned = Boolean(instance.pinned_at);
     const title = getSessionTitle(instance);
     const time = formatSidebarTime(instance);
@@ -2142,8 +2134,10 @@ export function SidebarSessions({
           copied: copiedSessionId === instance.id,
           onMarkDone: instance.status !== 'COMPLETED' ? () => void handleArchive(instance) : undefined,
           showMarkDone: instance.status !== 'COMPLETED',
-          onStopRun:
-            openStarted > 0 ? () => requestStopRun(instance.id, openStarted) : undefined,
+          onStopAllWork:
+            !foreign && hasWorkToStop(instance.id, recentInstances)
+              ? () => void stopAllWork(instance.id)
+              : undefined,
           onUnread: instance.status === 'REVIEWED' ? () => void handleUnread(instance) : undefined,
           showUnread: instance.status === 'REVIEWED',
           onDelete: () =>
@@ -2340,7 +2334,7 @@ export function SidebarSessions({
     resumingId,
     livenessNow,
     recentInstances,
-    requestStopRun,
+    stopAllWork,
     started,
   ]);
 
@@ -3027,7 +3021,6 @@ export function SidebarSessions({
         onRename={(id, name) => void renameSession(id, name)}
       />
       {archiveDialog}
-      {stopRunDialog}
 
       <DeleteSessionDialog
         open={deleteDialog.open}

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Optional
 from uuid import UUID, uuid4
 
@@ -12,6 +13,7 @@ from protocol.started_sessions import (
     OPEN_PROMPT,
     QUIET_TURN_END,
     RUNNER_EXITED,
+    STOPPED_WITH_STARTER_AT,
     WAITING_ON_SESSIONS,
 )
 
@@ -164,6 +166,24 @@ def note_turn_end(instance: AgentInstance, *, quiet: bool, waiting: bool) -> Non
 
 def forget_quiet_turn_end(instance: AgentInstance) -> None:
     _set_metadata(instance, {QUIET_TURN_END: None})
+
+
+def note_stopped_with_starter(instance: AgentInstance) -> None:
+    now = datetime.now(timezone.utc).isoformat()
+    _set_metadata(instance, {STOPPED_WITH_STARTER_AT: now})
+
+
+def stopped_with_starter_at(instance: AgentInstance) -> datetime | None:
+    """In UTC without saying so, like the columns it is compared with."""
+    metadata = instance.instance_metadata
+    noted = (
+        metadata.get(STOPPED_WITH_STARTER_AT) if isinstance(metadata, dict) else None
+    )
+    try:
+        at = datetime.fromisoformat(noted) if isinstance(noted, str) else None
+    except ValueError:
+        return None
+    return at.astimezone(timezone.utc).replace(tzinfo=None) if at else None
 
 
 def noted_prompt_id(instance: AgentInstance) -> UUID | None:

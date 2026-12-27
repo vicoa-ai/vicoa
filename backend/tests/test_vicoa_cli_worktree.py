@@ -463,7 +463,7 @@ class _FakeServer:
             page = self.sessions[offset : offset + 2]
             return {"items": page, "has_more": offset + len(page) < len(self.sessions)}
         if method == "PUT" and endpoint.endswith("/status"):
-            assert json == {"status": "COMPLETED"}
+            assert json == {"status": "COMPLETED", "archive_started": True}
             session_id = endpoint.split("/")[-2]
             if session_id in self.fail:
                 raise RequestError(403, "not yours")

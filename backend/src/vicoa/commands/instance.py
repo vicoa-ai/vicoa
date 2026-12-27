@@ -33,7 +33,11 @@ from protocol.self_archive import (
     SELF_ARCHIVE,
     SELF_ARCHIVE_AFTER_TURN,
 )
-from protocol.started_sessions import STARTED_BY_SESSION_ID, WORKTREE
+from protocol.started_sessions import (
+    ARCHIVE_STARTED_PARAM,
+    STARTED_BY_SESSION_ID,
+    WORKTREE,
+)
 from vicoa.commands._api import RequestError, request, resolve_api_key
 from vicoa.utils import get_project_path
 
@@ -890,7 +894,7 @@ def _cmd_continue(args, api_key: str) -> int:
 
 
 def archive_session(args, api_key: str, instance_id: str) -> Optional[str]:
-    """Archive one session: the ``COMPLETED`` status the app's Archive sets.
+    """Archive one session and the open ones it started, like the app's Archive.
 
     ``None`` when done, else the server's reason, so a caller archiving
     several can report one failure and carry on. A transport error or a 401
@@ -905,7 +909,7 @@ def archive_session(args, api_key: str, instance_id: str) -> Optional[str]:
             api_key,
             "PUT",
             f"/api/v1/agent-instances/{instance_id}/status",
-            json={"status": "COMPLETED"},
+            json={"status": "COMPLETED", ARCHIVE_STARTED_PARAM: True},
             raise_on_error=True,
         )
     except RequestError as exc:

@@ -23,6 +23,7 @@ from servers.session_starts import (
 from servers.shared.db import queries
 from servers.shared.db.queries import create_agent_message, create_user_message
 from shared.config.settings import settings
+from shared.database.agent_instances import note_stopped_with_starter
 from shared.database.agent_profile_models import AgentProfile
 from shared.database.enums import AgentStatus, SenderType
 from shared.database.models import (
@@ -536,6 +537,23 @@ class TestStartedSessions:
             str(answered.id): False,
         }
 
+    def test_stopped_along_with_its_starter_it_owes_nothing(
+        self, client, test_db, starter, add_session
+    ):
+        stopped = add_session(starter=starter)
+        asked_again = add_session(starter=starter)
+        for session in (stopped, asked_again):
+            _write(test_db, session, starter)
+            note_stopped_with_starter(session)
+        test_db.commit()
+        _write(test_db, asked_again, starter)
+
+        awaited = {
+            row["row"]["id"]: row["awaited"] for row in self._started(client, starter)
+        }
+
+        assert awaited == {str(stopped.id): False, str(asked_again.id): True}
+
     def test_list_filter(self, client, starter, add_session):
         child = add_session(starter=starter)
         add_session(starter=child)
@@ -810,3 +828,21 @@ class TestClosing:
         session.status = AgentStatus.COMPLETED
         test_db.commit()
         assert "runner_exited" not in self._runner_exits(client, test_db, session)
+
+    @pytest.mark.parametrize("archived", [True, False])
+    def test_only_archiving_it_takes_the_sessions_it_started_along(
+        self, client, test_db, starter, add_session, broadcasts, archived
+    ):
+        child = add_session(starter=starter)
+        body = {
+            "status": "COMPLETED",
+            **({"archive_started": True} if archived else {}),
+        }
+
+        response = client.put(f"/api/v1/agent-instances/{starter.id}/status", json=body)
+
+        assert response.status_code == 200, response.text
+        test_db.refresh(child)
+        assert (child.status == AgentStatus.COMPLETED) is archived
+        told = {body["id"] for body in broadcasts}
+        assert (str(child.id) in told) is archived

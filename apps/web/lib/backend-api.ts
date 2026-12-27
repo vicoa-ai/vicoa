@@ -323,7 +323,14 @@ export interface SessionInstanceMetadata {
   /** The last turn was begun by another session, which hears of its end: the
    *  session is idle without waiting on the user. */
   quiet_turn_end?: boolean | null;
+  /** Id of the message it waits on. */
+  open_prompt?: string | null;
   [key: string]: unknown;
+}
+
+export interface ArchivedSession {
+  id: string;
+  task_id?: string | null;
 }
 
 export interface AgentInstanceDetail {
@@ -2064,16 +2071,20 @@ class BackendAPI {
     return `${this.config.baseUrl}/api/v1/agent-instances/stream${params.toString() ? `?${params.toString()}` : ''}`;
   }
 
-  async updateAgentStatus(instanceId: string, statusUpdate: any): Promise<AgentInstanceResponse> {
-    return this.request<AgentInstanceResponse>(`/api/v1/agent-instances/${instanceId}/status`, {
+  /** Archiving (`COMPLETED`) takes the open sessions it started along. */
+  async updateAgentStatus(
+    instanceId: string,
+    statusUpdate: any,
+  ): Promise<AgentInstanceResponse & { archived_below?: ArchivedSession[] }> {
+    return this.request(`/api/v1/agent-instances/${instanceId}/status`, {
       method: 'PUT',
       body: JSON.stringify(statusUpdate),
     });
   }
 
-  /** Interrupt a session and archive the open sessions it started. */
-  async stopRun(instanceId: string): Promise<{ archived: { id: string; task_id: string | null }[] }> {
-    return this.request(`/api/v1/agent-instances/${instanceId}/stop-run`, { method: 'POST' });
+  /** Interrupt a session and the ones it started. They stay open. */
+  async stopAllWork(instanceId: string): Promise<void> {
+    return this.request(`/api/v1/agent-instances/${instanceId}/stop-all`, { method: 'POST' });
   }
 
   // Push Notifications

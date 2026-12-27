@@ -24,6 +24,15 @@ QUIET_TURN_END: Final = "quiet_turn_end"
 #: expects to hear from one it started, so its own work isn't finished.
 WAITING_ON_SESSIONS: Final = "waiting_on_sessions"
 
+#: ``instance_metadata`` key, a time: the user stopped the session along with the
+#: one that started it, which is owed nothing it asked for before then.
+STOPPED_WITH_STARTER_AT: Final = "stopped_with_starter_at"
+
+#: Goes with the ``COMPLETED`` status when somebody archives a session: its
+#: started ones are archived too. A runner that exits sends the same status
+#: without it.
+ARCHIVE_STARTED_PARAM: Final = "archive_started"
+
 #: ``instance_metadata`` key: the session was closed by its runner going away,
 #: not by anyone archiving it. Dropped at the next user message.
 RUNNER_EXITED: Final = "runner_exited"

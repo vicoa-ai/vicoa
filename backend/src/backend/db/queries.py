@@ -34,6 +34,7 @@ from shared.database import (
 from shared.database.agent_instances import (
     forget_quiet_turn_end,
     lock_for_metadata,
+    noted_prompt_id,
     withdraw_archive_after_turn,
 )
 from shared.database.liveness import LiveState, compute_live_state, is_fresh
@@ -1244,7 +1245,7 @@ _TERMINAL_STATUSES = frozenset(
     }
 )
 
-_STOP_RUN_PASSES = 5
+_ARCHIVE_BELOW_PASSES = 5
 
 # String values of terminal statuses — used by SSE generators for status-string comparison.
 TERMINAL_STATUS_VALUES: frozenset[str] = frozenset(s.value for s in _TERMINAL_STATUSES)
@@ -1334,36 +1335,57 @@ def update_instance_status(
     return format_agent_instance(instance, message_stats)
 
 
+def open_sessions_below(
+    db: Session, starter: AgentInstance, user_id: UUID
+) -> list[AgentInstance]:
+    """The open sessions ``starter`` started, and those started in turn, that
+    the caller may manage."""
+    return [
+        session
+        for member in sessions_below(db, starter)
+        if member.status not in _TERMINAL_STATUSES
+        and (session := db.get(AgentInstance, member.id)) is not None
+        and access.role_at_least(access.instance_role(db, user_id, session), "admin")
+    ]
+
+
+def archive_sessions(db: Session, sessions: Sequence[AgentInstance]) -> None:
+    """Commits, also when there are none."""
+    for session in sessions:
+        session.status = AgentStatus.COMPLETED
+        session.ended_at = datetime.now(timezone.utc)
+        _notify_terminate(db, session.id)
+    db.commit()
+
+
 def archive_sessions_below(
     db: Session, instance_id: UUID, user_id: UUID
 ) -> list[tuple[UUID, UUID | None]]:
-    """Archive every open session that ``instance_id`` started, and those
-    started in turn, as far as the caller may manage them. Commits, and returns
+    """Archive the :func:`open_sessions_below` a session. Commits, and returns
     the id and the linked task of each."""
     starter = get_managed_instance(db, instance_id, user_id)
     if starter is None:
         return []
     archived: list[tuple[UUID, UUID | None]] = []
-    # A session can still start one while the rest are being archived.
-    for _ in range(_STOP_RUN_PASSES):
-        found = [
-            session
-            for member in sessions_below(db, starter)
-            if member.status not in _TERMINAL_STATUSES
-            and (session := db.get(AgentInstance, member.id)) is not None
-            and access.role_at_least(
-                access.instance_role(db, user_id, session), "admin"
-            )
-        ]
-        for session in found:
-            session.status = AgentStatus.COMPLETED
-            session.ended_at = datetime.now(timezone.utc)
-            _notify_terminate(db, session.id)
-        archived.extend((session.id, session.task_id) for session in found)
-        db.commit()
+    # One can still start another while the rest are being archived.
+    for _ in range(_ARCHIVE_BELOW_PASSES):
+        found = open_sessions_below(db, starter, user_id)
         if not found:
             break
+        archived.extend((session.id, session.task_id) for session in found)
+        archive_sessions(db, found)
     return archived
+
+
+def has_turn_to_interrupt(session: AgentInstance) -> bool:
+    """Whether its agent is working, or waits for the answer to a prompt."""
+    waits_on_a_prompt = (
+        session.status in (AgentStatus.AWAITING_INPUT, AgentStatus.REVIEWED)
+        and noted_prompt_id(session) is not None
+    )
+    return (
+        session.status == AgentStatus.ACTIVE or waits_on_a_prompt
+    ) and _live_state_for(session) != LiveState.AGENT_STOPPED
 
 
 def mark_instance_completed(
