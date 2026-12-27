@@ -28,15 +28,29 @@ from integrations.headless.codex_app_server import CodexAppServerSession
 # ---------------------------------------------------------------------------
 
 
+_OPTIONAL_READS = {
+    "config/read",
+    "configRequirements/read",
+    "permissionProfile/list",
+}
+
+
 class FakeCodexPipe:
     """One direction of an in-memory codex stdio pipe.
 
     Satisfies the read/write surface the transport expects AND exposes
     test-side helpers (``feed_message`` / ``read_message``) so a scripted
     handler can drive the protocol without re-implementing framing.
+
+    ``answers`` is the pipe this one replies to. The session's reads of what
+    codex offers (``_OPTIONAL_READS``) are then refused, as a codex too old for
+    them does, without the script seeing them.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, answers: "FakeCodexPipe | None" = None) -> None:
+        self._replies: "FakeCodexPipe | None" = None
+        if answers is not None:
+            answers._replies = self
         self._buf = b""
         self._q: "asyncio.Queue[bytes]" = asyncio.Queue()
         self._closed = False
@@ -78,6 +92,10 @@ class FakeCodexPipe:
                 self.requests_by_method[method].append(msg)
             else:
                 self.notifications_by_method[method].append(msg)
+        if self._replies is not None and method in _OPTIONAL_READS:
+            error = {"code": -32601, "message": f"unknown method {method}"}
+            self._replies.feed_message({"id": msg["id"], "error": error})
+            return await self.read_message()
         return msg
 
     def feed_message(self, obj: Dict[str, Any]) -> None:
@@ -169,7 +187,7 @@ async def test_turn_yields_agent_message_row():
     """One user message produces one AGENT row in vicoa, status returns to
     ``awaiting_input``, and ``turn/start`` carried the user's text through."""
     session_to_codex = FakeCodexPipe()
-    codex_to_session = FakeCodexPipe()
+    codex_to_session = FakeCodexPipe(answers=session_to_codex)
     transport = CodexTransport(reader=codex_to_session, writer=session_to_codex)
     vicoa_client = FakeAsyncVicoaClient()
     instance_id = "inst-1"
@@ -233,7 +251,7 @@ async def test_turn_with_image_attachments_sends_local_image_items(
     )
 
     session_to_codex = FakeCodexPipe()
-    codex_to_session = FakeCodexPipe()
+    codex_to_session = FakeCodexPipe(answers=session_to_codex)
     transport = CodexTransport(reader=codex_to_session, writer=session_to_codex)
     vicoa_client = FakeAsyncVicoaClient()
     vicoa_client.attachments = {"att-ok": (b"png-bytes", "image/png")}
@@ -342,7 +360,7 @@ async def _drive_bringup(
 
 async def test_start_with_thread_id_calls_resume_and_keeps_id():
     s2c = FakeCodexPipe()
-    c2s = FakeCodexPipe()
+    c2s = FakeCodexPipe(answers=s2c)
     transport = CodexTransport(reader=c2s, writer=s2c)
     vicoa_client = FakeAsyncVicoaClient()
     session = CodexAppServerSession(
@@ -372,7 +390,7 @@ async def test_start_with_thread_id_calls_resume_and_keeps_id():
 
 async def test_start_with_thread_id_falls_back_when_resume_errors():
     s2c = FakeCodexPipe()
-    c2s = FakeCodexPipe()
+    c2s = FakeCodexPipe(answers=s2c)
     transport = CodexTransport(reader=c2s, writer=s2c)
     vicoa_client = FakeAsyncVicoaClient()
     session = CodexAppServerSession(
@@ -513,7 +531,7 @@ async def _drive_permission_turn(
 
 async def test_command_approval_routes_user_reply_back_as_decision():
     s2c = FakeCodexPipe()
-    c2s = FakeCodexPipe()
+    c2s = FakeCodexPipe(answers=s2c)
     transport = CodexTransport(reader=c2s, writer=s2c)
     vicoa_client = FakeAsyncVicoaClient()
     session = CodexAppServerSession(
@@ -574,7 +592,7 @@ async def test_command_approval_decline_sends_decline_decision():
     """Cycle-twin of the accept test: the user replies 'Decline' and the
     JSON-RPC reply to codex carries decision='decline'."""
     s2c = FakeCodexPipe()
-    c2s = FakeCodexPipe()
+    c2s = FakeCodexPipe(answers=s2c)
     transport = CodexTransport(reader=c2s, writer=s2c)
     vicoa_client = FakeAsyncVicoaClient()
     session = CodexAppServerSession(
@@ -694,7 +712,7 @@ async def _drive_interrupt_turn(
 
 async def test_interrupt_sends_turn_interrupt_and_unblocks_turn():
     s2c = FakeCodexPipe()
-    c2s = FakeCodexPipe()
+    c2s = FakeCodexPipe(answers=s2c)
     transport = CodexTransport(reader=c2s, writer=s2c)
     vicoa_client = FakeAsyncVicoaClient()
     session = CodexAppServerSession(
@@ -729,7 +747,7 @@ async def test_interrupt_during_pending_permission_cancels_decision():
     """Interrupting while a permission prompt is open must let the handler
     reply ``decision=cancel`` so codex stops waiting on the human."""
     s2c = FakeCodexPipe()
-    c2s = FakeCodexPipe()
+    c2s = FakeCodexPipe(answers=s2c)
     transport = CodexTransport(reader=c2s, writer=s2c)
     vicoa_client = FakeAsyncVicoaClient()
     session = CodexAppServerSession(
@@ -808,14 +826,14 @@ async def test_interrupt_during_pending_permission_cancels_decision():
 
 
 # ---------------------------------------------------------------------------
-# Slice 7: file-change approval + AUQ stub + permissions stub
+# Slice 7: file-change approval + AUQ
 # ---------------------------------------------------------------------------
 
 
 async def test_file_change_approval_routes_user_reply():
     """User picks Accept on a file-change approval; codex sees decision=accept."""
     s2c = FakeCodexPipe()
-    c2s = FakeCodexPipe()
+    c2s = FakeCodexPipe(answers=s2c)
     transport = CodexTransport(reader=c2s, writer=s2c)
     vicoa_client = FakeAsyncVicoaClient()
     session = CodexAppServerSession(
@@ -838,20 +856,28 @@ async def test_file_change_approval_routes_user_reply():
                 "result": {"turn": {"id": "turn-1", "status": "completed"}},
             }
         )
+        change = {
+            "path": "src/foo.py",
+            "kind": {"type": "update"},
+            "diff": "@@ -1 +1 @@\n-x\n+y\n",
+        }
+        c2s.feed_message(
+            {
+                "jsonrpc": "2.0",
+                "method": "item/started",
+                "params": {
+                    "threadId": "thread-1",
+                    "turnId": "turn-1",
+                    "item": {"type": "fileChange", "id": "call-1", "changes": [change]},
+                },
+            }
+        )
         c2s.feed_message(
             {
                 "jsonrpc": "2.0",
                 "id": 2001,
                 "method": "item/fileChange/requestApproval",
-                "params": {
-                    "files": [
-                        {
-                            "path": "src/foo.py",
-                            "diff": "@@ -1 +1 @@\n-x\n+y\n",
-                        }
-                    ],
-                    "reason": "rename x->y",
-                },
+                "params": {"itemId": "call-1", "reason": "rename x->y"},
             }
         )
         while True:
@@ -887,6 +913,7 @@ async def test_file_change_approval_routes_user_reply():
             if "[OPTIONS]" in (m.get("content") or "")
         ]
         assert "src/foo.py" in prompts[0]["content"]
+        assert "+y" in prompts[0]["content"]
         await session.deliver_user_message("Accept")
         await asyncio.wait_for(turn, timeout=2.0)
         await asyncio.wait_for(script, timeout=2.0)
@@ -916,7 +943,7 @@ async def test_user_input_request_routes_to_dashboard_and_replies_to_codex():
     import json as _json
 
     s2c = FakeCodexPipe()
-    c2s = FakeCodexPipe()
+    c2s = FakeCodexPipe(answers=s2c)
     transport = CodexTransport(reader=c2s, writer=s2c)
     vicoa_client = FakeAsyncVicoaClient()
     session = CodexAppServerSession(
@@ -1049,7 +1076,7 @@ async def test_user_input_request_routes_to_dashboard_and_replies_to_codex():
 async def test_user_input_request_no_questions_replies_empty():
     """Defensive: an empty questions array is a no-op cancel."""
     s2c = FakeCodexPipe()
-    c2s = FakeCodexPipe()
+    c2s = FakeCodexPipe(answers=s2c)
     transport = CodexTransport(reader=c2s, writer=s2c)
     vicoa_client = FakeAsyncVicoaClient()
     session = CodexAppServerSession(
@@ -1111,77 +1138,6 @@ async def test_user_input_request_no_questions_replies_empty():
     assert captured_responses[0]["result"] == {"answers": {}}
 
 
-async def test_permissions_request_auto_stubs_empty_grant():
-    """v1 stub: ``item/permissions/requestApproval`` auto-replies empty
-    grant scoped to the current turn (plan \xa76 v1 stub)."""
-    s2c = FakeCodexPipe()
-    c2s = FakeCodexPipe()
-    transport = CodexTransport(reader=c2s, writer=s2c)
-    vicoa_client = FakeAsyncVicoaClient()
-    session = CodexAppServerSession(
-        vicoa_client=vicoa_client,
-        instance_id="inst-1",
-        cwd="/tmp/codex-perm2-cwd",
-        transport=transport,
-    )
-
-    captured_responses: List[Dict[str, Any]] = []
-
-    async def driver():
-        await _drive_bringup(s2c, c2s, expect_resume=False, start_thread_id="thread-1")
-        msg = await s2c.read_message()
-        assert msg["method"] == "turn/start"
-        c2s.feed_message(
-            {
-                "jsonrpc": "2.0",
-                "id": msg["id"],
-                "result": {"turn": {"id": "turn-1", "status": "completed"}},
-            }
-        )
-        c2s.feed_message(
-            {
-                "jsonrpc": "2.0",
-                "id": 4001,
-                "method": "item/permissions/requestApproval",
-                "params": {
-                    "requested": {"fs": ["/tmp/extra"], "network": ["example.com"]}
-                },
-            }
-        )
-        while True:
-            r = await s2c.read_message()
-            if r.get("id") == 4001:
-                captured_responses.append(r)
-                break
-        c2s.feed_message(
-            {
-                "jsonrpc": "2.0",
-                "method": "turn/completed",
-                "params": {
-                    "threadId": "thread-1",
-                    "turn": {"id": "turn-1", "status": "completed"},
-                },
-            }
-        )
-
-    script = asyncio.create_task(driver())
-    try:
-        await asyncio.wait_for(session.start(), timeout=2.0)
-        await asyncio.wait_for(
-            session.on_user_message("expand permissions"), timeout=2.0
-        )
-        await asyncio.wait_for(script, timeout=2.0)
-    finally:
-        if not script.done():
-            script.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await script
-        await session.aclose()
-
-    assert captured_responses, "permissions-request stub must respond"
-    assert captured_responses[0]["result"] == {"permissions": {}, "scope": "turn"}
-
-
 # ---------------------------------------------------------------------------
 # Failure surfacing: codex emits `error` + turn.status="failed"
 # ---------------------------------------------------------------------------
@@ -1192,7 +1148,7 @@ async def test_failed_turn_surfaces_error_to_vicoa():
     auth tier), the failure must reach vicoa as a message — otherwise the
     user types and sees nothing forever."""
     s2c = FakeCodexPipe()
-    c2s = FakeCodexPipe()
+    c2s = FakeCodexPipe(answers=s2c)
     transport = CodexTransport(reader=c2s, writer=s2c)
     vicoa_client = FakeAsyncVicoaClient()
     session = CodexAppServerSession(
@@ -1263,83 +1219,10 @@ async def test_failed_turn_surfaces_error_to_vicoa():
     assert '"status":400' not in surfaced
 
 
-async def test_turn_start_bypass_mode_sets_overrides():
-    s2c = FakeCodexPipe()
-    c2s = FakeCodexPipe()
-    transport = CodexTransport(reader=c2s, writer=s2c)
-    vicoa_client = FakeAsyncVicoaClient()
-    session = CodexAppServerSession(
-        vicoa_client=vicoa_client,
-        instance_id="inst-1",
-        cwd="/tmp/codex-yolo-cwd",
-        transport=transport,
-        permission_mode="bypassPermissions",
-    )
-
-    script_task = asyncio.create_task(
-        scripted_handshake_replies(
-            s2c, c2s, agent_text="ok", thread_id="thread-1", turn_id="turn-1"
-        )
-    )
-    try:
-        await asyncio.wait_for(session.start(), timeout=2.0)
-        await asyncio.wait_for(session.on_user_message("hi"), timeout=2.0)
-        await asyncio.wait_for(script_task, timeout=2.0)
-    finally:
-        if not script_task.done():
-            script_task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await script_task
-        await session.aclose()
-
-    params = s2c.requests_by_method["turn/start"][0]["params"]
-    assert params["approvalPolicy"] == "never"
-    assert params["sandboxPolicy"] == {"type": "dangerFullAccess"}
-    assert params["collaborationMode"]["mode"] == "default"
-
-
-async def test_turn_start_default_mode_sends_no_overrides():
-    """permission_mode='default' (or None) must NOT send approvalPolicy /
-    sandboxPolicy / collaborationMode — codex inherits from its own
-    ~/.codex/config.toml and any thread-level defaults."""
-    s2c = FakeCodexPipe()
-    c2s = FakeCodexPipe()
-    transport = CodexTransport(reader=c2s, writer=s2c)
-    vicoa_client = FakeAsyncVicoaClient()
-    session = CodexAppServerSession(
-        vicoa_client=vicoa_client,
-        instance_id="inst-1",
-        cwd="/tmp/codex-default-cwd",
-        transport=transport,
-        permission_mode="default",
-    )
-
-    script_task = asyncio.create_task(
-        scripted_handshake_replies(
-            s2c, c2s, agent_text="ok", thread_id="thread-1", turn_id="turn-1"
-        )
-    )
-    try:
-        await asyncio.wait_for(session.start(), timeout=2.0)
-        await asyncio.wait_for(session.on_user_message("hi"), timeout=2.0)
-        await asyncio.wait_for(script_task, timeout=2.0)
-    finally:
-        if not script_task.done():
-            script_task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await script_task
-        await session.aclose()
-
-    params = s2c.requests_by_method["turn/start"][0]["params"]
-    assert "approvalPolicy" not in params
-    assert "sandboxPolicy" not in params
-    assert "collaborationMode" not in params
-
-
 async def test_turn_start_passes_model_and_effort_when_set():
     """Session forwards --model / --reasoning-effort overrides on turn/start."""
     s2c = FakeCodexPipe()
-    c2s = FakeCodexPipe()
+    c2s = FakeCodexPipe(answers=s2c)
     transport = CodexTransport(reader=c2s, writer=s2c)
     vicoa_client = FakeAsyncVicoaClient()
     session = CodexAppServerSession(
@@ -1381,7 +1264,7 @@ async def test_discover_and_report_models_patches_available_models():
     """`model/list` results are cached and PATCHed onto session_config as
     ``available_models`` + ``current_model`` for the mid-session gear."""
     session_to_codex = FakeCodexPipe()
-    codex_to_session = FakeCodexPipe()
+    codex_to_session = FakeCodexPipe(answers=session_to_codex)
     transport = CodexTransport(reader=codex_to_session, writer=session_to_codex)
     vicoa_client = FakeAsyncVicoaClient()
 
@@ -1450,7 +1333,7 @@ async def test_discover_models_reports_the_hidden_model_the_session_runs():
     """A session started on a hidden model lists that one, and no other hidden
     model, so the gear can name what it runs."""
     session_to_codex = FakeCodexPipe()
-    codex_to_session = FakeCodexPipe()
+    codex_to_session = FakeCodexPipe(answers=session_to_codex)
     transport = CodexTransport(reader=codex_to_session, writer=session_to_codex)
     vicoa_client = FakeAsyncVicoaClient()
 
@@ -1512,7 +1395,7 @@ async def test_discover_models_degrades_when_model_list_unsupported():
     """Older codex without ``model/list``: the JSON-RPC error is swallowed,
     ``available_models`` stays empty, and no session_config PATCH is emitted."""
     session_to_codex = FakeCodexPipe()
-    codex_to_session = FakeCodexPipe()
+    codex_to_session = FakeCodexPipe(answers=session_to_codex)
     transport = CodexTransport(reader=codex_to_session, writer=session_to_codex)
     vicoa_client = FakeAsyncVicoaClient()
 
@@ -1562,7 +1445,7 @@ async def test_discover_models_degrades_when_model_list_unsupported():
 
 async def test_interrupt_without_active_turn_settles_awaiting_input():
     session_to_codex = FakeCodexPipe()
-    codex_to_session = FakeCodexPipe()
+    codex_to_session = FakeCodexPipe(answers=session_to_codex)
     transport = CodexTransport(reader=codex_to_session, writer=session_to_codex)
     vicoa_client = FakeAsyncVicoaClient()
 
@@ -1719,7 +1602,7 @@ def _idle_session() -> tuple[CodexAppServerSession, FakeAsyncVicoaClient]:
     """A session wired to a fake vicoa client, with no turn started — enough
     to exercise ``_handle_item`` directly."""
     session_to_codex = FakeCodexPipe()
-    codex_to_session = FakeCodexPipe()
+    codex_to_session = FakeCodexPipe(answers=session_to_codex)
     transport = CodexTransport(reader=codex_to_session, writer=session_to_codex)
     vicoa_client = FakeAsyncVicoaClient()
     session = CodexAppServerSession(

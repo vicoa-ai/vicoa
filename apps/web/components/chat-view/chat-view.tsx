@@ -339,9 +339,10 @@ export function ChatView({
   const [pendingModel, setPendingModel] = useState<string | null>(null);
   const [confirmedEffort, setConfirmedEffort] = useState<string | null>(null);
   const [pendingEffort, setPendingEffort] = useState<string | null>(null);
-  // Optimistic gear selection for ACP agents (cursor/gemini/copilot/kimi/hermes).
-  // Their raw model/mode ids aren't recognised by the claude/codex echo parsers,
-  // so we apply changes optimistically here instead of waiting for an echo.
+  // Optimistic gear selection for ACP agents (cursor/gemini/copilot/kimi/hermes),
+  // and for the mode of a Codex session that reports its own list. Their raw
+  // model/mode ids aren't recognised by the claude/codex echo parsers, so we
+  // apply changes optimistically here instead of waiting for an echo.
   const [acpModel, setAcpModel] = useState<string | null>(null);
   const [acpMode, setAcpMode] = useState<string | null>(null);
   const machineModelLists = useMachineAgentModels(
@@ -658,6 +659,13 @@ export function ChatView({
     // Linked to its task after it started (task dispatch stamps it a few
     // seconds in), or linked/unlinked elsewhere: the summary card follows.
     if (body.task_id !== undefined) patch.task_id = body.task_id;
+    // What the agent offers and runs, which it reports once it is up.
+    if (body.session_config && !body.grantee_view) {
+      patch.session_config = body.session_config;
+      // The session confirmed the pick, so the optimistic value can go.
+      const { currentMode } = extractAcpControlsFromInstance({ session_config: body.session_config });
+      setAcpMode((picked) => (picked === currentMode ? null : picked));
+    }
     if (Object.keys(patch).length > 0) getMessageStore().patchInstance(instanceId, patch);
   }, [instanceId]);
 
@@ -1286,9 +1294,9 @@ export function ChatView({
     });
   }, [postMessageToInstance]);
 
-  const handleAcpModeChange = useCallback((modeId: string) => {
+  const handleAcpModeChange = useCallback((modeId: string, label?: string) => {
     setAcpMode(modeId);
-    postMessageToInstance(buildPermissionModeRequestMessage(modeId as PermissionModeValue)).catch((err) => {
+    postMessageToInstance(buildPermissionModeRequestMessage(modeId, label)).catch((err) => {
       console.error('Failed to update mode:', err);
       setAcpMode(null);
     });
@@ -2337,7 +2345,9 @@ export function ChatView({
   const nativeLive = canShowSessionConfig ? extractAcpControlsFromInstance(instance) : null;
   const sessionEffortLabel = 'Effort';
 
+  const codexReportsModes = isCodexAgent && !!nativeLive?.modes.length;
   const sessionPermissionModes = (() => {
+    if (codexReportsModes) return nativeLive?.modes;
     const modes = sessionCatalogAgent?.permission_modes;
     if (!modes?.length) return undefined;
     const activeModelId = confirmedModel ?? sessionConfigSnapshot.model;
@@ -2351,7 +2361,6 @@ export function ChatView({
     // SDK's set_permission_mode, so they can switch in freely. A session
     // already running in YOLO always keeps the entry so the gear can label its
     // own current value.
-    // Codex exposes bypassPermissions ("Full Access") unconditionally per catalog.
     if (agentType === 'claude') {
       const canUseBypass =
         isHeadlessSpawnedSession(instance) ||
@@ -2454,13 +2463,20 @@ export function ChatView({
   // for live switches, but a session that never emitted a permission-mode
   // control message (every headless spawn — the mode rides session_config, not
   // the transcript) would otherwise render "—" instead of what it's running.
-  const gearCurrentPermissionMode = ((isClaudeCodeAgent || isCodexAgent)
-    ? (permissionMode ?? sessionConfigSnapshot.permissionMode)
-    : (isAcpAgent ? (acpMode ?? acpLive?.currentMode ?? acpDefaultMode) : null)) as PermissionModeValue | null;
-  const gearPendingPermissionMode = isAcpAgent ? null : ((isClaudeCodeAgent || isCodexAgent) ? pendingPermissionMode : null);
-  const gearOnPermissionModeChange = isAcpAgent
-    ? (acpModes.length > 0 ? (handleAcpModeChange as (mode: string) => void) : undefined)
-    : ((isClaudeCodeAgent || isCodexAgent) ? handlePermissionModeSelect : undefined);
+  // A session that reports its modes also says which one it runs in, which may
+  // not be the one asked for.
+  const offeredPick = nativeLive?.modes.some((m) => m.value === acpMode) ? acpMode : null;
+  const gearCurrentPermissionMode = (codexReportsModes
+    ? (offeredPick ?? sessionConfigSnapshot.permissionMode)
+    : (isClaudeCodeAgent || isCodexAgent)
+      ? (permissionMode ?? sessionConfigSnapshot.permissionMode)
+      : (isAcpAgent ? (acpMode ?? acpLive?.currentMode ?? acpDefaultMode) : null)) as PermissionModeValue | null;
+  const gearPendingPermissionMode = isAcpAgent || codexReportsModes ? null : ((isClaudeCodeAgent || isCodexAgent) ? pendingPermissionMode : null);
+  const gearOnPermissionModeChange = codexReportsModes
+    ? (mode: string) => handleAcpModeChange(mode, sessionPermissionModes?.find((m) => m.value === mode)?.label)
+    : isAcpAgent
+      ? (acpModes.length > 0 ? (mode: string) => handleAcpModeChange(mode) : undefined)
+      : ((isClaudeCodeAgent || isCodexAgent) ? handlePermissionModeSelect : undefined);
 
   const canAnswer = canPrompt && !isStoredCopy;
   // The actions at the right of the chat's title row, the workspace strip

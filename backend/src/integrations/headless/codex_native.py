@@ -43,10 +43,11 @@ from integrations.headless.codex.spawn import (
     CodexSubprocess,
     spawn_codex_app_server,
 )
-from integrations.headless.codex_app_server import CodexAppServerSession
+from integrations.headless.codex_app_server import Answer, CodexAppServerSession
 from integrations.headless.session_lifecycle import instance_update_requests_stop
 from integrations.utils.heartbeat import AsyncSessionHeartbeat
 from protocol.agent_models import is_valid_effort_id
+from protocol.codex_modes import is_codex_mode
 from integrations.utils.registration import (
     REGISTRATION_ATTEMPT_TIMEOUT_SECONDS,
     register_with_retry,
@@ -66,18 +67,6 @@ logger = logging.getLogger(__name__)
 
 # A user message on its way to a turn: text, attachments, message id.
 QueuedMessage = Tuple[str, Tuple[AttachmentRef, ...], Optional[str]]
-
-
-# Human-readable labels for the codex `permission_mode` wire slugs the
-# gear pill sends. Sourced from the codex entry in
-# ``shared/agent_catalog.py`` (`permission_modes`); kept inline because the
-# catalog has no label-lookup accessor and the codex set is only two
-# values. If a new slug appears in the catalog, add it here so the user
-# sees "Permission mode changed to <Label>" instead of the raw slug.
-_PERMISSION_MODE_LABELS: Dict[str, str] = {
-    "default": "Default",
-    "bypassPermissions": "Full Access",
-}
 
 
 def setup_logging(
@@ -176,6 +165,7 @@ class CodexNativeRunner:
         model: Optional[str] = None,
         effort: Optional[str] = None,
         permission_mode: Optional[str] = None,
+        unattended: bool = False,
         system_prompt: Optional[str] = None,
         is_resuming: bool = False,
     ) -> None:
@@ -198,6 +188,7 @@ class CodexNativeRunner:
         self.model = model
         self.effort = effort
         self.permission_mode = permission_mode
+        self.unattended = unattended
         self.system_prompt = system_prompt
 
         self.running = True
@@ -380,11 +371,12 @@ class CodexNativeRunner:
 
             # Discover the machine's real codex models (account/version
             # filtered, with the true default) via `model/list` and PATCH them
-            # onto session_config, so the gear shows the actual list instead of
-            # static-catalog guesses. Only the gear reads it, so it runs in the
-            # background rather than as a server round trip in front of the
-            # first prompt; ``_patch_session_config`` waits for it.
-            self._models_task = asyncio.create_task(self._report_models_quietly())
+            # onto session_config with the permission modes, so the gear shows
+            # the actual lists instead of static-catalog guesses. Only the gear
+            # reads them, so it runs in the background rather than as a server
+            # round trip in front of the first prompt; ``_patch_session_config``
+            # waits for it.
+            self._models_task = asyncio.create_task(self._report_choices_quietly())
 
             # Start the single turn consumer before the WS subscriber can
             # deliver anything, so no message races ahead of its drain. Held on
@@ -726,14 +718,17 @@ class CodexNativeRunner:
                 await self._send_feedback_message(f"Effort changed to {value}")
                 await self._mark_awaiting_input_after_settings_change("effort")
             elif setting == "permission_mode" and value:
-                # Same bundle of approval+sandbox+collab overrides applies
-                # on every turn/start via _permission_mode_overrides.
-                self.session.permission_mode = value
+                changed = self.session.change_permission_mode(value)
+                mode = self.session.permission_mode
                 await self._patch_session_config(
-                    {"agent": "codex", "permission_mode": value}
+                    {"agent": "codex", "permission_mode": mode}
                 )
-                label = _PERMISSION_MODE_LABELS.get(value, value)
-                await self._send_feedback_message(f"Permission mode changed to {label}")
+                label = self.session.permissions.label(value)
+                await self._send_feedback_message(
+                    f"Permission mode changed to {label}"
+                    if changed
+                    else f"{label} isn't available in this Codex"
+                )
                 await self._mark_awaiting_input_after_settings_change("permission_mode")
             # Unknown settings (thinking, etc.) are claude-specific or
             # legacy. Silently ignore.
@@ -749,7 +744,8 @@ class CodexNativeRunner:
         # drains the queue, so enqueuing it behind that turn would deadlock the
         # single consumer. Clear its queued badge too (it was stamped queued if
         # it landed while the row was ACTIVE).
-        if content and self.session.try_resolve_pending_reply(content):
+        answer = await self.session.take_answer(content)
+        if answer is Answer.TAKEN:
             logger.info("codex_native: resolved pending permission reply inline")
             await self._mark_message_consumed(message_id)
             return
@@ -761,8 +757,11 @@ class CodexNativeRunner:
         if message_id:
             self._pending_by_id[message_id] = (content, attachments)
         self._turn_queue.put_nowait((content, attachments, message_id))
-        if message_id and message_id in self._steer_requested_ids:
-            # The Steer request overtook its own message on the WS.
+        if message_id and (
+            message_id in self._steer_requested_ids
+            or (answer is Answer.FOR_THIS_TURN and self.session.turn_open)
+        ):
+            # A Steer request can overtake its own message on the WS.
             self._steer_requested_ids.discard(message_id)
             await self._steer_queued_message(message_id)
 
@@ -983,6 +982,7 @@ class CodexNativeRunner:
             model=self.model,
             effort=self.effort,
             permission_mode=self.permission_mode,
+            unattended=self.unattended,
             system_prompt=self.system_prompt,
         )
         await self.session.start(report=report)
@@ -1004,6 +1004,8 @@ class CodexNativeRunner:
         prompt = go.get("prompt")
         if isinstance(prompt, str) and prompt.strip():
             self._adopted_prompt = prompt
+        assert self.session is not None
+        await self.session.adopt()
         logger.info("codex_native: standby adopted")
 
     def _feed_adopted_prompt(self, prompt: str) -> None:
@@ -1059,19 +1061,43 @@ class CodexNativeRunner:
                     raise  # this route was cancelled, not the POST
         return message_id is not None and message_id == self._adopted_prompt_message_id
 
-    async def _report_models_quietly(self) -> None:
+    async def _report_choices_quietly(self) -> None:
         if self.session is None:
             return
         try:
-            await self.session.load_custom_model_server()
+            await self._report_permission_modes(self.session)
             await self.session.discover_and_report_models()
         except asyncio.CancelledError:
             raise
         except Exception:
             logger.warning(
-                "codex_native: model discovery failed (non-fatal)",
+                "codex_native: reporting models and permissions failed (non-fatal)",
                 exc_info=True,
             )
+
+    async def _report_permission_modes(self, session: CodexAppServerSession) -> None:
+        """Kept apart from the models: the server files what comes with them
+        under the machine, and these are the choices of this one folder."""
+        assert self.vicoa_client is not None
+        running = session.permission_mode
+        modes = session.permissions.entries
+        if modes:
+            await self.vicoa_client.patch_agent_instance(
+                self.session_id,
+                session_config={
+                    "agent": "codex",
+                    "permission_mode": running,
+                    "available_modes": modes,
+                },
+            )
+        asked = self.permission_mode
+        if asked and not session.permissions.offers(asked):
+            label = session.permissions.label
+            await self._send_feedback_message(
+                f"{label(asked)} isn't available in this Codex, so this session "
+                f"runs as {label(running or asked)}"
+            )
+            await session.settle_if_idle()
 
     async def _await_models_report(self) -> None:
         """Let the start-up model report land first: it carries
@@ -1157,6 +1183,12 @@ def _effort_id(value: str) -> str:
     return value
 
 
+def _permission_mode(value: str) -> str:
+    if not is_codex_mode(value):
+        raise argparse.ArgumentTypeError(f"invalid permission mode: {value!r}")
+    return value
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Headless native codex app-server integration for Vicoa.",
@@ -1218,15 +1250,18 @@ def main() -> int:
         help="ReasoningEffort override forwarded to turn/start as `effort`. Any "
         "effort the model lists (model/list); codex itself refuses one it doesn't.",
     )
-    # vicoa permission_mode -> codex per-turn overrides (approvalPolicy +
-    # sandboxPolicy + collaborationMode). Resolved by the session at every
-    # turn/start; see CodexAppServerSession._permission_mode_overrides.
     parser.add_argument(
         "--permission-mode",
         default=None,
-        choices=["default", "bypassPermissions"],
-        help="Vicoa permission preset: default (inherit codex config), "
-        "bypassPermissions (Full Access).",
+        type=_permission_mode,
+        help="A mode id from protocol/codex_modes.py. One this codex doesn't "
+        "offer runs as Ask for approval.",
+    )
+    parser.add_argument(
+        "--unattended",
+        action="store_true",
+        help="Nobody is there to approve: the default mode lets codex review "
+        "its own requests.",
     )
     parser.add_argument(
         "--codex-binary",
@@ -1263,10 +1298,9 @@ def main() -> int:
         else ("openai-api-key" if final_openai_api_key else "chatgpt")
     )
 
-    # Compose `-c key=value` overrides for the codex binary command. Per
-    # plan §3.7 / §5.7, only the knobs the chosen permission_mode actually
-    # changes from codex defaults are emitted, so the user's
-    # ~/.codex/config.toml keeps owning fields the UI doesn't touch.
+    # Compose `-c key=value` overrides for the codex binary command. Not the
+    # permissions: codex can't tell an override from the user's own config.toml,
+    # so a mode set here would be what "Custom (config.toml)" goes back to.
     codex_overrides: List[str] = []
     if args.model:
         codex_overrides.extend(["-c", f"model={args.model}"])
@@ -1274,12 +1308,6 @@ def main() -> int:
         codex_overrides.extend(
             ["-c", f"model_reasoning_effort={args.reasoning_effort}"]
         )
-    if args.permission_mode:
-        from integrations.headless.codex.permission_translate import (
-            translate_permission_mode,
-        )
-
-        codex_overrides.extend(translate_permission_mode(args.permission_mode))
 
     binary_command: Optional[List[str]] = None
     if args.codex_binary:
@@ -1308,6 +1336,7 @@ def main() -> int:
         model=args.model,
         effort=args.reasoning_effort,
         permission_mode=args.permission_mode,
+        unattended=args.unattended,
         system_prompt=args.system_prompt,
     )
 

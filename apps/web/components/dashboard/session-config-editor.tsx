@@ -9,6 +9,7 @@ import {
   effortChoices,
   effortField,
   familyEffortChoices,
+  permissionModeLabel,
   pickerModels,
   reconcileAgainst,
   type AgentCatalog,
@@ -291,7 +292,7 @@ export function SessionConfigEditor({
             <>
               <ModeIcon value={value.permission_mode ?? 'default'} className="h-3.5 w-3.5 flex-shrink-0" />
               <span className="min-w-0 truncate">
-                {visiblePermission.find((p) => p.id === value.permission_mode)?.label ?? 'Permission'}
+                {value.permission_mode ? permissionModeLabel(activeAgentDef, value.permission_mode) : 'Permission'}
               </span>
             </>
           }

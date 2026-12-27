@@ -62,6 +62,9 @@ export interface CatalogAgent {
   thinking_efforts?: CatalogEnumEntry[];
   reasoning_efforts?: CatalogEnumEntry[];
   permission_modes?: CatalogEnumEntry[];
+  /** The modes differ per machine: what one reports replaces `permission_modes`
+   *  (its `opt_in` entries are those an older daemon doesn't take). */
+  live_permission_modes?: boolean;
   modes?: CatalogEnumEntry[];
 }
 
@@ -96,6 +99,15 @@ export interface AgentCatalog {
 
 export function agentById(catalog: AgentCatalog, id: string): CatalogAgent | undefined {
   return catalog.agents.find((a) => a.id === id);
+}
+
+/** A Codex permission profile the user defined, as a mode id (backend `protocol/codex_modes.py`). */
+const PROFILE_MODE_PREFIX = 'profile:';
+
+export function permissionModeLabel(agent: CatalogAgent | undefined, modeId: string): string {
+  const listed = agent?.permission_modes?.find((e) => e.id === modeId);
+  if (listed) return listed.label;
+  return modeId.startsWith(PROFILE_MODE_PREFIX) ? modeId.slice(PROFILE_MODE_PREFIX.length) : modeId;
 }
 
 /** Picker label for an agent — every agent renders with its plain label. */
@@ -248,9 +260,12 @@ export function catalogWithCachedModels(
     agents: [...base.agents.map((a) => {
       const cached = cachedByAgent[a.id];
       // A static entry with no curated mode list (Copilot, Kimi, Hermes: "source
-      // modes from the live session") takes the machine's cached ones. Cursor
+      // modes from the live session") takes the machine's cached ones, as does
+      // one whose list is only for machines that report none (Codex). Cursor
       // and Gemini keep their verified catalog lists.
-      const cachedModes = a.permission_modes?.length ? undefined : cachedModesAsPermissionModes(extras.modes?.[a.id]);
+      const cachedModes = a.permission_modes?.length && !a.live_permission_modes
+        ? undefined
+        : cachedModesAsPermissionModes(extras.modes?.[a.id]);
       if (!cached || cached.length === 0) return cachedModes ? { ...a, permission_modes: cachedModes } : a;
       // The machine's entry wins on what its CLI reported (efforts, default,
       // grouping); the catalog entry fills in what only Vicoa knows about an id
@@ -303,6 +318,34 @@ function cachedModesAsPermissionModes(modes: CachedAgentEntry[] | undefined): Ca
     label: m.label || m.id,
     ...(i === 0 ? { is_default: true } : {}),
   }));
+}
+
+/**
+ * `catalog` for an automation. Nobody is there to approve, so on the default
+ * mode Codex reviews its own requests (`CodexPermissions.resolve` in the
+ * backend), and asking becomes a choice of its own. Unchanged for a machine
+ * that lists `ask` already: its default is the user's config.toml.
+ */
+export function catalogForAutomations(catalog: AgentCatalog): AgentCatalog {
+  return {
+    ...catalog,
+    agents: catalog.agents.map((agent) => {
+      if (!agent.live_permission_modes) return agent;
+      const modes = agent.permission_modes ?? [];
+      const listed = (id: string) => modes.find((m) => m.id === id && !m.opt_in);
+      const asks = listed('default');
+      const reviews = listed('auto');
+      if (!asks || !reviews || listed('ask')) return agent;
+      return {
+        ...agent,
+        permission_modes: [
+          { ...reviews, id: 'default', is_default: true },
+          { id: 'ask', label: asks.label },
+          ...modes.filter((m) => m !== asks && m !== reviews),
+        ],
+      };
+    }),
+  };
 }
 
 /**
@@ -541,8 +584,9 @@ export function defaultsFor(catalog: AgentCatalog, agentId: string): SessionConf
 
 export interface ReconcileOptions {
   /**
-   * Keep a model the list doesn't name, with the efforts stored for it. For
-   * a list that hasn't loaded yet: the remembered choice may well be on it.
+   * Keep a model the list doesn't name, with the efforts stored for it, and a
+   * permission mode of an agent whose modes the machine reports. For a list
+   * that hasn't loaded yet: the remembered choice may well be on it.
    */
   keepUnlistedModel?: boolean;
 }
@@ -610,7 +654,10 @@ export function reconcileAgainst(
     model: nextModel,
     thinking_effort: field === 'thinking_effort' ? effort : undefined,
     reasoning_effort: field === 'reasoning_effort' ? effort : undefined,
-    permission_mode: pickWithModelFilter(agent.permission_modes, modelDef?.permission_modes, config.permission_mode),
+    permission_mode:
+      opts.keepUnlistedModel && agent.live_permission_modes && config.permission_mode
+        ? config.permission_mode
+        : pickWithModelFilter(agent.permission_modes, modelDef?.permission_modes, config.permission_mode),
     opencode_mode: !agent.modes?.length
       ? undefined
       : inEnum(agent.modes, config.opencode_mode)
@@ -690,8 +737,7 @@ export function sessionConfigSummaryRows(catalog: AgentCatalog, config: SessionC
 
   const row2: string[] = [];
   if (config.permission_mode && agent?.permission_modes?.length) {
-    const p = agent.permission_modes.find((e) => e.id === config.permission_mode);
-    row2.push(p?.label ?? config.permission_mode);
+    row2.push(permissionModeLabel(agent, config.permission_mode));
   }
   const effort = config[effortField(config.agent)];
   if (effort) {
@@ -875,13 +921,14 @@ export const AGENT_CATALOG_FALLBACK: AgentCatalog = {
         { id: "high", label: "High" },
         { id: "xhigh", label: "Extra High" },
       ],
-      // Vicoa permission_mode is a BUNDLED abstraction — each slug collapses
-      // 2-3 codex settings (approval_policy + sandbox_mode + collaboration_mode).
-      // Spawn-time mapping lives in integrations/headless/codex/permission_translate.py;
-      // the Rust bridge mirrors the same bundle mid-session.
+      // What each mode sets: backend integrations/headless/codex/permission_modes.py.
+      live_permission_modes: true,
       permission_modes: [
         { id: "default", label: "Default", is_default: true },
+        { id: "ask", label: "Ask for approval", opt_in: true },
+        { id: "auto", label: "Approve for me", opt_in: true },
         { id: "bypassPermissions", label: "Full Access" },
+        { id: "readOnly", label: "Read Only", opt_in: true },
       ],
     },
     {

@@ -22,6 +22,7 @@ The ``probe_*`` functions run the CLI; the daemon decides when
 
 from __future__ import annotations
 
+import itertools
 import json
 import logging
 import queue
@@ -29,7 +30,10 @@ import re
 import subprocess
 import threading
 import time
+from dataclasses import dataclass
 from typing import Any, Callable, Iterable, Mapping, Optional, Sequence
+
+from integrations.headless.codex.permission_modes import CodexPermissions
 
 logger = logging.getLogger(__name__)
 
@@ -585,14 +589,20 @@ def probe_claude(
     raise ProbeError("no model list in the answer")
 
 
+@dataclass(frozen=True)
+class CodexProbe:
+    #: Raw ``model/list`` data, hidden models included.
+    models: list[Any]
+    permissions: CodexPermissions
+
+
 def probe_codex(
     binary: str,
     *,
     env: Mapping[str, str],
     cwd: Optional[str] = None,
     timeout: float = DEFAULT_PROBE_TIMEOUT_SECONDS,
-) -> list[Any]:
-    """Codex's raw ``model/list`` data, hidden models included."""
+) -> CodexProbe:
     with _JsonLineProcess(
         [binary, "app-server"], env=env, cwd=cwd, timeout=timeout
     ) as child:
@@ -601,29 +611,38 @@ def probe_codex(
                 "jsonrpc": "2.0",
                 "id": 1,
                 "method": "initialize",
-                "params": {"clientInfo": {"name": "vicoa", "version": "0"}},
+                "params": {
+                    "clientInfo": {"name": "vicoa", "version": "0"},
+                    # `permissionProfile/list` needs it.
+                    "capabilities": {"experimentalApi": True},
+                },
             }
         )
         reply = child.wait_for(lambda m: m.get("id") == 1)
         if "error" in reply:
             raise ProbeError(f"initialize failed: {reply['error']}")
         child.send({"jsonrpc": "2.0", "method": "initialized"})
-        models: list[Any] = []
-        cursor: Optional[str] = None
-        for page in range(20):  # bounded pagination guard
-            request_id = 2 + page
-            params: dict[str, Any] = {"includeHidden": True}
-            if cursor:
-                params["cursor"] = cursor
+        request_ids = itertools.count(2)
+
+        def ask(method: str, params: dict[str, Any]) -> dict[str, Any]:
+            request_id = next(request_ids)
             child.send(
                 {
                     "jsonrpc": "2.0",
                     "id": request_id,
-                    "method": "model/list",
+                    "method": method,
                     "params": params,
                 }
             )
-            reply = child.wait_for(lambda m, rid=request_id: m.get("id") == rid)
+            return child.wait_for(lambda m: m.get("id") == request_id)
+
+        models: list[Any] = []
+        cursor: Optional[str] = None
+        for _ in range(20):  # bounded pagination guard
+            params: dict[str, Any] = {"includeHidden": True}
+            if cursor:
+                params["cursor"] = cursor
+            reply = ask("model/list", params)
             if "error" in reply:
                 raise ProbeError(f"model/list failed: {reply['error']}")
             result = reply.get("result") or {}
@@ -631,7 +650,17 @@ def probe_codex(
             cursor = result.get("nextCursor")
             if not cursor:
                 break
-        return models
+
+        # An error here is a Codex too old for the call.
+        config = ask("config/read", {}).get("result") or {}
+        requirements = ask("configRequirements/read", {}).get("result") or {}
+        profiles = ask("permissionProfile/list", {}).get("result") or {}
+        permissions = CodexPermissions(
+            profiles=profiles.get("data"),
+            config=config.get("config") or {},
+            requirements=requirements.get("requirements") or {},
+        )
+        return CodexProbe(models, permissions)
 
 
 def probe_pi_family(

@@ -111,6 +111,7 @@ class TestProcessRow:
         calls: list[tuple[str, str, str]] = []
 
         async def fake_dispatch(**kwargs):
+            assert kwargs["unattended"] is True
             return DispatchResult(status="fired", agent_instance_id="inst-1")
 
         async def no_wait(self, instance_id):

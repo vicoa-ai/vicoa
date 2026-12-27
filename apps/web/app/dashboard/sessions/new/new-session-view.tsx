@@ -70,6 +70,7 @@ import {
   effortField,
   familyEffortChoices,
   loadPersistedSelection,
+  permissionModeLabel,
   pickerModels,
   reconcileAgainst,
   savePersistedSelection,
@@ -3068,7 +3069,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
                           <>
                             <ModeIcon value={sessionConfig.permission_mode ?? 'default'} className="h-3.5 w-3.5 flex-shrink-0" />
                             <span className="min-w-0 truncate">
-                              {visiblePermission.find((p) => p.id === sessionConfig.permission_mode)?.label ?? 'Permission'}
+                              {sessionConfig.permission_mode ? permissionModeLabel(activeAgentDef, sessionConfig.permission_mode) : 'Permission'}
                             </span>
                           </>
                         }

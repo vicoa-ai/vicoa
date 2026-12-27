@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button';
 import { MentionPromptField } from '@/components/mention-prompt-field';
 import {
   AGENT_CATALOG_FALLBACK,
+  catalogForAutomations,
   catalogWithCachedModels,
   defaultsFor,
   reconcileAgainst,
@@ -143,10 +144,12 @@ export function DetailPanel({
   const editorCatalog = useMemo(
     () =>
       machineListsLoaded && machineModels
-        ? catalogWithCachedModels(catalog, machineModels.cache.models, {
-            modes: machineModels.cache.modes,
-            labels: readAgentLabels(listsMachine),
-          })
+        ? catalogForAutomations(
+            catalogWithCachedModels(catalog, machineModels.cache.models, {
+              modes: machineModels.cache.modes,
+              labels: readAgentLabels(listsMachine),
+            }),
+          )
         : catalog,
     [catalog, machineListsLoaded, machineModels, listsMachine],
   );

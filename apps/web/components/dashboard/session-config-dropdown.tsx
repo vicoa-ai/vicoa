@@ -4,6 +4,7 @@ import { useState, type FocusEvent } from 'react';
 import {
   Check,
   ChevronDown,
+  Eye,
   Flame,
   Hammer,
   Loader2,
@@ -73,6 +74,8 @@ export type ConfigChip = 'model' | 'effort' | 'permissions';
 export function ModeIcon({ value, className }: { value: string; className?: string }) {
   const icons: Record<string, typeof Shield> = {
     default: Shield,
+    ask: Shield,
+    readOnly: Eye,
     plan: NotebookPen,
     auto: Zap,
     acceptEdits: PencilLine,

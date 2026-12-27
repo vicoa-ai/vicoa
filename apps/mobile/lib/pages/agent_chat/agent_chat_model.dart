@@ -743,18 +743,17 @@ String? latestWebPreviewUrl;
     }
   }
 
-  /// Send a raw permission/mode change for an ACP agent — an arbitrary mode
-  /// id (not the AgentPermissionMode enum, which only covers claude/codex).
-  /// The wrapper validates against the agent's live availableModes and
-  /// applies it via session/set_mode.
-  Future<void> requestPermissionModeChangeRaw(String modeId) async {
+  /// Send a raw permission/mode change for a session that reported its modes
+  /// (an ACP agent or Codex) — an arbitrary mode id, not the
+  /// AgentPermissionMode enum. The wrapper validates it against those modes.
+  Future<void> requestPermissionModeChangeRaw(String modeId, {String? label}) async {
     if (instanceId == null || modeId.isEmpty) return;
     final message =
-        'Change the permission mode to $modeId. ${_buildControlMessage('permission_mode', modeId)}';
+        'Change the permission mode to ${label ?? modeId}. ${_buildControlMessage('permission_mode', modeId)}';
     try {
       await actions.apiChatWithAgent(instanceId!, message);
     } catch (e) {
-      debugPrint('Error updating ACP mode: $e');
+      debugPrint('Error updating mode: $e');
     }
   }
 

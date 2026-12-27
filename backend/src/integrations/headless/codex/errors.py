@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, Optional
+from typing import Any, Mapping, Optional
 from urllib.parse import urlsplit
 
 RETRY_NOTICE = "The model request failed. Codex is retrying."
 
 
 def custom_model_server(
-    provider: Optional[str], config: Dict[str, Any]
+    provider: Optional[str], config: Mapping[str, Any]
 ) -> Optional[str]:
     """``host:port`` of the user's own model server, from the ``config`` of
     codex's ``config/read``. ``provider`` is the thread's ``modelProvider``."""

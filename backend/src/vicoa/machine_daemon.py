@@ -47,7 +47,11 @@ from vicoa.prewarm import (
     send_go,
     standby_key,
 )
-from vicoa.rpc.agent_models import AgentModelsRefresher, rpc_agents_param
+from vicoa.rpc.agent_models import (
+    AgentChoices,
+    AgentModelsRefresher,
+    rpc_agents_param,
+)
 from vicoa.rpc.agent_updates import AgentUpdates
 from vicoa.rpc.provider_ops import ProviderChecks
 from vicoa.spawn_ws_client import SpawnRequestWsClient, full_jitter_delay
@@ -59,7 +63,7 @@ from requests.exceptions import HTTPError, RequestException, Timeout
 
 from protocol.system_prompt import SYSTEM_PROMPT_CAPABILITY
 from protocol.worktree_naming import AUTO_NAME_PARAM
-from protocol.agent_catalog import PERMISSION_MODES
+from protocol.agent_catalog import PERMISSION_MODES, accepts_permission_mode
 from protocol.agent_models import is_valid_effort_id
 from integrations.headless.generic_acp import (
     GENERIC_ACP_AGENTS,
@@ -1948,9 +1952,7 @@ class MachineDaemon:
                 reasoning_effort = self._extract_reasoning_effort(metadata)
                 if reasoning_effort is not None:
                     cmd.extend(["--reasoning-effort", reasoning_effort])
-                permission_mode = self._extract_permission_mode(metadata, agent="codex")
-                if permission_mode:
-                    cmd.extend(["--permission-mode", permission_mode])
+                cmd.extend(self._codex_permission_args(metadata))
                 prompt = self._extract_prompt(metadata)
                 if prompt:
                     cmd.extend(["--prompt", prompt])
@@ -2073,9 +2075,7 @@ class MachineDaemon:
             reasoning_effort = self._extract_reasoning_effort(metadata)
             if reasoning_effort is not None:
                 cmd.extend(["--reasoning-effort", reasoning_effort])
-            permission_mode = self._extract_permission_mode(metadata, agent="codex")
-            if permission_mode:
-                cmd.extend(["--permission-mode", permission_mode])
+            cmd.extend(self._codex_permission_args(metadata))
             prompt = self._extract_prompt(metadata)
             if prompt:
                 cmd.extend(["--prompt", prompt])
@@ -2466,7 +2466,7 @@ class MachineDaemon:
             # shared persistence shape without per-agent branching.
             return None
 
-        if normalized in allowed:
+        if accepts_permission_mode(agent, normalized):
             return normalized
 
         # Back-compat aliases — pre-v2 clients sent these forms. Drop once
@@ -2492,6 +2492,13 @@ class MachineDaemon:
                 return "default"
 
         raise ValueError(f"Invalid permission_mode {normalized!r} for agent {agent!r}")
+
+    def _codex_permission_args(self, metadata: dict[str, Any] | None) -> list[str]:
+        mode = self._extract_permission_mode(metadata, agent="codex")
+        args = ["--permission-mode", mode] if mode else []
+        if metadata and metadata.get("unattended") is True:
+            args.append("--unattended")
+        return args
 
     def _extract_thinking_effort(self, metadata: dict[str, Any] | None) -> str | None:
         """Return the `thinking_effort` value (Claude, pi/omp, ACP) or None.
@@ -3582,14 +3589,16 @@ class MachineDaemon:
         return env
 
     def _publish_agent_models(
-        self, agent: str, models: list[dict[str, Any]], probe: dict[str, Any]
+        self, agent: str, choices: AgentChoices, probe: dict[str, Any]
     ) -> None:
-        """Send a fresh model list to the machine's cached lists."""
+        """Send a fresh listing to the machine's cached lists."""
         if not self.machine_id:
             return
+        payload: dict[str, Any] = {"models": choices.models, "probe": probe}
+        if choices.modes:
+            payload["modes"] = choices.modes
         self._put(
-            f"/api/v1/machines/{self.machine_id}/agent-models/{agent}",
-            {"models": models, "probe": probe},
+            f"/api/v1/machines/{self.machine_id}/agent-models/{agent}", payload
         ).raise_for_status()
 
     def push_available_agents(self, agents: dict[str, bool]) -> None:

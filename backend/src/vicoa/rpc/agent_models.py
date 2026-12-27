@@ -1,5 +1,7 @@
 """Keep the machine's model lists current: probe each agent CLI when it changed.
 
+Codex lists its permission modes too, which go with its models everywhere below.
+
 The daemon asks every installed agent it can list without a session (see
 ``integrations/headless/model_discovery.py``) once when it starts, and again
 whenever a client opens the new-session screen (the ``refresh-agent-models``
@@ -23,7 +25,7 @@ import os
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping, Optional
@@ -83,18 +85,34 @@ def fingerprint(agent: str, binary: str, home: Optional[Path] = None) -> str:
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()[:16]
 
 
+@dataclass(frozen=True)
+class AgentChoices:
+    models: list[dict[str, Any]]
+    #: Only for an agent whose permission modes differ per machine.
+    modes: list[dict[str, Any]] = field(default_factory=list)
+
+
+def list_choices(
+    agent: str, binary: str, env: Mapping[str, str], cwd: str
+) -> AgentChoices:
+    """Run ``agent``'s listing (``ProbeError`` on failure)."""
+    if agent == "codex":
+        from integrations.headless import model_discovery as md
+
+        probe = md.probe_codex(binary, env=env, cwd=cwd)
+        return AgentChoices(md.codex_entries(probe.models), probe.permissions.entries)
+    return AgentChoices(list_models(agent, binary, env, cwd))
+
+
 def list_models(
     agent: str, binary: str, env: Mapping[str, str], cwd: str
 ) -> list[dict]:
-    """Run ``agent``'s listing and return its entries (``ProbeError`` on failure)."""
     from integrations.headless import model_discovery as md
 
     if agent == "claude":
         from integrations.headless.claude_model_catalog import live_claude_models
 
         return live_claude_models(md.probe_claude(binary, env=env, cwd=cwd), env=env)
-    if agent == "codex":
-        return md.codex_entries(md.probe_codex(binary, env=env, cwd=cwd))
     if agent in ("pi", "omp"):
         from integrations.headless.pi_family.spec import PI_FAMILY_AGENTS
 
@@ -119,7 +137,13 @@ def list_models(
 @dataclass
 class _Known:
     fingerprint: str
-    models: list[dict[str, Any]]
+    choices: AgentChoices
+
+    def as_result(self) -> dict[str, Any]:
+        result: dict[str, Any] = {"models": self.choices.models}
+        if self.choices.modes:
+            result["modes"] = self.choices.modes
+        return result
 
 
 @dataclass
@@ -142,10 +166,10 @@ class AgentModelsRefresher:
         *,
         binary_for: Callable[[str], Optional[str]],
         env_for: Callable[[str, str], Mapping[str, str]],
-        publish: Callable[[str, list[dict[str, Any]], dict[str, Any]], None],
+        publish: Callable[[str, AgentChoices, dict[str, Any]], None],
         lister: Callable[
-            [str, str, Mapping[str, str], str], list[dict[str, Any]]
-        ] = list_models,
+            [str, str, Mapping[str, str], str], AgentChoices
+        ] = list_choices,
         clock: Callable[[], float] = time.monotonic,
         probe_dir: Path = PROBE_DIR,
     ) -> None:
@@ -169,7 +193,8 @@ class AgentModelsRefresher:
 
         Callers that arrive while a probe is running wait for it and share
         its answer. The result carries ``probed`` (did the CLI run) and, on
-        failure, ``error``; ``models`` is whatever is known.
+        failure, ``error``; ``models`` (and ``modes``, for an agent that lists
+        them) is whatever is known.
         """
         result: dict[str, Any] = {"agent": agent}
         if agent not in PROBED_AGENTS:
@@ -184,7 +209,7 @@ class AgentModelsRefresher:
             stamp = fingerprint(agent, binary)
             known = self._known.get(agent)
             if known is not None and known.fingerprint == stamp and not force:
-                result.update(models=known.models, probed=False)
+                result.update(known.as_result(), probed=False)
                 return result
             failure = self._failures.get(agent)
             if (
@@ -195,19 +220,21 @@ class AgentModelsRefresher:
             ):
                 result.update(probed=False, error=failure.error)
                 if known is not None:
-                    result["models"] = known.models
+                    result.update(known.as_result())
                 return result
             try:
                 self._probe_dir.mkdir(parents=True, exist_ok=True)
-                models = normalize_model_entries(
-                    self._lister(
-                        agent,
-                        binary,
-                        self._env_for(agent, binary),
-                        str(self._probe_dir),
-                    )
+                listed = self._lister(
+                    agent,
+                    binary,
+                    self._env_for(agent, binary),
+                    str(self._probe_dir),
                 )
-                if not models:
+                choices = AgentChoices(
+                    normalize_model_entries(listed.models),
+                    normalize_model_entries(listed.modes),
+                )
+                if not choices.models:
                     raise ValueError("the CLI listed no models")
             except Exception as exc:  # noqa: BLE001 - any CLI failure is reported the same way: kept, logged, retried after the backoff
                 message = str(exc) or type(exc).__name__
@@ -215,22 +242,22 @@ class AgentModelsRefresher:
                 self._failures[agent] = _Failure(stamp, self._clock(), message)
                 result.update(probed=True, error=message)
                 if known is not None:
-                    result["models"] = known.models
+                    result.update(known.as_result())
                 return result
             self._failures.pop(agent, None)
-            self._known[agent] = _Known(stamp, models)
+            known = self._known[agent] = _Known(stamp, choices)
             probe_info = {
                 "source": "probe",
                 "fingerprint": stamp,
                 "probed_at": datetime.now(timezone.utc).isoformat(),
             }
             try:
-                self._publish(agent, models, probe_info)
+                self._publish(agent, choices, probe_info)
             except Exception:  # noqa: BLE001 - publishing is a side effect; the caller still gets the list
                 logger.debug(
                     "[daemon] model list for %s not published", agent, exc_info=True
                 )
-            result.update(models=models, probed=True)
+            result.update(known.as_result(), probed=True)
             return result
 
     def refresh_many(

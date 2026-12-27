@@ -12,6 +12,7 @@ import pytest
 from vicoa.rpc import agent_models as am
 from vicoa.rpc.agent_models import (
     FAILURE_BACKOFF_SECONDS,
+    AgentChoices,
     AgentModelsRefresher,
     fingerprint,
     rpc_agents_param,
@@ -28,14 +29,15 @@ class _Harness:
     def __init__(self, tmp_path: Path, binary: Optional[Path]) -> None:
         self.binary = binary
         self.calls: list[tuple[str, str, Mapping[str, str], str]] = []
-        self.published: list[tuple[str, list[dict[str, Any]], dict[str, Any]]] = []
+        self.published: list[tuple[str, AgentChoices, dict[str, Any]]] = []
         self.answer: Any = _MODELS
+        self.modes: list[dict[str, Any]] = []
         self.now = 1000.0
         self.refresher = AgentModelsRefresher(
             binary_for=lambda agent: str(self.binary) if self.binary else None,
             env_for=lambda agent, binary: {"USER": "tester"},
-            publish=lambda agent, models, probe: self.published.append(
-                (agent, models, probe)
+            publish=lambda agent, choices, probe: self.published.append(
+                (agent, choices, probe)
             ),
             lister=self._list,
             clock=lambda: self.now,
@@ -44,11 +46,11 @@ class _Harness:
 
     def _list(
         self, agent: str, binary: str, env: Mapping[str, str], cwd: str
-    ) -> list[dict[str, Any]]:
+    ) -> AgentChoices:
         self.calls.append((agent, binary, env, cwd))
         if isinstance(self.answer, Exception):
             raise self.answer
-        return self.answer
+        return AgentChoices(self.answer, self.modes)
 
 
 @pytest.fixture
@@ -87,6 +89,18 @@ def test_unchanged_cli_is_not_run_again(tmp_path: Path, binary: Path) -> None:
     assert again["probed"] is False
     assert again["models"][0]["id"] == "gpt-6-luna"
     assert len(h.calls) == 1 and len(h.published) == 1
+
+
+def test_permission_modes_go_with_the_models(tmp_path: Path, binary: Path) -> None:
+    h = _Harness(tmp_path, binary)
+    assert "modes" not in h.refresher.refresh("codex")
+    h.modes = [
+        {"id": "default", "label": "Ask for approval", "is_default": True},
+        {"id": "auto", "label": "Approve for me"},
+    ]
+    assert h.refresher.refresh("codex", force=True)["modes"] == h.modes
+    assert h.published[-1][1].modes == h.modes
+    assert h.refresher.refresh("codex")["modes"] == h.modes
 
 
 def test_an_upgraded_cli_is_probed_again(tmp_path: Path, binary: Path) -> None:
@@ -181,7 +195,7 @@ def test_refresh_many_serves_hidden_but_never_excluded(
         "gpt-6-luna",
         "gpt-5.6-terra",
     ]
-    assert [m["id"] for m in h.published[0][1]] == [m["id"] for m in _MODELS]
+    assert [m["id"] for m in h.published[0][1].models] == [m["id"] for m in _MODELS]
 
 
 def test_concurrent_callers_share_one_probe(tmp_path: Path, binary: Path) -> None:
@@ -190,7 +204,7 @@ def test_concurrent_callers_share_one_probe(tmp_path: Path, binary: Path) -> Non
     entered = threading.Event()
     original = h._list
 
-    def slow_list(*args: Any) -> list[dict[str, Any]]:
+    def slow_list(*args: Any) -> AgentChoices:
         entered.set()
         gate.wait(5)
         return original(*args)
