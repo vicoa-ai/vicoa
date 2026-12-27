@@ -200,8 +200,6 @@ export const MessageItem = memo(function MessageItem({ message, onOptionClick, o
 
   const inlineReasoning = !isUser ? getInlineReasoning(message) : null;
 
-  // Shared bubble chrome, now applied to the image bubble and the text bubble
-  // independently (they used to be one element).
   // Agent messages are flat (no bg / border / shadow) so they read as plain
   // prose; only the user bubble carries a (reduced) fill + hairline border.
   const bubbleShell = `rounded-xl ${compact && !isUser ? '' : 'px-4 py-2'} ${
@@ -209,7 +207,6 @@ export const MessageItem = memo(function MessageItem({ message, onOptionClick, o
       ? 'bg-user-bubble border border-border text-foreground rounded-tr-sm shadow-sm'
       : 'text-foreground rounded-tl-sm'
   }`;
-  // An image-only user message has no text body — skip the empty text bubble.
   const hasTextBody =
     !isUser || attachments.length === 0 ||
     !!userVisibleContent.trim() || !!askUserQuestion || options.length > 0;
@@ -243,13 +240,7 @@ export const MessageItem = memo(function MessageItem({ message, onOptionClick, o
               <StandaloneThinkingCard content={inlineReasoning} agentType={agentType} />
             </div>
           )}
-          {/* Images get their OWN bubble stacked above the text bubble, so an
-              image + caption reads as two user messages rather than one. */}
-          {attachments.length > 0 && (
-            <div className={`${bubbleShell} max-w-full`}>
-              <ChatAttachments attachments={attachments} />
-            </div>
-          )}
+          {attachments.length > 0 && <ChatAttachments attachments={attachments} />}
           {hasTextBody && (
             <div
               className={`${bubbleShell} w-full min-w-0 ${
