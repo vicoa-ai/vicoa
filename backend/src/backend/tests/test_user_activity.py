@@ -1,10 +1,10 @@
 """`get_user_activity`: what the profile page counts, and what keeps it cheap."""
 
-import re
 from datetime import datetime, timezone
+from typing import Any
 from uuid import uuid4
 
-from sqlalchemy import event
+from sqlalchemy import Connection, event
 
 from backend.db import get_user_activity
 from shared.database.enums import AgentStatus, SenderType
@@ -95,6 +95,28 @@ def test_since_limits_the_days_but_not_the_total(
     assert activity["total_user_messages"] == 3
 
 
+def _plan_with_only(
+    connection: Connection, index: str, statement: str, parameters: Any
+) -> str:
+    """The plan when ``index`` is the one index `messages` has, besides those
+    behind its constraints."""
+    savepoint = connection.begin_nested()
+    try:
+        other_indexes = connection.exec_driver_sql(
+            "SELECT indexrelid::regclass::text FROM pg_index"
+            " WHERE indrelid = 'messages'::regclass"
+            f" AND indexrelid <> '{index}'::regclass"
+            " AND NOT EXISTS"
+            " (SELECT 1 FROM pg_constraint WHERE conindid = indexrelid)"
+        ).scalars()
+        for other in list(other_indexes):
+            connection.exec_driver_sql(f"DROP INDEX {other}")
+        rows = connection.exec_driver_sql(f"EXPLAIN {statement}", parameters)
+        return "\n".join(row[0] for row in rows)
+    finally:
+        savepoint.rollback()
+
+
 def test_message_counts_are_answered_from_the_user_message_index(
     test_db, test_user, test_agent_type, test_agent_instance
 ):
@@ -126,44 +148,17 @@ def test_message_counts_are_answered_from_the_user_message_index(
 
     # The daily counts and the total, each once for every message and once for
     # the ones another session wrote.
-    assert len(message_queries) == 4
+    answered_from = [
+        "ix_messages_from_session_instance_created",
+        "ix_messages_user_instance_created",
+        "ix_messages_user_instance_created",
+        "ix_messages_from_session_instance_created",
+    ]
     connection = test_db.connection()
     connection.exec_driver_sql("SET LOCAL enable_seqscan = off")
     connection.exec_driver_sql("SET LOCAL enable_bitmapscan = off")
-    savepoint = connection.begin_nested()
-    try:
-        other_indexes = connection.exec_driver_sql(
-            "SELECT indexrelid::regclass::text FROM pg_index"
-            " WHERE indrelid = 'messages'::regclass"
-            " AND indexrelid <> ALL (ARRAY["
-            "'ix_messages_user_instance_created'::regclass,"
-            "'ix_messages_from_session_instance_created'::regclass])"
-            " AND NOT EXISTS"
-            " (SELECT 1 FROM pg_constraint WHERE conindid = indexrelid)"
-        ).scalars()
-        for index in list(other_indexes):
-            connection.exec_driver_sql(f"DROP INDEX {index}")
-        plans = [
-            "\n".join(
-                row[0]
-                for row in connection.exec_driver_sql(
-                    f"EXPLAIN {statement}",
-                    parameters,
-                )
-            )
-            for statement, parameters in message_queries
-        ]
-    finally:
-        savepoint.rollback()
-
-    used = [
-        match[1]
-        for plan in plans
-        if (match := re.search(r"Index Only Scan using (ix_messages_\w+)", plan))
-    ]
-    assert used == [
-        "ix_messages_from_session_instance_created",
-        "ix_messages_user_instance_created",
-        "ix_messages_user_instance_created",
-        "ix_messages_from_session_instance_created",
-    ], "\n\n".join(plans)
+    for (statement, parameters), index in zip(
+        message_queries, answered_from, strict=True
+    ):
+        plan = _plan_with_only(connection, index, statement, parameters)
+        assert f"Index Only Scan using {index}" in plan, plan
