@@ -41,13 +41,14 @@ import {
   computeTranscriptSpacing,
   computeTranscriptTurns,
   hasTranscriptMessages,
+  opensUnderItsLine,
   orderTranscriptMessages,
   TranscriptRow,
   useArrivedRows,
   type TranscriptItem,
   type TranscriptPrompt,
 } from '@/components/dashboard/session-transcript';
-import { applyTurnFolds, computeTurnFolds, isTurnFoldKey } from '@/components/dashboard/turn-folds';
+import { applyTurnFolds, computeTurnFolds } from '@/components/dashboard/turn-folds';
 import { computeTurnFiles } from '@/components/dashboard/turn-files';
 import { PromptRail } from '@/components/chat-view/prompt-rail';
 import { LoadError } from '@/components/dashboard/load-error';
@@ -1862,11 +1863,11 @@ export function ChatView({
   const arrivedRows = useArrivedRows(chatItems);
   const transcriptPrompts = useMemo(() => computeTranscriptPrompts(chatItems), [chatItems]);
 
-  // Opening a fold adds its rows under the header. Following the bottom would
-  // then scroll the header away from the reader who just clicked it.
+  // Following the bottom would scroll the line away from the reader who just
+  // clicked it.
   const toggleTranscriptItem = useCallback(
     (key: string) => {
-      if (isTurnFoldKey(key) && !expandedToolItems.has(key)) setFollowBottom(false);
+      if (opensUnderItsLine(key) && !expandedToolItems.has(key)) setFollowBottom(false);
       toggleToolItem(key);
     },
     [expandedToolItems, setFollowBottom, toggleToolItem],
@@ -2707,8 +2708,10 @@ export function ChatView({
             // we're sticking to the bottom, every append snaps down — even if a
             // mid-measurement reflow has Virtuoso momentarily thinking we're off
             // bottom. The scroller listeners flip the intent off the instant the
-            // user scrolls up, so this never yanks them back down.
-            followOutput={() => (followBottomRef.current ? 'auto' : false)}
+            // user scrolls up, so this never yanks them back down. `false`, not a
+            // function returning it: Virtuoso calls the function only for new
+            // rows, and for a row that grew takes any function as a yes.
+            followOutput={isNearBottom && (() => (followBottomRef.current ? 'auto' : false))}
             // Generous so normal message growth keeps Virtuoso reporting
             // "at bottom" and doesn't churn atBottomStateChange while following.
             atBottomThreshold={100}

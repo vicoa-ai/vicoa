@@ -280,19 +280,22 @@ something, fails or goes offline. Any agent, on any of the user's machines.
 
 ```bash
 vicoa session start --dir "$PWD" --agent codex --name "Paging: API" \
-  --worktree paging-api --prompt - <<'EOF'
+  --prompt - <<'EOF'
 Add cursor paging to GET /orders (src/api/orders.py).
 Keep the old `offset` parameter working. Add tests; run `make test`.
-Report: what changed, the branch, anything you were unsure about.
+Another session is changing src/ui in this folder: leave that to it.
+Report: what changed, anything you were unsure about.
 EOF
 ```
 
 1. **Write a complete prompt.** The new session sees nothing of this
    conversation: give the goal, the files, the constraints and what to report.
-2. **Give each one its own checkout** with `--worktree [name]` when two sessions
-   would edit the same repository. Merging their branches is your job, or the
-   user's. A session on another machine works on that machine's copy: agree on a
-   pushed branch.
+2. **Same folder by default.** The new session works in `--dir` as it is, which
+   suits reading, reviewing, a small job, and parts that touch different files:
+   tell each one which are its own. Add `--worktree [name]` only when the user
+   asks for one, or when sessions would change the same files at the same time.
+   Merging those branches is then your job, or the user's. A session on another
+   machine works on that machine's copy: agree on a pushed branch.
 3. **Then end your turn.** Its report arrives here as a new message and wakes
    you. Don't poll, don't `sleep`, and don't use `--wait` for the result (it
    only waits for the session to come up).

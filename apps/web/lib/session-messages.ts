@@ -55,6 +55,17 @@ export interface SessionMessage {
   body: string;
 }
 
+const KEY_PREFIX = 'session-message-';
+
+/** Opened reports share the transcript's expansion set with folds and tool runs. */
+export function sessionMessageKey(messageId: string): string {
+  return `${KEY_PREFIX}${messageId}`;
+}
+
+export function isSessionMessageKey(key: string): boolean {
+  return key.startsWith(KEY_PREFIX);
+}
+
 const HEADER =
   /^\[From agent session (?:"([^\n]*)" )?\([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\)\](?:\n|$)/i;
 

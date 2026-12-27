@@ -1,6 +1,7 @@
 """Sessions get their daemon's own ``vicoa`` first on PATH."""
 
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -22,6 +23,7 @@ def python_install(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(sys, "executable", str(bin_dir / "python"))
     monkeypatch.setattr(sys, "frozen", False, raising=False)
     monkeypatch.setattr(cli_shim, "LINK_ROOT", tmp_path / "links")
+    monkeypatch.setattr(cli_shim, "SHELL_ROOT", tmp_path / "shell")
     return bin_dir
 
 
@@ -74,3 +76,108 @@ def test_no_command_leaves_path_alone(
     monkeypatch.setattr(sys, "executable", str(tmp_path / "python"))
 
     assert cli_shim.path_with_own_command("/usr/bin") == "/usr/bin"
+
+
+@pytest.fixture
+def user_home(tmp_path: Path) -> Path:
+    """A home whose login files put another ``vicoa`` first on PATH."""
+    home = tmp_path / "home"
+    other = home / "other"
+    other.mkdir(parents=True)
+    (other / "vicoa").write_text("#!/bin/sh\necho other\n")
+    (other / "vicoa").chmod(0o755)
+    for name in (".zprofile", ".bash_profile"):
+        (home / name).write_text(f'export PATH="{other}:$PATH" LOADED=yes\n')
+    return home
+
+
+SAY = 'vicoa; echo "$LOADED ${ZDOTDIR-unset} ${BASH_ENV-unset}"; env vicoa'
+
+
+def _run(shell: str, home: Path, flags: str = "-lc", **extra: str) -> list[str]:
+    if shutil.which(shell) is None:
+        pytest.skip(f"no {shell}")
+    env = {"HOME": str(home), "PATH": "/usr/bin:/bin", **extra}
+    env.update(cli_shim.codex_shell_env(env))
+    done = subprocess.run(
+        [shell, flags, SAY], env=env, capture_output=True, text=True, check=False
+    )
+    return done.stdout.splitlines()
+
+
+@posix_only
+@pytest.mark.parametrize("shell", ["zsh", "bash"])
+def test_a_login_shell_runs_our_command_and_keeps_the_users_setup(
+    python_install: Path, user_home: Path, shell: str
+) -> None:
+    ours, environment, on_path = _run(shell, user_home)
+
+    assert ours == "own"
+    assert environment.split()[0] == "yes"
+    assert on_path == "other"
+
+
+@posix_only
+@pytest.mark.parametrize(("shell", "position"), [("zsh", 1), ("bash", 2)])
+def test_a_command_does_not_see_how_it_got_there(
+    python_install: Path, user_home: Path, shell: str, position: int
+) -> None:
+    environment = _run(shell, user_home)[1]
+
+    assert environment.split()[position] == "unset"
+
+
+@posix_only
+def test_a_users_own_zdotdir_is_used_and_handed_back(
+    python_install: Path, user_home: Path, tmp_path: Path
+) -> None:
+    dotfiles = tmp_path / "dot files"
+    dotfiles.mkdir()
+    (dotfiles / ".zshenv").write_text("export LOADED=theirs\n")
+
+    ours, environment = _run("zsh", user_home, "-c", ZDOTDIR=str(dotfiles))[:2]
+
+    assert ours == "own"
+    assert environment.startswith(f"theirs {dotfiles}")
+
+
+@posix_only
+@pytest.mark.parametrize("shell", ["zsh", "bash"])
+def test_the_shell_codex_wraps_around_a_command_passes_it_on(
+    python_install: Path, user_home: Path, tmp_path: Path, shell: str
+) -> None:
+    if shutil.which(shell) is None:
+        pytest.skip(f"no {shell}")
+    snapshot = tmp_path / "shell_snapshots" / "one.sh"
+    snapshot.parent.mkdir()
+    snapshot.write_text(f'export PATH="{user_home / "other"}:$PATH"\n')
+    # Codex sets its own overrides again after the snapshot, from the values
+    # this shell started with.
+    wrapped = f"""
+      zdotdir="${{ZDOTDIR-}}" bash_env="${{BASH_ENV-}}"
+      . '{snapshot}'
+      export ZDOTDIR="$zdotdir" BASH_ENV="$bash_env"
+      exec {shell} -c 'vicoa; env vicoa'
+    """
+    env = {"HOME": str(user_home), "PATH": "/usr/bin:/bin"}
+    env.update(cli_shim.codex_shell_env(env))
+
+    done = subprocess.run(
+        [shell, "-c", wrapped], env=env, capture_output=True, text=True, check=False
+    )
+
+    assert done.stdout.split() == ["own", "other"]
+
+
+@posix_only
+def test_a_users_own_bash_env_is_left_alone(python_install: Path) -> None:
+    assert "BASH_ENV" not in cli_shim.codex_shell_env({"BASH_ENV": "/etc/theirs"})
+
+
+def test_no_command_changes_no_login_shell(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(sys, "frozen", False, raising=False)
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "python"))
+
+    assert cli_shim.codex_shell_env({}) == {}

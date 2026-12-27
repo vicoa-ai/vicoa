@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import logging
 import os
 import shutil
@@ -55,6 +56,7 @@ from integrations.utils.registration import (
 )
 from vicoa.agents.codex_acp import read_codex_auth_openai_key
 from vicoa.attachments import AttachmentRef, extract_attachment_refs
+from vicoa.cli_shim import codex_shell_env
 from vicoa.sdk.async_client import AsyncVicoaClient
 from vicoa.sdk.exceptions import AuthenticationError
 from vicoa.session_markers import clear_session_registered, mark_session_registered
@@ -1290,6 +1292,10 @@ def main() -> int:
         )
 
         codex_overrides.extend(translate_permission_mode(args.permission_mode))
+    for name, value in codex_shell_env(os.environ).items():
+        codex_overrides.extend(
+            ["-c", f"shell_environment_policy.set.{name}={json.dumps(value)}"]
+        )
 
     binary_command: Optional[List[str]] = None
     if args.codex_binary:

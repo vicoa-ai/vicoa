@@ -24,7 +24,7 @@ import { CONTROL_COMMAND_JSON_REGEX, isControlEnvelope } from '@/lib/control-mes
 import { useFindHighlight } from '@/components/dashboard/chat-find-context';
 import { splitInlineReasoning } from '@/lib/inline-reasoning';
 import { SessionMessageRow } from '@/components/dashboard/session-message';
-import { sessionMessageOf } from '@/lib/session-messages';
+import { sessionMessageKey, sessionMessageOf } from '@/lib/session-messages';
 
 export type UiAgentType = 'claude' | 'codex' | 'opencode';
 
@@ -170,7 +170,7 @@ export const MessageItem = memo(function MessageItem({ message, onOptionClick, o
         createdAt={message.created_at}
         agentType={agentType}
         expanded={sessionMessageExpanded}
-        onToggle={() => onToggleExpanded?.(message.id)}
+        onToggle={() => onToggleExpanded?.(sessionMessageKey(message.id))}
         findQuery={findHit ? findQuery : undefined}
         isFindActive={isFindActive}
       />

@@ -45,9 +45,9 @@ import { isPendingQueueStatus, parseQueuePayload } from '@/components/dashboard/
 import { FileLinkProvider } from '@/components/dashboard/file-link-context';
 import { extractChatAttachments } from '@/components/chat-attachments';
 import { descriptionPreview } from '@/lib/description-preview';
-import { sessionMessageOf } from '@/lib/session-messages';
+import { isSessionMessageKey, sessionMessageKey, sessionMessageOf } from '@/lib/session-messages';
 import { parseUserMessage, userMessagePreview } from '@/lib/user-message-parts';
-import { applyTurnFolds, computeTurnFolds, formatWorkDuration } from '@/components/dashboard/turn-folds';
+import { applyTurnFolds, computeTurnFolds, formatWorkDuration, isTurnFoldKey } from '@/components/dashboard/turn-folds';
 import { computeTurnFiles, turnFilesExpandedKey } from '@/components/dashboard/turn-files';
 import type { EditedFileSummary } from '@/components/dashboard/tool-use-parsing';
 
@@ -448,7 +448,7 @@ export function TranscriptRow({
       turnCopyText={turnCopyText?.get(item.message.id)}
       turnFiles={files}
       turnFilesExpanded={files !== undefined && expandedKeys.has(turnFilesExpandedKey(item.key))}
-      sessionMessageExpanded={fromSession && expandedKeys.has(item.message.id)}
+      sessionMessageExpanded={fromSession && expandedKeys.has(sessionMessageKey(item.message.id))}
       onToggleExpanded={files || fromSession ? onToggleExpanded : undefined}
       agentTypeName={agentTypeName ?? undefined}
       projectPath={projectPath}
@@ -492,6 +492,12 @@ export function useExpandedTranscriptKeys(): [Set<string>, (key: string) => void
     });
   }, []);
   return [expanded, toggle];
+}
+
+/** Whether opening it leaves the clicked line where it is, even at the bottom
+ *  of the chat, where a row that grows is otherwise followed down. */
+export function opensUnderItsLine(key: string): boolean {
+  return isTurnFoldKey(key) || isSessionMessageKey(key);
 }
 
 /**
@@ -652,6 +658,16 @@ export function SessionTranscript({
   const arrivedRows = useArrivedRows(items);
   const virtuosoRef = useRef<VirtuosoHandle>(null);
   const [atBottom, setAtBottom] = useState(startAt === 'bottom');
+  // The messages there were when the reader opened a row: until there are new
+  // ones, the list stays where it is.
+  const [heldFor, setHeldFor] = useState<MessageResponse[] | null>(null);
+  const toggleRow = useCallback(
+    (key: string) => {
+      if (opensUnderItsLine(key)) setHeldFor(messages);
+      toggleExpanded(key);
+    },
+    [messages, toggleExpanded],
+  );
 
   // Keep scroll position stable when older rows are prepended: Virtuoso's
   // firstItemIndex must drop by exactly the number of new leading rows. The
@@ -694,7 +710,7 @@ export function SessionTranscript({
               startAt === 'bottom' ? { index: Math.max(0, items.length - 1), align: 'end' } : 0
             }
             defaultItemHeight={120}
-            followOutput={(isAtBottom) => (isAtBottom ? 'auto' : false)}
+            followOutput={heldFor !== messages && ((isAtBottom) => (isAtBottom ? 'auto' : false))}
             atBottomThreshold={100}
             atBottomStateChange={setAtBottom}
             startReached={() => {
@@ -708,7 +724,7 @@ export function SessionTranscript({
                 agentTypeName={agentTypeName}
                 projectPath={projectPath}
                 expandedKeys={expandedKeys}
-                onToggleExpanded={toggleExpanded}
+                onToggleExpanded={toggleRow}
                 turnCopyText={turnCopyText}
                 turnFiles={turnFiles}
                 spacing={rowSpacing.get(item.key)}
