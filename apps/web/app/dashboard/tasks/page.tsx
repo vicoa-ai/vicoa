@@ -42,7 +42,7 @@ import {
   projectLabel,
 } from '@/components/dashboard/task-ui';
 import { DRAG_REGION, NO_DRAG } from '@/lib/app-region';
-import { DesktopCollapsedLead } from '@/components/desktop/window-chrome';
+import { PageHeaderLead } from '@/components/dashboard/page-header-lead';
 import { TaskBoard } from './task-board';
 import { TaskList } from './task-list';
 import { StartSessionDialog } from './start-session-dialog';
@@ -722,15 +722,15 @@ function TasksPageInner() {
   return (
     <main className="flex h-full flex-col overflow-hidden">
       {/* Page header. On desktop it is the window titlebar: a drag region
-          whose interactive controls opt back out via NO_DRAG, with the
-          collapsed-sidebar lead clearing the macOS traffic lights. Draggable
-          from the title area + any empty toolbar space. */}
+          whose interactive controls opt back out via NO_DRAG, with
+          `PageHeaderLead` leaving room for the window's corner. Draggable from
+          the title area + any empty toolbar space. */}
       <div
         style={DRAG_REGION}
         className="flex h-11 shrink-0 items-center gap-2 border-b border-border/60 px-4"
       >
-        <DesktopCollapsedLead />
-        <ListTodo className="h-4 w-4 shrink-0 text-muted-foreground" />
+        <PageHeaderLead className="-ml-2" />
+        <ListTodo className="hidden h-4 w-4 shrink-0 text-muted-foreground sm:block" />
         <h1 className="shrink-0 text-sm font-medium">Tasks</h1>
 
         <div style={NO_DRAG} className="flex min-w-0 flex-1 items-center gap-2">
@@ -881,7 +881,7 @@ function TasksPageInner() {
         {canCreateHere && (
           <Button size="sm" className="h-7 gap-1 text-xs" onClick={() => openCreateDialog()} disabled={!api}>
             <Plus className="size-3.5" />
-            New task
+            <span className="sr-only sm:not-sr-only">New task</span>
           </Button>
         )}
         </div>

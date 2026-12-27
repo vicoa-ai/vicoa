@@ -1,10 +1,10 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import useSWR from 'swr';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { Plus, Loader2, LogIn, LogOut, PanelLeft, ListTodo, BookOpen, Bot, Settings, Smartphone, Flag, Search } from 'lucide-react';
+import { Plus, Loader2, LogIn, LogOut, MessageCircle, ListTodo, BookOpen, Bot, Settings, Smartphone, Flag, Search } from 'lucide-react';
 import { AutomationIcon } from '@/components/dashboard/automation-icon';
 import { Button } from '@/components/ui/button';
 import {
@@ -14,8 +14,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { Kbd } from '@/components/ui/kbd';
-import { SlidePanel } from '@/components/ui/slide-panel';
+import { BeforeChange } from '@/components/ui/before-change';
+import { catchUpStep, stopSlide, widthStep } from '@/components/ui/slide-panel';
+import { followAnimations, playLayoutMotion } from '@/lib/layout-motion';
 import { cn } from '@/lib/utils';
 import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
 import { signOutBrowser } from '@/lib/auth/sign-out';
@@ -23,8 +24,7 @@ import { createClient } from '@/lib/auth/supabase-client';
 import { getDesktopConfig, type DesktopRuntimeConfig } from '@/lib/runtime-config';
 import type { AgentInstanceResponse } from '@/lib/backend-api';
 import { getDesktopAuthBridge } from '@/lib/desktop-auth';
-import { DRAG_REGION, NO_DRAG } from '@/lib/app-region';
-import { DesktopTitlebarLead } from '@/components/desktop/window-chrome';
+import { DRAG_REGION } from '@/lib/app-region';
 import { useMobileSidebarHidden } from '@/lib/mobile-sidebar-pref';
 import { useHiddenSidebarNavItems } from '@/lib/sidebar-nav-pref';
 import { ReportIssueDialog } from '@/components/dashboard/report-issue-dialog';
@@ -35,6 +35,8 @@ import { comboKeycaps, getShortcutCombo } from '@/lib/desktop-shortcuts';
 import { SidebarSessions } from '@/components/dashboard/sidebar-sessions';
 import { PluginSidebarItems } from '@/components/plugins/plugin-sidebar-items';
 import { SessionImportProgress } from '@/components/dashboard/session-import-progress';
+import { NavRow, NOT_IN_RAIL, RAIL_LABEL, RailButton, STAYS_PUT, type NavRowLook } from '@/components/dashboard/sidebar-rail';
+import { useSidebarDrag } from '@/components/dashboard/use-sidebar-drag';
 import { SetupChecklist } from '@/components/dashboard/setup-checklist';
 import { PrincipalAvatar } from '@/components/ui/principal-avatar';
 import { AccountMenuInvitations } from '@/components/dashboard/account-menu-invitations';
@@ -44,18 +46,26 @@ import { AccountPlanItem, SidebarPlanButton } from '@/components/billing/account
 import { MENU_MAX_AGE_MS, refreshBillingSubscriptionIfOlderThan } from '@/lib/billing-subscription';
 import { useTerminalSessions } from '@/components/terminal-pane/terminal-sessions';
 
-// Selected-row highlight for the nav buttons (New Session / Mobile / Tasks).
-const ITEM_SELECTED = 'bg-foreground/[0.08] dark:bg-foreground/10 text-foreground';
+const NAV: NavRowLook = {
+  rowClassName: 'w-full justify-start h-auto py-1.5 mb-0.5 text-xs font-normal overflow-hidden',
+  iconClassName: 'h-4 w-4 mr-1.5',
+  labelClassName: `${RAIL_LABEL} w-[calc(var(--sidebar-full)-71px)]`,
+  selectedClassName: 'bg-foreground/[0.08] dark:bg-foreground/10 text-foreground',
+};
+
+/** 39px: the rail's 56 less its edge line and `p-2`, so the account button's
+ *  highlight isn't cut off. */
+const ACCOUNT_BUTTON =
+  'min-w-0 max-w-(--sidebar-full) flex-1 transition-[max-width] duration-(--motion-panel-in) ease-slide rail:max-w-[39px] rail:duration-(--motion-panel-out)';
 
 // Desktop sidebar is user-resizable; width persists across reloads. Clamp keeps
 // the session list usable without letting it eat the chat/files panels.
-const DESKTOP_SIDEBAR_MIN_WIDTH = 200;
-const DESKTOP_SIDEBAR_MAX_WIDTH = 480;
+const DESKTOP_SIDEBAR_BOUNDS = { min: 200, max: 480 };
 const DESKTOP_SIDEBAR_DEFAULT_WIDTH = 256; // w-64
 const DESKTOP_SIDEBAR_WIDTH_KEY = 'desktop-sidebar-width';
 
 const clampSidebarWidth = (width: number) =>
-  Math.min(DESKTOP_SIDEBAR_MAX_WIDTH, Math.max(DESKTOP_SIDEBAR_MIN_WIDTH, width));
+  Math.min(DESKTOP_SIDEBAR_BOUNDS.max, Math.max(DESKTOP_SIDEBAR_BOUNDS.min, width));
 
 /**
  * Minimal sidebar for the desktop app: an OS titlebar, "New session" + nav, the
@@ -70,11 +80,11 @@ const clampSidebarWidth = (width: number) =>
  */
 export function DesktopSidebar({
   isCollapsed,
-  onToggleCollapsed,
+  onCollapsedChange,
   onOpenSearch,
 }: {
   isCollapsed: boolean;
-  onToggleCollapsed: () => void;
+  onCollapsedChange: (collapsed: boolean) => void;
   onOpenSearch: () => void;
 }) {
   const router = useRouter();
@@ -126,255 +136,152 @@ export function DesktopSidebar({
     setMounted(true);
   }, []);
 
-  // Resizable width. Default on SSR (localStorage read post-mount keeps the
-  // first client paint identical to the server). During a drag the width is
-  // written straight to the DOM node via a ref and only committed to state +
-  // localStorage on release, so the session list doesn't re-render per frame.
+  // Default on SSR: localStorage read post-mount keeps the first client paint
+  // identical to the server.
   const [width, setWidth] = useState(DESKTOP_SIDEBAR_DEFAULT_WIDTH);
   const asideRef = useRef<HTMLElement>(null);
-  const liveWidthRef = useRef(width);
-  const draggingRef = useRef(false);
-  const dragStartXRef = useRef(0);
-  const dragStartWidthRef = useRef(0);
+  const expand = () => onCollapsedChange(false);
 
   useEffect(() => {
     const saved = window.localStorage.getItem(DESKTOP_SIDEBAR_WIDTH_KEY);
     const parsed = saved ? parseInt(saved, 10) : NaN;
-    if (Number.isFinite(parsed)) {
-      const next = clampSidebarWidth(parsed);
-      liveWidthRef.current = next;
+    if (Number.isFinite(parsed)) setWidth(clampSidebarWidth(parsed));
+  }, []);
+
+  const { startDrag, draggingRef } = useSidebarDrag({
+    sidebarRef: asideRef,
+    property: '--sidebar-full',
+    width,
+    inRail: isCollapsed,
+    bounds: DESKTOP_SIDEBAR_BOUNDS,
+    onRailChange: onCollapsedChange,
+    onWidthChange: (next) => {
       setWidth(next);
+      window.localStorage.setItem(DESKTOP_SIDEBAR_WIDTH_KEY, String(next));
+    },
+  });
+
+  const slide = (from: number) => {
+    const aside = asideRef.current;
+    if (!aside) return;
+    stopSlide(aside);
+    const to = aside.getBoundingClientRect().width;
+    if (draggingRef.current && !isCollapsed) {
+      void followAnimations([catchUpStep(aside, from - to)]);
+      return;
     }
-  }, []);
+    void playLayoutMotion(() => [widthStep(aside, from, to, isCollapsed ? 'out' : 'in')]);
+  };
 
-  useEffect(() => {
-    liveWidthRef.current = width;
-  }, [width]);
+  const sidebarStyle: CSSProperties & Record<'--sidebar-full', string> = { '--sidebar-full': `${width}px` };
 
-  const handleResizeStart = useCallback((e: React.MouseEvent) => {
-    e.preventDefault();
-    draggingRef.current = true;
-    dragStartXRef.current = e.clientX;
-    dragStartWidthRef.current = liveWidthRef.current;
-    document.body.style.cursor = 'col-resize';
-    document.body.style.userSelect = 'none';
-
-    const onMouseMove = (moveEvent: MouseEvent) => {
-      if (!draggingRef.current) return;
-      const next = clampSidebarWidth(dragStartWidthRef.current + (moveEvent.clientX - dragStartXRef.current));
-      liveWidthRef.current = next;
-      if (asideRef.current) asideRef.current.style.width = `${next}px`;
-    };
-
-    const onMouseUp = () => {
-      draggingRef.current = false;
-      document.body.style.cursor = '';
-      document.body.style.userSelect = '';
-      document.removeEventListener('mousemove', onMouseMove);
-      document.removeEventListener('mouseup', onMouseUp);
-      const final = liveWidthRef.current;
-      setWidth(final);
-      window.localStorage.setItem(DESKTOP_SIDEBAR_WIDTH_KEY, String(final));
-    };
-
-    document.addEventListener('mousemove', onMouseMove);
-    document.addEventListener('mouseup', onMouseUp);
-  }, []);
-
-  const sidebar = (
-    <aside
-      ref={asideRef}
-      style={{ width }}
-      className="relative z-10 flex h-full shrink-0 flex-col border-r border-border bg-surface-nav font-mono text-sm"
-    >
-      {/* Titlebar header (drag region). Reserves space for the macOS traffic
-          lights, shows the brand, and collapses the panel. */}
-      <div
-        style={DRAG_REGION}
-        className="flex h-11 shrink-0 items-center gap-1.5 border-b border-border/60 pl-2 xl:pl-6 pr-2"
-      >
-        <DesktopTitlebarLead />
-        <span className="text-sm font-normal text-foreground">Vicoa</span>
-        <button
-          type="button"
-          onClick={onToggleCollapsed}
-          style={NO_DRAG}
-          title="Collapse sidebar"
-          aria-label="Collapse sidebar"
-          className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/[0.06] dark:hover:bg-foreground/10 hover:text-foreground"
-        >
-          <PanelLeft className="h-4 w-4" />
-        </button>
-      </div>
-
-      {/* New session */}
-      <div className="px-2">
-        {!hiddenNav.has('new-session') && (
-          <Button
-            variant="subtle"
-            className="w-full justify-start h-auto py-1.5 mb-0.5 text-xs font-normal"
-            onClick={() => router.push('/dashboard/sessions/new')}
-            title="Start new session"
-          >
-            <Plus className="h-4 w-4 mr-1.5" />
-            New Session
-          </Button>
-        )}
-        {!mobileHidden && (
-          <Button
-            variant="subtle"
-            className={cn(
-              'w-full justify-start h-auto py-1.5 mb-0.5 text-xs font-normal',
-              pathname === '/dashboard/mobile' && ITEM_SELECTED,
-            )}
-            onClick={() => router.push('/dashboard/mobile')}
-            title="Vicoa Mobile"
-          >
-            <Smartphone className="h-4 w-4 mr-1.5" />
-            Vicoa Mobile
-          </Button>
-        )}
-        {/* Human task backlog — distinct from the session list below. */}
-        {!hiddenNav.has('tasks') && (
-          <Button
-            variant="subtle"
-            className={cn(
-              'w-full justify-start h-auto py-1.5 mb-0.5 text-xs font-normal',
-              pathname === '/dashboard/tasks' && ITEM_SELECTED,
-            )}
-            onClick={() => router.push('/dashboard/tasks')}
-            title="Tasks"
-          >
-            <ListTodo className="h-4 w-4 mr-1.5" />
-            Tasks
-          </Button>
-        )}
-
-        {/* Scheduled agent runs. */}
-        {!hiddenNav.has('automations') && (
-          <Button
-            variant="subtle"
-            className={cn(
-              'w-full justify-start h-auto py-1.5 mb-0.5 text-xs font-normal',
-              pathname === '/dashboard/automation' && ITEM_SELECTED,
-            )}
-            onClick={() => router.push('/dashboard/automation')}
-            title="Automations"
-          >
-            <AutomationIcon className="h-4 w-4 mr-1.5" />
-            Automations
-          </Button>
-        )}
-
-        {/* Saved agent presets (provider + model + instructions). Distinct from
-            the session list below, which is what those agents are doing. */}
-        {!hiddenNav.has('agents') && (
-          <Button
-            variant="subtle"
-            className={cn(
-              'w-full justify-start h-auto py-1.5 mb-0.5 text-xs font-normal',
-              pathname === '/dashboard/agents' && ITEM_SELECTED,
-            )}
-            onClick={() => router.push('/dashboard/agents')}
-            title="Agents"
-          >
-            <Bot className="h-4 w-4 mr-1.5" />
-            Agents
-          </Button>
-        )}
-
-        {/* Agent skills installed per machine. */}
-        {!hiddenNav.has('skills') && (
-          <Button
-            variant="subtle"
-            className={cn(
-              'w-full justify-start h-auto py-1.5 mb-0.5 text-xs font-normal',
-              pathname === '/dashboard/skills' && ITEM_SELECTED,
-            )}
-            onClick={() => router.push('/dashboard/skills')}
-            title="Skills"
-          >
-            <BookOpen className="h-4 w-4 mr-1.5" />
-            Skills
-          </Button>
-        )}
-
-        {/* Nav entries contributed by installed plugins (Tier 1). */}
-        <PluginSidebarItems
-          slot="nav"
-          rowClassName="w-full justify-start h-auto py-1.5 mb-0.5 text-xs font-normal"
-          iconClassName="h-4 w-4 mr-1.5"
-          selectedClassName={ITEM_SELECTED}
-        />
-
-        {/* Workspace search across sessions, tasks, automations (also ⌘K). */}
-        {!hiddenNav.has('search') && (
-          <Button
-            variant="subtle"
-            className="w-full justify-start h-auto py-1.5 mb-0.5 text-xs font-normal"
-            onClick={onOpenSearch}
-            title="Search"
-          >
-            <Search className="h-4 w-4 mr-1.5" />
-            Search
-            {searchKeys ? <Kbd className="ml-auto" keys={searchKeys} /> : null}
-          </Button>
-        )}
-      </div>
-
-      <div className="bg-muted/30 h-px" />
-
-      {/* Session list (shared with the web dashboard). */}
-      <SidebarSessions
-        selectedInstanceId={selectedInstanceId}
-        onSessionOpened={handleSessionOpened}
-        onAfterCloseSession={closeTerminalSession}
-        enableWorktrees
-        enableKeyboardShortcuts
-        enableInfiniteScroll
-      />
-
-      {/* Desktop auto-update notice — sits directly above the account row, its
-          own top border forming the seam (see SidebarUpdateCallout). Renders
-          nothing on web/SSR or in non-actionable states. */}
-      <SidebarUpdateCallout />
-
-      {/* Onboarding guide — floats just above the account row. Hides itself in
-          local (signed-out) mode. */}
-      <div className="shrink-0 px-2 pb-2 pt-1">
-        <SessionImportProgress />
-        <SetupChecklist />
-      </div>
-
-      {/* Account area */}
-      <div className="border-t border-border p-2">
-        <SidebarUsage />
-        {!mounted ? null : config?.mode === 'cloud' ? (
-          <CloudAccountArea />
-        ) : (
-          <LocalAccountArea />
-        )}
-      </div>
-
-      {/* Drag-to-resize handle on the right edge. The visible line thickens on
-          hover (a wider highlighted bar) while the hit area stays generous. */}
-      <div
-        onMouseDown={handleResizeStart}
-        className="group absolute right-0 top-0 bottom-0 z-20 w-1.5 cursor-col-resize"
-        aria-hidden
-      >
-        <div className="absolute right-0 top-0 bottom-0 w-px bg-transparent transition-colors duration-150 group-hover:bg-muted-foreground/60 group-active:bg-muted-foreground/70" />
-      </div>
-    </aside>
-  );
-
-  // Collapsed: the panel yields all width to the chat/files columns. The window
-  // stays draggable + re-expandable via the floating control the shell overlays
-  // on the middle panel (see DesktopCollapsedTitlebar in dashboard-layout).
   return (
-    <SlidePanel open={!isCollapsed} side="left">
-      {sidebar}
-    </SlidePanel>
+    <BeforeChange of={isCollapsed} read={() => asideRef.current?.getBoundingClientRect().width ?? 0} play={slide}>
+      <aside
+        ref={asideRef}
+        style={sidebarStyle}
+        data-sidebar="desktop"
+        data-column={isCollapsed ? 'rail' : 'full'}
+        className={cn(
+          'relative z-10 h-full shrink-0 bg-surface-canvas font-mono text-sm',
+          isCollapsed ? 'w-14' : 'w-[calc(var(--sidebar-full)+var(--motion-lag))]',
+        )}
+      >
+        {/* The sidebar's own colour, faded out in the rail: the window's corner is
+            wider than the rail, so a rail in another colour than the page would
+            look cut off under it. */}
+        <div
+          aria-hidden
+          className="absolute inset-0 bg-surface-nav transition-opacity duration-(--motion-panel-in) rail:opacity-0 rail:duration-(--motion-panel-out)"
+        >
+          <div className="h-11 border-b border-r border-b-border/60 border-r-border" />
+        </div>
+        <div aria-hidden className="absolute bottom-0 right-0 top-11 w-px bg-border" />
+
+        <div className="absolute inset-0 flex flex-col overflow-clip">
+          {/* Leaves room for `DesktopTitlebarCorner`. */}
+          <div style={DRAG_REGION} className="h-11 shrink-0" aria-hidden />
+
+          <div className="px-2">
+            {!hiddenNav.has('new-session') && (
+              <NavRow {...NAV} icon={Plus} label="New Session" title="Start new session" onClick={() => router.push('/dashboard/sessions/new')} />
+            )}
+            {!mobileHidden && (
+              <NavRow {...NAV} icon={Smartphone} label="Vicoa Mobile" selected={pathname === '/dashboard/mobile'} onClick={() => router.push('/dashboard/mobile')} />
+            )}
+            {/* Human task backlog — distinct from the session list below. */}
+            {!hiddenNav.has('tasks') && (
+              <NavRow {...NAV} icon={ListTodo} label="Tasks" selected={pathname === '/dashboard/tasks'} onClick={() => router.push('/dashboard/tasks')} />
+            )}
+            {/* Scheduled agent runs. */}
+            {!hiddenNav.has('automations') && (
+              <NavRow {...NAV} icon={AutomationIcon} label="Automations" selected={pathname === '/dashboard/automation'} onClick={() => router.push('/dashboard/automation')} />
+            )}
+            {/* Saved agent presets (provider + model + instructions). Distinct from
+                the session list below, which is what those agents are doing. */}
+            {!hiddenNav.has('agents') && (
+              <NavRow {...NAV} icon={Bot} label="Agents" selected={pathname === '/dashboard/agents'} onClick={() => router.push('/dashboard/agents')} />
+            )}
+            {/* Agent skills installed per machine. */}
+            {!hiddenNav.has('skills') && (
+              <NavRow {...NAV} icon={BookOpen} label="Skills" selected={pathname === '/dashboard/skills'} onClick={() => router.push('/dashboard/skills')} />
+            )}
+            {/* Nav entries contributed by installed plugins (Tier 1). */}
+            <PluginSidebarItems slot="nav" {...NAV} />
+            {/* Workspace search across sessions, tasks, automations (also ⌘K). */}
+            {!hiddenNav.has('search') && <NavRow {...NAV} icon={Search} label="Search" keys={searchKeys} onClick={onOpenSearch} />}
+          </div>
+
+          <div className="relative flex min-h-0 flex-1 flex-col">
+            <RailButton {...NAV} icon={MessageCircle} label="Sessions" selected={!!selectedInstanceId} className="top-0" onClick={expand} />
+
+            <div className={cn('flex min-h-0 flex-1 flex-col', STAYS_PUT, NOT_IN_RAIL)}>
+              <div className="bg-muted/30 h-px" />
+              {/* Session list (shared with the web dashboard). */}
+              <SidebarSessions
+                selectedInstanceId={selectedInstanceId}
+                onSessionOpened={handleSessionOpened}
+                onAfterCloseSession={closeTerminalSession}
+                enableWorktrees
+                enableKeyboardShortcuts
+                enableInfiniteScroll
+              />
+            </div>
+
+            <SidebarUpdateCallout rail={NAV} onExpand={expand} />
+
+            {/* Onboarding guide — floats just above the account row. Hides itself in
+                local (signed-out) mode. */}
+            <div className={cn('shrink-0 px-2 pb-2 pt-1', STAYS_PUT, NOT_IN_RAIL)}>
+              <SessionImportProgress />
+              <SetupChecklist />
+            </div>
+          </div>
+
+          {/* Account area */}
+          <div className={cn('relative p-2', STAYS_PUT)}>
+            <div aria-hidden className={cn('absolute inset-x-0 top-0 h-px bg-border', NOT_IN_RAIL)} />
+            <div className={NOT_IN_RAIL}>
+              <SidebarUsage />
+            </div>
+            {!mounted ? null : config?.mode === 'cloud' ? (
+              <CloudAccountArea />
+            ) : (
+              <LocalAccountArea />
+            )}
+          </div>
+        </div>
+
+        {/* The hit area is wider than the line that shows on hover. */}
+        <div
+          onPointerDown={startDrag}
+          className="group absolute right-0 top-0 bottom-0 z-20 w-1.5 cursor-col-resize touch-none select-none"
+          aria-hidden
+        >
+          <div className="absolute right-0 top-0 bottom-0 w-px bg-transparent transition-colors duration-150 group-hover:bg-muted-foreground/60 group-active:bg-muted-foreground/70" />
+        </div>
+      </aside>
+    </BeforeChange>
   );
 }
 
@@ -382,27 +289,30 @@ export function DesktopSidebar({
 function LocalAccountArea() {
   const router = useRouter();
   return (
-    <div className="px-1 py-1">
+    <div className="py-1">
       <div className="flex items-center gap-0.5">
-        <Button
-          variant="subtle"
-          className="flex-1 justify-start h-auto py-1.5 text-xs"
-          onClick={() => router.push('/desktop-signin')}
-        >
-          <LogIn className="h-4 w-4 mr-2" />
-          Connect account
-        </Button>
+        <div className={ACCOUNT_BUTTON}>
+          <Button
+            variant="subtle"
+            className="w-full justify-start h-auto overflow-hidden py-1.5 text-xs"
+            title="Connect account"
+            onClick={() => router.push('/desktop-signin')}
+          >
+            <LogIn className="h-4 w-4 mr-2" />
+            <span className="transition-opacity rail:opacity-0">Connect account</span>
+          </Button>
+        </div>
         <button
           type="button"
           title="Settings"
           aria-label="Settings"
           onClick={() => router.push('/dashboard/settings')}
-          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/[0.06] dark:hover:bg-foreground/10 hover:text-foreground"
+          className="ml-auto flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-[color,background-color,opacity,visibility] hover:bg-foreground/[0.06] dark:hover:bg-foreground/10 hover:text-foreground rail:invisible rail:opacity-0"
         >
           <Settings className="h-4 w-4" />
         </button>
       </div>
-      <p className="mt-1 px-2 text-[10px] text-muted-foreground/60">
+      <p className={cn('mt-1 px-3 text-[10px] text-muted-foreground/60', NOT_IN_RAIL)}>
         Sync sessions to your phone
       </p>
     </div>
@@ -516,6 +426,7 @@ function CloudAccountArea() {
   return (
     <>
     <div className="flex items-center gap-0.5">
+    <div className={ACCOUNT_BUTTON}>
     <DropdownMenu
       onOpenChange={(open) => {
         if (open) refreshBillingSubscriptionIfOlderThan(MENU_MAX_AGE_MS);
@@ -526,12 +437,12 @@ function CloudAccountArea() {
           type="button"
           title="Account"
           aria-label="Account menu"
-          className="flex min-w-0 flex-1 items-center gap-2 rounded px-2 py-1.5 text-left transition-colors hover:bg-foreground/[0.06] dark:hover:bg-foreground/10"
+          className="flex w-full items-center gap-2 overflow-hidden rounded px-3 py-1.5 text-left transition-colors hover:bg-foreground/[0.06] dark:hover:bg-foreground/10"
         >
           <span className="flex shrink-0">
             <PrincipalAvatar principal={principal} size="sm" className="size-4" />
           </span>
-          <span className="flex-1 min-w-0 truncate text-xs text-muted-foreground" title={email ?? undefined}>
+          <span className="flex-1 min-w-0 truncate text-xs text-muted-foreground transition-opacity rail:opacity-0" title={email ?? undefined}>
             {name || email || 'Signed in'}
           </span>
           {signingOut && <Loader2 className="h-4 w-4 shrink-0 animate-spin text-muted-foreground" />}
@@ -592,6 +503,8 @@ function CloudAccountArea() {
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
+    </div>
+    <div className={cn('ml-auto flex shrink-0 items-center gap-0.5', NOT_IN_RAIL)}>
     <SidebarPlanButton subscription={billingSubscription} className="mr-0.5" />
     {/* Quick settings shortcut beside the account row (parity with the web
         sidebar's gear); the account dropdown keeps its own Settings item. */}
@@ -603,6 +516,7 @@ function CloudAccountArea() {
     >
       <Settings className="h-4 w-4" />
     </Link>
+    </div>
     </div>
     {/* Sibling of the menu, not a child: the dialog must outlive the dropdown
         unmounting on select. */}

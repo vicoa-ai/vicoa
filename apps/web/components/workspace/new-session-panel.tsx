@@ -296,7 +296,6 @@ function WidePanel({ panel }: { panel: NewSessionPanelState }) {
       {panel.shown && <ResizeHandle row onPointerDown={startDrag} />}
       <SlidePanel
         open={panel.shown}
-        side="right"
         className="relative"
         style={{ flex: `0 0 ${size * 100}%`, minWidth: PANEL_MIN_PX, maxWidth: `calc(100% - ${COMPOSER_MIN_PX}px)` }}
         onPointerDownCapture={panel.focusPanel}

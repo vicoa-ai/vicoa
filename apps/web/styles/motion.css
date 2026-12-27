@@ -117,6 +117,14 @@
   inherits: false;
   initial-value: 0px;
 }
+/* How far a sidebar is behind the hand that drags it out of its rail. Added to a
+   width that goes on changing, which an animation of the width itself can't
+   follow. */
+@property --motion-lag {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 0px;
+}
 @keyframes motion-grow-in {
   from { opacity: 0; grid-template-rows: 0fr; margin-top: calc(var(--motion-gap) * -1); }
 }

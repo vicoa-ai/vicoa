@@ -1,9 +1,8 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { Suspense, useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, type CSSProperties } from 'react';
 import Link from 'next/link';
-import Image from 'next/image';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -13,25 +12,23 @@ import {
   DropdownMenuSeparator
 } from '@/components/ui/dropdown-menu';
 import { BeforeChange } from '@/components/ui/before-change';
-import { Kbd } from '@/components/ui/kbd';
-import { isSliding, slideWidth, stopSlide, useSlidePhase } from '@/components/ui/slide-panel';
-import { useChanged } from '@/lib/hooks/use-changed';
+import { catchUpStep, isSliding, slideStep, stopSlide, widthStep } from '@/components/ui/slide-panel';
+import { useMediaQuery } from '@/lib/hooks/use-media-query';
+import { isEditableTarget } from '@/lib/editable-target';
+import { followAnimations, playLayoutMotion } from '@/lib/layout-motion';
 import { cn } from '@/lib/utils';
 import {
-  Kanban,
   ListTodo,
-  Menu,
+  MessageCircle,
   LogOut,
   Key,
   Cog,
   BookOpen,
   Bot,
   Layers2,
-  X,
   Plus,
   Sidebar,
   Flag,
-  PanelLeft,
   Search,
   Settings,
 } from 'lucide-react';
@@ -57,6 +54,8 @@ import { OnboardingModal } from '@/components/dashboard/onboarding-modal';
 import { DesktopSidebar } from '@/components/dashboard/desktop-sidebar';
 import { SidebarSessions } from '@/components/dashboard/sidebar-sessions';
 import { SessionImportProgress } from '@/components/dashboard/session-import-progress';
+import { NavRow, NOT_IN_RAIL, RAIL_LABEL, RailButton, STAYS_PUT, type NavRowLook } from '@/components/dashboard/sidebar-rail';
+import { RAIL_WIDTH, useSidebarDrag } from '@/components/dashboard/use-sidebar-drag';
 import { SetupChecklist } from '@/components/dashboard/setup-checklist';
 import { SiteLogo } from '@/components/site-logo';
 import { SidebarUsage } from '@/components/dashboard/sidebar-usage';
@@ -72,12 +71,13 @@ import { useDesktopNotificationNavigation } from '@/lib/hooks/use-desktop-sessio
 import { useNotificationsOffToast } from '@/lib/hooks/use-notifications-off-toast';
 import { DesktopConnectionBanner } from '@/components/dashboard/desktop-connection-banner';
 import { DesktopChromeProvider } from '@/components/dashboard/desktop-chrome-context';
+import { OpenSidebarButton } from '@/components/dashboard/page-header-lead';
 import { PluginSidebarItems } from '@/components/plugins/plugin-sidebar-items';
 import { PLUGIN_ROUTE_PREFIX } from '@/lib/plugins/sidebar';
 import { PluginCatalogSync } from '@/components/plugins/plugin-catalog-sync';
 import { PluginTrustGate } from '@/components/plugins/plugin-trust-gate';
-import { DRAG_REGION, NO_DRAG } from '@/lib/app-region';
-import { DesktopTitlebarLead, useDesktopWindowControls } from '@/components/desktop/window-chrome';
+import { DRAG_REGION } from '@/lib/app-region';
+import { DesktopTitlebarCorner, useDesktopWindowControls } from '@/components/desktop/window-chrome';
 import type { AgentInstanceResponse } from '@/lib/backend-api';
 
 const fetcher = (url: string) => fetch(url).then((res) => {
@@ -97,16 +97,37 @@ const fetcher = (url: string) => fetch(url).then((res) => {
 // the desktop components.
 const IS_DESKTOP = process.env.NEXT_PUBLIC_VICOA_DESKTOP === '1';
 
-const SIDEBAR_MIN_WIDTH = 180;
-const SIDEBAR_MAX_WIDTH = 600;
+const SIDEBAR_BOUNDS = { min: 180, max: 600 };
 const SIDEBAR_DEFAULT_WIDTH = 256; // w-64
 
 
-const sidebarItemSelected = "bg-foreground/10 text-foreground";
+/** Below Tailwind's `xl`, where the full sidebar is a drawer over the page. */
+const NARROW_WINDOW = '(width < 80rem)';
+
+const NAV: NavRowLook = {
+  rowClassName: 'w-full justify-start h-auto py-1.5 mt-1 text-xs overflow-hidden',
+  iconClassName: 'h-4 w-4 mr-2',
+  labelClassName: `${RAIL_LABEL} w-[calc(var(--sidebar-full)-73px)]`,
+  selectedClassName: 'bg-foreground/10 text-foreground',
+};
+
+interface SidebarBox {
+  slotWidth: number;
+  panelWidth: number;
+  panelLeft: number;
+}
+
+/** Its own component: `useSearchParams` needs a Suspense boundary for prerender. */
+function OnPageChange({ run }: { run: () => void }) {
+  const page = `${usePathname()}?${useSearchParams()}`;
+  useEffect(() => run(), [page, run]);
+  return null;
+}
 
 function DashboardSidebar({
-  isMobileOpen,
-  onMobileClose,
+  isDrawerOpen,
+  onDrawerOpen,
+  onDrawerClose,
   activeTab,
   selectedInstanceId,
   onStartRemoteSession,
@@ -117,8 +138,9 @@ function DashboardSidebar({
   sidebarWidth,
   onSidebarWidthChange,
 }: {
-  isMobileOpen: boolean;
-  onMobileClose: () => void;
+  isDrawerOpen: boolean;
+  onDrawerOpen: () => void;
+  onDrawerClose: () => void;
   activeTab: string;
   selectedInstanceId: string | null;
   onStartRemoteSession: () => void;
@@ -131,10 +153,10 @@ function DashboardSidebar({
 }) {
   const { api, billingSubscription, isStoredList } = useAgentDashboard();
   const { data: user } = useSWR<AuthUser>('/api/supabase-user', fetcher);
-  const [phase, settleSlide] = useSlidePhase(!isCollapsed);
-  const sliding = phase === 'opening' || phase === 'closing';
-  const showSideBar = phase !== 'closed';
-  const railArrives = useChanged(isCollapsed);
+  const narrow = useMediaQuery(NARROW_WINDOW);
+  const drawerOpen = isDrawerOpen && narrow === true;
+  const inFull = narrow ? drawerOpen : !isCollapsed;
+  const panelRef = useRef<HTMLDivElement>(null);
 
   // Nav rows the user has hidden in Settings → Appearance.
   const hiddenNav = useHiddenSidebarNavItems();
@@ -153,94 +175,7 @@ function DashboardSidebar({
   // Dedupe in-flight "mark reviewed on open" inspections.
   const autoReviewingSessionIdsRef = useRef<Set<string>>(new Set());
 
-  const isDraggingRef = useRef(false);
-  const dragStartXRef = useRef(0);
-  const dragStartWidthRef = useRef(0);
   const sidebarRef = useRef<HTMLElement>(null);
-  const liveSidebarWidthRef = useRef(sidebarWidth);
-  const pendingSidebarWidthRef = useRef<number | null>(null);
-  const dragAnimationFrameRef = useRef<number | null>(null);
-
-  const flushSidebarWidth = useCallback(() => {
-    dragAnimationFrameRef.current = null;
-
-    if (pendingSidebarWidthRef.current === null) {
-      return;
-    }
-
-    const nextWidth = pendingSidebarWidthRef.current;
-    pendingSidebarWidthRef.current = null;
-    liveSidebarWidthRef.current = nextWidth;
-
-    if (sidebarRef.current) {
-      sidebarRef.current.style.width = `${nextWidth}px`;
-    }
-  }, []);
-
-  const scheduleSidebarWidth = useCallback((width: number) => {
-    pendingSidebarWidthRef.current = width;
-
-    if (dragAnimationFrameRef.current !== null) {
-      return;
-    }
-
-    dragAnimationFrameRef.current = window.requestAnimationFrame(flushSidebarWidth);
-  }, [flushSidebarWidth]);
-
-  useEffect(() => {
-    liveSidebarWidthRef.current = sidebarWidth;
-
-    if (!isCollapsed && sidebarRef.current) {
-      sidebarRef.current.style.width = `${sidebarWidth}px`;
-    }
-  }, [isCollapsed, sidebarWidth]);
-
-  useEffect(() => {
-    return () => {
-      if (dragAnimationFrameRef.current !== null) {
-        window.cancelAnimationFrame(dragAnimationFrameRef.current);
-      }
-    };
-  }, []);
-
-  const handleDragStart = useCallback((e: React.MouseEvent) => {
-    e.preventDefault();
-    isDraggingRef.current = true;
-    dragStartXRef.current = e.clientX;
-    dragStartWidthRef.current = liveSidebarWidthRef.current;
-    document.body.style.cursor = 'col-resize';
-    document.body.style.userSelect = 'none';
-
-    const onMouseMove = (moveEvent: MouseEvent) => {
-      if (!isDraggingRef.current) return;
-      const delta = moveEvent.clientX - dragStartXRef.current;
-      const newWidth = Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, dragStartWidthRef.current + delta));
-      if (newWidth !== liveSidebarWidthRef.current || pendingSidebarWidthRef.current !== null) {
-        scheduleSidebarWidth(newWidth);
-      }
-    };
-
-    const onMouseUp = () => {
-      isDraggingRef.current = false;
-
-      if (dragAnimationFrameRef.current !== null) {
-        window.cancelAnimationFrame(dragAnimationFrameRef.current);
-        flushSidebarWidth();
-      }
-
-      if (liveSidebarWidthRef.current !== sidebarWidth) {
-        onSidebarWidthChange(liveSidebarWidthRef.current);
-      }
-
-      document.body.style.cursor = '';
-      document.body.style.userSelect = '';
-      document.removeEventListener('mousemove', onMouseMove);
-      document.removeEventListener('mouseup', onMouseUp);
-    };
-
-    document.addEventListener('mousemove', onMouseMove);
-    document.addEventListener('mouseup', onMouseUp);
-  }, [flushSidebarWidth, onSidebarWidthChange, scheduleSidebarWidth, sidebarWidth]);
 
   const router = useRouter();
 
@@ -266,9 +201,7 @@ function DashboardSidebar({
   );
 
   const handleTabClick = useCallback((tab: string) => {
-    if (tab === 'agent-hub') {
-      router.push('/dashboard/kanban');
-    } else if (tab === 'tasks') {
+    if (tab === 'tasks') {
       router.push('/dashboard/tasks');
     } else if (tab === 'automation') {
       router.push('/dashboard/automation');
@@ -277,8 +210,8 @@ function DashboardSidebar({
     } else if (tab === 'skills') {
       router.push('/dashboard/skills');
     }
-    onMobileClose();
-  }, [router, onMobileClose]);
+    onDrawerClose();
+  }, [router, onDrawerClose]);
 
   // Opening a session navigates + shows a spinner inside the shared list; here we
   // only do the web's smarter auto-review: mark an awaiting-input session
@@ -286,7 +219,6 @@ function DashboardSidebar({
   const handleSessionOpened = useCallback((instance: AgentInstanceResponse) => {
     const instanceId = instance.id;
     if (!api || isStoredList || instance.status !== 'AWAITING_INPUT' || autoReviewingSessionIdsRef.current.has(instanceId)) {
-      onMobileClose();
       return;
     }
     autoReviewingSessionIdsRef.current.add(instanceId);
@@ -308,488 +240,406 @@ function DashboardSidebar({
       .finally(() => {
         autoReviewingSessionIdsRef.current.delete(instanceId);
       });
-    onMobileClose();
-  }, [api, isStoredList, onMobileClose]);
+  }, [api, isStoredList]);
 
-  const slide = (from: number) => {
-    const sidebar = sidebarRef.current;
-    if (!sidebar || !sliding) return;
-    stopSlide(sidebar);
-    void slideWidth(sidebar, from, phase === 'opening' ? 'in' : 'out').then(() => {
-      if (!isSliding(sidebar)) settleSlide();
-    });
+  const expand = narrow ? onDrawerOpen : onToggleCollapsed;
+  const hide = narrow ? onDrawerClose : onToggleCollapsed;
+  const { startDrag, draggingRef } = useSidebarDrag({
+    sidebarRef,
+    property: '--sidebar-width',
+    width: sidebarWidth,
+    inRail: !inFull,
+    bounds: SIDEBAR_BOUNDS,
+    onRailChange: (rail) => (rail ? hide() : expand()),
+    onWidthChange: onSidebarWidthChange,
+  });
+
+  // Otherwise the drawer would be open again the next time the window is narrowed.
+  useEffect(() => {
+    if (narrow === false) onDrawerClose();
+  }, [narrow, onDrawerClose]);
+
+  useEffect(() => {
+    const panel = panelRef.current;
+    if (!drawerOpen || !panel) return;
+    const cameFrom = document.activeElement;
+    let byKey = false;
+    panel.focus({ preventScroll: true });
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || isEditableTarget(event.target)) return;
+      byKey = true;
+      onDrawerClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      if (byKey && cameFrom instanceof HTMLElement) cameFrom.focus({ preventScroll: true });
+    };
+  }, [drawerOpen, onDrawerClose]);
+
+  const shownRef = useRef({ narrow, inFull });
+  useLayoutEffect(() => {
+    shownRef.current = { narrow, inFull };
+  });
+
+  const readSlide = (): SidebarBox | null => {
+    const slot = sidebarRef.current;
+    const panel = panelRef.current;
+    const shown = shownRef.current;
+    if (!slot || !panel || shown.narrow === null) return null;
+    if (shown.narrow !== narrow && !isSliding(panel)) {
+      // The window just crossed the breakpoint and the media queries have already
+      // applied the new layout, so the old one is worked out here, not measured.
+      const full = Math.min(sidebarWidth, window.innerWidth * 0.85);
+      const width = shown.inFull ? full : RAIL_WIDTH;
+      return { slotWidth: shown.narrow ? RAIL_WIDTH : width, panelWidth: width, panelLeft: 0 };
+    }
+    const { width, left } = panel.getBoundingClientRect();
+    return { slotWidth: slot.getBoundingClientRect().width, panelWidth: width, panelLeft: left };
   };
 
+  const playSlide = (from: SidebarBox | null) => {
+    const slot = sidebarRef.current;
+    const panel = panelRef.current;
+    if (!slot || !panel || !from) return;
+    stopSlide(slot);
+    stopSlide(panel);
+    const way = inFull ? 'in' : 'out';
+    const room = slot.getBoundingClientRect().width;
+    const { width } = panel.getBoundingClientRect();
+    if (draggingRef.current && inFull) {
+      void followAnimations([catchUpStep(slot, from.panelWidth - width)]);
+      return;
+    }
+    // Keeps a closing panel above the page, and visible on a phone, until the slide ends.
+    const onTop = { zIndex: 50, visibility: 'visible' };
+    const slidePanel = () => {
+      slideStep(panel, [onTop, onTop], way);
+      if (room > 0) return widthStep(panel, from.panelWidth, width, way);
+      return slideStep(panel, [{ translate: `${from.panelLeft}px` }, { translate: `${inFull ? 0 : -width}px` }], way);
+    };
+    if (room !== from.slotWidth) void playLayoutMotion(() => [widthStep(slot, from.slotWidth, room, way), slidePanel()]);
+    else if (room === 0 || width !== from.panelWidth) slidePanel();
+  };
+
+  const sidebarStyle: CSSProperties & Record<'--sidebar-width', string> = {
+    '--sidebar-width': `${sidebarWidth}px`,
+  };
+
+  // The aside only holds the sidebar's place in the row; the panel lies over it.
+  // Both are sized in CSS (`rail:` is in globals.css), so the first paint is
+  // right before `narrow` is known.
   const sidebar = (
     <aside
       ref={sidebarRef}
-      className={`fixed inset-y-0 left-0 z-50 bg-surface-nav border-r border-border flex flex-col xl:relative xl:translate-x-0 transform transition-transform font-mono text-sm ${
-        isMobileOpen
-          ? 'translate-x-0 ease-slide duration-(--motion-panel-in)'
-          : '-translate-x-full ease-slide duration-(--motion-panel-out)'
-      } xl:block ${sliding ? 'xl:overflow-hidden' : ''}`}
-      style={{ width: isCollapsed ? 56 : sidebarWidth }}
-    >
-      {/* Mobile close overlay */}
-      {isMobileOpen && (
-        <div
-          className="xl:hidden fixed inset-0 bg-background/80 backdrop-blur-sm z-40"
-          onClick={onMobileClose}
-        />
+      style={sidebarStyle}
+      data-sidebar
+      data-drawer={drawerOpen ? 'open' : 'shut'}
+      data-column={isCollapsed ? 'rail' : 'full'}
+      className={cn(
+        'w-0 shrink-0 bg-surface-nav font-mono text-sm [--sidebar-full:min(var(--sidebar-width),85vw)] sm:w-14',
+        !isCollapsed && 'xl:w-[calc(var(--sidebar-full)+var(--motion-lag))]',
       )}
-
-      {/* Sidebar content */}
+    >
       <div
-        // Its full width all the way, so the labels are uncovered, not re-wrapped.
-        style={sliding ? { width: sidebarWidth - 1 } : undefined}
-        className={cn('relative z-50 flex flex-col h-full bg-surface-nav', !showSideBar && railArrives && 'motion-fade-in')}
+        aria-hidden
+        onClick={onDrawerClose}
+        className={cn(
+          'fixed inset-0 z-50 bg-black/30 transition-opacity xl:hidden',
+          !drawerOpen && 'pointer-events-none opacity-0',
+        )}
+      />
+
+      <div
+        ref={panelRef}
+        role={drawerOpen ? 'dialog' : undefined}
+        aria-label={drawerOpen ? 'Sidebar' : undefined}
+        tabIndex={drawerOpen ? -1 : undefined}
+        className={cn(
+          'fixed inset-y-0 left-0 flex w-[calc(var(--sidebar-full)+var(--motion-lag))] flex-col overflow-clip border-r border-border bg-surface-nav outline-none transition-shadow rail:w-14 xl:z-50',
+          drawerOpen ? 'z-50 shadow-xl xl:shadow-none' : 'max-sm:invisible max-sm:-translate-x-full',
+        )}
       >
-        {/* Logo Header */}
-        <div className={cn("flex items-center", showSideBar ? "justify-between pl-5 pr-3 pt-2 pb-3" : "justify-center px-2 py-3")}>
-          {!showSideBar ? (
-            <button
-              type="button"
-              onClick={onToggleCollapsed}
-              className="group relative flex h-9 w-9 items-center justify-center rounded-lg transition-colors hover:bg-muted/40"
-              aria-label="Open sidebar"
-              title="Open sidebar"
-            >
-              <Image
-                src="/images/vicoa-light.webp"
-                alt="Vicoa"
-                width={20}
-                height={20}
-                className="h-5 w-5 rounded-md transition-opacity duration-200 group-hover:opacity-0"
-              />
-              <Sidebar className="absolute h-4 w-4 opacity-0 transition-opacity duration-200 group-hover:opacity-100" />
-            </button>
-          ) : (
-            <>
-              <Link href="/dashboard" className="flex items-center">
-                <SiteLogo className="h-6" />
-              </Link>
-              <div className="flex items-center gap-1">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="hidden xl:inline-flex h-8 w-8"
-                  onClick={onToggleCollapsed}
-                  title="Hide sidebar"
-                >
-                  <Sidebar className="h-4 w-4" />
-                  <span className="sr-only">Hide sidebar</span>
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="xl:hidden h-8 w-8"
-                  onClick={onMobileClose}
-                >
-                  <X className="h-5 w-5" />
-                  <span className="sr-only">Close sidebar</span>
-                </Button>
-              </div>
-            </>
-          )}
+        <div className={cn('relative flex items-center justify-between pb-3 pl-5 pr-3 pt-2', STAYS_PUT)}>
+          <Link href="/dashboard" onClick={onDrawerClose} tabIndex={inFull ? undefined : -1} className="flex items-center">
+            {/* In the rail only the logo's mark shows: 1rem wide, in line with the icons below it. */}
+            <SiteLogo className="h-6 transition-[clip-path] [clip-path:inset(0)] rail:[clip-path:inset(0_calc(100%-1rem)_0_0)]" />
+          </Link>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className={cn('h-8 w-8', NOT_IN_RAIL)}
+            onClick={hide}
+            title="Hide sidebar"
+          >
+            <Sidebar className="h-4 w-4" />
+            <span className="sr-only">Hide sidebar</span>
+          </Button>
+          <button
+            type="button"
+            onClick={expand}
+            className="group invisible absolute left-2 top-2 h-8 w-[39px] cursor-pointer rounded-md bg-surface-nav opacity-0 transition-opacity hover:opacity-100 focus-visible:opacity-100 rail:visible [@media(hover:none)]:opacity-100"
+            aria-label="Open sidebar"
+            title="Open sidebar"
+          >
+            <span className="flex size-full items-center justify-center rounded-md transition-colors group-hover:bg-foreground/[0.06] dark:group-hover:bg-foreground/10">
+              <Sidebar className="h-4 w-4" />
+            </span>
+          </button>
         </div>
 
-        {/* Navigation Tabs */}
-        <div className={cn("px-2", !showSideBar && "flex flex-col items-center gap-2 px-1")}>
+        <div className="px-2">
           {!hiddenNav.has('new-session') && (
-            !showSideBar ? (
-              <Button
-                variant="subtle"
-                size="icon"
-                className="h-9 w-9 rounded-lg bg-transparent"
-                onClick={onStartRemoteSession}
-                disabled={!api}
-                title="Start new session"
-              >
-                <Plus className="h-4 w-4" />
-                <span className="sr-only">Start new session</span>
-              </Button>
-            ) : (
-              <Button
-                variant="subtle"
-                className="w-full justify-start h-auto py-1.5 text-xs"
-                onClick={onStartRemoteSession}
-                disabled={!api}
-                title="Start new session"
-              >
-                <Plus className="h-4 w-4 mr-2" />
-                New Session
-              </Button>
-            )
-          )}
-
-          {/* Kanban lives in the Workspaces row (shared list) when expanded; the
-              collapsed rail keeps a quick-access icon for it. */}
-          {!showSideBar && (
-            <Button
-              variant="subtle"
-              size="icon"
-              className="h-9 w-9 justify-center rounded-lg px-0 bg-transparent"
-              onClick={() => handleTabClick('agent-hub')}
-              title="Kanban"
-            >
-              <Kanban className="h-4 w-4" />
-              <span className="sr-only">Kanban</span>
-            </Button>
+            <NavRow
+              {...NAV}
+              icon={Plus}
+              label="New Session"
+              title="Start new session"
+              className="mt-0"
+              disabled={!api}
+              onClick={() => { onStartRemoteSession(); onDrawerClose(); }}
+            />
           )}
 
           {/* Human task backlog — distinct from Kanban (agent sessions). */}
           {!hiddenNav.has('tasks') && (
-            <Button
-              variant="subtle"
-              className={cn(
-                !showSideBar
-                  ? "h-9 w-9 justify-center rounded-lg px-0 bg-transparent"
-                  : "w-full justify-start h-auto py-1.5 mt-1 text-xs",
-                showSideBar && activeTab === 'tasks' && sidebarItemSelected
-              )}
-              onClick={() => handleTabClick('tasks')}
-              title="Tasks"
-            >
-              <ListTodo className={cn("h-4 w-4", showSideBar && "mr-2")} />
-              {showSideBar ? 'Tasks' : null}
-            </Button>
+            <NavRow {...NAV} icon={ListTodo} label="Tasks" selected={activeTab === 'tasks'} onClick={() => handleTabClick('tasks')} />
           )}
 
           {/* Scheduled agent runs. */}
           {!hiddenNav.has('automations') && (
-            <Button
-              variant="subtle"
-              className={cn(
-                !showSideBar
-                  ? "h-9 w-9 justify-center rounded-lg px-0 bg-transparent"
-                  : "w-full justify-start h-auto py-1.5 mt-1 text-xs",
-                showSideBar && activeTab === 'automation' && sidebarItemSelected
-              )}
-              onClick={() => handleTabClick('automation')}
-              title="Automations"
-            >
-              <AutomationIcon className={cn("h-4 w-4", showSideBar && "mr-2")} />
-              {showSideBar ? 'Automations' : null}
-            </Button>
+            <NavRow {...NAV} icon={AutomationIcon} label="Automations" selected={activeTab === 'automation'} onClick={() => handleTabClick('automation')} />
           )}
 
           {/* Saved agent presets (provider + model + instructions). Distinct
               from the session list below, which is what those agents are doing. */}
           {!hiddenNav.has('agents') && (
-            <Button
-              variant="subtle"
-              className={cn(
-                !showSideBar
-                  ? "h-9 w-9 justify-center rounded-lg px-0 bg-transparent"
-                  : "w-full justify-start h-auto py-1.5 mt-1 text-xs",
-                showSideBar && activeTab === 'agents' && sidebarItemSelected
-              )}
-              onClick={() => handleTabClick('agents')}
-              title="Agents"
-            >
-              <Bot className={cn("h-4 w-4", showSideBar && "mr-2")} />
-              {showSideBar ? 'Agents' : null}
-            </Button>
+            <NavRow {...NAV} icon={Bot} label="Agents" selected={activeTab === 'agents'} onClick={() => handleTabClick('agents')} />
           )}
 
           {/* Agent skills installed per machine. */}
           {!hiddenNav.has('skills') && (
-            <Button
-              variant="subtle"
-              className={cn(
-                !showSideBar
-                  ? "h-9 w-9 justify-center rounded-lg px-0 bg-transparent"
-                  : "w-full justify-start h-auto py-1.5 mt-1 text-xs",
-                showSideBar && activeTab === 'skills' && sidebarItemSelected
-              )}
-              onClick={() => handleTabClick('skills')}
-              title="Skills"
-            >
-              <Layers2 className={cn("h-4 w-4", showSideBar && "mr-2")} />
-              {showSideBar ? 'Skills' : null}
-            </Button>
+            <NavRow {...NAV} icon={Layers2} label="Skills" selected={activeTab === 'skills'} onClick={() => handleTabClick('skills')} />
           )}
 
           {/* Nav entries contributed by installed plugins (Tier 1). */}
           <PluginSidebarItems
             slot="nav"
-            collapsed={!showSideBar}
-            rowClassName={
-              !showSideBar
-                ? "h-9 w-9 justify-center rounded-lg px-0 bg-transparent"
-                : "w-full justify-start h-auto py-1.5 mt-1 text-xs"
-            }
-            iconClassName={cn("h-4 w-4", showSideBar && "mr-2")}
-            selectedClassName={showSideBar ? sidebarItemSelected : undefined}
-            onNavigate={onMobileClose}
+            {...NAV}
+            onNavigate={onDrawerClose}
           />
 
           {/* Workspace search across sessions, tasks, automations (also ⌘K). */}
           {!hiddenNav.has('search') && (
-            <Button
-              variant="subtle"
-              className={cn(
-                !showSideBar
-                  ? "h-9 w-9 justify-center rounded-lg px-0 bg-transparent"
-                  : "w-full justify-start h-auto py-1.5 mt-1 text-xs"
-              )}
-              onClick={() => { onOpenSearch(); onMobileClose(); }}
-              title="Search"
-            >
-              <Search className={cn("h-4 w-4", showSideBar && "mr-2")} />
-              {showSideBar ? 'Search' : null}
-              {showSideBar && searchKeys ? <Kbd className="ml-auto" keys={searchKeys} /> : null}
-            </Button>
+            <NavRow {...NAV} icon={Search} label="Search" keys={searchKeys} onClick={() => { onOpenSearch(); onDrawerClose(); }} />
           )}
         </div>
 
-        {showSideBar && (
-          <div className="bg-muted/30 h-px" />
-        )}
-
-        {/* Agent Sessions (shared with the desktop sidebar). Web enables
-            infinite scroll and, like desktop, tears down a closed session's
-            terminals. Worktree sub-grouping is available here too (opt-in via
-            the Display → Worktree toggle) — it splits from stored session fields
-            and doesn't need the local daemon; only the live `git worktree list`
-            + worktree deletion stay desktop-only. ⌘-shortcuts stay off. */}
-        {showSideBar ? (
-          <SidebarSessions
-            selectedInstanceId={activeTab === 'session' ? selectedInstanceId : null}
-            onSessionOpened={handleSessionOpened}
-            onAfterCloseSession={closeTerminalSession}
-            enableWorktrees
-            enableInfiniteScroll
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <RailButton
+            {...NAV}
+            icon={MessageCircle}
+            label="Sessions"
+            selected={activeTab === 'session' && !!selectedInstanceId}
+            className="top-1"
+            onClick={expand}
           />
-        ) : (
-          <div className="flex-1" />
-        )}
 
-        {/* Onboarding guide — floats just above the account row. Hidden in the
-            collapsed rail; the component itself hides when signed-out. */}
-        {showSideBar && (
-          <div className="shrink-0 px-2 pb-2 pt-1">
-            <SessionImportProgress />
-            <SetupChecklist />
+          {/* Agent Sessions (shared with the desktop sidebar). Web enables
+              infinite scroll and, like desktop, tears down a closed session's
+              terminals. Worktree sub-grouping is available here too (opt-in via
+              the Display → Worktree toggle) — it splits from stored session fields
+              and doesn't need the local daemon; only the live `git worktree list`
+              + worktree deletion stay desktop-only. ⌘-shortcuts stay off. */}
+          <div className={cn('flex min-h-0 flex-1 flex-col', STAYS_PUT, NOT_IN_RAIL)}>
+            <div className="h-px shrink-0 bg-muted/30" />
+            <SidebarSessions
+              selectedInstanceId={activeTab === 'session' ? selectedInstanceId : null}
+              onSessionOpened={handleSessionOpened}
+              onNavigate={onDrawerClose}
+              onAfterCloseSession={closeTerminalSession}
+              enableWorktrees
+              enableInfiniteScroll
+            />
+            <div className="shrink-0 px-2 pb-2 pt-1">
+              <SessionImportProgress />
+              <SetupChecklist />
+            </div>
           </div>
-        )}
+        </div>
 
-      {/* User Menu at Bottom */}
-        <div className="border-border p-1">
-          {showSideBar && user && <SidebarUsage />}
+        <div className={cn('p-1', STAYS_PUT)}>
           {user ? (
-            <div className={cn('flex items-center', showSideBar ? 'gap-1' : 'flex-col')}>
-            <div className={cn(showSideBar && 'min-w-0 flex-1')}>
-            <DropdownMenu
-              onOpenChange={(open) => {
-                if (open) refreshBillingSubscriptionIfOlderThan(MENU_MAX_AGE_MS);
-              }}
-            >
-              <DropdownMenuTrigger asChild>
-                <Button
-                  variant="ghost"
-                  className={cn(
-                    "h-auto p-2",
-                    !showSideBar ? "mx-auto mb-2 flex h-9 w-9 items-center justify-center rounded-lg p-0" : "w-full justify-start"
-                  )}
-                  title={!showSideBar ? userDisplayName : undefined}
-                >
-                  <div className="flex items-center w-full">
-                    {/* Relative box for the pending-invitations dot. */}
-                    <span className={cn('relative flex shrink-0', showSideBar && 'mr-3')}>
-                      <PrincipalAvatar principal={userPrincipal} size="md" />
-                      <InvitationDot />
-                    </span>
-                    <div className={cn("flex-1 min-w-0 text-left", !showSideBar && "hidden")}>
-                        {user.name ? (
-                        <>
-                          <div className="text-xs truncate">{user.name}</div>
-                          <div className="mt-1 text-xs text-muted-foreground truncate">
-                            {/* {billingPlanLabel} */}
-                          </div>
-                        </>
-                      ) : (
-                        <>
-                          <div className="text-xs truncate">{user.email}</div>
-                          <div className="mt-1 text-xs text-muted-foreground truncate">
-                            {/* {billingPlanLabel} */}
-                          </div>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent
-                align={!showSideBar ? 'end' : 'center'}
-                side="top"
-                className="w-60 p-0 overflow-hidden rounded-xl border border-border/60 bg-popover text-popover-foreground shadow-xl font-mono text-xs"
-              >
-                <div className="px-4 py-3 bg-muted/40 flex items-center gap-3">
-                  <PrincipalAvatar principal={userPrincipal} size="sm" />
-                  <div className="min-w-0">
-                    <div className="truncate text-foreground" title={userDisplayName}>{userDisplayName}</div>
-                    {user.name && userEmail && (
-                      <div className="mt-0.5 truncate text-[11px] text-muted-foreground" title={userEmail}>
-                        {userEmail}
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                <AccountPlanItem subscription={billingSubscription} className="mx-2 mt-2" />
-
-                {/* `empty:hidden`: a free account with no team and no invitation
-                    gets no Teams row, so this wrapper must not leave a gap. */}
-                <div className="py-1 empty:hidden">
-                  <AccountMenuInvitations
-                    subscription={billingSubscription}
-                    itemClassName="px-4 py-2.5 text-xs text-foreground/80"
-                    rowClassName="px-4"
-                  />
-                </div>
-
-                <DropdownMenuSeparator className="mx-4" />
-
-                <div className="py-1">
-                  <DropdownMenuItem
-                    asChild
-                    className="cursor-pointer px-4 py-2.5 text-xs text-foreground/80"
-                  >
-                    <Link href="/dashboard/settings" className="flex w-full items-center gap-2">
-                      <Cog className="h-4 w-4" />
-                      <span>Settings</span>
-                    </Link>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    asChild
-                    className="cursor-pointer px-4 py-2.5 text-xs text-foreground/80"
-                  >
-                    <Link href="/docs" className="flex w-full items-center gap-2">
-                      <BookOpen className="h-4 w-4" />
-                      <div className="flex-1">Documentation</div>
-                    </Link>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    className="cursor-pointer px-4 py-2.5 text-xs text-foreground/80"
-                    onSelect={() => onReportIssue()}
-                  >
-                    <Flag className="h-4 w-4" />
-                    <span>Report an issue</span>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    asChild
-                    className="cursor-pointer px-4 py-2.5 text-xs text-foreground/80"
-                  >
-                    <a
-                      href={DISCORD_APP_INVITE_URL}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex w-full items-center gap-2"
-                    >
-                      <DiscordIcon className="h-4 w-4" />
-                      <span>Join Discord</span>
-                    </a>
-                  </DropdownMenuItem>
-                </div>
-
-                <DropdownMenuSeparator className="mx-4" />
-
-                <div className="py-1">
-                  <DropdownMenuItem
-                    asChild
-                    className="cursor-pointer px-4 py-2.5 text-xs text-foreground/80">
-                    <Link href="/dashboard/api-keys" className="flex w-full items-center gap-2">
-                      <Key className="h-4 w-4" />
-                      API Keys
-                    </Link>
-                  </DropdownMenuItem>
-
-                  <DropdownMenuItem
-                    className="cursor-pointer px-4 py-2.5 text-xs text-foreground/80"
-                    onSelect={async () => {
-                      // Handle logout
-                      const { signOutBrowser } = await import('@/lib/auth/sign-out');
-                      await signOutBrowser();
-                      window.location.href = '/';
+            <>
+              <div className={NOT_IN_RAIL}>
+                <SidebarUsage />
+              </div>
+              <div className="flex items-center gap-1">
+                {/* 47px: the rail's 56 less its border and `p-1`, so the button's highlight isn't cut off. */}
+                <div className="min-w-0 max-w-(--sidebar-full) flex-1 transition-[max-width] duration-(--motion-panel-in) ease-slide rail:max-w-[47px] rail:duration-(--motion-panel-out)">
+                  <DropdownMenu
+                    onOpenChange={(open) => {
+                      if (open) refreshBillingSubscriptionIfOlderThan(MENU_MAX_AGE_MS);
                     }}
                   >
-                    <LogOut className="h-4 w-4" />
-                    <span>Log out</span>
-                  </DropdownMenuItem>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        className="h-auto w-full justify-start overflow-hidden p-2"
+                        title={inFull ? undefined : userDisplayName}
+                      >
+                        {/* Relative box for the pending-invitations dot. */}
+                        <span className="relative mr-1 flex shrink-0">
+                          <PrincipalAvatar principal={userPrincipal} size="md" />
+                          <InvitationDot />
+                        </span>
+                        <div className="min-w-0 flex-1 text-left transition-opacity rail:opacity-0">
+                          <div className="truncate text-xs">{user.name || user.email}</div>
+                          <div className="mt-1 truncate text-xs text-muted-foreground">
+                            {/* {billingPlanLabel} */}
+                          </div>
+                        </div>
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent
+                      align={inFull ? 'center' : 'start'}
+                      side="top"
+                      className="w-60 p-0 overflow-hidden rounded-xl border border-border/60 bg-popover text-popover-foreground shadow-xl font-mono text-xs"
+                    >
+                      <div className="px-4 py-3 bg-muted/40 flex items-center gap-3">
+                        <PrincipalAvatar principal={userPrincipal} size="sm" />
+                        <div className="min-w-0">
+                          <div className="truncate text-foreground" title={userDisplayName}>{userDisplayName}</div>
+                          {user.name && userEmail && (
+                            <div className="mt-0.5 truncate text-[11px] text-muted-foreground" title={userEmail}>
+                              {userEmail}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <AccountPlanItem subscription={billingSubscription} className="mx-2 mt-2" />
+
+                      {/* `empty:hidden`: a free account with no team and no invitation
+                          gets no Teams row, so this wrapper must not leave a gap. */}
+                      <div className="py-1 empty:hidden">
+                        <AccountMenuInvitations
+                          subscription={billingSubscription}
+                          itemClassName="px-4 py-2.5 text-xs text-foreground/80"
+                          rowClassName="px-4"
+                        />
+                      </div>
+
+                      <DropdownMenuSeparator className="mx-4" />
+
+                      <div className="py-1">
+                        <DropdownMenuItem
+                          asChild
+                          className="cursor-pointer px-4 py-2.5 text-xs text-foreground/80"
+                        >
+                          <Link href="/dashboard/settings" className="flex w-full items-center gap-2">
+                            <Cog className="h-4 w-4" />
+                            <span>Settings</span>
+                          </Link>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          asChild
+                          className="cursor-pointer px-4 py-2.5 text-xs text-foreground/80"
+                        >
+                          <Link href="/docs" className="flex w-full items-center gap-2">
+                            <BookOpen className="h-4 w-4" />
+                            <div className="flex-1">Documentation</div>
+                          </Link>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          className="cursor-pointer px-4 py-2.5 text-xs text-foreground/80"
+                          onSelect={() => onReportIssue()}
+                        >
+                          <Flag className="h-4 w-4" />
+                          <span>Report an issue</span>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          asChild
+                          className="cursor-pointer px-4 py-2.5 text-xs text-foreground/80"
+                        >
+                          <a
+                            href={DISCORD_APP_INVITE_URL}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="flex w-full items-center gap-2"
+                          >
+                            <DiscordIcon className="h-4 w-4" />
+                            <span>Join Discord</span>
+                          </a>
+                        </DropdownMenuItem>
+                      </div>
+
+                      <DropdownMenuSeparator className="mx-4" />
+
+                      <div className="py-1">
+                        <DropdownMenuItem
+                          asChild
+                          className="cursor-pointer px-4 py-2.5 text-xs text-foreground/80">
+                          <Link href="/dashboard/api-keys" className="flex w-full items-center gap-2">
+                            <Key className="h-4 w-4" />
+                            API Keys
+                          </Link>
+                        </DropdownMenuItem>
+
+                        <DropdownMenuItem
+                          className="cursor-pointer px-4 py-2.5 text-xs text-foreground/80"
+                          onSelect={async () => {
+                            // Handle logout
+                            const { signOutBrowser } = await import('@/lib/auth/sign-out');
+                            await signOutBrowser();
+                            window.location.href = '/';
+                          }}
+                        >
+                          <LogOut className="h-4 w-4" />
+                          <span>Log out</span>
+                        </DropdownMenuItem>
+                      </div>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
                 </div>
-              </DropdownMenuContent>
-            </DropdownMenu>
-            </div>
-            {/* Free's plan, left of the Settings shortcut. Expanded rail only. */}
-            {showSideBar && <SidebarPlanButton subscription={billingSubscription} />}
-            {/* Settings shortcut beside the avatar — straight to the page,
-                skipping the account menu (session ask). Expanded rail only. */}
-            {showSideBar && (
-              <Link
-                href="/dashboard/settings"
-                title="Settings"
-                aria-label="Settings"
-                className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-              >
-                <Settings className="h-4 w-4" />
-              </Link>
-            )}
-            </div>
+                <div className={cn('ml-auto flex shrink-0 items-center gap-1', NOT_IN_RAIL)}>
+                  <SidebarPlanButton subscription={billingSubscription} />
+                  <Link
+                    href="/dashboard/settings"
+                    onClick={onDrawerClose}
+                    title="Settings"
+                    aria-label="Settings"
+                    className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                  >
+                    <Settings className="h-4 w-4" />
+                  </Link>
+                </div>
+              </div>
+            </>
           ) : (
-            <div className="text-center p-2">
+            <div className={cn('p-2 text-center', NOT_IN_RAIL)}>
               <div className="text-sm text-muted-foreground">Not logged in</div>
             </div>
           )}
         </div>
-      </div>
 
-      {/* Drag resize handle */}
-      {showSideBar && (
+        {/* Drag resize handle */}
         <div
-          className="absolute right-0 top-0 bottom-0 w-1 cursor-col-resize z-[60] hover:bg-primary/30 active:bg-primary/50 transition-colors"
-          onMouseDown={handleDragStart}
+          className="absolute bottom-0 right-0 top-0 z-[60] hidden w-1 cursor-col-resize transition-colors hover:bg-primary/30 active:bg-primary/50 touch-none select-none sm:block"
+          onPointerDown={startDrag}
         />
-      )}
-
+      </div>
     </aside>
   );
 
   return (
-    <BeforeChange of={phase} read={() => sidebarRef.current?.getBoundingClientRect().width ?? 0} play={slide}>
+    <BeforeChange of={`${narrow}:${inFull}`} read={readSlide} play={playSlide}>
+      <Suspense fallback={null}>
+        <OnPageChange run={onDrawerClose} />
+      </Suspense>
       {sidebar}
     </BeforeChange>
-  );
-}
-
-/**
- * When the desktop sidebar is collapsed, the window's top-left corner belongs to
- * the middle (chat) panel. The macOS traffic lights sit there and the window has
- * no other titlebar, so we overlay a minimal strip: a drag region wide enough to
- * keep the window movable, the traffic-light inset, and an expand button. It sits
- * above the panel content (absolute) so the panels still fill the full height.
- */
-function DesktopCollapsedTitlebar({ arrives, onExpand }: { arrives: boolean; onExpand: () => void }) {
-  return (
-    <div
-      style={DRAG_REGION}
-      className={cn('absolute left-0 top-0 z-30 flex h-11 items-center gap-1.5 pl-2 xl:pl-6 pr-1.5', arrives && 'motion-fade-in')}
-    >
-      <DesktopTitlebarLead />
-      <span className="text-sm font-normal text-foreground">Vicoa</span>
-      <button
-        type="button"
-        onClick={onExpand}
-        style={NO_DRAG}
-        title="Expand sidebar"
-        aria-label="Expand sidebar"
-        className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-      >
-        <PanelLeft className="h-4 w-4" />
-      </button>
-    </div>
   );
 }
 
@@ -832,8 +682,9 @@ type DashboardShellProps = {
   children: React.ReactNode;
   activeTab: string;
   selectedInstanceId: string | null;
-  isMobileSidebarOpen: boolean;
-  setIsMobileSidebarOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  isDrawerOpen: boolean;
+  openDrawer: () => void;
+  closeDrawer: () => void;
   isDesktopSidebarCollapsed: boolean;
   setIsDesktopSidebarCollapsed: React.Dispatch<React.SetStateAction<boolean>>;
   sidebarWidth: number;
@@ -847,8 +698,9 @@ function DashboardShell({
   children,
   activeTab,
   selectedInstanceId,
-  isMobileSidebarOpen,
-  setIsMobileSidebarOpen,
+  isDrawerOpen,
+  openDrawer,
+  closeDrawer,
   isDesktopSidebarCollapsed,
   setIsDesktopSidebarCollapsed,
   sidebarWidth,
@@ -858,27 +710,14 @@ function DashboardShell({
   setIsSpawnDialogOpen,
 }: DashboardShellProps) {
   const shellPathname = usePathname();
-  const sidebarToggled = useChanged(isDesktopSidebarCollapsed);
-  // Memoised: the session page reads this context, and a fresh object per
-  // layout render would re-render it (and its whole transcript) on every
-  // sidebar/WS-driven layout update.
-  const desktopChrome = useMemo(
-    () => ({
-      isDesktop: IS_DESKTOP,
-      sidebarCollapsed: isDesktopSidebarCollapsed,
-      expandSidebar: () => setIsDesktopSidebarCollapsed(false),
-    }),
-    [isDesktopSidebarCollapsed, setIsDesktopSidebarCollapsed],
-  );
   const isInstancePage = !!shellPathname?.match(/^\/dashboard\/sessions\/[^\/]+$/);
   const isSettingsPage = !!shellPathname?.startsWith('/dashboard/settings');
-  // App-shell pages whose own top header IS the window titlebar: it renders
-  // <DesktopCollapsedLead /> when the sidebar is hidden and is itself the drag
-  // region (with NO_DRAG controls). They must NOT get the shell's floating
-  // DesktopCollapsedTitlebar (the lead would double) nor the macOS drag overlay
-  // (it would sit on top of the header and swallow the controls' clicks).
+  // Pages with a header of their own: on desktop it is the window's drag region,
+  // on a phone it holds the button that opens the sidebar. The shell gives every
+  // other page both.
   const hasOwnHeaderChrome =
     isInstancePage ||
+    shellPathname === '/dashboard/mobile' ||
     shellPathname === '/dashboard/automation' ||
     shellPathname === '/dashboard/tasks' ||
     shellPathname === '/dashboard/skills' ||
@@ -890,6 +729,15 @@ function DashboardShell({
   // headers; every other page needs a reserved titlebar-height strip so its
   // content isn't overlapped. false on macOS/web and until mount.
   const hasWindowControls = useDesktopWindowControls();
+  const hasTitlebarStrip = hasWindowControls && !isInstancePage;
+
+  // Memoised: the session page reads this context, and a fresh object per
+  // layout render would re-render it (and its whole transcript) on every
+  // sidebar/WS-driven layout update.
+  const desktopChrome = useMemo(
+    () => ({ isDesktop: IS_DESKTOP, cornerInHeader: IS_DESKTOP && isDesktopSidebarCollapsed && !hasTitlebarStrip }),
+    [isDesktopSidebarCollapsed, hasTitlebarStrip],
+  );
 
   // Remember the last non-settings dashboard path so the settings sidebar's
   // "Back to app" returns exactly where the user left off.
@@ -925,37 +773,21 @@ function DashboardShell({
   return (
     <>
       <div className="flex h-screen max-w-full overflow-hidden">
-        {!isInstancePage && !IS_DESKTOP && (
-          <div className="xl:hidden fixed top-0 left-0 right-0 z-40 flex items-center justify-between bg-background/400 p-4">
-            <div className="flex items-center">
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                onClick={() => setIsMobileSidebarOpen(!isMobileSidebarOpen)}
-              >
-                <Menu className="h-5 w-5" />
-                <span className="sr-only">Toggle sidebar</span>
-              </Button>
-              <SiteLogo className="ml-2 h-6" />
-            </div>
-          </div>
-        )}
-
         {IS_DESKTOP ? (
           isSettingsPage ? (
             <DesktopSettingsSidebar />
           ) : (
             <DesktopSidebar
               isCollapsed={isDesktopSidebarCollapsed}
-              onToggleCollapsed={() => setIsDesktopSidebarCollapsed((current) => !current)}
+              onCollapsedChange={setIsDesktopSidebarCollapsed}
               onOpenSearch={() => setSearchOpen(true)}
             />
           )
         ) : (
           <DashboardSidebar
-            isMobileOpen={isMobileSidebarOpen}
-            onMobileClose={() => setIsMobileSidebarOpen(false)}
+            isDrawerOpen={isDrawerOpen}
+            onDrawerOpen={openDrawer}
+            onDrawerClose={closeDrawer}
             activeTab={activeTab}
             selectedInstanceId={selectedInstanceId}
             onStartRemoteSession={handleStartRemoteSession}
@@ -968,21 +800,19 @@ function DashboardShell({
           />
         )}
 
-        <div className={cn('flex-1 flex flex-col min-w-0 xl:ml-0 overflow-hidden', IS_DESKTOP && 'relative bg-surface-canvas')}>
-          {!isInstancePage && !IS_DESKTOP && <div className="xl:hidden h-16"></div>}
+        <div className={cn('flex-1 flex flex-col min-w-0 overflow-hidden', IS_DESKTOP && 'relative bg-surface-canvas')}>
+          {!IS_DESKTOP && !hasOwnHeaderChrome && (
+            <div className="flex h-12 shrink-0 items-center gap-2 pl-2 sm:hidden">
+              <OpenSidebarButton />
+              <SiteLogo className="h-6" />
+            </div>
+          )}
           {/* Frameless: every non-instance page reserves a real titlebar-height
               strip (in flow, so content sits below it) so nothing is overlapped
               by the fixed min/max/close controls at the top-right. It's also a
               drag region, so it doubles as the draggable top edge. */}
-          {IS_DESKTOP && hasWindowControls && !isInstancePage && (
+          {IS_DESKTOP && hasTitlebarStrip && (
             <div style={DRAG_REGION} className="h-11 shrink-0" aria-hidden />
-          )}
-          {/* On the chat page the header hosts the collapsed control inline (so
-              the title flows after Vicoa + the panel icon); elsewhere there's no
-              header, so float the overlay control instead. With our own window
-              controls it overlays the reserved strip above. */}
-          {IS_DESKTOP && isDesktopSidebarCollapsed && !hasOwnHeaderChrome && !isSettingsPage && (
-            <DesktopCollapsedTitlebar arrives={sidebarToggled} onExpand={() => setIsDesktopSidebarCollapsed(false)} />
           )}
           {IS_DESKTOP && <DesktopConnectionBanner />}
           {/* No top-right controls to clear (macOS traffic lights sit over the
@@ -993,7 +823,7 @@ function DashboardShell({
               for hasOwnHeaderChrome pages: their header is the drag region, and
               an overlay on top would swallow its controls' clicks. Frameless
               windows use the reserved in-flow strip above instead. */}
-          {IS_DESKTOP && !hasWindowControls && !hasOwnHeaderChrome && !isSettingsPage && !isDesktopSidebarCollapsed && (
+          {IS_DESKTOP && !hasWindowControls && !hasOwnHeaderChrome && !isSettingsPage && (
             <div style={DRAG_REGION} className="absolute inset-x-0 top-0 z-10 h-11" aria-hidden />
           )}
           <DesktopChromeProvider value={desktopChrome}>
@@ -1002,6 +832,12 @@ function DashboardShell({
             </DashboardContent>
           </DesktopChromeProvider>
         </div>
+        {IS_DESKTOP && !isSettingsPage && (
+          <DesktopTitlebarCorner
+            sidebarCollapsed={isDesktopSidebarCollapsed}
+            onToggleSidebar={() => setIsDesktopSidebarCollapsed((current) => !current)}
+          />
+        )}
       </div>
 
       <StartRemoteSessionDialog
@@ -1031,7 +867,7 @@ export default function DashboardLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isDesktopSidebarCollapsed, setIsDesktopSidebarCollapsed] = useState(false);
   const [sidebarWidth, setSidebarWidthState] = useState(SIDEBAR_DEFAULT_WIDTH);
 
@@ -1039,7 +875,7 @@ export default function DashboardLayout({
     const saved = localStorage.getItem('sidebar-width');
     const parsed = saved ? parseInt(saved, 10) : NaN;
     if (Number.isFinite(parsed)) {
-      setSidebarWidthState(Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, parsed)));
+      setSidebarWidthState(Math.min(SIDEBAR_BOUNDS.max, Math.max(SIDEBAR_BOUNDS.min, parsed)));
     }
   }, []);
 
@@ -1082,15 +918,14 @@ export default function DashboardLayout({
     router.push('/dashboard/sessions/new');
   }, [router]);
 
-  const openSidebar = useCallback(() => {
-    setIsMobileSidebarOpen(true);
-  }, []);
+  const openDrawer = useCallback(() => setIsDrawerOpen(true), []);
+  const closeDrawer = useCallback(() => setIsDrawerOpen(false), []);
 
   // Create navigation context value
   const navigationContextValue = useMemo(() => ({
     openSession,
-    openSidebar,
-  }), [openSession, openSidebar]);
+    openSidebar: openDrawer,
+  }), [openSession, openDrawer]);
 
   // Update active tab based on current route
   useEffect(() => {
@@ -1152,8 +987,9 @@ export default function DashboardLayout({
           children={children}
           activeTab={activeTab}
           selectedInstanceId={selectedInstanceId}
-          isMobileSidebarOpen={isMobileSidebarOpen}
-          setIsMobileSidebarOpen={setIsMobileSidebarOpen}
+          isDrawerOpen={isDrawerOpen}
+          openDrawer={openDrawer}
+          closeDrawer={closeDrawer}
           isDesktopSidebarCollapsed={isDesktopSidebarCollapsed}
           setIsDesktopSidebarCollapsed={setIsDesktopSidebarCollapsed}
           sidebarWidth={sidebarWidth}

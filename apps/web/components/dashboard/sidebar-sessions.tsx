@@ -586,6 +586,9 @@ export interface SidebarSessionsProps {
       auto-review). The shared component already handles navigation + spinner +
       scroll persistence, so this is *only* the post-open bookkeeping. */
   onSessionOpened?: (instance: AgentInstanceResponse) => void;
+  /** Called when something here opens a page, even the one already on screen, so
+      a drawer over it can close. */
+  onNavigate?: () => void;
   /** Called after a session is archived or deleted, so the caller can tear its
       terminals + persisted layout down (web). Desktop omits it. */
   onAfterCloseSession?: (instanceId: string) => void;
@@ -614,12 +617,20 @@ export interface SidebarSessionsProps {
 export function SidebarSessions({
   selectedInstanceId,
   onSessionOpened,
+  onNavigate,
   onAfterCloseSession,
   enableWorktrees = false,
   enableKeyboardShortcuts = false,
   enableInfiniteScroll = false,
 }: SidebarSessionsProps) {
   const router = useRouter();
+  const go = useCallback(
+    (href: string) => {
+      router.push(href);
+      onNavigate?.();
+    },
+    [router, onNavigate],
+  );
   const pathname = usePathname();
   // One shared clock for the whole list: liveness decays with elapsed time, so
   // rows must re-derive periodically rather than only on data changes.
@@ -1393,7 +1404,7 @@ export function SidebarSessions({
     }
     setNavigatingId(instance.id);
     startTransition(() => {
-      router.push(`/dashboard/sessions/${instance.id}`);
+      go(`/dashboard/sessions/${instance.id}`);
     });
     // The session already in view: no navigation, but its workspace tab (if
     // closed or behind another) comes back to the front.
@@ -1402,7 +1413,7 @@ export function SidebarSessions({
     // is scheduled; order doesn't matter for the optimistic status flip. Not
     // for a session someone shared with us: its review state is the owner's.
     if (!instance.owner) onSessionOpened?.(instance);
-  }, [navigatingId, router, onSessionOpened]);
+  }, [navigatingId, go, onSessionOpened]);
 
   const lastFocusedChatOr = useCallback(
     (latest: AgentInstanceResponse): AgentInstanceResponse => {
@@ -1483,15 +1494,18 @@ export function SidebarSessions({
     ({ workspaceFolders, fallbackHref }: NewSessionStart) => {
       const session = sessionForNewChat(recentInstances, workspaceFolders, machineRows ?? [], Date.now());
       if (!session) {
-        router.push(fallbackHref);
+        go(fallbackHref);
         return;
       }
-      if (requestNewChat(workspaceOfRow(session).key)) return;
+      if (requestNewChat(workspaceOfRow(session).key)) {
+        onNavigate?.();
+        return;
+      }
       const { id } = lastFocusedChatOr(session);
       arriveWithNewChat(id);
-      router.push(`/dashboard/sessions/${id}`);
+      go(`/dashboard/sessions/${id}`);
     },
-    [recentInstances, machineRows, router, lastFocusedChatOr],
+    [recentInstances, machineRows, go, onNavigate, lastFocusedChatOr],
   );
 
   // The order of the Machines view's sections. The machine list carries it
@@ -1966,7 +1980,7 @@ export function SidebarSessions({
       // ⌘N — open the new-session page.
       if (matchesShortcut(event, 'session-new')) {
         event.preventDefault();
-        router.push('/dashboard/sessions/new');
+        go('/dashboard/sessions/new');
         return;
       }
 
@@ -2003,7 +2017,7 @@ export function SidebarSessions({
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [enableKeyboardShortcuts, flatSessions, pathname, openSession, router]);
+  }, [enableKeyboardShortcuts, flatSessions, pathname, openSession, go]);
 
   const handleSessionListScroll = useCallback(() => {
     if (!enableInfiniteScroll) return;
@@ -2561,7 +2575,7 @@ export function SidebarSessions({
               {projectSettingsHref && (
                 <DropdownMenuItem
                   className="cursor-pointer gap-2 text-xs"
-                  onSelect={() => router.push(projectSettingsHref)}
+                  onSelect={() => go(projectSettingsHref)}
                 >
                   <Settings className="h-3.5 w-3.5" />
                   Project settings
@@ -2605,7 +2619,7 @@ export function SidebarSessions({
                 <DropdownMenuItem
                   className="cursor-pointer gap-2 text-xs"
                   onSelect={() =>
-                    router.push(`/dashboard/tasks?project=${encodeURIComponent(followedShared.id)}`)
+                    go(`/dashboard/tasks?project=${encodeURIComponent(followedShared.id)}`)
                   }
                 >
                   <ListTodo className="h-3.5 w-3.5" />
@@ -2615,7 +2629,7 @@ export function SidebarSessions({
               {projectAutomationsHref && (
                 <DropdownMenuItem
                   className="cursor-pointer gap-2 text-xs"
-                  onSelect={() => router.push(projectAutomationsHref)}
+                  onSelect={() => go(projectAutomationsHref)}
                 >
                   <AutomationIcon className="h-3.5 w-3.5" />
                   Automations
@@ -2671,7 +2685,7 @@ export function SidebarSessions({
               <ContextMenuContent className="font-mono">
                 <ContextMenuItem
                   className="cursor-pointer gap-2 text-xs"
-                  onSelect={() => router.push(projectSettingsHref)}
+                  onSelect={() => go(projectSettingsHref)}
                 >
                   <Settings className="h-3.5 w-3.5" />
                   Project settings
@@ -2788,7 +2802,7 @@ export function SidebarSessions({
               type="button"
               title="Kanban"
               aria-label="Kanban"
-              onClick={() => router.push('/dashboard/kanban')}
+              onClick={() => go('/dashboard/kanban')}
               className={cn(
                 'flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-muted-foreground/70 transition-colors hover:bg-foreground/[0.06] dark:hover:bg-foreground/10 hover:text-foreground',
                 pathname === '/dashboard/kanban' && ITEM_SELECTED,
@@ -2877,7 +2891,7 @@ export function SidebarSessions({
               type="button"
               title="New session"
               aria-label="New session"
-              onClick={() => router.push('/dashboard/sessions/new')}
+              onClick={() => go('/dashboard/sessions/new')}
               className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-muted-foreground/70 transition-colors hover:bg-foreground/[0.06] dark:hover:bg-foreground/10 hover:text-foreground"
             >
               <Plus className="h-3.5 w-3.5" />

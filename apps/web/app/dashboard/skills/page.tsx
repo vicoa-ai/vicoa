@@ -26,7 +26,7 @@ import { readAvailableAgents } from '@/lib/desktop-agent-scan';
 import { AGENT_CATALOG_FALLBACK, agentById, type AgentCatalog } from '@/lib/agent-catalog';
 import type { MachineSummary } from '@/lib/backend-api';
 import { DRAG_REGION, NO_DRAG } from '@/lib/app-region';
-import { DesktopCollapsedLead } from '@/components/desktop/window-chrome';
+import { PageHeaderLead } from '@/components/dashboard/page-header-lead';
 import { cn } from '@/lib/utils';
 import {
   describeSkillError,
@@ -290,8 +290,8 @@ export default function SkillsPage() {
         style={DRAG_REGION}
         className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-4"
       >
-        <DesktopCollapsedLead />
-        <Layers2 className="h-4 w-4 shrink-0 text-muted-foreground" />
+        <PageHeaderLead className="-ml-2" />
+        <Layers2 className="hidden h-4 w-4 shrink-0 text-muted-foreground sm:block" />
         <h1 className="shrink-0 text-sm font-medium">Skills</h1>
         <div style={NO_DRAG} className="ml-auto flex items-center gap-2">
           <DropdownMenu>

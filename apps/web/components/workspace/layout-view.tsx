@@ -20,7 +20,6 @@ import {
   Globe,
   ListTodo,
   Maximize2,
-  Menu,
   MessageCircle,
   Minimize2,
   PanelRight,
@@ -29,17 +28,16 @@ import {
   X,
 } from 'lucide-react';
 import { AgentTypeIcon } from '@/components/dashboard/agent-type-icon';
+import { PageHeaderLead } from '@/components/dashboard/page-header-lead';
 import { getSessionTitle } from '@/components/dashboard/session-display';
 import { CLOSED_STATUSES } from '@/components/dashboard/session-grouping';
 import {
-  DesktopCollapsedLead,
   DesktopWindowControlsSpacer,
   WINDOW_CONTROLS_PX,
   useDesktopWindowControls,
 } from '@/components/desktop/window-chrome';
 import { PANEL_BG, TAB_SCROLL_STYLE } from '@/components/files-git-panel/styles';
 import { BeforeChange } from '@/components/ui/before-change';
-import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -56,7 +54,6 @@ import { DRAG_REGION, NO_DRAG } from '@/lib/app-region';
 import type { AgentInstanceResponse } from '@/lib/backend-api';
 import { focusPage } from '@/lib/browser/pages';
 import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
-import { useDashboardNavigation } from '@/lib/contexts/dashboard-navigation-context';
 import { comboKeycaps, getShortcutCombo, type ShortcutId } from '@/lib/desktop-shortcuts';
 import { getDesktopConfig } from '@/lib/runtime-config';
 import { useReferenceInfo } from '@/lib/use-reference-info';
@@ -352,7 +349,6 @@ function TabStrip({
   onActionsEl: (el: HTMLDivElement | null) => void;
 }) {
   const ws = useWorkspace();
-  const { openSidebar } = useDashboardNavigation();
   // Folded, the strip lists the tabs of every group it stands for; the one
   // in view is this group's active tab.
   const entries = useMemo(
@@ -394,27 +390,11 @@ function TabStrip({
         style={corner.top ? DRAG_REGION : undefined}
         className={cn(
           'flex h-12 flex-shrink-0 items-center gap-1 pr-2',
-          chatActive ? 'pl-2 xl:pl-6' : 'border-b border-border pl-1.5',
+          chatActive ? 'pl-2 sm:pl-6' : 'border-b border-border pl-1.5',
           topLeft && !chatActive && 'pl-2',
         )}
       >
-        {topLeft && (
-          <>
-            <DesktopCollapsedLead />
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              style={NO_DRAG}
-              className="h-8 w-8 flex-shrink-0 xl:hidden"
-              onClick={openSidebar}
-              title="Open sidebar"
-            >
-              <Menu className="h-5 w-5" />
-              <span className="sr-only">Open sidebar</span>
-            </Button>
-          </>
-        )}
+        {topLeft && <PageHeaderLead />}
         {/* Tabs narrow to share the strip, and scroll once they are as narrow
             as they go; "+" stays right after them, and what is left of the
             strip still drags the window. */}

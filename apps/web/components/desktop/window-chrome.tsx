@@ -10,6 +10,7 @@ import {
   getDesktopWindowChrome,
 } from '@/lib/runtime-config';
 import { useDesktopChrome } from '@/components/dashboard/desktop-chrome-context';
+import { RAIL_WIDTH } from '@/components/dashboard/use-sidebar-drag';
 
 /**
  * Custom title bar, drawn by the renderer on every platform that doesn't hand
@@ -191,38 +192,60 @@ export function DesktopWindowControlsSpacer() {
   return <div style={{ width: WINDOW_CONTROLS_PX }} className="h-full shrink-0" aria-hidden />;
 }
 
+/** The corner's width by title bar: the lead, "Vicoa" and the sidebar's button. */
+const CORNER_PX = { mac: 170, custom: 150, system: 150 };
+/** 8px: the least left padding a page header has. */
+const HEADER_START_PX = RAIL_WIDTH + 8;
+
 /**
- * The leading group a page header must render when the desktop sidebar is
- * collapsed: the titlebar lead (macOS traffic-light gutter / Windows+Linux
- * logo + menu button)
- * + the Vicoa wordmark + an expand-sidebar button. Placing it at the start of a
- * page's own top header keeps the header content out from under the macOS
- * traffic lights and keeps the brand + expand control reachable while the
- * sidebar is hidden. Renders nothing on web or when the sidebar is expanded.
+ * The window's top-left corner: the titlebar lead, "Vicoa" and the sidebar's
+ * button, fixed over the sidebar's head or the page's header so it stays put
+ * when the sidebar moves. Mount it after the page: where regions overlap
+ * Electron goes by the later one, and a header's drag region would take the
+ * button's clicks.
  */
-export function DesktopCollapsedLead() {
-  const { isDesktop, sidebarCollapsed, expandSidebar } = useDesktopChrome();
+export function DesktopTitlebarCorner({
+  sidebarCollapsed,
+  onToggleSidebar,
+}: {
+  sidebarCollapsed: boolean;
+  onToggleSidebar: () => void;
+}) {
+  const chrome = useWindowChrome();
+  const label = sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar';
+  return (
+    <div
+      style={{ ...DRAG_REGION, width: CORNER_PX[chrome] }}
+      className="fixed left-0 top-0 z-30 flex h-11 items-center gap-1.5 pl-6 font-mono"
+    >
+      <DesktopTitlebarLead />
+      <span className="text-sm font-normal text-foreground">Vicoa</span>
+      <button
+        type="button"
+        onClick={onToggleSidebar}
+        style={NO_DRAG}
+        title={label}
+        aria-label={label}
+        className="ml-auto flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/[0.06] dark:hover:bg-foreground/10 hover:text-foreground"
+      >
+        <PanelLeft className="h-4 w-4" />
+      </button>
+    </div>
+  );
+}
+
+/** Goes at the start of a page's header, to clear `DesktopTitlebarCorner`. */
+export function DesktopTitlebarCornerSpacer() {
+  const { cornerInHeader } = useDesktopChrome();
+  const chrome = useWindowChrome();
   return (
     <Collapse
       axis="x"
-      open={isDesktop && sidebarCollapsed}
-      // In step with the sidebar whose place it takes.
+      open={cornerInHeader}
+      // In step with the sidebar.
       className="h-full shrink-0 [--ease-smooth:var(--ease-slide)] [--motion-collapse:var(--motion-panel-out)] data-[phase=closing]:[--motion-collapse:var(--motion-panel-in)]"
     >
-      <div style={DRAG_REGION} className="flex h-full shrink-0 items-center gap-1.5">
-        <DesktopTitlebarLead />
-        <span className="text-sm font-normal text-foreground">Vicoa</span>
-        <button
-          type="button"
-          onClick={expandSidebar}
-          style={NO_DRAG}
-          title="Expand sidebar"
-          aria-label="Expand sidebar"
-          className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-        >
-          <PanelLeft className="h-4 w-4" />
-        </button>
-      </div>
+      <div style={{ width: CORNER_PX[chrome] - HEADER_START_PX }} />
     </Collapse>
   );
 }

@@ -315,7 +315,6 @@ export function FileTreePane({
   return (
     <SlidePanel
       open={shown}
-      side="right"
       className="col-start-2 row-start-2 min-w-0"
       style={{ width: 'var(--tree-width)' }}
     >

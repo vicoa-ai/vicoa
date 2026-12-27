@@ -6,6 +6,25 @@
 */
 @custom-variant dark (&:is(.dark *));
 
+/* For what is inside the dashboard's sidebar while only its rail of icons shows.
+   On web: a narrow window with the drawer shut (a phone has no rail), or a wide
+   one with the sidebar collapsed. On desktop: whenever it is collapsed. */
+@custom-variant rail {
+  @media (40rem <= width < 80rem) {
+    &:is([data-sidebar][data-drawer='shut'] *) {
+      @slot;
+    }
+  }
+  @media (width >= 80rem) {
+    &:is([data-sidebar][data-column='rail'] *) {
+      @slot;
+    }
+  }
+  &:is([data-sidebar='desktop'][data-column='rail'] *) {
+    @slot;
+  }
+}
+
 @import "tw-animate-css";
 @import "../styles/motion.css";
 

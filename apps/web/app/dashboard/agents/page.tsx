@@ -32,7 +32,7 @@ import useSWR from 'swr';
 import { Bot, ChevronDown, Loader2, Plus } from 'lucide-react';
 
 import { LoadError } from '@/components/dashboard/load-error';
-import { DesktopCollapsedLead } from '@/components/desktop/window-chrome';
+import { PageHeaderLead } from '@/components/dashboard/page-header-lead';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -222,14 +222,14 @@ function AgentsPageInner() {
         style={panelOpen ? { width: listWidth } : { flex: 1 }}
       >
         {/* On desktop this header is the window titlebar: a drag region with the
-            controls opting back out via NO_DRAG (and the collapsed-sidebar lead
-            clearing the macOS traffic lights). */}
+            controls opting back out via NO_DRAG (and `PageHeaderLead` leaving
+            room for the window's corner). */}
         <div
           style={DRAG_REGION}
           className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-4"
         >
-          <DesktopCollapsedLead />
-          <Bot className="h-4 w-4 shrink-0 text-muted-foreground" />
+          <PageHeaderLead className="-ml-2" />
+          <Bot className="hidden h-4 w-4 shrink-0 text-muted-foreground sm:block" />
           <h1 className="shrink-0 text-sm font-medium">Agents</h1>
           <div style={NO_DRAG} className="ml-auto flex items-center gap-2">
             {adminTeams.length > 0 ? (
