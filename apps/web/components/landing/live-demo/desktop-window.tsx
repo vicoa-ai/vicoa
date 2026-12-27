@@ -18,8 +18,9 @@ import {
   AgentMark, CommentBox, Composer, countDiffs, DiffCount, Faces, LabelChip, PersonAvatar, prIcon, PrincipalMark, PriorityBars, PrMark, ProjectIcon, StatusMark,
   TASK_STATUSES, taskStatus, TaskStatusIcon, Transcript,
 } from './parts';
-import { SidePanel } from './side-panel';
+import { isWide, SidePanel } from './side-panel';
 import { TaskDetails } from './task-details';
+import { usePanelGlide } from './use-panel-glide';
 
 type SurfaceProps = { state: DemoState; dispatch: Dispatch<DemoAction> };
 
@@ -310,12 +311,12 @@ function ChatPane({ session, state, dispatch }: SurfaceProps & { session: DemoSe
   };
 
   return (
-    <section className="flex min-w-0 flex-1 flex-col bg-surface-canvas">
+    <section data-glide-clip className="flex min-w-0 flex-1 flex-col bg-surface-canvas">
       <header className="flex h-11 shrink-0 items-center gap-1 pl-5 pr-3">
         <AgentMark agent={session.agent} size={14} />
         <span className="ml-1 truncate text-sm">{session.title}</span>
         <Plus aria-hidden className="ml-4 size-4 shrink-0 text-foreground/75" />
-        <span className="ml-auto flex items-center">
+        <span data-glide="edge" className="ml-auto flex items-center">
           {writers.length > 1 && <span className="mr-1.5"><Faces people={writers} className="size-5 text-[10px]" /></span>}
           <Ellipsis aria-hidden className="mx-1.5 size-4 text-foreground/75" />
           <Share aria-hidden className="mx-1.5 size-4 text-foreground/75" />
@@ -327,7 +328,7 @@ function ChatPane({ session, state, dispatch }: SurfaceProps & { session: DemoSe
           )}
         </span>
       </header>
-      <div ref={paneRef} onMouseUp={readSelection} onClick={clearSelectionOnButtonPress} className="@container relative flex min-h-0 flex-1 flex-col">
+      <div ref={paneRef} data-glide="middle" onMouseUp={readSelection} onClick={clearSelectionOnButtonPress} className="@container relative flex min-h-0 flex-1 flex-col">
         {!state.panel.open && <SessionSummary worktree={worktree} />}
         <Transcript
           session={session}
@@ -363,17 +364,19 @@ function ChatPane({ session, state, dispatch }: SurfaceProps & { session: DemoSe
           />
         )}
       </div>
-      <Composer
-        label={`Message ${AGENT_NAMES[session.agent]}`}
-        placeholder="Type messages, @files, #sessions or tasks, /skills or commands"
-        onSend={(text) => dispatch({ type: 'send', id: session.id, text })}
-        typing={state.typing?.field === 'message' ? state.typing.text : undefined}
-        quotes={state.quotes}
-        onRemoveQuote={(index) => dispatch({ type: 'remove-quote', index })}
-        tour="send"
-        className="mx-[max(1rem,calc(50%-18.5rem))] mb-4 rounded-[1.6rem] px-5 pb-3 pt-4 text-sm"
-        controls={<ComposerPicks agent={session.agent} />}
-      />
+      <div data-glide="middle">
+        <Composer
+          label={`Message ${AGENT_NAMES[session.agent]}`}
+          placeholder="Type messages, @files, #sessions or tasks, /skills or commands"
+          onSend={(text) => dispatch({ type: 'send', id: session.id, text })}
+          typing={state.typing?.field === 'message' ? state.typing.text : undefined}
+          quotes={state.quotes}
+          onRemoveQuote={(index) => dispatch({ type: 'remove-quote', index })}
+          tour="send"
+          className="mx-[max(1rem,calc(50%-18.5rem))] mb-4 rounded-[1.6rem] px-5 pb-3 pt-4 text-sm"
+          controls={<ComposerPicks agent={session.agent} />}
+        />
+      </div>
     </section>
   );
 }
@@ -671,8 +674,11 @@ function NewSessionPane({ state, dispatch }: SurfaceProps) {
 export function DesktopWindow({ state, dispatch, className }: SurfaceProps & { className?: string }) {
   const session = state.sessions.find((s) => s.id === state.activeId) ?? state.sessions[0];
   const task = state.tasks.find((t) => t.id === state.taskId);
+  const ref = useRef<HTMLDivElement>(null);
+  usePanelGlide(ref, `${state.view} ${state.panel.open} ${isWide(state.panel)}`);
   return (
     <div
+      ref={ref}
       role="region"
       aria-label="Interactive demo of the Vicoa desktop app"
       className={cn('relative overflow-hidden rounded-xl border border-black/20 bg-surface-canvas shadow-[0_40px_90px_-30px_rgb(3_8_30/0.75)] [--fit:0.78] xl:[--fit:0.86] dark:border-white/15', className)}

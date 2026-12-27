@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
 import { Pause, Play } from 'lucide-react';
 import posthog from 'posthog-js';
 import { Sky } from '@/components/landing/sky';
@@ -14,6 +14,14 @@ const TICK_MS = 1300;
 const NOTICE_MS = 5000;
 /** How long before a press the pointer sets off. Its glide takes 700ms. */
 const AIM_MS = 800;
+
+/** Tailwind's `md`, from which the desktop window shows. */
+const ROOMY = '(min-width: 48rem)';
+const onRoomyChange = (changed: () => void) => {
+  const query = window.matchMedia(ROOMY);
+  query.addEventListener('change', changed);
+  return () => query.removeEventListener('change', changed);
+};
 
 type Aim = { to: string; pressed: boolean };
 
@@ -56,6 +64,8 @@ export function LiveDemo({ children }: { children: ReactNode }) {
   const stageRef = useRef<HTMLDivElement>(null);
   const tabsRef = useRef<HTMLDivElement>(null);
   const reported = useRef(false);
+  // `true` on the server: the window is in the served page, so a computer paints it at once.
+  const roomy = useSyncExternalStore(onRoomyChange, () => window.matchMedia(ROOMY).matches, () => true);
   const scene = SCENES[shown.index];
   const playing = touring && visible;
 
@@ -174,12 +184,14 @@ export function LiveDemo({ children }: { children: ReactNode }) {
         onKeyDownCapture={takeOver}
         className="relative mx-auto max-w-[1440px] px-3 lg:px-8"
       >
-        <DesktopWindow
-          key={shown.run}
-          state={state}
-          dispatch={dispatch}
-          className="hidden h-[clamp(570px,calc(100svh-250px),690px)] w-full md:block xl:w-[calc(100%-240px)]"
-        />
+        {roomy && (
+          <DesktopWindow
+            key={shown.run}
+            state={state}
+            dispatch={dispatch}
+            className="hidden h-[clamp(570px,calc(100svh-250px),690px)] w-full md:block xl:w-[calc(100%-240px)]"
+          />
+        )}
         <Phone
           run={shown.run}
           state={state}

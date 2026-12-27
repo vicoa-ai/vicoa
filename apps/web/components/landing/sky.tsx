@@ -153,7 +153,21 @@ function compile(gl: WebGLRenderingContext, type: number, source: string): WebGL
   return gl.getShaderParameter(shader, gl.COMPILE_STATUS) ? shader : null;
 }
 
-type Painter = { paint: (values: number[], seconds: number, east?: number) => void; dispose: () => void };
+/** Reported on a virtual machine, over remote desktop, or with acceleration switched off. */
+const CPU_RENDERER = /swiftshader|llvmpipe|softpipe|basic render/i;
+
+function drawsOnCpu(gl: WebGLRenderingContext): boolean {
+  const info = gl.getExtension('WEBGL_debug_renderer_info');
+  return CPU_RENDERER.test(String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)));
+}
+
+type Painter = {
+  onCpu: boolean;
+  paint: (values: number[], seconds: number, east?: number) => void;
+  /** WebGL only queues a draw; reading a pixel back waits for it. */
+  finish: () => void;
+  dispose: () => void;
+};
 
 function createPainter(canvas: HTMLCanvasElement, rise: number): Painter | null {
   const gl = canvas.getContext('webgl', { antialias: false, alpha: false, powerPreference: 'low-power' });
@@ -184,6 +198,7 @@ function createPainter(canvas: HTMLCanvasElement, rise: number): Painter | null 
   gl.uniform1f(at('rise'), rise);
 
   return {
+    onCpu: drawsOnCpu(gl),
     paint(values, seconds, east = 0) {
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.uniform2f(size, canvas.width, canvas.height);
@@ -195,6 +210,9 @@ function createPainter(canvas: HTMLCanvasElement, rise: number): Painter | null 
       gl.uniform1f(from, east);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     },
+    finish() {
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+    },
     dispose() {
       gl.getExtension('WEBGL_lose_context')?.loseContext();
     },
@@ -202,10 +220,121 @@ function createPainter(canvas: HTMLCanvasElement, rise: number): Painter | null 
 }
 
 const FRAME_MS = 1000 / 30;
+/** A weak GPU can take longer than this for one frame, and scrolling and clicks wait for it. */
+const SLOW_MS = FRAME_MS / 2;
+const TRIAL_FRAMES = 3;
 /** A larger panel is drawn smaller and stretched; clouds and haze hide it. */
 const MAX_PIXELS = 1_200_000;
+const MAX_PIXELS_ON_CPU = 300_000;
 /** Share of the remaining way covered per frame when the hour changes. */
 const GLIDE = 0.055;
+
+function onceLoadedAndNear(box: Element, start: () => void): () => void {
+  const near = new IntersectionObserver(
+    (entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return;
+      near.disconnect();
+      start();
+    },
+    { rootMargin: '100% 0px' },
+  );
+  let cancelIdle = () => {};
+  const watch = () => {
+    // Safari has no requestIdleCallback.
+    if ('requestIdleCallback' in window) {
+      const idle = window.requestIdleCallback(() => near.observe(box), { timeout: 2000 });
+      cancelIdle = () => window.cancelIdleCallback(idle);
+    } else {
+      const timer = setTimeout(() => near.observe(box), 200);
+      cancelIdle = () => clearTimeout(timer);
+    }
+  };
+  if (document.readyState === 'complete') watch();
+  else window.addEventListener('load', watch, { once: true });
+  return () => {
+    window.removeEventListener('load', watch);
+    cancelIdle();
+    near.disconnect();
+  };
+}
+
+function startSky(box: HTMLElement, rise: number, target: { readonly current: number[] }) {
+  // Made here rather than rendered: a canvas whose context was given up on
+  // unmount can't hand out a new one, and dev mounts every effect twice.
+  const canvas = document.createElement('canvas');
+  canvas.className = 'site-fade absolute inset-0 h-full w-full';
+  const painter = createPainter(canvas, rise);
+  if (!painter) return null;
+  box.append(canvas);
+
+  const maxPixels = painter.onCpu ? MAX_PIXELS_ON_CPU : MAX_PIXELS;
+  let still = painter.onCpu || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const values = [...target.current];
+  let frame = 0;
+  let last = 0;
+  let visible = false;
+  let slowFrames = 0;
+  let onTrial = !still;
+
+  const paint = () => {
+    const start = performance.now();
+    painter.paint(values, last / 1000);
+    if (!onTrial) return;
+    painter.finish();
+    if (performance.now() - start <= SLOW_MS) {
+      onTrial = false;
+    } else if (++slowFrames === TRIAL_FRAMES) {
+      onTrial = false;
+      still = true;
+    }
+  };
+  const arrive = () => {
+    if (!still || values.every((value, i) => value === target.current[i])) return;
+    target.current.forEach((to, i) => {
+      values[i] = to;
+    });
+    paint();
+  };
+  const resize = () => {
+    const scale = Math.min(1, Math.sqrt(maxPixels / Math.max(1, box.clientWidth * box.clientHeight)));
+    canvas.width = Math.max(1, Math.round(box.clientWidth * scale));
+    canvas.height = Math.max(1, Math.round(box.clientHeight * scale));
+    paint();
+  };
+  const loop = (now: number) => {
+    if (still) {
+      arrive();
+      return;
+    }
+    frame = requestAnimationFrame(loop);
+    if (now - last < FRAME_MS) return;
+    last = now;
+    target.current.forEach((to, i) => {
+      values[i] += (to - values[i]) * GLIDE;
+    });
+    paint();
+  };
+
+  const sizes = new ResizeObserver(resize);
+  sizes.observe(box);
+  const sight = new IntersectionObserver(([entry]) => {
+    visible = entry.isIntersecting;
+    cancelAnimationFrame(frame);
+    if (visible) frame = requestAnimationFrame(loop);
+  });
+  sight.observe(box);
+
+  return {
+    arrive,
+    stop() {
+      cancelAnimationFrame(frame);
+      sizes.disconnect();
+      sight.disconnect();
+      painter.dispose();
+      canvas.remove();
+    },
+  };
+}
 
 export function Sky({
   hour,
@@ -219,73 +348,23 @@ export function Sky({
 }) {
   const boxRef = useRef<HTMLDivElement>(null);
   const target = useRef(flatten(SKY_HOURS[hour]));
-  const repaint = useRef<() => void>(() => {});
+  const sky = useRef<ReturnType<typeof startSky>>(null);
 
   useEffect(() => {
     target.current = flatten(SKY_HOURS[hour]);
-    repaint.current();
+    sky.current?.arrive();
   }, [hour]);
 
   useEffect(() => {
     const box = boxRef.current;
     if (!box) return;
-    // Made here rather than rendered: a canvas whose context was given up on
-    // unmount can't hand out a new one, and dev mounts every effect twice.
-    const canvas = document.createElement('canvas');
-    canvas.className = 'absolute inset-0 h-full w-full';
-    const painter = createPainter(canvas, rise);
-    if (!painter) return;
-    box.append(canvas);
-
-    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const values = [...target.current];
-    let frame = 0;
-    let last = 0;
-    let visible = false;
-
-    const resize = () => {
-      const scale = Math.min(1, Math.sqrt(MAX_PIXELS / Math.max(1, box.clientWidth * box.clientHeight)));
-      canvas.width = Math.max(1, Math.round(box.clientWidth * scale));
-      canvas.height = Math.max(1, Math.round(box.clientHeight * scale));
-      painter.paint(values, last / 1000);
-    };
-    const loop = (now: number) => {
-      frame = requestAnimationFrame(loop);
-      if (now - last < FRAME_MS) return;
-      last = now;
-      target.current.forEach((to, i) => {
-        values[i] += (to - values[i]) * GLIDE;
-      });
-      painter.paint(values, now / 1000);
-    };
-    const sync = () => {
-      cancelAnimationFrame(frame);
-      if (visible && !still) frame = requestAnimationFrame(loop);
-    };
-
-    repaint.current = () => {
-      if (!still) return;
-      target.current.forEach((to, i) => {
-        values[i] = to;
-      });
-      painter.paint(values, 0);
-    };
-
-    const sizes = new ResizeObserver(resize);
-    sizes.observe(box);
-    const sight = new IntersectionObserver(([entry]) => {
-      visible = entry.isIntersecting;
-      sync();
+    const cancel = onceLoadedAndNear(box, () => {
+      sky.current = startSky(box, rise, target);
     });
-    sight.observe(box);
-
     return () => {
-      cancelAnimationFrame(frame);
-      sizes.disconnect();
-      sight.disconnect();
-      repaint.current = () => {};
-      painter.dispose();
-      canvas.remove();
+      cancel();
+      sky.current?.stop();
+      sky.current = null;
     };
   }, [rise]);
 
@@ -316,18 +395,21 @@ export function SkyStill({ hour, east = 0, className }: { hour: SkyHourId; east?
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const view = ref.current;
-    const shared = sharedPainter();
-    const picture = view?.getContext('2d');
-    if (!view || !shared || !picture) return;
+    if (!view) return;
     const sizes = new ResizeObserver(() => {
-      if (view.clientWidth === 0) return;
+      const shared = sharedPainter();
+      const picture = view.getContext('2d');
+      if (!shared || !picture || view.clientWidth === 0) return;
       shared.canvas.width = view.width = view.clientWidth;
       shared.canvas.height = view.height = view.clientHeight;
       shared.painter.paint(flatten(SKY_HOURS[hour]), 0, east);
       picture.drawImage(shared.canvas, 0, 0);
     });
-    sizes.observe(view);
-    return () => sizes.disconnect();
+    const cancel = onceLoadedAndNear(view, () => sizes.observe(view));
+    return () => {
+      cancel();
+      sizes.disconnect();
+    };
   }, [hour, east]);
   return <canvas ref={ref} aria-hidden className={cn('absolute inset-0 h-full w-full', className)} style={{ background: skyGradient(SKY_HOURS[hour], 0) }} />;
 }
