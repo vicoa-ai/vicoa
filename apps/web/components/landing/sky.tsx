@@ -153,7 +153,16 @@ function compile(gl: WebGLRenderingContext, type: number, source: string): WebGL
   return gl.getShaderParameter(shader, gl.COMPILE_STATUS) ? shader : null;
 }
 
+/** Renderers that draw on the CPU: a virtual machine, a remote desktop, acceleration switched off. */
+const CPU_RENDERER = /swiftshader|llvmpipe|softpipe|basic render/i;
+
+function drawsOnCpu(gl: WebGLRenderingContext): boolean {
+  const info = gl.getExtension('WEBGL_debug_renderer_info');
+  return CPU_RENDERER.test(String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)));
+}
+
 type Painter = {
+  onCpu: boolean;
   paint: (values: number[], seconds: number, east?: number) => void;
   /** Waits until what was painted is drawn. WebGL only queues it; reading a pixel back waits. */
   finish: () => void;
@@ -189,6 +198,7 @@ function createPainter(canvas: HTMLCanvasElement, rise: number): Painter | null 
   gl.uniform1f(at('rise'), rise);
 
   return {
+    onCpu: drawsOnCpu(gl),
     paint(values, seconds, east = 0) {
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.uniform2f(size, canvas.width, canvas.height);
@@ -210,12 +220,13 @@ function createPainter(canvas: HTMLCanvasElement, rise: number): Painter | null 
 }
 
 const FRAME_MS = 1000 / 30;
-/** Without a GPU one frame can take longer than this, and scrolling and clicks wait for it. */
+/** A weak GPU can take longer than this for one frame, and scrolling and clicks wait for it. */
 const SLOW_MS = FRAME_MS / 2;
 /** Slow frames in a row, from the first one on, that stop the clouds. */
 const SLOW_FRAMES = 3;
 /** A larger panel is drawn smaller and stretched; clouds and haze hide it. */
 const MAX_PIXELS = 1_200_000;
+const MAX_PIXELS_ON_CPU = 300_000;
 /** Share of the remaining way covered per frame when the hour changes. */
 const GLIDE = 0.055;
 
@@ -259,7 +270,8 @@ function startSky(box: HTMLElement, rise: number, target: { readonly current: nu
   if (!painter) return null;
   box.append(canvas);
 
-  let still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const maxPixels = painter.onCpu ? MAX_PIXELS_ON_CPU : MAX_PIXELS;
+  let still = painter.onCpu || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const values = [...target.current];
   let frame = 0;
   let last = 0;
@@ -284,7 +296,7 @@ function startSky(box: HTMLElement, rise: number, target: { readonly current: nu
     paint();
   };
   const resize = () => {
-    const scale = Math.min(1, Math.sqrt(MAX_PIXELS / Math.max(1, box.clientWidth * box.clientHeight)));
+    const scale = Math.min(1, Math.sqrt(maxPixels / Math.max(1, box.clientWidth * box.clientHeight)));
     canvas.width = Math.max(1, Math.round(box.clientWidth * scale));
     canvas.height = Math.max(1, Math.round(box.clientHeight * scale));
     paint();
