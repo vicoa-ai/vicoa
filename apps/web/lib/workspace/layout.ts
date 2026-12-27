@@ -14,6 +14,8 @@
  * only leaves them out of what is drawn (see {@link visibleRoot}).
  */
 
+import type { ImportItem } from '@/lib/session-import';
+
 export const LAYOUT_VERSION = 1;
 
 /** What a tab shows. One per kind of thing a workspace can open. */
@@ -42,10 +44,18 @@ export type TabRef =
   | { kind: 'browser'; browserId: string }
   | { kind: 'task'; taskId: string }
   | { kind: 'automation'; automationId: string }
-  /** A session opened from a link in a chat: shown in the side panel like a
-   *  task, not as one of the workspace's chats, so its group stays part of
-   *  the side panel and the URL keeps naming the chat the link was in. */
-  | { kind: 'session'; instanceId: string };
+  /** A session in the side panel, not one of the workspace's chats: its
+   *  group stays part of the side panel and the URL keeps naming the chat it
+   *  was opened from. */
+  | { kind: 'session'; instanceId: string }
+  | { kind: 'history' }
+  | LocalSessionRef;
+
+/** A session not imported yet; the tab becomes a `session` tab once it is. */
+export interface LocalSessionRef extends ImportItem {
+  kind: 'local-session';
+  title: string;
+}
 
 export type TabKind = TabRef['kind'];
 export type FileTabMode = 'edit' | 'diff';
@@ -152,6 +162,10 @@ export function tabKey(ref: TabRef): string {
       return `automation:${ref.automationId}`;
     case 'session':
       return `session:${ref.instanceId}`;
+    case 'history':
+      return 'history';
+    case 'local-session':
+      return `local-session:${ref.machineId}:${ref.agent}:${ref.nativeId}`;
   }
 }
 
@@ -430,6 +444,13 @@ export function pinTab(layout: WorkspaceLayout, tabId: string): WorkspaceLayout 
   }));
 }
 
+function findOpen(layout: WorkspaceLayout, ref: TabRef): { group: Group; tab: Tab } | null {
+  return (
+    findTabByKey(layout.root, tabKey(ref)) ??
+    (ref.kind === 'session' ? findTabByKey(layout.root, tabKey({ kind: 'chat', instanceId: ref.instanceId })) : null)
+  );
+}
+
 export interface OpenTabOptions {
   /** The group to open it in; the focused group by default. */
   groupId?: string;
@@ -453,7 +474,7 @@ function showTabAs(layout: WorkspaceLayout, open: Tab, ref: TabRef, preview: boo
 
 /** Open `ref` as a tab, or show the tab already open for it. */
 export function openTab(layout: WorkspaceLayout, ref: TabRef, opts: OpenTabOptions = {}): WorkspaceLayout {
-  const existing = findTabByKey(layout.root, tabKey(ref));
+  const existing = findOpen(layout, ref);
   if (existing) return showTabAs(layout, existing.tab, ref, opts.preview);
   const groups = allGroups(layout.root);
   const target =
@@ -733,9 +754,7 @@ export function openBeside(
   fromGroupId: string,
   opts: { preview?: boolean } = {},
 ): WorkspaceLayout {
-  const existing =
-    findTabByKey(layout.root, tabKey(ref)) ??
-    (ref.kind === 'session' ? findTabByKey(layout.root, tabKey({ kind: 'chat', instanceId: ref.instanceId })) : null);
+  const existing = findOpen(layout, ref);
   if (existing) return showTabAs(layout, existing.tab, ref, opts.preview);
   const source = findGroup(layout.root, fromGroupId) ?? findGroup(layout.root, layout.focusedGroupId);
   if (!source) return openTab(layout, ref, opts);

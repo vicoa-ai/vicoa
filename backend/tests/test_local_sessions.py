@@ -981,12 +981,13 @@ def daemon(monkeypatch) -> MachineDaemon:
     return daemon
 
 
-def test_daemon_advertises_both_methods(daemon):
+def test_daemon_advertises_its_methods(daemon):
     methods = daemon._supported_rpc_methods()
     assert "list-local-sessions" in methods
     assert "list-local-projects" in methods
     assert "import-local-session" in methods
-    assert "session-import" in daemon._capabilities()
+    assert "read-local-session" in methods
+    assert {"session-import", "session-history"} <= set(daemon._capabilities())
 
 
 def test_daemon_lists_and_marks(daemon, monkeypatch):
@@ -1040,6 +1041,59 @@ def test_daemon_lists_projects_and_one_projects_sessions(daemon, monkeypatch, ho
     )["sessions"]
     assert [s["native_id"] for s in sessions] == ["c1", "c2"]
     assert sessions[0]["title"] == "c1"
+
+    everywhere = daemon._handle_rpc_request(
+        {"method": "list-local-sessions", "params": {"all_projects": True}}
+    )["sessions"]
+    assert [
+        (s["native_id"], s["project_id"], s["project_name"], s["project_dir"])
+        for s in everywhere
+    ] == [
+        ("c1", "p1", "App", "~/app"),
+        ("c2", "p1", "App", "~/app"),
+        ("c3", None, "other", "~/other"),
+    ]
+
+
+def test_daemon_reads_a_session_without_importing_it(daemon, monkeypatch):
+    transcript = Transcript(
+        session=_session("claude", "c1", 1),
+        messages=[HistoryMessage("user", f"m{i}", float(i)) for i in range(250)],
+        config={"model": "opus"},
+    )
+    monkeypatch.setitem(
+        local_sessions.SOURCES, "claude", _FakeSource(transcript=transcript)
+    )
+
+    def read(**params: Any) -> dict[str, Any]:
+        return daemon._handle_rpc_request(
+            {
+                "method": "read-local-session",
+                "params": {"agent": "claude", "native_id": "c1", **params},
+            }
+        )
+
+    newest = read()
+    assert [m["index"] for m in newest["messages"]] == list(range(150, 250))
+    assert newest["messages"][-1]["content"] == "m249"
+    assert newest["has_more"] is True
+    assert newest["config"] == {"model": "opus"}
+    assert newest["session"]["title"] == "c1"
+    assert newest["vicoa_instance_id"] == "vicoa-c1"
+
+    oldest = read(before=50)
+    assert [m["index"] for m in oldest["messages"]] == list(range(50))
+    assert oldest["has_more"] is False
+    assert read(before=0)["messages"] == []
+
+
+def test_daemon_says_why_a_session_cannot_be_read(daemon):
+    assert daemon._handle_rpc_request(
+        {"method": "read-local-session", "params": {"agent": "claude"}}
+    ) == {"error": "agent and native_id are required"}
+    assert daemon._handle_rpc_request(
+        {"method": "read-local-session", "params": {"agent": "x", "native_id": "1"}}
+    ) == {"error": "Importing x sessions isn't supported yet"}
 
 
 def test_daemon_says_why_the_projects_cannot_be_listed(daemon, monkeypatch, tmp_path):

@@ -1076,6 +1076,9 @@ def test_every_dashboard_route_is_in_the_matrix_or_owner_only():
         ("GET", "/agent-catalog"),
         ("GET", "/agent-summary"),
         ("GET", "/agent-instances/stream"),
+        # The caller's own sessions only, whatever `project_id` it is given
+        # (test_session_history.py).
+        ("GET", "/agent-instances/history"),
         ("GET", "/agent-instances/{instance_id}/messages/stream"),
         # Leaving is the caller dropping their own grant: 204 for a direct
         # grantee, 409 for an owner or a team-derived standing. Not a

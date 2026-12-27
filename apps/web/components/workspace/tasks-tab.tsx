@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import useSWR from 'swr';
-import { Check, ExternalLink, Folders, Loader2, Plus } from 'lucide-react';
+import { ExternalLink, Loader2, Plus } from 'lucide-react';
 import { StartSessionDialog } from '@/app/dashboard/tasks/start-session-dialog';
 import { TaskBoard } from '@/app/dashboard/tasks/task-board';
 import { newTaskRequest } from '@/app/dashboard/tasks/task-create';
@@ -27,16 +27,9 @@ import {
   type TaskView,
 } from '@/app/dashboard/tasks/task-views';
 import { PANEL_BG } from '@/components/files-git-panel/styles';
-import { inlineLabelColor, ProjectIcon, projectLabel } from '@/components/dashboard/task-ui';
+import { inlineLabelColor } from '@/components/dashboard/task-ui';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { useChanged } from '@/lib/hooks/use-changed';
 import { cn } from '@/lib/utils';
@@ -44,7 +37,6 @@ import { useRevealClass } from '@/lib/hooks/use-reveal-class';
 import {
   projectRoleAtLeast,
   refusalReason,
-  type ProjectResponse,
   type TaskLabelResponse,
   type TaskResponse,
   type TaskStatus,
@@ -57,6 +49,7 @@ import { notifyOnboardingProgress } from '@/lib/onboarding-progress';
 import { toast } from '@/lib/toast';
 import { useAgentProfiles } from '@/lib/use-agent-profiles';
 import { useProjects } from '@/lib/use-projects';
+import { ProjectScopeMenu } from './project-scope-menu';
 import { ToolRow, useOpenFromTool } from './tab-bodies';
 import { useGroupId, useWorkspace } from './workspace-context';
 
@@ -71,49 +64,6 @@ function defaultTabView(): TaskView {
 
 function loadTabView(): TaskView {
   return normalizeView(getPref<Partial<TaskView>>(VIEW_PREF)) ?? defaultTabView();
-}
-
-/** One project or every one, the tab's single pick; the Tasks page's
- *  project menu ticks several. */
-function TasksTabProjectMenu({
-  projects,
-  project,
-  onSelect,
-}: {
-  projects: ProjectResponse[];
-  project: ProjectResponse | null;
-  onSelect: (projectId: string | null) => void;
-}) {
-  const label = project ? projectLabel(project) : 'All projects';
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="subtle" size="sm" className="h-7 min-w-0 gap-1.5 text-xs" title={label}>
-          {project ? (
-            <ProjectIcon project={project} className="size-3.5 shrink-0" />
-          ) : (
-            <Folders className="size-3.5 shrink-0 text-muted-foreground" />
-          )}
-          <span className="max-w-40 truncate">{label}</span>
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-56 text-xs">
-        <DropdownMenuItem className="cursor-pointer text-xs" onSelect={() => onSelect(null)}>
-          <Folders className="size-3.5 text-muted-foreground" />
-          All projects
-          {!project && <Check className="ml-auto h-3 w-3" />}
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        {projects.map((p) => (
-          <DropdownMenuItem key={p.id} className="cursor-pointer text-xs" onSelect={() => onSelect(p.id)}>
-            <ProjectIcon project={p} className="size-3.5 shrink-0" />
-            <span className="min-w-0 truncate">{projectLabel(p)}</span>
-            {project?.id === p.id && <Check className="ml-auto h-3 w-3 shrink-0" />}
-          </DropdownMenuItem>
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
 }
 
 /**
@@ -357,7 +307,7 @@ export function TasksTabBody() {
       <div className="flex h-full min-h-0 flex-col" style={{ backgroundColor: PANEL_BG }}>
         {/* Bare buttons, like the other side-panel tabs' tool rows. */}
         <ToolRow>
-          <TasksTabProjectMenu projects={pickableProjects} project={project} onSelect={pickProject} />
+          <ProjectScopeMenu projects={pickableProjects} project={project} onSelect={pickProject} />
           <TaskFilterMenu state={filterState} onClear={clearFilters} variant="subtle" />
           <div className="min-w-0 flex-1" />
           <TaskViewModeMenu mode={view.mode} onChange={(mode) => updateView({ mode })} variant="subtle" />

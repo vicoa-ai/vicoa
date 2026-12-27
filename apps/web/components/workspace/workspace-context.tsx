@@ -48,8 +48,7 @@ export interface WorkspaceApi {
   /** The session the URL names. */
   instanceId: string;
   isOwner: boolean;
-  /** Chats open here. The new-session page's panel has none: it offers no new
-   *  chat, and a link to a session goes to the session. */
+  /** New chats open here; on the new-session page the composer is the new chat. */
   chats: boolean;
   /** The project the workspace's tasks are listed from; null lists them all. */
   projectId: string | null;

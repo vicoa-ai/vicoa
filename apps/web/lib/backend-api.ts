@@ -213,6 +213,37 @@ export interface AgentInstancesPage {
   isPaginated: boolean;
 }
 
+export interface SessionHistoryItem {
+  id: string;
+  name: string | null;
+  /** What an unnamed session is titled with; null on a named one. */
+  latest_message: string | null;
+  agent_type_name: string | null;
+  agent_profile_id: string | null;
+  project: string | null;
+  project_id: string | null;
+  /** The agent's own id for it; null for Claude, which uses `id`. */
+  native_session_id: string | null;
+  last_active_at: string;
+}
+
+export interface SessionHistoryPage {
+  items: SessionHistoryItem[];
+  next_cursor: string | null;
+  /** Every agent with a session, by name, whatever the filters leave out. */
+  agents: string[];
+}
+
+export interface SessionHistoryQuery {
+  limit?: number;
+  cursor?: string | null;
+  projectId?: string | null;
+  search?: string;
+  /** Names as `agents` lists them. */
+  agents?: string[];
+  archivedOnly?: boolean;
+}
+
 /**
  * Server-aggregated activity for the profile page. `daily` maps a local-ish
  * `YYYY-MM-DD` day to the number of user-sent messages that day (drives the
@@ -1890,6 +1921,18 @@ class BackendAPI {
   // Agent Types and Instances
   async listAgentTypes(): Promise<AgentTypeOverview[]> {
     return this.request<AgentTypeOverview[]>('/api/v1/agent-types');
+  }
+
+  /** The user's own sessions, open and archived, last active first. */
+  async listSessionHistory(query: SessionHistoryQuery = {}): Promise<SessionHistoryPage> {
+    const params = new URLSearchParams();
+    if (query.limit) params.set('limit', query.limit.toString());
+    if (query.cursor) params.set('cursor', query.cursor);
+    if (query.projectId) params.set('project_id', query.projectId);
+    if (query.search) params.set('q', query.search);
+    for (const agent of query.agents ?? []) params.append('agent', agent);
+    if (query.archivedOnly) params.set('archived_only', 'true');
+    return this.request<SessionHistoryPage>(`/api/v1/agent-instances/history?${params.toString()}`);
   }
 
   async listAllAgentInstancesPage(options: ListAgentInstancesOptions = {}): Promise<AgentInstancesPage> {

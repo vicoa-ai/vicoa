@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef, useCallback } from 'react';
+import { messageDraftKey } from '@/lib/message-draft';
 
 interface UseMessageDraftOptions {
   instanceId: string | null;
@@ -22,7 +23,6 @@ interface UseMessageDraftReturn {
  * - Persists drafts to sessionStorage per instanceId
  * - Debounced auto-save (500ms default)
  * - Handles Next.js hydration safely
- * - Storage key pattern: message-draft-${instanceId}
  *
  * @param instanceId - Unique identifier for the agent instance
  * @param debounceMs - Debounce delay for auto-save (default: 500ms)
@@ -44,11 +44,6 @@ export function useMessageDraft({
   const lastSavedDraftRef = useRef('');
   const isInitializedRef = useRef(false);
   const prevInstanceIdRef = useRef<string | null>(null);
-
-  // Generate storage key
-  const getStorageKey = useCallback((id: string) => {
-    return `message-draft-${id}`;
-  }, []);
 
   // Safe sessionStorage operations with error handling
   const saveToStorage = useCallback((key: string, value: string) => {
@@ -121,13 +116,13 @@ export function useMessageDraft({
     // Only load from storage when instanceId changes or on first mount
     const instanceChanged = prevInstanceIdRef.current !== instanceId;
     if (instanceChanged) {
-      const key = getStorageKey(instanceId);
+      const key = messageDraftKey(instanceId);
       const storedDraft = loadFromStorage(key);
       setDraftState(storedDraft);
       lastSavedDraftRef.current = storedDraft;
       prevInstanceIdRef.current = instanceId;
     }
-  }, [instanceId, getStorageKey, loadFromStorage]);
+  }, [instanceId, loadFromStorage]);
 
   // Debounced save effect
   useEffect(() => {
@@ -148,7 +143,7 @@ export function useMessageDraft({
 
     // Set new timeout for debounced save
     saveTimeoutRef.current = setTimeout(() => {
-      const key = getStorageKey(instanceId);
+      const key = messageDraftKey(instanceId);
       saveToStorage(key, draft);
     }, debounceMs);
 
@@ -158,7 +153,7 @@ export function useMessageDraft({
         clearTimeout(saveTimeoutRef.current);
       }
     };
-  }, [draft, instanceId, debounceMs, isHydrated, getStorageKey, saveToStorage]);
+  }, [draft, instanceId, debounceMs, isHydrated, saveToStorage]);
 
   // Public API: Update draft
   const setDraft = useCallback((newDraft: string) => {
@@ -171,9 +166,9 @@ export function useMessageDraft({
 
     if (!instanceId) return;
 
-    const key = getStorageKey(instanceId);
+    const key = messageDraftKey(instanceId);
     removeFromStorage(key);
-  }, [instanceId, getStorageKey, removeFromStorage]);
+  }, [instanceId, removeFromStorage]);
 
   return {
     draft,

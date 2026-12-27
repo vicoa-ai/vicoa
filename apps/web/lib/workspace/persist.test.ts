@@ -94,6 +94,27 @@ describe('layout persistence', () => {
     expect(keys).toEqual(['chat:a', 'browser:b1', 'browser:b2']);
   });
 
+  it('keeps History and a session opened from it before its import', () => {
+    const storage = memoryStorage();
+    const base = defaultLayout('a');
+    let layout = openBeside(base, { kind: 'history' }, base.root.id);
+    layout = openBeside(
+      layout,
+      {
+        kind: 'local-session',
+        machineId: 'm1',
+        agent: 'claude',
+        nativeId: 'n1',
+        title: 'Fix the cart',
+        projectDir: '/work/storefront',
+      },
+      base.root.id,
+      { preview: true },
+    );
+    saveLayout(storage, 'm1:/code/app', layout);
+    expect(loadLayout(storage, 'm1:/code/app')).toEqual(layout);
+  });
+
   it('does not keep the maximized group', () => {
     const layout = sample();
     const maxed = setMaximized(layout, layout.root.type === 'split' ? layout.focusedGroupId : layout.root.id);

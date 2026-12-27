@@ -266,6 +266,32 @@ class PaginatedAgentInstanceResponse(BaseModel):
     has_more: bool
 
 
+class SessionHistoryItem(BaseModel):
+    id: UUID
+    name: str | None = None
+    # What an unnamed session is titled with; None on a named one.
+    latest_message: str | None = None
+    agent_type_name: str | None = None
+    agent_profile_id: UUID | None = None
+    project: str | None = None
+    project_id: UUID | None = None
+    # The agent's own id for it. None for Claude, which uses `id`.
+    native_session_id: str | None = None
+    last_active_at: datetime
+
+    @field_serializer("last_active_at")
+    def serialize_datetime(self, dt: datetime, _info) -> str:
+        return _utc_z(dt)
+
+
+class SessionHistoryResponse(BaseModel):
+    items: list[SessionHistoryItem]
+    # Pass it back as `cursor` for the next page; None on the last one.
+    next_cursor: str | None = None
+    # Every agent with a session, whatever the filters leave out.
+    agents: list[str]
+
+
 class ActivityResponse(BaseModel):
     """Aggregated profile activity (daily user-message counts + all-time totals).
 

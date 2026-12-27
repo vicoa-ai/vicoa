@@ -59,7 +59,7 @@ export interface ScanPayload {
 
 export type ImportHiddenReason = 'no_agent' | 'unsupported' | 'nothing_found' | 'failed' | 'slow';
 /** Where the user started an import of past sessions. */
-export type SessionImportEntry = 'onboarding' | 'project_menu' | 'machines';
+export type SessionImportEntry = 'onboarding' | 'project_menu' | 'machines' | 'history';
 export type MachineLimitSurface = 'setup' | 'dialog';
 
 /**

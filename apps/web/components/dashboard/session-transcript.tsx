@@ -592,6 +592,8 @@ export interface SessionTranscriptProps {
   thinking?: boolean;
   /** Where the list opens: a document reads from the top, a live session from the tail. */
   startAt?: 'top' | 'bottom';
+  /** Messages too few to fill the list sit at its bottom, as in the chat. */
+  alignToBottom?: boolean;
   /** Older-history paging. `onLoadOlder` fires when the reader reaches the top. */
   hasOlder?: boolean;
   loadingOlder?: boolean;
@@ -612,6 +614,7 @@ export function SessionTranscript({
   projectPath = null,
   thinking = false,
   startAt = 'top',
+  alignToBottom = false,
   hasOlder = false,
   loadingOlder = false,
   onLoadOlder,
@@ -683,6 +686,7 @@ export function SessionTranscript({
               startAt === 'bottom' ? { index: Math.max(0, items.length - 1), align: 'end' } : 0
             }
             defaultItemHeight={120}
+            alignToBottom={alignToBottom}
             followOutput={(isAtBottom) => (isAtBottom ? 'auto' : false)}
             atBottomThreshold={100}
             atBottomStateChange={setAtBottom}

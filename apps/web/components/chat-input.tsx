@@ -49,6 +49,8 @@ import {
 } from '@/lib/chat-annotations';
 import { getDesktopShellBridge } from '@/lib/desktop-shell';
 import { isEditableTarget } from '@/lib/editable-target';
+import { uploadAttachment, type ChatUploadedAttachment } from '@/lib/attachment-upload';
+import type { FirstSend } from '@/lib/first-send';
 
 /** Imperative surface a parent drives via `ref` — focus, the drag-drop entry
  * points (the mid-panel owns the drop zone; the composer owns the attachment +
@@ -74,18 +76,6 @@ function loadReference(kind: ReferenceKind, id: string) {
   return getBackendAPI().getReference(kind, id);
 }
 
-/** Upload response from POST /api/attachments — doubles as the optimistic
- * message_metadata.attachments entry at send time. Non-image files carry no
- * width/height. */
-export interface ChatUploadedAttachment {
-  id: string;
-  mime_type: string;
-  size_bytes: number;
-  width?: number | null;
-  height?: number | null;
-  filename?: string | null;
-}
-
 /** One picked file: local preview immediately (thumbnail for images, a chip
  * for other files), server id once the eager upload completes. */
 interface PendingUpload {
@@ -105,11 +95,33 @@ export const MAX_ATTACHMENTS_PER_MESSAGE = 5;
 /** Client-side size guard, matching the backend `MAX_UPLOAD_BYTES` (25MB). */
 export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 
-interface ChatInputProps {
-  canSendMessage: boolean;
+interface SendToSession {
+  instanceId?: string | null;
   onSendMessage: (message: string, attachments?: ChatUploadedAttachment[]) => void;
+  // Called on send with the tasks the message referenced, so the parent can
+  // note this session in their activity (`recordReferences`). It owns the
+  // instance id the call needs. A reference never files the session under a
+  // task or moves the task's status.
+  onReferenceTasks?: (taskIds: string[]) => void;
+  onFirstSend?: undefined;
+  draftKey?: undefined;
+}
+
+interface SendToUnimportedSession {
+  draftKey: string;
+  /** What was written stays until this resolves to true. */
+  onFirstSend: (send: FirstSend) => Promise<boolean>;
+  instanceId?: undefined;
+  onSendMessage?: undefined;
+  onReferenceTasks?: undefined;
+}
+
+type ChatInputProps = ComposerProps & (SendToSession | SendToUnimportedSession);
+
+interface ComposerProps {
+  canSendMessage: boolean;
   isSending: boolean;
-  permissionMode?: PermissionModeValue | null;
+  permissionMode?: string | null;
   pendingPermissionMode?: PermissionModeValue | null;
   onPermissionModeChange?: (mode: PermissionModeValue) => void;
   showControlSettings?: boolean;
@@ -124,7 +136,6 @@ interface ChatInputProps {
   // the thumb is already on.
   agentActive?: boolean;
   stopping?: boolean;
-  instanceId?: string | null;
   agentType?: AgentType;
   // The agent whose `/` commands to offer (`commandAgentId`). `agentType` would
   // offer Claude's to every agent it collapses.
@@ -143,7 +154,7 @@ interface ChatInputProps {
   machineId?: string | null;
   sessionPermissionModes?: { value: string; label: string }[];
   sessionOpencodeModes?: { value: string; label: string }[];
-  opencodeAgentMode?: OpencodeAgentModeValue | null;
+  opencodeAgentMode?: string | null;
   pendingOpencodeAgentMode?: OpencodeAgentModeValue | null;
   onOpencodeAgentModeChange?: (mode: OpencodeAgentModeValue) => void;
   placeholder?: string;
@@ -173,11 +184,6 @@ interface ChatInputProps {
   canSteer?: boolean;
   // Enable the `#` picker over the user's sessions, tasks and automations.
   referencesEnabled?: boolean;
-  // Called on send with the tasks the message referenced, so the parent can
-  // note this session in their activity (`recordReferences`). It owns the
-  // instance id the call needs. A reference never files the session under a
-  // task or moves the task's status.
-  onReferenceTasks?: (taskIds: string[]) => void;
   /** What `/new`, `/fork` and `/rename` do; without one its command isn't
    *  offered. Keep them stable: the command list is rebuilt when they change. */
   onNewSession?: () => void;
@@ -200,6 +206,8 @@ const opencodeAgentModes: { value: OpencodeAgentModeValue; label: string }[] = [
 export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput({
   canSendMessage,
   onSendMessage,
+  onFirstSend,
+  draftKey,
   isSending,
   permissionMode,
   pendingPermissionMode,
@@ -243,8 +251,9 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
   onRenameSession,
   windowInputs = true,
 }: ChatInputProps, ref) {
+  const draftId = instanceId ?? draftKey ?? null;
   const { draft: message, setDraft: setMessage, clearDraft } = useMessageDraft({
-    instanceId,
+    instanceId: draftId,
     debounceMs: 500,
     onError: (error) => console.error('Message draft storage error:', error),
   });
@@ -337,7 +346,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
   const pendingUploadsRef = useRef<PendingUpload[]>([]);
   pendingUploadsRef.current = pendingUploads;
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const hasUploadedAttachments = pendingUploads.some(u => u.meta);
+  const hasReadyAttachments = pendingUploads.some(u => u.meta || onFirstSend);
   const hasUploadingAttachments = pendingUploads.some(u => u.uploading);
 
   // Pending folder references (absolute paths) shown as chips — desktop "Add
@@ -355,14 +364,14 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
     updateComment: updateAnnotationComment,
     remove: removeAnnotation,
     clear: clearAnnotations,
-  } = useChatAnnotations(instanceId);
+  } = useChatAnnotations(draftId);
   const annotationsRef = useRef(annotations);
   annotationsRef.current = annotations;
 
   // Anything the user could send right now — text, a finished upload, a
   // folder, or an annotation.
   const hasComposerContent =
-    !!message.trim() || hasUploadedAttachments || pendingFolderRefs.length > 0 || annotations.length > 0;
+    !!message.trim() || hasReadyAttachments || pendingFolderRefs.length > 0 || annotations.length > 0;
   const showStopButton = shouldShowStopButton({
     canInterrupt: !!onInterrupt,
     agentActive,
@@ -388,18 +397,13 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
     if (attachmentErrorTimer.current) clearTimeout(attachmentErrorTimer.current);
   }, []);
 
-  const uploadAttachment = useCallback(async (key: string, file: File) => {
+  const uploadPick = useCallback(async (key: string, file: File) => {
     if (!instanceId) return;
     setPendingUploads(prev => prev.map(u =>
       u.key === key ? { ...u, uploading: true, failed: false } : u
     ));
     try {
-      const formData = new FormData();
-      formData.append('agent_instance_id', instanceId);
-      formData.append('file', file);
-      const response = await fetch('/api/attachments', { method: 'POST', body: formData });
-      if (!response.ok) throw new Error(`upload failed (${response.status})`);
-      const meta = (await response.json()) as ChatUploadedAttachment;
+      const meta = await uploadAttachment(instanceId, file);
       setPendingUploads(prev => prev.map(u =>
         u.key === key ? { ...u, uploading: false, meta } : u
       ));
@@ -441,9 +445,9 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
         uploading: false,
         failed: false,
       }]);
-      void uploadAttachment(key, file);
+      void uploadPick(key, file);
     }
-  }, [uploadAttachment, flashAttachmentError]);
+  }, [uploadPick, flashAttachmentError]);
 
   const handleFilesSelected = useCallback((files: FileList | null) => {
     if (files) addFilesToPending(Array.from(files));
@@ -600,11 +604,20 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
     });
   }, [message, setMessage, trackSlashWord]);
 
+  const sendFirst = useCallback((outgoing: string, taskIds: string[]) => {
+    const files = pendingUploadsRef.current.map(u => u.file);
+    void onFirstSend?.({ message: outgoing, files, taskIds }).then((sent) => {
+      if (!sent) return;
+      clearDraft();
+      clearAnnotations();
+    });
+  }, [onFirstSend, clearDraft, clearAnnotations]);
+
   // `pendingAnnotations` is passed in rather than read here so a comment set in
   // the same tick as the send (the selection menu's ⌘⏎) is in the message.
   const sendComposer = useCallback((pendingAnnotations: ChatAnnotation[]) => {
     const trimmed = message.trim();
-    const readyAttachments = pendingUploadsRef.current.filter(u => u.meta);
+    const readyAttachments = pendingUploadsRef.current.filter(u => u.meta || onFirstSend);
     const folderRefs = pendingFolderRefsRef.current;
     // Text, an uploaded image, a folder reference or an annotation; never
     // mid-upload (the pending id would be silently dropped from the message).
@@ -624,8 +637,12 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
     // Each referenced task notes this session in its activity. Nothing more:
     // naming a task in a message is not starting work on it.
     const taskIds = referencedTaskIds(refs);
+    if (onFirstSend) {
+      sendFirst(outgoing, taskIds);
+      return;
+    }
     if (taskIds.length > 0) onReferenceTasks?.(taskIds);
-    onSendMessage(outgoing, readyAttachments.map(u => u.meta!));
+    onSendMessage?.(outgoing, readyAttachments.map(u => u.meta!));
     readyAttachments.forEach(u => URL.revokeObjectURL(u.previewUrl));
     // Failed picks stay in the strip for retry/removal.
     setPendingUploads(prev => prev.filter(u => !u.meta));
@@ -636,7 +653,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
     requestAnimationFrame(() => {
       focusTextarea();
     });
-  }, [message, projectPath, referencesFor, onReferenceTasks, onSendMessage, clearAnnotations, clearDraft, focusTextarea]);
+  }, [message, projectPath, referencesFor, onReferenceTasks, onSendMessage, onFirstSend, sendFirst, clearAnnotations, clearDraft, focusTextarea]);
 
   const handleSendMessage = useCallback(() => {
     if (runTypedCommand()) return;
@@ -751,8 +768,12 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
           pickCommand(cmd);
         } else if (cmd) {
           const toSend = applySlashCommandSelection(message, commandInsertText(cmd), currentCaret()).value.trim();
-          onSendMessage(toSend);
-          clearDraft();
+          if (onFirstSend) {
+            sendFirst(toSend, []);
+          } else {
+            onSendMessage?.(toSend);
+            clearDraft();
+          }
           closeSlashMenu();
         }
         return;
@@ -781,7 +802,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
       e.preventDefault();
       handleSendMessage();
     }
-  }, [handleSendMessage, pickCommand, slashMenu, onSendMessage, clearDraft, message, setMessage, currentCaret]);
+  }, [handleSendMessage, pickCommand, slashMenu, onSendMessage, onFirstSend, sendFirst, clearDraft, message, setMessage, currentCaret]);
 
   // Scroll selected command into view on keyboard navigation
   useEffect(() => {
@@ -845,7 +866,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
         <div className="motion-swap-in relative">
           <button
             type="button"
-            onClick={upload.failed ? () => uploadAttachment(upload.key, upload.file) : undefined}
+            onClick={upload.failed ? () => uploadPick(upload.key, upload.file) : undefined}
             className={`block rounded-lg overflow-hidden ${upload.failed ? 'cursor-pointer' : 'cursor-default'}`}
             title={upload.failed ? 'Upload failed — click to retry' : upload.file.name}
           >
