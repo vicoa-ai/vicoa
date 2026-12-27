@@ -167,6 +167,7 @@ import {
   createAnnotation,
   loadAnnotationHandoff,
   saveAnnotationHandoff,
+  type AnnotationSubject,
   type ChatAnnotation,
 } from '@/lib/chat-annotations';
 import { postInstanceMessage } from '@/lib/agent-instance-api';
@@ -1472,8 +1473,8 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
     [updateHandoffAnnotations],
   );
   const addAnnotation = useCallback(
-    (quote: string) => {
-      const annotation = createAnnotation(quote);
+    (quote: string, subject?: AnnotationSubject) => {
+      const annotation = createAnnotation(quote, '', subject);
       updateHandoffAnnotations((list) => [...list, annotation]);
       return annotation.id;
     },

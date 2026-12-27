@@ -45,7 +45,7 @@ export function useComposerDropZone({
       sendsComments,
       addMention: (text) => addRef.current.onDropMention(text),
       addFiles: (files) => addRef.current.onDropFiles({ files, folderPaths: [] }),
-      addAnnotation: (quote) => addRef.current.onAddAnnotation(quote),
+      addAnnotation: (quote, subject) => addRef.current.onAddAnnotation(quote, subject),
       commentAnnotation: (id, comment, send) => addRef.current.onCommentAnnotation(id, comment, send),
     });
   }, [enabled, inUse, sendsComments]);

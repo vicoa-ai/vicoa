@@ -4,13 +4,15 @@
  * knowing which chat is open.
  */
 
+import type { AnnotationSubject } from '@/lib/chat-annotations';
+
 export interface ComposerTarget {
   /** The one in use, when several are on screen. */
   inUse: boolean;
   addMention: (text: string) => void;
   addFiles: (files: File[]) => void;
   /** Returns the annotation's id, or null if it couldn't be added. */
-  addAnnotation: (quote: string) => string | null;
+  addAnnotation: (quote: string, subject?: AnnotationSubject) => string | null;
   /** With `send`, the message goes out too (only where `sendsComments`). */
   commentAnnotation: (id: string, comment: string, send: boolean) => void;
   sendsComments: boolean;

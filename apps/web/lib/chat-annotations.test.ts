@@ -116,6 +116,17 @@ describe('parseAnnotations', () => {
     ]);
   });
 
+  test('keeps what was quoted, and drops a subject it does not know', () => {
+    const [element, errors, other] = parseAnnotations([
+      createAnnotation('<button>', '', 'element'),
+      createAnnotation('2 console errors', '', 'errors'),
+      { id: 'c', quote: 'q', subject: 'video' },
+    ]);
+    expect(element.subject).toBe('element');
+    expect(errors.subject).toBe('errors');
+    expect(other).toEqual({ id: 'c', quote: 'q', comment: '' });
+  });
+
   test('treats anything but an array as empty', () => {
     expect(parseAnnotations({ id: 'a' })).toEqual([]);
     expect(parseAnnotations(null)).toEqual([]);

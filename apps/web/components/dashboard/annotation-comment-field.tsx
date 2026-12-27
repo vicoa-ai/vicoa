@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowUp, Check } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { Kbd } from '@/components/ui/kbd';
@@ -52,7 +52,9 @@ export function AnnotationCommentField({
   onChange,
   onSubmit,
   submitLabel,
+  label = 'Comment on the selected text',
   sendable = false,
+  action,
   compact = false,
   className,
 }: {
@@ -62,7 +64,10 @@ export function AnnotationCommentField({
   onSubmit: (send: boolean) => void;
   /** What ⏎ does, e.g. "Add" or "Save"; names the button and its tooltip row. */
   submitLabel: string;
+  label?: string;
   sendable?: boolean;
+  /** Shown beside the submit button. */
+  action?: ReactNode;
   /** The smaller size used inside the annotation list. */
   compact?: boolean;
   className?: string;
@@ -135,7 +140,7 @@ export function AnnotationCommentField({
           submit(e);
         }}
         placeholder="Add optional comment ..."
-        aria-label="Comment on the selected text"
+        aria-label={label}
         className={cn(
           'custom-scrollbar resize-none bg-transparent outline-none placeholder:text-muted-foreground/60',
           compact ? 'text-xs' : 'text-sm',
@@ -145,8 +150,13 @@ export function AnnotationCommentField({
       />
       {/* `contents` on one line, its own right-aligned row once wrapped: the
           button keeps its place in the tree, so switching never remounts it. */}
-      <div className={multiline ? 'flex justify-end' : 'contents'}>
+      <div className={multiline ? 'flex items-center justify-end gap-2' : 'contents'}>
         <TooltipProvider delayDuration={200}>
+          {action && (
+            <div className="flex shrink-0" onMouseDown={(event) => event.preventDefault()}>
+              {action}
+            </div>
+          )}
           <Tooltip>
             <TooltipTrigger asChild>
               <button
