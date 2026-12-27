@@ -14,6 +14,7 @@ import {
 import { useRouter } from 'next/navigation';
 import {
   ChevronDown,
+  Clock,
   FileDiff,
   Files as FilesIcon,
   Globe,
@@ -576,9 +577,11 @@ function TabButton({
         }
       }}
       className={cn(
-        'group/tab flex h-8 min-w-[4.5rem] max-w-[15rem] items-center rounded-md font-mono text-xs transition-colors',
-        // The tab being looked at keeps its width; the others narrow first.
-        active ? 'shrink-0 bg-foreground/[0.06] text-foreground' : 'text-muted-foreground hover:text-foreground',
+        'group/tab flex h-8 max-w-[15rem] items-center rounded-md font-mono text-xs transition-colors',
+        // The others narrow first, then the tab being looked at, before any scrolls off.
+        active
+          ? 'min-w-28 shrink bg-foreground/[0.06] text-foreground'
+          : 'min-w-[6.25rem] shrink-[1000] text-muted-foreground hover:text-foreground',
         drag.isDragging && 'hidden',
       )}
     >
@@ -840,6 +843,7 @@ function useOpeners(group: Group) {
     openChanges: () => open({ kind: 'changes' }),
     openFiles: () => open({ kind: 'files' }),
     openTasks: () => open({ kind: 'tasks' }),
+    openHistory: () => open({ kind: 'history' }),
     openTerminal: () => ws.newTerminal(group.id, { here: true }),
     openBrowser: () => ws.newBrowser(group.id, { here: true }),
     openTask: (taskId: string) => open({ kind: 'task', taskId }),
@@ -899,6 +903,10 @@ function PlusMenu({ group }: { group: Group }) {
           <ListTodo className="h-4 w-4 text-muted-foreground" />
           Tasks
           <ShortcutKeys id="open-tasks" />
+        </DropdownMenuItem>
+        <DropdownMenuItem className="cursor-pointer gap-2" onSelect={o.openHistory}>
+          <Clock className="h-4 w-4 text-muted-foreground" />
+          History
         </DropdownMenuItem>
         {o.folder && (
           <DropdownMenuItem className="cursor-pointer gap-2" onSelect={o.openChanges}>
@@ -1031,9 +1039,11 @@ const TILE_REM = 8.5;
 const TILE_GAP_REM = 1;
 
 /** How many tiles a row of the empty side panel holds, at most: rows as
- *  even as they go (four as two and two, five as three and two). */
+ *  even as they go (four as two and two, five as three and two, seven as
+ *  four and three). */
 function tileColumns(count: number): number {
-  return count === 4 ? 2 : Math.min(Math.max(count, 1), 3);
+  if (count === 4) return 2;
+  return count > 6 ? 4 : Math.min(Math.max(count, 1), 3);
 }
 
 function EmptySideGroup({ group }: { group: Group }) {
@@ -1046,6 +1056,7 @@ function EmptySideGroup({ group }: { group: Group }) {
     o.canUseTerminal && <OpenTile key="terminal" icon={<TerminalIcon />} label="Terminal" onClick={o.openTerminal} />,
     o.canUseBrowser && <OpenTile key="browser" icon={<Globe />} label="Browser" onClick={o.openBrowser} />,
     <OpenTile key="tasks" icon={<ListTodo />} label="Tasks" onClick={o.openTasks} />,
+    <OpenTile key="history" icon={<Clock />} label="History" onClick={o.openHistory} />,
     o.folder && <OpenTile key="changes" icon={<FileDiff />} label="Changes" onClick={o.openChanges} />,
   ].filter((tile): tile is React.JSX.Element => Boolean(tile));
   const columns = tileColumns(tiles.length);

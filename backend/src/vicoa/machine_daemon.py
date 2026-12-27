@@ -1510,6 +1510,11 @@ class MachineDaemon:
         agents' past sessions on this machine by project. An old daemon omits it
         and every import entry stays hidden.
 
+        `session-history` tells the client the `read-local-session` RPC is
+        routable here and that `list-local-sessions` takes `all_projects`: the
+        app's History can list the sessions on this machine that aren't in Vicoa
+        yet and open one. An old daemon omits it and History leaves them out.
+
         `system-prompt` tells the client this daemon forwards the spawn-metadata
         `system_prompt` to the agent, so an agent profile carrying custom
         instructions can be offered for this machine. This one matters more than
@@ -1536,6 +1541,7 @@ class MachineDaemon:
             "agent-models-refresh",
             "agent-status",
             "session-import",
+            "session-history",
             # Only where some agent has a pinned build for this host: an
             # Install button that can only answer unsupported_platform would
             # replace the install command that works.
@@ -2906,6 +2912,8 @@ class MachineDaemon:
             return self.list_local_sessions_rpc(frame.get("params") or {})
         if method == "list-local-projects":
             return self.list_local_projects_rpc(frame.get("params") or {})
+        if method == "read-local-session":
+            return self.read_local_session_rpc(frame.get("params") or {})
         if method == "import-local-session":
             return self.import_local_session_rpc(frame.get("params") or {})
         if method == "list-files":
@@ -3192,6 +3200,7 @@ class MachineDaemon:
             "prewarm-session",
             "list-local-sessions",
             "list-local-projects",
+            "read-local-session",
             "import-local-session",
             "list-files",
             "read-file",
@@ -3763,16 +3772,18 @@ class MachineDaemon:
         already is (`vicoa_instance_id`), if any. See `vicoa.local_sessions`.
 
         With `project_id`, every session that would join that project and isn't
-        in Vicoa yet, unpaged; the other params don't apply.
+        in Vicoa yet, unpaged; with `all_projects`, the same for every project,
+        each session naming its own. The other params don't apply.
         """
         from vicoa import local_sessions
 
-        project_id = params.get("project_id")
-        if isinstance(project_id, str) and project_id:
+        raw_project = params.get("project_id")
+        project_id = raw_project if isinstance(raw_project, str) else None
+        if project_id or params.get("all_projects") is True:
             return self._with_import_client(
                 "Couldn't list the sessions",
-                lambda client, machine_id: local_sessions.list_project_sessions(
-                    client, machine_id, project_id
+                lambda client, machine_id: local_sessions.list_pending_sessions(
+                    client, machine_id, project_id or None
                 ),
             )
         agent = params.get("agent")
@@ -3838,6 +3849,33 @@ class MachineDaemon:
                 client, machine_id, limit=limit
             ),
         )
+
+    def read_local_session_rpc(self, params: dict[str, Any]) -> dict[str, Any]:
+        """Handle `read-local-session`: one page of a native session's messages,
+        to show it before it is imported. Nothing is stored on the server.
+        `before` is the `index` of the oldest message already shown; without it
+        the answer also names the Vicoa session this one already is, if any."""
+        from vicoa import local_sessions
+
+        agent = params.get("agent")
+        native_id = params.get("native_id")
+        before = params.get("before")
+        if not isinstance(agent, str) or not isinstance(native_id, str):
+            return {"error": "agent and native_id are required"}
+        try:
+            page = local_sessions.read_local_session(
+                agent, native_id, before=before if isinstance(before, int) else None
+            )
+        except local_sessions.LocalSessionError as exc:
+            return {"error": str(exc)}
+        if self.machine_id and before is None:
+            client = self._import_client()
+            try:
+                local_sessions.mark_linked(client, self.machine_id, [page["session"]])
+            finally:
+                client.close()
+            page["vicoa_instance_id"] = page["session"]["vicoa_instance_id"]
+        return page
 
     def import_local_session_rpc(self, params: dict[str, Any]) -> dict[str, Any]:
         """Handle `import-local-session`: turn one native session into a Vicoa

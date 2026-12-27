@@ -1,3 +1,4 @@
+from datetime import datetime
 from enum import Enum
 from uuid import UUID
 import json
@@ -52,6 +53,8 @@ from ..models import (
     AgentInstanceResponse,
     AgentTypeOverview,
     MessageResponse,
+    SessionHistoryItem,
+    SessionHistoryResponse,
     UserMessageRequest,
     InstanceShareCreateRequest,
     InstanceShareResponse,
@@ -67,6 +70,7 @@ from shared.websocket import (
 )
 from shared.websocket.protocol import watcher_room
 from ..broadcast_bridge import post_broadcast
+from ..db.history_queries import list_session_history, session_history_agents
 from ..db.queries import (
     bind_attachments_to_message,
     cancel_user_message,
@@ -144,6 +148,49 @@ def list_all_agent_instances(
         limit=limit,
         offset=offset,
         has_more=offset + len(instances) < total,
+    )
+
+
+def _parse_history_cursor(cursor: str) -> tuple[datetime, UUID]:
+    active_at, _, instance_id = cursor.partition("_")
+    try:
+        return datetime.fromisoformat(active_at), UUID(instance_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid cursor") from exc
+
+
+@router.get("/agent-instances/history", response_model=SessionHistoryResponse)
+def list_agent_instance_history(
+    limit: int = Query(default=50, ge=1, le=100),
+    cursor: str | None = Query(default=None, max_length=100),
+    project_id: UUID | None = Query(default=None),
+    q: str = Query(default="", max_length=200),
+    agent: list[str] = Query(default=[], max_length=20),
+    archived_only: bool = Query(default=False),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> SessionHistoryResponse:
+    """The caller's own sessions, open and archived, last active first.
+
+    `agent` takes agent names as `agents` in the response lists them, and may
+    repeat.
+    """
+    items, next_position = list_session_history(
+        db,
+        current_user.id,
+        limit=limit,
+        before=_parse_history_cursor(cursor) if cursor else None,
+        project_id=project_id,
+        query=q,
+        agents=agent,
+        archived_only=archived_only,
+    )
+    return SessionHistoryResponse(
+        items=[SessionHistoryItem.model_validate(item) for item in items],
+        next_cursor=f"{next_position[0].isoformat()}_{next_position[1]}"
+        if next_position
+        else None,
+        agents=session_history_agents(db, current_user.id),
     )
 
 

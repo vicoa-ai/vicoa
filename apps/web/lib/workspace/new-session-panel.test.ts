@@ -42,6 +42,19 @@ describe('the new-session panel', () => {
     expect(keys(panel)).toEqual(['files']);
   });
 
+  it('shows a session beside History, one at a time while only looking', () => {
+    const session = (instanceId: string): TabRef => ({ kind: 'session', instanceId });
+    let panel = fixPanel(openTab(emptyPanel(false), { kind: 'history' }));
+    panel = fixPanel(openTab(panel, session('a'), { preview: true }));
+    panel = fixPanel(openTab(panel, session('b'), { preview: true }));
+    expect(keys(panel)).toEqual(['history', 'session:b']);
+    const [group] = allGroups(panel.root);
+    panel = fixPanel(closeTab(panel, group.tabs[1].id));
+    expect(keys(panel)).toEqual(['history']);
+    expect(allGroups(panel.root)[0].activeTabId).toBe(group.tabs[0].id);
+    expect(sideVisible(panel)).toBe(true);
+  });
+
   const COMPOSER_OUTSIDE_LAYOUT = 'composer';
   const terminal = (terminalId: string): TabRef => ({ kind: 'terminal', terminalId });
   const groupKeys = (layout: WorkspaceLayout): string[][] =>

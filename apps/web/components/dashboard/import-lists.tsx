@@ -15,6 +15,7 @@ import { StartEllipsisText } from '@/components/ui/start-ellipsis-text';
 import { TextSwap } from '@/components/ui/swap';
 import {
   agoLabel,
+  importKey,
   projectSummary,
   sessionsLabel,
   splitByAge,
@@ -208,10 +209,6 @@ export function ImportProjectList({
   );
 }
 
-export function sessionKey(session: ImportableSession): string {
-  return `${session.machineId}:${session.agent}:${session.nativeId}`;
-}
-
 export function ImportSessionList({
   sessions,
   selected,
@@ -232,7 +229,7 @@ export function ImportSessionList({
   return (
     <ListFrame
       label={picker ?? sessionsLabel(sessions.length)}
-      ids={sessions.map(sessionKey)}
+      ids={sessions.map(importKey)}
       typing={typing}
       selected={selected}
       onChange={onChange}
@@ -242,7 +239,7 @@ export function ImportSessionList({
       )}
       <div className="divide-y divide-border/50">
         {sessions.map((session) => {
-          const key = sessionKey(session);
+          const key = importKey(session);
           return (
             <label
               key={key}

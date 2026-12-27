@@ -9,7 +9,6 @@ import {
   ImportButton,
   ImportProjectList,
   ImportSessionList,
-  sessionKey,
 } from '@/components/dashboard/import-lists';
 import { Button } from '@/components/ui/button';
 import {
@@ -27,6 +26,7 @@ import { useProjectPick } from '@/lib/hooks/use-project-pick';
 import { machineDisplayName } from '@/lib/machine-display';
 import {
   ALL_AGENTS,
+  importKey,
   isPicked,
   listImportableProjects,
   listImportableSessions,
@@ -190,7 +190,7 @@ function SessionPicker({
     (session) => isPicked(pick, session.agent) && matchesSearch(session, search),
   );
   // Also the ticked ones a filter hides: ticking and searching on add up.
-  const picked = sessions.filter((session) => selected.has(sessionKey(session)));
+  const picked = sessions.filter((session) => selected.has(importKey(session)));
   const spansMachines = new Set(sessions.map((session) => session.machineId)).size > 1;
   const nameOf = (machineId: string) =>
     machineDisplayName(machines.find((m) => m.machine_id === machineId) ?? { machine_id: machineId });

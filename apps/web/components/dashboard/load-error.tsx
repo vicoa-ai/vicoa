@@ -10,14 +10,15 @@ const MIN_BUSY_MS = 500;
 export function LoadError({
   title,
   failure,
+  reason = loadFailureReason(failure, navigator.onLine),
   onRetry,
 }: {
   title: string;
   failure: LoadFailure;
+  reason?: string;
   onRetry: () => Promise<void>;
 }) {
   const [retrying, setRetrying] = useState(false);
-  const reason = loadFailureReason(failure, navigator.onLine);
 
   const retryNow = async () => {
     setRetrying(true);

@@ -7,7 +7,13 @@
 import { useSyncExternalStore } from 'react';
 
 import { trackSessionsImported, type SessionImportEntry } from '@/lib/desktop-telemetry';
-import { DaemonError, importSession, sessionsLabel, type ImportItem } from '@/lib/session-import';
+import {
+  DaemonError,
+  importKey,
+  importSession,
+  sessionsLabel,
+  type ImportItem,
+} from '@/lib/session-import';
 import { toast } from '@/lib/toast';
 
 export interface ImportProgress {
@@ -45,18 +51,37 @@ function publish(next: ImportProgress | null): void {
   for (const listener of listeners) listener();
 }
 
-function keyOf(item: ImportItem): string {
-  return `${item.machineId}:${item.agent}:${item.nativeId}`;
+export type ImportState = { phase: 'importing' } | { phase: 'done'; instanceId: string };
+
+let stateByImportKey: ReadonlyMap<string, ImportState> = new Map();
+const stateListeners = new Set<() => void>();
+
+function setImportState(item: ImportItem, state: ImportState | null): void {
+  const next = new Map(stateByImportKey);
+  if (state) next.set(importKey(item), state);
+  else next.delete(importKey(item));
+  stateByImportKey = next;
+  for (const listener of stateListeners) listener();
 }
 
-async function importWithRetry(item: ImportItem): Promise<Error | null> {
+async function importWithRetry(item: ImportItem): Promise<string | Error> {
+  setImportState(item, { phase: 'importing' });
   for (let attempt = 1; ; attempt += 1) {
     try {
-      await importSession(item);
-      return null;
+      const instanceId = await importSession(item);
+      setImportState(item, { phase: 'done', instanceId });
+      return instanceId;
     } catch (error) {
-      if (error instanceof DaemonError) return error;
-      if (attempt === 2) return new Error('The import never got through', { cause: error });
+      const failure =
+        error instanceof DaemonError
+          ? error
+          : attempt === 2
+            ? new Error('The import never got through', { cause: error })
+            : null;
+      if (failure) {
+        setImportState(item, null);
+        return failure;
+      }
       // Safe to send twice: the server returns the session the first one made.
       await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
     }
@@ -84,10 +109,10 @@ function finish(): void {
 async function run(): Promise<void> {
   running += 1;
   for (let next = waiting.shift(); next; next = waiting.shift()) {
-    const failure = await importWithRetry(next.item);
+    const result = await importWithRetry(next.item);
     const outcome = outcomes.get(next.entry) ?? { imported: 0, failures: [] };
-    if (failure === null) outcome.imported += 1;
-    else outcome.failures.push(failure);
+    if (result instanceof Error) outcome.failures.push(result);
+    else outcome.imported += 1;
     outcomes.set(next.entry, outcome);
     if (progress) publish({ ...progress, done: progress.done + 1 });
   }
@@ -97,9 +122,12 @@ async function run(): Promise<void> {
 
 export function startImport(items: ImportItem[], entry: SessionImportEntry): void {
   const idle = running === 0;
-  const added = items.filter((item) => !known.has(keyOf(item)));
+  const added = items.filter((item) => !known.has(importKey(item)));
   if (added.length === 0) return;
-  for (const item of added) known.add(keyOf(item));
+  for (const item of added) {
+    known.add(importKey(item));
+    setImportState(item, { phase: 'importing' });
+  }
   waiting.push(...added.map((item) => ({ item, entry })));
   clearTimeout(leaveTimer);
   publish(
@@ -108,6 +136,29 @@ export function startImport(items: ImportItem[], entry: SessionImportEntry): voi
       : { ...progress, total: progress.total + added.length },
   );
   while (running < CONCURRENCY && waiting.length > 0) void run();
+}
+
+export async function importNow(item: ImportItem, entry: SessionImportEntry): Promise<string> {
+  const result = await importWithRetry(item);
+  const failed = result instanceof Error;
+  trackSessionsImported(entry, failed ? 0 : 1, failed ? 1 : 0);
+  if (failed) throw result;
+  return result;
+}
+
+export function getImportStates(): ReadonlyMap<string, ImportState> {
+  return stateByImportKey;
+}
+
+function subscribeImportStates(listener: () => void): () => void {
+  stateListeners.add(listener);
+  return () => {
+    stateListeners.delete(listener);
+  };
+}
+
+export function useImportStates(): ReadonlyMap<string, ImportState> {
+  return useSyncExternalStore(subscribeImportStates, getImportStates, getImportStates);
 }
 
 export function getImportProgress(): ImportProgress | null {

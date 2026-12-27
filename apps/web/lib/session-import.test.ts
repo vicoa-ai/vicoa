@@ -19,6 +19,7 @@ import {
   parseSessions,
   projectsOfAgents,
   projectSummary,
+  readLocalSession,
   SESSIONS_PER_PROJECT,
   sessionsToImport,
   splitByAge,
@@ -117,15 +118,42 @@ describe('parseSessions', () => {
         {
           sessions: [
             { agent: 'claude', native_id: 'a', title: '', updated_at: '2026-06-15T12:00:00Z' },
-            { agent: 'codex', native_id: 'b', title: 'Fix the cart', app: 'Orca' },
+            {
+              agent: 'codex',
+              native_id: 'b',
+              title: 'Fix the cart',
+              app: 'Orca',
+              project_id: 'p1',
+              project_name: 'storefront',
+              project_dir: '/work/storefront',
+            },
             { native_id: 'no agent' },
           ],
         },
         'm1',
       ),
     ).toEqual([
-      { machineId: 'm1', agent: 'claude', nativeId: 'a', title: 'Untitled session', app: null, updatedAt: NOW },
-      { machineId: 'm1', agent: 'codex', nativeId: 'b', title: 'Fix the cart', app: 'Orca', updatedAt: 0 },
+      {
+        machineId: 'm1',
+        agent: 'claude',
+        nativeId: 'a',
+        title: 'Untitled session',
+        app: null,
+        updatedAt: NOW,
+        projectId: null,
+        projectName: null,
+      },
+      {
+        machineId: 'm1',
+        agent: 'codex',
+        nativeId: 'b',
+        title: 'Fix the cart',
+        app: 'Orca',
+        updatedAt: 0,
+        projectId: 'p1',
+        projectName: 'storefront',
+        projectDir: '/work/storefront',
+      },
     ]);
   });
 });
@@ -145,11 +173,53 @@ describe('asking the daemon', () => {
 
   it('sends the project folder with an import only when it knows one', async () => {
     callRpc.mockResolvedValue({ agent_instance_id: 'i1' });
-    await importSession({ machineId: 'm1', agent: 'claude', nativeId: 'a', projectDir: '/w' });
+    expect(await importSession({ machineId: 'm1', agent: 'claude', nativeId: 'a', projectDir: '/w' })).toBe('i1');
     await importSession({ machineId: 'm1', agent: 'claude', nativeId: 'a' });
     expect(callRpc.mock.calls.map((call) => call[2])).toEqual([
       { agent: 'claude', native_id: 'a', project_dir: '/w' },
       { agent: 'claude', native_id: 'a' },
+    ]);
+  });
+
+  it('reads a session a page at a time', async () => {
+    callRpc.mockResolvedValue({
+      session: { title: 'Fix the cart', cwd: '/work/storefront' },
+      config: { model: 'claude-opus-5-6' },
+      messages: [
+        { index: 4, sender: 'user', content: 'Hi', created_at: '2026-06-15T12:00:00Z' },
+        {
+          index: 5,
+          sender: 'agent',
+          content: 'Hello',
+          created_at: '2026-06-15T12:00:01Z',
+          message_metadata: { tool: 'Read' },
+        },
+      ],
+      has_more: true,
+      vicoa_instance_id: null,
+    });
+    const item = { machineId: 'm1', agent: 'claude', nativeId: 'a', projectDir: '/w' };
+    expect(await readLocalSession(item)).toEqual({
+      title: 'Fix the cart',
+      cwd: '/work/storefront',
+      config: { model: 'claude-opus-5-6' },
+      messages: [
+        { index: 4, sender: 'user', content: 'Hi', createdAt: '2026-06-15T12:00:00Z', metadata: null },
+        {
+          index: 5,
+          sender: 'agent',
+          content: 'Hello',
+          createdAt: '2026-06-15T12:00:01Z',
+          metadata: { tool: 'Read' },
+        },
+      ],
+      hasOlder: true,
+      instanceId: null,
+    });
+    await readLocalSession(item, 4);
+    expect(callRpc.mock.calls).toEqual([
+      ['m1', 'read-local-session', { agent: 'claude', native_id: 'a' }],
+      ['m1', 'read-local-session', { agent: 'claude', native_id: 'a', before: 4 }],
     ]);
   });
 
@@ -212,6 +282,8 @@ describe('matchesSearch', () => {
     title: 'Fix the cart total',
     app: 'T3 Code',
     updatedAt: NOW,
+    projectId: null,
+    projectName: null,
   };
 
   it('finds words of the title and the app, in any order', () => {

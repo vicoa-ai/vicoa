@@ -10,6 +10,9 @@ import { getRpcClient } from '@/lib/ws-client';
 
 export const SESSION_IMPORT_CAPABILITY = 'session-import';
 
+/** Listing every project's sessions and reading one before it is imported. */
+export const SESSION_HISTORY_CAPABILITY = 'session-history';
+
 export function machineSupportsSessionImport(machine: MachineCapabilitySource): boolean {
   return machineHasCapability(machine, SESSION_IMPORT_CAPABILITY);
 }
@@ -19,12 +22,20 @@ export function canImportFrom(machine: MachineSummary, now: number = Date.now())
   return isMachineOnline(machine, now) && machineSupportsSessionImport(machine);
 }
 
+export function canShowLocalSessionsOf(machine: MachineSummary, now: number = Date.now()): boolean {
+  return isMachineOnline(machine, now) && machineHasCapability(machine, SESSION_HISTORY_CAPABILITY);
+}
+
 export interface ImportItem {
   machineId: string;
   agent: string;
   nativeId: string;
   /** The folder its project is linked to if the import creates that project. */
   projectDir?: string;
+}
+
+export function importKey({ machineId, agent, nativeId }: ImportItem): string {
+  return `${machineId}:${agent}:${nativeId}`;
 }
 
 export interface ProjectAgent {
@@ -50,6 +61,9 @@ export interface ImportableSession extends ImportItem {
   title: string;
   app: string | null;
   updatedAt: number;
+  /** The project it would join: null when the import would create it. */
+  projectId: string | null;
+  projectName: string | null;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -114,6 +128,9 @@ export function parseSessions(result: Record<string, unknown>, machineId: string
         title: text(raw.title) || 'Untitled session',
         app: text(raw.app) || null,
         updatedAt: timeOf(raw.updated_at),
+        projectId: text(raw.project_id) || null,
+        projectName: text(raw.project_name) || null,
+        ...(text(raw.project_dir) ? { projectDir: text(raw.project_dir) } : {}),
       },
     ];
   });
@@ -146,10 +163,65 @@ export async function listImportableSessions(
   return parseSessions(unwrap(result), machineId);
 }
 
+export async function listAllImportableSessions(machineId: string): Promise<ImportableSession[]> {
+  const result = await getRpcClient(machineId).callRpc(machineId, 'list-local-sessions', {
+    all_projects: true,
+  });
+  return parseSessions(unwrap(result), machineId);
+}
+
+export interface LocalMessage {
+  /** Counted from the session's first message. */
+  index: number;
+  sender: 'user' | 'agent';
+  content: string;
+  createdAt: string;
+  metadata: Record<string, unknown> | null;
+}
+
+export interface LocalTranscript {
+  title: string;
+  cwd: string | null;
+  /** What it last ran with, in the agent's own ids. */
+  config: Record<string, unknown>;
+  messages: LocalMessage[];
+  hasOlder: boolean;
+  /** The Vicoa session it already is. */
+  instanceId: string | null;
+}
+
+export function parseTranscript(result: Record<string, unknown>): LocalTranscript {
+  const session = isRecord(result.session) ? result.session : {};
+  return {
+    title: text(session.title) || 'Untitled session',
+    cwd: text(session.cwd) || null,
+    config: isRecord(result.config) ? result.config : {},
+    messages: records(result.messages).map((raw) => ({
+      index: Number(raw.index) || 0,
+      sender: raw.sender === 'user' ? 'user' : 'agent',
+      content: text(raw.content),
+      createdAt: text(raw.created_at),
+      metadata: isRecord(raw.message_metadata) ? raw.message_metadata : null,
+    })),
+    hasOlder: result.has_more === true,
+    instanceId: text(result.vicoa_instance_id) || null,
+  };
+}
+
+/** The newest messages, or the ones before the message numbered `before`. */
+export async function readLocalSession(item: ImportItem, before?: number): Promise<LocalTranscript> {
+  const result = await getRpcClient(item.machineId).callRpc(item.machineId, 'read-local-session', {
+    agent: item.agent,
+    native_id: item.nativeId,
+    ...(before === undefined ? {} : { before }),
+  });
+  return parseTranscript(unwrap(result));
+}
+
 /** The server gives the daemon 120 s for one import (`shared/websocket/rpc.py`). */
 const IMPORT_TIMEOUT_MS = 125_000;
 
-export async function importSession(item: ImportItem): Promise<void> {
+export async function importSession(item: ImportItem): Promise<string> {
   const result = await getRpcClient(item.machineId).callRpc(
     item.machineId,
     'import-local-session',
@@ -160,7 +232,7 @@ export async function importSession(item: ImportItem): Promise<void> {
     },
     IMPORT_TIMEOUT_MS,
   );
-  unwrap(result);
+  return text(unwrap(result).agent_instance_id);
 }
 
 export function sessionCount(project: ImportableProject): number {

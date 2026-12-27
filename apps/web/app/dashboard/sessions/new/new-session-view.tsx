@@ -172,7 +172,8 @@ import {
 } from '@/lib/chat-annotations';
 import { postInstanceMessage } from '@/lib/agent-instance-api';
 import { toast, type ToastOptions } from '@/lib/toast';
-import { MAX_ATTACHMENTS_PER_MESSAGE, MAX_ATTACHMENT_BYTES, type ChatUploadedAttachment } from '@/components/chat-input';
+import { uploadAttachment } from '@/lib/attachment-upload';
+import { MAX_ATTACHMENTS_PER_MESSAGE, MAX_ATTACHMENT_BYTES } from '@/components/chat-input';
 import { formatFileSize } from '@/components/chat-attachments';
 import { ChevronRight, GitBranch, File as FileIcon } from 'lucide-react';
 
@@ -257,13 +258,7 @@ function markSessionSetupCommands(
  * made it through rather than failing the (already created) session. */
 async function uploadImageAttachment(instanceId: string, file: File): Promise<string | null> {
   try {
-    const formData = new FormData();
-    formData.append('agent_instance_id', instanceId);
-    formData.append('file', file);
-    const response = await fetch('/api/attachments', { method: 'POST', body: formData });
-    if (!response.ok) throw new Error(`upload failed (${response.status})`);
-    const meta = (await response.json()) as ChatUploadedAttachment;
-    return meta.id;
+    return (await uploadAttachment(instanceId, file)).id;
   } catch (error) {
     console.error('Attachment upload failed:', error);
     return null;
@@ -399,7 +394,6 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
   const urlParams = useSearchParams();
   const searchParams = embed?.params ?? urlParams;
   const draftKey = embed?.draftKey;
-  const windowInputs = embed ? embed.focused : true;
   const onStartedRef = useRef(embed?.onStarted);
   onStartedRef.current = embed?.onStarted;
   const embedded = embed !== undefined;
@@ -679,6 +673,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
   );
   const panelRef = useRef(panel);
   panelRef.current = panel;
+  const windowInputs = embed ? embed.focused : !panel.sessionInUse;
 
   // The catalog the picker renders: base catalog with the selected machine's
   // cached models/modes merged in (falls back to base when nothing is cached),
@@ -2482,6 +2477,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
   // files" affordance — so a drop never lands where it can't be sent.
   const drop = useComposerDropZone({
     enabled: canSubmit,
+    inUse: windowInputs,
     onDropFiles: ({ files, folderPaths }) => {
       if (folderPaths.length > 0) addDroppedFolderRefs(folderPaths);
       if (files.length > 0) addPickedFiles(files);

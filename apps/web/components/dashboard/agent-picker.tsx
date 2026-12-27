@@ -17,7 +17,7 @@ import { ALL_AGENTS, togglePick, type AgentPick } from '@/lib/session-import';
 
 const ITEM_CLASS = 'cursor-pointer text-xs';
 
-function labelOf(agent: string): string {
+export function agentLabelOf(agent: string): string {
   return agentById(AGENT_CATALOG_FALLBACK, agent)?.label ?? customAgentLabel(agent);
 }
 
@@ -33,14 +33,14 @@ export function AgentPicker({
   const picked = agents.filter((agent) => pick.has(agent));
   const only = picked.length === 1 ? picked[0] : null;
   const label = only
-    ? labelOf(only)
+    ? agentLabelOf(only)
     : picked.length === 0
       ? 'All agents'
       : `${picked.length} agents`;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        title={picked.length > 1 ? picked.map(labelOf).join(', ') : undefined}
+        title={picked.length > 1 ? picked.map(agentLabelOf).join(', ') : undefined}
         className="-ml-1.5 flex h-6 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-foreground outline-none transition-colors hover:bg-foreground/[0.06] focus-visible:ring-1 focus-visible:ring-ring data-[state=open]:bg-foreground/[0.08]"
       >
         {only && <AgentTypeIcon agentTypeName={only} size={14} whiteForOpenAI />}
@@ -66,7 +66,7 @@ export function AgentPicker({
             className={ITEM_CLASS}
           >
             <AgentTypeIcon agentTypeName={agent} size={14} whiteForOpenAI />
-            {labelOf(agent)}
+            {agentLabelOf(agent)}
           </DropdownMenuCheckboxItem>
         ))}
       </DropdownMenuContent>

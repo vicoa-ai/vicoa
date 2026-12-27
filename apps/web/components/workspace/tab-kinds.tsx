@@ -2,6 +2,7 @@
 
 import type { ComponentType } from 'react';
 import {
+  Clock,
   FileDiff,
   Files as FilesIcon,
   ListTodo,
@@ -11,23 +12,19 @@ import {
 } from 'lucide-react';
 import { AutomationIcon } from '@/components/dashboard/automation-icon';
 import { AgentTypeIcon } from '@/components/dashboard/agent-type-icon';
-import { getSessionTitle } from '@/components/dashboard/session-display';
-import { WorkingSpinner } from '@/components/dashboard/working-spinner';
 import { PrincipalAvatar } from '@/components/ui/principal-avatar';
 import { FileTypeIcon } from '@/components/files-git-panel/file-type-icon';
 import { gitStatusColor } from '@/components/files-git-panel/files-tab';
 import { basename } from '@/components/files-git-panel/panel-parts';
-import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
-import { useMessageStoreEntry } from '@/lib/hooks/use-message-store-entry';
-import { useNow } from '@/lib/hooks/use-session-liveness';
-import { isReachable, resolveLiveState } from '@/lib/session-liveness';
-import { isWithinResumeGrace } from '@/lib/session-resume';
 import { useReferenceInfo } from '@/lib/use-reference-info';
-import { agentPrincipal, useAgentProfiles } from '@/lib/use-agent-profiles';
+import { agentPrincipal } from '@/lib/use-agent-profiles';
 import type { Tab, TabKind, TabRef } from '@/lib/workspace/layout';
 import { cn } from '@/lib/utils';
 import { BrowserLabel, BrowserTabBody } from './browser-tab';
+import { HistoryTabBody } from './history-tab';
+import { LocalSessionTabBody } from './local-session-tab';
 import { NewChatTabBody } from './new-chat';
+import { SessionMarks } from './session-marks';
 import {
   AutomationTabBody,
   ChangesTabBody,
@@ -39,6 +36,7 @@ import {
   TerminalTabBody,
 } from './tab-bodies';
 import { TasksTabBody } from './tasks-tab';
+import { useSessionLabel } from './use-session-label';
 import { useWorkspace } from './workspace-context';
 
 export interface TabBodyProps {
@@ -65,49 +63,9 @@ export interface TabKindDef {
 
 const ICON = 'h-3.5 w-3.5 shrink-0 text-muted-foreground';
 
-/** What the sidebar would call a session: its name, else its folder, else the
- *  agent. */
-export function useSessionLabel(instanceId: string) {
-  const entry = useMessageStoreEntry(instanceId);
-  const { recentInstances } = useAgentDashboard();
-  const listed = recentInstances.find((r) => r.id === instanceId) ?? null;
-  const row = entry?.instance ?? listed;
-  const agentTypeName = row?.agent_type_name ?? null;
-  // The sidebar row's title, so a chat reads the same in both places: its
-  // name, else its latest message. The list row carries the latest message;
-  // the loaded chat, a rename made in it. A session the sidebar doesn't list
-  // has no row to match, and reads as its folder.
-  const folder = row?.project ? basename(row.project.replace(/\/+$/, '')) : '';
-  const title = listed
-    ? getSessionTitle({ ...listed, name: row?.name || listed.name })
-    : row?.name || folder || agentTypeName || 'Code agent';
-  // Status as the sidebar shows it: the list row takes live updates for every
-  // session, the loaded chat only for those on screen.
-  const statusRow = listed ?? entry?.instance ?? null;
-  const now = useNow();
-  const live = isWithinResumeGrace(instanceId, now) ? 'live' : resolveLiveState(statusRow, undefined, now);
-  // Someone else's session: waiting on its owner, not on us.
-  const foreign = !!listed?.owner || entry?.instance?.is_owner === false;
-  // A session started from a saved agent wears that agent's face.
-  const { byId: profiles } = useAgentProfiles();
-  const profileId = row?.agent_profile_id ?? null;
-  return {
-    title,
-    agentTypeName,
-    profile: profileId ? (profiles.get(profileId) ?? null) : null,
-    pinned: !!row?.pinned_at,
-    working: statusRow?.status === 'ACTIVE' && isReachable(live),
-    unread: statusRow?.status === 'AWAITING_INPUT' && !foreign,
-  };
-}
-
 function ChatLabel({ tab, titleMode }: TabLabelProps) {
   const instanceId = tab.ref.kind === 'chat' || tab.ref.kind === 'session' ? tab.ref.instanceId : '';
   const { title, agentTypeName, profile, pinned, working, unread } = useSessionLabel(instanceId);
-  // As a title the chat reads as its header always has; as a tab it shows
-  // what the sidebar row would, after the title: working, or waiting with a
-  // blue dot.
-  const status = !titleMode;
   return (
     <>
       {profile ? (
@@ -121,15 +79,8 @@ function ChatLabel({ tab, titleMode }: TabLabelProps) {
         <AgentTypeIcon agentTypeName={agentTypeName} size={14} whiteForOpenAI />
       )}
       {pinned && <Pin className={ICON} />}
-      <span className="min-w-0 truncate">{title}</span>
-      {status && working && (
-        <span className="flex shrink-0 text-muted-foreground" aria-label="Working" title="Working">
-          <WorkingSpinner size={13} />
-        </span>
-      )}
-      {status && !working && unread && (
-        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-sky-400" aria-label="Awaiting input" title="Awaiting input" />
-      )}
+      <span className={cn('min-w-0 truncate', tab.preview && 'italic')}>{title}</span>
+      {!titleMode && <SessionMarks working={working} unread={unread} />}
     </>
   );
 }
@@ -205,6 +156,25 @@ function TasksLabel() {
   );
 }
 
+function HistoryLabel() {
+  return (
+    <>
+      <Clock className={ICON} />
+      <span className="min-w-0 truncate">History</span>
+    </>
+  );
+}
+
+function LocalSessionLabel({ tab }: TabLabelProps) {
+  if (tab.ref.kind !== 'local-session') return null;
+  return (
+    <>
+      <AgentTypeIcon agentTypeName={tab.ref.agent} size={14} whiteForOpenAI />
+      <span className={cn('min-w-0 truncate', tab.preview && 'italic')}>{tab.ref.title}</span>
+    </>
+  );
+}
+
 function TaskLabel({ tab }: TabLabelProps) {
   const { info } = useReferenceInfo('task', tab.ref.kind === 'task' ? tab.ref.taskId : '');
   return (
@@ -240,6 +210,8 @@ export const TAB_KINDS: Record<TabKind, TabKindDef> = {
   task: { Label: TaskLabel, Body: TaskTabBody },
   automation: { Label: AutomationLabel, Body: AutomationTabBody },
   session: { Label: ChatLabel, Body: SessionTabBody },
+  history: { Label: HistoryLabel, Body: HistoryTabBody },
+  'local-session': { Label: LocalSessionLabel, Body: LocalSessionTabBody },
 };
 
 export function tabKind(ref: TabRef): TabKindDef {
