@@ -221,6 +221,10 @@ class AutomationScheduler:
             )
 
     async def _dispatch_row(self, row: dict) -> tuple[DispatchResult, UUID | None]:
+        if row["machine_id"] is None:
+            return DispatchResult(
+                status="failed", detail="machine removed", disable=True
+            ), None
         result = await dispatch_automation(
             user_id=row["user_id"],
             machine_id=row["machine_id"],

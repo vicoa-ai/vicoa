@@ -199,7 +199,7 @@ class TestDenialCopy:
         plan(automations=2)
         with pytest.raises(hooks.CapabilityDenied) as exc:
             limits.check_limit(test_db, test_user.id, limits.RESOURCE_AUTOMATIONS)
-        assert "all 2 automations" in exc.value.reason
+        assert "2 automations, and they're all in use" in exc.value.reason
 
 
 class TestSingleResourceRead:

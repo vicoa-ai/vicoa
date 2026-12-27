@@ -32,6 +32,15 @@ describe('desktopOfflineCause', () => {
     );
   });
 
+  it.each(['server', 'mac', null])(
+    'says the plan is full whichever machine is picked (%s)',
+    (machineId) => {
+      const refused = { daemon: 'running', status: 'machine_limit' } as const;
+      expect(desktopOfflineCause(refused, machineId, 'mac')).toBe('plan_full');
+      expect(desktopOfflineCause(refused, machineId, null)).toBe('plan_full');
+    },
+  );
+
   it.each(['starting', 'failed'] as const)(
     'says nothing about this computer when another one is picked (daemon %s)',
     (daemon) => {

@@ -8,7 +8,7 @@ import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
   title: 'Pricing Plans - Vicoa | Affordable Remote AI Coding Assistant',
-  description: 'Choose the perfect Vicoa plan for your coding needs. A free desktop, web and mobile app with one remote machine, Pro for unlimited machines and automations, per user for you or your whole team, or custom Enterprise plans. Run Claude Code, Codex, and 40+ coding agents from anywhere.',
+  description: 'Choose the perfect Vicoa plan for your coding needs. A free desktop, web and mobile app with two remote machines, Pro for unlimited machines and automations, per user for you or your whole team, or custom Enterprise plans. Run Claude Code, Codex, and 40+ coding agents from anywhere.',
   keywords: [
     'Vicoa pricing',
     'AI coding assistant pricing',
@@ -20,14 +20,14 @@ export const metadata: Metadata = {
   ],
   openGraph: {
     title: 'Vicoa Pricing - Free, Pro & Enterprise Plans',
-    description: 'Flexible pricing for developers of all levels. Start free on one machine, or upgrade to Pro to run agents across every machine you own, on your own or with your team.',
+    description: 'Flexible pricing for developers of all levels. Start free on two machines, or upgrade to Pro to run agents across every machine you own, on your own or with your team.',
     type: 'website',
     url: 'https://vicoa.ai/pricing',
   },
   twitter: {
     card: 'summary_large_image',
     title: 'Vicoa Pricing Plans',
-    description: 'Choose the perfect plan for your coding needs. Free on one machine; Pro for unlimited machines and automations, per user.',
+    description: 'Choose the perfect plan for your coding needs. Free on two machines; Pro for unlimited machines and automations, per user.',
   },
   alternates: {
     canonical: 'https://vicoa.ai/pricing',
@@ -38,7 +38,7 @@ const pricingFaqs: FAQItem[] = [
   {
     question: 'What are the limits on the Free plan?',
     answer:
-      'Free includes one remote machine and up to ten automations. There is no message cap: desktop, web and mobile use is unmetered. When you connect a second machine or add an eleventh automation, we ask you to upgrade to Pro. Your sessions, settings and data are always preserved.'
+      'Free includes two remote machines and up to ten automations. There is no message cap: desktop, web and mobile use is unmetered. When you connect a third machine or add an eleventh automation, we ask you to upgrade to Pro. Your sessions, settings and data are always preserved.'
   },
   {
     question: 'Can I change plans anytime?',
@@ -83,7 +83,7 @@ export default async function PricingPage() {
             Vicoa Pricing Plans
           </h1>
           <p className="text-base sm:text-lg text-muted-foreground max-w-2xl mx-auto">
-            Free on one machine. Go Pro to code across all of them, on your own or with your team.
+            Free on two machines. Go Pro for unlimited machines, on your own or with your team.
           </p>
         </div>
       </section>
@@ -118,7 +118,7 @@ export default async function PricingPage() {
               </thead>
               <tbody>
                 <ComparisonSection title="Usage" />
-                <ComparisonRow feature="Remote machines" free="1" pro="Unlimited" enterprise="Unlimited" />
+                <ComparisonRow feature="Remote machines" free="2" pro="Unlimited" enterprise="Unlimited" />
                 <ComparisonRow feature="Automations" free="10" pro="Unlimited" enterprise="Unlimited" />
                 <ComparisonRow feature="Desktop app (Mac, Windows, Linux)" free={true} pro={true} enterprise={true} />
                 <ComparisonRow feature="Web & mobile apps (iOS, Android)" free={true} pro={true} enterprise={true} />

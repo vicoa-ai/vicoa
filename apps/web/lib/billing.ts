@@ -14,6 +14,8 @@ export type UpgradeEntry =
   | 'billing_settings'
   | 'teams_settings'
   | 'machine_limit'
+  | 'desktop_setup'
+  | 'machines_settings'
   | 'automation_limit'
   | 'first_return';
 
