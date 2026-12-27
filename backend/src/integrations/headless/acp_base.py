@@ -78,7 +78,7 @@ from vicoa.sdk.exceptions import AuthenticationError
 from vicoa.session_markers import clear_session_registered, mark_session_registered
 from vicoa.session_ws_client import SessionMessagesWsClient
 from vicoa.started_session_watcher import StartedSessionWatcher
-from vicoa.standby import read_go, standby_requested, StandbyDiscarded
+from vicoa.standby import read_go, take_standby_request, StandbyDiscarded
 from vicoa.utils import derive_ws_url
 
 logger = logging.getLogger(__name__)
@@ -544,7 +544,7 @@ class ACPWrapperBase(ABC):
         # A prewarmed session (``vicoa.standby``) brings the agent up first and
         # registers only once the launcher hands it the prompt.
         standby = (
-            standby_requested()
+            take_standby_request()
             and not self.config.is_resuming
             and self.vicoa_client is not None
         )

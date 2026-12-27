@@ -95,6 +95,15 @@ def _describe(target_id: str, result: dict[str, Any]) -> str:
         )
     if status == "resumed":
         return f"Session {target_id} was stopped; it is starting again to read this."
+    prompt_id = result.get("open_prompt_id")
+    if prompt_id:
+        return (
+            f"Queued, not an answer: session {target_id} is waiting on a prompt, "
+            "and reads this only after the prompt is answered.\n"
+            f"See the prompt: vicoa session get {target_id}\n"
+            f"Answer it: vicoa session message {target_id} --answer {prompt_id} "
+            '"<one of its options>"'
+        )
     return f"Delivered to session {target_id}."
 
 

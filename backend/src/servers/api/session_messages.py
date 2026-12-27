@@ -64,4 +64,5 @@ async def send_session_message_endpoint(
         message_id=delivery.message_id,
         status=delivery.status,
         detail=delivery.detail,
+        open_prompt_id=delivery.open_prompt_id,
     )

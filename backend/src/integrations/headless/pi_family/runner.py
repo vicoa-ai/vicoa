@@ -57,7 +57,7 @@ from vicoa.standby import (
     add_standby_argument,
     apply_standby_argument,
     read_go_async,
-    standby_requested,
+    take_standby_request,
 )
 from vicoa.utils import derive_ws_url, get_project_path
 
@@ -273,7 +273,7 @@ class PiFamilyRunner:
             self.vicoa_client = AsyncVicoaClient(
                 api_key=self.api_key, base_url=self.base_url
             )
-            if standby_requested() and not self.is_resuming:
+            if take_standby_request() and not self.is_resuming:
                 # The agent up now; registration, which makes the session
                 # visible, only once the launcher says go.
                 await self._standby_bring_up()

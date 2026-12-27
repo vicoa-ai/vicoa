@@ -293,6 +293,7 @@ class TestDelivery:
             "message_id": first["message_id"],
             "status": "duplicate",
             "detail": None,
+            "open_prompt_id": None,
         }
         (message,) = _messages(test_db, worker)
         assert _metadata(message)["session_event"] == "turn_ended"
@@ -337,8 +338,10 @@ class TestOpenPrompt:
     def test_a_message_leaves_it_open(
         self, client, test_db, starter, worker, prompt_id
     ):
-        _send(client, worker, starter)
+        response = _send(client, worker, starter)
 
+        assert response.json()["status"] == "delivered"
+        assert response.json()["open_prompt_id"] == str(prompt_id)
         assert _status(test_db, worker) == AgentStatus.AWAITING_INPUT
         assert _metadata(_messages(test_db, worker)[-1])["queue"] == {
             "status": "queued"
@@ -358,6 +361,7 @@ class TestOpenPrompt:
         )
 
         assert response.json()["status"] == "delivered"
+        assert response.json()["open_prompt_id"] is None
         answer = _messages(test_db, worker)[-1]
         assert answer.content == "Allow once"
         assert _metadata(answer)["answers"] == str(prompt_id)

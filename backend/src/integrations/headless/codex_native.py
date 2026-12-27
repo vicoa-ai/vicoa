@@ -60,7 +60,7 @@ from vicoa.cli_shim import codex_shell_env
 from vicoa.sdk.async_client import AsyncVicoaClient
 from vicoa.sdk.exceptions import AuthenticationError
 from vicoa.session_markers import clear_session_registered, mark_session_registered
-from vicoa.standby import read_go_async, standby_requested, StandbyDiscarded
+from vicoa.standby import read_go_async, take_standby_request, StandbyDiscarded
 from vicoa.session_ws_client import SessionMessagesWsClient
 from vicoa.started_session_watcher import StartedSessionWatcher
 from vicoa.utils import derive_ws_url, get_project_path
@@ -310,7 +310,7 @@ class CodexNativeRunner:
             self.vicoa_client = AsyncVicoaClient(
                 api_key=self.api_key, base_url=self.base_url
             )
-            if standby_requested() and not self.is_resuming:
+            if take_standby_request() and not self.is_resuming:
                 # codex up now; registration, which makes the session
                 # visible, only once the launcher says go.
                 await self._standby_bring_up()

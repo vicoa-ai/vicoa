@@ -182,7 +182,7 @@ class Harness:
 
         monkeypatch.setattr(runner_mod, "spawn_pi_agent", fake_spawn)
         monkeypatch.setattr(runner_mod, "read_go_async", fake_read_go)
-        monkeypatch.setattr(runner_mod, "standby_requested", lambda: standby)
+        monkeypatch.setattr(runner_mod, "take_standby_request", lambda: standby)
         monkeypatch.setattr(runner_mod, "AsyncVicoaClient", lambda **_: self.client)
         monkeypatch.setattr(runner_mod, "AsyncSessionHeartbeat", FakeHeartbeat)
         monkeypatch.setattr(

@@ -99,6 +99,21 @@ class TestMessage:
         assert "answers" not in body
         assert "Delivered" in capsys.readouterr().out
 
+    def test_says_when_it_left_a_prompt_open(
+        self, run: Run, server: FakeServer, capsys
+    ) -> None:
+        server.replies[("POST", "/session-messages")] = {
+            "status": "delivered",
+            "message_id": "m",
+            "open_prompt_id": PROMPT,
+        }
+
+        assert run("message", OTHER, "go ahead") == 0
+
+        out = capsys.readouterr().out
+        assert "Delivered" not in out
+        assert f"vicoa session message {OTHER} --answer {PROMPT}" in out
+
     def test_text_from_standard_input(
         self, run: Run, server: FakeServer, monkeypatch: pytest.MonkeyPatch
     ) -> None:

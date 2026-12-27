@@ -622,6 +622,7 @@ Rarely what a question is about, but worth knowing they exist:
 | `Aborted (pass --yes to delete non-interactively)` | Re-run `delete` with `-y` (only after the user confirms). |
 | `pass only one schedule (… are mutually exclusive)` | `automation create` takes exactly one of `--at/--daily/--hourly/--weekdays/--weekly/--frequency-json`. |
 | `N sessions of this run are already running` (session start) | The run is at its cap. End your turn; start this one when a session reports. |
+| `Queued, not an answer` | The session waits on a prompt and your message didn't answer it. Run the `--answer` command it printed, with the option to choose. |
 | `--answer` is refused (409) | The prompt was answered already, by the user or by you, or the session no longer waits. Read it with `session get`; don't resend the text as a message. |
 | `The Vicoa CLI on <machine> is too old to start a session in a new worktree` | Update the CLI there, or make the worktree yourself and pass its path with `--dir`. |
 | A verb or flag here doesn't exist | The installed CLI is older than this skill — `vicoa --version`, then `npm i -g @vicoa/cli@latest`. |

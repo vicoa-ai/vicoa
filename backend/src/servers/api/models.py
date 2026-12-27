@@ -495,6 +495,14 @@ class SessionMessageResponse(BaseModel):
         ),
     )
     detail: str | None = None
+    open_prompt_id: str | None = Field(
+        default=None,
+        description=(
+            "Set when the session waits on a prompt that this message doesn't "
+            "answer. The agent reads it only after the prompt is answered; "
+            "send that answer with `answers`."
+        ),
+    )
 
 
 class UpdateAgentInstanceRequest(BaseModel):

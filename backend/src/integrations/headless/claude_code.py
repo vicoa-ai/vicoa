@@ -44,7 +44,7 @@ from vicoa.sdk.async_client import AsyncVicoaClient
 from vicoa.session_markers import clear_session_registered, mark_session_registered
 from vicoa.session_ws_client import SessionMessagesWsClient
 from vicoa.started_session_watcher import StartedSessionWatcher
-from vicoa.standby import read_go_async, standby_requested, StandbyDiscarded
+from vicoa.standby import read_go_async, take_standby_request, StandbyDiscarded
 from vicoa.utils import derive_ws_url, get_project_path
 from integrations.headless.session_lifecycle import instance_update_requests_stop
 from integrations.utils.heartbeat import AsyncSessionHeartbeat
@@ -1311,7 +1311,7 @@ class HeadlessClaudeRunner:
             api_key=self.vicoa_api_key, base_url=self.vicoa_base_url
         )
 
-        if standby_requested() and not self.is_resuming:
+        if take_standby_request() and not self.is_resuming:
             # Engine up now; registration, which makes the session visible,
             # only once the launcher says go.
             self._standby = True

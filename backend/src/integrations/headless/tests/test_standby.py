@@ -101,11 +101,13 @@ def test_stdin_is_detached_after_the_go(monkeypatch) -> None:
     assert detached == [True]
 
 
-def test_standby_requested_reads_the_env(monkeypatch) -> None:
-    monkeypatch.delenv(standby_mod.STANDBY_ENV, raising=False)
-    assert standby_mod.standby_requested() is False
+def test_the_standby_request_is_not_left_for_what_the_session_starts(
+    monkeypatch,
+) -> None:
     monkeypatch.setenv(standby_mod.STANDBY_ENV, "1")
-    assert standby_mod.standby_requested() is True
+    assert standby_mod.take_standby_request() is True
+    assert standby_mod.STANDBY_ENV not in os.environ
+    assert standby_mod.take_standby_request() is False
 
 
 # ---- the Claude runner ------------------------------------------------------

@@ -72,6 +72,8 @@ class Delivery:
     status: DeliveryStatus
     message_id: str
     detail: str | None = None
+    #: The prompt the session waits on, which this message leaves open.
+    open_prompt_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -79,6 +81,7 @@ class _Stored:
     message_id: str
     status: AgentStatus
     duplicate: bool = False
+    open_prompt_id: str | None = None
 
 
 async def send_session_message(
@@ -119,7 +122,9 @@ async def send_session_message(
         return Delivery("stored", stored.message_id, "that session is archived")
     # A session still starting reads its messages once it is up.
     if connected or stored.status == AgentStatus.STARTING:
-        return Delivery("delivered", stored.message_id)
+        return Delivery(
+            "delivered", stored.message_id, open_prompt_id=stored.open_prompt_id
+        )
 
     resumed = await resume_session(
         user_id=user_id,
@@ -226,7 +231,12 @@ def _store_blocking(
                 connection_manager.broadcast_update(str(user_id), payload, rooms)
 
         after_commit(db, broadcast)
-        stored = _Stored(str(message.id), target.status)
+        still_open = connected and prompt_id is not None and answers is None
+        stored = _Stored(
+            str(message.id),
+            target.status,
+            open_prompt_id=str(prompt_id) if still_open else None,
+        )
         db.commit()
         return stored
 

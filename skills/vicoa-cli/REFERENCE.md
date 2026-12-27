@@ -233,6 +233,10 @@ app shows it apart from what the user typed. It is stored first, so it isn't
 lost: a session whose agent has stopped is started again to read it, and if that
 can't be done now the command says `Stored, not delivered` with the reason.
 
+A plain message never answers a prompt. If the session is waiting on one, the
+command says `Queued, not an answer` and prints the `--answer` command with that
+prompt's id; `--json` has it as `open_prompt_id`.
+
 ### `vicoa session continue <session_id>`
 
 Sugar for the 90% case — sends the literal `continue`. Intended for the
