@@ -139,16 +139,28 @@ contextBridge.exposeInMainWorld('vicoaDesktopNotifications', {
   setBadgeCount: (count: number): void => {
     ipcRenderer.send('vicoa:set-badge-count', count);
   },
-  /** Open macOS System Settings on Vicoa's Notifications pane (no-op elsewhere). */
+  /** Open the system's notification settings (macOS and Windows; no-op on Linux). */
   openNotificationSettings: (): Promise<void> =>
     ipcRenderer.invoke('vicoa:open-notification-settings'),
   /**
-   * The app's real macOS notification authorization, read by the bundled
-   * UNUserNotificationCenter helper: 'authorized' | 'denied' |
-   * 'not-determined' | 'unknown', or null when unavailable (dev / non-mac).
+   * Whether the system lets the app show notifications: 'authorized' |
+   * 'denied' | 'not-determined' | 'unknown', or null when that can't be known.
+   * macOS answers through the bundled UNUserNotificationCenter helper (absent
+   * in dev), Windows by what happened to the last notification, Linux never.
    */
   getAuthorizationStatus: (): Promise<string | null> =>
     ipcRenderer.invoke('vicoa:notification-status'),
+  /**
+   * Called when a notification's outcome changes that status (Windows only).
+   * Returns an unsubscribe function.
+   */
+  onAuthorizationChange: (cb: () => void): (() => void) => {
+    const listener = (): void => cb();
+    ipcRenderer.on('vicoa:notification-status-changed', listener);
+    return () => {
+      ipcRenderer.removeListener('vicoa:notification-status-changed', listener);
+    };
+  },
   /**
    * Subscribe to in-app navigation requests from notification clicks. The
    * callback receives a renderer route path (e.g. /dashboard/sessions/<id>).

@@ -30,16 +30,19 @@ export interface DesktopNotificationsBridge {
   notify: (payload: SessionNotificationPayload) => void;
   setBadgeCount: (count: number) => void;
   onNavigate: (cb: (path: string) => void) => () => void;
-  /** Opens macOS System Settings on Vicoa's Notifications pane. */
+  /** Opens the system's notification settings (macOS and Windows). */
   openNotificationSettings: () => Promise<void>;
-  /** Real macOS authorization via the bundled helper; null when unavailable. */
+  /** Whether the system lets the app show notifications; null when that can't be known. */
   getAuthorizationStatus?: () => Promise<NotificationAuthorizationStatus | null>;
+  /** Called when a notification's outcome changes that status (Windows only). Returns an unsubscribe fn. */
+  onAuthorizationChange?: (cb: () => void) => () => void;
 }
 
 /**
- * Read the app's real macOS notification authorization. Resolves null on
- * web, in dev runs (no bundled helper), or on any failure — callers should
- * treat null as "unknown, assume the user may need help".
+ * Read the system's real notification authorization. Resolves null when it
+ * can't be known: on web, on Linux, in macOS dev runs (no bundled helper), on
+ * Windows until a notification from this run is clicked, closed or refused, or
+ * on any failure.
  */
 export async function readNotificationAuthorization(): Promise<NotificationAuthorizationStatus | null> {
   const bridge = getDesktopNotificationsBridge();
@@ -127,17 +130,14 @@ export function onSilencePhoneWhenFocusedChange(cb: (value: boolean) => void): (
 }
 
 // ---------------------------------------------------------------------------
-// One-time System Settings nudge. macOS notification authorization state is
-// not queryable from stock Electron (renderer Notification.permission always
-// reads "granted"; UNUserNotificationCenter needs a native module), so the
-// nudge is blind: after the FIRST real session banner is posted, an in-app
-// bar offers the System Settings jump once, until dismissed.
+// "Notifications are off" toast (use-notifications-off-toast.ts): due from the
+// first real session banner until the user answers it.
 // ---------------------------------------------------------------------------
 
 const FIRST_BANNER_SENT_KEY = 'desktop-notifications-first-sent';
 const NUDGE_DISMISSED_KEY = 'desktop-notifications-nudge-dismissed';
 
-/** Fired on window whenever the nudge's localStorage state changes. */
+/** Fired on window when the first session banner goes out. */
 export const NOTIFICATION_NUDGE_EVENT = 'vicoa-desktop-notification-nudge';
 
 /** Record that a real session banner went out (settings test banners don't). */
@@ -165,7 +165,6 @@ export function shouldShowNotificationNudge(): boolean {
 export function dismissNotificationNudge(): void {
   try {
     window.localStorage.setItem(NUDGE_DISMISSED_KEY, new Date().toISOString());
-    window.dispatchEvent(new Event(NOTIFICATION_NUDGE_EVENT));
   } catch {
     // ignore
   }
