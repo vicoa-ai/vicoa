@@ -5,6 +5,19 @@ description: Release notes for the Vicoa desktop app (macOS, Windows) — new fe
 
 # Desktop App
 
+### v0.2.18
+27 December, 2026
+- Bundle Vicoa CLI daemon [v1.10.16](/docs/changelog/vicoa-cli#v11016)
+- An agent can now hand work to other sessions: ask it to, and it starts them on any of your computers and is woken when they report back. The sidebar folds them under the session that started them, and Stop all work stops them together
+- A new History tab, in the side panel and on New Session, lists a project's sessions by date: open, archived and ones you ran outside Vicoa. Search them, open one beside your chat, and write in it to carry on
+- Setup can now bring in your past sessions, and Import sessions is in a project's `⋯` menu and on each computer in Settings. OpenCode and Antigravity sessions can be imported, as well as Claude Code and Codex
+- Codex sessions have the same permission choices as Codex's own menu: Ask for approval, Approve for me, Full Access and Read Only, with Codex 0.133 or newer
+- In a browser tab, point at an element (`Cmd+Shift+C`, `Ctrl+Shift+C` on Windows and Linux) to add it to your message, add the page's console errors with one click, and view the page at phone or tablet width
+- Collapsing the sidebar leaves a narrow rail of icons instead of hiding it, and you can drag its edge to get there
+- The free plan now covers two computers. At the limit you can replace one or upgrade, and yours connects by itself once there is room. Removing a computer pauses its automations instead of deleting them
+- A notice now appears only when macOS or Windows is really hiding Vicoa's notifications, with a button to the settings, in place of the "Didn't see it?" bar
+- Fix Codex failing on the first turn with Full Access and no model chosen, and your agent's custom instructions never reaching Codex
+
 ### v0.2.17
 26 December, 2026
 - Bundle Vicoa CLI daemon [v1.10.15](/docs/changelog/vicoa-cli#v11015)
