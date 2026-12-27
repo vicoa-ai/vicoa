@@ -16,6 +16,7 @@ import uuid
 from pathlib import Path
 from typing import Callable, Optional, TextIO
 
+from protocol.session_messages import has_session_header
 from vicoa.agent_install import pinned_build_env
 from vicoa.utils import get_project_path
 
@@ -392,6 +393,8 @@ class ClaudeWrapper:
         # Create PTY
         env = {
             "CLAUDE_CODE_ENTRYPOINT": "jsonlog-wrapper",
+            # The wrapper picked the id, so the agent can't know it otherwise.
+            "VICOA_AGENT_INSTANCE_ID": self.config.agent_instance_id,
             **pinned_build_env("claude", claude_path),
         }
         self.pty_manager.create_pty(cmd, env)
@@ -435,7 +438,7 @@ class ClaudeWrapper:
                 # request-input calls. ``_progress_shutdown`` fires the
                 # second Ctrl+C and bounds the wait.
                 if self._shutdown_started_at is None:
-                    if self.message_queue:
+                    if self._has_message_to_type():
                         self._process_queued_message()
                     if self._should_check_for_prompts():
                         self._check_for_prompts()
@@ -614,9 +617,10 @@ class ClaudeWrapper:
         Returns:
             True if a poll should run this tick, False otherwise.
         """
-        if self.message_queue:
+        if self._has_message_to_type():
             return False
-        if self.message_processor.pending_input_message_id:
+        holding_message = not self.message_queue.is_empty()
+        if self.message_processor.pending_input_message_id and not holding_message:
             return False
         if time.time() - self._last_prompt_check_time < 1.5:
             return False
@@ -949,13 +953,25 @@ class ClaudeWrapper:
         options_sig = "|".join(opt.strip() for opt in options if opt is not None)
         return f"{prompt_type}:{question}:{options_sig}"
 
+    def _can_type(self, message: str) -> bool:
+        """Typing with a prompt on screen answers or dismisses it, so another
+        session's message waits until ``_check_for_prompts`` sees the prompt gone.
+        """
+        prompt_on_screen = (
+            bool(self.session_state.pending_permission_options)
+            or self._candidate_signature is not None
+        )
+        return not (prompt_on_screen and has_session_header(message))
+
+    def _has_message_to_type(self) -> bool:
+        return self.message_queue.has(self._can_type)
+
     def _process_queued_message(self) -> None:
         """Process next message from queue."""
-        if self.message_queue.is_empty():
-            return
-
         try:
-            content = self.message_queue.popleft()
+            content = self.message_queue.pop_first(self._can_type)
+            if content is None:
+                return
             has_pending_options = bool(self.session_state.pending_permission_options)
             self.log(
                 f"[DEBUG] Processing queued message: {content[:80]!r} "

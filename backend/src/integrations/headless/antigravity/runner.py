@@ -44,6 +44,7 @@ from vicoa.sdk.async_client import AsyncVicoaClient
 from vicoa.sdk.exceptions import AuthenticationError
 from vicoa.session_markers import clear_session_registered, mark_session_registered
 from vicoa.session_ws_client import SessionMessagesWsClient
+from vicoa.started_session_watcher import StartedSessionWatcher
 from vicoa.utils import derive_ws_url, get_project_path
 
 
@@ -377,6 +378,11 @@ class AntigravityRunner:
             cli_version=os.environ.get("VICOA_CLI_VERSION"),
             on_message_update=self._on_ws_message_update,
             on_instance_update=self._on_ws_instance_update,
+            started_sessions=StartedSessionWatcher(
+                base_url=self.base_url,
+                api_key=self.api_key,
+                session_id=self.session_id,
+            ),
         )
         self._ws_thread = threading.Thread(
             target=self._ws_thread_target,

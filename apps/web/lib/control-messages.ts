@@ -6,6 +6,8 @@
  * wrapper acts on.
  */
 
+import { opensWithSessionHeader } from '@/lib/session-messages';
+
 export const CONTROL_COMMAND_JSON_REGEX = /\{\s*"type"\s*:\s*"control"[^}]*\}/gi;
 
 /** True only when `content` *is* a control directive, not prose that merely
@@ -23,7 +25,7 @@ export const CONTROL_COMMAND_JSON_REGEX = /\{\s*"type"\s*:\s*"control"[^}]*\}/gi
  * silently swallowed. `.search` ignores the regex's `g` flag and never touches
  * its `lastIndex`, so this stays stateless. */
 export function isControlEnvelope(content: string): boolean {
-  if (!content) return false;
+  if (!content || opensWithSessionHeader(content)) return false;
   const idx = content.search(CONTROL_COMMAND_JSON_REGEX);
   if (idx < 0) return false;
   const residue = content.slice(idx).replace(CONTROL_COMMAND_JSON_REGEX, '');

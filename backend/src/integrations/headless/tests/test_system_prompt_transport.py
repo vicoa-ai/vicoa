@@ -28,7 +28,7 @@ _PROMPT = "Refactor ruthlessly."
 class TestTransportTable:
     def test_each_agent_gets_its_best_channel(self):
         assert transport_for("claude") is SystemPromptTransport.SDK_APPEND
-        assert transport_for("codex") is SystemPromptTransport.COLLAB_SETTINGS
+        assert transport_for("codex") is SystemPromptTransport.THREAD_PARAM
         assert transport_for("pi") is SystemPromptTransport.CLI_FLAG
         assert transport_for("omp") is SystemPromptTransport.CLI_FLAG
 
@@ -107,42 +107,6 @@ class TestClaudeSdkAppend:
             "type": "preset",
             "preset": "claude_code",
         }
-
-
-class TestCodexDeveloperInstructions:
-    async def _collaboration_mode(self, **attributes: Any) -> Any:
-        from integrations.headless.codex.permission_modes import CodexPermissions
-        from integrations.headless.codex_app_server import CodexAppServerSession
-
-        session: Any = CodexAppServerSession.__new__(CodexAppServerSession)
-        session.model = session.effort = session.system_prompt = None
-        session.permission_mode = "default"
-        session.permissions = CodexPermissions(None, {}, {})
-        session._thread_model = "gpt-5.5"
-        session._thread_effort = "medium"
-        for name, value in attributes.items():
-            setattr(session, name, value)
-        return (await session._settings()).get("collaborationMode")
-
-    async def test_rides_the_settings_struct_field_codex_already_has(self):
-        assert await self._collaboration_mode(system_prompt=_PROMPT) == {
-            "mode": "default",
-            "settings": {
-                "model": "gpt-5.5",
-                "reasoning_effort": "medium",
-                "developer_instructions": _PROMPT,
-            },
-        }
-
-    async def test_absent_when_no_profile(self):
-        assert await self._collaboration_mode() is None
-
-    async def test_does_not_disturb_the_other_settings(self):
-        mode = await self._collaboration_mode(
-            system_prompt=_PROMPT, model="gpt-6", effort="high"
-        )
-        assert mode["settings"]["model"] == "gpt-6"
-        assert mode["settings"]["reasoning_effort"] == "high"
 
 
 class _TestConfig(ACPWrapperConfig):

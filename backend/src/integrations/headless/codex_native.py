@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import logging
 import os
 import shutil
@@ -48,6 +49,7 @@ from integrations.headless.session_lifecycle import instance_update_requests_sto
 from integrations.utils.heartbeat import AsyncSessionHeartbeat
 from protocol.agent_models import is_valid_effort_id
 from protocol.codex_modes import is_codex_mode
+from protocol.session_messages import has_session_header
 from integrations.utils.registration import (
     REGISTRATION_ATTEMPT_TIMEOUT_SECONDS,
     register_with_retry,
@@ -55,11 +57,13 @@ from integrations.utils.registration import (
 )
 from vicoa.agents.codex_acp import read_codex_auth_openai_key
 from vicoa.attachments import AttachmentRef, extract_attachment_refs
+from vicoa.cli_shim import codex_shell_env
 from vicoa.sdk.async_client import AsyncVicoaClient
 from vicoa.sdk.exceptions import AuthenticationError
 from vicoa.session_markers import clear_session_registered, mark_session_registered
-from vicoa.standby import read_go_async, standby_requested, StandbyDiscarded
+from vicoa.standby import read_go_async, take_standby_request, StandbyDiscarded
 from vicoa.session_ws_client import SessionMessagesWsClient
+from vicoa.started_session_watcher import StartedSessionWatcher
 from vicoa.utils import derive_ws_url, get_project_path
 
 
@@ -297,7 +301,7 @@ class CodexNativeRunner:
             self.vicoa_client = AsyncVicoaClient(
                 api_key=self.api_key, base_url=self.base_url
             )
-            if standby_requested() and not self.is_resuming:
+            if take_standby_request() and not self.is_resuming:
                 # codex up now; registration, which makes the session
                 # visible, only once the launcher says go.
                 await self._standby_bring_up()
@@ -531,6 +535,11 @@ class CodexNativeRunner:
             cli_version=cli_version,
             on_message_update=self._on_ws_message_update,
             on_instance_update=self._on_ws_instance_update,
+            started_sessions=StartedSessionWatcher(
+                base_url=self.base_url,
+                api_key=self.api_key,
+                session_id=self.session_id,
+            ),
         )
         self._ws_thread = threading.Thread(
             target=self._ws_thread_target,
@@ -744,9 +753,13 @@ class CodexNativeRunner:
         # drains the queue, so enqueuing it behind that turn would deadlock the
         # single consumer. Clear its queued badge too (it was stamped queued if
         # it landed while the row was ACTIVE).
-        answer = await self.session.take_answer(content)
+        answer = (
+            Answer.NONE
+            if has_session_header(content)
+            else await self.session.take_answer(content)
+        )
         if answer is Answer.TAKEN:
-            logger.info("codex_native: resolved pending permission reply inline")
+            logger.info("codex_native: resolved pending reply inline")
             await self._mark_message_consumed(message_id)
             return
         # Hand the message to the serialized consumer, which runs one turn at a
@@ -1307,6 +1320,10 @@ def main() -> int:
     if args.reasoning_effort:
         codex_overrides.extend(
             ["-c", f"model_reasoning_effort={args.reasoning_effort}"]
+        )
+    for name, value in codex_shell_env(os.environ).items():
+        codex_overrides.extend(
+            ["-c", f"shell_environment_policy.set.{name}={json.dumps(value)}"]
         )
 
     binary_command: Optional[List[str]] = None

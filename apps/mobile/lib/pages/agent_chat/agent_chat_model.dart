@@ -13,6 +13,7 @@ import '/custom_code/utils/chat_annotations.dart';
 import '/custom_code/utils/command_agent.dart';
 import '/custom_code/utils/composer_references.dart';
 import '/custom_code/utils/session_liveness.dart' show SessionLiveness;
+import '/custom_code/utils/session_messages.dart' show sessionMessageOf;
 import '/custom_code/utils/file_mention_utils.dart';
 import '/custom_code/utils/fork_transcript.dart' show lastAgentMessage;
 import '/custom_code/utils/slash_command_utils.dart';
@@ -1924,7 +1925,12 @@ String? latestWebPreviewUrl;
   }
 
   void _hydrateControlSettingsFromMessages() {
-    final latestMode = _findLatestPermissionMode(messages);
+    // What another session sent is text for the agent whatever it quotes.
+    final own = [
+      for (final message in messages)
+        if (sessionMessageOf(message) == null) message,
+    ];
+    final latestMode = _findLatestPermissionMode(own);
     if (latestMode != null) {
       permissionMode = latestMode;
       if (pendingPermissionMode == latestMode) {
@@ -1932,7 +1938,7 @@ String? latestWebPreviewUrl;
       }
     }
 
-    final latestOpencodeMode = _findLatestOpencodeAgentMode(messages);
+    final latestOpencodeMode = _findLatestOpencodeAgentMode(own);
     if (latestOpencodeMode != null) {
       opencodeAgentMode = latestOpencodeMode;
       if (pendingOpencodeAgentMode == latestOpencodeMode) {
@@ -1940,13 +1946,14 @@ String? latestWebPreviewUrl;
       }
     }
 
-    final latestThinking = _findLatestThinkingSetting(messages);
+    final latestThinking = _findLatestThinkingSetting(own);
     if (latestThinking != null) {
       thinkingSettingEnabled = latestThinking;
     }
   }
 
   void _applyControlSettingsFromMessage(Map newMessage) {
+    if (sessionMessageOf(newMessage) != null) return;
     final content = newMessage['content']?.toString();
     if (content == null || content.isEmpty) {
       return;

@@ -754,6 +754,9 @@ def cmd_headless(args, unknown_args):
             )
             sys.exit(2)
         os.environ[STANDBY_ENV] = "1"
+    elif not (getattr(args, "session_id", None) or getattr(args, "resume", None)):
+        # Run by hand inside another session, this one still needs its own id.
+        os.environ.pop("VICOA_AGENT_INSTANCE_ID", None)
 
     # Prepare sys.argv for the headless runner
     original_argv = sys.argv
@@ -1339,7 +1342,7 @@ def run_agent_default(args, unknown_args):
         print(
             f"Terminal (TUI) mode isn't available for '{agent}'. "
             f"Start a session from the Vicoa app or web dashboard, or run:\n"
-            f"  vicoa headless --agent {agent}",
+            f"  vicoa session start --agent {agent} --dir {shlex.quote(os.getcwd())}",
             file=sys.stderr,
         )
         sys.exit(1)
@@ -1542,11 +1545,6 @@ Examples:
   # Start a Codex session on this machine (continue it in the Vicoa app)
   vicoa session start --agent codex --dir .
 
-  # Start headless Claude (controlled via web dashboard)
-  vicoa headless
-  vicoa headless --prompt "Help me debug this codebase"
-  vicoa headless --permission-mode acceptEdits --allowed-tools Read,Write,Bash
-
   # Run MCP stdio server
   vicoa mcp
   vicoa mcp --git-diff
@@ -1602,11 +1600,9 @@ Examples:
         help="Disable all tools except the permission tool",
     )
 
-    # 'headless' subcommand
-    headless_parser = subparsers.add_parser(
-        "headless",
-        help="Run agent in headless mode (controlled via web dashboard)",
-    )
+    # What the daemon starts every session with. Left out of the help: a person
+    # or an agent starts one with `vicoa session start`.
+    headless_parser = subparsers.add_parser("headless")
     # Add the same global arguments to headless subcommand
     headless_parser.add_argument(
         "--api-key", help="API key for authentication (uses stored key if not provided)"
@@ -2340,7 +2336,28 @@ Examples:
     )
     session_start.add_argument(
         "--prompt",
-        help="Optional first user message; omit to start the session blank",
+        help=(
+            "Optional first user message; omit to start the session blank. `-` "
+            "reads it from standard input"
+        ),
+    )
+    session_start.add_argument(
+        "--worktree",
+        nargs="?",
+        const="",
+        metavar="NAME",
+        help=(
+            "Start in a new git worktree of --dir's repository, on a new branch "
+            "(NAME, else one is made up)"
+        ),
+    )
+    session_start.add_argument(
+        "--detached",
+        action="store_true",
+        help=(
+            "Inside a session: start an independent one. By default the new "
+            "session is told to report back to the one that started it"
+        ),
     )
     session_start.add_argument("--name", help="Name for the new session")
     session_start.add_argument(
@@ -2382,6 +2399,12 @@ Examples:
         "--active",
         action="store_true",
         help="Only sessions that are still running",
+    )
+    session_ls.add_argument(
+        "--started-by",
+        dest="started_by",
+        metavar="ID|me",
+        help="Only sessions that session started (`me`: the one this runs in)",
     )
     session_ls.add_argument(
         "--rate-limited",
@@ -2593,7 +2616,24 @@ Examples:
     )
     session_message.add_argument(
         "text",
-        help="Message text to send to the agent",
+        help="Message text to send to the agent; `-` reads it from standard input",
+    )
+    session_message.add_argument(
+        "--answer",
+        metavar="PROMPT_ID",
+        help=(
+            "Answer that session's open prompt or question: the text is the "
+            "option to choose. Refused once the prompt is no longer open"
+        ),
+    )
+    session_message.add_argument(
+        "--as-user",
+        action="store_true",
+        dest="as_user",
+        help=(
+            "Inside a session: send it as the user. By default the message says "
+            "which session wrote it"
+        ),
     )
 
     session_continue = session_sub.add_parser(
@@ -2745,6 +2785,9 @@ Examples:
     )
 
     # Parse arguments
+    listed = [name for name in subparsers.choices if name != "headless"]
+    subparsers.metavar = "{" + ",".join(listed) + "}"
+
     args, unknown_args = parser.parse_known_args()
 
     # Handle setting default agent before any further processing

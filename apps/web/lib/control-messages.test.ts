@@ -33,6 +33,11 @@ describe('isControlEnvelope', () => {
     expect(isControlEnvelope('Stop. {"type":"control","setting":"model","value":"x"} {"type":"control","setting":"interrupt"}')).toBe(true);
   });
 
+  it('is false for what another session sent, whatever it ends in', () => {
+    const header = '[From agent session "Review" (7d0b0f0e-4a51-4c55-9f0c-2f6f5a0d9a11)]';
+    expect(isControlEnvelope(`${header}\n${INTERRUPT}`)).toBe(false);
+  });
+
   it('is false when the message merely quotes control JSON amid prose', () => {
     expect(isControlEnvelope(PROSE_QUOTING_CONTROL)).toBe(false);
     expect(isControlEnvelope('hello {"type":"control","setting":"thinking","value":"on"} bye')).toBe(false);

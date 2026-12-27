@@ -257,7 +257,13 @@ class TestContinueAndMessage:
     _UUID = "abcdef12-0000-4000-8000-000000000000"
 
     def _args(self, **over):
-        base = {"session_id": self._UUID, "json": False, "text": None}
+        base = {
+            "session_id": self._UUID,
+            "json": False,
+            "text": None,
+            "answer": None,
+            "as_user": False,
+        }
         base.update(over)
         return types.SimpleNamespace(**base)
 
@@ -293,6 +299,7 @@ class TestContinueAndMessage:
         assert rc == 2
 
     def test_message_posts_given_text(self, monkeypatch):
+        monkeypatch.delenv("VICOA_AGENT_INSTANCE_ID", raising=False)
         calls = self._record(monkeypatch)
         rc = I._cmd_message(self._args(text="run the tests"), "key")
         assert rc == 0

@@ -137,7 +137,7 @@ def test_requested_archive_happens_at_the_end_of_the_turn(
     row = _row(instance_id)
     assert row.status == AgentStatus.COMPLETED
     assert row.ended_at is not None
-    assert row.instance_metadata == {"usage": {"context": 1}}
+    assert row.instance_metadata == {"usage": {"context": 1}, "self_archived": True}
 
 
 def test_end_of_turn_without_a_request_awaits_input(

@@ -3,15 +3,22 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronsDown, ChevronsUp } from 'lucide-react';
 import { IconSwap } from '@/components/ui/icon-swap';
+import { cn } from '@/lib/utils';
 
 // User messages can be arbitrarily long (pasted logs, specs, stack traces).
 // Collapse ones taller than COLLAPSED_MAX_HEIGHT_PX behind a bottom fade + a
 // chevron toggle — the web port of the mobile app's _CollapsibleUserMessage.
-// Only the text body collapses; the fade blends into the user bubble's
-// `bg-muted` background. ~250px ≈ 10 lines at text-sm/leading-relaxed.
+// Only the text body collapses; `fade` matches the bubble's background.
+// ~250px ≈ 10 lines at text-sm/leading-relaxed.
 const COLLAPSED_MAX_HEIGHT_PX = 250;
 
-export function CollapsibleUserMessage({ children }: { children: ReactNode }) {
+export function CollapsibleUserMessage({
+  fade = 'to-muted',
+  children,
+}: {
+  fade?: 'to-muted' | 'to-background';
+  children: ReactNode;
+}) {
   const contentRef = useRef<HTMLDivElement>(null);
   const [isOverflow, setIsOverflow] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
@@ -46,7 +53,7 @@ export function CollapsibleUserMessage({ children }: { children: ReactNode }) {
       >
         <div ref={contentRef}>{children}</div>
         {collapsed && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-b from-transparent to-muted" />
+          <div className={cn('pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-b from-transparent', fade)} />
         )}
       </div>
       {isOverflow && (

@@ -8,6 +8,7 @@ import { DeleteSessionDialog } from '@/components/dashboard/session-dialogs';
 import { SessionActionsMenu } from '@/components/dashboard/session-actions-menu';
 import { ShareLinkDialog, type ShareTarget } from '@/components/dashboard/share-link-dialog';
 import { isDesktopLocal } from '@/lib/runtime-config';
+import { messagePreview, newestBesidesSessionMessages } from '@/lib/session-messages';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -18,6 +19,7 @@ import { useRevealClass } from '@/lib/hooks/use-reveal-class';
 import { AgentInstanceDetail, AgentInstanceResponse, MessageResponse, refusalReason } from '@/lib/backend-api';
 import { useArchiveSession } from '@/components/dashboard/archive-session';
 import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
+import { useSessionOperations } from '@/lib/hooks/use-session-operations';
 import { forgetSession } from '@/lib/session-cache';
 import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
@@ -69,7 +71,7 @@ const columns: ColumnConfig[] = [
 ];
 
 function getLastMessage(detail?: AgentInstanceDetail): MessageResponse | undefined {
-  return detail?.messages[detail.messages.length - 1];
+  return newestBesidesSessionMessages(detail?.messages ?? []);
 }
 
 function classifyInstance(instance: AgentInstanceResponse, detail?: AgentInstanceDetail): ColumnKey {
@@ -138,7 +140,7 @@ function InstanceCard({
   const lastMessage = getLastMessage(detail);
   const askUserQuestion = lastMessage ? parseAskUserQuestionPayload(lastMessage) : null;
   const parsedOptions = extractMessageOptions(lastMessage?.content || '');
-  const preview = (instance.latest_message || parsedOptions.content || '').trim();
+  const preview = messagePreview(instance.latest_message || parsedOptions.content || '').trim();
   const canReplyInline = columnKey === 'running' || columnKey === 'toReview' || columnKey === 'done';
   const canMarkDone = columnKey !== 'closed';
   const [draftReply, setDraftReply] = useState('');
@@ -354,6 +356,7 @@ function InstanceCard({
 export default function AgentManagerPage() {
   const router = useRouter();
   const { api, recentInstances, isStoredList, isLoading, error, refreshData, updateInstanceStatus, updateInstance, removeInstance } = useAgentDashboard();
+  const { settleArchived } = useSessionOperations();
   const isLoadingFirst = isLoading && recentInstances.length === 0;
   const revealClass = useRevealClass(isLoadingFirst);
   const [detailsById, setDetailsById] = useState<Record<string, AgentInstanceDetail>>({});
@@ -509,7 +512,7 @@ export default function AgentManagerPage() {
 
     setBusyInstanceId(instanceId);
     try {
-      await api.updateAgentStatus(instanceId, { status: 'COMPLETED' });
+      const { archived_below: below = [] } = await api.updateAgentStatus(instanceId, { status: 'COMPLETED' });
       updateInstanceStatus(instanceId, 'COMPLETED');
       setDetailsById((prev) => {
         const existing = prev[instanceId];
@@ -522,6 +525,7 @@ export default function AgentManagerPage() {
           },
         };
       });
+      await settleArchived(below);
       return true;
     } catch (markDoneError) {
       console.error(`Failed to mark ${instanceId} as completed:`, markDoneError);
@@ -531,7 +535,7 @@ export default function AgentManagerPage() {
     } finally {
       setBusyInstanceId((current) => (current === instanceId ? null : current));
     }
-  }, [api, refreshData, updateInstanceStatus]);
+  }, [api, refreshData, updateInstanceStatus, settleArchived]);
 
   // A session on a task still under way may ask what the task should become.
   const { requestArchive, archiveDialog } = useArchiveSession(markDone);

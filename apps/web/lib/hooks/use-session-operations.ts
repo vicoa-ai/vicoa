@@ -2,7 +2,7 @@ import { useState, useRef, useCallback } from 'react';
 import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
 import { toast } from '@/lib/toast';
 import { applyStandingAnswerToTasks } from '@/lib/archive-task';
-import { refusalReason } from '@/lib/backend-api';
+import { refusalReason, type ArchivedSession } from '@/lib/backend-api';
 import { forgetSession } from '@/lib/session-cache';
 import { announceSessionGone } from '@/lib/workspace/session-signals';
 
@@ -49,17 +49,33 @@ export function useSessionOperations() {
     announceSessionGone(sessionId);
   }, [updateInstanceStatus]);
 
+  // A task it could not update is a toast, since the sessions did archive.
+  const settleArchived = useCallback(async (sessions: readonly ArchivedSession[]) => {
+    if (!api) return;
+    for (const s of sessions) closeArchived(s.id);
+    const failed = await applyStandingAnswerToTasks(api, sessions);
+    if (failed.length > 0) {
+      toast.error(failed.length === 1 ? "Couldn't update the task" : "Couldn't update the tasks");
+    }
+  }, [api, closeArchived]);
+
   // The session menus call this Archive, so the failure says so. Resolves to
   // whether it worked, so a caller moves the session's task only after it.
-  const markAsComplete = useCallback(async (sessionId: string): Promise<boolean> => {
+  // `onAlsoArchived` runs for each session it started: those go with it.
+  const markAsComplete = useCallback(async (
+    sessionId: string,
+    onAlsoArchived?: (sessionId: string) => void,
+  ): Promise<boolean> => {
     if (!api) {
       toast.error("Couldn't archive session");
       return false;
     }
 
     try {
-      await api.updateAgentStatus(sessionId, { status: 'COMPLETED' });
+      const { archived_below: below = [] } = await api.updateAgentStatus(sessionId, { status: 'COMPLETED' });
       closeArchived(sessionId);
+      for (const { id } of below) onAlsoArchived?.(id);
+      await settleArchived(below);
       await refreshData();
       return true;
     } catch (error) {
@@ -67,24 +83,35 @@ export function useSessionOperations() {
       toast.error("Couldn't archive session", { description: refusalReason(error) });
       return false;
     }
-  }, [api, refreshData, closeArchived]);
+  }, [api, refreshData, closeArchived, settleArchived]);
 
   /** Archive several sessions at once — one round-trip for the lot, not one
-   *  per session — and let the caller decide when to refresh. Rejects on the
-   *  first failure (no toast), for flows that surface errors in their own UI.
-   *  Then applies the standing answer (Settings → Tasks) to their tasks; a
-   *  task it could not update is a toast, since the sessions did archive. */
-  const archiveSessions = useCallback(async (sessions: { id: string; task_id?: string | null }[]) => {
+   *  per session — and let the caller decide when to refresh. Resolves to the
+   *  ids of all it archived, the ones they started included. Rejects on the
+   *  first failure (no toast), for flows that surface errors in their own UI. */
+  const archiveSessions = useCallback(async (sessions: readonly ArchivedSession[]): Promise<string[]> => {
     if (!api) throw new Error('API not initialized');
-    await Promise.all(
+    const updated = await Promise.all(
       sessions.map((s) => api.updateAgentStatus(s.id, { status: 'COMPLETED' })),
     );
-    for (const s of sessions) closeArchived(s.id);
-    const failed = await applyStandingAnswerToTasks(api, sessions);
-    if (failed.length > 0) {
-      toast.error(failed.length === 1 ? "Couldn't update the task" : "Couldn't update the tasks");
+    const below = updated.flatMap(({ archived_below = [] }) => archived_below);
+    const archived = new Map([...sessions, ...below].map((s) => [s.id, s] as const));
+    await settleArchived([...archived.values()]);
+    return [...archived.keys()];
+  }, [api, settleArchived]);
+
+  const stopAllWork = useCallback(async (sessionId: string): Promise<void> => {
+    if (!api) {
+      toast.error("Couldn't stop all work");
+      return;
     }
-  }, [api, closeArchived]);
+    try {
+      await api.stopAllWork(sessionId);
+    } catch (error) {
+      console.error('Failed to stop all work:', error);
+      toast.error("Couldn't stop all work", { description: refusalReason(error) });
+    }
+  }, [api]);
 
   const markAsUnread = useCallback(async (sessionId: string) => {
     if (!api) {
@@ -117,7 +144,16 @@ export function useSessionOperations() {
     }
   }, [api]);
 
-  return { renameSession, deleteSession, markAsComplete, archiveSessions, markAsUnread, togglePin };
+  return {
+    renameSession,
+    deleteSession,
+    markAsComplete,
+    archiveSessions,
+    settleArchived,
+    stopAllWork,
+    markAsUnread,
+    togglePin,
+  };
 }
 
 export function useCopyToClipboard(timeout = 2000) {

@@ -3,6 +3,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '/components/agent_type_icon/agent_type_icon_widget.dart';
 import '/custom_code/utils/automation_utils.dart' as autils;
+import '/custom_code/utils/session_messages.dart' show messagePreview;
 import '/custom_code/utils/task_utils.dart' as tutils;
 import '/flutter_flow/custom_functions.dart' as functions;
 import '/flutter_flow/flutter_flow_theme.dart';
@@ -89,7 +90,7 @@ String _sessionTitle(Map session) {
   if (name.isNotEmpty) return name;
   final msg = session['latest_message']?.toString().trim() ?? '';
   if (msg.isNotEmpty && !msg.contains('API Error') && !msg.contains('error')) {
-    return msg;
+    return messagePreview(msg);
   }
   final raw = session['agent_type_name']?.toString();
   if (raw == null || raw.isEmpty) return 'Agent';

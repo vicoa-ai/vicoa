@@ -17,6 +17,8 @@
 
 import 'dart:convert';
 
+import '/custom_code/utils/session_messages.dart' show opensWithSessionHeader;
+
 const String kQueueStatusQueued = 'queued';
 const String kQueueStatusSteer = 'steer';
 const String kQueueStatusConsumed = 'consumed';
@@ -59,6 +61,7 @@ const String _waitingForInputPlaceholder = 'Waiting for your input...';
 bool isControlOrArtifactMessage(dynamic message) {
   if (message is! Map) return false;
   final content = message['content']?.toString() ?? '';
+  if (opensWithSessionHeader(content)) return false;
   if (content.trim() == _waitingForInputPlaceholder) return true;
   return _controlCommandJsonRegex.hasMatch(content);
 }
@@ -74,6 +77,7 @@ bool isControlOrArtifactMessage(dynamic message) {
 bool isPersistOnlyArtifact(dynamic message) {
   if (message is! Map) return false;
   final content = message['content']?.toString() ?? '';
+  if (opensWithSessionHeader(content)) return false;
   final first = _controlCommandJsonRegex.firstMatch(content);
   if (first == null) return false;
   // From the first control token to the end there must be nothing but control

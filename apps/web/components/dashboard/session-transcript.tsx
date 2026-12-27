@@ -45,8 +45,9 @@ import { isPendingQueueStatus, parseQueuePayload } from '@/components/dashboard/
 import { FileLinkProvider } from '@/components/dashboard/file-link-context';
 import { extractChatAttachments } from '@/components/chat-attachments';
 import { descriptionPreview } from '@/lib/description-preview';
+import { isSessionMessageKey, sessionMessageKey, sessionMessageOf } from '@/lib/session-messages';
 import { parseUserMessage, userMessagePreview } from '@/lib/user-message-parts';
-import { applyTurnFolds, computeTurnFolds, formatWorkDuration } from '@/components/dashboard/turn-folds';
+import { applyTurnFolds, computeTurnFolds, formatWorkDuration, isTurnFoldKey } from '@/components/dashboard/turn-folds';
 import { computeTurnFiles, turnFilesExpandedKey } from '@/components/dashboard/turn-files';
 import type { EditedFileSummary } from '@/components/dashboard/tool-use-parsing';
 
@@ -197,6 +198,10 @@ function replyPreview(text: string): string | null {
   return previewLine(descriptionPreview(text.slice(0, 4 * PREVIEW_CHARS))) || null;
 }
 
+function isReport(message: MessageResponse): boolean {
+  return sessionMessageOf(message)?.isInstruction === false;
+}
+
 export function computeTranscriptPrompts(items: TranscriptItem[]): TranscriptPrompt[] {
   const prompts: TranscriptPrompt[] = [];
   const lastReplies: string[] = [];
@@ -204,6 +209,7 @@ export function computeTranscriptPrompts(items: TranscriptItem[]): TranscriptPro
     const item = items[index];
     if (item.type !== 'message') continue;
     const { message } = item;
+    if (isReport(message)) continue;
     if (USER_SENDER_TYPES.has(message.sender_type)) {
       prompts.push({ key: item.key, itemIndex: index, prompt: promptPreview(message), reply: null });
       lastReplies.push('');
@@ -240,6 +246,7 @@ function rowMargins(item: TranscriptItem): RowSpacing {
     case 'thinking':
       return { top: 12, bottom: 12 };
     case 'message':
+      if (isReport(item.message)) return { top: 8, bottom: 8 };
       return isUserMessage(item.message) ? { top: 24, bottom: 24 } : { top: 0, bottom: 4 };
     case 'work-fold':
       return { top: 0, bottom: 8 };
@@ -427,6 +434,7 @@ export function TranscriptRow({
     );
   }
   const files = turnFiles?.get(item.key);
+  const fromSession = sessionMessageOf(item.message) !== null;
   return shell(
     <MessageItem
       message={item.message}
@@ -438,7 +446,8 @@ export function TranscriptRow({
       turnCopyText={turnCopyText?.get(item.message.id)}
       turnFiles={files}
       turnFilesExpanded={files !== undefined && expandedKeys.has(turnFilesExpandedKey(item.key))}
-      onToggleExpanded={files && onToggleExpanded}
+      sessionMessageExpanded={fromSession && expandedKeys.has(sessionMessageKey(item.message.id))}
+      onToggleExpanded={files || fromSession ? onToggleExpanded : undefined}
       agentTypeName={agentTypeName ?? undefined}
       projectPath={projectPath}
       byline={bylines?.get(item.message.id) ?? null}
@@ -481,6 +490,12 @@ export function useExpandedTranscriptKeys(): [Set<string>, (key: string) => void
     });
   }, []);
   return [expanded, toggle];
+}
+
+/** Whether opening it leaves the clicked line where it is, even at the bottom
+ *  of the chat, where a row that grows is otherwise followed down. */
+export function opensUnderItsLine(key: string): boolean {
+  return isTurnFoldKey(key) || isSessionMessageKey(key);
 }
 
 /**
@@ -644,6 +659,16 @@ export function SessionTranscript({
   const arrivedRows = useArrivedRows(items);
   const virtuosoRef = useRef<VirtuosoHandle>(null);
   const [atBottom, setAtBottom] = useState(startAt === 'bottom');
+  // The messages there were when the reader opened a row: until there are new
+  // ones, the list stays where it is.
+  const [heldFor, setHeldFor] = useState<MessageResponse[] | null>(null);
+  const toggleRow = useCallback(
+    (key: string) => {
+      if (opensUnderItsLine(key)) setHeldFor(messages);
+      toggleExpanded(key);
+    },
+    [messages, toggleExpanded],
+  );
 
   // Keep scroll position stable when older rows are prepended: Virtuoso's
   // firstItemIndex must drop by exactly the number of new leading rows. The
@@ -687,7 +712,7 @@ export function SessionTranscript({
             }
             defaultItemHeight={120}
             alignToBottom={alignToBottom}
-            followOutput={(isAtBottom) => (isAtBottom ? 'auto' : false)}
+            followOutput={heldFor !== messages && ((isAtBottom) => (isAtBottom ? 'auto' : false))}
             atBottomThreshold={100}
             atBottomStateChange={setAtBottom}
             startReached={() => {
@@ -701,7 +726,7 @@ export function SessionTranscript({
                 agentTypeName={agentTypeName}
                 projectPath={projectPath}
                 expandedKeys={expandedKeys}
-                onToggleExpanded={toggleExpanded}
+                onToggleExpanded={toggleRow}
                 turnCopyText={turnCopyText}
                 turnFiles={turnFiles}
                 spacing={rowSpacing.get(item.key)}

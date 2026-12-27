@@ -133,8 +133,12 @@ async def read_go_async(timeout: Optional[float] = None) -> Optional[dict[str, A
     return await asyncio.to_thread(read_go, timeout)
 
 
-def standby_requested() -> bool:
-    return os.environ.get(STANDBY_ENV) == "1"
+def take_standby_request() -> bool:
+    """Whether this process was started as a standby. True once: the mark leaves
+    the environment, or a session that the agent starts from its shell would
+    inherit it and wait for a go that never comes.
+    """
+    return os.environ.pop(STANDBY_ENV, None) == "1"
 
 
 def add_standby_argument(parser: argparse.ArgumentParser) -> None:
@@ -149,6 +153,6 @@ def add_standby_argument(parser: argparse.ArgumentParser) -> None:
 
 
 def apply_standby_argument(args: argparse.Namespace) -> None:
-    """Turn a parsed ``--standby`` into what :func:`standby_requested` reads."""
+    """Turn a parsed ``--standby`` into what :func:`take_standby_request` reads."""
     if getattr(args, "standby", False):
         os.environ[STANDBY_ENV] = "1"

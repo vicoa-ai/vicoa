@@ -5,6 +5,7 @@ import { useMessageStoreEntry } from '@/lib/hooks/use-message-store-entry';
 import { useNow } from '@/lib/hooks/use-session-liveness';
 import { isReachable, resolveLiveState } from '@/lib/session-liveness';
 import { isWithinResumeGrace } from '@/lib/session-resume';
+import { awaitsUser } from '@/lib/started-sessions';
 import { useAgentProfiles } from '@/lib/use-agent-profiles';
 
 export function useSessionLabel(instanceId: string) {
@@ -31,6 +32,6 @@ export function useSessionLabel(instanceId: string) {
     profile: profileId ? (profiles.get(profileId) ?? null) : null,
     pinned: !!row?.pinned_at,
     working: statusRow?.status === 'ACTIVE' && isReachable(live),
-    unread: statusRow?.status === 'AWAITING_INPUT' && !ownedBySomeoneElse,
+    unread: !!statusRow && awaitsUser(statusRow) && !ownedBySomeoneElse,
   };
 }

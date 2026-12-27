@@ -5,6 +5,8 @@ from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator
+
+from protocol.session_messages import SESSION_EVENTS
 from shared.stored_text import StoredText
 
 from servers.shared.models import (
@@ -207,6 +209,14 @@ class SpawnSessionRequest(BaseModel):
             "taken from `metadata`."
         ),
     )
+    started_by_session_id: UUID | None = Field(
+        default=None,
+        description=(
+            "The caller's own session that starts this one. The new session is "
+            "told to report back to it, and counts towards the number of "
+            "sessions its run may have running at once."
+        ),
+    )
 
     @field_validator("agent", mode="before")
     @classmethod
@@ -248,6 +258,9 @@ class SpawnSessionResponse(BaseModel):
     request_id: str = Field(..., description="Identifier for the spawn request")
     agent_instance_id: str = Field(
         ..., description="Pre-allocated agent instance identifier"
+    )
+    started_by_session_id: str | None = Field(
+        default=None, description="The session it reports back to, when given."
     )
 
 
@@ -423,6 +436,72 @@ class CreateUserMessageRequest(BaseModel):
     mark_as_read: bool = Field(
         True,
         description="Whether to mark this message as read (update last_read_message_id)",
+    )
+
+
+class SessionMessageRequest(BaseModel):
+    """A message one of the caller's sessions sends to another."""
+
+    from_session_id: UUID
+    content: StoredText = Field(..., min_length=1)
+    event_key: str | None = Field(
+        default=None,
+        max_length=300,
+        description="Names this delivery: a repeat with the same key is dropped.",
+    )
+    session_event: str | None = Field(
+        default=None,
+        description="One of protocol.session_messages.SESSION_EVENTS.",
+    )
+    event_detail: StoredText | None = Field(
+        default=None,
+        description=(
+            "What a person needs of the event: the reply, the question, the reason."
+        ),
+    )
+    answers: UUID | None = Field(
+        default=None,
+        description=(
+            "The open prompt this replies to. `content` is then stored as it "
+            "is, so it must be one of the prompt's options, or free text where "
+            "the prompt takes it."
+        ),
+    )
+
+    @field_validator("content")
+    @classmethod
+    def _not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("content is empty")
+        return value
+
+    @field_validator("session_event")
+    @classmethod
+    def _known_event(cls, value: str | None) -> str | None:
+        if value is not None and value not in SESSION_EVENTS:
+            raise ValueError("unknown session_event")
+        return value
+
+
+class SessionMessageResponse(BaseModel):
+    message_id: str
+    status: Literal["delivered", "resumed", "stored", "duplicate"] = Field(
+        ...,
+        description=(
+            "`delivered`: the running agent has it, or gets it after its "
+            "current turn. `resumed`: the agent was stopped and is starting. "
+            "`stored`: nothing reads it for now, `detail` says why. "
+            "`duplicate`: `event_key` was already there."
+        ),
+    )
+    detail: str | None = None
+    open_prompt_id: str | None = Field(
+        default=None,
+        description=(
+            "Set when the session waits on a prompt that this message doesn't "
+            "answer. The agent reads it only after the prompt is answered; "
+            "send that answer with `answers`."
+        ),
     )
 
 

@@ -71,12 +71,14 @@ from vicoa.attachments import (
     save_attachment,
     unavailable_note,
 )
+from protocol.session_messages import has_session_header
 from protocol.system_prompt import format_prompt_prefix
 from vicoa.sdk.client import VicoaClient
 from vicoa.sdk.exceptions import AuthenticationError
 from vicoa.session_markers import clear_session_registered, mark_session_registered
 from vicoa.session_ws_client import SessionMessagesWsClient
-from vicoa.standby import read_go, standby_requested, StandbyDiscarded
+from vicoa.started_session_watcher import StartedSessionWatcher
+from vicoa.standby import read_go, take_standby_request, StandbyDiscarded
 from vicoa.utils import derive_ws_url
 
 logger = logging.getLogger(__name__)
@@ -542,7 +544,7 @@ class ACPWrapperBase(ABC):
         # A prewarmed session (``vicoa.standby``) brings the agent up first and
         # registers only once the launcher hands it the prompt.
         standby = (
-            standby_requested()
+            take_standby_request()
             and not self.config.is_resuming
             and self.vicoa_client is not None
         )
@@ -1573,6 +1575,11 @@ class ACPWrapperBase(ABC):
             cli_version=cli_version,
             on_message_update=self._on_ws_message_update,
             on_instance_update=self._on_ws_instance_update,
+            started_sessions=StartedSessionWatcher(
+                base_url=self.config.base_url,
+                api_key=self.config.api_key,
+                session_id=str(self.config.agent_instance_id),
+            ),
         )
         self._ws_thread = threading.Thread(
             target=self._ws_client.run,
@@ -1589,7 +1596,8 @@ class ACPWrapperBase(ABC):
         sender_type, ...}``. Broadcast also includes AGENT echoes of our own
         posts, so filter by sender. ``_suspend_vicoa_polling`` is honored so
         permission long-polling (which reads queued user messages inline via
-        ``send_message(requires_user_input=True)``) doesn't double-deliver.
+        ``send_message(requires_user_input=True)``) doesn't double-deliver. The
+        poll skips messages from other sessions, so those are queued here.
         Exceptions raised here would crash the WS reader thread silently —
         catch and log.
         """
@@ -1599,7 +1607,7 @@ class ACPWrapperBase(ABC):
             attachments = tuple(extract_attachment_refs(body.get("message_metadata")))
             if sender not in {"user", "human"} or (not content and not attachments):
                 return
-            if self._suspend_vicoa_polling:
+            if self._suspend_vicoa_polling and not has_session_header(content):
                 return
             message_id = str(body.get("id")) if body.get("id") else None
             if self._is_adopted_prompt_echo(content, message_id):
@@ -2442,6 +2450,7 @@ class ACPWrapperBase(ABC):
                 requires_user_input=True,
                 timeout_minutes=self._permission_wait_timeout_minutes,
                 poll_interval=self._permission_wait_poll_interval_seconds,
+                is_reply=lambda text: not has_session_header(text),
             )
 
             permission_message_id = getattr(response, "message_id", None)

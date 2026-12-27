@@ -22,7 +22,7 @@ import {
 import { AutomationIcon } from '@/components/dashboard/automation-icon';
 import { Collapse } from '@/components/ui/collapse';
 import { FlipList } from '@/components/ui/flip-list';
-import { Button } from '@/components/ui/button';
+import { buttonVariants } from '@/components/ui/button';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -69,6 +69,12 @@ import type {
 import { ProjectIcon } from '@/components/dashboard/task-ui';
 import { projectSettingsHref as settingsHrefForProject } from '@/lib/project-settings-route';
 import { canonicalPath, newProjectFolder, relativeSubpath } from '@/lib/project-paths';
+import {
+  awaitsUser,
+  folderApart,
+  groupStartedSessions,
+  hasWorkToStop,
+} from '@/lib/started-sessions';
 import { useProjects } from '@/lib/use-projects';
 import { sessionForNewChat } from '@/lib/workspace/new-chat-session';
 import {
@@ -89,7 +95,7 @@ import {
   toggleRowCollapsed,
   type CollapseOverrides,
 } from '@/lib/sidebar-collapse';
-import { WorkspaceRollupMark } from '@/components/dashboard/workspace-rollup-mark';
+import { RollupMarks, WorkspaceRollupMark } from '@/components/dashboard/workspace-rollup-mark';
 import { machineLabeler, useMachines } from '@/lib/use-machines';
 import { toast } from '@/lib/toast';
 import { MachineSectionHeader } from '@/components/dashboard/machine-section-header';
@@ -255,6 +261,14 @@ interface ImportTarget {
 interface NewSessionStart {
   workspaceFolders: readonly MachineFolder[];
   fallbackHref: string;
+}
+
+interface SessionRowOptions {
+  /** Where it runs, when that isn't clear from where the row is. */
+  machineLabel?: string | null;
+  folderLabel?: string | null;
+  underStarter?: boolean;
+  fold?: { started: readonly AgentInstanceResponse[]; folded: boolean; onToggle: () => void };
 }
 
 /** One rendered row-group under a project: the main folder or a worktree. */
@@ -626,7 +640,8 @@ export function SidebarSessions({
 
   // Row hover actions reuse the shared session-operations hook. `togglePin`
   // doesn't refetch on its own, so we drive `refreshData`.
-  const { togglePin, markAsComplete, archiveSessions, renameSession, deleteSession } = useSessionOperations();
+  const { togglePin, markAsComplete, archiveSessions, stopAllWork, renameSession, deleteSession } =
+    useSessionOperations();
   const { copied: copiedSessionId, copy: copySessionId } = useCopyToClipboard();
 
   // Rename/delete confirmations reuse the shared dialogs, held locally.
@@ -660,7 +675,7 @@ export function SidebarSessions({
   }, [resumingId, refreshData]);
 
   const archiveAndClose = useCallback(async (instanceId: string) => {
-    const archived = await markAsComplete(instanceId);
+    const archived = await markAsComplete(instanceId, onAfterCloseSession);
     // Archiving closes the session's workspace: let the caller tear down its
     // terminals + persisted layout (both web and desktop wire this).
     onAfterCloseSession?.(instanceId);
@@ -997,6 +1012,17 @@ export function SidebarSessions({
     ],
   );
 
+  // The groups keep every session of theirs (removing a worktree has to know
+  // all that ran in it); the ones drawn under their starter are left out where
+  // a group draws its rows. Grouped by status, each stays with its own status.
+  const started = useMemo(
+    () =>
+      groupStartedSessions(
+        groupBy === 'status' ? [] : sidebarGroups.flatMap((group) => group.instances),
+      ),
+    [groupBy, sidebarGroups],
+  );
+
   // Bumped after a worktree is removed so the per-project git views refetch
   // immediately instead of waiting for the next window focus.
   const [gitViewNonce, setGitViewNonce] = useState(0);
@@ -1242,8 +1268,7 @@ export function SidebarSessions({
       // go one at a time, each with a full list refresh — that was the wait that
       // grew with every open terminal). Archiving closes each session's
       // workspace, so tear its terminals + layout down as Archive does.
-      await archiveSessions(sessions);
-      for (const { id } of sessions) onAfterCloseSession?.(id);
+      for (const id of await archiveSessions(sessions)) onAfterCloseSession?.(id);
       void refreshData();
       await performWorktreeRemove(target, { force: true, missing });
     } catch (e) {
@@ -1309,12 +1334,18 @@ export function SidebarSessions({
   );
   const isGroupCollapsedAt = (key: string, workspaceRow: boolean): boolean =>
     workspaceRows ? isRowCollapsed(collapseOverrides, key, workspaceRow) : collapsedGroups.has(key);
+  const toggleRow = useCallback(
+    (key: string, collapsedByDefault: boolean) => {
+      const next = toggleRowCollapsed(collapseOverrides, key, collapsedByDefault);
+      setCollapseOverrides(next);
+      setPref(SIDEBAR_COLLAPSE_PREF, next);
+    },
+    [collapseOverrides],
+  );
   const toggleGroupCollapsed = useCallback(
     (key: string, workspaceRow: boolean) => {
       if (workspaceRows) {
-        const next = toggleRowCollapsed(collapseOverrides, key, workspaceRow);
-        setCollapseOverrides(next);
-        setPref(SIDEBAR_COLLAPSE_PREF, next);
+        toggleRow(key, workspaceRow);
         return;
       }
       setCollapsedGroups((prev) => {
@@ -1324,7 +1355,7 @@ export function SidebarSessions({
         return next;
       });
     },
-    [workspaceRows, collapseOverrides],
+    [workspaceRows, toggleRow],
   );
 
   // Team rows start collapsed; the ones opened are remembered per project.
@@ -1439,7 +1470,7 @@ export function SidebarSessions({
   // archived, a page loaded or the status filter changed.
   const machinesViewOn = displayMachines;
   const { machines: machineRows, mutate: mutateMachines } = useMachines(
-    anyProjectSpansMachines || machinesViewOn,
+    anyProjectSpansMachines || machinesViewOn || started.spansMachines,
   );
   // Always read, unlike `machineRows`: a project's menu offers its import by
   // which of the user's machines can do it now.
@@ -1517,6 +1548,15 @@ export function SidebarSessions({
       const teamSessionCount = section === null ? (teamByProject.get(key)?.length ?? 0) : 0;
       const empty =
         isDraggableProject && !foreignProject && instances.length === 0 && teamSessionCount === 0;
+      const own = started.own(instances);
+      // All its sessions are drawn under starters elsewhere. The row stays for
+      // a project that would be listed without sessions too, and opens them.
+      const drawnElsewhere =
+        isDraggableProject &&
+        linkedAnywhere &&
+        instances.length > 0 &&
+        own.length === 0 &&
+        teamSessionCount === 0;
       // A project's sessions by machine. Two or more machines: each machine's
       // checkouts are rows of their own, and every row names its machine.
       const machineGroups =
@@ -1555,8 +1595,9 @@ export function SidebarSessions({
         isDraggableProject,
         split: false,
         empty,
+        drawnElsewhere,
         // Flat rows of a project that spans machines say which machine.
-        machineBadges: multiMachine,
+        machineBadges: multiMachine && spansMachines(own),
         newSession: section
           ? sectionStart(flatDirectory)
           : empty
@@ -1630,7 +1671,7 @@ export function SidebarSessions({
         };
         const prs = view?.prs ?? {};
         const mainRef = view?.mainRef ?? null;
-        if (mainInstances.length > 0) {
+        if (started.own(mainInstances).length > 0) {
           subs.push({
             key: `${subKey}::__main__`,
             label: mainRef ? checkoutRefLabel(mainRef) : 'main',
@@ -1699,6 +1740,7 @@ export function SidebarSessions({
         isDraggableProject,
         split: true,
         empty: false,
+        drawnElsewhere,
         machineBadges: false,
         // This row names no checkout, so its "+" always opens the new-session page.
         newSession: splitStart && { ...splitStart, workspaceFolders: [] },
@@ -1714,6 +1756,7 @@ export function SidebarSessions({
       teamByProject,
       localMachineId,
       machineLabel,
+      started,
     ],
   );
   type LayoutEntry = ReturnType<typeof buildEntry>;
@@ -1766,7 +1809,10 @@ export function SidebarSessions({
         };
       })
       .filter((section) =>
-        section.entries.some((entry) => entry.empty || entry.group.instances.length > 0),
+        section.entries.some(
+          (entry) =>
+            entry.empty || entry.drawnElsewhere || started.own(entry.group.instances).length > 0,
+        ),
       );
   }, [
     machinesViewOn,
@@ -1782,6 +1828,7 @@ export function SidebarSessions({
     loadedProjects,
     activeOnly,
     buildEntry,
+    started,
   ]);
 
   // Dragging a machine's header moves its whole section, as a project header
@@ -1887,20 +1934,20 @@ export function SidebarSessions({
   // (display order, pinned first), ⌘] / ⌘[ move to the session below / above the
   // current one. Order must match the render exactly.
   const flatSessions = useMemo(() => {
-    const flatten = (entries: LayoutEntry[]) => entries.flatMap(sessionsOfEntry);
+    const flatten = (entries: LayoutEntry[]) => started.drawn(entries.flatMap(sessionsOfEntry));
     if (!machineSections) return flatten(renderLayout);
     return [
       ...flatten(renderLayout.filter((entry) => entry.group.key === 'PINNED')),
       ...machineSections.flatMap((section) => flatten(section.entries)),
     ];
-  }, [renderLayout, machineSections]);
+  }, [renderLayout, machineSections, started]);
 
   const rowOrder = useMemo(() => {
     const names = (entry: LayoutEntry): string[] => [
       entry.group.key,
       ...(entry.split
-        ? entry.subs.flatMap((sub) => [sub.key, ...sub.instances.map((i) => i.id)])
-        : entry.group.instances.map((i) => i.id)),
+        ? entry.subs.flatMap((sub) => [sub.key, ...started.drawn(sub.instances).map((i) => i.id)])
+        : started.drawn(entry.group.instances).map((i) => i.id)),
       ...(teamByProject.get(entry.group.key) ?? []).map((i) => i.id),
     ];
     if (!machineSections) return renderLayout.flatMap(names);
@@ -1989,11 +2036,15 @@ export function SidebarSessions({
 
   const renderSession = useCallback((
     instance: AgentInstanceResponse,
-    /** The machine it ran on, for a project whose sessions span machines. */
-    opts?: { machineLabel?: string | null },
+    opts: SessionRowOptions = {},
   ) => {
-    const rowMachineLabel = opts?.machineLabel ?? null;
-    const isSelected = instance.id === selectedInstanceId;
+    const { machineLabel: rowMachineLabel, folderLabel, underStarter = false, fold } = opts;
+    const foldedRollup = fold?.folded
+      ? { ...rollupOf([instance, ...fold.started], livenessNow), count: fold.started.length }
+      : null;
+    const isSelected =
+      instance.id === selectedInstanceId ||
+      (!!fold?.folded && fold.started.some((session) => session.id === selectedInstanceId));
     const isNavigating = navigatingId === instance.id;
     const done = CLOSED_STATUSES.has(instance.status);
     // `status` is self-reported and freezes at ACTIVE when an agent dies, so
@@ -2010,7 +2061,7 @@ export function SidebarSessions({
     // delete — is the owner's, so the menus keep only what is ours to do. Its
     // "awaiting input" is the owner's to-do too, so it gets no blue dot here.
     const foreign = !!instance.owner;
-    const unread = instance.status === 'AWAITING_INPUT' && !foreign;
+    const unread = awaitsUser(instance) && !foreign;
     const pinned = Boolean(instance.pinned_at);
     const title = getSessionTitle(instance);
     const time = formatSidebarTime(instance);
@@ -2079,6 +2130,10 @@ export function SidebarSessions({
           copied: copiedSessionId === instance.id,
           onMarkDone: instance.status !== 'COMPLETED' ? () => void handleArchive(instance) : undefined,
           showMarkDone: instance.status !== 'COMPLETED',
+          onStopAllWork:
+            !foreign && hasWorkToStop(instance.id, recentInstances)
+              ? () => void stopAllWork(instance.id)
+              : undefined,
           onUnread: instance.status === 'REVIEWED' ? () => void handleUnread(instance) : undefined,
           showUnread: instance.status === 'REVIEWED',
           onDelete: () =>
@@ -2093,22 +2148,26 @@ export function SidebarSessions({
       <ContextMenu key={instance.id}>
         <ContextMenuTrigger asChild>
       <div data-flip={instance.id} className="group/session relative">
-        <Button
-          variant="subtle"
+        {/* The title is the button and the row around it takes the mouse, so the
+            chevron can be a button of its own. */}
+        <div
+          onClick={isNavigating ? undefined : () => openSession(instance)}
+          title={ownerName ? `${ownerName}'s session` : undefined}
           className={cn(
-            // `flex`, not the button's `inline-flex`: an inline box sits on a
-            // text line, and a leading mark with no text of its own (the
-            // navigation spinner) moved that line's baseline and grew the row.
-            'flex w-full justify-start h-auto px-2 py-1.5 text-left',
+            buttonVariants({ variant: 'subtle' }),
+            'flex h-auto w-full justify-between gap-1 px-2 py-1.5 text-left ring-ring/50 has-[[data-row-title]:focus-visible]:ring-[1px]',
             isSelected && ITEM_SELECTED,
             done && 'opacity-50',
+            isNavigating && 'pointer-events-none opacity-50',
           )}
-          onClick={() => openSession(instance)}
-          title={ownerName ? `${ownerName}'s session` : undefined}
-          disabled={isNavigating}
         >
-          <div className="flex items-center justify-between gap-1 w-full min-w-0">
-            <span className="flex items-center gap-1 min-w-0 truncate">
+          <span className="flex min-w-0 items-center gap-1">
+            <button
+              type="button"
+              data-row-title=""
+              disabled={isNavigating}
+              className="flex min-w-0 cursor-pointer items-center gap-1 text-left outline-none"
+            >
               {isNavigating ? (
                 <Loader2 className="h-3 w-3 shrink-0 animate-spin text-muted-foreground" />
               ) : (
@@ -2139,39 +2198,71 @@ export function SidebarSessions({
                   'text-xs truncate font-normal',
                   done
                     ? 'text-muted-foreground/60'
-                    : unread || instance.status === 'REVIEWED'
-                      ? 'text-foreground'
-                      : 'text-foreground/80',
+                    : underStarter && !unread && !isSelected
+                      ? 'text-muted-foreground'
+                      : unread || instance.status === 'REVIEWED'
+                        ? 'text-foreground'
+                        : 'text-foreground/80',
                 )}
               >
                 {title}
               </span>
-            </span>
-            {/* Right slot: the working spinner, else the awaiting-input blue
-                dot, else the time. Reserves room for the two hover actions and
-                fades out on hover so they take over the same space without
-                covering the title. */}
-            <span className="flex-shrink-0 pl-2 min-w-[3rem] flex items-center justify-end gap-1.5 transition-opacity group-hover/session:opacity-0">
-              {rowMachineLabel && (
-                <MachineBadge label={rowMachineLabel} className="max-w-[5rem]" />
-              )}
-              <SessionRowAvatars people={people} />
-              {active ? (
-                <span className="flex text-muted-foreground" aria-label="Working" title="Working">
-                  <WorkingSpinner />
-                </span>
-              ) : unread ? (
-                <span
-                  className="h-2 w-2 rounded-full bg-sky-400"
-                  aria-label="Awaiting input"
-                  title="Awaiting input"
+            </button>
+            {fold && (
+              <button
+                type="button"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  fold.onToggle();
+                }}
+                aria-expanded={!fold.folded}
+                aria-label={fold.folded ? 'Show the sessions it started' : 'Hide the sessions it started'}
+                title={fold.folded ? 'Show the sessions it started' : 'Hide the sessions it started'}
+                className="flex shrink-0 cursor-pointer items-center self-stretch"
+              >
+                <ChevronRight
+                  className={cn(
+                    'size-3.5 text-muted-foreground/50 transition-transform group-hover/session:text-muted-foreground',
+                    !fold.folded && 'rotate-90',
+                  )}
                 />
-              ) : (
-                <span className="text-[10px] text-muted-foreground">{time}</span>
-              )}
-            </span>
-          </div>
-        </Button>
+              </button>
+            )}
+          </span>
+          {/* Right slot: the working spinner, else the awaiting-input blue
+              dot, else the time. Reserves room for the two hover actions and
+              fades out on hover so they take over the same space without
+              covering the title. */}
+          <span className="flex-shrink-0 pl-2 min-w-[3rem] flex items-center justify-end gap-1.5 transition-opacity group-hover/session:opacity-0">
+            {folderLabel && (
+              <span
+                title={instance.project ?? undefined}
+                className="max-w-[5rem] truncate text-[10px] text-muted-foreground/60"
+              >
+                {folderLabel}
+              </span>
+            )}
+            {rowMachineLabel && (
+              <MachineBadge label={rowMachineLabel} className="max-w-[5rem]" />
+            )}
+            <SessionRowAvatars people={people} />
+            {foldedRollup ? (
+              <RollupMarks rollup={foldedRollup} />
+            ) : active ? (
+              <span className="flex text-muted-foreground" aria-label="Working" title="Working">
+                <WorkingSpinner />
+              </span>
+            ) : unread ? (
+              <span
+                className="h-2 w-2 rounded-full bg-sky-400"
+                aria-label="Awaiting input"
+                title="Awaiting input"
+              />
+            ) : (
+              <span className="text-[10px] text-muted-foreground">{time}</span>
+            )}
+          </span>
+        </div>
 
         {/* Hover actions: archive (or delete, once archived) + a three-dot menu
             (same actions as the right-click menu). stopPropagation/preventDefault
@@ -2238,7 +2329,40 @@ export function SidebarSessions({
     copiedSessionId,
     resumingId,
     livenessNow,
+    recentInstances,
+    stopAllWork,
+    started,
   ]);
+
+  const renderSessionTree = (instance: AgentInstanceResponse, place?: SessionRowOptions): ReactNode => {
+    const below = started.under(instance);
+    if (below.length === 0) return renderSession(instance, place);
+    const foldKey = `started::${instance.id}`;
+    const folded = isRowCollapsed(collapseOverrides, foldKey, true);
+    return (
+      <div key={instance.id}>
+        {renderSession(instance, {
+          ...place,
+          fold: { started: below, folded, onToggle: () => toggleRow(foldKey, true) },
+        })}
+        <Collapse open={!folded}>{() => (
+          // The line stands under the middle of the starter's icon.
+          <div className="ml-3.5 space-y-0.5 border-l border-border pl-0.5 pt-0.5">
+            {below.map((session) =>
+              renderSession(session, {
+                underStarter: true,
+                machineLabel:
+                  session.machine_id !== instance.machine_id
+                    ? machineLabel(session.machine_id ?? null)
+                    : null,
+                folderLabel: folderApart(session, instance),
+              }),
+            )}
+          </div>
+        )}</Collapse>
+      </div>
+    );
+  };
 
   // One group of the list (a project, a time bucket, a status, or Pinned) as
   // rendered. `scope` is the machine section it sits in, in the Machines view:
@@ -2246,8 +2370,9 @@ export function SidebarSessions({
   // another machine, and leaves out what only makes sense once in the list
   // (dragging to reorder, the Team row).
   const renderEntry = (entry: LayoutEntry, scope: string | null): ReactNode => {
-    const { key, label, instances } = entry.group;
-    const { isDraggableProject, split, empty, machineBadges, newSession, subs } = entry;
+    const { key, label } = entry.group;
+    const instances = started.own(entry.group.instances);
+    const { isDraggableProject, split, empty, drawnElsewhere, machineBadges, newSession, subs } = entry;
     // Reordering is by project, once in the list: not inside a machine's
     // section, where a project can sit under several machines.
     const canDrag = isDraggableProject && scope === null;
@@ -2255,20 +2380,29 @@ export function SidebarSessions({
     // Other people's open sessions here, under the Team row. They ran on
     // their machines, so a section of one of yours has none.
     const team = scope === null ? (teamByProject.get(key) ?? []) : [];
-    if (!split && !empty && instances.length === 0 && team.length === 0) return null;
+    if (!split && !empty && !drawnElsewhere && instances.length === 0 && team.length === 0) return null;
     // A project without worktrees shown is a workspace row; a project with
     // them keeps its header, and its checkouts are the workspace rows.
     const workspaceRow = workspaceRows && isDraggableProject && !split;
     const isGroupCollapsed = label !== null && isGroupCollapsedAt(groupKey, workspaceRow);
     // What its sessions are doing, for the right end of the row while it is
     // collapsed. Only the sessions the sidebar holds count: those that pass
-    // its filters and have loaded.
-    const projectSessions = isDraggableProject ? sessionsOfEntry(entry) : [];
-    const rollup = isDraggableProject ? rollupOf(projectSessions, livenessNow) : null;
-    const latest = workspaceRow ? (rollup?.latest ?? null) : null;
+    // its filters and have loaded. The count is of those that run here. One
+    // drawn here under its starter may run in another workspace: its state
+    // shows, and it opens when it waits on you, but it is never `latest`.
+    const held = isDraggableProject ? sessionsOfEntry(entry) : [];
+    const opensElsewhere = workspaceRow && drawnElsewhere;
+    const projectSessions = opensElsewhere ? held : started.drawn(held);
+    const rollup = isDraggableProject
+      ? { ...rollupOf(projectSessions, livenessNow), count: held.length }
+      : null;
+    const latest = workspaceRow
+      ? rollupOf(opensElsewhere ? held : instances, livenessNow).latest
+      : null;
     // The workspace in view has nothing left to open, so there its name
     // shows or hides its sessions, as the chevron does.
-    const holdsCurrent = projectSessions.some((i) => i.id === selectedInstanceId);
+    const holdsCurrent =
+      !opensElsewhere && projectSessions.some((i) => i.id === selectedInstanceId);
     const openRow = latest
       ? holdsCurrent
         ? () => toggleGroupCollapsed(groupKey, workspaceRow)
@@ -2375,12 +2509,12 @@ export function SidebarSessions({
               <ProjectIconWithOwner
                 project={dbProject}
                 owner={dbProject.owner}
-                open={!isGroupCollapsed && !empty}
+                open={!isGroupCollapsed && !empty && !opensElsewhere}
               />
             ) : (
               <ProjectIcon
                 project={dbProject ?? { id: key, name: label }}
-                open={!isGroupCollapsed && !empty}
+                open={!isGroupCollapsed && !empty && !opensElsewhere}
                 className="size-4"
               />
             ))}
@@ -2391,20 +2525,22 @@ export function SidebarSessions({
         </button>
         {!empty && openRow && (
           <>
-            <button
-              type="button"
-              onClick={() => toggleGroupCollapsed(groupKey, workspaceRow)}
-              aria-expanded={!isGroupCollapsed}
-              aria-label={isGroupCollapsed ? `Expand ${label}` : `Collapse ${label}`}
-              className="flex shrink-0 cursor-pointer items-center self-stretch"
-            >
-              {groupChevron}
-            </button>
+            {!opensElsewhere && (
+              <button
+                type="button"
+                onClick={() => toggleGroupCollapsed(groupKey, workspaceRow)}
+                aria-expanded={!isGroupCollapsed}
+                aria-label={isGroupCollapsed ? `Expand ${label}` : `Collapse ${label}`}
+                className="flex shrink-0 cursor-pointer items-center self-stretch"
+              >
+                {groupChevron}
+              </button>
+            )}
             {/* The rest of the row opens it too; the name is the keyboard's way. */}
             <span aria-hidden onClick={openRow} className="flex-1 cursor-pointer self-stretch" />
           </>
         )}
-        {isGroupCollapsed && rollup && <WorkspaceRollupMark rollup={rollup} />}
+        {(isGroupCollapsed || opensElsewhere) && rollup && <WorkspaceRollupMark rollup={rollup} />}
         {(projectSettingsHref ||
           canArchiveProject ||
           canShareProject ||
@@ -2552,7 +2688,7 @@ export function SidebarSessions({
           <div className={cn('space-y-0.5', !split && 'pl-2')}>
             {!split
               ? instances.map((instance) =>
-                  renderSession(
+                  renderSessionTree(
                     instance,
                     machineBadges
                       ? { machineLabel: machineLabel(instance.machine_id ?? null) }
@@ -2562,10 +2698,17 @@ export function SidebarSessions({
               : subs.map((rsub) => {
                   const subKey = scope === null ? rsub.key : `${scope}::${rsub.key}`;
                   const isSubCollapsed = isGroupCollapsedAt(subKey, workspaceRows);
-                  const subRollup = workspaceRows ? rollupOf(rsub.instances, livenessNow) : null;
-                  const subLatest = subRollup?.latest ?? null;
+                  const subInstances = started.own(rsub.instances);
+                  const elsewhere = subInstances.length === 0 && rsub.instances.length > 0;
+                  const subDrawn = elsewhere ? rsub.instances : started.drawn(rsub.instances);
+                  const subRollup = workspaceRows
+                    ? { ...rollupOf(subDrawn, livenessNow), count: rsub.instances.length }
+                    : null;
+                  const subLatest = workspaceRows
+                    ? rollupOf(elsewhere ? rsub.instances : subInstances, livenessNow).latest
+                    : null;
                   const subCurrent =
-                    workspaceRows && rsub.instances.some((i) => i.id === selectedInstanceId);
+                    workspaceRows && !elsewhere && subDrawn.some((i) => i.id === selectedInstanceId);
                   const toggleSub = () => toggleGroupCollapsed(subKey, workspaceRows);
                   const { remove, newSession: start } = rsub;
                   return (
@@ -2586,6 +2729,7 @@ export function SidebarSessions({
                               : undefined
                           }
                           rollup={subRollup}
+                          drawnElsewhere={elsewhere}
                           current={subCurrent}
                           onNewSession={start && (() => startSession(start))}
                           folder={rsub.folder}
@@ -2602,9 +2746,9 @@ export function SidebarSessions({
                           }
                         />
                       </div>
-                      <Collapse open={!isSubCollapsed && rsub.instances.length > 0}>{() => (
+                      <Collapse open={!isSubCollapsed && subInstances.length > 0}>{() => (
                         <div className="space-y-0.5 pl-2">
-                          {rsub.instances.map((instance) => renderSession(instance))}
+                          {subInstances.map((instance) => renderSessionTree(instance))}
                         </div>
                       )}</Collapse>
                     </div>

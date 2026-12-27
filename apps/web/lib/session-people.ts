@@ -6,6 +6,7 @@
 // no faces, anywhere.
 
 import type { AgentInstanceResponse, MessageResponse, PrincipalResponse } from '@/lib/backend-api';
+import { sessionMessageOf } from '@/lib/session-messages';
 
 /**
  * The people a sidebar row shows: everyone who has written in the session
@@ -21,8 +22,19 @@ export function sessionRowPeople(
 
 export type BylineMessage = Pick<
   MessageResponse,
-  'id' | 'sender_type' | 'sender_user_id' | 'sender_user_display_name'
+  | 'id'
+  | 'content'
+  | 'message_metadata'
+  | 'sender_type'
+  | 'sender_user_id'
+  | 'sender_user_display_name'
 >;
+
+/** Never the server's copy of a message sent from here. */
+export function isFromSomeoneElse(message: BylineMessage, viewerId: string | null): boolean {
+  if (sessionMessageOf(message)) return true;
+  return !!message.sender_user_id && !!viewerId && message.sender_user_id !== viewerId;
+}
 
 /** A transcript row as far as authorship is concerned. */
 export type AuthoredItem = { type: 'message'; message: BylineMessage } | { type: string };
@@ -80,7 +92,10 @@ export function transcriptBylines(
   let previousAuthor: string | null = null;
   for (const item of items) {
     const message = 'message' in item && item.type === 'message' ? item.message : null;
-    const author = message && USER_SENDER_TYPES.has(message.sender_type) ? authorOf(message) : null;
+    const author =
+      message && USER_SENDER_TYPES.has(message.sender_type) && !sessionMessageOf(message)
+        ? authorOf(message)
+        : null;
     if (!message || !author) {
       previousAuthor = null;
       continue;

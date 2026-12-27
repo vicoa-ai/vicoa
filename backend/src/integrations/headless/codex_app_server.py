@@ -241,10 +241,8 @@ class CodexAppServerSession:
         # chatgpt — otherwise the first turn fails with HTTP 400.
         self.model = model
         self.effort = effort
-        # Custom instructions from an agent profile. codex is the
-        # COLLAB_SETTINGS transport (protocol/system_prompt.py): the text rides
-        # the CollaborationMode Settings struct's own `developer_instructions`
-        # field, so it is a real system-level instruction, not prompt text.
+        # Custom instructions, passed when the thread is opened (THREAD_PARAM in
+        # protocol/system_prompt.py).
         self.system_prompt = system_prompt
         # A ``protocol/codex_modes.py`` id. ``start`` turns the one asked for
         # into one this Codex offers.
@@ -253,8 +251,6 @@ class CodexAppServerSession:
         self.permissions = CodexPermissions(profiles=None, config={}, requirements={})
         # What Codex starts with here, for the mode that follows its config.
         self._config_settings: Optional[Dict[str, Any]] = None
-        self._thread_model: Optional[str] = None
-        self._thread_effort: Optional[str] = None
 
         # Live model discovery (codex ``model/list``). Populated by
         # :py:meth:`discover_and_report_models` after bring-up; stays empty when
@@ -383,7 +379,11 @@ class CodexAppServerSession:
             try:
                 result = await self.transport.send_request(
                     "thread/resume",
-                    {"threadId": self.thread_id, "cwd": self.cwd, **permissions},
+                    {
+                        "threadId": self.thread_id,
+                        **self._thread_params(),
+                        **permissions,
+                    },
                 )
                 # Resuming can hand back a different id; persist so the *next*
                 # resume targets the thread codex actually continued.
@@ -433,16 +433,20 @@ class CodexAppServerSession:
 
     async def _start_thread(self, permissions: Dict[str, Any]) -> None:
         result = await self.transport.send_request(
-            "thread/start", {"cwd": self.cwd, **permissions}
+            "thread/start", {**self._thread_params(), **permissions}
         )
         self._note_thread(result)
         if not permissions:
             self._config_settings = settings_of_thread(result)
 
+    def _thread_params(self) -> Dict[str, Any]:
+        params: Dict[str, Any] = {"cwd": self.cwd}
+        if self.system_prompt and self.system_prompt.strip():
+            params["developerInstructions"] = self.system_prompt.strip()
+        return params
+
     def _note_thread(self, result: Mapping[str, Any]) -> None:
         self.thread_id = (result.get("thread") or {}).get("id", self.thread_id)
-        self._thread_model = result.get("model")
-        self._thread_effort = result.get("reasoningEffort")
         self._custom_model_server = custom_model_server(
             result.get("modelProvider"), self.permissions.config
         )
@@ -1033,12 +1037,13 @@ class CodexAppServerSession:
             await self.mark_awaiting_input()
 
     async def take_answer(self, text: str) -> Answer:
-        """Use ``text`` as the answer to an approval prompt or a blocked action.
+        """Use ``text`` as the answer to an approval prompt, a question or a
+        blocked action.
 
         The runner calls this in ``_route`` BEFORE enqueuing a message onto the
-        serialized turn queue — a permission reply must resolve inline, since
-        the turn awaiting it is exactly what would drain the queue, so queuing
-        the reply behind that turn would deadlock.
+        serialized turn queue — a reply must resolve inline, since the turn
+        awaiting it is exactly what would drain the queue, so queuing the reply
+        behind that turn would deadlock.
         """
         denied = self._auto_reviews.denied(text)
         if denied is not None:
@@ -1053,9 +1058,14 @@ class CodexAppServerSession:
             except (CodexRequestError, TimeoutError) as exc:
                 logger.warning("codex: could not allow a blocked action: %s", exc)
             return Answer.FOR_THIS_TURN
-        ask = self._open_prompt
-        if not text or ask is None:
+        if not text:
             return Answer.NONE
+        ask = self._open_prompt
+        if ask is None:
+            typed = self._auq_registry.has_pending() and self._auq_registry.resolve(
+                auq.typed_answer(text)
+            )
+            return Answer.TAKEN if typed else Answer.NONE
         self._open_prompt = None
         if not ask.answer.done():
             ask.answer.set_result(text)
@@ -1418,17 +1428,6 @@ class CodexAppServerSession:
             settings["model"] = self.model
         if self.effort:
             settings["effort"] = self.effort
-        model = self.model or self._thread_model
-        if self.system_prompt and self.system_prompt.strip() and model:
-            # Takes precedence over ``model`` and ``effort``, so it repeats them.
-            settings["collaborationMode"] = {
-                "mode": "default",
-                "settings": {
-                    "model": model,
-                    "reasoning_effort": self.effort or self._thread_effort,
-                    "developer_instructions": self.system_prompt.strip(),
-                },
-            }
         return settings
 
     async def _permission_settings(self) -> Dict[str, Any]:

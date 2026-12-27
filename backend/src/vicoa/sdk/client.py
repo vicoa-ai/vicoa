@@ -221,6 +221,7 @@ class VicoaClient:
         git_diff: Optional[str] = None,
         message_metadata: Optional[Dict[str, Any]] = None,
         poll_for_reply: Optional[bool] = None,
+        is_reply: Optional[Callable[[str], bool]] = None,
     ) -> CreateMessageResponse:
         """Send a message to the dashboard.
 
@@ -243,6 +244,9 @@ class VicoaClient:
                 ``/api/v1/messages/pending`` for a reply before returning.
                 If ``None`` (default) it follows ``requires_user_input``
                 (back-compat). See the async client for the full rationale.
+            is_reply: Tells, from its text, whether a message that arrives
+                while polling answers this one. Polling goes on past one that
+                doesn't, and it is left out of ``queued_user_messages``.
 
         Returns:
             CreateMessageResponse. ``queued_user_messages`` is populated only
@@ -306,7 +310,6 @@ class VicoaClient:
 
         timeout_seconds = timeout_minutes * 60
         start_time = time.time()
-        all_messages = []
 
         while time.time() - start_time < timeout_seconds:
             # Poll for pending messages
@@ -318,16 +321,17 @@ class VicoaClient:
             if pending_response.status == "stale":
                 raise TimeoutError("Another process has read the messages")
 
-            # Check if we got any messages
             if pending_response.messages:
-                # Collect all messages
-                all_messages.extend(pending_response.messages)
-
-                # Return the response with all collected messages
-                create_response.queued_user_messages = [
-                    msg.content for msg in all_messages
+                replies = [
+                    msg.content
+                    for msg in pending_response.messages
+                    if is_reply is None or is_reply(msg.content)
                 ]
-                return create_response
+                if replies:
+                    create_response.queued_user_messages = replies
+                    return create_response
+                # Reading them moved the server's cursor to the newest one.
+                last_read_message_id = pending_response.messages[-1].id
 
             time.sleep(poll_interval)
 
@@ -704,6 +708,44 @@ class VicoaClient:
     def requeue_message(self, message_id: Union[str, uuid.UUID]) -> None:
         """Sync twin of ``AsyncVicoaClient.requeue_message``."""
         self._make_request("PATCH", f"/api/v1/messages/{str(message_id)}/requeue")
+
+    def send_session_message(
+        self,
+        agent_instance_id: Union[str, uuid.UUID],
+        *,
+        from_session_id: str,
+        content: str,
+        event_key: str,
+        session_event: Optional[str] = None,
+        event_detail: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Write into a session as another of the user's sessions
+        (``protocol/session_messages.py``). ``event_key`` names the delivery: a
+        repeat is dropped."""
+        body: Dict[str, Any] = {
+            "from_session_id": from_session_id,
+            "content": content,
+            "event_key": event_key,
+        }
+        if session_event is not None:
+            body["session_event"] = session_event
+        if event_detail is not None:
+            body["event_detail"] = event_detail
+        return self._make_request(
+            "POST",
+            f"/api/v1/agent-instances/{agent_instance_id}/session-messages",
+            json=body,
+        )
+
+    def list_started_sessions(
+        self, agent_instance_id: Union[str, uuid.UUID]
+    ) -> List[Dict[str, Any]]:
+        """The sessions this one started, and whether it is still owed word from
+        each."""
+        sessions: Any = self._make_request(
+            "GET", f"/api/v1/agent-instances/{agent_instance_id}/started-sessions"
+        )
+        return sessions
 
     def update_agent_instance_status(
         self,

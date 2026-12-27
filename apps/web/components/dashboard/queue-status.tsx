@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { X, Loader2, Undo2, Zap } from 'lucide-react';
+import { X, Loader2, MessageCircle, Undo2, Zap } from 'lucide-react';
 import type { MessageResponse, PrincipalResponse } from '@/lib/backend-api';
 import { principalDisplayName, principalFromResponse } from '@/lib/principals';
 import { PrincipalAvatar } from '@/components/ui/principal-avatar';
@@ -87,6 +87,7 @@ export interface QueuedMessageItem {
   steering?: boolean;
   /** Who queued it — set only in a session more than one person writes in. */
   author?: PrincipalResponse | null;
+  fromSessionTitle?: string | null;
 }
 
 /** Face and name ahead of a queued message's text, inline so it wraps with it. */
@@ -113,6 +114,7 @@ function QueuedMessageRow({
   pending,
   steering,
   author,
+  fromSessionTitle,
   canSteer,
   onRetrieve,
 }: {
@@ -122,6 +124,7 @@ function QueuedMessageRow({
   pending?: boolean;
   steering?: boolean;
   author?: PrincipalResponse | null;
+  fromSessionTitle?: string | null;
   canSteer?: boolean;
   onRetrieve?: (text: string) => void;
 }) {
@@ -186,6 +189,12 @@ function QueuedMessageRow({
     <div className={cn('group flex items-start gap-2 px-1 py-1', pending && 'motion-swap-in')}>
       <span className="flex-1 min-w-0 text-xs leading-5 text-muted-foreground/80 whitespace-pre-wrap break-words line-clamp-2">
         {author && <QueuedAuthor person={author} />}
+        {fromSessionTitle && (
+          <>
+            <MessageCircle className="mr-1 inline size-3.5 align-[-2px] text-muted-foreground" aria-hidden />
+            <span className="text-muted-foreground">{fromSessionTitle}: </span>
+          </>
+        )}
         {userMessagePreview(text)}
       </span>
       {showSteering && (
@@ -298,8 +307,9 @@ export function QueuedMessagesBar({
               pending={item.pending}
               steering={item.steering}
               author={item.author}
+              fromSessionTitle={item.fromSessionTitle}
               canSteer={canSteer}
-              onRetrieve={onRetrieve}
+              onRetrieve={item.fromSessionTitle ? undefined : onRetrieve}
             />
           ))}
         </div>

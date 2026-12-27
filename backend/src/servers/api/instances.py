@@ -26,9 +26,14 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from servers.started_sessions import last_agent_messages, started_sessions
+from shared.database.enums import AgentStatus
+from shared.database.models import AgentInstance
 from shared.database.session import get_db
+from shared.websocket.envelope import build_instance_update
 
 # Reused human-facing query layer + DTOs. See module docstring for why this
 # servers→backend import is deliberate rather than a duplicate implementation.
@@ -70,6 +75,7 @@ def list_agent_instances_endpoint(
     caller_instance_id: str | None = Query(default=None),
     since: datetime | None = Query(default=None),
     until: datetime | None = Query(default=None),
+    started_by: UUID | None = Query(default=None),
     db: Session = Depends(get_db),
 ) -> PaginatedAgentInstanceResponse:
     """List the caller's agent sessions, newest first.
@@ -88,6 +94,9 @@ def list_agent_instances_endpoint(
     UTC) keep sessions whose ``started_at`` falls in ``[since, until)`` — the
     window ``vicoa session ls --since/--until`` sends. ``total`` counts the
     window, so a page can be smaller than ``limit`` without ``has_more``.
+
+    ``started_by`` keeps the sessions that session started itself, archived ones
+    included.
     """
     # Normalise before comparing: pydantic hands back aware *or* naive values
     # depending on what the client sent, and Python refuses to order the two.
@@ -109,6 +118,7 @@ def list_agent_instances_endpoint(
         caller_instance_id=caller_instance_id,
         started_after=since,
         started_before=until,
+        started_by=started_by,
     )
     return PaginatedAgentInstanceResponse(
         items=instances,
@@ -117,6 +127,82 @@ def list_agent_instances_endpoint(
         offset=offset,
         has_more=offset + len(instances) < total,
     )
+
+
+class StartedSessionMessage(BaseModel):
+    id: str
+    content: str
+    created_at: datetime
+    requires_user_input: bool
+    message_metadata: dict | None
+
+
+class StartedSessionResponse(BaseModel):
+    """A session started by the one asked about, and what that one is owed."""
+
+    row: dict = Field(
+        ...,
+        description="The session as `instance-update` frames carry it, with `live_state`.",
+    )
+    awaited: bool = Field(
+        ...,
+        description=(
+            "The starter wrote to it and has neither heard back nor been told "
+            "that its turn ended."
+        ),
+    )
+    asked_at: datetime | None
+    last_agent_message: StartedSessionMessage | None
+
+
+@instance_router.get(
+    "/agent-instances/{instance_id}/started-sessions",
+    response_model=list[StartedSessionResponse],
+)
+def list_started_sessions_endpoint(
+    instance_id: UUID,
+    user_id: Annotated[str, Depends(get_current_user_id)],
+    db: Session = Depends(get_db),
+) -> list[StartedSessionResponse]:
+    """The sessions this one started, newest first. Its runner reads them when its
+    socket connects and follows live frames from there."""
+    starter = (
+        db.query(AgentInstance)
+        .filter(
+            AgentInstance.id == instance_id,
+            AgentInstance.user_id == _user_uuid(user_id),
+            AgentInstance.status != AgentStatus.DELETED,
+        )
+        .first()
+    )
+    if starter is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Agent instance not found",
+        )
+    sessions = started_sessions(db, starter)
+    last_messages = last_agent_messages(db, [item.session.id for item in sessions])
+    return [
+        StartedSessionResponse(
+            row=build_instance_update(
+                started.session, live_state=started.live_state.value
+            )["body"],
+            awaited=started.is_awaited,
+            asked_at=_as_utc(started.asked_at),
+            last_agent_message=(
+                StartedSessionMessage(
+                    id=str(message.id),
+                    content=message.content,
+                    created_at=message.created_at.replace(tzinfo=timezone.utc),
+                    requires_user_input=message.requires_user_input,
+                    message_metadata=message.message_metadata,
+                )
+                if (message := last_messages.get(started.session.id)) is not None
+                else None
+            ),
+        )
+        for started in sessions
+    ]
 
 
 @instance_router.get(

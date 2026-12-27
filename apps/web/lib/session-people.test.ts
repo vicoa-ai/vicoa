@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { PrincipalResponse } from '@/lib/backend-api';
 import {
   addsSomeoneToRow,
+  isFromSomeoneElse,
   messageAuthorResolver,
   sessionRowPeople,
   transcriptBylines,
@@ -19,16 +20,47 @@ const bo = person('bo', 'Bo');
 function user(id: string, sender: string | null, senderName: string | null = null) {
   return {
     type: 'message' as const,
-    message: { id, sender_type: 'USER', sender_user_id: sender, sender_user_display_name: senderName },
+    message: {
+      id,
+      content: 'Hello',
+      sender_type: 'USER',
+      sender_user_id: sender,
+      sender_user_display_name: senderName,
+    },
   };
 }
 
 function agent(id: string) {
   return {
     type: 'message' as const,
-    message: { id, sender_type: 'AGENT', sender_user_id: null, sender_user_display_name: null },
+    message: {
+      id,
+      content: 'Done',
+      sender_type: 'AGENT',
+      sender_user_id: null,
+      sender_user_display_name: null,
+    },
   };
 }
+
+function fromSession(id: string) {
+  const { type, message } = user(id, null);
+  return { type, message: { ...message, message_metadata: { from_session_id: 's1' } } };
+}
+
+describe('isFromSomeoneElse', () => {
+  it("is another person's or another session's, never ours", () => {
+    expect(isFromSomeoneElse(user('1', 'ada').message, 'owner')).toBe(true);
+    expect(isFromSomeoneElse(fromSession('2').message, 'owner')).toBe(true);
+    expect(isFromSomeoneElse(user('3', 'owner').message, 'owner')).toBe(false);
+  });
+
+  it('gives a sender nobody can tell the benefit of the doubt', () => {
+    expect(isFromSomeoneElse(user('1', null).message, 'owner')).toBe(false);
+    expect(isFromSomeoneElse(user('2', 'ada').message, null)).toBe(false);
+    expect(isFromSomeoneElse(fromSession('3').message, null)).toBe(true);
+  });
+});
 
 describe('sessionRowPeople', () => {
   it('draws nothing for a session one person writes in', () => {
@@ -91,6 +123,14 @@ describe('transcriptBylines', () => {
       ['5', 'ada'],
       ['7', 'ada'],
     ]);
+  });
+
+  it('names nobody over what another session sent', () => {
+    const bylines = transcriptBylines(
+      [user('1', 'ada'), fromSession('2'), user('3', 'owner')],
+      messageAuthorResolver([owner, ada]),
+    );
+    expect([...bylines.keys()]).toEqual(['1', '3']);
   });
 
   it('treats a terminal-typed message as the owner continuing a run', () => {

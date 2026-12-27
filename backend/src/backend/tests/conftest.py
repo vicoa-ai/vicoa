@@ -2,8 +2,8 @@
 
 import os
 import pytest
-from datetime import datetime, timezone
-from uuid import uuid4
+from datetime import datetime, timedelta, timezone
+from uuid import UUID, uuid4
 from unittest.mock import Mock
 
 from fastapi.testclient import TestClient
@@ -216,3 +216,32 @@ def _block_real_email_providers(monkeypatch):
     monkeypatch.setattr(settings, "listmonk_url", "")
     monkeypatch.setattr(settings, "listmonk_api_user", "")
     monkeypatch.setattr(settings, "listmonk_api_token", "")
+
+
+@pytest.fixture
+def add_session(test_db, test_user, test_agent_type):
+    earlier = datetime.now(timezone.utc) - timedelta(hours=1)
+
+    def _add(
+        starter: AgentInstance | None = None,
+        *,
+        status: AgentStatus = AgentStatus.ACTIVE,
+        user_id: UUID | None = None,
+    ) -> AgentInstance:
+        session = AgentInstance(
+            id=uuid4(),
+            agent_type_id=test_agent_type.id,
+            user_id=user_id or test_user.id,
+            status=status,
+            started_at=starter.started_at + timedelta(minutes=1)
+            if starter
+            else earlier,
+            instance_metadata={"started_by_session_id": str(starter.id)}
+            if starter
+            else None,
+        )
+        test_db.add(session)
+        test_db.commit()
+        return session
+
+    return _add

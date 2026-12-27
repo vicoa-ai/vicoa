@@ -3,19 +3,13 @@
 import { WorkingSpinner } from '@/components/dashboard/working-spinner';
 import type { RollupSession, WorkspaceRollup } from '@/lib/workspace/rollup';
 
-/**
- * The count keeps a column apart from the dot, so it never reads as an unread
- * count. Fades on hover and keyboard focus only (`focus-visible`), the two cases
- * where the "+" and ⋯ under it show: fading on a click's focus left the row's
- * end blank. The row header must be `relative` and the `group/label` it fades
- * with.
- */
-export function WorkspaceRollupMark({ rollup }: { rollup: WorkspaceRollup<RollupSession> }) {
+/** The count keeps a column apart from the dot, so it never reads as an unread
+ *  count, and lines up from row to row. */
+export function RollupMarks({ rollup }: { rollup: WorkspaceRollup<RollupSession> }) {
   const { count, working, unread } = rollup;
-  if (!working && !unread && count <= 0) return null;
   const countLabel = count === 1 ? '1 session' : `${count} sessions`;
   return (
-    <span className="pointer-events-none absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-1.5 transition-opacity group-hover/label:opacity-0 group-has-[:focus-visible]/label:opacity-0">
+    <>
       {/* As wide as the spinner, whatever it holds, so the dots line up. */}
       <span className="flex min-w-3.5 items-center justify-end gap-1.5">
         {working && (
@@ -38,6 +32,21 @@ export function WorkspaceRollupMark({ rollup }: { rollup: WorkspaceRollup<Rollup
           <span className="sr-only">{countLabel}</span>
         </span>
       )}
+    </>
+  );
+}
+
+/**
+ * Fades on hover and keyboard focus only (`focus-visible`), the two cases
+ * where the "+" and ⋯ under it show: fading on a click's focus left the row's
+ * end blank. The row header must be `relative` and the `group/label` it fades
+ * with.
+ */
+export function WorkspaceRollupMark({ rollup }: { rollup: WorkspaceRollup<RollupSession> }) {
+  if (!rollup.working && !rollup.unread && rollup.count <= 0) return null;
+  return (
+    <span className="pointer-events-none absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-1.5 transition-opacity group-hover/label:opacity-0 group-has-[:focus-visible]/label:opacity-0">
+      <RollupMarks rollup={rollup} />
     </span>
   );
 }

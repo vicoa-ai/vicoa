@@ -41,7 +41,11 @@ def sent(monkeypatch: pytest.MonkeyPatch) -> list[tuple]:
 def test_archive_sets_completed_on_each_session(sent, capsys) -> None:
     assert I._cmd_archive(_args(A), "k") == 0
     assert sent == [
-        ("PUT", f"/api/v1/agent-instances/{A}/status", {"status": "COMPLETED"})
+        (
+            "PUT",
+            f"/api/v1/agent-instances/{A}/status",
+            {"status": "COMPLETED", "archive_started": True},
+        )
     ]
     assert capsys.readouterr().out.strip() == f"Archived session {A}."
 
@@ -130,7 +134,7 @@ def test_own_terminal_session_is_archived_at_once(monkeypatch, capsys) -> None:
     assert sent[-1] == (
         "PUT",
         f"/api/v1/agent-instances/{A}/status",
-        {"status": "COMPLETED"},
+        {"status": "COMPLETED", "archive_started": True},
     )
     assert capsys.readouterr().out.strip() == f"Archived session {A}."
 
@@ -168,6 +172,6 @@ def test_other_sessions_are_still_archived_at_once(monkeypatch) -> None:
     assert sent[0] == (
         "PUT",
         f"/api/v1/agent-instances/{B}/status",
-        {"status": "COMPLETED"},
+        {"status": "COMPLETED", "archive_started": True},
     )
     assert [method for method, _, _ in sent[1:]] == ["GET", "POST"]

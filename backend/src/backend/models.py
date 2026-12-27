@@ -392,6 +392,16 @@ class MessageResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class ArchivedSession(BaseModel):
+    id: str
+    task_id: str | None = None
+
+
+class AgentStatusResponse(AgentInstanceResponse):
+    #: The sessions it started that were archived along with it.
+    archived_below: list[ArchivedSession] = []
+
+
 # Complete detailed view of a specific agent instance
 # with full message history
 class AgentInstanceDetail(BaseModel):

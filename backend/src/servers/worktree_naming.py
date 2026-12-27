@@ -15,6 +15,7 @@ import logging
 from typing import Any
 from uuid import uuid4
 
+from protocol.session_messages import parse_session_message
 from protocol.worktree_naming import AUTO_NAME_PARAM, WORKTREE_NAME_FRAME
 from shared.llms.session_names import generate_session_names, session_naming_configured
 from shared.websocket.rpc import rpc_router
@@ -41,9 +42,12 @@ def _naming_prompt(params: dict[str, Any]) -> str | None:
     if not isinstance(metadata, dict):
         return None
     prompt = metadata.get("prompt") or metadata.get("initial_prompt")
-    if not isinstance(prompt, str) or not prompt.strip():
+    if not isinstance(prompt, str):
         return None
-    return prompt
+    from_session = parse_session_message(prompt)
+    if from_session is not None:
+        prompt = from_session.body
+    return prompt if prompt.strip() else None
 
 
 def start_worktree_naming(

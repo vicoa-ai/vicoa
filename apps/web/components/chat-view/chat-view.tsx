@@ -5,13 +5,14 @@ import { useRouter } from 'next/navigation';
 import { createPortal } from 'react-dom';
 import { Virtuoso, type ItemProps, type VirtuosoHandle } from 'react-virtuoso';
 import { SessionParticipants } from '@/components/dashboard/session-participants';
-import { messageAuthorResolver, transcriptBylines } from '@/lib/session-people';
+import { isFromSomeoneElse, messageAuthorResolver, transcriptBylines } from '@/lib/session-people';
 import { useCurrentUserId } from '@/lib/hooks/use-current-user-id';
 import { X, Loader2, Share } from 'lucide-react';
 import { NO_DRAG } from '@/lib/app-region';
 import { attachSelectionDragFix } from '@/lib/selection-drag-fix';
 import { attachSelectionDragTrace, selectionTraceEnabled } from '@/lib/selection-drag-trace';
 import { isDesktopLocal } from '@/lib/runtime-config';
+import { newestBesidesSessionMessages, sessionMessageLine, sessionMessageOf } from '@/lib/session-messages';
 import { trackFirstMessageSent } from '@/lib/desktop-telemetry';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
@@ -42,13 +43,14 @@ import {
   computeTranscriptSpacing,
   computeTranscriptTurns,
   hasTranscriptMessages,
+  opensUnderItsLine,
   orderTranscriptMessages,
   TranscriptRow,
   useArrivedRows,
   type TranscriptItem,
   type TranscriptPrompt,
 } from '@/components/dashboard/session-transcript';
-import { applyTurnFolds, computeTurnFolds, isTurnFoldKey } from '@/components/dashboard/turn-folds';
+import { applyTurnFolds, computeTurnFolds } from '@/components/dashboard/turn-folds';
 import { computeTurnFiles } from '@/components/dashboard/turn-files';
 import { PromptRail } from '@/components/chat-view/prompt-rail';
 import { LoadError } from '@/components/dashboard/load-error';
@@ -82,6 +84,7 @@ import { useLaneGlide } from './use-lane-glide';
 import { toAbsolutePath } from '@/lib/utils';
 import { RenameSessionDialog, DeleteSessionDialog } from '@/components/dashboard/session-dialogs';
 import { useArchiveSession } from '@/components/dashboard/archive-session';
+import { hasWorkToStop } from '@/lib/started-sessions';
 import { ShareLinkDialog } from '@/components/dashboard/share-link-dialog';
 import { useSessionOperations, useCopyToClipboard } from '@/lib/hooks/use-session-operations';
 import { useNow, useSessionLiveness } from '@/lib/hooks/use-session-liveness';
@@ -382,7 +385,7 @@ export function ChatView({
   const currentInstanceIdRef = useRef(instanceId);
   currentInstanceIdRef.current = instanceId;
   const { copied: copiedSessionId, copy: copySessionId } = useCopyToClipboard();
-  const { renameSession, deleteSession, markAsComplete: markComplete, markAsUnread, togglePin } = useSessionOperations();
+  const { renameSession, deleteSession, markAsComplete: markComplete, markAsUnread, stopAllWork, togglePin } = useSessionOperations();
   const virtuosoRef = useRef<VirtuosoHandle>(null);
   // `isNearBottom === true` hides the floating ↓ button; it mirrors our intent
   // to follow the bottom, NOT Virtuoso's raw "is the scroller at the geometric
@@ -493,27 +496,31 @@ export function ChatView({
     // one (missed while away, delivered by the catch-up) says what it was when
     // posted: its `requires_user_input` would turn a session the user has
     // since read back to unread, and stamp the sidebar row with "now".
-    const shouldAffectStatus = isChatMessage && !replayed;
+    // Another session's message says nothing about it either: it may be
+    // queued behind a turn, or behind a question that stays open.
+    const fromSession = sessionMessageOf(newMessage) !== null;
+    const shouldAffectStatus = isChatMessage && !replayed && !fromSession;
 
     if (isAgentMessage) {
       setIsAgentThinking(false);
     }
 
-    // Someone else's message in a session several people write in: never the
-    // echo of one of ours, so it must not take the place of our pending row.
     // (`USER_SENDER_TYPES`, not `isAgentMessage`: a live frame spells it
     // `USER`, which the lowercase test above does not recognise.)
     const sender = USER_SENDER_TYPES.has(newMessage.sender_type)
       ? (newMessage.sender_user_id ?? null)
       : null;
-    const fromSomeoneElse = !!sender && !!viewerIdRef.current && sender !== viewerIdRef.current;
     if (sender && participantIdsRef.current.size > 0 && !participantIdsRef.current.has(sender)) {
       void refetchDetailRef.current?.();
     }
 
     // When real user message arrives, swap out the oldest pending optimistic message
     let optimisticIdToRemove: string | null = null;
-    if (!isAgentMessage && !fromSomeoneElse && optimisticIdsRef.current.length > 0) {
+    if (
+      !isAgentMessage &&
+      !isFromSomeoneElse(newMessage, viewerIdRef.current) &&
+      optimisticIdsRef.current.length > 0
+    ) {
       optimisticIdToRemove = optimisticIdsRef.current[0];
       optimisticIdsRef.current = optimisticIdsRef.current.slice(1);
     }
@@ -538,8 +545,7 @@ export function ChatView({
     if (shouldAffectStatus) {
       const newStatus = newMessage.requires_user_input ? 'AWAITING_INPUT' : 'ACTIVE';
       // Truncate message preview to ~50 chars for sidebar display
-      const messagePreview = newMessage.content.slice(0, 50);
-      updateInstanceStatus(instanceId, newStatus, messagePreview);
+      updateInstanceStatus(instanceId, newStatus, newMessage.content.slice(0, 50));
     }
 
     if (derivedMode) {
@@ -616,8 +622,7 @@ export function ChatView({
     // Review state is the owner's: someone the session is shared with only
     // looked, and must not clear the owner's dot for them.
     if (snapshot.instance.is_owner === false) return;
-    const messages = snapshot?.messages ?? [];
-    const lastMessage = messages[messages.length - 1];
+    const lastMessage = newestBesidesSessionMessages(snapshot?.messages ?? []);
     if (lastMessage) {
       const hasAskUserQuestion = Boolean(parseAskUserQuestionPayload(lastMessage));
       const hasOptions = extractMessageOptions(lastMessage.content || '').options.length > 0;
@@ -1554,7 +1559,8 @@ export function ChatView({
         return true;
       })
       .map((m) => {
-        const { content } = extractMessageOptions(m.content);
+        const sent = sessionMessageOf(m);
+        const { content } = extractMessageOptions(sent ? sessionMessageLine(sent) : m.content);
         const text = formatTaskNotifications(stripPermissionModeCommandTokens(content) || content) || m.content;
         // Optimistic rows have no backend id yet, so cancel/retrieve can't reach
         // the server until the echo swaps in the real id — flagged so the row's
@@ -1567,6 +1573,7 @@ export function ChatView({
           // Whose it is, once several people write here (a queued message
           // never reaches the transcript's bylines until consumed).
           author: authorOf?.(m) ?? null,
+          fromSessionTitle: sent ? sent.title || 'Another session' : null,
         };
       });
   }, [allMessages, isDrainedQueued, authorOf, isStoredCopy]);
@@ -1857,11 +1864,9 @@ export function ChatView({
   const arrivedRows = useArrivedRows(chatItems);
   const transcriptPrompts = useMemo(() => computeTranscriptPrompts(chatItems), [chatItems]);
 
-  // Opening a fold adds its rows under the header. Following the bottom would
-  // then scroll the header away from the reader who just clicked it.
   const toggleTranscriptItem = useCallback(
     (key: string) => {
-      if (isTurnFoldKey(key) && !expandedToolItems.has(key)) setFollowBottom(false);
+      if (opensUnderItsLine(key) && !expandedToolItems.has(key)) setFollowBottom(false);
       toggleToolItem(key);
     },
     [expandedToolItems, setFollowBottom, toggleToolItem],
@@ -2312,6 +2317,8 @@ export function ChatView({
   // Absolute project root — lets tool-use file paths render relative to it.
   const projectRootPath = toAbsolutePath(instance.project, instance.home_dir);
 
+  const startError = instance.instance_metadata?.start_error;
+
   // One summary card, two homes: its own column beside the chat, or the
   // header toggle's menu. Only one shows at a time.
   const summaryCard = (
@@ -2559,6 +2566,11 @@ export function ChatView({
             instance.status !== 'COMPLETED' ? archiveSession : undefined
           }
           showMarkDone={instance.status !== 'COMPLETED'}
+          onStopAllWork={
+            isOwner && hasWorkToStop(instanceId, dashboardContext.recentInstances)
+              ? () => void stopAllWork(instanceId)
+              : undefined
+          }
           onUnread={
             instance.status === 'REVIEWED'
               ? () => {
@@ -2707,8 +2719,10 @@ export function ChatView({
             // we're sticking to the bottom, every append snaps down — even if a
             // mid-measurement reflow has Virtuoso momentarily thinking we're off
             // bottom. The scroller listeners flip the intent off the instant the
-            // user scrolls up, so this never yanks them back down.
-            followOutput={() => (followBottomRef.current ? 'auto' : false)}
+            // user scrolls up, so this never yanks them back down. `false`, not a
+            // function returning it: Virtuoso calls the function only for new
+            // rows, and for a row that grew takes any function as a yes.
+            followOutput={isNearBottom && (() => (followBottomRef.current ? 'auto' : false))}
             // Generous so normal message growth keeps Virtuoso reporting
             // "at bottom" and doesn't churn atBottomStateChange while following.
             atBottomThreshold={100}
@@ -2915,7 +2929,9 @@ export function ChatView({
             {!isStoredCopy && instance.status !== 'COMPLETED' && (!canSendMessage || instance.status === 'FAILED') && instance.status !== 'STARTING' && !livenessBlocksSending && (
               <div className={`mb-2 text-xs ${instance.status === 'FAILED' ? 'text-red-600' : 'text-yellow-600'}`}>
                 {instance.status === 'FAILED'
-                  ? "This session failed to start. See the message above for the reason (most often the agent CLI isn't signed in on that machine)."
+                  ? startError
+                    ? `This session failed to start: ${startError}`
+                    : "This session failed to start. See the message above for the reason (most often the agent CLI isn't signed in on that machine)."
                   : instance.status === 'KILLED'
                   ? 'This session was stopped and is no longer accepting input.'
                   : 'Agent not accepting input in current status'}

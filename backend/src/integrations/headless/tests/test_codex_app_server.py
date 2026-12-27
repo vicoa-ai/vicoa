@@ -384,6 +384,8 @@ async def test_start_with_thread_id_calls_resume_and_keeps_id():
 
     assert "thread/resume" in s2c.requests_by_method
     assert "thread/start" not in s2c.requests_by_method
+    resumed = s2c.requests_by_method["thread/resume"][0]["params"]
+    assert "developerInstructions" not in resumed
     assert session.thread_id == "existing-thread-id"
     assert session.status == "AWAITING_INPUT"
 
@@ -399,6 +401,7 @@ async def test_start_with_thread_id_falls_back_when_resume_errors():
         cwd="/tmp/codex-resume-cwd",
         transport=transport,
         thread_id="stale-thread-id",
+        system_prompt="Refactor ruthlessly.",
     )
 
     script = asyncio.create_task(
@@ -420,8 +423,9 @@ async def test_start_with_thread_id_falls_back_when_resume_errors():
                 await script
         await session.aclose()
 
-    assert "thread/resume" in s2c.requests_by_method
-    assert "thread/start" in s2c.requests_by_method
+    for method in ("thread/resume", "thread/start"):
+        params = s2c.requests_by_method[method][0]["params"]
+        assert params["developerInstructions"] == "Refactor ruthlessly."
     # Stale id is replaced with the fresh one — callers (daemon) read this
     # back to persist into instance_metadata.codex_thread_id.
     assert session.thread_id == "fresh-thread-id"

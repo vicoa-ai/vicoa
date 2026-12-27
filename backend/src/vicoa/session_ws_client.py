@@ -16,12 +16,17 @@ from typing import Any
 import certifi
 import websocket
 
+from protocol.started_sessions import (
+    HAS_STARTED_SESSIONS,
+    WATCH_STARTED_CAPABILITY,
+)
 from vicoa.sdk.exceptions import AuthenticationError
 from vicoa.spawn_ws_client import (
     RECV_TIMEOUT_SECONDS,
     _recv_frame_or_raise,
     full_jitter_delay,
 )
+from vicoa.started_session_watcher import StartedSessionWatcher
 
 logger = logging.getLogger(__name__)
 
@@ -102,6 +107,7 @@ class SessionMessagesWsClient:
         connect_fn: Callable[..., Any] = websocket.create_connection,
         on_message_update: Callable[[dict], None] | None = None,
         on_instance_update: Callable[[dict], None] | None = None,
+        started_sessions: StartedSessionWatcher | None = None,
     ) -> None:
         self._ws_url = ws_url
         self._api_key = api_key
@@ -120,6 +126,10 @@ class SessionMessagesWsClient:
         # otherwise archiving marks the row terminal but leaves the agent
         # running in the background.
         self._on_instance_update = on_instance_update
+        # Gets the frames of the sessions this one started. The callbacks above
+        # never do: they would hand another agent's output to this one, or stop
+        # it when that one is archived.
+        self._started_sessions = started_sessions
         self._buffer = CatchUpBuffer()
         self._stop = threading.Event()
         self._socket: Any = None
@@ -184,6 +194,8 @@ class SessionMessagesWsClient:
         completes (~50-150ms) but an unresponsive one doesn't gate exit.
         """
         self._stop.set()
+        if self._started_sessions is not None:
+            self._started_sessions.stop()
         socket = self._socket
         if socket is not None:
             try:
@@ -225,18 +237,23 @@ class SessionMessagesWsClient:
         )
         self._socket = socket
         try:
-            self._send(
-                socket,
-                {
-                    "type": "hello",
-                    "scope": "session-scoped",
-                    "instance_id": self._instance_id,
-                },
-            )
-            if not _recv_frame_or_raise(
-                socket
-            ):  # expect server_info; empty => rejected/closed
+            hello: dict[str, Any] = {
+                "type": "hello",
+                "scope": "session-scoped",
+                "instance_id": self._instance_id,
+            }
+            if self._started_sessions is not None:
+                hello["capabilities"] = [WATCH_STARTED_CAPABILITY]
+            self._send(socket, hello)
+            server_info = _recv_frame_or_raise(socket)
+            if not server_info:  # rejected/closed
                 return
+            if self._started_sessions is not None:
+                self._started_sessions.connected(
+                    has_started=json.loads(server_info)
+                    .get("body", {})
+                    .get(HAS_STARTED_SESSIONS)
+                )
             self._buffer.begin_catch_up()
             self._ready.clear()
             # INFO so reconnects show up in the per-session log (the runner
@@ -307,16 +324,29 @@ class SessionMessagesWsClient:
         elif frame_type == "update":
             body = frame.get("payload", {}).get("body", {})
             t = body.get("t")
-            if t == "new-message":
+            if self._is_about_another_session(body):
+                if self._started_sessions is not None:
+                    self._started_sessions.on_other_session_frame(body)
+            elif t == "new-message":
                 self._deliver(self._buffer.buffer_live(body))
             elif t == "message-update" and self._on_message_update is not None:
                 self._on_message_update(body)
             elif t == "instance-update" and self._on_instance_update is not None:
                 self._on_instance_update(body)
 
+    def _is_about_another_session(self, body: dict) -> bool:
+        id_key = "id" if body.get("t") == "instance-update" else "instance_id"
+        session_id = body.get(id_key)
+        return (
+            session_id is not None
+            and str(session_id).lower() != self._instance_id.lower()
+        )
+
     def _deliver(self, bodies: list[dict]) -> None:
         for body in bodies:
             self._advance_watermark(body)
+            if self._started_sessions is not None:
+                self._started_sessions.on_own_message(body)
             self._on_user_message(body)
 
     def _advance_watermark(self, body: dict) -> None:

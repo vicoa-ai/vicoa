@@ -190,3 +190,32 @@ async def test_async_request_user_input_returns_the_reply(
     )
 
     assert replies == ["go on"]
+
+
+def test_sync_send_message_waits_past_what_is_not_a_reply(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The next read continues from the skipped message: the server moved its
+    cursor there, and answers any older one with "stale"."""
+    client = VicoaClient(api_key="t", base_url="http://example.invalid")
+    pending = [_pending_body("a report"), _pending_body("Allow once")]
+    read_from: list[str] = []
+
+    def fake_request(method: str, path: str, **kwargs: Any) -> dict[str, Any]:
+        if path == "/api/v1/messages/pending":
+            read_from.append(kwargs["params"]["last_read_message_id"])
+            return pending.pop(0)
+        return _route(method, path, {})
+
+    monkeypatch.setattr(client, "_make_request", fake_request)
+
+    response = client.send_message(
+        content="Allow?",
+        agent_instance_id=INSTANCE_ID,
+        requires_user_input=True,
+        poll_interval=0,
+        is_reply=lambda text: text != "a report",
+    )
+
+    assert response.queued_user_messages == ["Allow once"]
+    assert read_from == [AGENT_MESSAGE_ID, REPLY_ID]

@@ -6,6 +6,7 @@ import {
   Check,
   ChevronRight,
   CirclePlay,
+  CircleStop,
   Copy,
   Folder,
   Mail,
@@ -64,6 +65,7 @@ export interface SessionActionsConfig {
   onUnread?: () => void;
   showUnread?: boolean;
   onDelete?: () => void;
+  onStopAllWork?: () => void;
   onResume?: () => void;
   showResume?: boolean;
   /** Set when Resume is visible but not possible right now (e.g. the computer
@@ -103,7 +105,7 @@ export interface SessionActionDescriptor {
 
 /** Resolve the config into an ordered action list. Order is the canonical one
     shared by every menu: extras, Resume, Pin, Share, Rename, Project, Copy ID,
-    Unread, Archive, Delete. Items whose handler/flag is absent are omitted. */
+    Unread, Stop all work, Archive, Delete. Items whose handler/flag is absent are omitted. */
 export function buildSessionActions({
   onRename,
   onCopyId,
@@ -113,6 +115,7 @@ export function buildSessionActions({
   onUnread,
   showUnread = false,
   onDelete,
+  onStopAllWork,
   onResume,
   showResume = false,
   resumeDisabledReason = null,
@@ -180,6 +183,9 @@ export function buildSessionActions({
   }
   if (showUnread && onUnread) {
     actions.push({ key: 'unread', icon: Mail, label: 'Unread', onSelect: onUnread });
+  }
+  if (onStopAllWork) {
+    actions.push({ key: 'stop-all-work', icon: CircleStop, label: 'Stop all work', onSelect: onStopAllWork });
   }
   if (showMarkDone && onMarkDone) {
     actions.push({

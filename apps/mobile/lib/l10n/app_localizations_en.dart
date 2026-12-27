@@ -1,5 +1,6 @@
 // ignore: unused_import
 import 'package:intl/intl.dart' as intl;
+
 import 'app_localizations.dart';
 
 // ignore_for_file: type=lint
@@ -2224,6 +2225,36 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sessionActionsRenaming => 'Renaming session...';
 
   @override
+  String get sessionEventAgentStopped => 'stopped before finishing';
+
+  @override
+  String get sessionEventAsks => 'is asking';
+
+  @override
+  String get sessionEventFailed => 'failed';
+
+  @override
+  String get sessionEventInterrupted => 'was stopped by the user';
+
+  @override
+  String get sessionEventKilled => 'was killed';
+
+  @override
+  String get sessionEventLimitOver => 'can continue, its usage limit has reset';
+
+  @override
+  String get sessionEventOffline => 'went offline';
+
+  @override
+  String get sessionEventRateLimited => 'reached a usage limit';
+
+  @override
+  String get sessionEventRecovered => 'is back online';
+
+  @override
+  String get sessionEventTurnEnded => 'finished its turn';
+
+  @override
   String get sessionInfoAgent => 'Agent';
 
   @override
@@ -2302,6 +2333,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sessionListDeleted => 'Session deleted successfully';
+
+  @override
+  String get sessionListStartedBySession => 'Started by another session';
+
+  @override
+  String get sessionMessageUnnamedSender => 'another session';
 
   @override
   String get setupReminderNotificationBody =>

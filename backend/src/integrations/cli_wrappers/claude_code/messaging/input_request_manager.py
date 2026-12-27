@@ -22,6 +22,7 @@ from urllib.parse import urljoin
 
 import aiohttp
 
+from protocol.session_messages import has_session_header
 from vicoa.attachments import (
     attachment_note,
     attachments_dir,
@@ -31,6 +32,7 @@ from vicoa.attachments import (
 )
 from vicoa.sdk.exceptions import AuthenticationError
 from vicoa.session_ws_client import SessionMessagesWsClient
+from vicoa.started_session_watcher import StartedSessionWatcher
 from vicoa.utils import derive_ws_url
 
 if TYPE_CHECKING:
@@ -188,12 +190,19 @@ class InputRequestManager:
         # Imported lazily to avoid a package-load import cycle.
         from .. import __version__
 
+        assert self.vicoa_client_async is not None
+        api_key = self.vicoa_client_async.api_key
         self.ws_client = SessionMessagesWsClient(
             ws_url=ws_url,
-            api_key=self.vicoa_client_async.api_key,  # type: ignore[union-attr]
+            api_key=api_key,
             instance_id=self.agent_instance_id,
             on_user_message=self._on_ws_user_message,
             cli_version=__version__,
+            started_sessions=StartedSessionWatcher(
+                base_url=self.vicoa_client_async.base_url,
+                api_key=api_key,
+                session_id=self.agent_instance_id,
+            ),
         )
         self.ws_thread = threading.Thread(target=self._ws_thread_target, daemon=True)
         self.ws_thread.start()
@@ -697,7 +706,7 @@ class InputRequestManager:
         - {"type": "control", "setting": "X", "value": "Y"}
         - {"type": "control", "action": "interrupt"}
         """
-        if not content:
+        if not content or has_session_header(content):
             return None
 
         match = CONTROL_JSON_PATTERN.search(content)
@@ -1011,14 +1020,13 @@ class InputRequestManager:
     def _handle_interrupt_action(self) -> bool:
         """Handle interrupt action from web UI.
 
-        Clears queued messages, sends Escape key to Claude Code,
+        Clears the user's queued messages, sends Escape key to Claude Code,
         and sends confirmation feedback to user.
 
         Returns: True (command was handled)
         """
-        # Clear all queued messages
-        if len(self.message_queue) > 0:
-            self.message_queue.clear()
+        # Another session's message still has to reach the agent.
+        self.message_queue.discard(lambda message: not has_session_header(message))
 
         # Always send the escape key - if Claude is idle it won't hurt,
         # if Claude is busy it will interrupt. The user clicked "Stop" so

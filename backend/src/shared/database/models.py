@@ -419,6 +419,17 @@ class Message(Base):
             "created_at",
             postgresql_where=text("sender_type = 'USER'"),
         ),
+        # The rows above that another agent session wrote, so that counts of what a
+        # person typed can leave them out and stay index-only. Built CONCURRENTLY,
+        # see migration 3f9a6d2b8c04.
+        Index(
+            "ix_messages_from_session_instance_created",
+            "agent_instance_id",
+            "created_at",
+            postgresql_where=text(
+                "sender_type = 'USER' AND message_metadata ? 'from_session_id'"
+            ),
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(

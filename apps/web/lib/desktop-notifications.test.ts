@@ -51,6 +51,30 @@ describe('diffSessionStatuses', () => {
     expect(diff.transitions).toEqual([]);
   });
 
+  it('says nothing of a turn that ended quietly, and does of the prompt after it', () => {
+    const quiet = { ...row('a', 'AWAITING_INPUT'), instance_metadata: { quiet_turn_end: true } };
+    const ended = diffSessionStatuses(new Map([['a', 'ACTIVE']]), [quiet]);
+    expect(ended.transitions).toEqual([]);
+    expect(ended.awaitingCount).toBe(0);
+
+    const asked = diffSessionStatuses(ended.statuses, [row('a', 'AWAITING_INPUT')]);
+    expect(asked.transitions.map((t) => t.body)).toEqual(['Needs your input']);
+    expect(asked.awaitingCount).toBe(1);
+  });
+
+  it('leaves the end of a started session to whoever started it, but not its failure', () => {
+    const started = (id: string, status: string) => ({
+      ...row(id, status),
+      instance_metadata: { started_by_session_id: 'starter' },
+    });
+    const prev = new Map([
+      ['a', 'ACTIVE'],
+      ['b', 'ACTIVE'],
+    ]);
+    const diff = diffSessionStatuses(prev, [started('a', 'COMPLETED'), started('b', 'FAILED')]);
+    expect(diff.transitions.map((t) => t.body)).toEqual(['Session failed']);
+  });
+
   it('skips ids that were not in the previous snapshot', () => {
     const prev = new Map([['a', 'ACTIVE']]);
     const diff = diffSessionStatuses(prev, [

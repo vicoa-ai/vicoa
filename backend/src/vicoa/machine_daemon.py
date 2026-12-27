@@ -62,6 +62,7 @@ from vicoa.terminal.pty_types import TerminalBackend
 from requests.exceptions import HTTPError, RequestException, Timeout
 
 from protocol.system_prompt import SYSTEM_PROMPT_CAPABILITY
+from protocol.started_sessions import WORKTREE, WORKTREE_REQUEST_CAPABILITY
 from protocol.worktree_naming import AUTO_NAME_PARAM
 from protocol.agent_catalog import PERMISSION_MODES, accepts_permission_mode
 from protocol.agent_models import is_valid_effort_id
@@ -85,6 +86,7 @@ from vicoa.machine_identity import (
     api_key_fingerprint,
     decide_identity_action,
 )
+from vicoa.cli_shim import path_with_own_command
 from vicoa.constants import HOSTED_API_URL
 from vicoa.machine_fingerprint import compute_stable_machine_id, hardware_id_hash
 from vicoa.sdk.exceptions import AuthenticationError, MachineLimitReached
@@ -347,6 +349,22 @@ def _reason_before_registration(stderr_tail: str) -> tuple[bool, str]:
         if line.startswith(FATAL_BEFORE_REGISTRATION):
             return False, line[len(FATAL_BEFORE_REGISTRATION) :]
     return False, _LOG_LINE_PREFIX.sub("", lines[-1]) if lines else ""
+
+
+def _new_worktree_param(spawn: dict[str, Any] | None) -> dict[str, Any] | None:
+    param = (spawn or {}).get(WORKTREE)
+    return param if isinstance(param, dict) and param.get("new") is True else None
+
+
+def _directory_in_worktree(directory: str, worktree_info: dict[str, Any]) -> str:
+    """``directory`` may be a subfolder of the repo (a monorepo session at
+    ``repo/apps/web``): the worktree forks the whole repo and the agent starts at
+    the same relative subfolder inside it."""
+    requested = os.path.realpath(os.path.expanduser(directory.strip()))
+    subdir = os.path.relpath(requested, worktree_info["repo_root"])
+    if subdir and subdir != "." and not subdir.startswith(".."):
+        return os.path.join(worktree_info["path"], subdir)
+    return worktree_info["path"]
 
 
 def _spawn_failure_from(exc: Exception) -> SpawnFailure:
@@ -1547,6 +1565,7 @@ class MachineDaemon:
             # replace the install command that works.
             *(["agent-install"] if has_build_for_this_host() else []),
             SYSTEM_PROMPT_CAPABILITY,
+            WORKTREE_REQUEST_CAPABILITY,
         ]
 
     def register_machine(self) -> MachineRegistration:
@@ -3683,7 +3702,12 @@ class MachineDaemon:
     ) -> dict[str, str]:
         """The environment a headless session child runs with."""
         env = os.environ.copy()
-        env.setdefault("VICOA_API_KEY", self.api_key)
+        # The `vicoa` the agent runs has to reach the server this session is on.
+        env["VICOA_API_KEY"] = self.api_key
+        env["VICOA_API_URL"] = self.base_url
+        search_path = path_with_own_command(env.get("PATH"))
+        if search_path is not None:
+            env["PATH"] = search_path
         env.setdefault("VICOA_AGENT_TYPE", self._agent_display_name(agent))
         env["VICOA_AGENT_INSTANCE_ID"] = session_id
         # Recorded as instance_metadata['source'] when the agent registers.
@@ -4058,36 +4082,14 @@ class MachineDaemon:
                         "already_running": True,
                     }
 
-            # Optional worktree isolation: `worktree:{new:true}` forks a fresh
-            # branch + checkout off the directory's HEAD and runs the agent
-            # there instead. The target path is daemon-computed (never
-            # app-supplied); an optional `name` is the user's pick for the
-            # branch, else a random slug. A creation failure short-circuits
-            # before any launch side effects. `directory` may be a subfolder
-            # of the repo (a monorepo session at `repo/apps/web`): the
-            # worktree forks the whole repo and the agent starts at the same
-            # relative subfolder inside it.
-            worktree_param = params.get("worktree")
-            if isinstance(worktree_param, dict) and worktree_param.get("new") is True:
-                from vicoa.rpc.worktree_ops import create_worktree
-
-                requested_name = worktree_param.get("name")
-                created = create_worktree(
-                    directory,
-                    name=requested_name if isinstance(requested_name, str) else None,
-                    # A preferred name (a task's), not the user's pick: take
-                    # `name-2`, … when it is taken. Old servers never send it.
-                    suffix_if_taken=worktree_param.get("suffix_if_taken") is True,
-                )
-                if "error" in created:
-                    return SpawnFailure(
-                        "worktree_failed",
-                        f"Failed to create worktree: {created['error']}",
-                    ).to_rpc()
-                worktree_info = created
+            expanded_directory = os.path.expanduser(directory.strip())
+            worktree_param = _new_worktree_param(params)
+            if worktree_param is not None:
+                worktree_info = self._create_spawn_worktree(directory, worktree_param)
                 # The server is naming this worktree from the prompt; take the
                 # name if it lands in time (the user's own pick always wins).
                 auto_name_token = worktree_param.get(AUTO_NAME_PARAM)
+                requested_name = worktree_param.get("name")
                 user_named = isinstance(requested_name, str) and bool(
                     requested_name.strip()
                 )
@@ -4096,21 +4098,12 @@ class MachineDaemon:
                     and auto_name_token
                     and not user_named
                 ):
-                    created, auto_title = self._apply_auto_name(
-                        created,
+                    worktree_info, auto_title = self._apply_auto_name(
+                        worktree_info,
                         auto_name_token,
                         deadline=received_at + AUTO_NAME_BUDGET_SECONDS,
                     )
-                    worktree_info = created
-                requested_dir = os.path.realpath(os.path.expanduser(directory.strip()))
-                subdir = os.path.relpath(requested_dir, created["repo_root"])
-                expanded_directory = (
-                    os.path.join(created["path"], subdir)
-                    if subdir and subdir != "." and not subdir.startswith("..")
-                    else created["path"]
-                )
-            else:
-                expanded_directory = os.path.expanduser(directory.strip())
+                expanded_directory = _directory_in_worktree(directory, worktree_info)
             try:
                 os.makedirs(expanded_directory, exist_ok=True)
             except OSError as exc:
@@ -4220,57 +4213,93 @@ class MachineDaemon:
             # project=worktree path, which stays the source of truth.
             result["worktree_path"] = worktree_info["path"]
             result["branch"] = worktree_info["branch"]
-            # Worktree setup (committed `vicoa.json` in the source repo working
-            # tree). The daemon is the executor — it runs the commands here, in
-            # the background, so every spawn path gets them: web, mobile, an
-            # automation fired by the scheduler with no client attached. The
-            # client only observes, over `worktree-setup-status`.
-            #
-            # Contract: `setup_commands` in the result ⇔ the daemon did NOT run
-            # them. A trusted repo runs here and the field is omitted; an
-            # untrusted one keeps today's `setup_commands` + `setup_trusted:
-            # false` + `setup_env` so the client can confirm, grant trust and
-            # ask for the run (an old web types them into its terminal instead).
-            # That invariant is what keeps every client/daemon version pairing
-            # to exactly one run. Best-effort: never fail a launched spawn.
-            try:
-                from vicoa.rpc.worktree_setup import (
-                    read_committed_config,
-                    worktree_env_vars,
-                )
+            result.update(self._set_up_spawn_worktree(worktree_info))
+        return result
 
-                source_repo = str(worktree_info["repo_root"])
-                worktree_path = str(worktree_info["path"])
-                config = read_committed_config(source_repo)
-                setup_commands = config.setup
-                if setup_commands:
-                    started = self._start_worktree_setup(
-                        worktree_path, source_repo, commands=setup_commands
-                    )
-                    if started.get("error") == "untrusted":
-                        result["setup_commands"] = setup_commands
-                        # The confirm shows teardown too: approving the repo
-                        # lets it run unattended when the worktree is removed.
-                        # The client hands both lists back with the grant.
-                        result["teardown_commands"] = config.teardown
-                        result["setup_trusted"] = False
-                        result["setup_env"] = worktree_env_vars(
-                            worktree_path=worktree_path,
-                            source_repo=source_repo,
-                            branch_name=str(worktree_info["branch"]),
-                        )
-                        status = "untrusted"
-                    elif "error" in started:
-                        status = "failed"
-                    else:
-                        status = "running"
-                    result["worktree_setup"] = {
-                        "status": status,
-                        "total": len(setup_commands),
-                        "worktree_path": worktree_path,
-                    }
-            except Exception as exc:  # noqa: BLE001 - setup resolve is best-effort
-                print(f"[daemon] worktree setup resolve failed: {exc}")
+    def _create_spawn_worktree(
+        self, directory: str, worktree_param: dict[str, Any]
+    ) -> dict[str, Any]:
+        """The fresh branch and checkout a spawn asked for, off the HEAD of
+        ``directory``'s repository.
+
+        The path is computed here, never supplied; an optional ``name`` is the
+        user's pick for the branch, else a random slug.
+        """
+        from vicoa.rpc.worktree_ops import create_worktree
+
+        requested_name = worktree_param.get("name")
+        created = create_worktree(
+            directory,
+            name=requested_name if isinstance(requested_name, str) else None,
+            # A preferred name (a task's), not the user's pick: take `name-2`, …
+            # when it is taken. Old servers never send it.
+            suffix_if_taken=worktree_param.get("suffix_if_taken") is True,
+        )
+        if "error" in created:
+            raise _SpawnRefused(
+                SpawnFailure(
+                    "worktree_failed", f"Failed to create worktree: {created['error']}"
+                )
+            )
+        return created
+
+    def _set_up_spawn_worktree(self, worktree_info: dict[str, Any]) -> dict[str, Any]:
+        """Run a new worktree's setup commands (committed `vicoa.json` in the
+        source repo working tree); return what the spawn's result says of them.
+
+        The daemon is the executor — it runs the commands here, in the
+        background, so every spawn path gets them: web, mobile, the CLI, an
+        automation fired by the scheduler with no client attached. The client
+        only observes, over `worktree-setup-status`.
+
+        Contract: `setup_commands` in the result ⇔ the daemon did NOT run them.
+        A trusted repo runs here and the field is omitted; an untrusted one
+        keeps today's `setup_commands` + `setup_trusted: false` + `setup_env` so
+        the client can confirm, grant trust and ask for the run (an old web
+        types them into its terminal instead). That invariant is what keeps
+        every client/daemon version pairing to exactly one run. Best-effort:
+        never fail a launched spawn.
+        """
+        result: dict[str, Any] = {}
+        try:
+            from vicoa.rpc.worktree_setup import (
+                read_committed_config,
+                worktree_env_vars,
+            )
+
+            source_repo = str(worktree_info["repo_root"])
+            worktree_path = str(worktree_info["path"])
+            config = read_committed_config(source_repo)
+            setup_commands = config.setup
+            if not setup_commands:
+                return result
+            started = self._start_worktree_setup(
+                worktree_path, source_repo, commands=setup_commands
+            )
+            if started.get("error") == "untrusted":
+                result["setup_commands"] = setup_commands
+                # The confirm shows teardown too: approving the repo lets it run
+                # unattended when the worktree is removed. The client hands both
+                # lists back with the grant.
+                result["teardown_commands"] = config.teardown
+                result["setup_trusted"] = False
+                result["setup_env"] = worktree_env_vars(
+                    worktree_path=worktree_path,
+                    source_repo=source_repo,
+                    branch_name=str(worktree_info["branch"]),
+                )
+                status = "untrusted"
+            elif "error" in started:
+                status = "failed"
+            else:
+                status = "running"
+            result["worktree_setup"] = {
+                "status": status,
+                "total": len(setup_commands),
+                "worktree_path": worktree_path,
+            }
+        except Exception as exc:  # noqa: BLE001 - setup resolve is best-effort
+            print(f"[daemon] worktree setup resolve failed: {exc}")
         return result
 
     def _grant_worktree_trust(self, params: dict[str, Any]) -> dict[str, Any]:
@@ -4533,6 +4562,7 @@ class MachineDaemon:
         # request_id. The finally block releases it on every failure path so the
         # request can be retried; the monitor thread releases it on completion.
         _handed_off = False
+        worktree_info: dict[str, Any] | None = None
         try:
             directory = request.get("directory")
             agent = str(request.get("agent", "claude"))
@@ -4566,6 +4596,18 @@ class MachineDaemon:
                 return
 
             expanded_directory = os.path.expanduser(directory.strip())
+            worktree_param = _new_worktree_param(metadata)
+            if worktree_param is not None:
+                try:
+                    worktree_info = self._create_spawn_worktree(
+                        directory, worktree_param
+                    )
+                except _SpawnRefused as exc:
+                    self.report_request_status(
+                        request_id, "error", message=exc.failure.message
+                    )
+                    return
+                expanded_directory = _directory_in_worktree(directory, worktree_info)
             try:
                 os.makedirs(expanded_directory, exist_ok=True)
             except Exception as exc:
@@ -4586,14 +4628,8 @@ class MachineDaemon:
                 )
                 return
 
-            env = os.environ.copy()
-            env.setdefault("VICOA_API_KEY", self.api_key)
-            env.setdefault(
-                "VICOA_AGENT_TYPE", self._agent_display_name(normalized_agent)
-            )
-
             session_id = str(request.get("agent_instance_id") or uuid4())
-            env["VICOA_AGENT_INSTANCE_ID"] = session_id
+            env = self._session_env(normalized_agent, session_id)
 
             command = self._build_headless_command(
                 directory=expanded_directory,
@@ -4678,8 +4714,11 @@ class MachineDaemon:
                 f"[daemon] session {session_id} running in background, continuing to poll for requests"
             )
             _handed_off = True
+            if worktree_info is not None:
+                self._set_up_spawn_worktree(worktree_info)
         finally:
             if not _handed_off:
+                self._rollback_worktree(worktree_info)
                 self._active_request_ids.discard(request_id)
 
     def _wait_for_registration(

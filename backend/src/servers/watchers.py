@@ -16,8 +16,13 @@ grant or share is removed — evict at once, and the periodic sweep
 access can end by: a team membership removed, a session moved out of a shared
 project, a session deleted.
 
-Owners never join a watcher room. Their own rooms already carry the session in
-full; a watcher-room copy is the narrowed grantee view and would overwrite it.
+An owner's dashboard never joins a watcher room. Its own rooms already carry
+the session in full; a watcher-room copy is the narrowed grantee view and would
+overwrite it.
+
+An owner's runner does, to follow the sessions its own session started
+(`watch_started_sessions`): it hears of them nowhere else. The server puts it
+there, never a frame, and it gets the full payload.
 """
 
 from __future__ import annotations
@@ -28,9 +33,12 @@ import time
 from collections import defaultdict
 from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from protocol.started_sessions import STARTED_BY_SESSION_ID
 from shared import access
+from shared.database.enums import CLOSED_STATUSES, AgentStatus
 from shared.database.models import AgentInstance
 from shared.database.session import SessionLocal
 from shared.websocket.connection_manager import Connection, connection_manager
@@ -102,6 +110,48 @@ async def handle_watch_instance(conn: Connection, frame: dict) -> dict:
     return response
 
 
+async def watch_started_sessions(conn: Connection) -> bool:
+    """Let a runner that can tell them apart follow every open session its own
+    one started. Sessions started from here on join as they are started.
+
+    Returns whether its session started any, closed ones included.
+    """
+    if not conn.watches_started or conn.instance_id is None:
+        return False
+    started = await asyncio.to_thread(
+        _started_sessions_blocking, conn.user_id, conn.instance_id
+    )
+    skipped = sum(
+        not connection_manager.watch(conn, id_)
+        for id_, status in started
+        if status not in CLOSED_STATUSES
+    )
+    if skipped:
+        logger.warning(
+            "WS %s watch limit reached; %d started session(s) not followed",
+            conn.connection_id,
+            skipped,
+        )
+    return bool(started)
+
+
+def _started_sessions_blocking(
+    user_id: str, starter_id: str
+) -> list[tuple[str, AgentStatus]]:
+    with SessionLocal() as db:
+        rows = db.execute(
+            select(AgentInstance.id, AgentInstance.status)
+            .where(
+                AgentInstance.user_id == UUID(user_id),
+                AgentInstance.status != AgentStatus.DELETED,
+                AgentInstance.instance_metadata[STARTED_BY_SESSION_ID].astext
+                == str(UUID(starter_id)),
+            )
+            .order_by(AgentInstance.started_at.desc())
+        )
+        return [(str(id_), status) for id_, status in rows]
+
+
 def handle_unwatch_instance(conn: Connection, frame: dict) -> None:
     instance_id = _uuid(frame.get("instance_id"))
     if instance_id is not None:
@@ -136,10 +186,10 @@ def revalidate_watchers(db: Session, user_ids: set[str] | None = None) -> int:
             iid = _uuid(raw_instance)
             role = roles.get(iid) if iid is not None else None
             for conn in conns:
-                if role is None or role == "owner":
-                    # An owner in a watcher room would get the narrowed copy
-                    # over their full one; ownership never changes today, but
-                    # the room is for grantees only.
+                # A runner follows its owner's sessions only; an owner's
+                # dashboard would get the narrowed copy over its full one.
+                is_runner = conn.scope == "session-scoped"
+                if role is None or (role == "owner") != is_runner:
                     connection_manager.revoke_watch(conn, raw_instance)
                     evicted += 1
                 else:

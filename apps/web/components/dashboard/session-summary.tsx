@@ -7,20 +7,27 @@
 // stays open, remembered across sessions; without, it opens over the chat like
 // a menu and closes on a click elsewhere.
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ReferenceLink } from '@/components/workspace/reference-link';
 import useSWR from 'swr';
-import { FolderOpen, GitBranch, Laptop, ListCollapse } from 'lucide-react';
+import { ChevronRight, FolderOpen, GitBranch, Laptop, ListCollapse } from 'lucide-react';
+import { SessionAgentIcon } from '@/components/dashboard/agent-type-icon';
 import { AutomationIcon } from '@/components/dashboard/automation-icon';
 
 import { NO_PROJECT_LABEL, ProjectIcon, StatusIcon, TaskIdentifier } from '@/components/dashboard/task-ui';
+import { formatSidebarTime, getSessionTitle } from '@/components/dashboard/session-display';
+import { CLOSED_STATUSES } from '@/components/dashboard/session-grouping';
+import { WorkingSpinner } from '@/components/dashboard/working-spinner';
 import { rpcGitStatus } from '@/components/files-git-panel/rpc';
+import { Collapse } from '@/components/ui/collapse';
+import { FlipList } from '@/components/ui/flip-list';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { RollingNumber } from '@/components/ui/rolling-number';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { NO_DRAG } from '@/lib/app-region';
 import type {
   AgentInstanceDetail,
+  AgentInstanceResponse,
   BackendApiError,
   MachineSummary,
   ProjectResponse,
@@ -28,6 +35,7 @@ import type {
 } from '@/lib/backend-api';
 import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
 import { machineDisplayName } from '@/lib/machine-display';
+import { sessionMessageOf } from '@/lib/session-messages';
 import {
   SUMMARY_CARD_WIDTH,
   SUMMARY_COLUMN_EDGE,
@@ -36,14 +44,19 @@ import {
   compactPath,
 } from '@/lib/session-summary';
 import { useCollapsePhase } from '@/lib/hooks/use-collapse-phase';
+import { useNow } from '@/lib/hooks/use-session-liveness';
 import { onLayoutAhead } from '@/lib/layout-motion';
+import { awaitsUser, openAndClosedBelow, sessionsStartedBelow, startedBySessionId, withListed } from '@/lib/started-sessions';
 import { cn } from '@/lib/utils';
+import { rollupOf } from '@/lib/workspace/rollup';
 
 const STORAGE_KEY = 'session-summary-open';
 
 // The task and the tasks a session created change as its agent works, so they
 // follow the transcript; a burst of messages costs one refetch, not one each.
 const REFETCH_DEBOUNCE_MS = 1500;
+
+const NO_SESSIONS: readonly AgentInstanceResponse[] = [];
 
 export interface SessionSummaryState {
   /** The window has room for the card beside the chat (and nothing covers it). */
@@ -247,6 +260,8 @@ export function SessionSummaryCard({
   const task = useLinkedTask(instance.task_id ?? null, messageCount);
   const created = useCreatedTasks(instance.id, messageCount).filter((t) => t.id !== task?.id);
   const automation = instance.automation ?? null;
+  const starter = useStarter(instance);
+  const started = useStartedSessions(instance.id);
 
   const where: ReactNode[] = [];
   if (project || !projectId) {
@@ -329,6 +344,20 @@ export function SessionSummaryCard({
             ))}
           </>
         )}
+      </div>,
+    );
+  }
+  const hasStarted = started.open.length + started.closed.length > 0;
+  if (starter || hasStarted) {
+    groups.push(
+      <div key="sessions">
+        {starter && (
+          <>
+            <Label>Started by</Label>
+            <SessionRow {...starter} onOpenedBeside={onOpenedBeside} />
+          </>
+        )}
+        {hasStarted && <StartedSessions key={instance.id} {...started} onOpenedBeside={onOpenedBeside} />}
       </div>,
     );
   }
@@ -428,6 +457,134 @@ function TaskRow({ task, onOpenedBeside }: { task: TaskResponse; onOpenedBeside?
   );
 }
 
+function SessionRow({
+  id,
+  title,
+  agentTypeName,
+  status,
+  trailing,
+  onOpenedBeside,
+}: {
+  id: string;
+  title: string;
+  agentTypeName: string | null;
+  status: string | null;
+  trailing?: ReactNode;
+  onOpenedBeside?: () => void;
+}) {
+  return (
+    <ReferenceLink
+      kind="session"
+      id={id}
+      onOpenedBeside={onOpenedBeside}
+      title={title}
+      className="flex min-w-0 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 hover:bg-muted"
+    >
+      <SessionAgentIcon agentTypeName={agentTypeName} status={status ?? ''} size={14} />
+      <span
+        className={cn('min-w-0 flex-1 truncate', status && CLOSED_STATUSES.has(status) && 'text-muted-foreground')}
+      >
+        {title}
+      </span>
+      {trailing}
+    </ReferenceLink>
+  );
+}
+
+const OPEN_SHOWN = 6;
+const FOLD_CLOSED_ABOVE = 3;
+
+function StartedSessions({
+  open,
+  closed,
+  loaded,
+  onOpenedBeside,
+}: {
+  open: AgentInstanceResponse[];
+  closed: AgentInstanceResponse[];
+  loaded: boolean;
+  onOpenedBeside?: () => void;
+}) {
+  const now = useNow();
+  const listRef = useRef<HTMLDivElement>(null);
+  const [showAll, setShowAll] = useState(false);
+  const [showClosed, setShowClosed] = useState(false);
+  // Still false while the first answer is drawn, which is not to be animated.
+  const wasLoaded = useRef(false);
+  useEffect(() => {
+    wasLoaded.current = loaded;
+  }, [loaded]);
+  const row = (session: AgentInstanceResponse) => (
+    <div key={session.id} data-flip={session.id}>
+      <SessionRow
+        id={session.id}
+        title={getSessionTitle(session)}
+        agentTypeName={session.agent_type_name ?? null}
+        status={session.status}
+        onOpenedBeside={onOpenedBeside}
+        trailing={
+          <span className="flex shrink-0 items-center text-[11px] text-muted-foreground">
+            {rollupOf([session], now).working ? (
+              <span className="flex" aria-label="Working" title="Working">
+                <WorkingSpinner />
+              </span>
+            ) : awaitsUser(session) ? (
+              <span className="size-2 rounded-full bg-sky-400" aria-label="Awaiting input" title="Awaiting input" />
+            ) : (
+              formatSidebarTime(session)
+            )}
+          </span>
+        }
+      />
+    </div>
+  );
+  const rest = open.slice(OPEN_SHOWN);
+  const folds = closed.length > FOLD_CLOSED_ABOVE;
+  return (
+    <FlipList
+      listRef={listRef}
+      order={[...open, ...closed].map((session) => session.id).join()}
+      when={() => wasLoaded.current}
+    >
+      <div ref={listRef}>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <div className="w-fit">
+              <Label>Sessions</Label>
+            </div>
+          </TooltipTrigger>
+          <TooltipContent align="start">
+            <p>Started by this session</p>
+          </TooltipContent>
+        </Tooltip>
+        {open.slice(0, OPEN_SHOWN).map(row)}
+        <Collapse open={showAll}>{() => rest.map(row)}</Collapse>
+        {rest.length > 0 && !showAll && (
+          <button
+            type="button"
+            onClick={() => setShowAll(true)}
+            className="w-full cursor-pointer rounded-md px-2 py-1 text-left text-xs text-muted-foreground hover:bg-muted"
+          >
+            Show {rest.length} more
+          </button>
+        )}
+        {folds && (
+          <button
+            type="button"
+            aria-expanded={showClosed}
+            onClick={() => setShowClosed((shown) => !shown)}
+            className="flex w-full cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-left text-xs text-muted-foreground hover:bg-muted"
+          >
+            {closed.length} archived
+            <ChevronRight className={cn('size-3 transition-transform', showClosed && 'rotate-90')} />
+          </button>
+        )}
+        {closed.length > 0 && <Collapse open={!folds || showClosed}>{() => closed.map(row)}</Collapse>}
+      </div>
+    </FlipList>
+  );
+}
+
 /** The folder's branch and its uncommitted line counts, over the machine's git-status RPC. */
 function useGitSummary(
   machineId: string | null,
@@ -470,6 +627,52 @@ function useGitSummary(
   }, [machineId, cwd, agentWorking]);
 
   return summary;
+}
+
+/** The sidebar may not hold the starter; its title then comes from what it
+ *  sent. */
+function useStarter(
+  instance: AgentInstanceDetail,
+): { id: string; title: string; agentTypeName: string | null; status: string | null } | null {
+  const { recentInstances } = useAgentDashboard();
+  const id = startedBySessionId(instance);
+  if (!id) return null;
+  const listed = recentInstances.find((session) => session.id === id);
+  if (listed) {
+    return { id, title: getSessionTitle(listed), agentTypeName: listed.agent_type_name ?? null, status: listed.status };
+  }
+  const sent = instance.messages.map(sessionMessageOf).find((message) => message?.fromSessionId === id);
+  return {
+    id,
+    title: sent?.title ?? 'Another session',
+    agentTypeName: sent?.agentTypeName ?? null,
+    status: null,
+  };
+}
+
+/** The dashboard only loads open sessions, so the closed ones are asked for. */
+function useStartedSessions(id: string): ReturnType<typeof openAndClosedBelow> & { loaded: boolean } {
+  const { api, recentInstances } = useAgentDashboard();
+  const { data, mutate } = useSWR(
+    api ? ['session-summary:started', id] : null,
+    () => api!.listAllAgentInstancesPage({ startedBelow: id, limit: 100 }).then((page) => page.items),
+    { shouldRetryOnError: false },
+  );
+  const listed = useMemo(() => sessionsStartedBelow(id, recentInstances), [id, recentInstances]);
+  const started = useMemo(() => openAndClosedBelow(id, withListed(data ?? NO_SESSIONS, listed)), [id, data, listed]);
+  const states = listed.map((session) => `${session.id} ${CLOSED_STATUSES.has(session.status)}`).join();
+  const seen = useRef({ id, states });
+  useEffect(() => {
+    const changed = seen.current.id === id && seen.current.states !== states;
+    seen.current = { id, states };
+    if (!changed) return;
+    // One that closes is gone from the list a moment later, and known only from
+    // here. The server may not have it yet, so it is asked after a while.
+    void mutate((stored) => withListed(stored ?? NO_SESSIONS, listed), { revalidate: false });
+    const timer = window.setTimeout(() => void mutate(), REFETCH_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [id, states, mutate]); // eslint-disable-line react-hooks/exhaustive-deps -- `states` says when `listed` matters
+  return { ...started, loaded: data !== undefined };
 }
 
 function useMachineName(machineId: string | null): string | null {

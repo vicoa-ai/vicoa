@@ -671,3 +671,116 @@ def test_spawn_asks_again_once_the_repo_commands_change(
     assert result.get("teardown_commands") == ["echo changed"]
     assert result["worktree_setup"]["status"] == "untrusted"
     assert not marker.exists()
+
+
+class TestQueuedRequest:
+    """`vicoa session start --worktree`: the same worktree, asked for in the
+    queued request's metadata (capability `worktree-spawn-request`)."""
+
+    @pytest.fixture
+    def reports(self) -> list[tuple[str, str | None]]:
+        return []
+
+    @pytest.fixture
+    def daemon(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        home: Path,
+        reports: list[tuple[str, str | None]],
+    ) -> MachineDaemon:
+        daemon = _prep_daemon(monkeypatch)
+        monkeypatch.setattr(daemon, "_wait_for_process_ready", lambda process: True)
+
+        def report(request_id: str, status: str, **kw: object) -> bool:
+            message = kw.get("message")
+            reports.append((status, message if isinstance(message, str) else None))
+            return True
+
+        monkeypatch.setattr(daemon, "report_request_status", report)
+        return daemon
+
+    @staticmethod
+    def _request(directory: Path, **metadata: object) -> dict:
+        return {
+            "request_id": "req-1",
+            "agent_instance_id": "8d0c2f0a-6a52-4c8e-9a57-0f7f1c1f2b11",
+            "directory": str(directory),
+            "agent": "claude",
+            "metadata": metadata,
+        }
+
+    def test_starts_in_the_new_worktree(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        daemon: MachineDaemon,
+        reports: list[tuple[str, str | None]],
+        committed_repo: Path,
+    ) -> None:
+        subfolder = committed_repo / "apps" / "web"
+        subfolder.mkdir(parents=True)
+        calls: dict = {}
+        _patch_popen(monkeypatch, calls)
+        set_up: list[dict] = []
+        monkeypatch.setattr(
+            daemon, "_set_up_spawn_worktree", lambda info: set_up.append(info) or {}
+        )
+
+        daemon.process_request(
+            self._request(subfolder, worktree={"new": True, "name": "fix-login"})
+        )
+
+        (worktree,) = set_up
+        assert worktree["branch"] == "fix-login"
+        assert calls["cwd"] == os.path.join(worktree["path"], "apps", "web")
+        assert [status for status, _ in reports] == ["started"]
+
+    def test_without_a_worktree_nothing_changes(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        daemon: MachineDaemon,
+        committed_repo: Path,
+    ) -> None:
+        calls: dict = {}
+        _patch_popen(monkeypatch, calls)
+
+        daemon.process_request(self._request(committed_repo, model="opus"))
+
+        assert calls["cwd"] == str(committed_repo)
+
+    def test_a_folder_that_is_no_repository(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        daemon: MachineDaemon,
+        reports: list[tuple[str, str | None]],
+        tmp_path: Path,
+    ) -> None:
+        plain = tmp_path / "plain"
+        plain.mkdir()
+        calls: dict = {}
+        _patch_popen(monkeypatch, calls)
+
+        daemon.process_request(self._request(plain, worktree={"new": True}))
+
+        ((status, message),) = reports
+        assert status == "error" and (message or "").startswith("Failed to create")
+        assert "called" not in calls
+
+    def test_a_failed_launch_leaves_no_worktree(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        daemon: MachineDaemon,
+        reports: list[tuple[str, str | None]],
+        committed_repo: Path,
+    ) -> None:
+        _patch_popen(monkeypatch, {}, fail=True)
+
+        daemon.process_request(self._request(committed_repo, worktree={"new": True}))
+
+        assert [status for status, _ in reports] == ["error"]
+        listed = subprocess.run(
+            ["git", "-C", str(committed_repo), "worktree", "list"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        assert len(listed.stdout.splitlines()) == 1

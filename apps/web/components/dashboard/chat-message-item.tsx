@@ -23,6 +23,8 @@ import { useChanged } from '@/lib/hooks/use-changed';
 import { CONTROL_COMMAND_JSON_REGEX, isControlEnvelope } from '@/lib/control-messages';
 import { useFindHighlight } from '@/components/dashboard/chat-find-context';
 import { splitInlineReasoning } from '@/lib/inline-reasoning';
+import { SessionMessageRow } from '@/components/dashboard/session-message';
+import { sessionMessageKey, sessionMessageOf } from '@/lib/session-messages';
 
 export type UiAgentType = 'claude' | 'codex' | 'opencode';
 
@@ -33,6 +35,8 @@ const USER_SENDER_TYPES = new Set(['user', 'human', 'USER', 'HUMAN']);
  * applies.
  */
 export function getMessageVisibleText(message: MessageResponse): string {
+  const fromSession = sessionMessageOf(message);
+  if (fromSession) return fromSession.body;
   const { content } = extractMessageOptions(message.content);
   if (USER_SENDER_TYPES.has(message.sender_type)) {
     return formatTaskNotifications(stripPermissionModeCommandTokens(content) || content);
@@ -103,7 +107,7 @@ export function resolveAgentType(agentTypeName?: string): UiAgentType {
   return 'claude';
 }
 
-export const MessageItem = memo(function MessageItem({ message, onOptionClick, onAskUserQuestionSubmit, onAskUserQuestionCancel, onFork, forkBusy = false, turnCopyText, turnFiles, turnFilesExpanded = false, onToggleExpanded, agentTypeName, projectPath, compact = false, byline = null }: {
+export const MessageItem = memo(function MessageItem({ message, onOptionClick, onAskUserQuestionSubmit, onAskUserQuestionCancel, onFork, forkBusy = false, turnCopyText, turnFiles, turnFilesExpanded = false, sessionMessageExpanded = false, onToggleExpanded, agentTypeName, projectPath, compact = false, byline = null }: {
   message: MessageResponse;
   onOptionClick?: (option: string) => void;
   onAskUserQuestionSubmit?: (payload: AskUserQuestionSubmitPayload) => void;
@@ -120,6 +124,7 @@ export const MessageItem = memo(function MessageItem({ message, onOptionClick, o
   turnCopyText?: string;
   turnFiles?: EditedFileSummary[];
   turnFilesExpanded?: boolean;
+  sessionMessageExpanded?: boolean;
   onToggleExpanded?: (key: string) => void;
   agentTypeName?: string;
   /** Project root, so tool-use file paths render relative to it. */
@@ -156,6 +161,21 @@ export const MessageItem = memo(function MessageItem({ message, onOptionClick, o
   const findHit = !!findQuery && getMessageFindText(message).toLowerCase().includes(findQuery.toLowerCase());
   const isFindActive = findHit && activeKey === message.id;
   const turnFilesArrive = useChanged(turnFiles !== undefined);
+
+  const fromSession = sessionMessageOf(message);
+  if (fromSession) {
+    return (
+      <SessionMessageRow
+        message={fromSession}
+        createdAt={message.created_at}
+        agentType={agentType}
+        expanded={sessionMessageExpanded}
+        onToggle={() => onToggleExpanded?.(sessionMessageKey(message.id))}
+        findQuery={findHit ? findQuery : undefined}
+        isFindActive={isFindActive}
+      />
+    );
+  }
 
   const hasAnsi = isUser && hasAnsiCodes(userVisibleContent);
 

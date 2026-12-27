@@ -4052,6 +4052,66 @@ abstract class AppLocalizations {
   /// **'Renaming session...'**
   String get sessionActionsRenaming;
 
+  /// No description provided for @sessionEventAgentStopped.
+  ///
+  /// In en, this message translates to:
+  /// **'stopped before finishing'**
+  String get sessionEventAgentStopped;
+
+  /// No description provided for @sessionEventAsks.
+  ///
+  /// In en, this message translates to:
+  /// **'is asking'**
+  String get sessionEventAsks;
+
+  /// No description provided for @sessionEventFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'failed'**
+  String get sessionEventFailed;
+
+  /// No description provided for @sessionEventInterrupted.
+  ///
+  /// In en, this message translates to:
+  /// **'was stopped by the user'**
+  String get sessionEventInterrupted;
+
+  /// No description provided for @sessionEventKilled.
+  ///
+  /// In en, this message translates to:
+  /// **'was killed'**
+  String get sessionEventKilled;
+
+  /// No description provided for @sessionEventLimitOver.
+  ///
+  /// In en, this message translates to:
+  /// **'can continue, its usage limit has reset'**
+  String get sessionEventLimitOver;
+
+  /// No description provided for @sessionEventOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'went offline'**
+  String get sessionEventOffline;
+
+  /// No description provided for @sessionEventRateLimited.
+  ///
+  /// In en, this message translates to:
+  /// **'reached a usage limit'**
+  String get sessionEventRateLimited;
+
+  /// No description provided for @sessionEventRecovered.
+  ///
+  /// In en, this message translates to:
+  /// **'is back online'**
+  String get sessionEventRecovered;
+
+  /// No description provided for @sessionEventTurnEnded.
+  ///
+  /// In en, this message translates to:
+  /// **'finished its turn'**
+  String get sessionEventTurnEnded;
+
   /// No description provided for @sessionInfoAgent.
   ///
   /// In en, this message translates to:
@@ -4207,6 +4267,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Session deleted successfully'**
   String get sessionListDeleted;
+
+  /// No description provided for @sessionListStartedBySession.
+  ///
+  /// In en, this message translates to:
+  /// **'Started by another session'**
+  String get sessionListStartedBySession;
+
+  /// No description provided for @sessionMessageUnnamedSender.
+  ///
+  /// In en, this message translates to:
+  /// **'another session'**
+  String get sessionMessageUnnamedSender;
 
   /// No description provided for @setupReminderNotificationBody.
   ///

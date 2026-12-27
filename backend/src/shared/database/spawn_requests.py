@@ -29,6 +29,8 @@ from uuid import UUID, uuid4
 from sqlalchemy import text
 from sqlalchemy.orm import Session, attributes
 
+from protocol.started_sessions import STARTED_BY_SESSION_ID
+
 from .agent_instances import create_agent_instance
 from .enums import AgentStatus
 from .models import AgentInstance, Machine, MachineSpawnRequest
@@ -47,6 +49,7 @@ def queue_spawn_request(
     request_metadata: dict,
     name: str | None = None,
     agent_profile_id: UUID | None = None,
+    started_by_session_id: UUID | None = None,
 ) -> tuple[AgentInstance, MachineSpawnRequest]:
     """Pre-stage the session row and queue the request for ``machine``.
 
@@ -60,7 +63,14 @@ def queue_spawn_request(
         agent_name=agent,
         instance_id=uuid4(),
         name=name,
-        instance_metadata={"spawn_starting": True},
+        instance_metadata={
+            "spawn_starting": True,
+            **(
+                {STARTED_BY_SESSION_ID: str(started_by_session_id)}
+                if started_by_session_id
+                else {}
+            ),
+        },
         # Load-bearing: this is the link every machine-scoped feature reads
         # back (terminal, files/git panel, git badges, file search) and the
         # first tier of the project matcher. Anything that creates a session

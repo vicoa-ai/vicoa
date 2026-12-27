@@ -29,9 +29,22 @@ from protocol.agent_models import (
     merge_into,
     normalize_model_entries,
 )
+from protocol.session_messages import (
+    ANSWERS,
+    parse_session_message,
+)
 from shared.agent_profile_resolution import usable_profile_filter
-from shared.database.agent_instances import withdraw_archive_after_turn
+from shared.database.agent_instances import (
+    lock_for_metadata,
+    note_open_prompt,
+    note_runner_exited,
+    withdraw_archive_after_turn,
+)
 from shared.database.agent_profile_models import AgentProfile
+from shared.database.session_messages import (
+    not_written_by_a_session,
+    sender_metadata,
+)
 from shared.database.session import SessionLocal
 from shared.database.utils import sanitize_git_diff
 from shared.llms import generate_conversation_title
@@ -600,7 +613,10 @@ def update_session_title_if_needed(
             return
 
         # Generate the title using the LLM utility
-        title = generate_conversation_title(user_message)
+        written_by = parse_session_message(user_message)
+        title = generate_conversation_title(
+            written_by.body if written_by else user_message
+        )
 
         if title:
             instance.name = title
@@ -631,6 +647,9 @@ def end_session(db: Session, agent_instance_id: str, user_id: str) -> tuple[str,
         Tuple of (agent_instance_id, final_status)
     """
     instance = get_or_create_agent_instance(db, agent_instance_id, user_id)
+    lock_for_metadata(db, instance)
+    if instance.status not in (AgentStatus.COMPLETED, AgentStatus.DELETED):
+        note_runner_exited(instance)
 
     # Don't overwrite DELETED status
     if instance.status != AgentStatus.DELETED:
@@ -673,6 +692,9 @@ def create_agent_message(
     # Update last read message
     if instance:
         instance.last_read_message_id = message.id
+        if requires_user_input:
+            lock_for_metadata(db, instance)
+            note_open_prompt(instance, message.id)
 
     return message
 
@@ -726,6 +748,10 @@ async def wait_for_answer(
                     Message.agent_instance_id == instance_id,
                     Message.sender_type == SenderType.USER,
                     Message.created_at > asked_at,
+                    or_(
+                        not_written_by_a_session(),
+                        Message.message_metadata[ANSWERS].astext == str(question_id),
+                    ),
                 )
                 .order_by(Message.created_at)
                 .first()
@@ -1074,6 +1100,7 @@ def create_user_message(
         sender_user_id=instance.user_id,
         content=content,
         requires_user_input=False,
+        message_metadata=_written_by(db, content, user_id, instance),
     )
     db.add(message)
     db.flush()  # Get the message ID
@@ -1098,6 +1125,27 @@ def create_user_message(
         "marked_as_read": mark_as_read,
         "instance_id": agent_instance_id,
     }
+
+
+def _written_by(
+    db: Session, content: str, user_id: str, instance: AgentInstance
+) -> dict[str, object] | None:
+    """A session's launch prompt is posted here by its own runner. One another
+    session wrote says so in its header."""
+    header = parse_session_message(content)
+    if header is None:
+        return None
+    sender = (
+        db.query(AgentInstance)
+        .filter(
+            AgentInstance.id == UUID(header.session_id),
+            AgentInstance.user_id == UUID(user_id),
+        )
+        .first()
+    )
+    if sender is None:
+        return None
+    return sender_metadata(sender, instance)
 
 
 def resolve_spawn_agent_profile(user_id: str, agent_profile_id: str) -> dict | None:

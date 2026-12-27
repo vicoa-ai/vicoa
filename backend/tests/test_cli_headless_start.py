@@ -21,6 +21,19 @@ import pytest
 from vicoa import cli
 
 
+def test_the_help_lists_every_command_but_headless(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(sys, "argv", ["vicoa", "--help"])
+
+    with pytest.raises(SystemExit):
+        cli.main()
+
+    help_text = capsys.readouterr().out
+    assert "headless" not in help_text
+    assert "session" in help_text
+
+
 def test_headless_skips_the_update_check(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[str] = []
     monkeypatch.setattr(cli, "check_for_updates", lambda: calls.append("update-check"))
