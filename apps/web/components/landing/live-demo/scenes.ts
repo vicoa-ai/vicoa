@@ -4,7 +4,7 @@ import { demoReducer, type DemoAction, type DemoPanel, type DemoScene, type Demo
 
 export const KEY_MS = 28;
 
-/** `at` is ms into the scene; `to` is the `data-tour` of what the pointer presses. */
+/** `at` is ms into the scene; `to` is the `data-tour` of what is pressed. */
 export type Step = { at: number; to?: string; action: DemoAction };
 
 export type Scene = {
@@ -21,11 +21,11 @@ export type Scene = {
 const CLOSED: DemoPanel = { open: false, tabs: [], active: null };
 const FILE_OPEN: DemoPanel = { open: true, tabs: ['changes', `file:${MESSAGE_LIST}`], active: `file:${MESSAGE_LIST}` };
 /** Nothing else finishes while these scenes play, so the only push is theirs. */
-const QUIET = ['quote', 'reconnect'];
+export const QUIET = ['quote', 'reconnect'];
 
-const press = (at: number, to: string, action: DemoAction): Step => ({ at, to, action });
-const typed = (at: number, field: TypingField, text: string): Step => ({ at, action: { type: 'type', field, text } });
-const after = (at: number, text: string) => at + text.length * KEY_MS + 700;
+export const press = (at: number, to: string, action: DemoAction): Step => ({ at, to, action });
+export const typed = (at: number, field: TypingField, text: string): Step => ({ at, action: { type: 'type', field, text } });
+export const after = (at: number, text: string) => at + text.length * KEY_MS + 700;
 const card = (at: number, worktree: string | null): Step => ({ at, to: worktree ? `worktree:${worktree}` : undefined, action: { type: 'pr-card', worktree } });
 
 export const SCENES: Scene[] = [
@@ -125,7 +125,7 @@ export const SCENES: Scene[] = [
     phoneFirst: true,
     ms: 15000,
     steps: [
-      press(5200, 'notice', { type: 'open-session', id: 'freeze' }),
+      press(5200, 'phone:notice', { type: 'open-session', id: 'freeze' }),
       press(8400, 'phone:submit', { type: 'answer', id: 'freeze', option: 0 }),
     ],
   },
@@ -141,7 +141,7 @@ export const SCENES: Scene[] = [
       { at: 2500, action: { type: 'run-automation', id: 'growth', when: 'Today, 2:00 AM' } },
       { at: 5600, action: { type: 'clock', time: '2:04' } },
       { at: 11500, action: { type: 'clock', time: '7:30', hour: 'dawn' } },
-      press(14600, 'notice', { type: 'open-session', id: 'new-1' }),
+      press(14600, 'phone:notice', { type: 'open-session', id: 'new-1' }),
     ],
   },
 ];

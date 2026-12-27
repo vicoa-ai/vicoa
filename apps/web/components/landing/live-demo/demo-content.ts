@@ -164,6 +164,14 @@ const GROWTH_PROMPT =
   'Look at yesterday’s searches, sign-ups and store reviews. Pick the one thing most likely to bring in more people, build it, and open a pull request.';
 
 export const SCRIPTED: Record<string, DemoItem[] | undefined> = {
+  [SAY.quote]: [
+    {
+      kind: 'tool', name: 'Edit', detail: QUOTE_LIB, plus: 1, minus: 1,
+      diff: written(QUOTE_LIB, QUOTE_LIB_CODE.replace('/^\\s*/gm', '/^/gm')),
+    },
+    { kind: 'tool', name: 'Bash', detail: 'pnpm test quote' },
+    { kind: 'text', text: 'Done. Quoted code keeps its indentation, with a test for it.' },
+  ],
   [SAY.review]: [
     {
       kind: 'tool', name: 'Edit', detail: QUOTE_LIB, plus: 1, minus: 1,

@@ -1,27 +1,28 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Pause, Play } from 'lucide-react';
 import posthog from 'posthog-js';
 import { Sky } from '@/components/landing/sky';
 import { cn } from '@/lib/utils';
+import { useOnUse } from '../use-on-use';
 import { demoReducer } from './demo-state';
 import { DesktopWindow } from './desktop-window';
 import { Phone } from './phone';
+import { PHONE_SCENES } from './phone-scenes';
 import { SCENES, sceneState } from './scenes';
 
 const TICK_MS = 1300;
+const PHONE_TICK_MS = 1000;
 const NOTICE_MS = 5000;
 /** How long before a press the pointer sets off. Its glide takes 700ms. */
 const AIM_MS = 800;
 
-/** Tailwind's `md`, from which the desktop window shows. */
-const ROOMY = '(min-width: 48rem)';
-const onRoomyChange = (changed: () => void) => {
-  const query = window.matchMedia(ROOMY);
-  query.addEventListener('change', changed);
-  return () => query.removeEventListener('change', changed);
-};
+/** How long a finger shows before and after its tap. */
+const FINGER_MS = 400;
+
+/** Below Tailwind's `md`. */
+const SMALL = '(width < 48rem)';
 
 type Aim = { to: string; pressed: boolean };
 
@@ -52,6 +53,26 @@ function Pointer({ aim, stage }: { aim: Aim | null; stage: RefObject<HTMLDivElem
   );
 }
 
+function Finger({ to, pressed }: Aim) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const finger = ref.current;
+    const stage = finger?.offsetParent;
+    const target = stage?.querySelector(`[data-phone] [data-tour="${CSS.escape(to)}"]`)?.getBoundingClientRect();
+    if (!finger || !stage || !target) return;
+    const box = stage.getBoundingClientRect();
+    finger.style.left = `${target.left - box.left + target.width / 2}px`;
+    finger.style.top = `${target.top - box.top + target.height / 2}px`;
+    finger.style.visibility = 'visible';
+  }, [to]);
+  return (
+    <span ref={ref} aria-hidden className="pointer-events-none invisible absolute z-40">
+      {pressed && <span className="site-press absolute -left-7 -top-7 size-14 rounded-full bg-sky-400/50" />}
+      <span className={cn('site-pop absolute -left-4 -top-4 size-8 rounded-full border-2 border-white/90 bg-white/40 shadow-[0_2px_10px_rgb(0_0_0/0.45)] transition-[scale] duration-150', pressed && 'scale-75')} />
+    </span>
+  );
+}
+
 /** `children` is the headline, which shares the sky with the demo. */
 export function LiveDemo({ children }: { children: ReactNode }) {
   const [state, dispatch] = useReducer(demoReducer, sceneState(SCENES[0]));
@@ -62,27 +83,30 @@ export function LiveDemo({ children }: { children: ReactNode }) {
   const [phoneFirst, setPhoneFirst] = useState(false);
   const [aim, setAim] = useState<Aim | null>(null);
   const stageRef = useRef<HTMLDivElement>(null);
+  const devicesRef = useRef<HTMLDivElement>(null);
   const tabsRef = useRef<HTMLDivElement>(null);
   const reported = useRef(false);
-  // `true` on the server: the window is in the served page, so a computer paints it at once.
-  const roomy = useSyncExternalStore(onRoomyChange, () => window.matchMedia(ROOMY).matches, () => true);
-  const scene = SCENES[shown.index];
+  const [small, setSmall] = useState(false);
+  const scenes = small ? PHONE_SCENES : SCENES;
+  const scene = scenes[shown.index];
   const playing = touring && visible;
+  const byFinger = (to: string) => small || to.startsWith('phone:');
 
   useEffect(() => {
     const stage = stageRef.current;
     if (!stage) return;
+    setSmall(window.matchMedia(SMALL).matches);
     if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) setTouring(true);
-    const sight = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting), { threshold: 0.25 });
+    const sight = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting), { threshold: 0.15 });
     sight.observe(stage);
     return () => sight.disconnect();
   }, []);
 
   useEffect(() => {
     if (!visible) return;
-    const timer = setInterval(() => dispatch({ type: 'tick' }), TICK_MS);
+    const timer = setInterval(() => dispatch({ type: 'tick' }), small ? PHONE_TICK_MS : TICK_MS);
     return () => clearInterval(timer);
-  }, [visible, shown]);
+  }, [visible, shown, small]);
 
   useEffect(() => {
     // On a lock screen it stays until it is read.
@@ -99,8 +123,8 @@ export function LiveDemo({ children }: { children: ReactNode }) {
   }, [shown.index]);
 
   const show = (index: number) => {
-    dispatch({ type: 'reset', state: sceneState(SCENES[index]) });
-    setPhoneFirst(SCENES[index].phoneFirst ?? false);
+    dispatch({ type: 'reset', state: sceneState(scenes[index]) });
+    setPhoneFirst(scenes[index].phoneFirst ?? false);
     setAim(null);
     setShown(({ run }) => ({ index, run: run + 1 }));
   };
@@ -108,19 +132,20 @@ export function LiveDemo({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!playing) return;
     const timers = scene.steps.flatMap(({ at, to, action }) => [
-      ...(to ? [setTimeout(() => setAim({ to, pressed: false }), at - AIM_MS)] : []),
+      ...(to ? [setTimeout(() => setAim({ to, pressed: false }), at - (byFinger(to) ? FINGER_MS : AIM_MS))] : []),
+      ...(to && byFinger(to) ? [setTimeout(() => setAim(null), at + FINGER_MS)] : []),
       setTimeout(() => {
         setAim(to ? { to, pressed: true } : null);
         dispatch(action);
       }, at),
     ]);
-    timers.push(setTimeout(() => show((shown.index + 1) % SCENES.length), scene.ms));
+    timers.push(setTimeout(() => show((shown.index + 1) % scenes.length), scene.ms));
     return () => {
       timers.forEach(clearTimeout);
       setAim(null);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- a scene is picked by `shown`
-  }, [playing, shown]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `shown` and `small` pick the scene
+  }, [playing, shown, small]);
 
   const takeOver = () => {
     setTouring(false);
@@ -129,6 +154,7 @@ export function LiveDemo({ children }: { children: ReactNode }) {
     reported.current = true;
     posthog.capture('landing_demo_used', { scene: scene.id });
   };
+  const onUse = useOnUse(takeOver);
 
   return (
     <div data-sky className="relative -mt-16 overflow-hidden pt-16">
@@ -140,68 +166,69 @@ export function LiveDemo({ children }: { children: ReactNode }) {
 
       <div className="relative">{children}</div>
 
-      <div className="relative flex items-center justify-center gap-1.5 px-3 pb-5">
-        <div ref={tabsRef} className="site-bare flex max-w-full items-center gap-0.5 overflow-x-auto rounded-full bg-black/30 p-1 text-[13px] text-white backdrop-blur-xl">
-          {SCENES.map((s, i) => (
+      <div ref={stageRef} className="relative max-md:pt-[calc((100vw-1.5rem)*0.572+1.75rem)]">
+        <div className="relative flex items-center justify-center gap-1.5 px-3 pb-5">
+          <div ref={tabsRef} className="site-bare flex max-w-full items-center gap-0.5 overflow-x-auto rounded-full bg-black/30 p-1 text-[13px] text-white backdrop-blur-xl max-md:bg-black/50">
+            {scenes.map((s, i) => (
+              <button
+                key={s.id}
+                type="button"
+                aria-pressed={i === shown.index}
+                onClick={() => {
+                  setTouring(true);
+                  show(i);
+                  posthog.capture('landing_demo_scene_selected', { scene: s.id });
+                }}
+                className={cn(
+                  'relative shrink-0 cursor-pointer overflow-hidden rounded-full px-3.5 py-1.5 transition-colors duration-300',
+                  i === shown.index ? 'bg-white/20' : 'text-white/75 hover:text-white',
+                )}
+              >
+                {i === shown.index && playing && (
+                  <span key={shown.run} aria-hidden className="site-fill absolute inset-0 origin-left bg-white/15" style={{ animationDuration: `${scene.ms}ms` }} />
+                )}
+                <span className="relative">{s.tab}</span>
+              </button>
+            ))}
             <button
-              key={s.id}
               type="button"
-              aria-pressed={i === shown.index}
+              aria-label={touring ? 'Pause the tour' : 'Play the tour'}
               onClick={() => {
-                setTouring(true);
-                show(i);
-                posthog.capture('landing_demo_scene_selected', { scene: s.id });
+                if (!touring) show(shown.index);
+                setTouring(!touring);
               }}
-              className={cn(
-                'relative shrink-0 cursor-pointer overflow-hidden rounded-full px-3.5 py-1.5 transition-colors duration-300',
-                i === shown.index ? 'bg-white/20' : 'text-white/75 hover:text-white',
-              )}
+              className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-white/75 transition-colors hover:bg-white/15 hover:text-white"
             >
-              {i === shown.index && playing && (
-                <span key={shown.run} aria-hidden className="site-fill absolute inset-0 origin-left bg-white/15" style={{ animationDuration: `${scene.ms}ms` }} />
-              )}
-              <span className="relative">{s.tab}</span>
+              {touring ? <Pause className="size-3.5" /> : <Play className="size-3.5" />}
             </button>
-          ))}
-          <button
-            type="button"
-            aria-label={touring ? 'Pause the tour' : 'Play the tour'}
-            onClick={() => {
-              if (!touring) show(shown.index);
-              setTouring(!touring);
-            }}
-            className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-white/75 transition-colors hover:bg-white/15 hover:text-white"
-          >
-            {touring ? <Pause className="size-3.5" /> : <Play className="size-3.5" />}
-          </button>
+          </div>
         </div>
-      </div>
 
-      <div
-        ref={stageRef}
-        data-phone-first={phoneFirst || undefined}
-        onPointerDownCapture={takeOver}
-        onKeyDownCapture={takeOver}
-        className="relative mx-auto max-w-[1440px] px-3 lg:px-8"
-      >
-        {roomy && (
+        <div
+          ref={devicesRef}
+          data-phone-first={phoneFirst || undefined}
+          {...onUse}
+          className="mx-auto max-w-[1440px] px-3 md:relative lg:px-8"
+        >
           <DesktopWindow
             key={shown.run}
+            inert={small}
             state={state}
             dispatch={dispatch}
-            className="hidden h-[clamp(570px,calc(100svh-250px),690px)] w-full md:block xl:w-[calc(100%-240px)]"
+            className="max-md:absolute max-md:inset-x-3 max-md:top-0 max-md:aspect-[1000/572] md:h-[clamp(570px,calc(100svh-250px),690px)] md:w-full xl:w-[calc(100%-240px)]"
           />
-        )}
-        <Phone
-          run={shown.run}
-          state={state}
-          dispatch={dispatch}
-          className={cn(
-            'mx-auto origin-bottom-right transition-[translate,scale,opacity] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] [--fit:0.74] md:absolute md:bottom-0 md:right-8 md:[--fit:0.62]',
-            phoneFirst ? 'xl:scale-[1.12]' : 'md:max-xl:pointer-events-none md:max-xl:translate-y-10 md:max-xl:opacity-0',
-          )}
-        />
-        <Pointer aim={aim} stage={stageRef} />
+          <Phone
+            run={shown.run}
+            state={state}
+            dispatch={dispatch}
+            className={cn(
+              'mx-auto origin-bottom-right transition-[translate,scale,opacity] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] [--fit:0.68] md:absolute md:bottom-0 md:right-8 md:[--fit:0.62]',
+              phoneFirst ? 'xl:scale-[1.12]' : 'md:max-xl:pointer-events-none md:max-xl:translate-y-10 md:max-xl:opacity-0',
+            )}
+          />
+          <Pointer aim={aim && !byFinger(aim.to) ? aim : null} stage={devicesRef} />
+          {aim && byFinger(aim.to) && <Finger key={aim.to} {...aim} />}
+        </div>
       </div>
 
       <p key={scene.id} className="site-fade relative mx-auto flex min-h-24 max-w-4xl items-center justify-center px-6 pt-4 text-center text-sm text-balance text-muted-foreground sm:text-base">
