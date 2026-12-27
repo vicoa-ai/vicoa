@@ -28,6 +28,13 @@ const nextConfig: NextConfig = {
   },
   async redirects() {
     return [
+      // Next carries the query over, so `new_user=1` still opens the first-run
+      // intro.
+      {
+        source: '/dashboard',
+        destination: '/dashboard/sessions/new',
+        permanent: false,
+      },
       // Sessions moved out from under the agent-presets prefix:
       // /dashboard/agents/<instanceId> -> /dashboard/sessions/<instanceId>.
       // `/dashboard/agents` (bare) is a different page — saved agent presets —

@@ -13,7 +13,7 @@ import {
   IOS_APP_URL,
   WEB_APP_URL,
 } from '@/components/download/download-catalog';
-import { getLatestDesktopRelease } from '@/lib/desktop-release';
+import { getDesktopDownloadUrls } from '@/lib/desktop-release';
 import { pageMetadata } from '@/lib/seo';
 
 export const metadata: Metadata = pageMetadata('/download', {
@@ -26,13 +26,7 @@ const IOS_QR = '/images/vicoa-ios-qrcode.png';
 const ANDROID_QR = '/images/vicoa-android-qrcode.png';
 
 export default async function DownloadPage() {
-  const release = await getLatestDesktopRelease();
-  const desktopUrls = {
-    macArm64: release?.macArm64Url ?? null,
-    macX64: release?.macX64Url ?? null,
-    winX64: release?.winX64Url ?? null,
-    linuxX64: release?.linuxX64Url ?? null,
-  };
+  const desktopUrls = await getDesktopDownloadUrls();
 
   return (
     <div className="bg-background">

@@ -10,6 +10,9 @@ now (see ActivityResponse).
 done. Cheap existence checks, deliberately not derived from `/activity`, which
 counts every message the user has ever sent.
 
+`/onboarding/download-link` — emails the desktop download link to the account's
+own address, for someone who signed in on a phone.
+
 Everything is scoped to the user's own sessions, tasks and automations.
 
 Lives in the `backend` app (backend.main), which serves api.vicoa.ai — the host
@@ -24,12 +27,21 @@ from sqlalchemy.orm import Session
 
 from shared.database.models import User
 from shared.database.session import get_db
+from shared.ratelimit import TokenBucketLimiter
 
 from ..auth.dependencies import get_current_user
 from ..db import get_onboarding_status, get_user_activity
-from ..models import ActivityResponse, OnboardingStatusResponse
+from ..email_service import email_is_configured, send_download_link_email, web_url
+from ..models import (
+    ActivityResponse,
+    DownloadLinkResponse,
+    OnboardingStatusResponse,
+)
 
 router = APIRouter(tags=["activity"])
+
+# The burst lets someone ask again when delivery is slow.
+download_link_limiter = TokenBucketLimiter(rate=1 / 600, burst=3)
 
 
 @router.get("/activity", response_model=ActivityResponse)
@@ -65,3 +77,37 @@ def get_onboarding(
 ) -> OnboardingStatusResponse:
     """Return which onboarding checklist steps the user has completed."""
     return OnboardingStatusResponse(**get_onboarding_status(db, current_user.id))
+
+
+@router.get("/onboarding/download-link", response_model=DownloadLinkResponse)
+def get_download_link(
+    current_user: Annotated[User, Depends(get_current_user)],
+) -> DownloadLinkResponse:
+    """Return the address the download link can be emailed to, if any."""
+    return DownloadLinkResponse(
+        email=current_user.email if email_is_configured() else None
+    )
+
+
+@router.post("/onboarding/download-link", status_code=status.HTTP_204_NO_CONTENT)
+async def email_download_link(
+    current_user: Annotated[User, Depends(get_current_user)],
+) -> None:
+    """Email the desktop download link to the caller's own address."""
+    if not email_is_configured():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="This server can't send email",
+        )
+    retry_in = download_link_limiter.acquire(str(current_user.id))
+    if retry_in is not None:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="You've asked for this a few times. Try again in a few minutes.",
+            headers={"Retry-After": str(max(1, int(retry_in + 0.999)))},
+        )
+    if not await send_download_link_email(current_user.email, web_url("/download")):
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="The email could not be sent",
+        )

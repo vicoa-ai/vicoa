@@ -31,15 +31,7 @@ function builtinMiddleware(request: NextRequest, isProtectedRoute: boolean) {
 export async function middleware(request: NextRequest) {
   // Desktop builds serve the renderer from their own local Next server; local
   // (logged-out) mode must reach /dashboard, so skip the auth redirect.
-  if (process.env.NEXT_PUBLIC_VICOA_DESKTOP === '1') {
-    // The bare dashboard home has no CLI/mobile onboarding to show on desktop;
-    // open New Session by default instead of the "pick a session" empty state.
-    const { pathname } = request.nextUrl;
-    if (pathname === '/dashboard' || pathname === '/dashboard/') {
-      return NextResponse.redirect(new URL('/dashboard/sessions/new', request.url));
-    }
-    return NextResponse.next();
-  }
+  if (process.env.NEXT_PUBLIC_VICOA_DESKTOP === '1') return NextResponse.next();
 
   const { pathname } = request.nextUrl;
   const isProtectedRoute = pathname.startsWith(protectedRoutes);
@@ -87,8 +79,7 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  // Only the /dashboard/* tree needs middleware: it is the sole protected area,
-  // and the desktop /dashboard -> new-session redirect also lives under it.
+  // Only the /dashboard/* tree needs middleware: it is the sole protected area.
   // Matching every path (the old `/((?!api|...).*)`) ran this as a Netlify edge
   // function on every marketing/docs/blog view — and in Supabase mode fired a
   // getUser() network round-trip each time — burning function quota for no gain.

@@ -168,3 +168,14 @@ async def send_project_invite_email(
         open_url,
     )
     return await _send(to_email, subject, body)
+
+
+async def send_download_link_email(to_email: str, download_url: str) -> bool:
+    body = _invite_body(
+        "Install Vicoa on your computer",
+        "Open this link on your computer, install Vicoa, and sign in with the same"
+        " account. Your agents run there, and you can use them from your phone.",
+        "Download Vicoa",
+        download_url,
+    )
+    return await _send(to_email, "Your Vicoa download link", body)

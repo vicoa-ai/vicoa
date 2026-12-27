@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { StepTransition, useStepSlide } from '@/components/ui/step-transition';
 import { cn } from '@/lib/utils';
 import {
-  DESKTOP_INTRO_SLIDES,
+  FIRST_RUN_SLIDES,
   SlideImagePreloader,
   SlideView,
 } from '@/components/onboarding/intro-slides';
@@ -19,7 +19,7 @@ import {
 } from '@/lib/desktop-telemetry';
 import { DRAG_REGION } from '@/lib/app-region';
 
-const SLIDES = DESKTOP_INTRO_SLIDES;
+const SLIDES = FIRST_RUN_SLIDES;
 
 /**
  * Desktop intro — the first thing a new install shows, before sign-in.
@@ -29,9 +29,8 @@ const SLIDES = DESKTOP_INTRO_SLIDES;
  * action and Skip set the flag, so the intro is seen at most once per install
  * even if the user never signs in.
  *
- * Two screens from the shared deck in `intro-slides.tsx`, with no referral
- * survey (post-signup on web). The actions sit right under the content: in a
- * footer pinned to the window's corners the only button was far from the text.
+ * The actions sit right under the content: in a footer pinned to the window's
+ * corners, the only button would be far from the text.
  */
 export default function DesktopIntroPage() {
   const router = useRouter();

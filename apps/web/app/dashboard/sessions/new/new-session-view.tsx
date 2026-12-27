@@ -18,6 +18,7 @@ import {
   Check,
   Folder,
   ListTodo,
+  Menu,
   Monitor,
   X,
 } from 'lucide-react';
@@ -55,7 +56,10 @@ import {
   type SessionCreateFailure,
   type SubmitBlockedReason,
 } from '@/lib/desktop-telemetry';
-import { toAbsolutePath } from '@/lib/utils';
+import { cn, toAbsolutePath } from '@/lib/utils';
+import { useDesktopChrome } from '@/components/dashboard/desktop-chrome-context';
+import { useDashboardNavigation } from '@/lib/contexts/dashboard-navigation-context';
+import { useRevealClass } from '@/lib/hooks/use-reveal-class';
 import {
   isMachineOnline as isMachineOnlineShared,
   sortMachinesOnlineFirst as sortMachinesOnlineFirstShared,
@@ -84,6 +88,7 @@ import type { MachineAgentModelsCache } from '@/lib/backend-api';
 import { machineSupportsAgentScan, readAvailableAgents, rpcScanAgents } from '@/lib/desktop-agent-scan';
 import { installOsForPlatform } from '@/lib/desktop-agent-install';
 import { agentAvailability, firstInstalledAgent, providerSetupHref, splitByInstalled } from '@/lib/agent-availability';
+import { ConnectComputerPanel } from './connect-computer-panel';
 import { InstallAgentPanel } from './install-agent-panel';
 import {
   machineSupportsAgentModelsRefresh,
@@ -171,6 +176,8 @@ import { formatFileSize } from '@/components/chat-attachments';
 import { ChevronRight, GitBranch, File as FileIcon } from 'lucide-react';
 
 const MACHINE_REFRESH_INTERVAL_MS = 30_000;
+/** While ConnectComputerPanel is up: someone is waiting for the page to notice. */
+const CONNECT_REFRESH_INTERVAL_MS = 5_000;
 
 const EMPTY_AGENT_MODELS_CACHE: MachineAgentModelsCache = { models: {}, modes: {} };
 // Agents a daemon lists without a session (`refresh-agent-models`); the rest
@@ -272,7 +279,7 @@ async function uploadImageAttachment(instanceId: string, file: File): Promise<st
  */
 const SUBMIT_BLOCKED_COPY: Record<
   SubmitBlockedReason,
-  { web: ComposerNoticeCopy; desktop: ComposerNoticeCopy }
+  { web: ComposerNoticeCopy | null; desktop: ComposerNoticeCopy }
 > = {
   // Never shown as a banner: the not-installed notice and install panel say it
   // with the actions attached. Here so the record stays complete.
@@ -293,16 +300,7 @@ const SUBMIT_BLOCKED_COPY: Record<
     },
   },
   no_machine: {
-    web: {
-      tone: 'info',
-      title: 'No machines connected',
-      description: (
-        <>
-          Run <code className="rounded bg-foreground/[0.06] px-1 py-0.5">vicoa daemon</code> or
-          download the desktop app on the machine you want to connect.
-        </>
-      ),
-    },
+    web: null,
     desktop: DAEMON_OFFLINE_COPY.starting,
   },
   machine_offline: {
@@ -395,6 +393,8 @@ export interface NewSessionEmbed {
 
 function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
   const router = useRouter();
+  const { openSidebar } = useDashboardNavigation();
+  const { isDesktop: isDesktopBuild } = useDesktopChrome();
   const urlParams = useSearchParams();
   const searchParams = embed?.params ?? urlParams;
   const draftKey = embed?.draftKey;
@@ -1391,10 +1391,19 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
     startProjectOn,
   ]);
 
+  // The desktop app is itself the computer: it says why its daemon isn't up
+  // instead.
+  const connectComputer =
+    !isDesktop && machineListReceived && machines.length === 0 && !errorMessage;
+  const composerReveal = useRevealClass(connectComputer);
+
   useEffect(() => {
-    const id = setInterval(silentRefreshMachines, MACHINE_REFRESH_INTERVAL_MS);
+    const id = setInterval(
+      silentRefreshMachines,
+      connectComputer ? CONNECT_REFRESH_INTERVAL_MS : MACHINE_REFRESH_INTERVAL_MS,
+    );
     return () => clearInterval(id);
-  }, [silentRefreshMachines]);
+  }, [silentRefreshMachines, connectComputer]);
 
   // Restore an unsent prompt drafted on a previous visit; re-run the auto-resize
   // so a multi-line draft isn't clipped to one row. A `?prompt=` seed (e.g. the
@@ -2576,6 +2585,19 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
         <div style={DRAG_REGION} className="flex items-center justify-between pl-2 xl:pl-6 pr-2 py-2 flex-shrink-0">
           <div className="flex min-w-0 flex-1 items-center gap-2">
             <DesktopCollapsedLead />
+            {!isDesktopBuild && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8 flex-shrink-0 xl:hidden"
+                onClick={openSidebar}
+                title="Open sidebar"
+              >
+                <Menu className="h-5 w-5" />
+                <span className="sr-only">Open sidebar</span>
+              </Button>
+            )}
             <h1 className="text-sm font-normal font-mono text-muted-foreground">New Session</h1>
           </div>
           {/* The panel's own strip has its button, until it has slid away. */}
@@ -2589,9 +2611,16 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
         </div>
       )}
 
+      {connectComputer && <ConnectComputerPanel />}
+
       {/* Main area: just the hero, centered. Banners live down in the composer,
           next to the controls they are about. */}
-      <div className="flex-1 min-h-0 overflow-y-auto p-6 pb-32 [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-border [&::-webkit-scrollbar-thumb]:rounded-full dark:[&::-webkit-scrollbar-thumb]:bg-muted-foreground/20">
+      <div
+        className={cn(
+          'flex-1 min-h-0 overflow-y-auto p-6 pb-32 [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-border [&::-webkit-scrollbar-thumb]:rounded-full dark:[&::-webkit-scrollbar-thumb]:bg-muted-foreground/20',
+          connectComputer ? 'hidden' : composerReveal,
+        )}
+      >
         <div className="max-w-4xl mx-auto flex min-h-full flex-col">
           <div className="flex flex-1 flex-col items-center justify-center gap-6 px-6">
             <Image
@@ -2641,7 +2670,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
       </div>
 
       {/* Chat-style input pinned to bottom */}
-      <div className="flex-shrink-0 p-4">
+      <div className={cn('flex-shrink-0 p-4', connectComputer ? 'hidden' : composerReveal)}>
         <div className="max-w-4xl mx-auto">
           {/* Why the composer can't submit, immediately above the machine chip it
               is usually about. It used to sit at the top of the scrolling pane,
