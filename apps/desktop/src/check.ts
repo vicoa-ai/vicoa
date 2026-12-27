@@ -22,6 +22,7 @@ import {
   resolveDaemonCommand,
   spawnFailure,
 } from './daemon-manager';
+import { blockedByWindowsSettings, notificationSettingsUrl } from './notification-settings';
 import {
   mergeDaemonPath,
   mergePathEntries,
@@ -32,6 +33,25 @@ import {
   resolveDaemonEnv,
   shellVarsForDaemon,
 } from './resolve-path';
+
+// --- notification settings --------------------------------------------------
+assert.ok(blockedByWindowsSettings('Settings prevent the notification from being delivered.'));
+assert.ok(
+  blockedByWindowsSettings(
+    'WinAPI: Show failed, ERROR Settings prevent the notification type from being delivered.',
+  ),
+);
+assert.equal(blockedByWindowsSettings('The notification platform is unavailable.'), false);
+assert.equal(notificationSettingsUrl('win32', '10.0.26100', 'app.id'), 'ms-settings:notifications');
+assert.equal(
+  notificationSettingsUrl('darwin', '22.0.0', 'app.id'),
+  'x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=app.id',
+);
+assert.equal(
+  notificationSettingsUrl('darwin', '21.6.0', 'app.id'),
+  'x-apple.systempreferences:com.apple.preference.notifications',
+);
+assert.equal(notificationSettingsUrl('linux', '6.8.0', 'app.id'), null);
 
 // --- browser tabs -----------------------------------------------------------
 assert.ok(isPageUrl('http://localhost:3000') && isPageUrl('https://a.dev') && isPageUrl('about:blank'));

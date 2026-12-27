@@ -1,3 +1,4 @@
+import { BellOff } from 'lucide-react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // The queue is module state, so each test loads a fresh copy.
@@ -35,6 +36,20 @@ describe('toast queue', () => {
     expect(getToasts().map((t) => t.title)).toEqual(
       Array.from({ length: MAX_TOASTS }, (_, i) => `Error ${i + 2}`),
     );
+  });
+
+  it('keeps a notice through a burst of errors', async () => {
+    const { toast, getToasts, MAX_TOASTS } = await load();
+    toast.notice('Notifications are off', {
+      icon: BellOff,
+      description: 'Turn them on.',
+      action: { label: 'Open Settings', onClick: () => {} },
+    });
+    for (let i = 0; i < MAX_TOASTS + 1; i++) toast.error(`Error ${i}`);
+    expect(getToasts().map((t) => t.title)).toEqual([
+      'Notifications are off',
+      ...Array.from({ length: MAX_TOASTS }, (_, i) => `Error ${i + 1}`),
+    ]);
   });
 
   it('closes first, then drops the toast once the exit animation is done', async () => {

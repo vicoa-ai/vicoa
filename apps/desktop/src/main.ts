@@ -75,9 +75,20 @@ import {
   installCliLink,
   refreshCliLinkIfInstalled,
 } from './cli-link';
+import { blockedByWindowsSettings, notificationSettingsUrl } from './notification-settings';
 import { showProvisioningWindow } from './provisioning-window';
 
 app.setName('Vicoa');
+
+/** `appId` in electron-builder.config.cjs. */
+const APP_ID = 'ai.vicoa.desktop';
+
+// The installer puts APP_ID on the Start menu shortcut. Unset, Electron makes up
+// `electron.app.Vicoa`, and Windows files our notifications and taskbar button
+// under a second app.
+if (process.platform === 'win32' && app.isPackaged) {
+  app.setAppUserModelId(APP_ID);
+}
 
 // ---------------------------------------------------------------------------
 // Windows GPU crash → software-render fallback.
@@ -492,6 +503,7 @@ function showSessionNotification(payload: SessionNotificationPayload): void {
   liveNotifications.add(notification);
   notification.on('click', () => {
     liveNotifications.delete(notification);
+    recordWindowsDelivery('authorized');
     focusOrCreateWindow();
     // An empty instanceId (the settings page's test notification) just
     // focuses the window without routing anywhere.
@@ -501,13 +513,21 @@ function showSessionNotification(payload: SessionNotificationPayload): void {
   });
   notification.on('close', () => {
     liveNotifications.delete(notification);
+    recordWindowsDelivery('authorized');
+  });
+  notification.on('failed', (_event, error) => {
+    liveNotifications.delete(notification);
+    console.warn(`[main] notification failed: ${error}`);
+    if (blockedByWindowsSettings(error)) {
+      recordWindowsDelivery('denied');
+    }
   });
   notification.show();
   console.log(`[main] notification shown: ${payload.title} — ${payload.body}`);
 }
 
 // ---------------------------------------------------------------------------
-// macOS notification registration + authorization status.
+// Notification registration (macOS) + authorization status.
 // ---------------------------------------------------------------------------
 
 /**
@@ -532,6 +552,23 @@ function ensureNotificationCenterRegistration(): void {
 type NotificationAuthorizationStatus = 'authorized' | 'denied' | 'not-determined' | 'unknown';
 
 /**
+ * Null until a notification's fate is known. Electron can't ask Windows whether
+ * they are allowed, and its `show` event can come before the refusal, so only a
+ * click or a close counts as shown.
+ */
+let windowsDelivery: 'authorized' | 'denied' | null = null;
+
+function recordWindowsDelivery(next: 'authorized' | 'denied'): void {
+  if (process.platform !== 'win32' || windowsDelivery === next) {
+    return;
+  }
+  windowsDelivery = next;
+  if (mainWindow !== null && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('vicoa:notification-status-changed');
+  }
+}
+
+/**
  * The bundled UNUserNotificationCenter status helper (built by
  * scripts/build-notification-status.mjs). It must sit in Contents/MacOS next
  * to the Electron executable — NSBundle resolves the bundle by walking up
@@ -548,10 +585,15 @@ function notificationStatusHelperPath(): string | null {
 /**
  * Reads the app's real notification authorization. Electron itself exposes
  * nothing (posting silently succeeds even while macOS suppresses display), so
- * the helper's native settings read is the only truthful signal. Returns null
- * when the helper is unavailable (dev) or fails.
+ * on macOS the helper's native settings read is the only truthful signal.
+ * Returns null when nothing is known: no helper (dev) or it failed, on Windows
+ * until a notification from this run is clicked, closed or refused, and always
+ * on Linux.
  */
 function readNotificationAuthorizationStatus(): Promise<NotificationAuthorizationStatus | null> {
+  if (process.platform === 'win32') {
+    return Promise.resolve(windowsDelivery);
+  }
   const helperPath = notificationStatusHelperPath();
   if (helperPath === null) {
     return Promise.resolve(null);
@@ -826,27 +868,20 @@ function registerIpcHandlers(): void {
     }
   });
 
-  // Real macOS notification authorization for the renderer (settings page +
-  // enablement nudge). null = helper unavailable (dev run / non-mac).
+  // Notification authorization for the renderer (settings page + the
+  // "notifications are off" toast).
   ipcMain.handle('vicoa:notification-status', () => readNotificationAuthorizationStatus());
 
-  // Open macOS System Settings on the Notifications pane so the user can
-  // grant/enable Vicoa. Fixed URL built here — this is not routed through the
-  // generic open-external path, whose scheme allowlist (http/https/vicoa)
-  // correctly rejects x-apple.systempreferences from the renderer.
+  // Open the system's notification settings so the user can enable Vicoa.
+  // Fixed URL built here — this is not routed through the generic open-external
+  // path, whose scheme allowlist (http/https/vicoa) correctly rejects the
+  // system-settings schemes from the renderer.
   ipcMain.handle('vicoa:open-notification-settings', async () => {
-    if (process.platform !== 'darwin') {
-      return;
+    const macBundleId = app.isPackaged ? APP_ID : 'com.github.Electron';
+    const url = notificationSettingsUrl(process.platform, os.release(), macBundleId);
+    if (url !== null) {
+      await shell.openExternal(url);
     }
-    // darwin 22 == macOS 13 (Ventura), where the app-scoped Notifications
-    // pane extension URL exists; earlier versions get the legacy pane.
-    const darwinMajor = Number.parseInt(os.release(), 10);
-    const bundleId = app.isPackaged ? 'ai.vicoa.desktop' : 'com.github.Electron';
-    const url =
-      Number.isFinite(darwinMajor) && darwinMajor >= 22
-        ? `x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=${bundleId}`
-        : 'x-apple.systempreferences:com.apple.preference.notifications';
-    await shell.openExternal(url);
   });
 
   // Open a URL in the user's default browser (OAuth authorize step, external
