@@ -188,7 +188,7 @@ class _AutomationEditSheetState extends State<_AutomationEditSheet> {
   /// The catalog the Agent row and sheet use: the selected machine's lists
   /// merged in once they have loaded.
   AgentCatalog get _editorCatalog => _machineListsLoaded
-      ? catalogWithCachedModels(widget.catalog, _machineLists.models, cachedModes: _machineLists.modes, agentLabels: parseAgentLabels(_machine))
+      ? catalogForAutomations(catalogWithCachedModels(widget.catalog, _machineLists.models, cachedModes: _machineLists.modes, agentLabels: parseAgentLabels(_machine)))
       : widget.catalog;
 
   /// Fetch [_machineId]'s model lists. Best effort: on error the lists are

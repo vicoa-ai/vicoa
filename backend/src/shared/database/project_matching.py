@@ -613,7 +613,7 @@ def resolve_automation_project_ids(
     rows = list(automations)
     if not rows:
         return {}
-    machine_ids = {a.machine_id for a in rows}
+    machine_ids = {a.machine_id for a in rows if a.machine_id is not None}
     per_owner: list[ColumnElement[bool]] = []
     for owner_id in {a.user_id for a in rows}:
         own, shared = _attachable_projects(owner_id)
@@ -645,6 +645,8 @@ def resolve_automation_project_ids(
 
     matched: dict[UUID, UUID] = {}
     for automation in rows:
+        if automation.machine_id is None:
+            continue
         directory = _normalize_path(
             automation.directory, homes.get(automation.machine_id)
         )

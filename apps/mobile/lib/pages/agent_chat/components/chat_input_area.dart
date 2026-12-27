@@ -563,7 +563,9 @@ class AgentConfigPillState extends State<AgentConfigPill> {
     // catalog so the gear shows what the running agent actually supports.
     final machineModels = await _machineModelsIfUnlisted(agentId);
     if (!mounted) return;
-    final catalog = _gearCatalog(agentId, machineModels: machineModels);
+    // Empty when the session's daemon is too old to report them: the catalog's modes stand.
+    final liveModes = agentId == 'codex' ? widget.model.acpAvailableModes : const <Map<String, String>>[];
+    final catalog = _gearCatalog(agentId, liveModes: liveModes, machineModels: machineModels);
     if (catalog == null) return;
     // A session a send would resume has no agent to apply a change to; the
     // resume relaunches it with the stored config, so it stays read-only.
@@ -613,7 +615,12 @@ class AgentConfigPillState extends State<AgentConfigPill> {
     if (effort != null && effort != initial.effort) {
       widget.model.requestEffortChange(effort);
     }
-    if (result.permissionMode != null && result.permissionMode != widget.model.permissionMode.controlValue) {
+    if (liveModes.isNotEmpty) {
+      final mode = result.permissionMode;
+      if (mode != null && mode != initial.permissionMode) {
+        await widget.model.requestPermissionModeChangeRaw(mode, label: permissionModeLabel(catalog.agentById(agentId), mode));
+      }
+    } else if (result.permissionMode != null && result.permissionMode != widget.model.permissionMode.controlValue) {
       final mode = AgentPermissionMode.values.firstWhere(
         (e) => e.controlValue == result.permissionMode,
         orElse: () => widget.model.permissionMode,

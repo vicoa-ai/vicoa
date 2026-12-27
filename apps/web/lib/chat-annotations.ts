@@ -23,12 +23,16 @@
  * runs in the `node` environment and cannot render components.
  */
 
+/** What was quoted, when it isn't text the user selected. */
+export type AnnotationSubject = 'element' | 'errors';
+
 export interface ChatAnnotation {
   id: string;
   /** The selected text, normalised by `normalizeSelectedText`. */
   quote: string;
   /** The user's note on it; empty when they added none. */
   comment: string;
+  subject?: AnnotationSubject;
 }
 
 /** Longest quote kept; a longer selection is cut with a marker. */
@@ -51,12 +55,12 @@ export function normalizeSelectedText(text: string): string {
   return `${cleaned.slice(0, MAX_QUOTE_CHARS).trimEnd()}\n… (truncated)`;
 }
 
-export function createAnnotation(quote: string, comment = ''): ChatAnnotation {
+export function createAnnotation(quote: string, comment = '', subject?: AnnotationSubject): ChatAnnotation {
   const id =
     typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
       ? crypto.randomUUID()
       : `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
-  return { id, quote: normalizeSelectedText(quote), comment: comment.trim() };
+  return { id, quote: normalizeSelectedText(quote), comment: comment.trim(), ...(subject ? { subject } : {}) };
 }
 
 /**
@@ -115,9 +119,14 @@ export function parseAnnotations(raw: unknown): ChatAnnotation[] {
   const out: ChatAnnotation[] = [];
   for (const item of raw) {
     if (!item || typeof item !== 'object') continue;
-    const { id, quote, comment } = item as Record<string, unknown>;
+    const { id, quote, comment, subject } = item as Record<string, unknown>;
     if (typeof id !== 'string' || typeof quote !== 'string' || !quote.trim()) continue;
-    out.push({ id, quote, comment: typeof comment === 'string' ? comment : '' });
+    out.push({
+      id,
+      quote,
+      comment: typeof comment === 'string' ? comment : '',
+      ...(subject === 'element' || subject === 'errors' ? { subject } : {}),
+    });
   }
   return out;
 }

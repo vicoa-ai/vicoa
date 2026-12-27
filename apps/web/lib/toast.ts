@@ -1,3 +1,5 @@
+import type { LucideIcon } from 'lucide-react';
+
 /**
  * App-wide toasts, the replacement for `window.alert()`.
  *
@@ -7,23 +9,35 @@
  * outside React, so a caller needs no provider or hook.
  */
 
-export type ToastKind = 'error' | 'success';
-
 export interface ToastOptions {
   /** A second, muted line: the reason it failed, or what to do next. */
   description?: string;
 }
 
-export interface ToastItem {
+export interface NoticeOptions {
+  icon: LucideIcon;
+  description: string;
+  /** Clicking it also closes the notice. */
+  action: { label: string; onClick: () => void };
+  /**
+   * Called for the X only. Radix also closes a toast on Escape pressed anywhere
+   * on the page, which doesn't answer the notice.
+   */
+  onClose?: () => void;
+}
+
+interface ToastBase {
   id: number;
-  kind: ToastKind;
   title: string;
-  description?: string;
   /** False while the toast plays its exit animation, just before it is dropped. */
   open: boolean;
 }
 
-/** A burst of failures shows the newest few; older ones are dropped. */
+export type NoticeItem = ToastBase & NoticeOptions & { kind: 'notice' };
+export type ToastItem = (ToastBase & ToastOptions & { kind: 'error' | 'success' }) | NoticeItem;
+export type ToastKind = ToastItem['kind'];
+
+/** A burst of failures shows the newest few; older ones are dropped. Notices don't count. */
 export const MAX_TOASTS = 3;
 /** Longer than the exit animation, so the toast is gone from the screen before it unmounts. */
 export const EXIT_MS = 200;
@@ -37,16 +51,16 @@ function emit(next: ToastItem[]): void {
   for (const listener of listeners) listener();
 }
 
-function show(kind: ToastKind, title: string, options?: ToastOptions): number {
-  const id = nextId++;
-  const description = options?.description;
+function show(item: ToastItem): number {
   // The same message again (a double-click, a retry that failed the same way)
   // replaces the one on screen instead of stacking a copy, and restarts its timer.
   const others = toasts.filter(
-    (t) => !(t.kind === kind && t.title === title && t.description === description),
+    (t) => !(t.kind === item.kind && t.title === item.title && t.description === item.description),
   );
-  emit([...others, { id, kind, title, description, open: true }].slice(-MAX_TOASTS));
-  return id;
+  const all = [...others, item];
+  const newest = new Set(all.filter((t) => t.kind !== 'notice').slice(-MAX_TOASTS));
+  emit(all.filter((t) => t.kind === 'notice' || newest.has(t)));
+  return item.id;
 }
 
 function dismiss(id: number): void {
@@ -56,8 +70,13 @@ function dismiss(id: number): void {
 }
 
 export const toast = {
-  error: (title: string, options?: ToastOptions): number => show('error', title, options),
-  success: (title: string, options?: ToastOptions): number => show('success', title, options),
+  error: (title: string, options?: ToastOptions): number =>
+    show({ id: nextId++, kind: 'error', title, description: options?.description, open: true }),
+  success: (title: string, options?: ToastOptions): number =>
+    show({ id: nextId++, kind: 'success', title, description: options?.description, open: true }),
+  /** For something outside the page that the user has to fix. Stays until it is closed. */
+  notice: (title: string, options: NoticeOptions): number =>
+    show({ id: nextId++, kind: 'notice', title, ...options, open: true }),
   dismiss,
 };
 

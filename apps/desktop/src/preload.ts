@@ -139,16 +139,28 @@ contextBridge.exposeInMainWorld('vicoaDesktopNotifications', {
   setBadgeCount: (count: number): void => {
     ipcRenderer.send('vicoa:set-badge-count', count);
   },
-  /** Open macOS System Settings on Vicoa's Notifications pane (no-op elsewhere). */
+  /** Open the system's notification settings (macOS and Windows; no-op on Linux). */
   openNotificationSettings: (): Promise<void> =>
     ipcRenderer.invoke('vicoa:open-notification-settings'),
   /**
-   * The app's real macOS notification authorization, read by the bundled
-   * UNUserNotificationCenter helper: 'authorized' | 'denied' |
-   * 'not-determined' | 'unknown', or null when unavailable (dev / non-mac).
+   * Whether the system lets the app show notifications: 'authorized' |
+   * 'denied' | 'not-determined' | 'unknown', or null when that can't be known.
+   * macOS answers through the bundled UNUserNotificationCenter helper (absent
+   * in dev), Windows by what happened to the last notification, Linux never.
    */
   getAuthorizationStatus: (): Promise<string | null> =>
     ipcRenderer.invoke('vicoa:notification-status'),
+  /**
+   * Called when a notification's outcome changes that status (Windows only).
+   * Returns an unsubscribe function.
+   */
+  onAuthorizationChange: (cb: () => void): (() => void) => {
+    const listener = (): void => cb();
+    ipcRenderer.on('vicoa:notification-status-changed', listener);
+    return () => {
+      ipcRenderer.removeListener('vicoa:notification-status-changed', listener);
+    };
+  },
   /**
    * Subscribe to in-app navigation requests from notification clicks. The
    * callback receives a renderer route path (e.g. /dashboard/sessions/<id>).
@@ -207,9 +219,22 @@ contextBridge.exposeInMainWorld('vicoaDesktopBrowser', {
   },
   /** Give the document the page shows now the app's thin scrollbars. */
   styleScrollbars: (pageId: number): void => ipcRenderer.send('vicoa:browser-style-scrollbars', pageId),
-  /** What the page shows, as PNG bytes; null when there is nothing to capture. */
-  capture: (pageId: number): Promise<Uint8Array | null> =>
-    ipcRenderer.invoke('vicoa:browser-capture', pageId),
+  /** What the page shows, or an area of it in fractions of its view, as PNG
+   *  bytes; null when there is nothing to capture. */
+  capture: (pageId: number, area?: unknown): Promise<Uint8Array | null> =>
+    ipcRenderer.invoke('vicoa:browser-capture', pageId, area),
+  /** The element at a spot (src/browser-inspect.ts): where it is, for a highlight. */
+  outlineAt: (pageId: number, spot: unknown): Promise<unknown> =>
+    ipcRenderer.invoke('vicoa:browser-outline-at', pageId, spot),
+  /** The same element, with what an agent needs to find it in the code. */
+  readElement: (pageId: number, spot: unknown): Promise<unknown> =>
+    ipcRenderer.invoke('vicoa:browser-read-element', pageId, spot),
+  /** Turn the wheel over the page. `x` and `y` are pixels from the top left of
+   *  its box on screen. */
+  scroll: (pageId: number, x: number, y: number, deltaX: number, deltaY: number): void =>
+    ipcRenderer.send('vicoa:browser-scroll', pageId, x, y, deltaX, deltaY),
+  /** The console errors an `errors` event counted, each handed over once. */
+  takeErrors: (pageId: number): Promise<unknown> => ipcRenderer.invoke('vicoa:browser-take-errors', pageId),
   /** It plays sound, downloads something, or was typed in. */
   isBusy: (pageId: number): Promise<boolean> => ipcRenderer.invoke('vicoa:browser-is-busy', pageId),
   /** Something listens at this address of this computer. */

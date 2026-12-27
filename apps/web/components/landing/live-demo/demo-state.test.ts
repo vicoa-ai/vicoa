@@ -6,6 +6,7 @@ import {
 } from './demo-state';
 import { runDemoCommand, runningIn } from './demo-terminal';
 import { countDiff } from './parts';
+import { PHONE_SCENES } from './phone-scenes';
 import { SCENES, sceneState } from './scenes';
 import { treeRows } from './side-panel';
 
@@ -19,6 +20,7 @@ const worktree = (state: DemoState, id: string) => worktreeOf(state, session(sta
 const run = (state: DemoState, ...actions: DemoAction[]) => actions.reduce(demoReducer, state);
 const ticks = (state: DemoState, n: number) => run(state, ...Array.from({ length: n }, () => ({ type: 'tick' }) as const));
 const settled = ticks(INITIAL_STATE, 20);
+const EVERY_SCENE = [...SCENES, ...PHONE_SCENES];
 
 describe('demoReducer', () => {
   it('plays a working session to the end, and its edits join the worktree', () => {
@@ -174,7 +176,7 @@ describe('git', () => {
 
 describe('side panel', () => {
   it('shows a file as the worktree has it, with every change in its place', () => {
-    for (const state of [settled, ...SCENES.map((scene) => ticks(run(sceneState(scene), ...scene.steps.map((s) => s.action)), 20))]) {
+    for (const state of [settled, ...EVERY_SCENE.map((scene) => ticks(run(sceneState(scene), ...scene.steps.map((s) => s.action)), 20))]) {
       for (const w of state.worktrees) {
         for (const { path, lines } of w.diffs) {
           const file = DEMO_FILES[w.project].find((f) => f.path === path)?.code.split('\n').length ?? 0;
@@ -243,12 +245,19 @@ describe('side panel', () => {
 
 describe('scenes', () => {
   it('do every step in time, in order, and end somewhere new', () => {
-    for (const scene of SCENES) {
+    for (const scene of EVERY_SCENE) {
       const times = scene.steps.map((s) => s.at);
       expect(times).toEqual([...times].sort((a, b) => a - b));
       expect(Math.max(...times)).toBeLessThan(scene.ms);
       expect(run(sceneState(scene), ...scene.steps.map((s) => s.action))).not.toEqual(sceneState(scene));
     }
+  });
+
+  it('are each told on the phone in steps of their own, and in less time', () => {
+    PHONE_SCENES.forEach((told, i) => {
+      expect(told.steps, told.id).not.toBe(SCENES[i].steps);
+      expect(told.ms, told.id).toBeLessThan(SCENES[i].ms);
+    });
   });
 
   it('start with the sessions they need already finished, or about to ask', () => {
@@ -264,7 +273,7 @@ describe('scenes', () => {
 
   it('only press what a scripted reply answers', () => {
     const said = (item: DemoItem) => item.kind === 'text' && item.text.includes('This window is a demo');
-    for (const scene of SCENES) {
+    for (const scene of EVERY_SCENE) {
       const end = ticks(run(sceneState(scene), ...scene.steps.map((s) => s.action)), 20);
       expect(end.sessions.filter((s) => s.items.some(said)).map((s) => s.title), scene.id).toEqual([]);
     }

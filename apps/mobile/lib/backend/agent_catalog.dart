@@ -137,6 +137,7 @@ class CatalogAgent {
     required this.permissionModes,
     required this.modes,
     this.supportsSteer = false,
+    this.livePermissionModes = false,
   });
 
   final String id;
@@ -155,6 +156,10 @@ class CatalogAgent {
   /// `supports_steer` in the web's agent-catalog.ts.
   final bool supportsSteer;
 
+  /// The modes differ per machine: what one reports replaces [permissionModes]
+  /// (whose opt-in entries are those an older daemon doesn't take). Codex only.
+  final bool livePermissionModes;
+
   /// This agent with its model list and/or permission modes replaced.
   CatalogAgent copyWith({List<CatalogModel>? models, List<CatalogEnumEntry>? permissionModes}) => CatalogAgent(
         id: id,
@@ -165,12 +170,14 @@ class CatalogAgent {
         permissionModes: permissionModes ?? this.permissionModes,
         modes: modes,
         supportsSteer: supportsSteer,
+        livePermissionModes: livePermissionModes,
       );
 
   factory CatalogAgent.fromJson(Map<String, dynamic> json) => CatalogAgent(
         id: json['id'] as String,
         label: (json['label'] as String?) ?? (json['id'] as String),
         supportsSteer: json['supports_steer'] == true,
+        livePermissionModes: json['live_permission_modes'] == true,
         models: (json['models'] as List?)?.map((m) => CatalogModel.fromJson(Map<String, dynamic>.from(m as Map))).toList(),
         thinkingEfforts: ((json['thinking_efforts'] as List?) ?? const []).map((e) => CatalogEnumEntry.fromJson(Map<String, dynamic>.from(e as Map))).toList(),
         reasoningEfforts: ((json['reasoning_efforts'] as List?) ?? const []).map((e) => CatalogEnumEntry.fromJson(Map<String, dynamic>.from(e as Map))).toList(),
@@ -319,7 +326,8 @@ class SessionConfig {
   /// [keepUnlistedModel] keeps a model the list doesn't name, with the effort
   /// stored for it: for a machine's list that hasn't loaded yet (the
   /// remembered choice may well be on it), and for a running session's gear,
-  /// which shows what the session runs even when no list names it.
+  /// which shows what the session runs even when no list names it. The same
+  /// goes for a permission mode of an agent whose modes the machine reports.
   SessionConfig reconcileAgainst(AgentCatalog catalog, {bool keepUnlistedModel = false}) {
     final agent = catalog.agentById(this.agent);
     if (agent == null) {
@@ -377,10 +385,19 @@ class SessionConfig {
       model: nextModel,
       thinkingEffort: reasoning ? null : nextEffort,
       reasoningEffort: reasoning ? nextEffort : null,
-      permissionMode: pickWithModelFilter(agent.permissionModes, modelDef?.permissionModes, permissionMode),
+      permissionMode: keepUnlistedModel && agent.livePermissionModes && permissionMode != null ? permissionMode : pickWithModelFilter(agent.permissionModes, modelDef?.permissionModes, permissionMode),
       opencodeMode: agent.modes.isEmpty ? null : (inEnum(agent.modes, opencodeMode) ? opencodeMode : defaultEnum(agent.modes)),
     );
   }
+}
+
+/// A Codex permission profile the user defined, as a mode id (backend `protocol/codex_modes.py`).
+const _profileModePrefix = 'profile:';
+
+String permissionModeLabel(CatalogAgent? agent, String modeId) {
+  final listed = agent?.permissionModes.firstWhereOrNull((e) => e.id == modeId);
+  if (listed != null) return listed.label;
+  return modeId.startsWith(_profileModePrefix) ? modeId.substring(_profileModePrefix.length) : modeId;
 }
 
 /// What a model picker reconciles against: [catalog] with a machine's lists
@@ -409,11 +426,7 @@ List<List<String>> sessionConfigSummaryRows(AgentCatalog catalog, SessionConfig 
 
   final row2 = <String>[];
   if (config.permissionMode != null && agent?.permissionModes.isNotEmpty == true) {
-    final p = agent!.permissionModes.firstWhere(
-      (e) => e.id == config.permissionMode,
-      orElse: () => CatalogEnumEntry(id: config.permissionMode!, label: config.permissionMode!),
-    );
-    row2.add(p.label);
+    row2.add(permissionModeLabel(agent, config.permissionMode!));
   }
   final effort = config.effort;
   if (effort != null) {
@@ -507,8 +520,7 @@ String sessionConfigSummary(AgentCatalog catalog, SessionConfig config) {
     final mode = agent!.modes.firstWhere((e) => e.id == config.opencodeMode, orElse: () => CatalogEnumEntry(id: config.opencodeMode!, label: config.opencodeMode!));
     parts.add(mode.label);
   } else if (config.permissionMode != null && agent?.permissionModes.isNotEmpty == true) {
-    final p = agent!.permissionModes.firstWhere((e) => e.id == config.permissionMode, orElse: () => CatalogEnumEntry(id: config.permissionMode!, label: config.permissionMode!));
-    parts.add(p.label);
+    parts.add(permissionModeLabel(agent, config.permissionMode!));
   }
 
   return parts.join(' · ');
@@ -593,9 +605,13 @@ const String _agentCatalogFallbackJson = r'''
         {"id": "high", "label": "High"},
         {"id": "xhigh", "label": "Extra High"}
       ],
+      "live_permission_modes": true,
       "permission_modes": [
         {"id": "default", "label": "Default", "is_default": true},
-        {"id": "bypassPermissions", "label": "Full Access"}
+        {"id": "ask", "label": "Ask for approval", "opt_in": true},
+        {"id": "auto", "label": "Approve for me", "opt_in": true},
+        {"id": "bypassPermissions", "label": "Full Access"},
+        {"id": "readOnly", "label": "Read Only", "opt_in": true}
       ]
     },
     {
@@ -908,7 +924,8 @@ CatalogModel _liveModel(CatalogModel? known, CachedAgentEntry entry, {required b
 /// sentinel while the agent names no default, then its models, and the cached
 /// modes as `permissionModes`, the field the generic ACP spawn path forwards
 /// as the initial session mode. A static entry with no curated mode list
-/// (Copilot, Kimi, Hermes) takes the cached modes too.
+/// (Copilot, Kimi, Hermes) takes the cached modes too, as does one whose list
+/// is only for machines that report none (Codex).
 ///
 /// Keep in sync with `apps/web/lib/agent-catalog.ts` `catalogWithCachedModels`.
 AgentCatalog catalogWithCachedModels(
@@ -944,7 +961,7 @@ AgentCatalog catalogWithCachedModels(
   }).toList();
   final agents = base.agents.map((a) {
     final cached = cachedByAgent[a.id];
-    final modesForA = a.permissionModes.isNotEmpty ? null : _cachedModesAsPermissionModes(cachedModes[a.id]);
+    final modesForA = a.permissionModes.isNotEmpty && !a.livePermissionModes ? null : _cachedModesAsPermissionModes(cachedModes[a.id]);
     if (cached == null || cached.isEmpty) {
       return modesForA == null ? a : a.copyWith(permissionModes: modesForA);
     }
@@ -988,4 +1005,32 @@ CatalogAgent? sessionGearAgent(AgentCatalog base, String agentId, List<CachedAge
   if (merged == null) return null;
   final ids = {for (final e in entries) e.id};
   return merged.copyWith(models: [for (final m in merged.models ?? const <CatalogModel>[]) if (ids.contains(m.id)) m]);
+}
+
+/// [catalog] for an automation. Nobody is there to approve, so on the default
+/// mode Codex reviews its own requests (`CodexPermissions.resolve` in the
+/// backend), and asking becomes a choice of its own. Unchanged for a machine
+/// that lists `ask` already: its default is the user's config.toml.
+///
+/// The twin of `catalogForAutomations` in `apps/web/lib/agent-catalog.ts`.
+AgentCatalog catalogForAutomations(AgentCatalog catalog) {
+  CatalogAgent forAutomations(CatalogAgent agent) {
+    if (!agent.livePermissionModes) return agent;
+    CatalogEnumEntry? listed(String id) => agent.permissionModes.firstWhereOrNull((e) => e.id == id && !e.optIn);
+    final asks = listed('default');
+    final reviews = listed('auto');
+    if (asks == null || reviews == null || listed('ask') != null) return agent;
+    return agent.copyWith(permissionModes: [
+      CatalogEnumEntry(id: 'default', label: reviews.label, isDefault: true),
+      CatalogEnumEntry(id: 'ask', label: asks.label),
+      ...agent.permissionModes.where((e) => e != asks && e != reviews),
+    ]);
+  }
+
+  return AgentCatalog(
+    version: catalog.version,
+    minCliVersion: catalog.minCliVersion,
+    minClientVersion: catalog.minClientVersion,
+    agents: catalog.agents.map(forAutomations).toList(),
+  );
 }

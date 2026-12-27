@@ -23,10 +23,11 @@ import json
 from typing import Any
 
 from protocol.acp_catalog import ACP_CATALOG
+from protocol.codex_modes import is_codex_mode
 
 
 AGENT_CATALOG: dict[str, Any] = {
-    "version": "2026-12-11-1",
+    "version": "2026-12-27-1",
     "min_cli_version": "1.20.0",
     "min_client_version": "0.42.0",
     "agents": [
@@ -169,14 +170,17 @@ AGENT_CATALOG: dict[str, Any] = {
                 {"id": "high", "label": "High"},
                 {"id": "xhigh", "label": "Extra High"},
             ],
-            # Vicoa's permission_mode is a BUNDLED abstraction — each slug
-            # collapses 2-3 codex settings (approval_policy + sandbox_mode +
-            # collaboration_mode). See integrations/headless/codex/permission_translate.py
-            # for the canonical spawn-time mapping; the Rust bridge mirrors
-            # the same bundle when dispatching mid-session changes.
+            # The fallback for a machine or session that reports no list of its
+            # own: an older daemon or Codex. Those only take the two that aren't
+            # `opt_in`. Which modes there are depends on the user's config.toml
+            # and their organisation (protocol/codex_modes.py).
+            "live_permission_modes": True,
             "permission_modes": [
                 {"id": "default", "label": "Default", "is_default": True},
+                {"id": "ask", "label": "Ask for approval", "opt_in": True},
+                {"id": "auto", "label": "Approve for me", "opt_in": True},
                 {"id": "bypassPermissions", "label": "Full Access"},
+                {"id": "readOnly", "label": "Read Only", "opt_in": True},
             ],
         },
         {
@@ -231,7 +235,7 @@ AGENT_CATALOG: dict[str, Any] = {
             # Reusing Vicoa's existing slugs rather than minting ask/write/full
             # keeps the clients' shared mode picker and the daemon's
             # PERMISSION_MODES validation unchanged; the spec table owns the
-            # translation, as codex/permission_translate.py does for Codex.
+            # translation, as codex/permission_modes.py does for Codex.
             # Note `default` means always-ask here (the safe default for a new
             # integration), not "inherit the user's omp config".
             "permission_modes": [
@@ -447,6 +451,15 @@ def _build_enum_indices(
 PERMISSION_MODES, THINKING_EFFORTS, REASONING_EFFORTS = _build_enum_indices(
     AGENT_CATALOG
 )
+
+
+def accepts_permission_mode(agent: str, mode: str) -> bool:
+    """Whether ``mode`` is one of ``agent``'s. Codex has more than the catalog
+    can list: the profiles a user defines."""
+    if agent == "codex":
+        return is_codex_mode(mode)
+    return mode in PERMISSION_MODES.get(agent, ())
+
 
 #: The exact key set of ``apps/web/lib/agent-catalog.ts::SessionConfig``. Three
 #: tables store this shape verbatim — ``agent_instances.session_config``,

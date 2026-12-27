@@ -18,7 +18,7 @@ Why each agent lands where it does:
 ``THREAD_PARAM``    codex's app-server takes ``developerInstructions`` when a
                     thread starts or resumes. The ``developer_instructions`` of a
                     turn's ``CollaborationMode.Settings`` is no substitute: codex
-                    accepts it and never shows it to the model (0.176.0).
+                    accepts it but doesn't show it to a GPT-6 model (0.176.0).
 ``CLI_FLAG``        pi/omp expose ``--append-system-prompt <text>``.
 ``PROMPT_PREFIX``   ACP has no system-prompt slot in v1 **or** v2 (``session/new``
                     is cwd / mcpServers / additionalDirectories / _meta, and no

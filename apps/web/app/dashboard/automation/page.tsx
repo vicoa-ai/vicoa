@@ -459,7 +459,15 @@ function AutomationPageInner() {
     async (a: AutomationResponse) => {
       // Only the author's own rows carry a machine; a shared row never runs.
       const machineId = a.machine_id;
-      if (!api || !machineId) return;
+      if (!api) return;
+      if (!machineId) {
+        if (!a.owner) {
+          toast.error(`Couldn't run “${a.title}”`, {
+            description: 'It has no machine to run on. Choose one first.',
+          });
+        }
+        return;
+      }
       setBusyId(a.id);
       // Open this automation's panel (if not already) so the run surfaces in
       // its Run history.

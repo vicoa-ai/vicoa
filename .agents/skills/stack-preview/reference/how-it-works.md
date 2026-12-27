@@ -17,8 +17,9 @@ Started in this order by `up`:
 The tunnel is opened **before** the services because both need its URL:
 `NEXT_PUBLIC_*` values are inlined into the browser bundle when `next dev`
 starts, and the server checks a browser WebSocket's `Origin` against
-`FRONTEND_URLS`. With `--provider local` that URL is `http://127.0.0.1:<proxy>`,
-the WebSocket URL is `ws://` instead of `wss://`, and `status` expects no tunnel.
+`FRONTEND_URLS`. With `--provider local` that URL is
+`http://<slug>.localhost:<proxy>`, the WebSocket URL is `ws://` instead of
+`wss://`, and `status` expects no tunnel.
 
 `base` comes from a hash of the checkout path (20000–29990, step 10), so a
 worktree gets the same ports every time. Five busy ports move it to the next
@@ -95,6 +96,10 @@ top of that it gets `NEXT_PUBLIC_AUTH_PROVIDER=builtin`,
   backend loads that checkout's real credentials, or crashes on a stale key.
   Python always starts in `run/`; alembic has to run from `backend/src/shared`,
   so `up` refuses if a `.env` sits there.
+- **Cookies ignore the port.** Every preview opened at `127.0.0.1` shares one
+  `vicoa_session` cookie, and each has its own signing key: signing in to one
+  replaces the other's token, whose backend then answers 401 and the page signs
+  out. A local preview therefore gets a host name of its own.
 - **Two `next dev` servers in one `apps/web`** fight over `.next/`. `up`
   refuses and names the other PID instead of touching it.
 - **Quick tunnels.** `trycloudflare.com` links need no account and die with
@@ -137,3 +142,8 @@ the newest `~/.npm/_npx/*` cache, then the global npm root. If none has it,
 - Extra processes that should live and die with the preview:
   `stack-preview.sh run NAME -- CMD...`. The command gets the `PREVIEW_*`
   variables, so it can target `127.0.0.1:$PREVIEW_BACKEND_PORT`.
+- A second web server on the same backend (a production build, another
+  checkout's web): open it at the preview's host name with its own port,
+  `http://<slug>.localhost:<port>`, so it shares this preview's sign-in and no
+  other's. Add that origin to `FRONTEND_URLS` in the state dir's `backend.env`,
+  then `restart`; the next `up` writes the file again.

@@ -13,17 +13,22 @@ import {
 import {
   ArrowLeft,
   ArrowRight,
-  Camera,
   Check,
+  CircleAlert,
   Code,
   ExternalLink,
   Globe,
   Link as LinkIcon,
   Minus,
+  MonitorSmartphone,
   MoreHorizontal,
+  MoveHorizontal,
   Plus,
   RotateCw,
   Search,
+  Smartphone,
+  SquareMousePointer,
+  Tablet,
   X,
   ZoomIn,
 } from 'lucide-react';
@@ -31,7 +36,7 @@ import { ChatFindBar } from '@/components/dashboard/chat-find-bar';
 import { WorkingSpinner } from '@/components/dashboard/working-spinner';
 import { TipButton } from '@/components/files-git-panel/panel-parts';
 import { Button } from '@/components/ui/button';
-import { Collapse } from '@/components/ui/collapse';
+import { Collapse, CollapseOf } from '@/components/ui/collapse';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -45,9 +50,10 @@ import { RollingNumber } from '@/components/ui/rolling-number';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { displayAddress, hostLabel, isLoopbackUrl, parseAddress } from '@/lib/browser/address';
 import { eventChord, pageCommand } from '@/lib/browser/keys';
+import { errorsQuote } from '@/lib/browser/page-quotes';
+import { PAGE_WIDTH_PX, pageColumn, type PageWidth } from '@/lib/browser/page-width';
 import {
   attachPageViewport,
-  capturePage,
   findInPage,
   focusPage,
   loadPage,
@@ -56,21 +62,25 @@ import {
   releasePage,
   remeasurePages,
   runPageCommand,
+  setPageWidth,
   showPage,
   stopFinding,
   stopPage,
+  takePageErrors,
   useBrowserPage,
   type BrowserPage,
   type PageViewer,
 } from '@/lib/browser/pages';
-import { currentComposer, onComposersChange } from '@/lib/composer-target';
+import { currentComposer, onComposersChange, type ComposerTarget } from '@/lib/composer-target';
 import { getDesktopBrowserBridge } from '@/lib/desktop-browser';
 import { ADDRESS_BAR_ATTR, BROWSER_TAB_ATTR, comboKeycaps, isMacPlatform } from '@/lib/desktop-shortcuts';
 import { useFadeOnChange } from '@/lib/hooks/use-fade-on-change';
 import { openExternalUrl } from '@/lib/open-external';
-import { toast } from '@/lib/toast';
 import { useLocalMachineId } from '@/lib/use-is-local-machine';
 import { machineLabeler, useMachines } from '@/lib/use-machines';
+import { cn } from '@/lib/utils';
+import { ElementPicker } from './element-picker';
+import { ScreenshotButton } from './screenshot-button';
 import { ToolRow } from './tab-bodies';
 import type { TabBodyProps, TabLabelProps } from './tab-kinds';
 import { useBodyCovered, useGroupId, useWorkspace } from './workspace-context';
@@ -160,6 +170,8 @@ export function BrowserTabBody({ tab }: TabBodyProps) {
   const bodyRef = useRef<HTMLDivElement>(null);
   const [find, setFind] = useState<{ open: boolean; asked: number }>({ open: false, asked: 0 });
   const closeFind = useCallback(() => setFind((prev) => (prev.open ? { ...prev, open: false } : prev)), []);
+  const [picking, setPicking] = useState(false);
+  const stopPicking = useCallback(() => setPicking(false), []);
 
   const wsRef = useRef(ws);
   wsRef.current = ws;
@@ -170,14 +182,21 @@ export function BrowserTabBody({ tab }: TabBodyProps) {
         addressRef.current?.select();
       },
       openFind: () => setFind((prev) => ({ open: true, asked: prev.asked + 1 })),
+      pickElement: () => {
+        closeFind();
+        setPicking((prev) => !prev && currentComposer() !== null);
+      },
       openTab: (url, background) => wsRef.current.newBrowser(groupId, { here: true, url, background }),
       // The page is drawn outside this tab (BrowserLayer), so the focus it takes
       // never reaches the tab's group: pass it on.
       onFocus: () => rootRef.current?.dispatchEvent(new FocusEvent('focusin', { bubbles: true })),
-      onNavigate: closeFind,
+      onNavigate: () => {
+        closeFind();
+        stopPicking();
+      },
     };
     return showPage(id, viewer);
-  }, [id, groupId, closeFind]);
+  }, [id, groupId, closeFind, stopPicking]);
 
   const crashed = page.failure?.kind === 'crashed';
   const loads = page.url !== null && !page.live && !crashed && !outOfReach && !deciding;
@@ -212,10 +231,12 @@ export function BrowserTabBody({ tab }: TabBodyProps) {
   return (
     <TooltipProvider delayDuration={300}>
       <div ref={rootRef} {...{ [BROWSER_TAB_ATTR]: '' }} tabIndex={-1} className="flex h-full flex-col outline-none">
-        <Toolbar id={id} page={page} addressRef={addressRef} onGo={go} />
-        <div className="relative min-h-0 flex-1">
+        <Toolbar id={id} page={page} picking={picking} addressRef={addressRef} onGo={go} />
+        <div className={cn('relative min-h-0 flex-1 transition-colors', content === 'page' && page.width && 'bg-foreground/[0.05]')}>
           <div ref={bodyRef} className="h-full w-full">
-            {content === 'page' && !covered && <div ref={viewportRef} className="absolute inset-0" />}
+            {content === 'page' && !covered && (
+              <div ref={viewportRef} className="absolute inset-y-0" style={pageColumn(page.width)} />
+            )}
             {content === 'blank' && <BlankTab />}
             {content === 'out-of-reach' && page.url !== null && <OutOfReach id={id} url={page.url} />}
             {content !== 'out-of-reach' && page.failure && (
@@ -234,7 +255,10 @@ export function BrowserTabBody({ tab }: TabBodyProps) {
               />
             )}
           </div>
-          {/* Over the page, which is drawn at z-45. */}
+          {/* Both over the page, which is drawn at z-45. */}
+          <div className="pointer-events-none absolute inset-y-0 z-[46]" style={pageColumn(page.width)}>
+            <ElementPicker id={id} picking={picking && content === 'page' && !covered} onClose={stopPicking} />
+          </div>
           <div className="pointer-events-none absolute inset-0 z-[46] [&>*]:pointer-events-auto">
             {find.open && <PageFindBar id={id} found={page.found} asked={find.asked} onClose={closeFind} />}
           </div>
@@ -247,15 +271,18 @@ export function BrowserTabBody({ tab }: TabBodyProps) {
 function Toolbar({
   id,
   page,
+  picking,
   addressRef,
   onGo,
 }: {
   id: string;
   page: BrowserPage;
+  picking: boolean;
   addressRef: RefObject<HTMLInputElement | null>;
   onGo: (url: string) => void;
 }) {
   const hasPage = page.live && page.painted && !page.failure;
+  const composer = useSyncExternalStore(onComposersChange, currentComposer, () => null);
   return (
     <ToolRow>
       <TipButton label="Back" disabled={!page.canGoBack} extraClass="cursor-pointer" onClick={() => runPageCommand(id, 'back')}>
@@ -273,6 +300,18 @@ function Toolbar({
         <IconSwap active={page.loading} from={<RotateCw className="h-4 w-4" />} to={<X className="h-4 w-4" />} />
       </TipButton>
       <AddressBar id={id} url={page.url} inputRef={addressRef} onGo={onGo} />
+      <CollapseOf axis="x" value={hasPage ? page.width : null}>
+        {(width) => (
+          <button
+            type="button"
+            title="Fit the panel"
+            onClick={() => setPageWidth(id, null)}
+            className="cursor-pointer whitespace-nowrap rounded px-1.5 py-1 font-mono text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          >
+            <RollingNumber value={PAGE_WIDTH_PX[width]} suffix=" px" />
+          </button>
+        )}
+      </CollapseOf>
       <Collapse axis="x" open={hasPage && Math.round(page.zoom * 100) !== 100}>
         <button
           type="button"
@@ -283,7 +322,17 @@ function Toolbar({
           <RollingNumber value={Math.round(page.zoom * 100)} suffix="%" />
         </button>
       </Collapse>
-      <ScreenshotButton id={id} enabled={hasPage} />
+      <ErrorsButton id={id} page={page} composer={hasPage ? composer : null} />
+      <TipButton
+        label="Add an element to the chat"
+        active={picking}
+        disabled={!hasPage || !composer}
+        extraClass="cursor-pointer"
+        onClick={() => runPageCommand(id, 'pick')}
+      >
+        <SquareMousePointer className="h-4 w-4" />
+      </TipButton>
+      <ScreenshotButton id={id} composer={hasPage ? composer : null} label="Add a screenshot to the chat" />
       <PageMenu id={id} page={page} hasPage={hasPage} />
     </ToolRow>
   );
@@ -345,31 +394,24 @@ function AddressBar({
   );
 }
 
-function ScreenshotButton({ id, enabled }: { id: string; enabled: boolean }) {
-  const composer = useSyncExternalStore(onComposersChange, currentComposer, () => null);
-  const [taking, setTaking] = useState(false);
-  const take = async () => {
-    if (!composer) return;
-    setTaking(true);
-    try {
-      const picture = await capturePage(id);
-      if (picture) composer.addFiles([picture]);
-      else toast.error("Couldn't take a screenshot");
-    } catch {
-      toast.error("Couldn't take a screenshot");
-    } finally {
-      setTaking(false);
-    }
+function ErrorsButton({ id, page, composer }: { id: string; page: BrowserPage; composer: ComposerTarget | null }) {
+  const add = async () => {
+    const errors = await takePageErrors(id);
+    if (errors.length > 0 && page.url !== null) composer?.addAnnotation(errorsQuote(page.url, errors), 'errors');
   };
   return (
-    <TipButton
-      label="Add a screenshot to the chat"
-      disabled={!enabled || !composer || taking}
-      extraClass="cursor-pointer"
-      onClick={() => void take()}
-    >
-      <Camera className="h-4 w-4" />
-    </TipButton>
+    <Collapse axis="x" open={page.newErrorCount > 0 && composer !== null}>
+      <TipButton
+        label={page.newErrorCount === 1 ? 'Add the console error to the chat' : 'Add the console errors to the chat'}
+        extraClass="flex cursor-pointer items-center gap-1 text-red-600 hover:text-red-600 dark:text-red-400 dark:hover:text-red-400"
+        onClick={() => void add()}
+      >
+        <CircleAlert className="h-4 w-4" />
+        <span className="font-mono text-[11px]">
+          <RollingNumber value={Math.max(1, page.newErrorCount)} />
+        </span>
+      </TipButton>
+    </Collapse>
   );
 }
 
@@ -431,6 +473,19 @@ function PageMenu({ id, page, hasPage }: { id: string; page: BrowserPage; hasPag
             <Plus className="h-3.5 w-3.5" />
           </ZoomButton>
         </div>
+        <div className="flex items-center gap-2 px-2 py-0.5 text-foreground">
+          <MonitorSmartphone className="size-3.5 shrink-0 text-muted-foreground" />
+          <span className="flex-1">Width</span>
+          <WidthButton label={`Phone, ${PAGE_WIDTH_PX.phone} px`} id={id} width="phone" page={page} disabled={!hasPage}>
+            <Smartphone className="h-3.5 w-3.5" />
+          </WidthButton>
+          <WidthButton label={`Tablet, ${PAGE_WIDTH_PX.tablet} px`} id={id} width="tablet" page={page} disabled={!hasPage}>
+            <Tablet className="h-3.5 w-3.5 rotate-90" />
+          </WidthButton>
+          <WidthButton label="Fit the panel" id={id} width={null} page={page} disabled={!hasPage}>
+            <MoveHorizontal className="h-3.5 w-3.5" />
+          </WidthButton>
+        </div>
         <DropdownMenuItem className="text-xs" disabled={!hasPage} onSelect={() => runPageCommand(id, 'devtools')}>
           <Code className="size-3.5" />
           Developer tools
@@ -453,6 +508,40 @@ function PageMenu({ id, page, hasPage }: { id: string; page: BrowserPage; hasPag
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+function WidthButton({
+  label,
+  id,
+  width,
+  page,
+  disabled,
+  children,
+}: {
+  label: string;
+  id: string;
+  width: PageWidth | null;
+  page: BrowserPage;
+  disabled: boolean;
+  children: React.ReactNode;
+}) {
+  const chosen = page.width === width;
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      aria-pressed={chosen}
+      title={label}
+      disabled={disabled}
+      onClick={() => setPageWidth(id, width)}
+      className={cn(
+        'cursor-pointer rounded p-1 transition-colors hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40',
+        chosen ? 'bg-foreground/[0.1] text-foreground' : 'text-muted-foreground',
+      )}
+    >
+      {children}
+    </button>
   );
 }
 

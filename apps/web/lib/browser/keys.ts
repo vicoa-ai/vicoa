@@ -13,7 +13,8 @@ export type PageCommand =
   | 'zoom-in'
   | 'zoom-out'
   | 'zoom-reset'
-  | 'devtools';
+  | 'devtools'
+  | 'pick';
 
 /** A key press with the modifiers as the keyboard has them, not "the primary
  *  one": the desktop shell matches these against a page's raw input. */
@@ -54,6 +55,7 @@ function pageKeys(mac: boolean): [PageCommand, Chord][] {
     ['zoom-out', key('NumpadSubtract')],
     ['zoom-reset', key('Digit0')],
     ['devtools', mac ? key('KeyI', 'alt') : key('KeyI', 'shift')],
+    ['pick', key('KeyC', 'shift')],
     ...(mac
       ? []
       : ([

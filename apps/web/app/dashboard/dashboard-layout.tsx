@@ -58,6 +58,7 @@ import { DesktopSidebar } from '@/components/dashboard/desktop-sidebar';
 import { SidebarSessions } from '@/components/dashboard/sidebar-sessions';
 import { SessionImportProgress } from '@/components/dashboard/session-import-progress';
 import { SetupChecklist } from '@/components/dashboard/setup-checklist';
+import { SiteLogo } from '@/components/site-logo';
 import { SidebarUsage } from '@/components/dashboard/sidebar-usage';
 import { GlobalUsageProvider } from '@/lib/contexts/global-usage-context';
 import { DeferredPaywall } from '@/components/dashboard/deferred-paywall';
@@ -68,8 +69,8 @@ import { matchesShortcut, comboKeycaps, getShortcutCombo } from '@/lib/desktop-s
 import { SearchPalette } from '@/components/dashboard/search-palette';
 import { useHiddenSidebarNavItems } from '@/lib/sidebar-nav-pref';
 import { useDesktopNotificationNavigation } from '@/lib/hooks/use-desktop-session-notifications';
+import { useNotificationsOffToast } from '@/lib/hooks/use-notifications-off-toast';
 import { DesktopConnectionBanner } from '@/components/dashboard/desktop-connection-banner';
-import { DesktopNotificationNudge } from '@/components/dashboard/desktop-notification-nudge';
 import { DesktopChromeProvider } from '@/components/dashboard/desktop-chrome-context';
 import { PluginSidebarItems } from '@/components/plugins/plugin-sidebar-items';
 import { PLUGIN_ROUTE_PREFIX } from '@/lib/plugins/sidebar';
@@ -365,14 +366,7 @@ function DashboardSidebar({
           ) : (
             <>
               <Link href="/dashboard" className="flex items-center">
-                <Image
-                  src="/images/vicoa-logo-text.webp"
-                  alt="Vicoa Logo"
-                  width={0}
-                  height={0}
-                  sizes="100vw"
-                  className="h-6 w-auto"
-                />
+                <SiteLogo className="h-6" />
               </Link>
               <div className="flex items-center gap-1">
                 <Button
@@ -943,14 +937,7 @@ function DashboardShell({
                 <Menu className="h-5 w-5" />
                 <span className="sr-only">Toggle sidebar</span>
               </Button>
-              <Image
-                src="/images/vicoa-logo-text.webp"
-                alt="Vicoa Logo"
-                width={0}
-                height={0}
-                sizes="100vw"
-                className="h-6 w-auto ml-2"
-              />
+              <SiteLogo className="ml-2 h-6" />
             </div>
           </div>
         )}
@@ -1009,7 +996,6 @@ function DashboardShell({
           {IS_DESKTOP && !hasWindowControls && !hasOwnHeaderChrome && !isSettingsPage && !isDesktopSidebarCollapsed && (
             <div style={DRAG_REGION} className="absolute inset-x-0 top-0 z-10 h-11" aria-hidden />
           )}
-          {IS_DESKTOP && <DesktopNotificationNudge />}
           <DesktopChromeProvider value={desktopChrome}>
             <DashboardContent>
               {children}
@@ -1090,6 +1076,7 @@ export default function DashboardLayout({
   // Notification clicks: the shell focuses the window and hands us the
   // session route to open (desktop only; no-op on web — null bridge).
   useDesktopNotificationNavigation((path) => router.push(path));
+  useNotificationsOffToast();
 
   const handleStartRemoteSession = useCallback(() => {
     router.push('/dashboard/sessions/new');
@@ -1107,10 +1094,7 @@ export default function DashboardLayout({
 
   // Update active tab based on current route
   useEffect(() => {
-    if (pathname === '/dashboard') {
-      setActiveTab('dashboard');
-      setSelectedInstanceId(null);
-    } else if (pathname === '/dashboard/kanban') {
+    if (pathname === '/dashboard/kanban') {
       setActiveTab('agent-hub');
       setSelectedInstanceId(null);
     } else if (pathname === '/dashboard/tasks') {

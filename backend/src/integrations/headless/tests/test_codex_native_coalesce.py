@@ -21,6 +21,7 @@ from typing import List, Optional, Tuple
 
 import pytest
 
+from integrations.headless.codex_app_server import Answer
 from integrations.headless.codex_native import CodexNativeRunner
 
 pytestmark = pytest.mark.asyncio
@@ -39,11 +40,11 @@ class _FakeSession:
     async def maybe_route_auq_reply(self, _content: str) -> bool:
         return False
 
-    def try_resolve_pending_reply(self, text: str) -> bool:
+    async def take_answer(self, text: str) -> Answer:
         if self.permission_answer:
             self.resolved.append(text)
-            return True
-        return False
+            return Answer.TAKEN
+        return Answer.NONE
 
     async def deliver_user_message(self, text: str, attachments: tuple = ()) -> None:
         self.delivered.append((text, attachments))

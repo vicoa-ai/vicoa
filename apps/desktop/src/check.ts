@@ -7,6 +7,8 @@ import * as fs from 'node:fs';
 import * as http from 'node:http';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { PageErrors } from './browser-errors';
+import { cropTo, parseOrigin, parseSpot } from './browser-inspect';
 import { browserUserAgent, isPageUrl, loopbackEndpoint, parseChords } from './browser-address';
 import { isOlderVersion, launcherTargetIsStale, parseCliVersionOutput } from './cli-link';
 import { getWriteKey, normalizeBaseUrl, withoutWriteKey, withWriteKey } from './credentials';
@@ -20,6 +22,7 @@ import {
   resolveDaemonCommand,
   spawnFailure,
 } from './daemon-manager';
+import { blockedByWindowsSettings, notificationSettingsUrl } from './notification-settings';
 import {
   mergeDaemonPath,
   mergePathEntries,
@@ -30,6 +33,25 @@ import {
   resolveDaemonEnv,
   shellVarsForDaemon,
 } from './resolve-path';
+
+// --- notification settings --------------------------------------------------
+assert.ok(blockedByWindowsSettings('Settings prevent the notification from being delivered.'));
+assert.ok(
+  blockedByWindowsSettings(
+    'WinAPI: Show failed, ERROR Settings prevent the notification type from being delivered.',
+  ),
+);
+assert.equal(blockedByWindowsSettings('The notification platform is unavailable.'), false);
+assert.equal(notificationSettingsUrl('win32', '10.0.26100', 'app.id'), 'ms-settings:notifications');
+assert.equal(
+  notificationSettingsUrl('darwin', '22.0.0', 'app.id'),
+  'x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=app.id',
+);
+assert.equal(
+  notificationSettingsUrl('darwin', '21.6.0', 'app.id'),
+  'x-apple.systempreferences:com.apple.preference.notifications',
+);
+assert.equal(notificationSettingsUrl('linux', '6.8.0', 'app.id'), null);
 
 // --- browser tabs -----------------------------------------------------------
 assert.ok(isPageUrl('http://localhost:3000') && isPageUrl('https://a.dev') && isPageUrl('about:blank'));
@@ -52,6 +74,37 @@ assert.deepEqual(parseChords([{ code: 'KeyL', meta: true }, { code: 1 }, null, '
   { code: 'KeyL', meta: true, ctrl: false, alt: false, shift: false },
 ]);
 assert.deepEqual(parseChords('nonsense'), []);
+assert.deepEqual(parseSpot({ x: 0.5, y: 0.25, up: 1, more: true }), { x: 0.5, y: 0.25, up: 1 });
+for (const spot of [null, 'x', { x: 1, y: 1 }, { x: '1', y: 1, up: 0 }, { x: NaN, y: 1, up: 0 }]) {
+  assert.equal(parseSpot(spot), null);
+}
+assert.deepEqual(parseOrigin({ components: ['Save', 'Save', 3, '', 'Form', 'Page', 'App', 'Root'], source: 'src/a.tsx' }), {
+  components: ['Save', 'Form', 'Page', 'App'],
+  source: 'src/a.tsx',
+});
+assert.deepEqual(parseOrigin({ components: 'x', source: {} }), { components: [], source: null });
+assert.deepEqual(parseOrigin(undefined), { components: [], source: null });
+const picture = { width: 400, height: 200 };
+assert.deepEqual(cropTo({ left: 0.25, top: 0.5, width: 0.5, height: 0.25 }, picture), { x: 100, y: 100, width: 200, height: 50 });
+assert.deepEqual(cropTo({ left: -0.1, top: 0.9, width: 2, height: 1 }, picture), { x: 0, y: 180, width: 400, height: 20 });
+for (const area of [null, {}, { left: 1.5, top: 0, width: 1, height: 1 }]) assert.equal(cropTo(area, picture), null);
+
+const pageErrors = new PageErrors();
+pageErrors.add('Uncaught Error: a', 'http://localhost:3000/a.js', 3);
+pageErrors.add('Uncaught Error: a', 'http://localhost:3000/a.js', 3);
+pageErrors.add('%o\n\n%s\n Error: b', '', 0);
+assert.equal(pageErrors.waiting, 2, 'the same error counts once');
+assert.deepEqual(pageErrors.take(), [
+  { text: 'Uncaught Error: a', at: 'http://localhost:3000/a.js:3', count: 2 },
+  { text: 'Error: b', at: '', count: 1 },
+]);
+pageErrors.add('Uncaught Error: a', 'http://localhost:3000/a.js', 3);
+assert.equal(pageErrors.waiting, 0, 'one that was taken stays taken');
+pageErrors.clear();
+pageErrors.add('Uncaught Error: a', 'http://localhost:3000/a.js', 3);
+assert.equal(pageErrors.waiting, 1, 'until the page loads again');
+for (let i = 0; i < 80; i += 1) pageErrors.add(`Error: ${i}`, '', 0);
+assert.equal(pageErrors.waiting, 50);
 
 // --- resolveDaemonCommand ---------------------------------------------------
 assert.deepEqual(resolveDaemonCommand({}), ['vicoa'], 'default command is vicoa on PATH');

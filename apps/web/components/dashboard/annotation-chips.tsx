@@ -5,11 +5,17 @@ import { MessageSquareQuote, Pencil, Trash2, X } from 'lucide-react';
 import { FlipList } from '@/components/ui/flip-list';
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover';
 import { AnnotationCommentField } from '@/components/dashboard/annotation-comment-field';
-import type { ChatAnnotation } from '@/lib/chat-annotations';
+import type { AnnotationSubject, ChatAnnotation } from '@/lib/chat-annotations';
 import { fitRow } from '@/lib/fit-row';
 import { cn } from '@/lib/utils';
 
 const MAX_CHIPS = 3;
+
+const SUBJECT_LABEL: Record<AnnotationSubject | 'text', string> = {
+  text: 'Selected text:',
+  element: 'Selected element:',
+  errors: 'Console errors:',
+};
 
 /** The row's `gap-1.5`, and room for a two-digit "+N" chip. */
 const CHIP_GAP_PX = 6;
@@ -240,7 +246,7 @@ function ChipLabel({ annotation }: { annotation: ChatAnnotation }) {
     <>
       <MessageSquareQuote className="h-3.5 w-3.5 flex-shrink-0 text-muted-foreground" />
       <span className={cn('flex min-w-0 items-center gap-1.5', annotation.comment ? 'max-w-[24ch]' : 'max-w-[20ch]')}>
-        <span className="min-w-0 truncate">{annotation.quote}</span>
+        <span className="min-w-0 truncate">{annotation.subject ? annotation.quote.split('\n', 1)[0] : annotation.quote}</span>
         {annotation.comment && (
           <>
             <span className="h-3 w-px flex-shrink-0 bg-muted-foreground/40" />
@@ -372,7 +378,7 @@ function AnnotationRow({
       <div className="min-w-0 flex-1">
         <div className="flex gap-2">
           <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <span className="text-[11px] text-muted-foreground/60">Selected text:</span>
+            <span className="text-[11px] text-muted-foreground/60">{SUBJECT_LABEL[annotation.subject ?? 'text']}</span>
             <p
               className={cn(
                 'whitespace-pre-wrap break-words',

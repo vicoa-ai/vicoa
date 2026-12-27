@@ -18,9 +18,9 @@ from test_codex_native_coalesce import _build_runner, _FakeSession
 from test_pi_family_runner import make_runner as make_pi_runner
 
 from integrations.headless import auq
-from integrations.headless.codex_app_server import CodexAppServerSession
+from integrations.headless.codex.auto_review import AutoReviews
+from integrations.headless.codex_app_server import Answer, CodexAppServerSession
 from integrations.headless.control_command import parse_control_command
-from integrations.headless.permission import PermissionReplyRegistry
 from protocol.session_messages import format_session_message
 
 SENDER = "11111111-2222-3333-4444-555555555555"
@@ -93,13 +93,14 @@ async def test_codex_report_is_queued_past_an_open_prompt() -> None:
 @pytest.mark.asyncio
 async def test_codex_question_takes_a_typed_answer() -> None:
     session = CodexAppServerSession.__new__(CodexAppServerSession)
-    session._permission_registry = PermissionReplyRegistry()
+    session._auto_reviews = AutoReviews()
+    session._open_prompt = None
     session._auq_registry = auq.AskUserQuestionRegistry()
 
-    assert session.try_resolve_pending_reply("Postgres") is False
+    assert await session.take_answer("Postgres") is Answer.NONE
     question = session._auq_registry.create("q-1")
 
-    assert session.try_resolve_pending_reply("Postgres") is True
+    assert await session.take_answer("Postgres") is Answer.TAKEN
     assert (await question)["answers"] == [{"mode": "text", "text": "Postgres"}]
 
 

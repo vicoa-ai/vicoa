@@ -10,6 +10,7 @@ describe('pageCommand', () => {
     expect(press('BracketLeft', 'primary')).toBe('back');
     expect(press('Equal', 'primary', 'shift')).toBe('zoom-in');
     expect(press('KeyI', 'primary', 'alt')).toBe('devtools');
+    expect(press('KeyC', 'primary', 'shift')).toBe('pick');
     expect(press('KeyL', 'ctrl')).toBeNull();
     expect(press('KeyK', 'primary')).toBeNull();
     expect(press('F5')).toBeNull();

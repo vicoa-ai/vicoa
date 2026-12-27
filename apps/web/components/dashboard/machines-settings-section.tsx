@@ -22,16 +22,11 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Download, ExternalLink, Loader2, Monitor, Server, Trash2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
+import { Collapse } from '@/components/ui/collapse';
+import { openUpgradeDialog } from '@/components/billing/upgrade-dialog';
 import { CopyCommand } from '@/components/copy-command';
 import { ImportMachineSessionsDialog } from '@/components/dashboard/import-sessions-dialog';
+import { RemoveMachineDialog } from '@/components/dashboard/remove-machine-dialog';
 import type { MachineSummary } from '@/lib/backend-api';
 import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
 import { ensureLocalMachineId } from '@/lib/local-machine';
@@ -41,7 +36,9 @@ import {
   machineDisplayName,
   machinePlatformLabel,
 } from '@/lib/machine-display';
+import { machineAllowance } from '@/lib/machine-limit';
 import { openExternalUrl } from '@/lib/open-external';
+import { refreshPlanLimits, usePlanLimits } from '@/lib/plan-limits';
 import { canImportFrom } from '@/lib/session-import';
 import { getDesktopConfig, isDesktopLocal } from '@/lib/runtime-config';
 import { isMachineOnline, sortMachinesOnlineFirst } from '@/lib/session-liveness';
@@ -138,8 +135,8 @@ export function MachinesSettingsSection() {
   const [localMode, setLocalMode] = useState(false);
   const [importTarget, setImportTarget] = useState<MachineSummary | null>(null);
   const [removeTarget, setRemoveTarget] = useState<MachineSummary | null>(null);
-  const [removing, setRemoving] = useState(false);
-  const [removeError, setRemoveError] = useState<string | null>(null);
+  const allowance = machineAllowance(usePlanLimits(!localMode));
+  const planFull = allowance?.full ?? false;
 
   // Desktop only: learn this computer's machine id (badges the row, hides its
   // Remove). Reads runtime config post-mount, per the SSR-consistency rule.
@@ -172,20 +169,11 @@ export function MachinesSettingsSection() {
   const now = Date.now();
   const sorted = useMemo(() => sortMachinesOnlineFirst(machines ?? []), [machines]);
 
-  const confirmRemove = useCallback(async () => {
-    if (!api || !removeTarget || removing) return;
-    setRemoving(true);
-    setRemoveError(null);
-    try {
-      await api.deleteMachine(removeTarget.machine_id);
-      setMachines((prev) => prev?.filter((m) => m.machine_id !== removeTarget.machine_id) ?? prev);
-      setRemoveTarget(null);
-    } catch (error) {
-      setRemoveError(error instanceof Error ? error.message : 'Failed to remove machine');
-    } finally {
-      setRemoving(false);
-    }
-  }, [api, removeTarget, removing]);
+  const onRemoved = useCallback((removed: MachineSummary) => {
+    setMachines((prev) => prev?.filter((m) => m.machine_id !== removed.machine_id) ?? prev);
+    // A failed read leaves the old count, which the next visit corrects.
+    refreshPlanLimits().catch(() => undefined);
+  }, []);
 
   const loading = machines === null;
 
@@ -198,7 +186,14 @@ export function MachinesSettingsSection() {
       </p>
 
       <div className="mt-8">
-        <h2 className="mb-3 text-sm text-foreground/90">Your machines</h2>
+        <div className="mb-3 flex items-baseline justify-between gap-3">
+          <h2 className="text-sm text-foreground/90">Your machines</h2>
+          {allowance && (
+            <span className="text-xs text-muted-foreground">
+              {allowance.used} of {allowance.limit}
+            </span>
+          )}
+        </div>
         <SectionCard>
           {loading ? (
             <div className="flex items-center gap-2.5 px-4 py-5 text-sm text-muted-foreground">
@@ -220,10 +215,7 @@ export function MachinesSettingsSection() {
                 onImport={
                   !localMode && canImportFrom(machine, now) ? () => setImportTarget(machine) : null
                 }
-                onRemove={() => {
-                  setRemoveError(null);
-                  setRemoveTarget(machine);
-                }}
+                onRemove={() => setRemoveTarget(machine)}
               />
             ))
           )}
@@ -237,6 +229,21 @@ export function MachinesSettingsSection() {
 
       <div className="mt-8">
         <h2 className="mb-3 text-sm text-foreground/90">Add a machine</h2>
+        <Collapse open={planFull} instant={planFull}>
+          <div className="mb-3 flex items-center gap-4 rounded-xl border border-border/60 bg-foreground/[0.03] px-4 py-3">
+            <p className="min-w-0 flex-1 text-xs leading-relaxed text-muted-foreground">
+              Your plan has no room for another machine. Upgrade to add more, or remove one you no
+              longer use.
+            </p>
+            <Button
+              size="sm"
+              className="shrink-0 cursor-pointer text-xs"
+              onClick={() => openUpgradeDialog('machines_settings')}
+            >
+              Upgrade
+            </Button>
+          </div>
+        </Collapse>
         <SectionCard>
           <div className="px-4 py-3.5">
             <div className="text-[13px] text-foreground">Mac &amp; Windows</div>
@@ -280,50 +287,11 @@ export function MachinesSettingsSection() {
         <ImportMachineSessionsDialog machine={importTarget} onClose={() => setImportTarget(null)} />
       )}
 
-      <Dialog
-        open={removeTarget !== null}
-        onOpenChange={(open) => {
-          if (!open && !removing) setRemoveTarget(null);
-        }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Remove machine</DialogTitle>
-            <DialogDescription>
-              Remove “{removeTarget ? machineDisplayName(removeTarget) : ''}” from your account?
-              Its sessions stay in your history. If its daemon reconnects, the machine is added
-              again.
-            </DialogDescription>
-          </DialogHeader>
-          {removeError && <p className="text-sm text-destructive">{removeError}</p>}
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={removing}
-              onClick={() => setRemoveTarget(null)}
-            >
-              Cancel
-            </Button>
-            <Button
-              data-dialog-confirm
-              type="button"
-              variant="destructive"
-              disabled={removing}
-              onClick={() => void confirmRemove()}
-            >
-              {removing ? (
-                <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  Removing
-                </>
-              ) : (
-                'Remove'
-              )}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <RemoveMachineDialog
+        machine={removeTarget}
+        onClose={() => setRemoveTarget(null)}
+        onRemoved={onRemoved}
+      />
     </section>
   );
 }

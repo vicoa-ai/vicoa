@@ -23,11 +23,12 @@ AWAITING_INPUT afterwards leaves the row in the right terminal state.
 from __future__ import annotations
 
 import json
-from typing import Optional
+from typing import Any, Dict, Optional
 
 import pytest
 
 from _fakes import FakeAsyncVicoaClient
+from integrations.headless.codex.permission_modes import CodexPermissions
 from integrations.headless.codex_native import CodexNativeRunner
 
 
@@ -49,7 +50,17 @@ class _FakeSession:
         self.model = model
         self.effort = effort
         self.permission_mode = permission_mode
+        self.permissions = CodexPermissions(profiles=None, config={}, requirements={})
         self.goal_status: Optional[str] = None
+
+    def change_permission_mode(self, mode: str) -> bool:
+        if not self.permissions.offers(mode):
+            return False
+        self.permission_mode = mode
+        return True
+
+    async def settle_if_idle(self) -> None:
+        return None
 
     async def settings_changed(self) -> None:
         return None
@@ -75,6 +86,15 @@ def _build_runner(
     runner.session = session  # type: ignore[assignment]
     runner.agent_name = "Codex"
     return runner
+
+
+def _current_codex(config: Dict[str, Any]) -> CodexPermissions:
+    profiles = [":read-only", ":workspace", ":danger-full-access"]
+    return CodexPermissions(
+        profiles=[{"id": name, "allowed": True} for name in profiles],
+        config=config,
+        requirements={},
+    )
 
 
 def _control(setting: str, value: str) -> str:
@@ -209,18 +229,51 @@ async def test_permission_mode_change_uses_catalog_label_full_access() -> None:
     assert "bypassPermissions" not in feedback["content"]
 
 
-async def test_permission_mode_change_uses_catalog_label_default() -> None:
-    """Same label-not-slug rule for the `default` → "Default" mapping."""
+@pytest.mark.parametrize(
+    ("config", "label"),
+    [({}, "Ask for approval"), ({"approval_policy": "never"}, "Custom (config.toml)")],
+)
+async def test_the_default_mode_is_called_what_it_does(
+    config: Dict[str, Any], label: str
+) -> None:
     fake = FakeAsyncVicoaClient()
     session = _FakeSession(permission_mode="bypassPermissions")
+    session.permissions = _current_codex(config)
     runner = _build_runner(vicoa_client=fake, session=session)
 
     await runner._route(_control("permission_mode", "default"))
 
-    feedback = next(
-        m for m in fake.sent_messages if "Permission mode" in (m.get("content") or "")
+    assert fake.sent_messages[-1]["content"] == f"Permission mode changed to {label}"
+
+
+async def test_a_mode_this_codex_lacks_is_reported_and_not_saved() -> None:
+    fake = FakeAsyncVicoaClient()
+    session = _FakeSession(permission_mode="default")
+    session.permissions = _current_codex({})
+    runner = _build_runner(vicoa_client=fake, session=session)
+
+    await runner._route(_control("permission_mode", "profile:gone"))
+
+    assert session.permission_mode == "default"
+    assert fake.sent_messages[-1]["content"] == "gone isn't available in this Codex"
+    assert fake.patch_calls[-1]["session_config"]["permission_mode"] == "default"
+
+
+async def test_a_session_reports_the_modes_it_can_switch_to() -> None:
+    fake = FakeAsyncVicoaClient()
+    session = _FakeSession(permission_mode="default")
+    session.permissions = _current_codex({})
+    runner = _build_runner(vicoa_client=fake, session=session)
+    runner.permission_mode = "profile:gone"
+
+    await runner._report_permission_modes(session)  # type: ignore[arg-type]
+
+    (patch,) = fake.patch_calls
+    assert patch["session_config"]["permission_mode"] == "default"
+    assert patch["session_config"]["available_modes"] == session.permissions.entries
+    assert fake.sent_messages[-1]["content"] == (
+        "gone isn't available in this Codex, so this session runs as Ask for approval"
     )
-    assert feedback["content"] == "Permission mode changed to Default"
 
 
 async def test_permission_mode_change_flips_status_to_awaiting_input() -> None:

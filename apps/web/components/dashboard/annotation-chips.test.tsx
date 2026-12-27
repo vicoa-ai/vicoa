@@ -28,4 +28,18 @@ describe('AnnotationChips', () => {
     expect(html).not.toContain('passage 4');
     expect(html).toContain('+2');
   });
+
+  it('names a page element or console errors by the first line only', () => {
+    const quote = '<button> "Save"\nPage: http://localhost:3000/';
+    const html = renderToStaticMarkup(
+      <AnnotationChips
+        annotations={[{ id: 'a', quote, comment: '', subject: 'element' }]}
+        onUpdateComment={() => {}}
+        onRemove={() => {}}
+        onClear={() => {}}
+      />,
+    );
+    expect(html).toContain('&lt;button&gt; &quot;Save&quot;</span>');
+    expect(html).not.toContain('localhost:3000');
+  });
 });

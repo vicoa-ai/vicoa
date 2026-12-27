@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useOnUse } from '../use-on-use';
 
 /** Calls `next` again and again while the element is on screen, until someone uses it. */
 export function useAutoplay<T extends HTMLElement>(ms: number, next: () => void) {
@@ -25,6 +26,6 @@ export function useAutoplay<T extends HTMLElement>(ms: number, next: () => void)
       sight.disconnect();
     };
   }, [held, ms]);
-  const hold = () => setHeld(true);
-  return { show: { ref, onPointerDownCapture: hold, onKeyDownCapture: hold }, held };
+  const onUse = useOnUse(() => setHeld(true));
+  return { show: { ref, ...onUse }, held };
 }

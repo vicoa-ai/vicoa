@@ -52,10 +52,12 @@ export function Collapse({
  *  showing the last one: a banner, an error line. */
 export function CollapseOf<Value>({
   value,
+  axis,
   className,
   children,
 }: {
   value: Value | null | undefined;
+  axis?: 'x' | 'y';
   className?: string;
   children: (value: Value) => ReactNode;
 }) {
@@ -64,7 +66,7 @@ export function CollapseOf<Value>({
   if (has && value !== last) setLast(value);
   const shown = has ? value : last;
   return (
-    <Collapse open={has} className={className}>
+    <Collapse open={has} axis={axis} className={className}>
       {() => (shown !== null && shown !== undefined ? children(shown) : null)}
     </Collapse>
   );

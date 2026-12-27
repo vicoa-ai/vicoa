@@ -47,7 +47,11 @@ from vicoa.prewarm import (
     send_go,
     standby_key,
 )
-from vicoa.rpc.agent_models import AgentModelsRefresher, rpc_agents_param
+from vicoa.rpc.agent_models import (
+    AgentChoices,
+    AgentModelsRefresher,
+    rpc_agents_param,
+)
 from vicoa.rpc.agent_updates import AgentUpdates
 from vicoa.rpc.provider_ops import ProviderChecks
 from vicoa.spawn_ws_client import SpawnRequestWsClient, full_jitter_delay
@@ -60,7 +64,7 @@ from requests.exceptions import HTTPError, RequestException, Timeout
 from protocol.system_prompt import SYSTEM_PROMPT_CAPABILITY
 from protocol.started_sessions import WORKTREE, WORKTREE_REQUEST_CAPABILITY
 from protocol.worktree_naming import AUTO_NAME_PARAM
-from protocol.agent_catalog import PERMISSION_MODES
+from protocol.agent_catalog import PERMISSION_MODES, accepts_permission_mode
 from protocol.agent_models import is_valid_effort_id
 from integrations.headless.generic_acp import (
     GENERIC_ACP_AGENTS,
@@ -121,6 +125,7 @@ DEFAULT_HEARTBEAT_INTERVAL_SECONDS = 30
 # but successful spawn reads as a timeout to the caller.
 REGISTRATION_WAIT_SECONDS = 24.0
 REQUEST_TIMEOUT_SECONDS = 15
+MACHINE_LIMIT_ANSWER_TIMEOUT_SECONDS = 5.0
 
 # Opaque CLI keys expire in ~90 days; the server only extends one with <7 days
 # left. Checking every ~3 days lands ~2 renewal attempts inside that window well
@@ -885,13 +890,37 @@ def machine_limit_message(detail: str, upgrade_url: str = "") -> str:
     return "\n".join(lines)
 
 
+def _refused_again(
+    base_url: str,
+    earlier_refusal: str,
+    process: subprocess.Popen[Any],
+    state_path: Path,
+) -> bool:
+    """Waits for the spawned daemon to stamp the state file again, or to clear the
+    stamp by registering. No answer in time counts as "no"."""
+    deadline = time.monotonic() + MACHINE_LIMIT_ANSWER_TIMEOUT_SECONDS
+    while time.monotonic() < deadline:
+        # Before the read: a daemon that is refused stamps the file, then exits.
+        exited = process.poll() is not None
+        entry = read_daemon_entry(base_url, state_path)
+        # An entry caught half-written reads as empty, which says nothing.
+        if entry:
+            stamp = entry.get("machine_limit_at")
+            if stamp != earlier_refusal:
+                return bool(stamp)
+        if exited:
+            return False
+        time.sleep(0.1)
+    return False
+
+
 class DaemonStartResult(enum.Enum):
     """Outcome of ``ensure_background_daemon_running``.
 
     Replaces the old bool so the foreground caller can distinguish a
-    deliberately-not-spawned dead credential (``AUTH_INVALID``) or a plan with
-    no room for this host (``MACHINE_LIMIT``) from a normal spawn/skip, and say
-    so once instead of spawning a daemon that will be refused again.
+    deliberately-not-spawned dead credential (``AUTH_INVALID``) or a plan that
+    still has no room for this host (``MACHINE_LIMIT``) from a normal
+    spawn/skip, and say so.
     """
 
     SPAWNED = "spawned"
@@ -933,14 +962,6 @@ def ensure_background_daemon_running(
     ) == api_key_fingerprint(api_key):
         return DaemonStartResult.AUTH_INVALID
 
-    # Same idea for a full plan: a previous daemon was refused registration and
-    # nulled its PID. Re-spawning would just be refused again — silently, since
-    # a spawned daemon's stdout goes to DEVNULL — so stop here and let the
-    # caller say why. Unlike a dead credential this is not about the key, so it
-    # is not fingerprint-gated: the next successful register clears the stamp.
-    if entry.get("machine_limit_at"):
-        return DaemonStartResult.MACHINE_LIMIT
-
     running_pid = find_running_daemon_pid(base_url, state_path)
     if running_pid is not None:
         return DaemonStartResult.ALREADY_RUNNING
@@ -962,6 +983,15 @@ def ensure_background_daemon_running(
 
     process = subprocess.Popen(command, **popen_kwargs)
     update_daemon_entry(base_url, {"daemon_pid": process.pid}, state_path)
+
+    # An earlier daemon found the plan full. Only the server knows whether that
+    # still holds, and a refusal would be silent: the daemon's stdout goes to
+    # DEVNULL.
+    earlier_refusal = entry.get("machine_limit_at")
+    if earlier_refusal and _refused_again(
+        base_url, earlier_refusal, process, state_path
+    ):
+        return DaemonStartResult.MACHINE_LIMIT
     return DaemonStartResult.SPAWNED
 
 
@@ -1967,9 +1997,7 @@ class MachineDaemon:
                 reasoning_effort = self._extract_reasoning_effort(metadata)
                 if reasoning_effort is not None:
                     cmd.extend(["--reasoning-effort", reasoning_effort])
-                permission_mode = self._extract_permission_mode(metadata, agent="codex")
-                if permission_mode:
-                    cmd.extend(["--permission-mode", permission_mode])
+                cmd.extend(self._codex_permission_args(metadata))
                 prompt = self._extract_prompt(metadata)
                 if prompt:
                     cmd.extend(["--prompt", prompt])
@@ -2092,9 +2120,7 @@ class MachineDaemon:
             reasoning_effort = self._extract_reasoning_effort(metadata)
             if reasoning_effort is not None:
                 cmd.extend(["--reasoning-effort", reasoning_effort])
-            permission_mode = self._extract_permission_mode(metadata, agent="codex")
-            if permission_mode:
-                cmd.extend(["--permission-mode", permission_mode])
+            cmd.extend(self._codex_permission_args(metadata))
             prompt = self._extract_prompt(metadata)
             if prompt:
                 cmd.extend(["--prompt", prompt])
@@ -2485,7 +2511,7 @@ class MachineDaemon:
             # shared persistence shape without per-agent branching.
             return None
 
-        if normalized in allowed:
+        if accepts_permission_mode(agent, normalized):
             return normalized
 
         # Back-compat aliases — pre-v2 clients sent these forms. Drop once
@@ -2511,6 +2537,13 @@ class MachineDaemon:
                 return "default"
 
         raise ValueError(f"Invalid permission_mode {normalized!r} for agent {agent!r}")
+
+    def _codex_permission_args(self, metadata: dict[str, Any] | None) -> list[str]:
+        mode = self._extract_permission_mode(metadata, agent="codex")
+        args = ["--permission-mode", mode] if mode else []
+        if metadata and metadata.get("unattended") is True:
+            args.append("--unattended")
+        return args
 
     def _extract_thinking_effort(self, metadata: dict[str, Any] | None) -> str | None:
         """Return the `thinking_effort` value (Claude, pi/omp, ACP) or None.
@@ -2737,7 +2770,7 @@ class MachineDaemon:
         *,
         request_id: str,
         session_id: str,
-        process: subprocess.Popen[bytes],
+        process: subprocess.Popen[Any],
     ) -> None:
         """Monitor a running headless process and report its completion status."""
         try:
@@ -3601,14 +3634,16 @@ class MachineDaemon:
         return env
 
     def _publish_agent_models(
-        self, agent: str, models: list[dict[str, Any]], probe: dict[str, Any]
+        self, agent: str, choices: AgentChoices, probe: dict[str, Any]
     ) -> None:
-        """Send a fresh model list to the machine's cached lists."""
+        """Send a fresh listing to the machine's cached lists."""
         if not self.machine_id:
             return
+        payload: dict[str, Any] = {"models": choices.models, "probe": probe}
+        if choices.modes:
+            payload["modes"] = choices.modes
         self._put(
-            f"/api/v1/machines/{self.machine_id}/agent-models/{agent}",
-            {"models": models, "probe": probe},
+            f"/api/v1/machines/{self.machine_id}/agent-models/{agent}", payload
         ).raise_for_status()
 
     def push_available_agents(self, agents: dict[str, bool]) -> None:
@@ -4651,7 +4686,7 @@ class MachineDaemon:
     def _wait_for_registration(
         self,
         session_id: str,
-        process: subprocess.Popen[bytes],
+        process: subprocess.Popen[Any],
         *,
         timeout: float = REGISTRATION_WAIT_SECONDS,
         interval: float = 0.1,
@@ -4748,7 +4783,7 @@ class MachineDaemon:
 
     def _wait_for_process_ready(
         self,
-        process: subprocess.Popen[bytes],
+        process: subprocess.Popen[Any],
         *,
         timeout: float = 5.0,
         interval: float = 0.1,

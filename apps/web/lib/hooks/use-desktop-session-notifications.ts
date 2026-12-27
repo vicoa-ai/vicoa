@@ -48,7 +48,7 @@ export function useDesktopSessionNotifications(instances: AgentInstanceResponse[
     for (const transition of transitions) {
       bridge.notify(transition);
     }
-    // Arms the one-time "didn't see it? open System Settings" nudge.
+    // Arms the one-time "Notifications are off for Vicoa" toast.
     markSessionBannerSent();
   }, [instances]);
 }

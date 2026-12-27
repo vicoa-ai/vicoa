@@ -172,15 +172,15 @@ def test_every_wrapper_with_a_heartbeat_marks_its_turn_ends():
 
 
 async def test_codex_interrupted_turn_is_not_a_turn_end():
-    from unittest.mock import AsyncMock
+    from unittest.mock import AsyncMock, MagicMock
 
     from integrations.headless.codex_app_server import CodexAppServerSession
 
-    s = CodexAppServerSession.__new__(CodexAppServerSession)
+    s = CodexAppServerSession(
+        vicoa_client=MagicMock(), instance_id="i", cwd="/tmp", transport=MagicMock()
+    )
     s.thread_id = "thread-1"
     s.active_turn_id = "t"
-    s.goal_status = None
-    s._turn_completed = None
     s._set_status = AsyncMock()
     s._flush_usage = AsyncMock()
 

@@ -4,15 +4,7 @@ import { MoreHorizontal, Monitor } from 'lucide-react';
 import Image from 'next/image';
 import { cn } from '@/lib/utils';
 
-/**
- * The shared intro slide deck.
- *
- * Two surfaces render these: the web `OnboardingModal` (which appends its own
- * referral-survey step) and the desktop `/desktop-intro` page. Only the slide
- * data and the presentation are shared — each surface keeps its own step
- * machine, because the web one is entangled with referral/survey logic the
- * desktop flow does not have.
- */
+/** The intro slide deck shared by web and desktop. */
 
 /** Natural size of every slide screenshot in /public/images/onboard. They are
     all shot at the same dimensions; keep new ones matching, or give the Slide
@@ -136,13 +128,9 @@ export const INTRO_SLIDES: Slide[] = [
   },  
 ];
 
-/**
- * The desktop intro: the welcome, then the one slide that shows the product.
- * The web modal keeps the full `INTRO_SLIDES`.
- */
-const DESKTOP_INTRO_SLIDE_IDS = ['welcome', 'desktop-mobile-sync'];
+const FIRST_RUN_SLIDE_IDS = ['welcome', 'desktop-mobile-sync'];
 
-export const DESKTOP_INTRO_SLIDES: Slide[] = DESKTOP_INTRO_SLIDE_IDS.flatMap((id) => {
+export const FIRST_RUN_SLIDES: Slide[] = FIRST_RUN_SLIDE_IDS.flatMap((id) => {
   const slide = INTRO_SLIDES.find((s) => s.id === id);
   return slide ? [slide] : [];
 });
@@ -267,26 +255,20 @@ const SLIDE_IMAGE_MAX_PX: Record<SlideSize, number> = {
 /**
  * One slide's body. The `welcome` slide is centered with the logo; every other
  * slide is a subtitle/title header, a stretching image, then the description.
- * `children` renders under the description (the web modal's referral options).
  */
 export function SlideView({
   slide,
   size = 'default',
   fillHeight = true,
-  children,
 }: {
   slide: Slide;
   size?: SlideSize;
   /**
-   * When true (the web modal, whose card is height-capped at 680px), the image
-   * grows to fill the available height. When false (the desktop intro, which
-   * owns an uncapped full-height window), the image sizes to its content so the
-   * whole slide can be centered as a group with constant spacing — otherwise a
-   * very tall window strands empty space around the width-capped landscape
-   * screenshot, pushing the header to the top and the description to the bottom.
+   * True grows the image to fill a height-capped card. False sizes it to its
+   * content, so a very tall window centers the slide as a group instead of
+   * stranding space around the width-capped screenshot.
    */
   fillHeight?: boolean;
-  children?: React.ReactNode;
 }) {
   const s = SLIDE_SCALE[size];
 
@@ -410,7 +392,6 @@ export function SlideView({
       <p className={cn('text-muted-foreground leading-relaxed shrink-0', s.body)}>
         {slide.description}
       </p>
-      {children}
     </>
   );
 }

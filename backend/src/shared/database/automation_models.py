@@ -62,13 +62,14 @@ class Automation(Base):
     title: Mapped[str] = mapped_column(String(255))
     prompt: Mapped[str] = mapped_column(Text)
 
-    # NOT NULL + CASCADE: an automation always targets one machine; if that
-    # machine is removed the automation goes with it (no orphan rows that could
-    # never dispatch). machine_id is the machines PK (uuid); its string form is
-    # the rpc_router routing key (str(machine.id), matching MachineSummary).
-    machine_id: Mapped[UUID] = mapped_column(
-        ForeignKey("machines.id", ondelete="CASCADE"),
+    # NULL once its machine was removed, which also pauses it
+    # (`pause_automations_on_machine`). machine_id is the machines PK (uuid);
+    # its string form is the rpc_router routing key (str(machine.id), matching
+    # MachineSummary).
+    machine_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("machines.id", ondelete="SET NULL"),
         type_=PostgresUUID(as_uuid=True),
+        default=None,
     )
     directory: Mapped[str] = mapped_column(Text)
     # Set → every run continues this one session instead of starting a new
@@ -77,8 +78,8 @@ class Automation(Base):
     # runs, so `machine_id` / `directory` / `session_config` hold a snapshot of
     # it (taken when the target is set) for display and project filing, and
     # `worktree` / `agent_profile_id` stay NULL. Always the author's own
-    # session. CASCADE for the reason `machine_id` cascades: an automation
-    # whose session is gone could never run again.
+    # session. CASCADE: an automation whose session is gone could never run
+    # again.
     agent_instance_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("agent_instances.id", ondelete="CASCADE"),
         type_=PostgresUUID(as_uuid=True),

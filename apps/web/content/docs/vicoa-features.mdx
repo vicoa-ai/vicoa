@@ -237,6 +237,8 @@ Change permission modes from any device:
 - **Accept Edits**: For careful review of changes to critical files
 - **Bypass Permissions**: When iterating quickly on familiar code
 
+Codex has its own modes; see [Permission Modes for Codex](/docs/agents/codex#permission-modes).
+
 ## Thinking Toggle
 
 Control whether you see Claude's thinking process or just the final output.
@@ -655,8 +657,19 @@ the app an agent is working on.
   by itself once the server is up.
 - The camera button adds a screenshot of the page to the message you are
   writing.
+- The pointer button (`Cmd+Shift+C`, `Ctrl+Shift+C` on Windows and Linux) points
+  the agent at a part of the page. Click an element and it is added to the
+  message you are writing: what it is, its component when the page is built with
+  React, Vue or Svelte in development, its HTML and main styles. Then say what
+  should change; the camera button there adds a picture of just that element.
+  `Shift`+click picks several, `↑` and `↓` take the element around or inside, and
+  `Esc` stops. The page itself gets none of these clicks, and passwords typed
+  into it are left out.
+- When the page logs errors to its console, a red button shows how many. Click it
+  to add them to your message.
 - The **⋯** menu has find in page, zoom, developer tools and **Open in default
-  browser**.
+  browser**. **Width** there shows the page as wide as a phone or a tablet; each
+  tab keeps its own.
 - While you are in a page, the keys every browser has act on the page: `Cmd+L`
   the address bar, `Cmd+R` reload, `Cmd+F` find in page, `Cmd+[` and `Cmd+]`
   back and forward, `Cmd++`, `Cmd+-` and `Cmd+0` zoom. Press `Cmd+L` twice to

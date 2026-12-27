@@ -35,6 +35,7 @@ from backend.db.automation_queries import (
     AutomationNotFoundError,
     InvalidScheduleError,
     MachineNotFoundError,
+    MachineRequiredError,
     SessionNotFoundError,
     SessionNotResumableError,
 )
@@ -164,7 +165,11 @@ def update_automation_endpoint(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
         ) from exc
-    except (InvalidScheduleError, SessionNotResumableError) as exc:
+    except (
+        InvalidScheduleError,
+        MachineRequiredError,
+        SessionNotResumableError,
+    ) as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
         ) from exc

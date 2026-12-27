@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone as dt_timezone
 from uuid import UUID
 
-from sqlalchemy import Select, exists, select
+from sqlalchemy import Select, exists, select, update
 from sqlalchemy.orm import Session
 
 from shared import access, limits
@@ -100,6 +100,10 @@ class AutomationNotFoundError(Exception):
 
 class SessionNotFoundError(Exception):
     """The target session doesn't exist, was deleted, or isn't the user's (404)."""
+
+
+class MachineRequiredError(Exception):
+    """Switching on an automation whose machine was removed (400)."""
 
 
 class SessionNotResumableError(Exception):
@@ -526,6 +530,7 @@ def update_automation(
     automation = get_automation(db, user_id, automation_id)
     if automation is None:
         return None
+    was_enabled = automation.enabled
     already_fired = (
         automation.schedule_kind == "once" and automation.next_run_at is None
     )
@@ -537,7 +542,10 @@ def update_automation(
     if target_id is not None:
         for key in _SESSION_SUPPLIED_FIELDS:
             fields.pop(key, None)
-        if target_id != automation.agent_instance_id:
+        switching_on = bool(fields.get("enabled")) and not was_enabled
+        if target_id != automation.agent_instance_id or (
+            switching_on and automation.machine_id is None
+        ):
             for key, value in _session_target(db, user_id, target_id).items():
                 setattr(automation, key, value)
     else:
@@ -589,8 +597,24 @@ def update_automation(
         automation.anchor_at = now
         automation.next_run_at = next_run_at
 
+    if automation.enabled and not was_enabled and automation.machine_id is None:
+        raise MachineRequiredError(
+            "This automation has no machine to run on. Choose one first."
+        )
+
     db.commit()
     return automation
+
+
+def pause_automations_on_machine(db: Session, user_id: UUID, machine_id: UUID) -> None:
+    """Call before deleting the machine, which clears their `machine_id`. Leaves
+    the commit to the caller."""
+    db.execute(
+        update(Automation)
+        .where(Automation.user_id == user_id, Automation.machine_id == machine_id)
+        .values(enabled=False)
+        .execution_options(synchronize_session=False)
+    )
 
 
 def delete_automation(db: Session, user_id: UUID, automation_id: UUID) -> bool:

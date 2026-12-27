@@ -246,6 +246,11 @@ export interface OnboardingStatusResponse {
   automation_created: boolean;
 }
 
+export interface DownloadLinkResponse {
+  /** Null when this server can't send mail. */
+  email: string | null;
+}
+
 export interface AgentTypeOverview {
   id: string;
   name: string;
@@ -1965,6 +1970,14 @@ class BackendAPI {
    */
   async getOnboardingStatus(): Promise<OnboardingStatusResponse> {
     return this.request<OnboardingStatusResponse>('/api/v1/onboarding');
+  }
+
+  async getDownloadLinkRecipient(): Promise<DownloadLinkResponse> {
+    return this.request<DownloadLinkResponse>('/api/v1/onboarding/download-link');
+  }
+
+  async emailDownloadLink(): Promise<void> {
+    return this.requestVoid('/api/v1/onboarding/download-link', { method: 'POST' });
   }
 
   async getTypeInstances(typeId: string): Promise<AgentInstanceResponse[]> {

@@ -55,9 +55,13 @@ Flags:
   default it closes after seeding, because anyone with the link can reach the server.
 - `--provider ngrok`: by default cloudflared is tried first, then ngrok.
 - `--provider local`: no tunnel. The preview is served at
-  `http://127.0.0.1:<port>` and reachable only from this machine: for an agent
-  checking its own work (`/verify-vicoa`), a simulator or an emulator. The
-  checks run against that URL instead.
+  `http://<parent-dir>-<dir>.localhost:<port>` and reachable only from this
+  machine: for an agent checking its own work (`/verify-vicoa`), a simulator or
+  an emulator. The checks run against that URL instead. Hand over that address,
+  not `127.0.0.1`: cookies ignore the port, so previews opened at `127.0.0.1`
+  sign each other out, while each `.localhost` name keeps its own sign-in. An
+  app in a simulator or an emulator takes `$PREVIEW_LOOPBACK_URL` (the same
+  preview at `127.0.0.1`).
 - `--viewer`: also seed Bea, a second person. Pass it only when the user asks
   for a second account or the change needs one (sharing, permissions, team
   features); one account is the default.
@@ -96,7 +100,7 @@ those:
   hide it. For a session that looks finished, use `AWAITING_INPUT`.
 - Run `stack-preview.sh seed FILE`. A `.py` runs in the backend venv with
   `PYTHONPATH` set; anything else runs under bash. Seeds get `PREVIEW_URL`,
-  `PREVIEW_BACKEND`, `DATABASE_URL`, `OWNER_EMAIL/PASSWORD/TOKEN` and, with
+  `PREVIEW_LOOPBACK_URL`, `PREVIEW_BACKEND`, `DATABASE_URL`, `OWNER_EMAIL/PASSWORD/TOKEN` and, with
   `--viewer`, the `VIEWER_*` equivalents. `stack-preview.sh env` prints the same exports for ad-hoc curl.
 - Use invented data only. The link is public.
 - With `--auth supabase` there are no seeded accounts, and a person's first
@@ -165,8 +169,8 @@ until they say they're done.
 While it runs: web edits hot-reload by themselves. After backend changes, run
 `stack-preview.sh restart` (default: server and backend; or
 `restart backend|server|web`; `restart web` keeps the web's mode). `restart` keeps the tunnel, so the link stays
-valid. `down` then `up` gives a **new** URL; the data survives it only in the
-main checkout or with `down --keep-db`.
+valid. `down` then `up` gives a **new** URL (a local preview's usually stays the
+same); the data survives it only in the main checkout or with `down --keep-db`.
 
 ## Stop
 

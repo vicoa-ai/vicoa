@@ -129,8 +129,13 @@ async def dispatch_automation(
     prompt: str,
     system_prompt: str | None = None,
     title: str | None = None,
+    unattended: bool = False,
 ) -> DispatchResult:
     """Fire one automation run against its owning machine's daemon.
+
+    ``unattended`` tells the agent nobody is there to approve its actions, so a
+    mode that would ask can hand them to a reviewer instead. An old daemon
+    ignores it.
 
     ``title`` names the new session outright: the daemon hands it to the
     session's registration, so no model is asked for one. An old daemon
@@ -147,6 +152,8 @@ async def dispatch_automation(
         "agent": agent,
         "metadata": to_spawn_metadata(session_config, prompt, system_prompt),
     }
+    if unattended:
+        params["metadata"]["unattended"] = True
     if worktree_param is not None:
         params["worktree"] = worktree_param
     if title and title.strip():

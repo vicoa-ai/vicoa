@@ -392,6 +392,40 @@ def test_pi_probe_reads_the_answer_and_lets_the_cli_exit(tmp_path: Path) -> None
     assert marker.exists()
 
 
+_CODEX_CLI = """
+import json, sys
+ANSWERS = {
+    "initialize": {},
+    "model/list": {"data": [{"id": "gpt-6-luna"}]},
+    "config/read": {"config": {"sandbox_mode": "read-only"}},
+    "permissionProfile/list": {"data": [{"id": ":workspace"}, {"id": ":read-only"}]},
+}
+if "--old" in __file__:
+    del ANSWERS["config/read"], ANSWERS["permissionProfile/list"]
+for line in sys.stdin:
+    request = json.loads(line)
+    if "id" not in request:
+        continue
+    answer = ANSWERS.get(request["method"])
+    reply = {"error": {"code": -32600}} if answer is None else {"result": answer}
+    print(json.dumps({"id": request["id"], **reply}), flush=True)
+"""
+
+
+@pytest.mark.parametrize(
+    ("folder", "modes"),
+    [("codex", ["default", "ask", "auto", "readOnly"]), ("codex--old", [])],
+)
+def test_codex_probe_reads_the_permission_modes(
+    tmp_path: Path, folder: str, modes: list[str]
+) -> None:
+    home = tmp_path / folder
+    home.mkdir()
+    probe = md.probe_codex(_script(home, _CODEX_CLI), env=dict(os.environ))
+    assert probe.models == [{"id": "gpt-6-luna"}]
+    assert [entry["id"] for entry in probe.permissions.entries] == modes
+
+
 def test_probe_times_out_on_a_silent_cli(tmp_path: Path) -> None:
     binary = _script(tmp_path, "import time\ntime.sleep(60)\n")
     with pytest.raises(md.ProbeError, match="timed out"):

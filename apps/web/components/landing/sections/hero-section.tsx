@@ -117,8 +117,10 @@ export function HeroSection({
           <p className="mx-auto mt-6 max-w-3xl text-base leading-relaxed text-balance text-white/90 sm:text-lg">
             {subtitle ?? (
               <>
-                The open-source workspace for Claude Code, Codex, and any other coding agent. Hand
-                them tasks, review what they did, and get a ping on your phone when one needs you.
+                The open-source workspace for Claude Code, Codex, and any other coding agent.{' '}
+                <span className="max-md:hidden">
+                  Hand them tasks, review what they did, and get a ping on your phone when one needs you.
+                </span>
               </>
             )}
           </p>

@@ -10,10 +10,19 @@ import { useSyncExternalStore } from 'react';
 import { isLoopbackUrl, nextZoom, sameOrigin } from '@/lib/browser/address';
 import { pageFailure, type PageFailure } from '@/lib/browser/failure';
 import type { PageCommand } from '@/lib/browser/keys';
+import type { PageWidth } from '@/lib/browser/page-width';
 import { nextToRelease } from '@/lib/browser/release';
 import { readSavedTabs, writeSavedTabs, type SavedTab } from '@/lib/browser/saved-tabs';
 import { scrollbarsTakeRoom, type BrowserWebview, type WebviewEvents } from '@/lib/browser/webview';
-import { getDesktopBrowserBridge } from '@/lib/desktop-browser';
+import {
+  getDesktopBrowserBridge,
+  type DesktopBrowserBridge,
+  type ElementOutline,
+  type PageArea,
+  type PageError,
+  type PageSpot,
+  type PickedElement,
+} from '@/lib/desktop-browser';
 
 export interface BrowserPage {
   url: string | null;
@@ -26,6 +35,8 @@ export interface BrowserPage {
   canGoBack: boolean;
   canGoForward: boolean;
   zoom: number;
+  width: PageWidth | null;
+  newErrorCount: number;
   failure: PageFailure | null;
   found: { active: number; total: number } | null;
   localhostIsThisComputer: boolean;
@@ -34,6 +45,7 @@ export interface BrowserPage {
 export interface PageViewer {
   focusAddress: () => void;
   openFind: () => void;
+  pickElement: () => void;
   openTab: (url: string, background: boolean) => void;
   onFocus: () => void;
   onNavigate: () => void;
@@ -49,6 +61,8 @@ const BLANK: BrowserPage = {
   canGoBack: false,
   canGoForward: false,
   zoom: 1,
+  width: null,
+  newErrorCount: 0,
   failure: null,
   found: null,
   localhostIsThisComputer: false,
@@ -59,6 +73,7 @@ const NOT_LIVE = {
   loading: false,
   canGoBack: false,
   canGoForward: false,
+  newErrorCount: 0,
   found: null,
 } satisfies Partial<BrowserPage>;
 
@@ -97,7 +112,13 @@ export function getPage(id: string): BrowserPage {
   if (known) return known;
   const tab = savedTabs().get(id);
   const page = tab
-    ? { ...BLANK, url: tab.url, title: tab.title, localhostIsThisComputer: tab.localhostIsThisComputer === true }
+    ? {
+        ...BLANK,
+        url: tab.url,
+        title: tab.title,
+        localhostIsThisComputer: tab.localhostIsThisComputer === true,
+        width: tab.width ?? null,
+      }
     : BLANK;
   pages.set(id, page);
   return page;
@@ -113,7 +134,8 @@ function patch(id: string, change: Partial<BrowserPage>): void {
   if (
     page.url !== before.url ||
     page.title !== before.title ||
-    page.localhostIsThisComputer !== before.localhostIsThisComputer
+    page.localhostIsThisComputer !== before.localhostIsThisComputer ||
+    page.width !== before.width
   ) {
     save(id, page);
   }
@@ -127,6 +149,7 @@ function save(id: string, page: BrowserPage): void {
     title: page.title,
     savedAt: Date.now(),
     ...(page.localhostIsThisComputer ? { localhostIsThisComputer: true } : {}),
+    ...(page.width ? { width: page.width } : {}),
   });
   writeSavedTabs(savedTabs());
 }
@@ -347,6 +370,10 @@ export function runPageCommand(id: string, command: PageCommand): void {
     if (getPage(id).painted && !getPage(id).failure) viewer?.openFind();
     return;
   }
+  if (command === 'pick') {
+    if (getPage(id).painted && !getPage(id).failure) viewer?.pickElement();
+    return;
+  }
   const page = getPage(id);
   const view = attachedView(id);
   if (!view) {
@@ -410,13 +437,21 @@ export function stopFinding(id: string): void {
   patch(id, { found: null });
 }
 
-export async function capturePage(id: string): Promise<File | null> {
+export async function capturePage(id: string, area?: PageArea): Promise<File | null> {
   const pageId = views.get(id)?.pageId ?? null;
   if (pageId === null) return null;
-  const png = await getDesktopBrowserBridge()?.capture(pageId);
+  const png = await getDesktopBrowserBridge()?.capture(pageId, area);
   if (!png) return null;
   const host = getPage(id).url?.replace(/^https?:\/\//i, '').split(/[/?#]/, 1)[0] || 'page';
   return new File([png], `${host.replace(/[^a-z0-9.-]+/gi, '-')}.png`, { type: 'image/png' });
+}
+
+export function setPageWidth(id: string, width: PageWidth | null): void {
+  patch(id, { width });
+}
+
+export function setNewErrorCount(id: string, newErrorCount: number): void {
+  patch(id, { newErrorCount });
 }
 
 /** Tries for a while: a tab just opened isn't on screen yet. */
@@ -439,4 +474,38 @@ export function takesLinkTo(id: string, url: string): boolean {
   const shown = getPage(id).url;
   if (shown === null) return false;
   return shown === url || (isLoopbackUrl(url) && sameOrigin(shown, url));
+}
+
+// ── Reading the page ─────────────────────────────────────────────────────────
+
+/** A page that navigates while it is asked never answers. */
+const ANSWER_TIMEOUT_MS = 2_000;
+
+async function ask<Answer>(
+  id: string,
+  question: (bridge: DesktopBrowserBridge, pageId: number) => Promise<Answer>,
+): Promise<Answer | null> {
+  const pageId = views.get(id)?.pageId ?? null;
+  const bridge = getDesktopBrowserBridge();
+  if (pageId === null || bridge === null) return null;
+  const unanswered = new Promise<null>((resolve) => setTimeout(() => resolve(null), ANSWER_TIMEOUT_MS));
+  // Rejects when the page is gone by then, which is no answer either.
+  return Promise.race([question(bridge, pageId).catch(() => null), unanswered]);
+}
+
+export function outlineAt(id: string, spot: PageSpot): Promise<ElementOutline | null> {
+  return ask(id, (bridge, pageId) => bridge.outlineAt(pageId, spot));
+}
+
+export function readElement(id: string, spot: PageSpot): Promise<PickedElement | null> {
+  return ask(id, (bridge, pageId) => bridge.readElement(pageId, spot));
+}
+
+export async function takePageErrors(id: string): Promise<PageError[]> {
+  return (await ask(id, (bridge, pageId) => bridge.takeErrors(pageId))) ?? [];
+}
+
+export function scrollPage(id: string, x: number, y: number, deltaX: number, deltaY: number): void {
+  const pageId = views.get(id)?.pageId ?? null;
+  if (pageId !== null) getDesktopBrowserBridge()?.scroll(pageId, x, y, deltaX, deltaY);
 }

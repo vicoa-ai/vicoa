@@ -41,7 +41,12 @@ import { FolderRefChip } from '@/components/folder-ref-chip';
 import { AnnotationChips } from '@/components/dashboard/annotation-chips';
 import { ComposerTray, type TrayItem } from '@/components/composer-tray';
 import { useChatAnnotations } from '@/lib/hooks/use-chat-annotations';
-import { appendAnnotations, createAnnotation, type ChatAnnotation } from '@/lib/chat-annotations';
+import {
+  appendAnnotations,
+  createAnnotation,
+  type AnnotationSubject,
+  type ChatAnnotation,
+} from '@/lib/chat-annotations';
 import { getDesktopShellBridge } from '@/lib/desktop-shell';
 import { isEditableTarget } from '@/lib/editable-target';
 
@@ -57,7 +62,7 @@ export interface ChatInputHandle {
   /** Add a reference or file dragged out of a chat, after the draft. */
   addMention: (text: string) => void;
   /** Add a passage selected in the transcript; returns the annotation's id. */
-  addAnnotation: (quote: string) => string;
+  addAnnotation: (quote: string, subject?: AnnotationSubject) => string;
   /**
    * Set the comment on an annotation added above. With `send`, the message
    * (draft + every annotation) goes out at once, if the composer could send it.
@@ -650,8 +655,8 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
     addMention: (text: string) => {
       if (textareaRef.current && !disabled) appendMention(textareaRef.current, text);
     },
-    addAnnotation: (quote: string) => {
-      const annotation = createAnnotation(quote);
+    addAnnotation: (quote: string, subject?: AnnotationSubject) => {
+      const annotation = createAnnotation(quote, '', subject);
       addAnnotationItem(annotation);
       return annotation.id;
     },

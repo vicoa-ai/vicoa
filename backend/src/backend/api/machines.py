@@ -25,6 +25,7 @@ from shared.websocket import after_commit, build_machine_update
 from ..auth.dependencies import get_current_user
 from ..broadcast_bridge import post_broadcast
 from ..db import agent_profile_queries
+from ..db.automation_queries import pause_automations_on_machine
 from ..models import (
     AgentModelEntry,
     MachineAgentModelsResponse,
@@ -178,9 +179,11 @@ def delete_machine_endpoint(
 ) -> Response:
     """Forget a machine (D6). Hard delete: the DB cascades its spawn_requests
     and SET-NULLs its sessions' machine_id (D7), so live sessions survive as
-    "machine removed". The machine reappears only if its daemon re-registers.
+    "machine removed". Its automations are paused and stay, without a machine.
+    The machine reappears only if its daemon re-registers.
     """
     machine = _get_machine_for_user(db, machine_id, current_user.id)
+    pause_automations_on_machine(db, current_user.id, machine.id)
     db.delete(machine)
     db.commit()
     logger.info("Machine %s removed by user %s", machine_id, current_user.id)

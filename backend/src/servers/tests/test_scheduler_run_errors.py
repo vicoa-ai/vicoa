@@ -127,6 +127,19 @@ class TestDispatchRaises:
         assert run.detail == "error: connection to the database was lost"
 
     @pytest.mark.asyncio
+    async def test_a_run_without_a_machine_fails_once_and_pauses(
+        self, test_db, bound_session, user, machine
+    ):
+        automation = _due(test_db, user, machine, machine_id=None)
+        (row,) = loop._claim_due_blocking()
+
+        await loop.AutomationScheduler()._process_row(row)
+
+        (run,) = _runs(test_db)
+        assert (run.status, run.detail) == ("failed", "machine removed")
+        assert test_db.get(Automation, automation.id).enabled is False
+
+    @pytest.mark.asyncio
     async def test_an_exception_with_no_message_names_its_type(
         self, test_db, bound_session, user, machine, monkeypatch
     ):

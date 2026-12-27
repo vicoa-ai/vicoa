@@ -489,20 +489,20 @@ export function Pane({ pane: { tabs, active }, below = false, alwaysOpen = false
   );
 }
 
+export const isWide = ({ active, below }: DemoState['panel']) => [active, below?.active].some((tab) => tab && filePath(tab));
+
 export function SidePanel(props: PanelProps) {
   const { open, below, ...top } = props.state.panel;
-  const wide = [top.active, below?.active].some((tab) => tab && filePath(tab));
-  const width = wide ? 'w-[400px] @5xl:w-[440px] @6xl:w-[540px]' : 'w-[400px] @6xl:w-[460px]';
+  const width = isWide(props.state.panel) ? 'w-[400px] @5xl:w-[440px] @6xl:w-[540px]' : 'w-[400px] @6xl:w-[460px]';
   return (
     <aside
       aria-hidden={!open}
       inert={!open}
-      className={cn(
-        'hidden shrink-0 overflow-hidden border-border bg-panel transition-[width] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] @3xl:block',
-        open ? cn('border-l', width) : 'w-0',
-      )}
+      data-panel-room
+      data-glide="edge"
+      className={cn('hidden shrink-0 @3xl:block', open ? width : 'w-0')}
     >
-      <div className={cn('flex h-full flex-col', width)}>
+      <div className={cn('flex h-full flex-col border-l border-border bg-panel', width)}>
         <Pane {...props} pane={top} />
         {below && <Pane {...props} pane={below} below />}
       </div>

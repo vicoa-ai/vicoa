@@ -20,7 +20,7 @@ was interrupted leaves an INVALID index behind; IF NOT EXISTS would skip that
 one, so it is dropped and built again.
 
 Revision ID: 3f9a6d2b8c04
-Revises: e5b8c1d4a7f2
+Revises: a4c7e2d9b1f6
 Create Date: 2026-12-21 18:00:00.000000
 
 """
@@ -32,7 +32,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "3f9a6d2b8c04"
-down_revision: Union[str, None] = "e5b8c1d4a7f2"
+down_revision: Union[str, None] = "a4c7e2d9b1f6"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

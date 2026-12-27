@@ -42,6 +42,28 @@ Start Codex from the Vicoa app, or from this terminal:
 
 Start Codex from the app or with `vicoa session start` instead. If you had made Codex your default agent, run `vicoa --set-default claude` so that plain `vicoa` starts Claude Code again.
 
+## Permission Modes
+
+The permission menu, beside the model in a new session and in the chat, has the choices of Codex's own menu:
+
+| Mode | What Codex may do |
+|---|---|
+| **Ask for approval** | Read and edit files in the project folder. It asks you before it runs something outside that folder or connects to the internet. |
+| **Approve for me** | The same, but a second Codex model reviews those requests instead of you. When it blocks an action, the chat shows the action and the reason, with an **Allow anyway** button. The review uses your Codex usage. |
+| **Full Access** | Everything, without asking. |
+| **Read Only** | Read files. It asks you before it changes a file or connects to the internet. |
+
+You can change the mode at any time. It applies from your next message.
+
+- **Your own settings**: if your `~/.codex/config.toml` sets permissions (such as `approval_policy` or `sandbox_mode`), the menu starts with **Custom (config.toml)**, which uses them. Permission profiles you defined there are listed by name.
+- **Rules from your organization**: a mode your organization doesn't allow is not in the menu.
+- **Automations**: nobody is there to answer, so an automation runs as **Approve for me** unless you pick another mode or your `config.toml` sets permissions. Automations saved with the default mode do too.
+- **Trusted folders**: when you start a session in a mode that can edit files, Codex marks the folder as trusted, the same as answering yes when Codex asks in the terminal. In a trusted folder it also loads the project's own `.codex` settings.
+
+When Codex asks, the prompt shows the command, or the files and their diff, and only the answers Codex accepts for that request. Typing a message instead of pressing a button declines the request and passes your message on to Codex.
+
+The menu needs Codex 0.133 or newer. With an older version it has **Default** (Ask for approval) and **Full Access**.
+
 ## Related
 
 - [Claude Code vs. Codex in Vicoa](/docs/claude-code-and-codex) — when to reach for each agent, and how to switch

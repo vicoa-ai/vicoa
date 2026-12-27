@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { restartDesktopDaemon, type DaemonFailure } from '@/lib/desktop-daemon';
 import type { DesktopOfflineCause } from '@/lib/desktop-offline-cause';
 import { getAppVersion } from '@/lib/desktop-updates';
+import { openMachineLimitDialog } from '@/lib/machine-limit';
 
 type KnownOfflineCause = Exclude<DesktopOfflineCause, 'unknown'>;
 
@@ -23,6 +24,11 @@ export const DAEMON_OFFLINE_COPY: Record<KnownOfflineCause, ComposerNoticeCopy> 
     tone: 'warning',
     title: 'Vicoa couldn\'t confirm your sign-in',
     description: 'Sign out and sign back in.',
+  },
+  plan_full: {
+    tone: 'warning',
+    title: 'Vicoa hasn\'t connected this computer',
+    description: 'Your plan has no room for another machine.',
   },
 };
 
@@ -88,6 +94,7 @@ export function DaemonOfflineNoticeView({
   restartFailed,
   onRestart,
   onReport,
+  onSeeOptions,
 }: {
   cause: KnownOfflineCause;
   failure: DaemonFailure | null;
@@ -96,6 +103,7 @@ export function DaemonOfflineNoticeView({
   restartFailed: boolean;
   onRestart: () => void;
   onReport: () => void;
+  onSeeOptions: () => void;
 }) {
   const stillFailing = cause === 'stopped' && restartFailed;
   const startingCopy = retrying ? RETRYING_COPY : DAEMON_OFFLINE_COPY.starting;
@@ -113,15 +121,19 @@ export function DaemonOfflineNoticeView({
       {...copy}
       tone={restarting ? 'progress' : copy.tone}
       actions={
-        canRestart && (
-          <>
-            {stillFailing && <ActionButton label="Report issue" onClick={onReport} />}
-            <ActionButton
-              label={restarting ? 'Restarting…' : 'Restart'}
-              onClick={onRestart}
-              disabled={restarting}
-            />
-          </>
+        cause === 'plan_full' ? (
+          <ActionButton label="See options" onClick={onSeeOptions} />
+        ) : (
+          canRestart && (
+            <>
+              {stillFailing && <ActionButton label="Report issue" onClick={onReport} />}
+              <ActionButton
+                label={restarting ? 'Restarting…' : 'Restart'}
+                onClick={onRestart}
+                disabled={restarting}
+              />
+            </>
+          )
         )
       }
     />
@@ -158,6 +170,7 @@ export function DaemonOfflineNotice({
         restartFailed={restartFailed}
         onRestart={onRestart}
         onReport={onReport}
+        onSeeOptions={openMachineLimitDialog}
       />
       {report !== null && (
         <ReportIssueDialog open initialMessage={report} onOpenChange={() => setReport(null)} />
