@@ -5,6 +5,17 @@ description: Release notes for the Vicoa CLI and daemon — new agent support, b
 
 # Vicoa CLI
 
+### v1.10.16
+27 December, 2026
+- An agent can now start other sessions, on any of your computers, with `vicoa session start`. The new session is told who started it and reports back, and the starter is woken when it reports, finishes, asks something, fails or goes offline
+- `vicoa session start` can create a git worktree with `--worktree` and read its prompt from standard input. A session started by another one doesn't stop for approvals unless you pass `--permission-mode`, and `--detached` starts an independent one
+- Sessions can message each other with `vicoa session message`, and `--answer` answers a prompt the other one is waiting on. `vicoa session ls --started-by` lists what a session started, and archiving a session archives those too
+- Codex sessions offer Codex's own permission modes: Ask for approval, Approve for me, Full Access, Read Only and the profiles in your `config.toml`
+- Fix Codex failing on the first turn with full access and no model chosen, and custom instructions never reaching it
+- OpenCode and Antigravity sessions can be listed and imported, next to Claude Code and Codex, and an imported session keeps the model, effort and mode it last ran with
+- The daemon can list and read the sessions your agents keep on the computer, across every project, which the app's new History tab uses
+- Fix `vicoa <agent>` staying refused after an upgrade once you had hit your plan's machine limit. It now asks again on every start
+
 ### v1.10.15
 26 December, 2026
 - What a Codex sub-agent says and runs now goes into its own "Sub-agent" group instead of the main conversation, and MCP tool calls, web searches and sub-agent launches show as tool rows instead of being dropped. A sub-agent's token use no longer replaces the main session's in the context meter
