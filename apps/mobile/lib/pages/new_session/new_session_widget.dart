@@ -190,7 +190,18 @@ class _NewSessionWidgetState extends State<NewSessionWidget>
               ),
             ),
             Expanded(
-              child: _model.machines.isEmpty && !_model.isLoadingMachines
+              child: _model.awaitingFirstMachine
+                  ? Center(
+                      child: SizedBox(
+                        width: 24.0,
+                        height: 24.0,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.0,
+                          valueColor: AlwaysStoppedAnimation<Color>(FlutterFlowTheme.of(context).primary),
+                        ),
+                      ),
+                    )
+                  : _model.machines.isEmpty && !_model.isLoadingMachines
                   ? Align(
                       alignment: Alignment.topCenter,
                       child: ConnectComputerWidget(

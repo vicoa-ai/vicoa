@@ -926,12 +926,15 @@ class _AutomationEditSheetState extends State<_AutomationEditSheet> {
         value: _directoryBasename(l10n),
         onTap: _pickDirectory,
       ),
-      AutomationFieldRow(
-        label: l10n.automationsAgent,
-        value: sessionConfigSummary(_editorCatalog, _sessionConfig),
-        valueWidget: _savedAgentValue(theme),
-        onTap: _pickAgentConfig,
-      ),
+      // Agents come with a computer: a new automation has none to pick from
+      // until one is connected, which Save asks for.
+      if (_isEditing || _machines.isNotEmpty)
+        AutomationFieldRow(
+          label: l10n.automationsAgent,
+          value: sessionConfigSummary(_editorCatalog, _sessionConfig),
+          valueWidget: _savedAgentValue(theme),
+          onTap: _pickAgentConfig,
+        ),
     ];
   }
 
