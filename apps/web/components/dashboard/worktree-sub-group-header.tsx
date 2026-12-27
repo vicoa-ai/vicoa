@@ -61,6 +61,9 @@ export interface WorktreeSubGroupHeaderProps {
       collapses it. Absent, the whole row collapses as it always has. */
   onOpen?: () => void;
   rollup?: WorkspaceRollup<RollupSession> | null;
+  /** Its sessions are all drawn under the ones that started them, elsewhere in
+      the list: it opens them, and has nothing of its own to unfold. */
+  drawnElsewhere?: boolean;
   /** Collapsed over the session in view: drawn as that session's row would be. */
   current?: boolean;
 }
@@ -81,6 +84,7 @@ export function WorktreeSubGroupHeader({
   pr,
   onOpen,
   rollup,
+  drawnElsewhere = false,
   current = false,
 }: WorktreeSubGroupHeaderProps) {
   const { icon: prIcon, className: branchIconClassName } = prPresentation(pr);
@@ -157,20 +161,22 @@ export function WorktreeSubGroupHeader({
         </button>
         {!startOnClick && onOpen && (
           <>
-            <button
-              type="button"
-              onClick={onToggleCollapsed}
-              aria-expanded={!collapsed}
-              aria-label={collapsed ? `Expand ${label}` : `Collapse ${label}`}
-              className="flex shrink-0 cursor-pointer items-center self-stretch"
-            >
-              {chevron}
-            </button>
+            {!drawnElsewhere && (
+              <button
+                type="button"
+                onClick={onToggleCollapsed}
+                aria-expanded={!collapsed}
+                aria-label={collapsed ? `Expand ${label}` : `Collapse ${label}`}
+                className="flex shrink-0 cursor-pointer items-center self-stretch"
+              >
+                {chevron}
+              </button>
+            )}
             {/* The rest of the row opens it too; the name is the keyboard's way. */}
             <span aria-hidden onClick={onOpen} className="flex-1 cursor-pointer self-stretch" />
           </>
         )}
-        {collapsed && rollup && <WorkspaceRollupMark rollup={rollup} />}
+        {(collapsed || drawnElsewhere) && rollup && <WorkspaceRollupMark rollup={rollup} />}
         {onRequestDelete && (
           // Takes room only while the row is hovered, and grows to the left:
           // the ⋯ and "+" stay put, and a long branch name keeps its width.

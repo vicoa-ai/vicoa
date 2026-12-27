@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest';
 import type { AgentInstanceResponse } from '@/lib/backend-api';
 import {
   awaitsUser,
-  groupByStarter,
-  inDrawnOrder,
+  folderApart,
+  groupStartedSessions,
   sessionsStartedBelow,
 } from '@/lib/started-sessions';
 
@@ -31,30 +31,57 @@ function session(
 
 const ids = (sessions: readonly AgentInstanceResponse[]) => sessions.map((s) => s.id);
 
-describe('groupByStarter', () => {
-  const groups = (sessions: AgentInstanceResponse[]) =>
-    groupByStarter(sessions).map((group) => [group.session.id, ...ids(group.started)]);
+describe('groupStartedSessions', () => {
+  const at = (minute: number) => ({ started_at: `2026-01-01T00:0${minute}:00.000Z` });
 
-  it('puts every session of a chain beside the others, under the first', () => {
+  it('puts a whole chain under the first, in the order they began', () => {
     const sessions = [
-      session('grandchild', 'child'),
+      session('grandchild', 'child', at(2)),
+      session('late', 'starter', at(3)),
       session('starter'),
       session('other'),
-      session('child', 'starter'),
+      session('child', 'starter', at(1)),
     ];
-    expect(groups(sessions)).toEqual([['starter', 'grandchild', 'child'], ['other']]);
-    expect(ids(inDrawnOrder(sessions))).toEqual(['starter', 'grandchild', 'child', 'other']);
+    const started = groupStartedSessions(sessions);
+    expect(ids(started.own(sessions))).toEqual(['starter', 'other']);
+    expect(ids(started.drawn(sessions))).toEqual(['starter', 'child', 'grandchild', 'late', 'other']);
   });
 
-  it('leaves one where it is when its starter is not in the list', () => {
-    expect(groups([session('child', 'elsewhere'), session('grandchild', 'child')])).toEqual([
-      ['child', 'grandchild'],
-    ]);
+  it('draws one under its starter, not in the group it runs in', () => {
+    const starter = session('starter', null, { project: '/repo' });
+    const child = session('child', 'starter', { project: '/repo/wt', machine_id: 'm2' });
+    const started = groupStartedSessions([starter, child]);
+    expect(ids(started.drawn([starter]))).toEqual(['starter', 'child']);
+    expect(started.drawn([child])).toEqual([]);
+    expect(started.spansMachines).toBe(true);
+  });
+
+  it('leaves one where it is when its starter is not in the list, or it is pinned', () => {
+    const sessions = [
+      session('orphan', 'elsewhere'),
+      session('starter'),
+      session('pinned', 'starter', { pinned_at: '2026-01-02T00:00:00.000Z' }),
+      session('below', 'pinned'),
+    ];
+    const started = groupStartedSessions(sessions);
+    expect(ids(started.own(sessions))).toEqual(['orphan', 'starter', 'pinned']);
+    expect(ids(started.under(sessions[2]))).toEqual(['below']);
   });
 
   it('draws every session once, even where they name each other', () => {
     const sessions = [session('a', 'b'), session('b', 'a'), session('c', 'a'), session('self', 'self')];
-    expect(ids(inDrawnOrder(sessions)).sort()).toEqual(['a', 'b', 'c', 'self']);
+    expect(ids(groupStartedSessions(sessions).drawn(sessions)).sort()).toEqual(['a', 'b', 'c', 'self']);
+  });
+});
+
+describe('folderApart', () => {
+  it('names the folder only when it is not the starter’s', () => {
+    const starter = session('starter', null, { project: '/repo' });
+    expect(folderApart(session('same', 'starter', { project: '/repo' }), starter)).toBeNull();
+    expect(folderApart(session('plain', 'starter', { project: '/other/docs' }), starter)).toBe('docs');
+    expect(
+      folderApart(session('wt', 'starter', { project: '/wt/x', worktree_name: 'checkout-ui' }), starter),
+    ).toBe('checkout-ui');
   });
 });
 

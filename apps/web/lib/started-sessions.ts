@@ -1,4 +1,5 @@
 import type { AgentInstanceResponse, SessionInstanceMetadata } from '@/lib/backend-api';
+import { pathBasename } from '@/lib/project-paths';
 
 /** Sessions that other sessions started (the backend's
  *  `protocol/started_sessions.py`). */
@@ -42,46 +43,66 @@ export function awaitsUser(session: WithMetadata & { status: string }): boolean 
   return session.status === 'AWAITING_INPUT' && session.instance_metadata?.quiet_turn_end !== true;
 }
 
-export interface StarterGroup {
-  session: AgentInstanceResponse;
-  /** At any depth: a session that a started one started stands beside it. */
-  started: AgentInstanceResponse[];
+export interface StartedSessions {
+  /** What is drawn under it: every session it started, and those they started,
+   *  side by side in the order they began. */
+  under: (session: AgentInstanceResponse) => readonly AgentInstanceResponse[];
+  spansMachines: boolean;
+  /** The sessions of a group that are drawn in it, not under one elsewhere. */
+  own: (group: readonly AgentInstanceResponse[]) => AgentInstanceResponse[];
+  /** Every row a group draws, top to bottom: its own and what is under each. */
+  drawn: (group: readonly AgentInstanceResponse[]) => AgentInstanceResponse[];
 }
 
 /**
- * One group of the sidebar, with each session it holds under the one there
- * that started it. A session whose starter is elsewhere (another worktree,
- * pinned, archived) keeps its own place, so the list goes on saying where each
- * one runs.
+ * Which of the listed sessions go under the one that started them, wherever
+ * they run. One whose starter isn't listed (archived, filtered out, not loaded
+ * yet) stays where it is, so none disappears; so does a pinned one.
  */
-export function groupByStarter(sessions: readonly AgentInstanceResponse[]): StarterGroup[] {
-  const byId = new Map(sessions.map((session) => [session.id, session] as const));
+export function groupStartedSessions(listed: readonly AgentInstanceResponse[]): StartedSessions {
+  const byId = new Map(listed.map((session) => [session.id, session] as const));
   const topOf = (session: AgentInstanceResponse): AgentInstanceResponse => {
     const seen = new Set([session.id]);
     let top = session;
-    for (;;) {
+    while (!top.pinned_at) {
       const starter = byId.get(startedBySessionId(top) ?? '');
-      if (!starter) return top;
+      if (!starter) break;
       if (seen.has(starter.id)) return session;
       seen.add(starter.id);
       top = starter;
     }
+    return top;
   };
-  const under = new Map<string, AgentInstanceResponse[]>();
-  const tops: AgentInstanceResponse[] = [];
-  for (const session of sessions) {
+  const byTopId = new Map<string, AgentInstanceResponse[]>();
+  const nested = new Set<string>();
+  let spansMachines = false;
+  for (const session of byId.values()) {
     const top = topOf(session);
-    if (top === session) {
-      tops.push(session);
-      continue;
-    }
-    const started = under.get(top.id);
-    if (started) started.push(session);
-    else under.set(top.id, [session]);
+    if (top.id === session.id) continue;
+    nested.add(session.id);
+    if (session.machine_id !== top.machine_id) spansMachines = true;
+    const group = byTopId.get(top.id);
+    if (group) group.push(session);
+    else byTopId.set(top.id, [session]);
   }
-  return tops.map((session) => ({ session, started: under.get(session.id) ?? [] }));
+  for (const group of byTopId.values()) group.sort((a, b) => a.started_at.localeCompare(b.started_at));
+  const under = (session: AgentInstanceResponse) => byTopId.get(session.id) ?? [];
+  const own = (group: readonly AgentInstanceResponse[]) =>
+    group.filter((session) => !nested.has(session.id));
+  return {
+    under,
+    spansMachines,
+    own,
+    drawn: (group) => own(group).flatMap((session) => [session, ...under(session)]),
+  };
 }
 
-export function inDrawnOrder(sessions: readonly AgentInstanceResponse[]): AgentInstanceResponse[] {
-  return groupByStarter(sessions).flatMap(({ session, started }) => [session, ...started]);
+/** The folder a session runs in, when its starter's row doesn't tell: the
+ *  worktree's name, else the folder's own. */
+export function folderApart(
+  session: AgentInstanceResponse,
+  starter: AgentInstanceResponse,
+): string | null {
+  if (!session.project || session.project === starter.project) return null;
+  return session.worktree_name || pathBasename(session.project);
 }
