@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef, useMemo, Suspense } from 'react';
+import { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, Suspense } from 'react';
 import useSWR from 'swr';
 import { preload } from 'react-dom';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -117,8 +117,10 @@ import { WorktreePickerPopover } from '@/components/dashboard/worktree-picker-po
 import {
   machineSupportsWorktree,
   machineSupportsWorktreeName,
+  rememberedWorktree,
   resolveWorktreeSpawn,
   worktreeSourceRepo,
+  type WorktreeChoice,
   type WorktreeMode,
 } from '@/lib/worktree-selection';
 import {
@@ -340,17 +342,20 @@ function composeTaskPrompt(
 
 /** The worktree choice to preselect once `directory` lands on the project's
  * folder. */
-type PendingWorktreePreselect = {
+type PendingWorktreePreselect = WorktreeChoice & {
   /** The `directory` value the preselect belongs to (the project's folder). */
   directory: string;
-} & ({ mode: 'existing'; path: string; branch: string } | { mode: 'new'; path: null; branch: null });
+};
 
+/** Null when the link leaves the checkout to the last pick (see
+ *  `NewSessionTarget`). */
 function readWorktreePreselect(params: URLSearchParams): PendingWorktreePreselect | null {
   const directory = params.get('directory');
-  if (!directory) return null;
-  if (params.get('worktree') === 'new') return { directory, mode: 'new', path: null, branch: null };
+  const worktree = params.get('worktree');
+  if (!directory || worktree === 'last') return null;
+  if (worktree === 'new') return { directory, mode: 'new', path: null, branch: null };
   const branch = params.get('worktreeBranch');
-  if (!branch) return null;
+  if (!branch) return { directory, mode: 'none', path: null, branch: null };
   // Older links carried the worktree itself as `directory`; keep them working
   // — the normalisation effect moves the chip onto the project once the daemon
   // reports the repo's main path.
@@ -413,8 +418,8 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
   // &worktreePath=<worktree>&worktreeBranch=<branch>`; we land on the project's
   // folder with that worktree preselected instead of "current branch". The
   // folder chip is the project, never the worktree (`directory` is normalised
-  // that way below too). Consumed once (see the clear effect below), so a later
-  // directory change falls back to the normal "none" default. An older link
+  // that way below too). Consumed once (see the worktree effect below), so a
+  // later directory change goes back to the last pick. An older link
   // that put the worktree itself in `directory` (no `worktreePath`) is handled
   // by the normalisation effect once the daemon reports the repo's main path.
   const pendingWorktreeRef = useRef<PendingWorktreePreselect | null>(
@@ -459,16 +464,6 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
   // `${taskId}:${machineId}` pairs whose project folder has already been
   // applied — see the resolution effect below.
   const appliedTaskDirectoriesRef = useRef<Set<string>>(new Set());
-  // Persisted setup restore (machine/dir already handled inline; these carry the
-  // one-shot worktree + task restores):
-  //  - a persisted worktree can't be applied until its machine+directory land,
-  //    so it's armed here in loadMachines and consumed by the clear/restore
-  //    effect once they match (mirrors pendingWorktreeRef for the sidebar link);
-  //  - restoredTaskId dedupes the persisted-task fetch to one shot and lets the
-  //    async result bail if the user has since picked/cleared a task.
-  const pendingWorktreeRestoreRef = useRef<
-    { machineId: string; directory: string; mode: WorktreeMode; path: string | null; branch: string | null } | null
-  >(null);
   const restoredTaskIdRef = useRef<string | null>(null);
   // Gates the reactive setup-persist effect: stays false until the first machine
   // load restores machine+directory, so we never overwrite the stored setup with
@@ -495,9 +490,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
   // at once in a browser; links wait for it in the app.
   const { id: localMachineId, resolved: localMachineResolved } = useLocalMachineId();
   const daemonState = useDaemonCloudState();
-  // Worktree selection (only when the machine advertises worktree support).
-  // `none` keeps today's spawn-in-directory behavior.
-  const [worktreeMode, setWorktreeMode] = useState<WorktreeMode>('none');
+  const [pickedWorktreeMode, setPickedWorktreeMode] = useState<WorktreeMode>('none');
   const [selectedWorktreePath, setSelectedWorktreePath] = useState<string | null>(null);
   // Branch of the selected existing worktree, for the chip label (the path
   // basename is just the repo name, so it can't stand in for the branch).
@@ -537,6 +530,13 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
   // subfolder carried into a worktree at spawn. Null until fetched, and for a
   // plain folder.
   const [repoListing, setRepoListing] = useState<WorktreeListing | null>(null);
+  // Whether the selected folder is a git repo — gates the worktree chip, since
+  // worktrees are meaningless in a plain folder. `null` means unknown (offline
+  // machine or a failed probe) and keeps the chip visible, so a transport
+  // hiccup can't strip the option off a real repo. The previous answer is held
+  // while a probe is in flight so the chip doesn't blink when moving between
+  // two non-repo folders.
+  const [isGitRepo, setIsGitRepo] = useState<boolean | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -633,6 +633,9 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
   }, []);
 
   const currentMachine = machines.find((m) => m.machine_id === selectedMachineId) || null;
+  const worktreesSupported = !!currentMachine && machineSupportsWorktree(currentMachine);
+  const worktreesOffered = worktreesSupported && isGitRepo !== false;
+  const worktreeMode = worktreesOffered ? pickedWorktreeMode : 'none';
 
   // Map the worktree selection onto the spawn directory + optional param.
   // The folder's part below the repo root (a monorepo session at
@@ -1124,31 +1127,17 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
         const restoredDirectory =
           pendingDirectory ?? persistedDirectory ?? defaultDirectoryOf(preferredMachine);
         setDirectory(restoredDirectory);
-        // Only when the persisted directory is what we actually restored (no
-        // link override) do we carry its worktree + task context:
+        // The restored folder wins over the persisted task's: count the task's
+        // as applied, so the task→project-directory effect leaves this one
+        // alone.
         if (
           !pendingDirectory &&
           !projectLinked &&
           persistedDirectory !== undefined &&
-          restoredDirectory === persistedDirectory
+          restoredDirectory === persistedDirectory &&
+          persisted.lastTaskId
         ) {
-          // Arm the worktree restore for the clear/restore effect to apply once
-          // machine+directory match (skipped for a plain 'none' selection).
-          if (persisted.lastWorktree && persisted.lastWorktree.mode !== 'none') {
-            pendingWorktreeRestoreRef.current = {
-              machineId: preferredMachine.machine_id,
-              directory: restoredDirectory,
-              mode: persisted.lastWorktree.mode as WorktreeMode,
-              path: persisted.lastWorktree.path ?? null,
-              branch: persisted.lastWorktree.branch ?? null,
-            };
-          }
-          // Mark the persisted task's folder as already-applied so the
-          // task→project-directory effect leaves the restored directory alone
-          // (the user's explicit last directory is authoritative).
-          if (persisted.lastTaskId) {
-            appliedTaskDirectoriesRef.current.add(`${persisted.lastTaskId}:${preferredMachine.machine_id}`);
-          }
+          appliedTaskDirectoriesRef.current.add(`${persisted.lastTaskId}:${preferredMachine.machine_id}`);
         }
         hydratedRef.current = true;
       } else {
@@ -1480,40 +1469,23 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
     clearAnnotationHandoff(draftKey);
   }, [draftKey]);
 
-  // A worktree selection is tied to a specific machine + directory; clear it
-  // whenever either changes so a stale path can't carry into a different repo.
-  // Exception: a pending preselection from the sidebar's per-worktree "+" — when
-  // the directory it targets first lands, apply it instead of clearing (consumed
-  // once so subsequent directory edits clear normally).
-  useEffect(() => {
-    // A typed name belongs to one repo as much as a path does — every branch
-    // below starts it over.
+  // `linksFollowed`: a link to the folder already open changes neither machine
+  // nor folder. A layout effect, so the chip doesn't flash another choice on the
+  // way.
+  const [linksFollowed, setLinksFollowed] = useState(0);
+  useLayoutEffect(() => {
+    // A typed name belongs to one repo as much as a path does.
     setNewWorktreeName('');
     const preselect = pendingWorktreeRef.current;
-    if (preselect && preselect.directory === directory) {
-      pendingWorktreeRef.current = null;
-      setWorktreeMode(preselect.mode);
-      setSelectedWorktreePath(preselect.path);
-      setSelectedWorktreeBranch(preselect.branch);
-      return;
-    }
-    // A persisted worktree restore (armed in loadMachines) applies once its
-    // machine+directory land; any other change falls through to the clear below.
-    const restore = pendingWorktreeRestoreRef.current;
-    if (restore && restore.machineId === selectedMachineId && restore.directory === directory) {
-      pendingWorktreeRestoreRef.current = null;
-      setWorktreeMode(restore.mode);
-      setSelectedWorktreePath(restore.path);
-      setSelectedWorktreeBranch(restore.branch);
-      return;
-    }
-    // Non-matching machine/directory change: drop any armed restore so a stale
-    // one can't fire if the user later returns to that exact path.
-    pendingWorktreeRestoreRef.current = null;
-    setWorktreeMode('none');
-    setSelectedWorktreePath(null);
-    setSelectedWorktreeBranch(null);
-  }, [selectedMachineId, directory]);
+    const linked = preselect?.directory === directory ? preselect : null;
+    if (linked) pendingWorktreeRef.current = null;
+    const choice =
+      linked ??
+      rememberedWorktree(loadPersistedSelection().lastWorktree, selectedMachineId, directory);
+    setPickedWorktreeMode(choice.mode);
+    setSelectedWorktreePath(choice.path);
+    setSelectedWorktreeBranch(choice.branch);
+  }, [selectedMachineId, directory, linksFollowed]);
 
   // Re-apply the sidebar's per-project / per-worktree "+" link when it changes
   // while this page is ALREADY mounted. On a fresh navigation, loadMachines
@@ -1524,8 +1496,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
   // already spent, so without this the URL changes and the chips don't. We
   // re-arm the same pendingWorktreeRef the mount path uses, then set the
   // directory (and the machine the link names, in the same render); the
-  // worktree clear/restore effect above fires on that change and applies the
-  // branch (or resets to `none` for a plain project link) in step.
+  // worktree effect above applies the link's checkout in step.
   //
   // `appliedDirectoryLinkRef` is seeded with the mount-time link so this skips
   // what loadMachines already applied, and dedupes repeat clicks of the same
@@ -1560,6 +1531,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
       persistSelection({ machineId: machineIdParam });
     }
     setDirectory(directoryParam);
+    setLinksFollowed((n) => n + 1);
   }, [
     directoryParam,
     directoryLinkKey,
@@ -1592,6 +1564,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
       selectedMachineId,
     ]);
     if (choice) startProjectOn(project, choice);
+    setLinksFollowed((n) => n + 1);
   }, [
     projectIdParam,
     directoryParam,
@@ -1604,9 +1577,9 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
     startProjectOn,
   ]);
 
-  // Persist the machine/directory/worktree setup whenever it changes, so it is
-  // restored on the next visit (agent + per-agent config persist separately via
-  // updateField/switchAgent; task persists in its own handlers). Gated on
+  // Persist the machine/directory setup whenever it changes, so it is restored
+  // on the next visit (agent + per-agent config persist separately via
+  // updateField/switchAgent; task and worktree in their own handlers). Gated on
   // hydration so the empty pre-load state never overwrites the stored setup, and
   // `savePersistedSelection` merges so this leaves the agent fields untouched.
   useEffect(() => {
@@ -1618,12 +1591,8 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
     savePersistedSelection({
       lastMachineId: selectedMachineId,
       lastDirectory: directory,
-      lastWorktree:
-        worktreeMode === 'none'
-          ? undefined
-          : { mode: worktreeMode, path: selectedWorktreePath, branch: selectedWorktreeBranch },
     });
-  }, [inUse, selectedMachineId, directory, worktreeMode, selectedWorktreePath, selectedWorktreeBranch]);
+  }, [inUse, selectedMachineId, directory]);
 
   // ⌘L (Ctrl+L on Windows) focuses the prompt — same shortcut the chat page
   // uses (desktop only; rebindable in Settings → Keyboard shortcuts). Capture
@@ -2297,13 +2266,6 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
   // Current branch of the selected directory (worktree chip label). Best
   // effort: offline machine / not a repo / RPC error just keeps the fallback.
   const [currentBranch, setCurrentBranch] = useState<string | null>(null);
-  // Whether that directory is a git repo — gates the worktree chip, since
-  // worktrees are meaningless in a plain folder. `null` means unknown (offline
-  // machine or a failed probe) and keeps the chip visible, so a transport
-  // hiccup can't strip the option off a real repo. The previous answer is held
-  // while a probe is in flight so the chip doesn't blink when moving between
-  // two non-repo folders.
-  const [isGitRepo, setIsGitRepo] = useState<boolean | null>(null);
   useEffect(() => {
     setCurrentBranch(null);
     const cwd = directory.trim();
@@ -2335,7 +2297,6 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
   // worktree popover refetches on open for its own list). Only meaningful on
   // a daemon with worktree support; a plain folder or an old daemon leaves it
   // null and every consumer below degrades to today's behaviour.
-  const worktreesSupported = !!currentMachine && machineSupportsWorktree(currentMachine);
   useEffect(() => {
     setRepoListing(null);
     const cwd = directory.trim();
@@ -2360,8 +2321,8 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
   // the repo's linked worktrees, move the chip onto the repo's main checkout —
   // at the same subfolder — with that worktree selected. The folder chip is
   // the project; the checkout is the worktree chip's job. Arms the same
-  // preselect the sidebar link uses, so the clear/restore effect applies the
-  // worktree once the new directory lands instead of resetting it.
+  // preselect the sidebar link uses, so the worktree effect applies it once the
+  // new directory lands.
   useEffect(() => {
     if (!repoListing?.mainPath) return;
     const cwd = directory.trim();
@@ -2394,10 +2355,32 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
         canonicalPath(w.path, machineHomeDir) === canonicalPath(selectedWorktreePath, machineHomeDir),
     );
     if (stillThere) return;
-    setWorktreeMode('none');
+    setPickedWorktreeMode('none');
     setSelectedWorktreePath(null);
     setSelectedWorktreeBranch(null);
   }, [repoListing, worktreeMode, selectedWorktreePath, machineHomeDir]);
+
+  // The one place a choice is remembered from: what a link or a typed worktree
+  // folder preselects is for that session only.
+  const pickWorktree = (
+    mode: WorktreeMode,
+    path: string | null,
+    branch?: string | null,
+    name?: string,
+  ) => {
+    setPickedWorktreeMode(mode);
+    setSelectedWorktreePath(path);
+    setSelectedWorktreeBranch(branch || null);
+    setNewWorktreeName(mode === 'new' ? (name ?? '') : '');
+    savePersistedSelection({
+      lastWorktree:
+        mode === 'existing'
+          ? { mode, path, branch: branch || null, machineId: selectedMachineId, directory }
+          : mode === 'new'
+            ? { mode }
+            : undefined,
+    });
+  };
 
   const modelEntries = activeAgentDef?.models?.length ? pickerModels(activeAgentDef, sessionConfig.model) : null;
   // Catalog agents (static + the machine's cached extras synthesized into
@@ -2783,7 +2766,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
               </button>
             </DirectoryPickerPopover>
 
-            {currentMachine && machineSupportsWorktree(currentMachine) && isGitRepo !== false && (
+            {worktreesOffered && (
               <WorktreePickerPopover
                 machineId={selectedMachineId}
                 cwd={directory}
@@ -2791,12 +2774,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
                 selectedPath={selectedWorktreePath}
                 nameSupported={machineSupportsWorktreeName(currentMachine)}
                 newName={newWorktreeName}
-                onSelect={(m, path, branch, name) => {
-                  setWorktreeMode(m);
-                  setSelectedWorktreePath(path);
-                  setSelectedWorktreeBranch(branch || null);
-                  setNewWorktreeName(m === 'new' ? (name ?? '') : '');
-                }}
+                onSelect={pickWorktree}
                 side="top"
                 disabled={!api || !isOnline || !directory.trim()}
               >

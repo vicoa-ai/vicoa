@@ -6,14 +6,17 @@ import { Plus } from 'lucide-react';
     worktree to preselect in its own fields (as `directory`, a removed worktree
     would leave a dangling project behind); or a project, whose machine and
     folder the new-session page picks (`pickProjectMachine`), with the machine
-    of its newest session as a hint. */
+    of its newest session as a hint.
+
+    A folder means the checkout in it, unless `worktree` says otherwise: `new`
+    for a new worktree, `last` for whatever was picked last. */
 export type NewSessionTarget =
   | {
       directory: string;
       machineId?: string | null;
       worktreePath?: string;
       worktreeBranch?: string;
-      newWorktree?: boolean;
+      worktree?: 'new' | 'last';
     }
   | { projectId: string; recentMachineId?: string | null };
 
@@ -33,7 +36,7 @@ export function newSessionParams(target: NewSessionTarget): URLSearchParams {
   if (target.machineId) params.set('machineId', target.machineId);
   if (target.worktreePath) params.set('worktreePath', target.worktreePath);
   if (target.worktreeBranch) params.set('worktreeBranch', target.worktreeBranch);
-  if (target.newWorktree) params.set('worktree', 'new');
+  if (target.worktree) params.set('worktree', target.worktree);
   return params;
 }
 

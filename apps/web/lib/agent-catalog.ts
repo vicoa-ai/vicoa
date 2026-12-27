@@ -759,15 +759,15 @@ export function sessionConfigSummaryRows(catalog: AgentCatalog, config: SessionC
 const PERSIST_KEY_V2 = "vicoa:last-remote-session-selection-v2";
 const PERSIST_KEY_V1 = "vicoa:last-remote-session-selection";
 
-/** Worktree selection remembered for `lastMachineId` + `lastDirectory`.
- * `mode` is a `WorktreeMode` string ('none' is never stored — a none selection
- * clears the field). Kept loosely typed here so this leaf module stays free of
- * a worktree-selection import. */
-export interface PersistedWorktree {
-  mode: string;
-  path?: string | null;
-  branch?: string | null;
-}
+export type PersistedWorktree =
+  | { mode: 'new' }
+  | {
+      mode: 'existing';
+      path: string | null;
+      branch: string | null;
+      machineId?: string;
+      directory?: string;
+    };
 
 export interface PersistedSelection {
   lastMachineId?: string;
@@ -776,8 +776,6 @@ export interface PersistedSelection {
   /** Working directory last used with `lastMachineId`; restored only when that
    * machine is re-selected, else the machine's own default stands. */
   lastDirectory?: string;
-  /** Worktree last used with `lastMachineId` + `lastDirectory`; restored only
-   * when both still match, since a worktree path is repo-specific. */
   lastWorktree?: PersistedWorktree;
   /** Task chip last selected (web only); restored on mount, cleared on submit. */
   lastTaskId?: string;
