@@ -153,7 +153,7 @@ function compile(gl: WebGLRenderingContext, type: number, source: string): WebGL
   return gl.getShaderParameter(shader, gl.COMPILE_STATUS) ? shader : null;
 }
 
-/** Renderers that draw on the CPU: a virtual machine, a remote desktop, acceleration switched off. */
+/** Reported on a virtual machine, over remote desktop, or with acceleration switched off. */
 const CPU_RENDERER = /swiftshader|llvmpipe|softpipe|basic render/i;
 
 function drawsOnCpu(gl: WebGLRenderingContext): boolean {
@@ -164,7 +164,7 @@ function drawsOnCpu(gl: WebGLRenderingContext): boolean {
 type Painter = {
   onCpu: boolean;
   paint: (values: number[], seconds: number, east?: number) => void;
-  /** Waits until what was painted is drawn. WebGL only queues it; reading a pixel back waits. */
+  /** WebGL only queues a draw; reading a pixel back waits for it. */
   finish: () => void;
   dispose: () => void;
 };
@@ -222,16 +222,14 @@ function createPainter(canvas: HTMLCanvasElement, rise: number): Painter | null 
 const FRAME_MS = 1000 / 30;
 /** A weak GPU can take longer than this for one frame, and scrolling and clicks wait for it. */
 const SLOW_MS = FRAME_MS / 2;
-/** Slow frames in a row, from the first one on, that stop the clouds. */
-const SLOW_FRAMES = 3;
+const TRIAL_FRAMES = 3;
 /** A larger panel is drawn smaller and stretched; clouds and haze hide it. */
 const MAX_PIXELS = 1_200_000;
 const MAX_PIXELS_ON_CPU = 300_000;
 /** Share of the remaining way covered per frame when the hour changes. */
 const GLIDE = 0.055;
 
-/** Calls `start` once: the page has loaded, the browser is idle, and `box` is on screen or a screen away. */
-function whenNeeded(box: Element, start: () => void): () => void {
+function onceLoadedAndNear(box: Element, start: () => void): () => void {
   const near = new IntersectionObserver(
     (entries) => {
       if (!entries.some((entry) => entry.isIntersecting)) return;
@@ -260,7 +258,6 @@ function whenNeeded(box: Element, start: () => void): () => void {
   };
 }
 
-/** Puts a moving sky in `box`. `target` holds the numbers of the hour to glide to. */
 function startSky(box: HTMLElement, rise: number, target: { readonly current: number[] }) {
   // Made here rather than rendered: a canvas whose context was given up on
   // unmount can't hand out a new one, and dev mounts every effect twice.
@@ -277,16 +274,19 @@ function startSky(box: HTMLElement, rise: number, target: { readonly current: nu
   let last = 0;
   let visible = false;
   let slowFrames = 0;
-  let timing = !still;
+  let onTrial = !still;
 
   const paint = () => {
     const start = performance.now();
     painter.paint(values, last / 1000);
-    if (!timing) return;
+    if (!onTrial) return;
     painter.finish();
-    slowFrames = performance.now() - start > SLOW_MS ? slowFrames + 1 : 0;
-    timing = slowFrames > 0 && slowFrames < SLOW_FRAMES;
-    if (slowFrames === SLOW_FRAMES) still = true;
+    if (performance.now() - start <= SLOW_MS) {
+      onTrial = false;
+    } else if (++slowFrames === TRIAL_FRAMES) {
+      onTrial = false;
+      still = true;
+    }
   };
   const arrive = () => {
     if (!still || values.every((value, i) => value === target.current[i])) return;
@@ -358,7 +358,7 @@ export function Sky({
   useEffect(() => {
     const box = boxRef.current;
     if (!box) return;
-    const cancel = whenNeeded(box, () => {
+    const cancel = onceLoadedAndNear(box, () => {
       sky.current = startSky(box, rise, target);
     });
     return () => {
@@ -405,7 +405,7 @@ export function SkyStill({ hour, east = 0, className }: { hour: SkyHourId; east?
       shared.painter.paint(flatten(SKY_HOURS[hour]), 0, east);
       picture.drawImage(shared.canvas, 0, 0);
     });
-    const cancel = whenNeeded(view, () => sizes.observe(view));
+    const cancel = onceLoadedAndNear(view, () => sizes.observe(view));
     return () => {
       cancel();
       sizes.disconnect();

@@ -3,12 +3,9 @@ import { useLayoutEffect, useRef, type RefObject } from 'react';
 const GLIDE: KeyframeAnimationOptions = { duration: 500, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' };
 
 /**
- * The side panel takes or gives up its room in one step, and what that moved
- * glides over with `transform`. A width that changes on every frame would count
- * each of them as layout shift (CLS).
- *
- * `data-glide` names what an element stands by: the panel's `edge`, or the
- * `middle` of the chat, which goes half as far.
+ * Glides what the side panel moved with `transform`: animating its width would
+ * count every frame as layout shift (CLS). `data-glide="edge"` moves with the
+ * panel; `"middle"` is centred beside it and moves half as far.
  */
 export function usePanelGlide(ref: RefObject<HTMLElement | null>, panelKey: string): void {
   const room = useRef<number | null>(null);
