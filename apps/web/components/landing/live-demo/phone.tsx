@@ -63,6 +63,7 @@ function SessionsScreen({ state, dispatch }: SurfaceProps) {
                 <button
                   key={s.id}
                   type="button"
+                  data-tour={`session:${s.id}`}
                   onClick={() => dispatch({ type: 'open-session', id: s.id })}
                   className={cn('flex w-full items-center gap-3 rounded-[22px] px-3.5 py-3 text-left', CARD, TAP, s.id.startsWith('new-') && 'site-rise')}
                 >
@@ -91,7 +92,7 @@ function ChatScreen({ session, state, dispatch }: SurfaceProps & { session: Demo
   return (
     <>
       <div className="flex h-14 shrink-0 items-center gap-1 px-3">
-        <button type="button" aria-label="Back to sessions" onClick={() => dispatch({ type: 'open-phone', screen: 'sessions' })} className={cn(ROUND, TAP)}>
+        <button type="button" aria-label="Back to sessions" data-tour="back" onClick={() => dispatch({ type: 'open-phone', screen: 'sessions' })} className={cn(ROUND, TAP)}>
           <ChevronLeft className="size-6" />
         </button>
         <span className="min-w-0 flex-1 text-center">
@@ -119,12 +120,13 @@ function ChatScreen({ session, state, dispatch }: SurfaceProps & { session: Demo
         typing={state.typing?.field === 'message' ? state.typing.text : undefined}
         quotes={state.view === 'chat' ? state.quotes : undefined}
         onRemoveQuote={(index) => dispatch({ type: 'remove-quote', index })}
+        tour="send"
         className="mx-3 mb-8 rounded-[26px] border-black/[0.08] px-4 pb-2.5 pt-3.5 text-[15.5px] dark:border-white/10 dark:bg-[#1f2730]"
         controls={
           <span className="flex flex-1 items-center gap-0.5">
             <Plus aria-hidden className="mr-2 size-5" />
             <Settings aria-hidden className="mr-1 size-5" />
-            <button type="button" aria-label="Files and changes" onClick={() => dispatch({ type: 'open-phone', screen: 'changes' })} className={cn(ROUND, TAP)}>
+            <button type="button" aria-label="Files and changes" data-tour="changes" onClick={() => dispatch({ type: 'open-phone', screen: 'changes' })} className={cn(ROUND, TAP)}>
               <Folder className="size-5" />
             </button>
             <UsageRing pct={38} size={18} />
@@ -215,7 +217,7 @@ function WorkspaceScreen({ worktree, state, dispatch }: SurfaceProps & { worktre
       <div className="flex h-16 shrink-0 items-center gap-1 px-4 text-[15px]">
         {tab('files', 'Files')}
         {tab('changes', 'Changes')}
-        <button type="button" aria-label="Back to the chat" onClick={() => dispatch({ type: 'open-phone', screen: 'chat' })} className={cn('ml-auto flex size-10 items-center justify-center rounded-xl border border-foreground/15', TAP)}>
+        <button type="button" aria-label="Back to the chat" data-tour="close" onClick={() => dispatch({ type: 'open-phone', screen: 'chat' })} className={cn('ml-auto flex size-10 items-center justify-center rounded-xl border border-foreground/15', TAP)}>
           <X className="size-5" />
         </button>
       </div>
@@ -263,9 +265,9 @@ function TasksScreen({ state, dispatch }: SurfaceProps) {
                           <span className="truncate">{PROJECTS[task.project].name}</span>
                           <span className="flex gap-1.5 text-foreground">{task.labels.slice(0, 1).map((label) => <LabelChip key={label} label={label} tinted />)}</span>
                           <span className="ml-auto flex items-center">
-                            {session && <button type="button" aria-label={`Open the session for ${task.id}`} onClick={() => dispatch({ type: 'open-session', id: session.id })} className={cn('flex items-center gap-1.5 rounded-full px-1.5 py-1', TAP)}><AgentMark agent={session.agent} size={15} /><StatusMark status={session.status} time="" /></button>}
+                            {session && <button type="button" aria-label={`Open the session for ${task.id}`} data-tour={`open:${session.id}`} onClick={() => dispatch({ type: 'open-session', id: session.id })} className={cn('flex items-center gap-1.5 rounded-full px-1.5 py-1', TAP)}><AgentMark agent={session.agent} size={15} /><StatusMark status={session.status} time="" /></button>}
                             {status === 'todo' && (
-                              <button type="button" aria-label={`Start a session on ${task.id}`} onClick={() => dispatch({ type: 'assign', id: task.id, to: 'claude' })} className={cn('flex size-7 items-center justify-center rounded-full bg-foreground/10 text-foreground', TAP)}>
+                              <button type="button" aria-label={`Start a session on ${task.id}`} data-tour={`start:${task.id}`} onClick={() => dispatch({ type: 'assign', id: task.id, to: 'claude' })} className={cn('flex size-7 items-center justify-center rounded-full bg-foreground/10 text-foreground', TAP)}>
                                 <Play className="size-3.5" />
                               </button>
                             )}
@@ -328,7 +330,7 @@ function Notice({ state, dispatch }: SurfaceProps) {
   return (
     <button
       type="button"
-      data-tour="notice"
+      data-tour="phone:notice"
       onClick={() => dispatch({ type: 'open-session', id: session.id })}
       className={cn(
         'absolute inset-x-2.5 z-20 flex cursor-pointer items-center gap-2.5 rounded-[22px] px-3 py-2.5 text-left backdrop-blur-2xl',
@@ -378,7 +380,7 @@ function LockScreen({ state, dispatch }: SurfaceProps) {
 /** Drawn at real phone size and scaled by `--fit`. `--crop` is how much of the bottom is cut off; content stays clear of it. */
 function PhoneFrame({ label, className, children }: { label: string; className?: string; children: ReactNode }) {
   return (
-    <div role="region" aria-label={label} className={cn('h-[calc(868px*var(--fit))] w-[calc(414px*var(--fit))]', className)}>
+    <div role="region" aria-label={label} data-phone className={cn('h-[calc(868px*var(--fit))] w-[calc(414px*var(--fit))]', className)}>
       <div className="site-app relative h-[868px] w-[414px] origin-top-left scale-(--fit) text-left text-foreground">
         {['-left-[3px] top-[150px] h-8', '-left-[3px] top-[205px] h-16', '-left-[3px] top-[283px] h-16', '-right-[3px] top-[235px] h-24'].map((place) => (
           <span key={place} aria-hidden className={cn('absolute w-1.5 rounded-full bg-linear-to-b from-zinc-300 via-zinc-500 to-zinc-300', place)} />

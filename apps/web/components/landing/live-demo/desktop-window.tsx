@@ -671,7 +671,7 @@ function NewSessionPane({ state, dispatch }: SurfaceProps) {
 }
 
 /** Laid out at the app's own sizes, then drawn at `--fit` of them. */
-export function DesktopWindow({ state, dispatch, className }: SurfaceProps & { className?: string }) {
+export function DesktopWindow({ state, dispatch, inert, className }: SurfaceProps & { inert?: boolean; className?: string }) {
   const session = state.sessions.find((s) => s.id === state.activeId) ?? state.sessions[0];
   const task = state.tasks.find((t) => t.id === state.taskId);
   const ref = useRef<HTMLDivElement>(null);
@@ -679,9 +679,10 @@ export function DesktopWindow({ state, dispatch, className }: SurfaceProps & { c
   return (
     <div
       ref={ref}
+      inert={inert}
       role="region"
       aria-label="Interactive demo of the Vicoa desktop app"
-      className={cn('relative overflow-hidden rounded-xl border border-black/20 bg-surface-canvas shadow-[0_40px_90px_-30px_rgb(3_8_30/0.75)] [--fit:0.78] xl:[--fit:0.86] dark:border-white/15', className)}
+      className={cn('relative overflow-hidden rounded-xl border border-black/20 max-md:rounded-md bg-surface-canvas shadow-[0_40px_90px_-30px_rgb(3_8_30/0.75)] [--fit:0.28] sm:[--fit:0.5] md:[--fit:0.78] xl:[--fit:0.86] dark:border-white/15', className)}
     >
       <div className="site-app @container absolute left-0 top-0 flex h-[calc(100%/var(--fit))] w-[calc(100%/var(--fit))] origin-top-left scale-(--fit) text-left text-xs text-foreground">
         <Sidebar state={state} dispatch={dispatch} />
