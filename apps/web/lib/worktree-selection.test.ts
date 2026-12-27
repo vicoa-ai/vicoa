@@ -4,6 +4,7 @@ import {
   isManagedWorktreePath,
   machineSupportsWorktree,
   machineSupportsWorktreeName,
+  rememberedWorktree,
   resolveWorktreeSpawn,
   validateWorktreeName,
   worktreeSourceRepo,
@@ -90,6 +91,47 @@ describe('validateWorktreeName', () => {
     ]) {
       expect(validateWorktreeName(bad), bad).not.toBeNull();
     }
+  });
+});
+
+describe('rememberedWorktree', () => {
+  const none = { mode: 'none', path: null, branch: null };
+  const feature = {
+    mode: 'existing' as const,
+    path: '/u/vicoa/workspaces/app-worktrees/feat/app',
+    branch: 'feat',
+    machineId: 'laptop',
+    directory: '~/app',
+  };
+
+  it('is the current branch when nothing was picked', () => {
+    expect(rememberedWorktree(undefined, 'laptop', '~/app')).toEqual(none);
+  });
+
+  it('keeps "New worktree" in every folder and on every machine', () => {
+    const picked = { mode: 'new', path: null, branch: null };
+    expect(rememberedWorktree({ mode: 'new' }, 'laptop', '~/app')).toEqual(picked);
+    expect(rememberedWorktree({ mode: 'new' }, 'server', '/srv/other')).toEqual(picked);
+  });
+
+  it('is the current branch while no folder is chosen', () => {
+    expect(rememberedWorktree({ mode: 'new' }, 'laptop', '')).toEqual(none);
+  });
+
+  it('keeps an existing worktree only in the folder it was picked in', () => {
+    expect(rememberedWorktree(feature, 'laptop', '~/app')).toEqual({
+      mode: 'existing',
+      path: feature.path,
+      branch: 'feat',
+    });
+    expect(rememberedWorktree(feature, 'laptop', '~/other')).toEqual(none);
+    expect(rememberedWorktree(feature, 'server', '~/app')).toEqual(none);
+  });
+
+  it('ignores a stored worktree that doesn\u2019t say which folder it was picked in', () => {
+    expect(
+      rememberedWorktree({ mode: 'existing', path: feature.path, branch: 'feat' }, 'laptop', '~/app'),
+    ).toEqual(none);
   });
 });
 

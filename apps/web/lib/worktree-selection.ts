@@ -7,11 +7,36 @@
  * `plans/todos/vicoa-app-worktree.md`.
  */
 
+import type { PersistedWorktree } from '@/lib/agent-catalog';
 import { isWindowsPath, joinSubpath } from '@/lib/project-paths';
 import { toAbsolutePath } from '@/lib/utils';
 
 /** How a new session relates to a git worktree. */
 export type WorktreeMode = 'none' | 'new' | 'existing';
+
+export type WorktreeChoice =
+  | { mode: 'none' | 'new'; path: null; branch: null }
+  | { mode: 'existing'; path: string; branch: string | null };
+
+/** The last pick, where it still applies: "New worktree" is a way of working, so
+ *  it holds in every project; an existing worktree belongs to one repo, so only
+ *  in the folder it was picked in. */
+export function rememberedWorktree(
+  last: PersistedWorktree | undefined,
+  machineId: string,
+  directory: string,
+): WorktreeChoice {
+  if (last?.mode === 'new' && directory) return { mode: 'new', path: null, branch: null };
+  if (
+    last?.mode === 'existing' &&
+    last.path &&
+    last.machineId === machineId &&
+    last.directory === directory
+  ) {
+    return { mode: 'existing', path: last.path, branch: last.branch };
+  }
+  return { mode: 'none', path: null, branch: null };
+}
 
 type MetadataShape = {
   metadata?: Record<string, unknown> | null;

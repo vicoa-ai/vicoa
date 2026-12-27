@@ -58,6 +58,7 @@ import {
   fileableProjects,
   sessionProjectChoices,
 } from '@/components/dashboard/session-project-choices';
+import { loadPersistedSelection } from '@/lib/agent-catalog';
 import { NewSessionButton, newSessionHref } from '@/components/dashboard/new-session-button';
 import { WorktreeSubGroupHeader } from '@/components/dashboard/worktree-sub-group-header';
 import { MachineBadge } from '@/components/dashboard/machine-badge';
@@ -261,6 +262,7 @@ interface ImportTarget {
 interface NewSessionStart {
   workspaceFolders: readonly MachineFolder[];
   fallbackHref: string;
+  followsLastWorktreePick?: boolean;
 }
 
 interface SessionRowOptions {
@@ -309,7 +311,7 @@ function leaveWorktree({ machineId, repoDir, path, homeDir }: WorktreeToRemove):
   leaveWorkspacesIn(
     { machineId, path: canonicalPath(path, homeDir) },
     repoDir
-      ? newSessionHref({ directory: repoDir, machineId, newWorktree: true })
+      ? newSessionHref({ directory: repoDir, machineId, worktree: 'new' })
       : '/dashboard/sessions/new',
   );
 }
@@ -1491,8 +1493,12 @@ export function SidebarSessions({
   // Not `openSession`: the new chat is what shows, so the session the workspace
   // opens through was not looked at and keeps its blue dot.
   const startSession = useCallback(
-    ({ workspaceFolders, fallbackHref }: NewSessionStart) => {
-      const session = sessionForNewChat(recentInstances, workspaceFolders, machineRows ?? [], Date.now());
+    ({ workspaceFolders, fallbackHref, followsLastWorktreePick = false }: NewSessionStart) => {
+      // A new worktree has no workspace to open a chat in yet.
+      const inNewWorktree = followsLastWorktreePick && loadPersistedSelection().lastWorktree?.mode === 'new';
+      const session = inNewWorktree
+        ? null
+        : sessionForNewChat(recentInstances, workspaceFolders, machineRows ?? [], Date.now());
       if (!session) {
         go(fallbackHref);
         return;
@@ -1587,8 +1593,9 @@ export function SidebarSessions({
         const directory = linked ?? fallback;
         if (!directory) return null;
         return {
-          fallbackHref: newSessionHref({ directory, machineId }),
+          fallbackHref: newSessionHref({ directory, machineId, worktree: 'last' }),
           workspaceFolders: [{ machineId, path: directory }],
+          followsLastWorktreePick: true,
         };
       };
       const projectStart = (directory: string | null, machineId: string | null): NewSessionStart | null => {
@@ -1597,11 +1604,13 @@ export function SidebarSessions({
           return {
             fallbackHref: newSessionHref({ projectId: key, recentMachineId: instances[0]?.machine_id }),
             workspaceFolders: dbProject.directories.map((d) => ({ machineId: d.machine_id, path: d.local_path })),
+            followsLastWorktreePick: true,
           };
         }
         return {
-          fallbackHref: newSessionHref({ directory, machineId }),
+          fallbackHref: newSessionHref({ directory, machineId, worktree: 'last' }),
           workspaceFolders: machineId ? [{ machineId, path: directory }] : [],
+          followsLastWorktreePick: true,
         };
       };
       const notSplit = {

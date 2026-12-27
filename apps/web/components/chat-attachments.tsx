@@ -3,6 +3,7 @@
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
 import { File as FileIcon } from 'lucide-react';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+import { cn } from '@/lib/utils';
 
 /** Shape of one entry in message_metadata.attachments (stamped by the backend). */
 export interface ChatAttachmentMeta {
@@ -31,6 +32,21 @@ export function extractChatAttachments(metadata: unknown): ChatAttachmentMeta[] 
 const INLINE_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp']);
 function isImageAttachment(meta: ChatAttachmentMeta): boolean {
   return !meta.mime_type || INLINE_IMAGE_TYPES.has(meta.mime_type);
+}
+
+/** As wide as a file's card (`w-60`). */
+const THUMBNAIL_MAX = { width: 240, height: 200 };
+
+export function thumbnailSize(
+  width: number | undefined,
+  height: number | undefined,
+): { width: number; height: number } | null {
+  if (!width || !height) return null;
+  const scale = Math.min(1, THUMBNAIL_MAX.width / width, THUMBNAIL_MAX.height / height);
+  return {
+    width: Math.max(1, Math.round(width * scale)),
+    height: Math.max(1, Math.round(height * scale)),
+  };
 }
 
 export function formatFileSize(bytes: number): string {
@@ -68,59 +84,67 @@ export function AttachmentUrlProvider({
   return <AttachmentUrlContext.Provider value={value}>{children}</AttachmentUrlContext.Provider>;
 }
 
-/**
- * Attachments inside a chat bubble. Images load through the cookie-authenticated
- * /api/attachments/[id] proxy (or whatever `AttachmentUrlProvider` says) and
- * open a lightbox on click; other files render as a downloadable chip.
- */
+/** A user message's images, then its files: each a surface of its own, with no
+ *  bubble around it. */
 export function ChatAttachments({ attachments }: { attachments: ChatAttachmentMeta[] }) {
   const [lightboxId, setLightboxId] = useState<string | null>(null);
   const attachmentUrl = useContext(AttachmentUrlContext);
 
-  if (attachments.length === 0) return null;
+  const images = attachments.filter(isImageAttachment);
+  const files = attachments.filter((attachment) => !isImageAttachment(attachment));
 
   return (
     <>
-      <div className="flex flex-wrap gap-2 mb-1">
-        {attachments.map((attachment) =>
-          isImageAttachment(attachment) ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              key={attachment.id}
-              src={attachmentUrl(attachment.id)}
-              alt={attachment.filename ?? 'Image attachment'}
-              width={attachment.width}
-              height={attachment.height}
-              className="rounded-lg max-h-64 max-w-full w-auto object-contain cursor-zoom-in bg-muted-foreground/5"
-              loading="lazy"
-              onClick={() => setLightboxId(attachment.id)}
-            />
-          ) : (
+      {images.length > 0 && (
+        <div className="flex max-w-full flex-wrap items-start justify-end gap-2">
+          {images.map((image) => {
+            const size = thumbnailSize(image.width, image.height);
+            return (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                key={image.id}
+                src={attachmentUrl(image.id)}
+                alt={image.filename ?? 'Image attachment'}
+                width={size?.width}
+                height={size?.height}
+                className={cn(
+                  'box-content cursor-zoom-in rounded-xl border border-border bg-muted-foreground/5',
+                  !size && 'max-h-[200px] max-w-60',
+                )}
+                loading="lazy"
+                onClick={() => setLightboxId(image.id)}
+              />
+            );
+          })}
+        </div>
+      )}
+      {files.length > 0 && (
+        <div className="flex max-w-full flex-wrap justify-end gap-2">
+          {files.map((file) => (
             <a
-              key={attachment.id}
-              href={attachmentUrl(attachment.id)}
-              download={attachment.filename ?? undefined}
+              key={file.id}
+              href={attachmentUrl(file.id)}
+              download={file.filename ?? undefined}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex items-center gap-2 rounded-lg border border-foreground/15 bg-muted-foreground/5 px-3 py-2 max-w-[16rem] hover:bg-muted-foreground/10 transition-colors"
+              title={file.filename ?? undefined}
+              className="flex w-60 max-w-full cursor-pointer items-center gap-2.5 rounded-xl border border-border bg-user-bubble px-3 py-2 shadow-sm transition-colors hover:bg-muted"
             >
               <FileIcon className="h-4 w-4 flex-shrink-0 text-muted-foreground" />
               <span className="flex min-w-0 flex-col">
-                <span className="truncate text-xs font-medium">
-                  {attachment.filename ?? 'File'}
-                </span>
-                {attachment.size_bytes != null && (
+                <span className="truncate text-xs font-medium">{file.filename ?? 'File'}</span>
+                {file.size_bytes != null && (
                   <span className="text-[10px] text-muted-foreground">
-                    {formatFileSize(attachment.size_bytes)}
+                    {formatFileSize(file.size_bytes)}
                   </span>
                 )}
               </span>
             </a>
-          )
-        )}
-      </div>
+          ))}
+        </div>
+      )}
       <Dialog open={lightboxId !== null} onOpenChange={(open) => !open && setLightboxId(null)}>
-        <DialogContent className="max-w-[90vw] sm:max-w-[90vw] w-auto p-2 bg-background/95">
+        <DialogContent className="max-w-[90vw] sm:max-w-[90vw] w-max p-2 bg-background/95">
           <DialogTitle className="sr-only">Image attachment</DialogTitle>
           {lightboxId && (
             // eslint-disable-next-line @next/next/no-img-element
