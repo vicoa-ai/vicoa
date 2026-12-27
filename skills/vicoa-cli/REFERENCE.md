@@ -302,8 +302,6 @@ These run the agent in the current terminal (not part of the `session` group).
   on a daemon with `vicoa session start --agent codex --dir <path>` (above)
 - `vicoa --agent <name>` — any supported agent; `vicoa --help` lists the current
   set
-- `vicoa headless [--agent ...] [--prompt "..."]` — background, driven from the
-  web/mobile dashboard (no local TUI)
 - `vicoa daemon` — background daemon that accepts remote + scheduled spawns and
   registers this machine
 - `vicoa mcp` — MCP stdio server

@@ -41,9 +41,6 @@ vicoa session start --agent codex --dir .
 # Start OpenCode
 vicoa opencode
 
-# Run headless (controlled via web dashboard)
-vicoa headless
-
 # Authenticate
 vicoa --auth
 

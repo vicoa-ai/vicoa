@@ -1342,7 +1342,7 @@ def run_agent_default(args, unknown_args):
         print(
             f"Terminal (TUI) mode isn't available for '{agent}'. "
             f"Start a session from the Vicoa app or web dashboard, or run:\n"
-            f"  vicoa headless --agent {agent}",
+            f"  vicoa session start --agent {agent} --dir {shlex.quote(os.getcwd())}",
             file=sys.stderr,
         )
         sys.exit(1)
@@ -1545,11 +1545,6 @@ Examples:
   # Start a Codex session on this machine (continue it in the Vicoa app)
   vicoa session start --agent codex --dir .
 
-  # Start headless Claude (controlled via web dashboard)
-  vicoa headless
-  vicoa headless --prompt "Help me debug this codebase"
-  vicoa headless --permission-mode acceptEdits --allowed-tools Read,Write,Bash
-
   # Run MCP stdio server
   vicoa mcp
   vicoa mcp --git-diff
@@ -1605,11 +1600,9 @@ Examples:
         help="Disable all tools except the permission tool",
     )
 
-    # 'headless' subcommand
-    headless_parser = subparsers.add_parser(
-        "headless",
-        help="Run agent in headless mode (controlled via web dashboard)",
-    )
+    # What the daemon starts every session with. Left out of the help: a person
+    # or an agent starts one with `vicoa session start`.
+    headless_parser = subparsers.add_parser("headless")
     # Add the same global arguments to headless subcommand
     headless_parser.add_argument(
         "--api-key", help="API key for authentication (uses stored key if not provided)"
@@ -2789,6 +2782,9 @@ Examples:
     )
 
     # Parse arguments
+    listed = [name for name in subparsers.choices if name != "headless"]
+    subparsers.metavar = "{" + ",".join(listed) + "}"
+
     args, unknown_args = parser.parse_known_args()
 
     # Handle setting default agent before any further processing

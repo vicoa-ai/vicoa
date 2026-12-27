@@ -94,16 +94,6 @@ vicoa daemon
 
 Starting a session with `vicoa` auto-starts the daemon if it isn't already running (unless you pass `--no-daemon`). See [Start a Remote Session](/docs/start-remote-session) for the full remote-session walkthrough.
 
-### vicoa headless
-
-Start a background agent with no local terminal UI, driven entirely from the web or mobile dashboard.
-
-```bash
-vicoa headless --agent codex --prompt "Run the test suite and summarize failures"
-```
-
-> **`vicoa headless` vs `vicoa session start`:** `headless` starts a background agent **on this machine**, right here. [`vicoa session start`](#vicoa-session-start) asks the backend to spawn one on **any** of your registered machines (including this one) — the terminal equivalent of the dashboard's "New Session". Reach for `session start` to launch a session on a different box, or when you want the same machine/agent/model picker the apps use.
-
 ## vicoa ls
 
 List the active agent instances on the current machine, grouped by kind. This reads local OS processes — it only sees agents running on *this* box.
