@@ -33,6 +33,7 @@ from integrations.headless.acp_client import (
     ACPError,
     ACPMethodNotFound,
     ACPResponse,
+    ACPTimeoutError,
 )
 from integrations.headless.acp_handshake import (
     initialize_payloads,
@@ -106,6 +107,10 @@ _BACKGROUND_CONFIG_PATCH_WAIT_SECONDS = 10.0
 # How long an agent message waits for the POST that files a prewarmed session's
 # first prompt, so the reply is not filed above it (see ``_feed_adopted_prompt``).
 _ADOPTED_PROMPT_POST_WAIT_SECONDS = 15.0
+
+
+class ConversationRestoreTimeout(ACPError):
+    pass
 
 
 class ACPWrapperConfig(ABC):
@@ -198,7 +203,7 @@ class ACPWrapperBase(ABC):
 
     Subclasses may override:
     - handle_notification(): Agent-specific notification handling
-    - _prompt_timeout_seconds: Timeout for session/prompt requests
+    - _prompt_idle_timeout_seconds: How long a turn may go without a message
     - _prompt_cancel_grace_period_seconds: Grace period after cancellation
     - _hard_interrupt_fallback_delay_seconds: Delay before SIGINT fallback
     - _select_denied_permission_option(): Which option answers an unattended prompt
@@ -212,7 +217,8 @@ class ACPWrapperBase(ABC):
     # was only survivable because the timeout auto-*approved* (see
     # ``_select_denied_permission_option`` for why it no longer does).
     _permission_wait_timeout_minutes: int = 24 * 60
-    _prompt_timeout_seconds: float = 3600.0
+    _prompt_idle_timeout_seconds: float = 3600.0
+    _restore_idle_timeout_seconds: float = 120.0
     _prompt_cancel_grace_period_seconds: float = 10.0
     _hard_interrupt_fallback_delay_seconds: float = 0.0
     _permission_cancelled_option_id: str = "__vicoa_cancelled__"
@@ -282,8 +288,6 @@ class ACPWrapperBase(ABC):
         # Set when the session is closed from another client. Guards against a
         # racing in-flight turn re-opening the row after we were told to stop.
         self._stopping = False
-        # True only while ``session/load`` streams the prior conversation back
-        # at us; see _handle_session_update for why that must not be forwarded.
         self._replaying_session = False
         self.session_id: Optional[str] = None
         self.last_message_id: Optional[str] = None
@@ -515,6 +519,12 @@ class ACPWrapperBase(ABC):
         status-only FAILED row.
         """
         agent = self.config.agent_type
+        if isinstance(error, ConversationRestoreTimeout):
+            return (
+                f"{agent} couldn't start: it didn't finish loading the earlier "
+                f"conversation. The conversation is still there: send a message "
+                f"to try again."
+            )
         if self._is_auth_required_error(error):
             return (
                 f"{agent} couldn't start: it needs authentication. If you're "
@@ -930,33 +940,21 @@ class ACPWrapperBase(ABC):
         prompt_caps = agent_capabilities.get("promptCapabilities")
         return isinstance(prompt_caps, dict) and prompt_caps.get("image") is True
 
-    @staticmethod
-    def _read_load_session_capability(agent_capabilities: Any) -> bool:
-        """Whether the agent can reload a prior session.
-
-        Resume is gated on this rather than attempted blindly: an agent that
-        can't reload would answer ``session/load`` with an error, and falling
-        back to ``session/new`` there would hand the user a blank agent while
-        the UI still shows the old transcript. Silent context loss is worse
-        than no resume at all.
-
-        Accepts both shapes. The flat ``loadSession`` bool is the original
-        spec; newer agents (OpenCode 1.18 advertises both) also expose a nested
-        ``sessionCapabilities`` block. Reading only the flat flag would make
-        resume switch itself off silently the day an agent drops the legacy
-        key — a failure that looks like "resume just stopped working".
-        """
-        if not isinstance(agent_capabilities, dict):
-            return False
-        if agent_capabilities.get("loadSession") is True:
-            return True
-        session_caps = agent_capabilities.get("sessionCapabilities")
-        # Presence of the key is the signal; the spec carries options inside it.
-        return isinstance(session_caps, dict) and "resume" in session_caps
-
     @property
-    def supports_session_load(self) -> bool:
-        return self._read_load_session_capability(self.agent_capabilities)
+    def restore_methods(self) -> list[str]:
+        """The ACP methods this agent offers for reopening a session, best first.
+
+        ``session/resume`` only restores the agent's context; ``session/load``
+        also replays the whole conversation, which Vicoa already has.
+        """
+        session_caps = self.agent_capabilities.get("sessionCapabilities")
+        methods: list[str] = []
+        # Presence of the key is the signal; the spec carries options inside it.
+        if isinstance(session_caps, dict) and session_caps.get("resume") is not None:
+            methods.append("session/resume")
+        if self.agent_capabilities.get("loadSession") is True:
+            methods.append("session/load")
+        return methods
 
     def extra_session_params(self) -> Dict[str, Any]:
         """Agent-specific additions to the ``session/new`` params.
@@ -1004,18 +1002,21 @@ class ACPWrapperBase(ABC):
         whether a resumed session actually carries its history, which is the
         difference between resume working and quietly not working.
 
-        Never aborts bring-up: an agent that can't reload, a deleted session
-        file, or a schema change all degrade to a fresh session. The user's
-        transcript stays visible either way, so failing here would strand a
-        session that could still be used.
+        An agent that can't reload, a deleted session file, or a schema change
+        degrades to a fresh session: the transcript stays visible, so failing
+        would strand a session that could still be used. A restore timeout fails
+        bring-up instead: the conversation still exists, and its stored id is
+        kept for the next try.
         """
         acp_session_id = getattr(self.config, "acp_session_id", None)
         if acp_session_id:
             loaded = False
             try:
                 loaded = self.load_session(acp_session_id)
+            except ConversationRestoreTimeout:
+                raise
             except Exception as exc:
-                self.log(f"[WARNING] session/load raised, starting fresh: {exc}")
+                self.log(f"[WARNING] reopening raised, starting fresh: {exc}")
             if loaded:
                 return
             self.log(
@@ -1026,19 +1027,19 @@ class ACPWrapperBase(ABC):
         self.create_session()
 
     def load_session(self, acp_session_id: str) -> bool:
-        """Reload a prior conversation via ``session/load``.
+        """Reopen a prior conversation, trying each of ``restore_methods`` in order.
 
         Returns True when the agent restored it. False means the caller should
         fall back to ``session/new`` — but only in cases where no context was
         expected to survive, since the transcript stays visible either way.
         """
-        acp = self.acp
-        if not acp:
+        if not self.acp:
             raise ACPError("ACP client not started")
 
-        if not self.supports_session_load:
+        methods = self.restore_methods
+        if not methods:
             self.log(
-                f"[ACP] {self.config.agent_type} does not advertise loadSession; "
+                f"[ACP] {self.config.agent_type} can't reopen a session; "
                 "starting a fresh session"
             )
             return False
@@ -1050,36 +1051,14 @@ class ACPWrapperBase(ABC):
         }
         params.update(self.extra_session_params())
 
-        self.log(f"[ACP] Loading session (session/load): {acp_session_id}")
-        # Set before the request: the replay notifications arrive on the reader
-        # thread while this call is still in flight. Cleared in `finally` so a
-        # failed load can't leave the wrapper permanently deaf to updates.
-        self._replaying_session = True
-        try:
-            try:
-                response = acp.send_request("session/load", params)
-                response.raise_for_error()
-            except ACPError as exc:
-                if self._is_auth_required_error(exc):
-                    self._authenticate()
-                    try:
-                        response = acp.send_request("session/load", params)
-                        response.raise_for_error()
-                    except ACPError as retry_exc:
-                        self.log(
-                            f"[WARNING] session/load failed after auth: {retry_exc}"
-                        )
-                        return False
-                else:
-                    # Agent upgrade changed its session-file schema, the user
-                    # deleted it, or the id is unknown. Mirrors codex's
-                    # thread/resume fallback.
-                    self.log(f"[WARNING] session/load failed: {exc}")
-                    return False
-        finally:
-            self._replaying_session = False
+        result: Optional[Dict[str, Any]] = None
+        for method in methods:
+            result = self._restore_with(method, params)
+            if result is not None:
+                break
+        if result is None:
+            return False
 
-        result = response.result or {}
         # Spec allows an empty result; the session id we asked for stays valid.
         self.session_id = str(result.get("sessionId") or acp_session_id)
         self.log(f"[ACP] Session loaded: {self.session_id}")
@@ -1090,6 +1069,50 @@ class ACPWrapperBase(ABC):
         self._apply_initial_effort()
         self._report_live_session_state()
         return True
+
+    def _restore_with(
+        self, method: str, params: Dict[str, Any]
+    ) -> Optional[Dict[str, Any]]:
+        """The agent's answer to one restore request, or None if it refused."""
+        self.log(f"[ACP] Reopening session ({method}): {params['sessionId']}")
+        self._replaying_session = True
+        agent_still_replaying = False
+        try:
+            return self._request_restore(method, params)
+        except ConversationRestoreTimeout:
+            agent_still_replaying = True
+            raise
+        except ACPError as exc:
+            self.log(f"[WARNING] {method} failed: {exc}")
+            return None
+        finally:
+            self._replaying_session = agent_still_replaying
+
+    def _request_restore(self, method: str, params: Dict[str, Any]) -> Dict[str, Any]:
+        acp = self.acp
+        if not acp:
+            raise ACPError("ACP client not started")
+
+        def send() -> Dict[str, Any]:
+            try:
+                response = acp.send_request(
+                    method,
+                    params,
+                    timeout=self._restore_idle_timeout_seconds,
+                    idle=True,
+                )
+            except ACPTimeoutError as exc:
+                raise ConversationRestoreTimeout(str(exc)) from exc
+            response.raise_for_error()
+            return response.result or {}
+
+        try:
+            return send()
+        except ACPError as exc:
+            if not self._is_auth_required_error(exc):
+                raise
+        self._authenticate()
+        return send()
 
     def create_session(self) -> None:
         """Create the agent session via spec-compliant ``session/new``.
@@ -2167,7 +2190,8 @@ class ACPWrapperBase(ABC):
             response = acp.send_request(
                 "session/prompt",
                 payload,
-                timeout=self._prompt_timeout_seconds,
+                timeout=self._prompt_idle_timeout_seconds,
+                idle=True,
                 cancel_event=self._prompt_cancel_event,
                 cancel_grace_period=self._prompt_cancel_grace_period_seconds,
             )
@@ -2202,7 +2226,7 @@ class ACPWrapperBase(ABC):
                 self.log("[ACP] Prompt interrupted")
             else:
                 self.log(f"[ERROR] Failed to send prompt: {e}")
-                self._send_feedback_message(f"Prompt failed: {e}")
+                self._send_feedback_message(self._prompt_failure_message(e))
         finally:
             next_prompt: Optional[tuple[str, tuple[AttachmentRef, ...]]] = None
             with self._prompt_state_lock:
@@ -2224,6 +2248,16 @@ class ACPWrapperBase(ABC):
                     daemon=True,
                 )
                 worker.start()
+
+    def _prompt_failure_message(self, error: Exception) -> str:
+        if isinstance(error, ACPTimeoutError):
+            minutes = round(self._prompt_idle_timeout_seconds / 60)
+            return (
+                f"{self.config.agent_type} has sent nothing for {minutes} minutes, "
+                f"so Vicoa stopped waiting. It may still be working: anything it "
+                f"sends later shows up here."
+            )
+        return f"Prompt failed: {error}"
 
     def _prepare_for_new_prompt(self) -> None:
         """Reset transient interrupt/cancellation state before each prompt."""

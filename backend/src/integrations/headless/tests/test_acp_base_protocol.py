@@ -29,7 +29,11 @@ import pytest
 from integrations.headless import acp_base
 from integrations.headless.inline_reasoning import InlineReasoningSplitter
 from integrations.headless.acp_base import ACPWrapperBase, ACPWrapperConfig
-from integrations.headless.acp_client import ACPError, ACPMethodNotFound
+from integrations.headless.acp_client import (
+    ACPError,
+    ACPMethodNotFound,
+    ACPTimeoutError,
+)
 from integrations.headless.command_index import load_agent_commands
 from integrations.headless.usage import UsageState
 
@@ -632,6 +636,21 @@ def test_queued_prompts_coalesced_into_next_turn(monkeypatch) -> None:
 # ---------------------------------------------------------------------------
 # empty / swallowed-failure turns
 # ---------------------------------------------------------------------------
+
+
+def test_a_silent_turn_says_how_long_and_that_it_may_still_be_working() -> None:
+    vicoa_client = MagicMock()
+    wrapper = _build_wrapper(vicoa_client=vicoa_client)
+    wrapper.session_id = _SESSION_ID
+    wrapper.acp.send_request.side_effect = ACPTimeoutError("Request 4 timed out")
+
+    wrapper._run_prompt_request("hi")
+
+    assert wrapper.acp.send_request.call_args.kwargs["idle"] is True
+    content = vicoa_client.send_message.call_args.kwargs["content"]
+    assert "sent nothing for 60 minutes" in content
+    assert "may still be working" in content
+    assert "Request 4" not in content
 
 
 def test_empty_turn_is_surfaced_when_agent_produces_no_output() -> None:

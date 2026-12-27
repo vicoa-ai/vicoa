@@ -6,7 +6,7 @@ unresumable the moment the process exited — even for agents that advertise
 
 * the id is recorded on ``instance_metadata.acp_session_id`` when a session is
   created or loaded, so a later resume has something to target, and
-* ``session/load`` is gated on the advertised capability.
+* reopening is gated on the advertised capability.
 
 The gate matters more than it looks. An agent that can't reload would answer
 ``session/load`` with an error, and falling back to ``session/new`` there would
@@ -23,8 +23,12 @@ from unittest.mock import MagicMock
 import pytest
 
 from integrations.headless.inline_reasoning import InlineReasoningSplitter
-from integrations.headless.acp_base import ACPWrapperBase, ACPWrapperConfig
-from integrations.headless.acp_client import ACPError
+from integrations.headless.acp_base import (
+    ACPWrapperBase,
+    ACPWrapperConfig,
+    ConversationRestoreTimeout,
+)
+from integrations.headless.acp_client import ACPError, ACPTimeoutError
 
 _INSTANCE_ID = "acp-inst-resume"
 _SESSION_ID = "acp-sess-original"
@@ -124,9 +128,18 @@ def _patched_metadata(vicoa_client: MagicMock) -> Dict[str, Any]:
 
 
 def test_capability_is_read_from_the_handshake():
-    assert _build_wrapper(capabilities={"loadSession": True}).supports_session_load
-    assert not _build_wrapper(capabilities={"loadSession": False}).supports_session_load
-    assert not _build_wrapper(capabilities={}).supports_session_load
+    def methods(capabilities: Dict[str, Any]) -> list[str]:
+        return _build_wrapper(capabilities=capabilities).restore_methods
+
+    assert methods({"loadSession": True}) == ["session/load"]
+    assert methods({"sessionCapabilities": {"resume": {}}}) == ["session/resume"]
+    assert methods({"loadSession": True, "sessionCapabilities": {"resume": {}}}) == [
+        "session/resume",
+        "session/load",
+    ]
+    assert methods({"loadSession": False}) == []
+    assert methods({"sessionCapabilities": {"resume": None, "list": {}}}) == []
+    assert methods({}) == []
 
 
 def test_load_is_refused_when_the_agent_cannot_reload():
@@ -178,6 +191,100 @@ def test_load_reports_failure_rather_than_raising():
     )
 
     assert wrapper.load_session(_SESSION_ID) is False
+
+
+_BOTH = {"loadSession": True, "sessionCapabilities": {"resume": {}}}
+
+
+def test_resume_is_preferred_so_the_history_is_not_replayed():
+    wrapper = _build_wrapper(capabilities=_BOTH)
+    wrapper.log = lambda *_a, **_k: None  # type: ignore[method-assign]
+    wrapper.acp.send_request.return_value = _response({})
+
+    assert wrapper.load_session(_SESSION_ID) is True
+
+    methods = [call.args[0] for call in wrapper.acp.send_request.call_args_list]
+    assert methods == ["session/resume"]
+    assert wrapper.session_id == _SESSION_ID
+
+
+def test_load_is_tried_when_the_agent_refuses_to_resume():
+    wrapper = _build_wrapper(capabilities=_BOTH)
+    wrapper.log = lambda *_a, **_k: None  # type: ignore[method-assign]
+    wrapper.acp.send_request.side_effect = [
+        _response(error={"code": -32601, "message": "Method not found"}),
+        _response({}),
+    ]
+
+    assert wrapper.load_session(_SESSION_ID) is True
+
+    methods = [call.args[0] for call in wrapper.acp.send_request.call_args_list]
+    assert methods == ["session/resume", "session/load"]
+
+
+# --------------------------------------------------------------------------
+# An agent still loading when we give up
+# --------------------------------------------------------------------------
+
+
+def _timed_out_bringup(vicoa_client: MagicMock) -> ACPWrapperBase:
+    wrapper = _build_wrapper(
+        capabilities={"loadSession": True}, vicoa_client=vicoa_client
+    )
+    wrapper.log = lambda *_a, **_k: None  # type: ignore[method-assign]
+    wrapper.config.acp_session_id = _SESSION_ID
+    wrapper.acp.send_request.side_effect = ACPTimeoutError("timed out")
+    with pytest.raises(ConversationRestoreTimeout):
+        wrapper._establish_session()
+    return wrapper
+
+
+def test_a_load_that_never_finishes_does_not_become_a_blank_session():
+    vicoa_client = MagicMock()
+    wrapper = _timed_out_bringup(vicoa_client)
+
+    methods = [call.args[0] for call in wrapper.acp.send_request.call_args_list]
+    assert methods == ["session/load"]
+    assert "acp_session_id" not in _patched_metadata(vicoa_client)
+
+
+def test_replay_that_outlives_the_load_is_still_not_forwarded():
+    wrapper = _timed_out_bringup(MagicMock())
+    forwarded: list[str] = []
+    wrapper._append_assistant_chunk = lambda text: forwarded.append(text)  # type: ignore[method-assign]
+
+    wrapper._handle_session_update(
+        {
+            "update": {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {"text": "old reply"},
+            }
+        }
+    )
+
+    assert forwarded == []
+
+
+def test_a_load_that_never_finishes_says_the_conversation_is_still_there():
+    message = _build_wrapper()._startup_failure_message(
+        ConversationRestoreTimeout("Request 2 (session/load) timed out")
+    )
+
+    assert "The conversation is still there" in message
+    assert "hi@vicoa.ai" not in message
+
+
+def test_an_authentication_timeout_is_not_reported_as_a_slow_load():
+    wrapper = _build_wrapper(capabilities={"loadSession": True})
+    wrapper.log = lambda *_a, **_k: None  # type: ignore[method-assign]
+    wrapper.auth_methods = [{"id": "login"}]
+    wrapper.acp.send_request.side_effect = [
+        _response(error={"code": -32000, "message": "Authentication required"}),
+        ACPTimeoutError("Request 3 (authenticate) timed out"),
+    ]
+
+    assert wrapper.load_session(_SESSION_ID) is False
+    assert wrapper._replaying_session is False
 
 
 # --------------------------------------------------------------------------
@@ -248,7 +355,7 @@ def _bringup(wrapper: ACPWrapperBase) -> str:
     """Drive the real bring-up branch; report which ACP method it chose."""
     calls: list[str] = []
 
-    def _record(method: str, _params: Dict[str, Any]) -> MagicMock:
+    def _record(method: str, _params: Dict[str, Any], **_: Any) -> MagicMock:
         calls.append(method)
         return _response({"sessionId": "sess-x"})
 
@@ -421,7 +528,9 @@ def test_replayed_updates_are_not_forwarded_during_load():
     forwarded: list[str] = []
     wrapper._append_assistant_chunk = lambda text: forwarded.append(text)  # type: ignore[method-assign]
 
-    def _replay_then_respond(method: str, _params: Dict[str, Any]) -> MagicMock:
+    def _replay_then_respond(
+        method: str, _params: Dict[str, Any], **_: Any
+    ) -> MagicMock:
         # The agent replays while the request is still in flight.
         wrapper._handle_session_update(
             {
