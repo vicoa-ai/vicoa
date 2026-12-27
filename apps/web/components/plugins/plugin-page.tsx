@@ -22,7 +22,7 @@ import { Loader2, Puzzle, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { DesktopCollapsedLead } from '@/components/desktop/window-chrome';
+import { PageHeaderLead } from '@/components/dashboard/page-header-lead';
 import { DRAG_REGION, NO_DRAG } from '@/lib/app-region';
 import { cn } from '@/lib/utils';
 import { toast } from '@/lib/toast';
@@ -293,8 +293,8 @@ export function PluginPage({
   return (
     <main className="flex h-full min-w-0 flex-1 flex-col overflow-hidden">
       <div style={DRAG_REGION} className="flex h-11 shrink-0 items-center gap-2 border-b border-border/60 px-4">
-        <DesktopCollapsedLead />
-        <PluginIcon name={icon} className="h-4 w-4 shrink-0 text-muted-foreground" />
+        <PageHeaderLead className="-ml-2" />
+        <PluginIcon name={icon} className="hidden h-4 w-4 shrink-0 text-muted-foreground sm:block" />
         <div style={NO_DRAG} className="flex min-w-0 items-center gap-1 text-sm">
           {header.crumbs?.length ? (
             <button

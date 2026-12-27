@@ -48,7 +48,7 @@ import {
   type ProjectResponse,
 } from '@/lib/backend-api';
 import { DRAG_REGION, NO_DRAG } from '@/lib/app-region';
-import { DesktopCollapsedLead } from '@/components/desktop/window-chrome';
+import { PageHeaderLead } from '@/components/dashboard/page-header-lead';
 import { AutomationList, type AutomationFilter } from './components/automation-list';
 import { AutomationListSkeleton } from './components/automation-skeleton';
 import { AutomationEmptyState } from './components/empty-state';
@@ -696,8 +696,8 @@ function AutomationPageInner() {
           style={DRAG_REGION}
           className="flex h-11 shrink-0 items-center gap-2 overflow-hidden border-b border-border px-4"
         >
-          <DesktopCollapsedLead />
-          <AutomationIcon className="h-4 w-4 shrink-0 text-muted-foreground" />
+          <PageHeaderLead className="-ml-2" />
+          <AutomationIcon className="hidden h-4 w-4 shrink-0 text-muted-foreground sm:block" />
           <h1 className="min-w-0 truncate text-sm font-medium">Automations</h1>
           {/* Projects: which automations the list shows, beside the title like
               the Tasks picker. Projects are ticked in place (the menu stays

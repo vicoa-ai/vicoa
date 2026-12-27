@@ -6,6 +6,22 @@
 */
 @custom-variant dark (&:is(.dark *));
 
+/* The web dashboard's sidebar while it is put away to its rail of icons: on a
+   narrow window unless its drawer is open, on a wide one if it is collapsed. A
+   phone has no rail. */
+@custom-variant rail {
+  @media (40rem <= width < 80rem) {
+    &:is([data-sidebar][data-drawer='shut'] *) {
+      @slot;
+    }
+  }
+  @media (width >= 80rem) {
+    &:is([data-sidebar][data-column='rail'] *) {
+      @slot;
+    }
+  }
+}
+
 @import "tw-animate-css";
 @import "../styles/motion.css";
 

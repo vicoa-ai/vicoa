@@ -191,7 +191,7 @@ export function DesktopSidebar({
           lights, shows the brand, and collapses the panel. */}
       <div
         style={DRAG_REGION}
-        className="flex h-11 shrink-0 items-center gap-1.5 border-b border-border/60 pl-2 xl:pl-6 pr-2"
+        className="flex h-11 shrink-0 items-center gap-1.5 border-b border-border/60 pl-6 pr-2"
       >
         <DesktopTitlebarLead />
         <span className="text-sm font-normal text-foreground">Vicoa</span>

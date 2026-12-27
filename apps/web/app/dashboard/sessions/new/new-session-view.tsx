@@ -18,7 +18,6 @@ import {
   Check,
   Folder,
   ListTodo,
-  Menu,
   Monitor,
   X,
 } from 'lucide-react';
@@ -57,8 +56,6 @@ import {
   type SubmitBlockedReason,
 } from '@/lib/desktop-telemetry';
 import { cn, toAbsolutePath } from '@/lib/utils';
-import { useDesktopChrome } from '@/components/dashboard/desktop-chrome-context';
-import { useDashboardNavigation } from '@/lib/contexts/dashboard-navigation-context';
 import { useRevealClass } from '@/lib/hooks/use-reveal-class';
 import {
   isMachineOnline as isMachineOnlineShared,
@@ -150,7 +147,8 @@ import { currentPathname, openCreatedSession, shouldOpenCreatedSession } from '@
 import { getSessionPrewarmer, machineSupportsPrewarm, shouldPrewarm } from '@/lib/session-prewarm';
 import { getDesktopConfig } from '@/lib/runtime-config';
 import { DRAG_REGION, NO_DRAG } from '@/lib/app-region';
-import { DesktopCollapsedLead, DesktopWindowControlsSpacer } from '@/components/desktop/window-chrome';
+import { PageHeaderLead } from '@/components/dashboard/page-header-lead';
+import { DesktopWindowControlsSpacer } from '@/components/desktop/window-chrome';
 import { comboInline, getShortcutCombo, matchesShortcut } from '@/lib/desktop-shortcuts';
 import { getDesktopShellBridge } from '@/lib/desktop-shell';
 import { isEditableTarget } from '@/lib/editable-target';
@@ -389,8 +387,6 @@ export interface NewSessionEmbed {
 
 function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
   const router = useRouter();
-  const { openSidebar } = useDashboardNavigation();
-  const { isDesktop: isDesktopBuild } = useDesktopChrome();
   const urlParams = useSearchParams();
   const searchParams = embed?.params ?? urlParams;
   const draftKey = embed?.draftKey;
@@ -2579,22 +2575,9 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
           with NO_DRAG. */}
       {/* In a workspace tab, the tab strip is the header. */}
       {!embedded && (
-        <div style={DRAG_REGION} className="flex items-center justify-between pl-2 xl:pl-6 pr-2 py-2 flex-shrink-0">
+        <div style={DRAG_REGION} className="flex items-center justify-between pl-2 sm:pl-6 pr-2 py-2 flex-shrink-0">
           <div className="flex min-w-0 flex-1 items-center gap-2">
-            <DesktopCollapsedLead />
-            {!isDesktopBuild && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="h-8 w-8 flex-shrink-0 xl:hidden"
-                onClick={openSidebar}
-                title="Open sidebar"
-              >
-                <Menu className="h-5 w-5" />
-                <span className="sr-only">Open sidebar</span>
-              </Button>
-            )}
+            <PageHeaderLead />
             <h1 className="text-sm font-normal font-mono text-muted-foreground">New Session</h1>
           </div>
           {/* The panel's own strip has its button, until it has slid away. */}

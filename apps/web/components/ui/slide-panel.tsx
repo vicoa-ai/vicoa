@@ -10,7 +10,7 @@ const SLIDE = 'slide-panel';
 
 /** `useCollapsePhase` for a panel that slides: the returned callback settles it
  *  once the slide is over. */
-export function useSlidePhase(open: boolean): [CollapsePhase, () => void] {
+function useSlidePhase(open: boolean): [CollapsePhase, () => void] {
   const [phase, setPhase] = useState<CollapsePhase>(open ? 'open' : 'closed');
   const next = collapsePhaseFor(phase, open);
   if (next !== phase) setPhase(next);
@@ -24,10 +24,15 @@ const atWidth = (width: number): Keyframe => ({
   maxWidth: 'none',
 });
 
-/** Slides `panel` from the width it had to the one it has now. */
-export function slideWidth(panel: HTMLElement, from: number, way: 'in' | 'out'): Promise<void> {
-  const to = panel.getBoundingClientRect().width;
-  return playLayoutMotion(() => [panel.animate([atWidth(from), atWidth(to)], { id: SLIDE, ...motionTiming(`panel-${way}`) })]);
+/** One animation of a slide, which `isSliding` and `stopSlide` know it by. */
+export function slideStep(panel: HTMLElement, keyframes: Keyframe[], way: 'in' | 'out'): Animation {
+  return panel.animate(keyframes, { id: SLIDE, ...motionTiming(`panel-${way}`) });
+}
+
+/** `to` is measured before the slide: `playLayoutMotion` fixes boxes in place,
+ *  and a panel as wide as its content would lose its width to that. */
+export function widthStep(panel: HTMLElement, from: number, to: number, way: 'in' | 'out'): Animation {
+  return slideStep(panel, [atWidth(from), atWidth(to)], way);
 }
 
 export function isSliding(panel: HTMLElement): boolean {
@@ -78,7 +83,8 @@ export function SlidePanel({
       panel.style.containerType = 'inline-size';
       content.style.setProperty('--panel-cut', `calc(${content.style.width} - 100cqw)`);
     }
-    void slideWidth(panel, from, phase === 'opening' ? 'in' : 'out').then(() => {
+    const to = panel.getBoundingClientRect().width;
+    void playLayoutMotion(() => [widthStep(panel, from, to, phase === 'opening' ? 'in' : 'out')]).then(() => {
       if (isSliding(panel)) return;
       content.style.removeProperty('width');
       content.style.removeProperty('--panel-cut');
