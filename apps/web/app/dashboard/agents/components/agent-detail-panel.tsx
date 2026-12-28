@@ -3,11 +3,6 @@
 /**
  * One agent's pane: identity, configuration, instructions, run history.
  *
- * The config body is the SAME `<SessionConfigEditor>` the automation editor and
- * the new-session composer use — a preset is nothing more than a saved instance
- * of the picker the user already knows, and sharing the component means the two
- * can never offer different options for the same provider.
- *
  * Edits save on blur rather than behind a Save button. There is no partially
  * valid agent (every field is independently meaningful, and the config chips
  * commit on click), so a form-level commit step would only add a way to lose

@@ -8,7 +8,7 @@ import {
   type CatalogAgent,
   type SessionConfig,
 } from '@/lib/agent-catalog';
-import { modeAfterSwitch, modesOf } from '@/lib/agent-modes';
+import { modeAfterSwitch, takeoverModes } from '@/lib/agent-modes';
 import type { LeftAgent, RunSettings } from '@/lib/run-with';
 
 /** What it ran with here before, else what a new session would start it on. */
@@ -61,7 +61,7 @@ export function pickForOtherAgent(
   const next = { ...settings, ...pick };
   if (!agent || !next.model) return next;
   const model = agent.models?.find(({ id }) => id === next.model);
-  const modes = modesOf(agent, next.model);
+  const modes = takeoverModes(agent, next.model);
   return {
     ...next,
     effort: effortAfterSwitch(agent, next.model, next.effort) ?? defaultEffortFor(agent, model),

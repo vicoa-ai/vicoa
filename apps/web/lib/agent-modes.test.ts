@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AGENT_CATALOG_FALLBACK, agentById, type CatalogAgent } from '@/lib/agent-catalog';
-import { modeAfterSwitch, modesOf } from './agent-modes';
+import { modeAfterSwitch, takeoverModes, startModes } from './agent-modes';
 
 function agent(id: string): CatalogAgent {
   const found = agentById(AGENT_CATALOG_FALLBACK, id);
@@ -38,7 +38,7 @@ describe('modeAfterSwitch', () => {
         { id: 'auto', label: 'Auto', opt_in: true },
       ],
     };
-    expect(modesOf(picky, 'small').map(({ id }) => id)).toEqual(['default', 'acceptEdits']);
+    expect(takeoverModes(picky, 'small').map(({ id }) => id)).toEqual(['default', 'acceptEdits']);
     expect(modeAfterSwitch({ agent: 'claude', mode: 'auto' }, picky, 'small')).toBe('acceptEdits');
     expect(modeAfterSwitch({ agent: 'claude', mode: 'auto' }, picky, 'big')).toBe('auto');
   });
@@ -57,5 +57,14 @@ describe('modeAfterSwitch', () => {
     };
     expect(modeAfterSwitch({ agent: 'claude', mode: 'plan' }, custom, undefined)).toBe('y');
     expect(modeAfterSwitch({ agent: 'claude', mode: 'plan' }, { ...custom, permission_modes: [] }, undefined)).toBeUndefined();
+  });
+});
+
+describe('startModes', () => {
+  it('offers only what the machine or the model is known to take', () => {
+    const ids = (modes: { id: string }[]) => modes.map(({ id }) => id);
+    expect(ids(takeoverModes(agent('codex'), undefined))).toContain('ask');
+    expect(ids(startModes(agent('codex'), undefined))).not.toContain('ask');
+    expect(ids(startModes(agent('opencode'), undefined))).toEqual(['build', 'plan']);
   });
 });

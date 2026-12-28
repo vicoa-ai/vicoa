@@ -25,7 +25,6 @@ import {
   type SetProjectLocationTarget,
 } from '@/components/dashboard/set-project-location-dialog';
 import { WorktreePickerPopover } from '@/components/dashboard/worktree-picker-popover';
-import { SessionConfigEditor } from '@/components/dashboard/session-config-editor';
 import { rpcGitStatus } from '@/components/files-git-panel/rpc';
 import { RpcError } from '@/lib/ws-client';
 import { isMachineOnline } from '@/lib/session-liveness';
@@ -47,6 +46,7 @@ import {
   resolveProjectForDirectory,
 } from '@/lib/project-paths';
 import { ProjectIcon } from '@/components/dashboard/task-ui';
+import { AgentFields } from './agent-fields';
 import { FieldGroup, FieldRow } from './field-row';
 import { SessionTargetPicker, type SessionTarget } from './session-target-picker';
 
@@ -88,8 +88,9 @@ export function DetailsSection({
   agentProfiles,
   agentProfileId,
   onAgentProfileChange,
+  baseCatalog,
   catalog,
-  keepUnlistedModel,
+  listsLoaded,
 }: {
   api: ReturnType<typeof getBackendAPI>;
   /** The session every run continues, or null for a new session each run.
@@ -113,9 +114,9 @@ export function DetailsSection({
   /** Set ⇒ this automation follows a saved agent, resolved at dispatch. */
   agentProfileId: string | null;
   onAgentProfileChange: (profile: AgentProfile | null) => void;
+  baseCatalog: AgentCatalog;
   catalog: AgentCatalog;
-  /** The machine's own lists haven't loaded: keep a model the catalog lacks. */
-  keepUnlistedModel?: boolean;
+  listsLoaded: boolean;
 }) {
   const selected = machines.find((m) => m.machine_id === machineId);
   const online = selected ? isMachineOnline(selected) : false;
@@ -147,8 +148,6 @@ export function DetailsSection({
     };
   }, [machineId, directory, online]);
 
-  // Names the team groups in the Agent dropdown; only fetched once a team's
-  // agent is listed, like the new-session picker.
   const hasTeamAgents = agentProfiles.some((p) => p.team_id);
   const { data: teams } = useSWR<TeamSummary[]>(
     hasTeamAgents ? TEAMS_KEY : null,
@@ -327,23 +326,18 @@ export function DetailsSection({
             )}
           </FieldRow>
 
-          {/* Agent — the new-session chips, saved agents included. Picking a saved
-              agent hides the other chips: an automation resolves its agent at
-              dispatch, so the run uses the agent's config as it is then and there is
-              nothing here to set. Picking a plain agent again brings them back. */}
-          <FieldRow label="Agent" align="start">
-            <SessionConfigEditor
-              value={sessionConfig}
-              onChange={onSessionConfigChange}
+          <FieldRow label="Agent">
+            <AgentFields
+              config={sessionConfig}
+              onConfigChange={onSessionConfigChange}
+              profiles={agentProfiles}
+              teams={teams}
+              profileId={agentProfileId}
+              onProfileChange={onAgentProfileChange}
+              machine={selected ?? null}
+              baseCatalog={baseCatalog}
               catalog={catalog}
-              keepUnlistedModel={keepUnlistedModel}
-              savedAgents={{
-                profiles: agentProfiles,
-                teams,
-                selectedId: agentProfileId,
-                machine: selected,
-                onSelect: onAgentProfileChange,
-              }}
+              listsLoaded={listsLoaded}
             />
           </FieldRow>
         </>
