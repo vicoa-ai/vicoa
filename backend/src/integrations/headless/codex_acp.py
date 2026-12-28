@@ -151,7 +151,7 @@ class CodexACPWrapper(ACPWrapperBase):
         return {k: v for k, v in sc.items() if v is not None}
 
     # codex-acp sessions can be long-running; use a generous timeout.
-    _prompt_timeout_seconds: float = 3600.0
+    _prompt_idle_timeout_seconds: float = 3600.0
 
     def create_session(self) -> None:
         acp = self.acp

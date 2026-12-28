@@ -142,7 +142,7 @@ class OpenCodeACPWrapper(ACPWrapperBase):
 
     config: OpenCodeACPConfig
 
-    _prompt_timeout_seconds: float = 1800.0
+    _prompt_idle_timeout_seconds: float = 1800.0
     _prompt_cancel_grace_period_seconds: float = 15.0
     _hard_interrupt_fallback_delay_seconds: float = 2.0
 

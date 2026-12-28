@@ -16,7 +16,7 @@ import sys
 import threading
 from dataclasses import dataclass
 from queue import Queue, Empty
-from typing import Any, Callable, Dict, List, Optional
+from typing import IO, Any, Callable, Dict, List, Optional
 
 
 logger = logging.getLogger(__name__)
@@ -26,6 +26,10 @@ class ACPError(Exception):
     """Base exception for ACP client errors."""
 
     pass
+
+
+class ACPTimeoutError(ACPError):
+    """The agent may still be working on the request."""
 
 
 class ACPMethodNotFound(ACPError):
@@ -63,6 +67,11 @@ class ACPResponse:
             if data:
                 error_msg += f" ({data})"
             raise ACPError(error_msg)
+
+
+def _buffered(pipe: IO[bytes]) -> IO[bytes]:
+    """Read a pipe in blocks: ``readline`` on a raw one reads byte by byte."""
+    return open(pipe.fileno(), "rb", closefd=False)
 
 
 class ACPClient:
@@ -124,6 +133,8 @@ class ACPClient:
         self._id_lock = threading.Lock()
         self._ignored_response_ids: set[int] = set()
         self._timed_out_response_ids: set[int] = set()
+        self._messages_read = 0
+        self._open_agent_requests = 0
         self.on_late_response: Optional[Callable[[int, "ACPResponse"], None]] = None
 
         # Threading for reading stdout/stderr
@@ -165,7 +176,8 @@ class ACPClient:
             stderr=subprocess.PIPE,
             cwd=self.cwd,
             env=full_env,
-            bufsize=0,  # Unbuffered
+            # Closing a buffered stdin waits for a write the agent never reads.
+            bufsize=0,
             shell=use_shell,
             creationflags=creation_flags,
         )
@@ -238,6 +250,7 @@ class ACPClient:
         timeout: float = 30.0,
         cancel_event: Optional[threading.Event] = None,
         cancel_grace_period: float = 0.0,
+        idle: bool = False,
     ) -> ACPResponse:
         """Send JSON-RPC request and wait for response.
 
@@ -248,12 +261,16 @@ class ACPClient:
             cancel_event: Optional event to cancel local wait early
             cancel_grace_period: Optional grace window after cancellation is requested
                 before failing locally. If <= 0, cancellation fails immediately.
+            idle: Count ``timeout`` from the agent's last message, not from the
+                send, and not while the agent waits for an answer from us (a
+                permission prompt, a terminal it started).
 
         Returns:
             ACPResponse with result or error
 
         Raises:
-            ACPError: If request fails or times out
+            ACPTimeoutError: If no answer came within ``timeout``
+            ACPError: If the request fails otherwise
         """
         if not self.process or not self.running:
             raise ACPError("ACP client not running")
@@ -287,6 +304,7 @@ class ACPClient:
             poll_interval = 0.1
             cancel_waited = 0.0
             cancel_requested = False
+            messages_seen = self._messages_read
             while True:
                 if cancel_event and cancel_event.is_set():
                     if not cancel_requested:
@@ -311,12 +329,19 @@ class ACPClient:
                         f"Request {request_id} ({method}) failed: agent process exited with code {return_code}"
                     )
 
+                if idle and (
+                    self._messages_read != messages_seen or self._open_agent_requests
+                ):
+                    messages_seen = self._messages_read
+                    waited = 0.0
+
                 remaining = timeout - waited
                 if remaining <= 0:
                     with self._pending_lock:
                         self._timed_out_response_ids.add(request_id)
-                    raise ACPError(
+                    raise ACPTimeoutError(
                         f"Request {request_id} ({method}) timed out after {timeout}s"
+                        + (" without a message from the agent" if idle else "")
                     )
 
                 wait_for = min(poll_interval, remaining)
@@ -370,7 +395,7 @@ class ACPClient:
             return
 
         try:
-            for line in iter(self.process.stdout.readline, b""):
+            for line in iter(_buffered(self.process.stdout).readline, b""):
                 if not self.running:
                     break
 
@@ -378,6 +403,7 @@ class ACPClient:
                 if not line:
                     continue
 
+                self._messages_read += 1
                 try:
                     msg = json.loads(line)
                     self._handle_message(msg)
@@ -394,7 +420,7 @@ class ACPClient:
             return
 
         try:
-            for line in iter(self.process.stderr.readline, b""):
+            for line in iter(_buffered(self.process.stderr).readline, b""):
                 if not self.running:
                     break
 
@@ -435,6 +461,9 @@ class ACPClient:
                     "error": {"code": -32000, "message": str(e)},
                 }
             )
+        finally:
+            with self._pending_lock:
+                self._open_agent_requests -= 1
 
     def _handle_message(self, msg: Dict[str, Any]):
         """Handle incoming JSON-RPC message from agent."""
@@ -455,6 +484,8 @@ class ACPClient:
                 # polls terminal/output while waiting for the same terminal to
                 # exit. Responses may be written out of order; JSON-RPC
                 # correlates them by id, and _write_message holds a lock.
+                with self._pending_lock:
+                    self._open_agent_requests += 1
                 threading.Thread(
                     target=self._answer_request,
                     args=(msg_id, method, params),
