@@ -439,10 +439,6 @@ class HeadlessClaudeRunner:
     _prompt_post_task: Optional[asyncio.Task[None]] = None
     _prompt_post_holds_lock: bool = False
 
-    # Claude's own conversation, when it isn't the one filed under
-    # ``session_id``: an agent that started afresh in its chat.
-    claude_session_id: Optional[str] = None
-
     def __init__(
         self,
         vicoa_api_key: str,
@@ -463,7 +459,6 @@ class HeadlessClaudeRunner:
         debug: bool = False,
         is_resuming: bool = False,
         cli_path: Optional[str] = None,
-        claude_session_id: Optional[str] = None,
     ):
         self.vicoa_api_key = vicoa_api_key
         # The Claude CLI to run, when the daemon hands over the one its
@@ -474,7 +469,6 @@ class HeadlessClaudeRunner:
         self.vicoa_base_url = vicoa_base_url
         self.initial_prompt = initial_prompt
         self.session_id = session_id
-        self.claude_session_id = claude_session_id
         self.last_message_id: Optional[str] = None
         self.cwd = str(cwd) if cwd else os.getcwd()
         self.agent_name = agent_name
@@ -761,16 +755,15 @@ class HeadlessClaudeRunner:
         # (shouldn't happen on current code paths but is cheap to guard),
         # let the SDK auto-generate one rather than crash.
         sdk_session_id: Optional[str] = None
-        conversation_id = self.claude_session_id or self.session_id
-        if conversation_id:
+        if self.session_id:
             try:
-                uuid.UUID(conversation_id)
-                sdk_session_id = conversation_id
+                uuid.UUID(self.session_id)
+                sdk_session_id = self.session_id
             except ValueError:
                 self.logger.warning(
                     "session_id %r is not a valid UUID; Claude SDK will "
                     "generate its own and transcript filenames won't match",
-                    conversation_id,
+                    self.session_id,
                 )
 
         # On reconnect *or* resume, swap session_id → resume. See ``__init__``:
@@ -778,12 +771,9 @@ class HeadlessClaudeRunner:
         # registry, or by the on-disk transcript), and passing session_id=
         # would fail with "Session ID … is already in use".
         resume_session_id: Optional[str] = None
-        starts_afresh = self.claude_session_id is not None and (
-            not has_session(self.claude_session_id)
-        )
-        if (
-            self._initial_connect_done or (self.is_resuming and not starts_afresh)
-        ) and sdk_session_id is not None:
+        if (self._initial_connect_done or self.is_resuming) and (
+            sdk_session_id is not None
+        ):
             resume_session_id = sdk_session_id
             sdk_session_id = None
 
@@ -1203,9 +1193,7 @@ class HeadlessClaudeRunner:
     async def _take_over(self, token: str) -> None:
         assert self.vicoa_client is not None
         # Its transcript is there when it worked on this session before.
-        self.is_resuming = await asyncio.to_thread(
-            has_session, self.claude_session_id or self.session_id
-        )
+        self.is_resuming = await asyncio.to_thread(has_session, self.session_id)
         self.claude_options = self._build_claude_options()
         self.logger.info("Taking over; own conversation: %s", self.is_resuming)
         await self._preconnect_engine()
@@ -4125,16 +4113,6 @@ def main():
         ),
     )
     parser.add_argument(
-        "--claude-session-id",
-        dest="claude_session_id",
-        type=str,
-        default=None,
-        help=(
-            "Claude's own session id, when it isn't the instance id. Continued if "
-            "it has a transcript on this machine, else started."
-        ),
-    )
-    parser.add_argument(
         "--name",
         type=str,
         default=os.environ.get("VICOA_AGENT_TYPE", "Claude Code"),
@@ -4185,8 +4163,8 @@ def main():
         sys.exit(1)
 
     # --resume names the instance to continue. Vicoa pins Claude's own session
-    # id to the instance id at first launch (session_id=), so unless
-    # --claude-session-id says otherwise the id to resume on IS the instance id.
+    # id to the instance id at first launch (session_id=), so the id to resume
+    # on IS the instance id — no separate handle to look up.
     resume_session_id = getattr(args, "resume", None)
     session_id = (
         resume_session_id
@@ -4237,7 +4215,6 @@ def main():
         debug=args.debug,
         is_resuming=bool(resume_session_id),
         cli_path=args.claude_cli,
-        claude_session_id=args.claude_session_id,
     )
 
     logger.info("Starting headless Claude Code session...")

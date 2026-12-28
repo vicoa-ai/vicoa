@@ -20,6 +20,7 @@ import {
   showsChat,
   shownSessionIds,
   sideVisible,
+  takeChatPlace,
   toggleSide,
 } from '@/lib/workspace/layout';
 import { onSessionGone, onWorkspaceFolderGone } from '@/lib/workspace/session-signals';
@@ -163,6 +164,10 @@ export function WorkspaceShell({ instanceId }: { instanceId: string }) {
     [update, instanceId],
   );
   useEffect(() => onSessionGone(closeChatsOf), [closeChatsOf]);
+  const replaceChat = useCallback(
+    (replacedId: string, newId: string) => update((l) => takeChatPlace(l, replacedId, newId)),
+    [update],
+  );
   const sessionIds = useMemo(() => shownSessionIds(layout.root), [layout.root]);
 
   // ── Worktree setup a new session handed over ─────────────────────────────
@@ -200,7 +205,7 @@ export function WorkspaceShell({ instanceId }: { instanceId: string }) {
         <LayoutView />
       </div>
       {sessionIds.map((id) => (
-        <ChatGoneWatcher key={id} instanceId={id} onGone={closeChatsOf} />
+        <ChatGoneWatcher key={id} instanceId={id} onGone={closeChatsOf} onReplaced={replaceChat} />
       ))}
       {dialogs}
       <WorktreeSetupConfirmDialog

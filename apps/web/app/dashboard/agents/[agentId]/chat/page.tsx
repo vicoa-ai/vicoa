@@ -20,7 +20,7 @@ import { PrincipalAvatar } from '@/components/ui/principal-avatar';
 import { SidePanelButton } from '@/components/workspace/layout-view';
 import { PagePanel, useAgentPagePanel } from '@/components/workspace/page-panel';
 import { machineForAgent } from '@/lib/agent-chat';
-import { AGENT_PANEL, PANEL_PARAM, agentChatPath, agentSettingsPath } from '@/lib/agent-chat-paths';
+import { AGENT_PANEL, NEW_CHAT_PARAM, PANEL_PARAM, agentChatPath, agentSettingsPath } from '@/lib/agent-chat-paths';
 import { DRAG_REGION, NO_DRAG } from '@/lib/app-region';
 import type { AgentProfile } from '@/lib/backend-api';
 import { useLaneGlide } from '@/components/chat-view/use-lane-glide';
@@ -30,21 +30,27 @@ import { agentPrincipal, loadAgentProfiles, useAgentProfiles } from '@/lib/use-a
 import { useLocalMachineId } from '@/lib/use-is-local-machine';
 import { useMachines } from '@/lib/use-machines';
 import { openBeside, type AgentTabView } from '@/lib/workspace/layout';
-import { arriveWithPanel } from '@/lib/workspace/session-signals';
+import { arriveInPlaceOf, arriveWithPanel } from '@/lib/workspace/session-signals';
 
-/** An agent's chat until its first message; from then on the chat is a session. */
+/** An agent's chat, or a new one in its place, until the first message; from then
+ *  on the chat is a session. */
 export default function AgentChatPage() {
   const { agentId } = useParams<{ agentId: string }>();
   const router = useRouter();
-  const asksForAgent = useSearchParams().get(PANEL_PARAM) === AGENT_PANEL;
+  const searchParams = useSearchParams();
+  const asksForAgent = searchParams.get(PANEL_PARAM) === AGENT_PANEL;
+  const asksForNew = searchParams.has(NEW_CHAT_PARAM);
   const { byId, loaded, error } = useAgentProfiles();
   const profile = byId.get(agentId);
 
   // A chat that begins on this page stays on it until its session opens.
-  const [beginsHere, setBeginsHere] = useState<string | null>(null);
-  if (profile && !profile.chat_session_id && beginsHere !== profile.id) setBeginsHere(profile.id);
+  const [begins, setBegins] = useState<{ agentId: string; replaces: string | null } | null>(null);
+  const beginsHere = !!profile && begins?.agentId === profile.id;
+  if (profile && !beginsHere && (asksForNew || !profile.chat_session_id)) {
+    setBegins({ agentId: profile.id, replaces: profile.chat_session_id ?? null });
+  }
 
-  const chatPath = profile?.chat_session_id && beginsHere !== profile.id
+  const chatPath = profile?.chat_session_id && !beginsHere && !asksForNew
     ? asksForAgent
       ? agentSettingsPath(profile)
       : agentChatPath(profile)
@@ -73,17 +79,28 @@ export default function AgentChatPage() {
       </div>
     );
   }
-  if (!profile || chatPath) {
+  if (!profile || !beginsHere || chatPath) {
     return (
       <div className="flex h-full items-center justify-center">
         <Loader2 className="size-4 animate-spin text-muted-foreground" />
       </div>
     );
   }
-  return <NewAgentChat key={profile.id} profile={profile} asksForAgent={asksForAgent} />;
+  return (
+    <NewAgentChat key={profile.id} profile={profile} replaces={begins.replaces} asksForAgent={asksForAgent} />
+  );
 }
 
-function NewAgentChat({ profile, asksForAgent }: { profile: AgentProfile; asksForAgent: boolean }) {
+function NewAgentChat({
+  profile,
+  replaces,
+  asksForAgent,
+}: {
+  profile: AgentProfile;
+  /** The chat a new one takes the place of, if there is one. */
+  replaces: string | null;
+  asksForAgent: boolean;
+}) {
   const router = useRouter();
   const { machines } = useMachines();
   const { id: localMachineId } = useLocalMachineId();
@@ -127,15 +144,16 @@ function NewAgentChat({ profile, asksForAgent }: { profile: AgentProfile; asksFo
     (sessionId: string) => {
       if (opened.current) return;
       opened.current = true;
+      if (replaces) arriveInPlaceOf(sessionId, replaces);
       if (shownPanel.current.shown) arriveWithPanel(sessionId, shownPanel.current.layout);
       router.replace(`/dashboard/sessions/${sessionId}`);
     },
-    [router],
+    [replaces, router],
   );
   const chatId = profile.chat_session_id;
   useEffect(() => {
-    if (chatId) openStarted(chatId);
-  }, [chatId, openStarted]);
+    if (chatId && chatId !== replaces) openStarted(chatId);
+  }, [chatId, replaces, openStarted]);
 
   const [column, setColumn] = useState<HTMLDivElement | null>(null);
   const summary = useSessionSummary(column, true);
@@ -190,6 +208,7 @@ function NewAgentChat({ profile, asksForAgent }: { profile: AgentProfile; asksFo
             machine={machine}
             machinesLoaded={machines !== undefined}
             beside={null}
+            replaces={replaces}
             draftKey={`agent-chat:${profile.id}`}
             lane={lane}
             inUse={!panel.sessionInUse}

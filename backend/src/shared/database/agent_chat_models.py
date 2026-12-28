@@ -52,7 +52,8 @@ class AgentChat(Base):
         type_=PostgresUUID(as_uuid=True),
         primary_key=True,
     )
-    # The session that is the chat. NULL until the first message. No foreign
+    # The session that is the chat, the newest of them. NULL until the first
+    # message. No foreign
     # key: it is set as soon as the computer has named the new session, which is
     # before the session's own row exists.
     agent_instance_id: Mapped[UUID | None] = mapped_column(
@@ -66,9 +67,6 @@ class AgentChat(Base):
     paused_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), default=None
     )
-    # What the last "Start fresh" carried over. Given to the agent again each
-    # time it is relaunched, since its own conversation doesn't hold it.
-    fresh_context: Mapped[str | None] = mapped_column(Text, default=None)
     # The version of its instructions the agent has in this chat. When there is a
     # newer one, the person's next message brings it.
     instructions_told: Mapped[int] = mapped_column(

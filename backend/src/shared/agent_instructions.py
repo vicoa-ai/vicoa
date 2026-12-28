@@ -47,10 +47,11 @@ down, and get on with the work.\
 """
 
 CHAT_BRIEF = """\
-You are {name}, an agent the user keeps in Vicoa. This is your one standing \
-chat with them: they come back to it for as long as they have you, so write to \
-someone who knows you, and briefly.
+You are {name}, an agent the user keeps in Vicoa. This is your chat with them, \
+which they come back to: write to someone who knows you, and briefly.
 {greeted}
+- They can start a new chat with you at any time. Your instructions and your \
+memory go along, what was said here doesn't.
 - Keep this chat light. Answer, look things up and decide here. Work that \
 changes code, or takes more than a few minutes, goes into a session of its own \
 in the project's folder:
@@ -180,16 +181,6 @@ It now reads:
 
 MEMORY_CLEARED = "It is empty now: go by nothing it said."
 
-FRESH_BRIEF = """\
-## Where this chat stands
-
-You started afresh in this chat, so the earlier conversation is not in front of \
-you. The user can still see all of it, and you can read it with `vicoa session \
-get "$VICOA_AGENT_INSTANCE_ID"`. Carried over from it:
-
-{carried}\
-"""
-
 
 def greeting(profile: AgentProfile) -> str:
     """What an agent's chat with a person opens with."""
@@ -257,20 +248,17 @@ def agent_instructions(
     session_id: UUID | None = None,
     opens_chat: bool = False,
     scheduled: bool = False,
-    carried: str | None = None,
 ) -> str:
     """What `profile` is told in a session of `user_id`'s.
 
     `session_id` is the session being relaunched, when it isn't a new one; its
     chat with the user is recognised by it. `opens_chat` marks the new session
-    that is about to become that chat. `carried` replaces what the chat's last
-    fresh start carried over.
+    that is about to become that chat.
     """
     chat = find_chat(db, user_id, profile.id)
     is_chat = chat is not None and (
         opens_chat or (session_id is not None and chat.agent_instance_id == session_id)
     )
-    fresh = carried if carried is not None else (chat.fresh_context if chat else None)
     written = (profile.system_prompt or "").strip()
     # Nobody is there to ask for it in a scheduled run.
     may_rewrite = not scheduled and can_edit_agent(db, user_id, profile)
@@ -292,7 +280,6 @@ def agent_instructions(
                 instructions=KEEP_INSTRUCTIONS if may_rewrite else "",
                 memory=KEEP_MEMORY,
             ),
-            FRESH_BRIEF.format(carried=fresh.strip()) if is_chat and fresh else None,
         )
         or ""
     )

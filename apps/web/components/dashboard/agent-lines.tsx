@@ -2,16 +2,14 @@
 
 import { useState } from 'react';
 import { usePathname } from 'next/navigation';
-import { ChevronRight, FileText, NotebookPen } from 'lucide-react';
+import { FileText, NotebookPen } from 'lucide-react';
 
 import { AutomationIcon } from '@/components/dashboard/automation-icon';
-import { formatMessageTime } from '@/components/dashboard/message-actions';
 import { Collapse } from '@/components/ui/collapse';
 import { TextSwap } from '@/components/ui/swap';
 import { ReferenceLink } from '@/components/workspace/reference-link';
-import type { AgentLine, AgentReport, DocumentLine, FreshLine } from '@/lib/agent-chat-messages';
+import type { AgentReport, DocumentLine } from '@/lib/agent-chat-messages';
 import type { AgentDocumentName } from '@/lib/backend-api';
-import { useChanged } from '@/lib/hooks/use-changed';
 import { isTextSelectionClick } from '@/lib/text-selection';
 import { cn } from '@/lib/utils';
 
@@ -78,88 +76,20 @@ function DocumentNote({
   );
 }
 
-function StartedFresh({
-  line,
-  createdAt,
-  expanded,
-  onToggle,
-}: {
-  line: FreshLine;
-  createdAt: string;
-  expanded: boolean;
-  onToggle: () => void;
-}) {
-  const toggled = useChanged(expanded);
-  const words = `Started fresh, ${formatMessageTime(createdAt)}`;
-  const rule = <span className="h-px flex-1 bg-border dark:bg-foreground/10" />;
-  const shared = 'flex w-full items-center gap-3 text-xs text-muted-foreground/75';
-  if (line.kept.length === 0) {
-    return (
-      <div className={shared}>
-        {rule}
-        {words}
-        {rule}
-      </div>
-    );
-  }
-  return (
-    <>
-      <button
-        type="button"
-        aria-expanded={expanded}
-        title="What it kept"
-        onClick={(event) => {
-          if (!isTextSelectionClick(event)) onToggle();
-        }}
-        className={cn(shared, 'cursor-pointer transition-colors hover:text-foreground')}
-      >
-        {rule}
-        <span className="flex items-center gap-1.5">
-          {words}
-          <ChevronRight className={cn('size-3 shrink-0 transition-transform', expanded && 'rotate-90')} />
-        </span>
-        {rule}
-      </button>
-      {expanded && (
-        <ul
-          className={cn(
-            'mt-3 list-disc rounded-lg border border-border/70 py-2 pl-7 pr-3 text-xs leading-relaxed marker:text-muted-foreground/60',
-            toggled && 'motion-fade-in',
-          )}
-        >
-          {line.kept.map((entry) => (
-            <li key={entry}>{entry}</li>
-          ))}
-        </ul>
-      )}
-    </>
-  );
-}
-
 export function AgentLineRow({
   messageId,
   line,
-  createdAt,
-  expanded,
-  onToggle,
   documentActions,
   isFindActive,
 }: {
   messageId: string;
-  line: AgentLine;
-  createdAt: string;
-  expanded: boolean;
-  onToggle: () => void;
+  line: DocumentLine;
   documentActions?: DocumentLineActions;
   isFindActive: boolean;
 }) {
   return (
-    <div className={cn('rounded-xl font-mono', line.kind === 'document' && 'px-4 py-0.5', isFindActive && FIND_RING)}>
-      {line.kind === 'document' ? (
-        <DocumentNote messageId={messageId} line={line} actions={documentActions} />
-      ) : (
-        <StartedFresh line={line} createdAt={createdAt} expanded={expanded} onToggle={onToggle} />
-      )}
+    <div className={cn('rounded-xl px-4 py-0.5 font-mono', isFindActive && FIND_RING)}>
+      <DocumentNote messageId={messageId} line={line} actions={documentActions} />
     </div>
   );
 }

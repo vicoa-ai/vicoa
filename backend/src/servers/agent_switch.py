@@ -43,6 +43,7 @@ from shared.database.models import AgentInstance, Message
 from shared.database.session import SessionLocal
 from shared.session_resume import (
     expand_project_path,
+    native_handle_key,
     native_handle_keys,
     resume_agent_slug,
 )
@@ -360,9 +361,10 @@ def _swap_agent(
         "usage": None,
         **{key: None for key in native_handle_keys(leaving)},
     }
+    key = native_handle_key(agent)
     handle = before.get(agent, {}).get("session_id")
-    if handle:
-        changes[native_handle_keys(agent)[0]] = handle
+    if key and handle:
+        changes[key] = handle
     _set_metadata(session, changes)
 
 

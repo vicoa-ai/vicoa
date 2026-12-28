@@ -1531,14 +1531,7 @@ export function ChatView({
     onAgentWorkingChangeRef.current?.(agentIsWorking);
   }, [agentIsWorking]);
 
-  const { chatOf, menuActions, fresh, documentActions } = useAgentChat({
-    instance,
-    isOwner,
-    working: agentIsWorking,
-    resumeBlocked,
-    onShowAgent,
-    reload: fetchInstanceDetail,
-  });
+  const { chatOf, menuActions, startNewChat, documentActions } = useAgentChat({ instance, isOwner, onShowAgent });
 
   const { stopping, begin: beginStop, cancel: cancelStop } = useStopRequest(agentIsWorking, () =>
     toast.error("Couldn't stop the agent yet", {
@@ -1836,7 +1829,8 @@ export function ChatView({
   // Read through a ref: these change with every message, and the composer
   // rebuilds its command list when its props change.
   const startNewSession = () => {
-    if (onNewChat) onNewChat();
+    if (startNewChat) startNewChat();
+    else if (onNewChat) onNewChat();
     else if (instance) router.push(`/dashboard/sessions/new?${sameRunParams(instance).toString()}`);
   };
   const forkBoundary = useMemo(() => lastAgentMessage(orderedVisibleMessages), [orderedVisibleMessages]);
@@ -2730,11 +2724,13 @@ export function ChatView({
           isSessionInView
           extraActions={menuActions}
           trailingItems={
-            <OpenInSubMenu
-              machineId={instance.machine_id ?? null}
-              cwd={instance.project ?? null}
-              separatorBefore
-            />
+            chatOf ? undefined : (
+              <OpenInSubMenu
+                machineId={instance.machine_id ?? null}
+                cwd={instance.project ?? null}
+                separatorBefore
+              />
+            )
           }
           projectChoices={
             chatOf
@@ -3218,7 +3214,6 @@ export function ChatView({
                 runReadOnly={!isOwner || isStoredCopy || (resumeOnSend && !sessionTakesRunWith)}
                 onRetrieveQueued={handleRetrieveQueued}
                 usage={instance.instance_metadata?.usage ?? null}
-                freshStart={fresh}
                 queuedItems={queuedItems}
                 canSteer={canSteer}
                 // `#` references list the viewer's own sessions and tasks, so
@@ -3226,6 +3221,7 @@ export function ChatView({
                 referencesEnabled={isOwner}
                 onReferenceTasks={handleReferenceTasks}
                 onNewSession={isOwner ? handleNewCommand : undefined}
+                newSessionHint={chatOf ? `Start a new chat with ${chatOf.name}` : undefined}
                 onForkSession={isOwner && forkBoundary ? handleForkCommand : undefined}
                 onRenameSession={isOwner && !chatOf ? handleRenameCommand : undefined}
               />

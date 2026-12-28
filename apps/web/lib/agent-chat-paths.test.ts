@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { agentChatPath, agentHomeOf, agentSettingsPath } from '@/lib/agent-chat-paths';
+import { agentChatPath, agentHomeOf, agentNewChatPath, agentSettingsPath } from '@/lib/agent-chat-paths';
 
 describe('agentHomeOf', () => {
   it.each([
@@ -32,5 +32,9 @@ describe('the page of an agent', () => {
     const profile = { id: 'p1', chat_session_id: chat };
     expect(agentChatPath(profile)).toBe(path);
     expect(agentSettingsPath(profile)).toBe(`${path}?panel=agent`);
+  });
+
+  it('starts a new chat where the first one began', () => {
+    expect(agentNewChatPath({ id: 'p1' })).toBe('/dashboard/agents/p1/chat?new=1');
   });
 });

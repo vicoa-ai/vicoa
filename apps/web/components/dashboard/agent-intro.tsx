@@ -33,6 +33,7 @@ export function AgentIntro({
   machine,
   machinesLoaded = true,
   beside,
+  replaces = null,
   draftKey,
   lane = null,
   inUse,
@@ -43,6 +44,8 @@ export function AgentIntro({
   machinesLoaded?: boolean;
   /** The agent's folder for one more session beside its chat; null for the chat. */
   beside: string | null;
+  /** The chat this one takes the place of, if there is one. */
+  replaces?: string | null;
   draftKey: string;
   /** What a docked summary card leaves free. */
   lane?: ChatLane | null;
@@ -89,7 +92,15 @@ export function AgentIntro({
   }, []);
   const send = async (first: FirstSend): Promise<boolean> => {
     if (!machine) return false;
-    const sessionId = await startWithAgent({ profile, config, machine, beside, sendingKey: draftKey, send: first });
+    const sessionId = await startWithAgent({
+      profile,
+      config,
+      machine,
+      beside,
+      replaces,
+      sendingKey: draftKey,
+      send: first,
+    });
     if (sessionId) savePickedConfig(draftKey, null);
     // Whoever has moved on by now stays where they are.
     if (sessionId && mounted.current) onStarted(sessionId);

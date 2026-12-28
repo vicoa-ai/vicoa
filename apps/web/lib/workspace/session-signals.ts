@@ -51,6 +51,7 @@ type NewChatHandler = (workspaceKey: string) => boolean;
 
 const newChatHandlers = new Set<NewChatHandler>();
 let arrivingWithNewChat: string | null = null;
+let arrivingInPlaceOf: { instanceId: string; replacedId: string } | null = null;
 let arrivingWithPanel: { instanceId: string; panel: WorkspaceLayout } | null = null;
 
 /** Show a new chat in the workspace in view, if that is `workspaceKey`. False
@@ -78,6 +79,17 @@ export function arrivesWithNewChat(instanceId: string): boolean {
   return arrivingWithNewChat === instanceId;
 }
 
+/** Call just before navigating to `instanceId`, a chat that took the place of
+ *  `replacedId`: it then has that one's tab. */
+export function arriveInPlaceOf(instanceId: string, replacedId: string): void {
+  arrivingInPlaceOf = { instanceId, replacedId };
+}
+
+/** Only a read, like {@link arrivesWithNewChat}. */
+export function arrivesInPlaceOf(instanceId: string): string | null {
+  return arrivingInPlaceOf?.instanceId === instanceId ? arrivingInPlaceOf.replacedId : null;
+}
+
 /** Call just before navigating to `instanceId`, a session that was started beside
  *  `panel`: its workspace then has what was open there. */
 export function arriveWithPanel(instanceId: string, panel: WorkspaceLayout): void {
@@ -91,6 +103,7 @@ export function arrivesWithPanel(instanceId: string): WorkspaceLayout | null {
 
 export function arrived(): void {
   arrivingWithNewChat = null;
+  arrivingInPlaceOf = null;
   arrivingWithPanel = null;
 }
 

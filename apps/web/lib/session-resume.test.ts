@@ -19,7 +19,6 @@ import {
   resumeSession,
   resumeSpawnMetadata,
   shouldResumeOnSend,
-  startFresh,
   type ResumableInstance,
 } from './session-resume';
 
@@ -323,30 +322,6 @@ describe('resumeSession with a prompt (automation run in a session)', () => {
     await resumeSession(inst({ session_config: { agent: 'claude', model: 'opus' } }));
 
     expect(callRpc.mock.calls[0][2].metadata.prompt).toBeUndefined();
-  });
-});
-
-describe('startFresh', () => {
-  beforeEach(() => {
-    callRpc.mockReset();
-    clearResumeGrace();
-  });
-
-  it('relaunches the same session and asks for an empty context', async () => {
-    callRpc.mockResolvedValue({ agent_instance_id: 'inst-1' });
-
-    await startFresh(inst({ session_config: { agent: 'claude', model: 'opus' } }));
-
-    const [, method, params] = callRpc.mock.calls[0];
-    expect(method).toBe('spawn-session');
-    expect(params.resume).toMatchObject({ agent_instance_id: 'inst-1', fresh: true });
-    expect(params.metadata).toMatchObject({ model: 'opus' });
-    expect(isWithinResumeGrace('inst-1')).toBe(true);
-  });
-
-  it("passes on why it can't", async () => {
-    callRpc.mockResolvedValue({ error: 'Update the CLI there.' });
-    await expect(startFresh(inst())).rejects.toThrow('Update the CLI there.');
   });
 });
 

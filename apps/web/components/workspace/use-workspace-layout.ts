@@ -16,6 +16,7 @@ import {
   ensureChat,
   pruneTabs,
   showNewChat,
+  takeChatPlace,
   type TabRef,
   type WorkspaceLayout,
 } from '@/lib/workspace/layout';
@@ -23,6 +24,7 @@ import { layoutFromLegacyPanel } from '@/lib/workspace/legacy-panel';
 import { loadLayout, saveLayout, treeStorageKey } from '@/lib/workspace/persist';
 import {
   arrived,
+  arrivesInPlaceOf,
   arrivesWithNewChat,
   arrivesWithPanel,
   onNewChatRequest,
@@ -83,7 +85,8 @@ function arriveOn(
   instanceId: string,
   identity: WorkspaceIdentity | null,
 ): WorkspaceLayout {
-  const withChat = ensureChat(layout, instanceId);
+  const replaced = arrivesInPlaceOf(instanceId);
+  const withChat = ensureChat(replaced ? takeChatPlace(layout, replaced, instanceId) : layout, instanceId);
   const panel = arrivesWithPanel(instanceId);
   if (panel) return carrySidePanel(withChat, panel, () => true);
   return arrivesWithNewChat(instanceId) ? addNewChat(withChat, identity) : withChat;

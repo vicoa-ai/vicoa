@@ -1,7 +1,7 @@
-"""An agent's chat with a person: how it opens, starts afresh, and what the
-agent's sessions write into it and into its memory."""
+"""An agent's chat with a person: how it opens, how a new one takes its place, and
+what the agent's sessions write into it and into its memory."""
 
-from collections.abc import Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
@@ -9,14 +9,12 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from protocol.agent_chat import START_FRESH_CAPABILITY
 from servers import agent_chats, session_starts
 from servers.api import agent_documents as documents_api
 from servers.api import ws_handler
 from servers.api.agent_documents import agent_documents_router
 from servers.api.auth import get_current_user_id
 from servers.api.routers import agent_router
-from servers.chat_history import chat_history
 from servers.scheduler import loop, session_dispatch, task_dispatcher
 from servers.shared.db import queries
 from shared.agent_instructions import greeting
@@ -41,7 +39,7 @@ from shared.database.models import AgentInstance, AgentType, Machine, Message, U
 from shared.database.session import get_db
 from shared.websocket.connection_manager import Connection, connection_manager
 
-# Opening a chat and starting afresh each use a session of their own.
+# Opening a chat uses a session of its own.
 pytestmark = pytest.mark.committed_db
 
 
@@ -57,7 +55,7 @@ def machine(test_db, user) -> Machine:
         user_id=user.id,
         display_name="desk",
         last_heartbeat_at=datetime.now(timezone.utc),
-        machine_metadata={"capabilities": ["system-prompt", START_FRESH_CAPABILITY]},
+        machine_metadata={"capabilities": ["system-prompt"]},
     )
     test_db.add(row)
     test_db.commit()
@@ -108,7 +106,6 @@ def chat(test_db, user, scout, add_session) -> AgentInstance:
         agent_profile_id=scout.id,
         project="~/vicoa/agents/scout",
         home_dir="/Users/me",
-        instance_metadata={"claude_session_id": "old"},
     )
     ensure_chat(test_db, user.id, scout).agent_instance_id = session.id
     test_db.flush()
@@ -266,7 +263,7 @@ class TestOpening:
         assert "worktree" not in asked and "agent_chat" not in asked
         told = asked["metadata"]["system_prompt"]
         assert "\nKeeps the PR queue short.\n\n- Watch the pull requests.\n" in told
-        assert "This is your one standing chat with them" in told
+        assert "This is your chat with them" in told
         assert "- Skip drafts" in told
         assert "Do as I say." not in told
         test_db.expire_all()
@@ -393,136 +390,112 @@ class TestOpening:
         assert session.project_id is None
 
 
-class TestStartingFresh:
-    async def _fresh(self, user: User, session: AgentInstance) -> dict:
-        return await _spawn(
-            user,
-            {
-                "agent": "claude",
-                "directory": "~/vicoa/agents/scout",
-                "resume": {
-                    "agent_instance_id": str(session.id),
-                    "agent_session_id": "old",
-                    "fresh": True,
+class TestStartingANewChat:
+    @pytest.fixture
+    def start(self, user, scout, chat, daemon) -> Callable[..., Awaitable[dict]]:
+        async def spawn(replaces: UUID = chat.id) -> dict:
+            return await _spawn(
+                user,
+                {
+                    "agent": "claude",
+                    "agent_profile_id": str(scout.id),
+                    "agent_chat": True,
+                    "replaces_chat": str(replaces),
                 },
-            },
-        )
+            )
 
-    async def test_what_is_carried_over(
-        self, test_db, user, scout, chat, daemon, add_session
+        return spawn
+
+    async def test_it_takes_the_place_of_the_one_before(
+        self, test_db, user, scout, chat, daemon, start, add_session
     ):
         MEMORY.add_line(test_db, scout.id, "Skip drafts", author=DocumentAuthor())
-        started = add_session(
-            name="Fix the login test",
-            instance_metadata={"started_by_session_id": str(chat.id)},
-        )
-        _say(test_db, chat, "Long gone", SenderType.USER)
-        _say(test_db, chat, "Check #12", SenderType.USER)
-        _say(test_db, chat, "Using tool: Bash")
-        _say(test_db, chat, "Two PRs wait on you")
-        _say(test_db, chat, "Remembered: x", agent_memory={"action": "remember"})
-        _say(test_db, chat, "Thanks", SenderType.USER)
-        daemon.session_id = chat.id
+        _say(test_db, chat, "Which PRs\nwait on me?", SenderType.USER)
+        new = add_session(id=daemon.session_id, name=None)
 
-        await self._fresh(user, chat)
+        await start()
 
         [asked] = daemon.calls
-        assert asked["resume"]["fresh"] is True
+        assert "resume" not in asked and "replaces_chat" not in asked
         told = asked["metadata"]["system_prompt"]
-        assert "You started afresh in this chat" in told
-        assert "The user:\n> Check #12\n\nYou:\n> Two PRs wait on you" in told
-        assert "Long gone" not in told and "Using tool" not in told
-        assert f"- Fix the login test ({started.id}): idle" in told
+        assert "- Skip drafts" in told and "Which PRs" not in told
+        test_db.expire_all()
+        linked = find_chat(test_db, user.id, scout.id)
+        assert linked is not None and linked.agent_instance_id == new.id
+        assert (new.name, new.status) == ("Scout", AgentStatus.AWAITING_INPUT)
+        assert [m.content for m in _said(test_db, new)] == [greeting(scout)]
+        # The one before is in History, under what it began with.
+        assert (chat.name, chat.status) == (
+            "Which PRs wait on me?",
+            AgentStatus.COMPLETED,
+        )
+        assert chat.ended_at is not None
 
-        *_, divider = _said(test_db, chat)
-        assert _metadata(divider)["started_fresh"] == {
-            "memory_lines": 1,
-            "messages": 3,
-            "sessions": [
-                {"id": str(started.id), "title": "Fix the login test", "waiting": False}
-            ],
-        }
-        # The old conversation is let go of, and the new one's id is known.
-        kept = test_db.get(AgentInstance, chat.id).instance_metadata
-        assert kept["claude_session_id"] == asked["resume"]["agent_session_id"]
-        assert kept["claude_session_id"] != "old"
-
-    async def test_the_context_is_no_longer_full(self, test_db, user, chat, daemon):
-        limits = {"windows": [{"id": "5h", "used_pct": 40}]}
-        chat.instance_metadata = {
-            "claude_session_id": "old",
-            "usage": {"context": {"used_tokens": 190_000}, "limits": limits},
-        }
+    @pytest.mark.parametrize("who", ["the chat", "a session it started"])
+    async def test_one_with_work_going_on_stays_open(
+        self, test_db, chat, daemon, start, add_session, who
+    ):
+        started = add_session(instance_metadata={"started_by_session_id": str(chat.id)})
+        (chat if who == "the chat" else started).status = AgentStatus.ACTIVE
+        before = chat.status
         test_db.commit()
-        daemon.session_id = chat.id
+        add_session(id=daemon.session_id, name=None)
 
-        await self._fresh(user, chat)
+        await start()
 
         test_db.refresh(chat)
-        assert chat.instance_metadata["usage"] == {"limits": limits}
+        assert chat.status == before and chat.ended_at is None
 
-    async def test_agents_that_ran_here_before_start_afresh_too(
-        self, test_db, user, chat, daemon
+    async def test_a_name_someone_gave_it_is_kept(
+        self, test_db, chat, daemon, start, add_session
     ):
-        chat.session_config = {"agent": "codex"}
-        chat.instance_metadata = {
-            "codex_thread_id": "old",
-            "agents_before": {
-                "claude": {"session_id": None, "knows_until": "2026-12-01T00:00:00"},
-                "opencode": {"session_id": "older", "knows_until": None},
-            },
-        }
-        test_db.commit()
-        _say(test_db, chat, "Before", SenderType.USER)
-        daemon.session_id = chat.id
+        chat.name = "Release week"
+        _say(test_db, chat, "Which PRs wait on me?", SenderType.USER)
+        add_session(id=daemon.session_id, name=None)
 
-        await self._fresh(user, chat)
+        await start()
 
         test_db.refresh(chat)
-        assert set(chat.instance_metadata) == {"agents_before"}
-        # Claude's first conversation goes by the chat's own id.
-        before = chat.instance_metadata["agents_before"]
-        assert set(before) == {"claude"} and set(before["claude"]) == {"session_id"}
-        assert before["claude"]["session_id"] != str(chat.id)
+        assert chat.name == "Release week"
 
-        _say(test_db, chat, "After", SenderType.USER)
-        _say(test_db, chat, "Go on", SenderType.USER)
-        *_, asked = _said(test_db, chat)
-        history = chat_history(test_db, chat.id, before_message=asked.id)
-        assert history is not None
-        assert "User: After" in history and "Before" not in history
-
-    async def test_it_is_told_again_when_it_is_next_resumed(
-        self, test_db, user, chat, daemon
+    async def test_an_automation_that_runs_in_the_chat_moves_along(
+        self, test_db, user, machine, chat, daemon, start, add_session
     ):
-        _say(test_db, chat, "Two PRs wait on you")
-        daemon.session_id = chat.id
-        await self._fresh(user, chat)
-
-        told = session_starts.resume_instructions_blocking(user.id, chat.id)
-
-        assert told is not None and "> Two PRs wait on you" in told
-
-    async def test_nothing_is_written_when_the_relaunch_fails(
-        self, test_db, user, scout, chat, daemon
-    ):
-        daemon.error = "offline"
-        await self._fresh(user, chat)
-        assert _said(test_db, chat) == []
-        assert test_db.get(AgentInstance, chat.id).instance_metadata == {
-            "claude_session_id": "old"
-        }
-
-    async def test_a_daemon_that_cannot(self, test_db, user, chat, machine, daemon):
-        machine.machine_metadata = {"capabilities": ["system-prompt"]}
+        automation = Automation(
+            user_id=user.id,
+            title="Standup",
+            prompt="What is new?",
+            machine_id=machine.id,
+            directory="~/vicoa/agents/scout",
+            session_config={"agent": "claude"},
+            agent_instance_id=chat.id,
+            schedule_kind="once",
+        )
+        test_db.add(automation)
         test_db.commit()
-        result = await self._fresh(user, chat)
-        assert "too old to start fresh" in result["error"]
+        new = add_session(id=daemon.session_id, name=None)
+
+        await start()
+
+        test_db.refresh(automation)
+        assert automation.agent_instance_id == new.id
+
+    async def test_one_replaced_elsewhere_meanwhile_opens_the_newer(
+        self, chat, daemon, start
+    ):
+        result = await start(replaces=uuid4())
+        assert result == {"agent_instance_id": str(chat.id), "already_open": True}
         assert daemon.calls == []
 
-    async def test_only_a_chat(self, user, daemon, add_session):
-        result = await self._fresh(user, add_session(name="Ordinary"))
-        assert result == {"error": "Only an agent's chat can be started afresh"}
+    async def test_nothing_changes_when_it_does_not_start(
+        self, test_db, user, scout, chat, daemon, start
+    ):
+        daemon.error = "offline"
+        await start()
+        test_db.expire_all()
+        linked = find_chat(test_db, user.id, scout.id)
+        assert linked is not None and linked.agent_instance_id == chat.id
+        assert chat.status == AgentStatus.AWAITING_INPUT
 
 
 class TestMemoryFromASession:
@@ -788,7 +761,7 @@ class TestItsInstructions:
         test_db.commit()
         told = client.get(f"/api/v1/agent-instances/{chat.id}/instructions").json()
         assert "\nTriages issues.\n" in told["instructions"]
-        assert "This is your one standing chat with them" in told["instructions"]
+        assert "This is your chat with them" in told["instructions"]
 
 
 class TestReports:

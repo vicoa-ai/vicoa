@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { defaultLayout } from './layout';
 import {
   arrived,
+  arriveInPlaceOf,
+  arrivesInPlaceOf,
   arrivesWithPanel,
   arriveWithPanel,
   leaveWorkspacesIn,
@@ -18,6 +20,16 @@ describe('arriveWithPanel', () => {
     expect(arrivesWithPanel('s1')).toBe(panel);
     arrived();
     expect(arrivesWithPanel('s1')).toBeNull();
+  });
+});
+
+describe('arriveInPlaceOf', () => {
+  it('names the chat a new one took the place of, once', () => {
+    arriveInPlaceOf('new', 'old');
+    expect(arrivesInPlaceOf('other')).toBeNull();
+    expect(arrivesInPlaceOf('new')).toBe('old');
+    arrived();
+    expect(arrivesInPlaceOf('new')).toBeNull();
   });
 });
 

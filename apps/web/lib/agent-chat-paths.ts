@@ -42,6 +42,13 @@ export function agentOfFolder(
   return (home !== null && profiles.find((profile) => profile.home === home)) || null;
 }
 
+/** On the page of an agent's chat: a new one, in place of the one it has. */
+export const NEW_CHAT_PARAM = 'new';
+
+export function agentNewChatPath({ id }: Pick<AgentProfile, 'id'>): string {
+  return `/dashboard/agents/${id}/chat?${NEW_CHAT_PARAM}=1`;
+}
+
 export const PANEL_PARAM = 'panel';
 export const AGENT_PANEL = 'agent';
 

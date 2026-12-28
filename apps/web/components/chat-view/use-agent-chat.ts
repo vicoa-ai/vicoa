@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pencil, RotateCcw } from 'lucide-react';
+import { useEffect, useMemo, useRef } from 'react';
+import { useRouter } from 'next/navigation';
+import { Pencil, Plus } from 'lucide-react';
 
-import type { FreshStart } from '@/components/chat-usage-indicator';
 import type { DocumentLineActions } from '@/components/dashboard/agent-lines';
 import type { SessionExtraAction } from '@/components/dashboard/session-actions-menu';
-import { startChatFresh } from '@/lib/agent-chat';
 import { agentLineOf, asUndone } from '@/lib/agent-chat-messages';
+import { agentNewChatPath } from '@/lib/agent-chat-paths';
 import {
   getBackendAPI,
   refusalReason,
@@ -13,7 +13,6 @@ import {
   type AgentProfile,
 } from '@/lib/backend-api';
 import { getMessageStore } from '@/lib/message-store';
-import { resumeBlockedShortLabel, type ResumeBlockedReason } from '@/lib/session-resume';
 import { toast } from '@/lib/toast';
 import { agentDocumentChanged } from '@/lib/use-agent-document';
 import { useAgentOfChat, useAgentProfiles } from '@/lib/use-agent-profiles';
@@ -24,57 +23,38 @@ import type { AgentTabView } from '@/lib/workspace/layout';
 export function useAgentChat({
   instance,
   isOwner,
-  working,
-  resumeBlocked,
   onShowAgent,
-  reload,
 }: {
   instance: AgentInstanceDetail | null;
   isOwner: boolean;
-  working: boolean;
-  resumeBlocked: ResumeBlockedReason | null;
   onShowAgent?: (agentProfileId: string, view?: AgentTabView) => void;
-  reload: () => Promise<unknown>;
 }): {
   /** Set when this session is the agent's standing chat. */
   chatOf: AgentProfile | null;
   menuActions: SessionExtraAction[];
-  fresh: FreshStart | null;
+  /** Set for that chat: puts a new one in its place. */
+  startNewChat: (() => void) | null;
   documentActions: DocumentLineActions | undefined;
 } {
   const { byId } = useAgentProfiles();
   const chatOf = useAgentOfChat(isOwner ? instance?.id : null);
   const runsAs = isOwner ? (byId.get(instance?.agent_profile_id ?? '') ?? null) : null;
-  const [startingFresh, setStartingFresh] = useState(false);
+  const router = useRouter();
 
-  const latest = useRef({ instance, reload });
-  latest.current = { instance, reload };
-  const start = useCallback(async () => {
-    if (!latest.current.instance) return;
-    setStartingFresh(true);
-    if (await startChatFresh(latest.current.instance)) await latest.current.reload();
-    setStartingFresh(false);
-  }, []);
-  const blocked = startingFresh
-    ? 'Starting'
-    : working
-      ? 'Working right now'
-      : resumeBlocked && resumeBlocked !== 'already-running'
-        ? resumeBlockedShortLabel(resumeBlocked)
-        : null;
-  const isChat = chatOf !== null;
-  const fresh = useMemo(
-    () => (isChat ? { start: () => void start(), blocked } : null),
-    [isChat, start, blocked],
+  const latestInstance = useRef(instance);
+  latestInstance.current = instance;
+  const chatAgentId = chatOf?.id ?? null;
+  const startNewChat = useMemo(
+    () => (chatAgentId ? () => router.push(agentNewChatPath({ id: chatAgentId })) : null),
+    [chatAgentId, router],
   );
-
   const menuActions = useMemo<SessionExtraAction[]>(() => {
-    if (!chatOf || !fresh) return [];
+    if (!chatAgentId || !startNewChat) return [];
     return [
-      { label: 'Edit agent', icon: Pencil, onClick: () => onShowAgent?.(chatOf.id) },
-      { label: 'Start fresh', icon: RotateCcw, blocked: fresh.blocked, onClick: fresh.start },
+      { label: 'Edit agent', icon: Pencil, onClick: () => onShowAgent?.(chatAgentId) },
+      { label: 'Start a new chat', icon: Plus, onClick: startNewChat },
     ];
-  }, [chatOf, fresh, onShowAgent]);
+  }, [chatAgentId, startNewChat, onShowAgent]);
 
   const agentId = runsAs?.id ?? null;
   const canRewrite = runsAs?.can_edit !== false;
@@ -87,7 +67,7 @@ export function useAgentChat({
         try {
           const undone = await getBackendAPI(true).undoAgentDocumentChange(agentId, document, revision);
           agentDocumentChanged(agentId, document, undone);
-          const session = latest.current.instance;
+          const session = latestInstance.current;
           const message = session?.messages.find(({ id }) => id === messageId);
           if (session && message) {
             getMessageStore().patchMetadata(session.id, messageId, asUndone(message.message_metadata, document));
@@ -101,7 +81,7 @@ export function useAgentChat({
   }, [agentId, canRewrite, onShowAgent]);
 
   const lastChange = useMemo(
-    () => instance?.messages.findLast((message) => agentLineOf(message)?.kind === 'document')?.id ?? null,
+    () => instance?.messages.findLast((message) => agentLineOf(message) !== null)?.id ?? null,
     [instance?.messages],
   );
   const seen = useRef<{ sessionId: string; change: string | null } | null>(null);
@@ -115,5 +95,5 @@ export function useAgentChat({
     agentDocumentChanged(agentId, 'instructions');
   }, [sessionId, agentId, lastChange]);
 
-  return { chatOf, menuActions, fresh, documentActions };
+  return { chatOf, menuActions, startNewChat, documentActions };
 }

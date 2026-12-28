@@ -279,23 +279,6 @@ def test_an_agent_that_comes_back_hears_only_what_it_missed(
     assert list(metadata[AGENTS_BEFORE_KEY]) == ["claude"]
 
 
-def test_claude_comes_back_to_the_conversation_it_last_had(
-    client, rpc, session, say, test_db
-):
-    session.instance_metadata = {"claude_session_id": "since-it-started-afresh"}
-    test_db.commit()
-    _switch(client, session, say("ask Codex", run_with=TO_CODEX))
-    _until_launched(rpc)
-    _take_over(client, session, rpc.token)
-    assert "claude_session_id" not in _reload(test_db, session).instance_metadata
-
-    _switch(client, session, say("and back", run_with={"agent": "claude"}))
-    _until_launched(rpc, 2)
-
-    resume = rpc.calls[1][1]["resume"]
-    assert resume["agent_session_id"] == "since-it-started-afresh"
-
-
 @pytest.mark.parametrize(
     ("result", "error", "reason"),
     [

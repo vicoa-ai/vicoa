@@ -1,36 +1,23 @@
-"""An agent's standing chat with a person: opening it, starting afresh in it,
+"""An agent's chat with a person: opening it, putting a new one in its place,
 and what the agent's other sessions write into it."""
 
 from __future__ import annotations
 
-import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session, joinedload
 
-from protocol.agent_chat import (
-    AGENT_INSTRUCTIONS,
-    AGENT_MEMORY,
-    AGENT_REPORT,
-    FRESH_PARAM,
-    START_FRESH_CAPABILITY,
-    STARTED_FRESH,
-)
-from protocol.agent_switch import AGENTS_BEFORE_KEY, SWITCH_KEY
-from protocol.session_messages import FROM_SESSION_ID
-from servers.session_messages import open_prompt_id
+from protocol.agent_chat import AGENT_REPORT
 from servers.started_sessions import started_sessions
 from shared.access import can_edit_agent
-from shared.agent_document import note_count
 from shared.agent_instructions import agent_instructions, greeting
 from shared.agent_profile_resolution import usable_profile_filter
 from shared.database.agent_chat_models import AgentChat
 from shared.database.agent_chats import (
     agent_home,
-    chat_of_session,
     chat_session,
     ensure_chat,
     find_chat,
@@ -39,7 +26,6 @@ from shared.database.agent_chats import (
 )
 from shared.database.agent_documents import (
     INSTRUCTIONS,
-    MEMORY,
     AgentDocument,
     DocumentChange,
 )
@@ -48,12 +34,8 @@ from shared.database.automation_models import Automation, AutomationRun
 from shared.database.enums import AgentStatus, SenderType
 from shared.database.models import AgentInstance, Message
 from shared.database.session import SessionLocal
+from shared.database.session_messages import not_written_by_a_session
 from shared.database.task_models import Project
-from shared.session_resume import (
-    AGENT_SESSION_HANDLE_KEYS,
-    CLAUDE_SESSION_KEY,
-    resume_agent_slug,
-)
 from shared.websocket.connection_manager import connection_manager
 from shared.websocket.envelope import build_instance_update, build_new_message_update
 from shared.websocket.in_tx import after_commit
@@ -62,11 +44,8 @@ from shared.websocket.protocol import watcher_room
 #: How long a chat that was just opened may take to show up as a session.
 _OPENING = timedelta(minutes=2)
 
-_CARRIED_MESSAGES = 3
-_CARRIED_MESSAGE_CHARS = 1_500
-#: How far back to look for them, past tool calls.
-_RECENT_MESSAGES = 60
-_TOOL_MESSAGE = re.compile(r"^\s*(?:🔧\s*)?Using tool:", re.IGNORECASE)
+_AT_WORK = (AgentStatus.ACTIVE, AgentStatus.STARTING)
+_TITLE_CHARS = 60
 
 
 class AgentChatRefused(Exception):
@@ -87,23 +66,6 @@ class ChatOpening:
     opened_at: datetime
 
 
-@dataclass(frozen=True)
-class FreshStart:
-    """Everything a relaunch without the old conversation needs, worked out
-    before the agent is touched."""
-
-    session_id: UUID
-    chat_owner_id: UUID
-    agent_profile_id: UUID
-    system_prompt: str
-    #: The id the agent's new conversation gets, for an agent whose
-    #: conversation ids Vicoa chooses.
-    conversation_id: str | None
-    carried: str
-    summary: dict
-    old_handles: dict[str, str] = field(default_factory=dict)
-
-
 def _agent(db: Session, user_id: UUID, agent_profile_id: UUID) -> AgentProfile | None:
     return db.scalars(
         select(AgentProfile).where(
@@ -119,8 +81,11 @@ def _agent(db: Session, user_id: UUID, agent_profile_id: UUID) -> AgentProfile |
 # ---------------------------------------------------------------------------
 
 
-def open_chat_blocking(user_id: UUID, agent_profile_id: UUID) -> ChatOpening | None:
-    """None when the person can't run this agent."""
+def open_chat_blocking(
+    user_id: UUID, agent_profile_id: UUID, replaces: UUID | None = None
+) -> ChatOpening | None:
+    """None when the person can't run this agent. `replaces` is the chat to start
+    a new one in place of; if that is no longer the chat, the one there opens."""
     with SessionLocal() as db:
         profile = _agent(db, user_id, agent_profile_id)
         if profile is None:
@@ -136,7 +101,9 @@ def open_chat_blocking(user_id: UUID, agent_profile_id: UUID) -> ChatOpening | N
         found = ChatOpening(
             agent_profile_id=str(profile.id),
             session_id=(
-                str(chat.agent_instance_id) if session is not None or opening else None
+                str(chat.agent_instance_id)
+                if (session is not None and session.id != replaces) or opening
+                else None
             ),
             directory=agent_home(chat.home_name),
             title=profile.name,
@@ -155,9 +122,8 @@ def link_chat_blocking(user_id: UUID, opening: ChatOpening, session_id: UUID) ->
         chat = find_chat(db, user_id, agent_profile_id)
         if chat is None:
             return
+        replaced = chat_session(db, chat)
         chat.agent_instance_id = session_id
-        # A new session knows nothing of the one it replaces.
-        chat.fresh_context = None
         session = chat_session(db, chat)
         profile = _agent(db, user_id, agent_profile_id)
         if session is not None and profile is not None:
@@ -170,177 +136,56 @@ def link_chat_blocking(user_id: UUID, opening: ChatOpening, session_id: UUID) ->
                 db, session, opening.greeting, None, created_at=opening.opened_at
             )
             _announce_session(db, session)
+            if replaced is not None and replaced.id != session.id:
+                _put_away(db, replaced, session, profile)
         db.commit()
 
 
-# ---------------------------------------------------------------------------
-# Starting afresh
-# ---------------------------------------------------------------------------
+def _put_away(
+    db: Session, old: AgentInstance, new: AgentInstance, profile: AgentProfile
+) -> None:
+    """`new` takes the place of `old`, which stays in History. One that is still
+    at work, or waits for a session it started, stays open to finish."""
+    # Imported here to avoid a circular import at module load.
+    from backend.db.queries import _notify_terminate
 
-
-def prepare_fresh_blocking(user_id: UUID, session_id: UUID) -> FreshStart:
-    with SessionLocal() as db:
-        chat = chat_of_session(db, user_id, session_id)
-        session = chat_session(db, chat) if chat is not None else None
-        profile = _agent(db, user_id, chat.agent_profile_id) if chat else None
-        if chat is None or session is None or profile is None:
-            raise AgentChatRefused("Only an agent's chat can be started afresh")
-        machine = session.machine
-        metadata = machine.machine_metadata if machine is not None else None
-        capabilities = (metadata or {}).get("capabilities")
-        if START_FRESH_CAPABILITY not in (capabilities or ()):
-            raise AgentChatRefused(
-                "The Vicoa CLI on that computer is too old to start fresh. Update it "
-                "there."
-            )
-        carried, summary = _carry_over(db, session, profile)
-        meta = session.instance_metadata or {}
-        agent = resume_agent_slug(session.session_config, session.agent_type.name)
-        return FreshStart(
-            session_id=session.id,
-            chat_owner_id=user_id,
-            agent_profile_id=profile.id,
-            system_prompt=agent_instructions(
-                db, user_id, profile, session_id=session.id, carried=carried
-            ),
-            conversation_id=str(uuid4()) if agent == "claude" else None,
-            carried=carried,
-            summary=summary,
-            old_handles={
-                key: meta[key] for key in AGENT_SESSION_HANDLE_KEYS if meta.get(key)
-            },
+    if old.name == profile.name:
+        old.name = _first_words(db, old) or old.name
+    db.execute(
+        update(Automation)
+        .where(
+            Automation.user_id == old.user_id,
+            Automation.agent_instance_id == old.id,
         )
-
-
-def record_fresh_blocking(fresh: FreshStart) -> None:
-    """After the agent is up again: forget the old conversation, and mark the
-    place in the chat."""
-    with SessionLocal() as db:
-        chat = find_chat(db, fresh.chat_owner_id, fresh.agent_profile_id)
-        session = chat_session(db, chat) if chat is not None else None
-        if chat is None or session is None or session.id != fresh.session_id:
-            return
-        chat.fresh_context = fresh.carried
-        take_chat_news(db, fresh.chat_owner_id, session.id)
-        db.refresh(session, with_for_update=True)
-        metadata = dict(session.instance_metadata or {})
-        for key, handle in fresh.old_handles.items():
-            # The relaunched agent may have written its new one by now.
-            if metadata.get(key) == handle:
-                metadata.pop(key)
-        if fresh.conversation_id is not None:
-            metadata[CLAUDE_SESSION_KEY] = fresh.conversation_id
-        metadata.pop(SWITCH_KEY, None)
-        before = metadata.pop(AGENTS_BEFORE_KEY, None) or {}
-        if "claude" in before:
-            # Without an id of its own it would find its first conversation
-            # again, which is filed under the session's.
-            metadata[AGENTS_BEFORE_KEY] = {"claude": {"session_id": str(uuid4())}}
-        usage = metadata.get("usage")
-        if isinstance(usage, dict):
-            metadata["usage"] = {
-                key: value for key, value in usage.items() if key != "context"
-            }
-        session.instance_metadata = metadata or None
-        db.flush()
-        _write_line(
-            db,
-            session,
-            "Started fresh",
-            {STARTED_FRESH: fresh.summary},
-        )
-        _announce_session(db, session)
-        db.commit()
-
-
-def apply_fresh_to_spawn(params: dict, fresh: FreshStart) -> None:
-    """Turn a resume into a launch without the earlier conversation."""
-    resume = params["resume"]
-    resume[FRESH_PARAM] = True
-    resume.pop("agent_session_id", None)
-    if fresh.conversation_id is not None:
-        resume["agent_session_id"] = fresh.conversation_id
-
-
-def _carry_over(
-    db: Session, session: AgentInstance, profile: AgentProfile
-) -> tuple[str, dict]:
-    """What the agent is given of the old conversation, as text for it and as
-    the list the chat shows."""
-    lines: list[str] = []
-    said = _last_messages(db, session)
-    if said:
-        lines.append("The last things said:")
-        for message in said:
-            who = "The user" if message.sender_type == SenderType.USER else "You"
-            text = message.content.strip()
-            if len(text) > _CARRIED_MESSAGE_CHARS:
-                text = f"{text[:_CARRIED_MESSAGE_CHARS].rstrip()}…"
-            quoted = text.replace("\n", "\n> ")
-            lines.append(f"\n{who}:\n> {quoted}")
-    still_open = [
-        started
-        for started in started_sessions(db, session)
-        if started.session.status
-        not in (AgentStatus.COMPLETED, AgentStatus.FAILED, AgentStatus.KILLED)
-    ]
-    sessions = []
-    if still_open:
-        lines.append("\nSessions you started that are still open:")
-    for started in still_open:
-        waiting = open_prompt_id(db, started.session) is not None
-        state = (
-            "waiting for an answer"
-            if waiting
-            else "working"
-            if started.session.status in (AgentStatus.ACTIVE, AgentStatus.STARTING)
-            else "idle"
-        )
-        title = started.session.name or "Untitled"
-        lines.append(f"- {title} ({started.session.id}): {state}")
-        sessions.append(
-            {"id": str(started.session.id), "title": title, "waiting": waiting}
-        )
-    summary = {
-        "memory_lines": note_count(MEMORY.read(db, profile.id).content),
-        "messages": len(said),
-        "sessions": sessions,
-    }
-    return "\n".join(lines).strip() or "Nothing was going on.", summary
-
-
-def _last_messages(db: Session, session: AgentInstance) -> list[Message]:
-    """The last few things the two of them said, oldest first."""
-    recent = db.scalars(
-        select(Message)
-        .where(Message.agent_instance_id == session.id)
-        .order_by(Message.created_at.desc())
-        .limit(_RECENT_MESSAGES)
+        .values(agent_instance_id=new.id)
     )
-    kept: list[Message] = []
-    for message in recent:
-        metadata = message.message_metadata or {}
-        if STARTED_FRESH in metadata:
-            break
-        if (
-            not message.content.strip()
-            or _TOOL_MESSAGE.match(message.content)
-            or '"type":"control"' in message.content.replace(" ", "")
-            or any(
-                key in metadata
-                for key in (
-                    AGENT_MEMORY,
-                    AGENT_INSTRUCTIONS,
-                    FROM_SESSION_ID,
-                    "subagent",
-                )
-            )
-        ):
-            continue
-        kept.append(message)
-        if len(kept) == _CARRIED_MESSAGES:
-            break
-    return kept[::-1]
+    busy = old.status in _AT_WORK or any(
+        started.session.status in _AT_WORK for started in started_sessions(db, old)
+    )
+    if not busy and old.status != AgentStatus.COMPLETED:
+        old.status = AgentStatus.COMPLETED
+        old.ended_at = datetime.now(timezone.utc)
+        _notify_terminate(db, old.id)
+    db.flush()
+    _announce_session(db, old)
+
+
+def _first_words(db: Session, session: AgentInstance) -> str | None:
+    """What the person began the chat with, to tell it from the agent's others."""
+    first = db.scalar(
+        select(Message.content)
+        .where(
+            Message.agent_instance_id == session.id,
+            Message.sender_type == SenderType.USER,
+            not_written_by_a_session(),
+        )
+        .order_by(Message.created_at)
+        .limit(1)
+    )
+    words = " ".join((first or "").split())
+    if len(words) <= _TITLE_CHARS:
+        return words or None
+    return f"{words[:_TITLE_CHARS].rstrip()}…"
 
 
 # ---------------------------------------------------------------------------
@@ -484,7 +329,7 @@ def post_report(
         .limit(1)
     ).first()
     # Unread, as after a reply. A turn that is running says so itself at its end.
-    if chat_with.status not in (AgentStatus.ACTIVE, AgentStatus.STARTING):
+    if chat_with.status not in _AT_WORK:
         chat_with.status = AgentStatus.AWAITING_INPUT
         db.flush()
     _write_line(

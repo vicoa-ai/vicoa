@@ -28,7 +28,11 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from starlette.websockets import WebSocketState
 
-from protocol.agent_chat import AGENT_CHAT_PARAM, AUTOMATION_RUN_PARAM, FRESH_PARAM
+from protocol.agent_chat import (
+    AGENT_CHAT_PARAM,
+    AUTOMATION_RUN_PARAM,
+    REPLACES_CHAT_PARAM,
+)
 from protocol.started_sessions import HAS_STARTED_SESSIONS
 from protocol.ws_frames import frame_text
 from shared.auth import (
@@ -73,14 +77,9 @@ from servers.scheduler.task_dispatcher import (
     task_visible_blocking,
 )
 from servers.agent_chats import (
-    AgentChatRefused,
     ChatOpening,
-    FreshStart,
-    apply_fresh_to_spawn,
     link_chat_blocking,
     open_chat_blocking,
-    prepare_fresh_blocking,
-    record_fresh_blocking,
 )
 from servers.session_starts import (
     resume_briefs_blocking,
@@ -509,12 +508,17 @@ async def _switch_instead(user_id: UUID, session_id: UUID) -> bool:
     return state == "starting"
 
 
-async def _open_chat(user_id: str, agent_profile_id: object) -> ChatOpening | None:
+async def _open_chat(
+    user_id: str, agent_profile_id: object, replaces: object
+) -> ChatOpening | None:
     try:
         profile_uuid = UUID(str(agent_profile_id))
+        replaced = UUID(str(replaces)) if replaces else None
     except ValueError:
         return None
-    return await asyncio.to_thread(open_chat_blocking, UUID(user_id), profile_uuid)
+    return await asyncio.to_thread(
+        open_chat_blocking, UUID(user_id), profile_uuid, replaced
+    )
 
 
 async def handle_rpc_call(conn: Connection, frame: dict) -> None:
@@ -544,7 +548,6 @@ async def handle_rpc_call(conn: Connection, frame: dict) -> None:
     agent_profile: dict | None = None
     started_with_brief = False
     chat_opening: ChatOpening | None = None
-    fresh: FreshStart | None = None
 
     def answer(result: dict) -> None:
         conn.enqueue({"type": "rpc-result", "request_id": request_id, "result": result})
@@ -558,6 +561,7 @@ async def handle_rpc_call(conn: Connection, frame: dict) -> None:
     if method in ("spawn-session", "prewarm-session") and isinstance(params, dict):
         raw_profile_id = params.pop("agent_profile_id", None)
         opens_chat = params.pop(AGENT_CHAT_PARAM, None) is True
+        replaces = params.pop(REPLACES_CHAT_PARAM, None)
         automation_run = params.pop(AUTOMATION_RUN_PARAM, None) is True
         resumed_id = resumed_session_id(params) if method == "spawn-session" else None
         metadata = params.get("metadata")
@@ -565,7 +569,7 @@ async def handle_rpc_call(conn: Connection, frame: dict) -> None:
             metadata = {}
         metadata.pop("system_prompt", None)
         if opens_chat:
-            chat_opening = await _open_chat(conn.user_id, raw_profile_id)
+            chat_opening = await _open_chat(conn.user_id, raw_profile_id, replaces)
             if chat_opening is None:
                 answer({"error": "Agent not found"})
                 return
@@ -603,17 +607,7 @@ async def handle_rpc_call(conn: Connection, frame: dict) -> None:
                 started_with_brief = True
         # A resume relaunches the agent, so what the session was told when it
         # started has to come back too.
-        if resumed_id and params["resume"].get(FRESH_PARAM) is True:
-            try:
-                fresh = await asyncio.to_thread(
-                    prepare_fresh_blocking, UUID(conn.user_id), resumed_id
-                )
-            except AgentChatRefused as exc:
-                answer({"error": str(exc)})
-                return
-            apply_fresh_to_spawn(params, fresh)
-            metadata["system_prompt"] = fresh.system_prompt
-        elif resumed_id and not started_with_brief:
+        if resumed_id and not started_with_brief:
             if await _switch_instead(UUID(conn.user_id), resumed_id):
                 answer({"agent_instance_id": str(resumed_id)})
                 return
@@ -652,8 +646,6 @@ async def handle_rpc_call(conn: Connection, frame: dict) -> None:
                     chat_opening,
                     UUID(instance_id),
                 )
-            if fresh is not None:
-                await asyncio.to_thread(record_fresh_blocking, fresh)
         answer(result)
         # Mirror the legacy HTTP spawn-session side effect: when the web/CLI
         # spawns a session through the daemon, push the directory onto the

@@ -23,7 +23,6 @@ from integrations.headless.control_command import (
     CONTROL_JSON_PATTERN,
     is_control_envelope,
 )
-from protocol.agent_chat import STARTED_FRESH
 from protocol.run_with import switch_failed
 from shared.database.enums import SenderType
 from shared.database.models import Message
@@ -88,8 +87,7 @@ def chat_history(
     """What was said, as one block to put before the agent's next prompt.
 
     ``before_message`` is the message that prompt is about. With ``since``, only
-    what was said after it. Nothing from before the chat was last started afresh.
-    ``None`` when there is nothing to tell.
+    what was said after it. ``None`` when there is nothing to tell.
     """
     return render_history(
         _said(_newest_first(db, session_id, before_message, since), since),
@@ -143,8 +141,6 @@ def _said(rows: Iterable[ChatRow], since: datetime | None) -> list[ChatRow]:
     said: list[ChatRow] = []
     total = 0
     for row in rows:
-        if STARTED_FRESH in row.metadata:
-            break
         if since is not None and row.said_at <= since:
             continue
         text = _prose(row)

@@ -22,7 +22,7 @@ import {
   usePluginComposerMenuItems,
 } from '@/components/plugins/plugin-composer-actions';
 import type { ComposerContext } from '@/lib/plugins/composer';
-import { ChatUsageIndicator, type ChatUsageHandle, type FreshStart } from '@/components/chat-usage-indicator';
+import { ChatUsageIndicator, type ChatUsageHandle } from '@/components/chat-usage-indicator';
 import { fetchProviderUsageWindows, providerHasUsageFetcher } from '@/lib/provider-usage';
 import { deriveUsageView } from '@/lib/usage-view';
 import type { SessionUsage } from '@/lib/backend-api';
@@ -170,7 +170,6 @@ interface ComposerProps {
   // Live context-window + rate-limit usage (Claude + Codex). Shown as a small
   // ring + popover next to the config chips; omit/null hides it.
   usage?: SessionUsage | null;
-  freshStart?: FreshStart | null;
   // Not-yet-sent messages the agent will consume in order, oldest → newest.
   // Rendered as a stack attached to the top of the input; empty hides it.
   queuedItems?: QueuedMessageItem[];
@@ -182,6 +181,8 @@ interface ComposerProps {
   /** What `/new`, `/fork` and `/rename` do; without one its command isn't
    *  offered. Keep them stable: the command list is rebuilt when they change. */
   onNewSession?: () => void;
+  /** What `/new` says it does, where it isn't a session in this project. */
+  newSessionHint?: string;
   onForkSession?: () => void;
   onRenameSession?: () => void;
   /** The window's keys and pastes with no target come here (⌘L, a pasted
@@ -234,12 +235,12 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
   runReadOnly = false,
   onRetrieveQueued,
   usage = null,
-  freshStart = null,
   queuedItems = [],
   canSteer = false,
   referencesEnabled = false,
   onReferenceTasks,
   onNewSession,
+  newSessionHint,
   onForkSession,
   onRenameSession,
   windowInputs = true,
@@ -309,7 +310,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
       canShowUsage, changePermissionMode, changeOpencodeMode, onNewSession, onForkSession, onRenameSession,
     ],
   );
-  const { commands: slashCommands, runCommand, runTypedCommand, chipControls } = useAppCommands({
+  const { commands: offeredCommands, runCommand, runTypedCommand, chipControls } = useAppCommands({
     agentType: commandAgent,
     commands: agentCommands,
     targets: appCommandTargets,
@@ -317,6 +318,15 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
     onChange: setMessage,
     fieldRef: textareaRef,
   });
+  const slashCommands = useMemo(
+    () =>
+      newSessionHint
+        ? offeredCommands.map((command) =>
+            command.action === 'new' ? { ...command, description: newSessionHint } : command,
+          )
+        : offeredCommands,
+    [offeredCommands, newSessionHint],
+  );
   // The trigger list the field advertises, so `#` is discoverable from the
   // same place `@` and `/` are. Callers that pass their own copy (the
   // closed-session / offline hints) win.
@@ -1055,12 +1065,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
               has no usage to show. Opening the card on a Claude / Codex /
               Copilot session refreshes the rate-limit windows from the
               machine's daemon (`fetch-provider-usage`). */}
-          <ChatUsageIndicator
-            ref={usageRef}
-            usage={usage}
-            fetchLimits={usageFetchLimits}
-            freshStart={freshStart}
-          />
+          <ChatUsageIndicator ref={usageRef} usage={usage} fetchLimits={usageFetchLimits} />
 
           {/* Standalone toolbar buttons contributed by plugins (Tier 1). */}
           <PluginComposerActions ctx={composerCtx} disabled={disabled || !canSendMessage} />

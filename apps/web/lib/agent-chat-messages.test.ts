@@ -5,8 +5,7 @@ const changed = (key: string, change: Record<string, unknown>) => ({
   message_metadata: { [key]: { agent_profile_id: 'scout', revision: 4, ...change } },
 });
 const words = (key: string, change: Record<string, unknown>) => {
-  const line = agentLineOf(changed(key, change));
-  return line?.kind === 'document' ? line.words : null;
+  return agentLineOf(changed(key, change))?.words ?? null;
 };
 
 describe('agentLineOf', () => {
@@ -30,38 +29,12 @@ describe('agentLineOf', () => {
   it('says what became of a change that was taken back', () => {
     const { message_metadata } = changed('agent_instructions', { action: 'remember', line: 'Skip drafts.' });
     expect(agentLineOf({ message_metadata: asUndone(message_metadata, 'instructions') })).toEqual({
-      kind: 'document',
       document: 'instructions',
       agentProfileId: 'scout',
       revision: 4,
       words: 'Removed from its instructions',
       undone: true,
     });
-  });
-
-  it('lists what a fresh start kept, and leaves out what there was none of', () => {
-    const kept = (started_fresh: Record<string, unknown>) => {
-      const line = agentLineOf({ message_metadata: { started_fresh } });
-      return line?.kind === 'fresh' ? line.kept : null;
-    };
-    expect(
-      kept({
-        memory_lines: 9,
-        messages: 3,
-        sessions: [
-          { id: 'a', title: 'Merge #128?', waiting: true },
-          { id: 'b', title: 'Fix the test', waiting: false },
-          { id: 'c', title: null, waiting: false },
-        ],
-      }),
-    ).toEqual([
-      'Memory, 9 lines',
-      'The last 3 messages',
-      'Waiting on you: Merge #128?',
-      'Open sessions: Fix the test, Untitled',
-    ]);
-    expect(kept({ memory_lines: 1, messages: 1, sessions: [] })).toEqual(['Memory, 1 line', 'The last message']);
-    expect(kept({ memory_lines: 0, messages: 0, sessions: [] })).toEqual([]);
   });
 
   it('is nothing for a message someone wrote', () => {

@@ -47,7 +47,7 @@ import { FileLinkProvider } from '@/components/dashboard/file-link-context';
 import { extractChatAttachments } from '@/components/chat-attachments';
 import { descriptionPreview } from '@/lib/description-preview';
 import { isSessionMessageKey, sessionMessageKey, sessionMessageOf } from '@/lib/session-messages';
-import { agentLineOf, agentReportOf, isStartedFreshKey, startedFreshKey, type AgentLine } from '@/lib/agent-chat-messages';
+import { agentLineOf, agentReportOf, type DocumentLine } from '@/lib/agent-chat-messages';
 import { AgentLineRow, type DocumentLineActions } from '@/components/dashboard/agent-lines';
 import { parseUserMessage, userMessagePreview } from '@/lib/user-message-parts';
 import { applyTurnFolds, computeTurnFolds, formatWorkDuration, isTurnFoldKey } from '@/components/dashboard/turn-folds';
@@ -68,7 +68,7 @@ interface AgentRow {
 export type TranscriptItem =
   | { type: 'separator'; date: string; key: string }
   | ({ type: 'message'; message: MessageResponse; key: string } & FoldableRow & AgentRow)
-  | ({ type: 'agent-line'; message: MessageResponse; line: AgentLine; key: string } & AgentRow)
+  | ({ type: 'agent-line'; message: MessageResponse; line: DocumentLine; key: string } & AgentRow)
   | ({ type: 'tool-group'; messages: MessageResponse[]; key: string } & FoldableRow & AgentRow)
   | ({
       type: 'subagent-group';
@@ -300,7 +300,7 @@ function rowMargins(item: TranscriptItem): RowSpacing {
       if (agentReportOf(item.message)) return { top: 16, bottom: 4 };
       return isUserMessage(item.message) ? { top: 24, bottom: 24 } : { top: 0, bottom: 4 };
     case 'agent-line':
-      return item.line.kind === 'fresh' ? { top: 24, bottom: 16 } : { top: 8, bottom: 8 };
+      return { top: 8, bottom: 8 };
     case 'work-fold':
       return { top: 0, bottom: 8 };
     case 'setting-change':
@@ -462,14 +462,10 @@ export function TranscriptRow({
     );
   }
   if (item.type === 'agent-line') {
-    const lineKey = startedFreshKey(item.key);
     return shell(
       <AgentLineRow
         messageId={item.key}
         line={item.line}
-        createdAt={item.message.created_at}
-        expanded={expandedKeys.has(lineKey)}
-        onToggle={() => onToggleExpanded(lineKey)}
         documentActions={documentActions}
         isFindActive={findActiveKey === item.key}
       />,
@@ -586,7 +582,7 @@ export function useExpandedTranscriptKeys(): [Set<string>, (key: string) => void
 /** Whether opening it leaves the clicked line where it is, even at the bottom
  *  of the chat, where a row that grows is otherwise followed down. */
 export function opensUnderItsLine(key: string): boolean {
-  return isTurnFoldKey(key) || isSessionMessageKey(key) || isStartedFreshKey(key);
+  return isTurnFoldKey(key) || isSessionMessageKey(key);
 }
 
 /**

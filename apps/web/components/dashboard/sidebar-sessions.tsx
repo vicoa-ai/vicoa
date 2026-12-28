@@ -46,7 +46,7 @@ import { useCalmReorder } from '@/lib/hooks/use-calm-reorder';
 import { useRevealClass } from '@/lib/hooks/use-reveal-class';
 import { SessionRowAvatars } from '@/components/dashboard/session-participants';
 import { agentPrincipal, useAgentProfiles } from '@/lib/use-agent-profiles';
-import { agentChatPath, agentSettingsPath } from '@/lib/agent-chat-paths';
+import { agentChatPath, agentNewChatPath, agentSettingsPath } from '@/lib/agent-chat-paths';
 import { placeUnderAgent, splitAgentSessions, type AgentRow } from '@/lib/agent-sidebar';
 import { SidebarAgents } from '@/components/dashboard/sidebar-agents';
 import { NewAgentDialog } from '@/components/dashboard/new-agent-dialog';
@@ -1534,17 +1534,7 @@ export function SidebarSessions({
     },
     [openSession, go],
   );
-  const startAgentChat = useCallback(
-    ({ profile, chat }: AgentRow) => {
-      if (chat && requestNewChat(workspaceOfRow(chat).key)) {
-        onNavigate?.();
-        return;
-      }
-      if (profile.chat_session_id) arriveWithNewChat(profile.chat_session_id);
-      go(agentChatPath(profile));
-    },
-    [go, onNavigate],
-  );
+  const startAgentChat = useCallback(({ profile }: AgentRow) => go(agentNewChatPath(profile)), [go]);
   const [creatingAgent, setCreatingAgent] = useState(false);
 
   // The order of the Machines view's sections. The machine list carries it

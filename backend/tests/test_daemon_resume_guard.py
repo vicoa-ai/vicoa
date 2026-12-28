@@ -14,8 +14,6 @@ threshold.
 
 from __future__ import annotations
 
-from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -154,100 +152,3 @@ class TestResumeRefusesADuplicate:
 
         assert calls == ["kimi"], "installation check should have run"
         assert "already running" not in str(result.get("error", "")).lower()
-
-
-class TestStartingAfresh:
-    """`resume.fresh`: the running agent makes way for one without the history."""
-
-    @pytest.fixture
-    def launched(
-        self, daemon: MachineDaemon, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-    ) -> list[Any]:
-        events: list[Any] = []
-
-        def launch(command: list[str], **_: Any) -> SimpleNamespace:
-            events.append(command)
-            return SimpleNamespace(pid=1, wait=lambda: 0)
-
-        monkeypatch.setenv("HOME", str(tmp_path))
-        monkeypatch.setattr(daemon, "_check_agent_installation", lambda _agent: None)
-        monkeypatch.setattr(daemon, "_spawn_time_heartbeat", lambda: None)
-        monkeypatch.setattr(daemon, "_claude_cli_args", list)
-        monkeypatch.setattr(daemon, "_launch_session_process", launch)
-        monkeypatch.setattr(daemon, "_wait_for_registration", lambda *_: None)
-        return events
-
-    def _fresh(self, daemon: MachineDaemon) -> dict[str, Any]:
-        return daemon.spawn_session_rpc(
-            {
-                "params": {
-                    "directory": "~/vicoa/agents/scout",
-                    "agent": "claude",
-                    "resume": {
-                        "agent_instance_id": _INSTANCE_ID,
-                        "agent_session_id": "new-conversation",
-                        "fresh": True,
-                    },
-                }
-            }
-        )
-
-    def test_it_stops_the_running_agent_first(
-        self, daemon: MachineDaemon, monkeypatch: pytest.MonkeyPatch, launched
-    ) -> None:
-        _patch_scan(monkeypatch, [_running("another"), _running(_INSTANCE_ID)])
-
-        def stop(pid: int, *, timeout: float) -> tuple[bool, str]:
-            launched.append(("stopped", pid))
-            return True, "stopped"
-
-        monkeypatch.setattr("vicoa.agent_processes.stop_pid", stop)
-
-        result = self._fresh(daemon)
-
-        assert result["agent_instance_id"] == _INSTANCE_ID
-        assert launched[0] == ("stopped", 4242)
-        [command] = launched[1:]
-        assert command[command.index("--resume") + 1] == _INSTANCE_ID
-        assert command[command.index("--claude-session-id") + 1] == "new-conversation"
-
-    def test_one_that_will_not_stop_is_not_doubled(
-        self, daemon: MachineDaemon, monkeypatch: pytest.MonkeyPatch, launched
-    ) -> None:
-        _patch_scan(monkeypatch, [_running(_INSTANCE_ID)])
-        monkeypatch.setattr(
-            "vicoa.agent_processes.stop_pid", lambda pid, *, timeout: (False, "busy")
-        )
-
-        assert "busy" in self._fresh(daemon)["error"]
-        assert launched == []
-
-    def test_the_stopped_agents_exit_is_not_the_sessions(
-        self, daemon: MachineDaemon, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        statuses: list[str] = []
-        monkeypatch.setattr(
-            daemon,
-            "_update_instance_status",
-            lambda _id, status: statuses.append(status),
-        )
-
-        def killed(replaced: bool) -> None:
-            def wait() -> int:
-                if replaced:
-                    daemon._replaced_pids.add(7)
-                return -9
-
-            daemon._monitor_session_process(
-                request_id="",
-                session_id=_INSTANCE_ID,
-                process=SimpleNamespace(pid=7, wait=wait),  # type: ignore[arg-type]  # a stand-in for Popen
-            )
-
-        killed(replaced=True)
-        assert statuses == []
-        killed(replaced=False)
-        assert statuses == ["KILLED"]
-
-    def test_the_server_is_told_it_can(self, daemon: MachineDaemon) -> None:
-        assert "start-fresh" in daemon._capabilities()

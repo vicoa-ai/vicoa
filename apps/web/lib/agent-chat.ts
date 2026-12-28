@@ -19,7 +19,6 @@ import {
 import { saveDraftForUnopenedChat } from '@/lib/message-draft';
 import { isClosedByDesign, isMachineOnline } from '@/lib/session-liveness';
 import { markSessionHasPrompt } from '@/lib/session-prompt-hint';
-import { startFresh, type ResumableInstance } from '@/lib/session-resume';
 import { toast } from '@/lib/toast';
 import { agentProfileBlockedReason, refreshAgentProfiles } from '@/lib/use-agent-profiles';
 import { getWsClient, RpcError } from '@/lib/ws-client';
@@ -62,6 +61,8 @@ export interface AgentSend {
   /** The agent's folder, for another session beside its chat; null for the
    *  chat itself, whose folder the server knows. */
   beside: string | null;
+  /** The chat a new one takes the place of, if there is one. */
+  replaces: string | null;
   /** What `useIsFirstSending` is asked with. */
   sendingKey: string;
   send: FirstSend;
@@ -74,6 +75,7 @@ export async function startWithAgent({
   config,
   machine,
   beside,
+  replaces,
   sendingKey,
   send,
 }: AgentSend): Promise<string | null> {
@@ -87,7 +89,9 @@ export async function startWithAgent({
       agent: config.agent,
       metadata: toSpawnMetadata(config, travelsAlong ? send.message : undefined),
       agent_profile_id: profile.id,
-      ...(beside === null ? { agent_chat: true } : { directory: beside }),
+      ...(beside === null
+        ? { agent_chat: true, ...(replaces ? { replaces_chat: replaces } : {}) }
+        : { directory: beside }),
     });
     if (result.error) throw new SpawnRefused(String(result.error));
     const sessionId = String(result.agent_instance_id ?? '');
@@ -121,20 +125,6 @@ function noteReferences(sessionId: string, taskIds: string[]): void {
   void getBackendAPI(true)
     .recordReferences(sessionId, taskIds)
     .catch((err: unknown) => console.error('Failed to record referenced tasks:', err));
-}
-
-/** Resolves to whether the agent is up again, with an empty context. */
-export async function startChatFresh(chat: ResumableInstance): Promise<boolean> {
-  try {
-    await startFresh(chat);
-    return true;
-  } catch (err) {
-    console.error('Failed to start an agent chat fresh:', err);
-    toast.error("Couldn't start fresh", {
-      description: err instanceof RpcError ? failureText(err) : err instanceof Error ? err.message : undefined,
-    });
-    return false;
-  }
 }
 
 /** Say something to the agent in its chat, from another page. */

@@ -29,6 +29,7 @@ import {
   splitWith,
   splitWithTab,
   startChat,
+  takeChatPlace,
   tabKey,
   toggleSide,
   updateTabRef,
@@ -466,6 +467,21 @@ describe('moving and splitting tabs', () => {
     layout = updateTabRef(layout, t1?.id ?? '', { kind: 'tasks' });
     expect(shape(layout.root)).toEqual({ row: [['chat:a'], ['tasks', 'task:t2']] });
     expect(groupOf(layout, 'tasks').activeTabId).toBe(t1?.id);
+  });
+});
+
+describe('takeChatPlace', () => {
+  it('puts a chat where the one it replaces was, and leaves the one in view', () => {
+    const base = ensureChat(ensureChat(defaultLayout('a'), 'b'), 'c');
+    const layout = takeChatPlace(base, 'b', 'd');
+    expect(shape(layout.root)).toEqual(['chat:a', 'chat:d', 'chat:c']);
+    expect(focusedChatId(layout)).toBe('c');
+    expect(focusedChatId(takeChatPlace(layout, 'c', 'e'))).toBe('e');
+  });
+
+  it('changes nothing when that one is not open', () => {
+    const base = defaultLayout('a');
+    expect(takeChatPlace(base, 'b', 'd')).toBe(base);
   });
 });
 
