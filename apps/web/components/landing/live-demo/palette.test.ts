@@ -16,7 +16,7 @@ describe("the demo's palette", () => {
     ['dark', '\n.dark .site-app {', '\n  .dark {'],
   ])("is the app's in the %s theme", (_, demo, theme) => {
     const drawn = colours(site, demo, /--color-([\w-]+): hsl\(([^)]+)\)/g);
-    expect(Object.keys(drawn)).toHaveLength(8);
+    expect(Object.keys(drawn)).toHaveLength(9);
     expect(colours(app, theme, /--([\w-]+): ([\d.]+ [\d.]+% [\d.]+%)/g)).toMatchObject(drawn);
   });
 });

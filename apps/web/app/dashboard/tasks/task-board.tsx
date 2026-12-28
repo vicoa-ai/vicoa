@@ -34,6 +34,8 @@ import {
   TaskIdentifier,
   ProjectChip,
   STATUS_CONFIG,
+  TASK_CARD,
+  TASK_CARD_HOVER,
   STATUS_ORDER,
   StatusHeading,
   TaskActionsMenu,
@@ -114,10 +116,11 @@ function TaskCard({
     <div
       data-lifted={dragOverlay || undefined}
       className={cn(
-        'group/card rounded-lg border border-border/60 bg-card px-2.5 py-3 shadow-xs',
+        'group/card rounded-lg px-2.5 py-3 shadow-xs',
+        TASK_CARD,
         dragOverlay
           ? 'motion-lift rotate-(--motion-tilt) opacity-90 shadow-lg'
-          : 'cursor-pointer transition-colors hover:border-foreground/15 hover:bg-accent/30',
+          : cn('cursor-pointer', TASK_CARD_HOVER),
       )}
       onClick={dragOverlay ? undefined : () => onEdit(task)}
     >

@@ -89,6 +89,7 @@ html:has([data-sky]) .site-header:not([data-past-sky]) [data-logo='on-light'] { 
   --color-foreground: hsl(0 0% 7%);
   --color-card: hsl(0 0% 100%);
   --color-popover: hsl(0 0% 100%);
+  --color-secondary: hsl(0 0% 96%);
   --color-muted: hsl(0 0% 96%);
   --color-accent: hsl(0 0% 95%);
   --color-border: hsl(0 0% 91%);
@@ -99,6 +100,7 @@ html:has([data-sky]) .site-header:not([data-past-sky]) [data-logo='on-light'] { 
   --color-foreground: hsl(0 0% 98%);
   --color-card: hsl(0 0% 12.5%);
   --color-popover: hsl(0 0% 18%);
+  --color-secondary: hsl(0 0% 18%);
   --color-muted: hsl(0 0% 15%);
   --color-accent: hsl(0 0% 22%);
   --color-border: hsl(0 0% 20%);

@@ -21,6 +21,8 @@ import {
   PriorityIcon,
   ProjectIcon,
   STATUS_CONFIG,
+  TASK_CARD,
+  TASK_CARD_HOVER,
   STATUS_ORDER,
   StatusHeading,
   TaskIdentifier,
@@ -57,7 +59,7 @@ function ReadOnlyTaskCard({ task, onOpen }: { task: TaskResponse; onOpen: (task:
     <button
       type="button"
       onClick={() => onOpen(task)}
-      className="w-full cursor-pointer rounded-md border border-border/70 bg-background p-2.5 text-left shadow-sm transition-colors hover:border-border hover:bg-muted/40"
+      className={cn('w-full cursor-pointer rounded-md p-2.5 text-left shadow-sm', TASK_CARD, TASK_CARD_HOVER)}
     >
       <div className="flex items-start gap-1.5">
         <PriorityIcon priority={task.priority} className="mt-0.5 size-3.5 shrink-0" />
