@@ -122,6 +122,7 @@ import {
   canonicalPath,
   directoryChipLabel,
   joinSubpath,
+  pickerAsksFor,
   pickProjectMachine,
   projectsNotOnMachine,
   projectsOnMachine,
@@ -255,7 +256,7 @@ function markSessionSetupCommands(
  * should never need one.
  */
 const SUBMIT_BLOCKED_COPY: Record<
-  SubmitBlockedReason,
+  Exclude<SubmitBlockedReason, 'no_directory'>,
   { web: ComposerNoticeCopy | null; desktop: ComposerNoticeCopy }
 > = {
   // Never shown as a banner: the not-installed notice and install panel say it
@@ -283,10 +284,6 @@ const SUBMIT_BLOCKED_COPY: Record<
   machine_offline: {
     web: { tone: 'warning', title: 'This machine is offline' },
     desktop: { tone: 'warning', title: 'This machine is offline' },
-  },
-  no_directory: {
-    web: { tone: 'info', title: 'Choose a folder to work in before starting a session' },
-    desktop: { tone: 'info', title: 'Choose a folder to work in before starting a session' },
   },
 };
 
@@ -2109,6 +2106,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
     [directory, selectedMachineId, projects, machineHomeDir],
   );
   const directoryLabel = directoryChipLabel(directory, directoryProject);
+  const directoryNoun = pickerAsksFor(allProjects, selectedMachineId);
 
   // Switching machines keeps the project the folder belongs to: its folder on
   // the new machine (with the same subfolder), or, not set up there yet, the
@@ -2165,10 +2163,13 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
           localMachineId ?? getLocalMachineId(),
         )
       : 'unknown';
-  const blockedNotice =
-    submitBlockedReason === null || submitBlockedReason === 'agent_not_installed'
-      ? null
-      : SUBMIT_BLOCKED_COPY[submitBlockedReason][isDesktop ? 'desktop' : 'web'];
+  const blockedNotice: ComposerNoticeCopy | null = (() => {
+    if (submitBlockedReason === null || submitBlockedReason === 'agent_not_installed') return null;
+    if (submitBlockedReason === 'no_directory') {
+      return { tone: 'info', title: `Choose a ${directoryNoun} to work in before starting a session` };
+    }
+    return SUBMIT_BLOCKED_COPY[submitBlockedReason][isDesktop ? 'desktop' : 'web'];
+  })();
   const canSubmit = !isSubmitting && !!api && !!selectedMachineId && !!directory.trim() && isOnline;
 
   // Start this session's agent while the user types its first message; the
@@ -2684,7 +2685,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
                   <Folder className="h-3.5 w-3.5 flex-shrink-0 text-muted-foreground" />
                 )}
                 <span className={`max-w-44 truncate ${directory.trim() ? '' : 'text-muted-foreground/60'}`}>
-                  {directoryLabel || 'Choose folder'}
+                  {directoryLabel || `Choose ${directoryNoun}`}
                 </span>
               </button>
             </DirectoryPickerPopover>

@@ -165,8 +165,9 @@ def resolve_placement(
 
     Explicit choices (the assign dialog) win. Otherwise the profile's default
     machine, else the machine holding this task's project folder (the most
-    recently seen one when there are several). The folder is the project's
-    folder on that machine, else the profile's default project's.
+    recently seen one when there are several). The profile's default project
+    stands in only for a task with no project: any other folder holds the wrong
+    code.
     """
     owner = profile.user_id
     machine: Machine | None = None
@@ -197,22 +198,17 @@ def resolve_placement(
         )
 
     folder = (directory or "").strip() or None
-    if folder is None:
-        for project_id in (task.project_id, profile.default_project_id):
-            if project_id is None:
-                continue
-            row = (
-                db.query(ProjectDirectory.local_path)
-                .filter(
-                    ProjectDirectory.project_id == project_id,
-                    ProjectDirectory.machine_id == machine.id,
-                    ProjectDirectory.user_id == owner,
-                )
-                .first()
+    project_id = task.project_id or profile.default_project_id
+    if folder is None and project_id is not None:
+        folder = (
+            db.query(ProjectDirectory.local_path)
+            .filter(
+                ProjectDirectory.project_id == project_id,
+                ProjectDirectory.machine_id == machine.id,
+                ProjectDirectory.user_id == owner,
             )
-            if row is not None:
-                folder = row[0]
-                break
+            .scalar()
+        )
     label = _machine_label(machine)
     online = machine_is_online(machine.last_heartbeat_at)
     if folder is None:
@@ -221,7 +217,11 @@ def resolve_placement(
             None,
             machine_name=label,
             online=online,
-            reason=f"no folder for this project on {label}",
+            reason=(
+                f"no folder for this project on {label}"
+                if task.project_id is not None
+                else "this task has no project to run in"
+            ),
         )
     return Placement(machine.id, folder, machine_name=label, online=online)
 

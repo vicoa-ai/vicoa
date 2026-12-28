@@ -225,6 +225,18 @@ export function projectsNotOnMachine(
     .sort(comparePickerProjects);
 }
 
+/** What an empty picker's label asks for. With no project to list, the folder
+ * picked becomes the first one. */
+export function pickerAsksFor(
+  projects: readonly ProjectResponse[] | undefined,
+  machineId: string | null,
+): 'project' | 'folder' {
+  if (!projects || !machineId) return 'project';
+  const listed =
+    projectsOnMachine(projects, machineId).length + projectsNotOnMachine(projects, machineId).length;
+  return listed > 0 ? 'project' : 'folder';
+}
+
 /** Where a session in a project starts when only the project is named. */
 export type ProjectMachineChoice =
   /** Set up on this online machine: start in its folder there. */
