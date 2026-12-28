@@ -1677,6 +1677,7 @@ export function ChatView({
         return {
           id: m.id,
           text,
+          attachmentCount: extractChatAttachments(m.message_metadata).length,
           pending: isStoredCopy || m.id.startsWith('optimistic-'),
           steering: parseQueuePayload(m)?.status === 'steer',
           // Whose it is, once several people write here (a queued message
