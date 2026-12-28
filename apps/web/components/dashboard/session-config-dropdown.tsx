@@ -22,30 +22,9 @@ import {
   DropdownMenuContent,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { AgentTypeIcon } from '@/components/dashboard/agent-type-icon';
 
-/**
- * Session config as three inline chips — Model (agent icon + model), Effort
- * ("High", "Extra High", …) and Permission/Mode (icon + label) — replacing
- * the old single gear dropdown. Each chip opens its own list; the current
- * choice carries a tick, and picking one applies it and closes the list.
- */
-
-export interface SessionConfigChipsProps {
+export interface SessionModeChipProps {
   disabled?: boolean;
-  /** Agent type for the model chip's icon (e.g. 'claude', 'codex'). */
-  agentTypeName?: string;
-  // Model (all agents).
-  models?: { id: string; label: string }[];
-  currentModel?: string | null;
-  pendingModel?: string | null;
-  onModelChange?: (id: string) => void;
-  // Effort: "Thinking" for claude, "Reasoning" for codex
-  efforts?: { id: string; label: string }[];
-  effortLabel?: string;
-  currentEffort?: string | null;
-  pendingEffort?: string | null;
-  onEffortChange?: (id: string) => void;
   // Permission mode (claude / codex)
   permissionModes?: { value: string; label: string }[];
   currentPermissionMode?: string | null;
@@ -56,19 +35,14 @@ export interface SessionConfigChipsProps {
   currentOpencodeMode?: string | null;
   pendingOpencodeMode?: string | null;
   onOpencodeMode?: (mode: string) => void;
-  /** Kept for API compatibility; chips always render single-column lists. */
-  singleColumnModels?: boolean;
   /**
-   * Show what the session runs without offering to change it — someone
-   * else's session, shared with the viewer (collaboration §8.2). The chips
-   * render for any list that has entries, handler or not, and never open.
+   * Show what the session runs without offering to change it: someone
+   * else's session, shared with the viewer (collaboration §8.2). The chip
+   * renders for a list that has entries, handler or not, and never opens.
    */
   readOnly?: boolean;
-  controls?: Record<ConfigChip, ChipDropdownControl>;
+  control?: ChipDropdownControl;
 }
-
-/** `permissions` is the mode chip, whichever kind the agent has. */
-export type ConfigChip = 'model' | 'effort' | 'permissions';
 
 /** Leading icon for a permission / opencode mode value. */
 export function ModeIcon({ value, className }: { value: string; className?: string }) {
@@ -327,18 +301,8 @@ export function ChipDropdown({
   );
 }
 
-export function SessionConfigChips({
+export function SessionModeChip({
   disabled,
-  agentTypeName,
-  models,
-  currentModel,
-  pendingModel,
-  onModelChange,
-  efforts,
-  effortLabel = 'Thinking',
-  currentEffort,
-  pendingEffort,
-  onEffortChange,
   permissionModes,
   currentPermissionMode,
   pendingPermissionMode,
@@ -348,25 +312,12 @@ export function SessionConfigChips({
   pendingOpencodeMode,
   onOpencodeMode,
   readOnly = false,
-  controls,
-}: SessionConfigChipsProps) {
-  const hasModels = models && models.length > 0 && (readOnly || !!onModelChange);
-  const hasEfforts = efforts && efforts.length > 0 && (readOnly || !!onEffortChange);
+  control,
+}: SessionModeChipProps) {
   const hasPermissions =
     permissionModes && permissionModes.length > 0 && (readOnly || !!onPermissionModeChange);
   const hasOpencode = opencodeModes && opencodeModes.length > 0 && (readOnly || !!onOpencodeMode);
 
-  if (!hasModels && !hasEfforts && !hasPermissions && !hasOpencode) return null;
-
-  const modelLabel =
-    (pendingModel && models?.find((m) => m.id === pendingModel)?.label) ??
-    models?.find((m) => m.id === currentModel)?.label ??
-    currentModel ??
-    'Model';
-  const effortChipLabel =
-    (pendingEffort && efforts?.find((e) => e.id === pendingEffort)?.label) ??
-    efforts?.find((e) => e.id === currentEffort)?.label ??
-    effortLabel;
   const permissionValue = pendingPermissionMode ?? currentPermissionMode ?? 'default';
   const permissionLabel =
     permissionModes?.find((m) => m.value === permissionValue)?.label ?? 'Permission';
@@ -375,72 +326,14 @@ export function SessionConfigChips({
     opencodeModes?.find((m) => m.value === opencodeValue)?.label ?? 'Mode';
 
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-      {hasModels && (
-        <ChipDropdown
-          title="Model"
-          disabled={disabled}
-          readOnly={readOnly}
-          contentClassName={modelListWidthClass(models)}
-          control={controls?.model}
-          chip={
-            <>
-              {pendingModel ? (
-                <Loader2 className="h-3.5 w-3.5 flex-shrink-0 animate-spin" />
-              ) : (
-                <AgentTypeIcon agentTypeName={agentTypeName ?? null} size={12} whiteForOpenAI />
-              )}
-              <span className="min-w-0 truncate">{modelLabel}</span>
-            </>
-          }
-        >
-          {(close) => (
-            <ModelListItems
-              models={models!}
-              currentModel={currentModel}
-              pendingModel={pendingModel}
-              onPick={(id) => { onModelChange!(id); close(); }}
-            />
-          )}
-        </ChipDropdown>
-      )}
-
-      {hasEfforts && (
-        <ChipDropdown
-          title={effortLabel}
-          disabled={disabled}
-          readOnly={readOnly}
-          contentClassName="w-44"
-          control={controls?.effort}
-          chip={
-            <>
-              {pendingEffort && <Loader2 className="h-3.5 w-3.5 flex-shrink-0 animate-spin" />}
-              <span className="min-w-0 truncate">{effortChipLabel}</span>
-            </>
-          }
-        >
-          {(close) =>
-            efforts!.map((e) => (
-              <TickItem
-                key={e.id}
-                label={e.label}
-                isSelected={e.id === currentEffort}
-                isPending={e.id === pendingEffort}
-                disabled={!!pendingEffort}
-                onClick={() => { onEffortChange!(e.id); close(); }}
-              />
-            ))
-          }
-        </ChipDropdown>
-      )}
-
+    <>
       {hasPermissions && (
         <ChipDropdown
           title="Mode"
           disabled={disabled}
           readOnly={readOnly}
           contentClassName={PERMISSION_LIST_WIDTH_CLASS}
-          control={controls?.permissions}
+          control={control}
           chip={
             <>
               {pendingPermissionMode ? (
@@ -474,7 +367,7 @@ export function SessionConfigChips({
           disabled={disabled}
           readOnly={readOnly}
           contentClassName="w-44"
-          control={controls?.permissions}
+          control={control}
           chip={
             <>
               {pendingOpencodeMode ? (
@@ -501,6 +394,6 @@ export function SessionConfigChips({
           }
         </ChipDropdown>
       )}
-    </div>
+    </>
   );
 }

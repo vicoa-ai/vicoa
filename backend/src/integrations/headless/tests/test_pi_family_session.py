@@ -29,6 +29,7 @@ class FakeTransport:
         self.is_closed = False
         self.last_activity = 0.0
         self.started = False
+        self.reading = None
 
     async def start(self):
         self.started = True
@@ -37,6 +38,7 @@ class FakeTransport:
         self.is_closed = True
 
     async def request(self, command, params=None, *, timeout=None):
+        assert asyncio.current_task() is not self.reading, "the reader waits for itself"
         self.requests.append((command, params or {}))
         return self.responses.get(command, {})
 
@@ -45,7 +47,11 @@ class FakeTransport:
 
     async def emit(self, frame):
         assert self.on_event is not None
-        await self.on_event(frame)
+        self.reading = asyncio.current_task()
+        try:
+            await self.on_event(frame)
+        finally:
+            self.reading = None
 
 
 class FakeClient:
@@ -127,6 +133,17 @@ async def drive_prompt(session, transport, frames, timeout=2.0):
     for frame in frames:
         await transport.emit(frame)
     await asyncio.wait_for(task, timeout=timeout)
+
+
+async def test_the_context_usage_is_read_when_a_turn_ends():
+    stats = {"contextUsage": {"tokens": 1200, "contextWindow": 200000, "percent": 0.6}}
+    session, transport, client = make_session("omp", {"get_session_stats": stats})
+    await drive_prompt(
+        session, transport, [{"type": "agent_start"}, {"type": "agent_end"}]
+    )
+    await asyncio.sleep(0.01)
+    assert ("get_session_stats", {}) in transport.requests
+    assert any("usage" in p.get("instance_metadata", {}) for p in client.patches)
 
 
 async def test_omp_settles_on_a_terminal_agent_end():
@@ -492,6 +509,7 @@ async def test_a_model_changed_event_republishes_the_new_model():
         "model": {"id": "gpt-5.2", "provider": "openai"},
     }
     await transport.emit({"type": "model_changed"})
+    await asyncio.sleep(0.01)
     assert session.current_model == "openai/gpt-5.2"
     assert client.patches[-1]["session_config"]["current_model"] == "openai/gpt-5.2"
 

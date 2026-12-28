@@ -1536,20 +1536,24 @@ def _apply_profile_defaults(args, profile: dict) -> None:
     follow. The profile's `config` is stored in the SessionConfig shape, so the
     keys map across with no translation.
     """
-    config = profile.get("config") or {}
     if not getattr(args, "agent", None):
         args.agent = profile.get("agent")
+    config = profile.get("config") or {}
+    # Even on another agent than the profile's: one that has no such mode is
+    # refused, rather than started with more freedom than the profile gives.
+    if not getattr(args, "permission_mode", None) and config.get("permission_mode"):
+        args.permission_mode = config["permission_mode"]
+    if not getattr(args, "machine", None) and profile.get("default_machine_id"):
+        args.machine = profile["default_machine_id"]
+    if args.agent != profile.get("agent"):
+        return
     if not getattr(args, "model", None) and config.get("model"):
         args.model = config["model"]
     if not getattr(args, "effort", None):
         # One flag, two per-agent keys — whichever the profile's agent uses.
         args.effort = config.get("thinking_effort") or config.get("reasoning_effort")
-    if not getattr(args, "permission_mode", None) and config.get("permission_mode"):
-        args.permission_mode = config["permission_mode"]
     if not getattr(args, "opencode_mode", None) and config.get("opencode_mode"):
         args.opencode_mode = config["opencode_mode"]
-    if not getattr(args, "machine", None) and profile.get("default_machine_id"):
-        args.machine = profile["default_machine_id"]
 
 
 def _validate_and_build_metadata(args, agent: str) -> dict:

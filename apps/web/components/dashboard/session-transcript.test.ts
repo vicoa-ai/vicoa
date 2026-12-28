@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { MessageResponse } from '@/lib/backend-api';
 import { groupMessagesByDate } from '@/lib/message-grouping';
+import { buildPermissionModeRequestMessage } from '@/lib/session-control-messages';
 import {
   buildTranscriptItems,
   computeTranscriptPrompts,
   computeTranscriptTurns,
+  itemAgentType,
   hasTranscriptMessages,
   orderTranscriptMessages,
 } from './session-transcript';
@@ -42,6 +44,20 @@ function build(messages: MessageResponse[], showThinking = false) {
 }
 
 describe('buildTranscriptItems', () => {
+  it('draws changed settings above the message that asked for them', () => {
+    const run_with = { model: 'fable', replaces: { model: 'opus' } };
+    const items = build([user('u1', 'go'), agent('a1', 'done'), user('u2', 'now this', { run_with }), agent('a2', 'done')]);
+    expect(items.map(({ key }) => key).slice(1)).toEqual(['u1', 'a1', 'set-u2', 'u2', 'a2']);
+  });
+
+  it('draws one line for a permission mode in place of the request and its confirmation', () => {
+    const items = build([
+      user('u1', buildPermissionModeRequestMessage('plan', 'Plan', 'default')),
+      agent('a1', 'Permission mode changed to plan'),
+    ]);
+    expect(items.map(({ type }) => type)).toEqual(['separator', 'setting-change']);
+  });
+
   it('collapses a run of tool uses into one tool-group keyed on its first message', () => {
     const items = build([user('u1', 'go'), tool('t1', '/a'), tool('t2', '/b'), agent('a1', 'done')]);
     expect(items.map((it) => it.type)).toEqual(['separator', 'message', 'tool-group', 'message']);
@@ -91,6 +107,25 @@ describe('buildTranscriptItems', () => {
   it('hides control messages and the legacy waiting placeholder', () => {
     const items = build([agent('w', 'Waiting for your input...'), user('u1', 'real')]);
     expect(items.map((it) => it.type)).toEqual(['separator', 'message']);
+  });
+});
+
+describe('a chat that switched agents', () => {
+  it('reads each row the way its own agent writes', () => {
+    const replaces = { agent: 'claude', model: 'opus' };
+    const items = build([
+      user('u1', 'go'),
+      tool('t1', '/a'),
+      user('u2', 'your turn', { run_with: { agent: 'codex', model: 'gpt', replaces } }),
+      tool('t2', '/a'),
+    ]);
+    expect(items.slice(1).map((item) => [item.key, itemAgentType(item, 'Codex')])).toEqual([
+      ['u1', 'claude'],
+      ['tools-t1', 'claude'],
+      ['set-u2', 'codex'],
+      ['u2', 'codex'],
+      ['tools-t2', 'codex'],
+    ]);
   });
 });
 

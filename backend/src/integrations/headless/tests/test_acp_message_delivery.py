@@ -27,6 +27,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from integrations.headless.agent_switch import Handoff
+from integrations.headless.run_with import RunWithInbox
 from integrations.headless.acp_base import ACPWrapperBase, ACPWrapperConfig
 
 _INSTANCE_ID = "acp-inst-delivery"
@@ -65,6 +67,9 @@ def _build_wrapper(vicoa_client: Optional[MagicMock] = None) -> ACPWrapperBase:
     wrapper.running = True
     wrapper.debug_log_file = None
     wrapper.message_queue = []
+    wrapper._run_with = RunWithInbox()
+    wrapper._handoff = Handoff()
+    wrapper._seen_message_ids = set()
     wrapper._suspend_vicoa_polling = False
     wrapper._prompt_state_lock = threading.Lock()
     wrapper._prompt_in_flight = False

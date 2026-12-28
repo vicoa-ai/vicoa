@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, Re
 import { getBackendAPI, AgentInstanceResponse, AgentStatus, BillingSubscription } from '@/lib/backend-api';
 import { readBrowserIdentity } from '@/lib/auth/browser-token';
 import { AGENT_HUB_DEFAULT_THRESHOLD, persistAgentHubDefaultFlag } from '@/lib/agent-hub-default';
-import { useInstanceStream } from '@/lib/hooks/use-ws-stream';
+import { agentChanged, useInstanceStream } from '@/lib/hooks/use-ws-stream';
 import { useDesktopSessionNotifications } from '@/lib/hooks/use-desktop-session-notifications';
 import { useDesktopForegroundPresence } from '@/lib/hooks/use-desktop-foreground-presence';
 import type { NewMessageBody } from '@/lib/ws-client';
@@ -420,9 +420,10 @@ export function AgentDashboardProvider({ children }: AgentDashboardProviderProps
       // Read latest list via ref — keeps the callback identity stable across
       // renders (depending on `recentInstances` would re-fire the WS hook's
       // effect chain).
-      const known = recentInstancesRef.current.some((i) => i.id === update.id);
+      const known = recentInstancesRef.current.find((i) => i.id === update.id);
 
       if (known) {
+        if (agentChanged(known, update)) scheduleListRefresh();
         setRecentInstances((prev) =>
           prev.map((i) => (i.id === update.id ? { ...i, ...update } : i)),
         );

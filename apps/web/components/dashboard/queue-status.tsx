@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { X, Loader2, MessageCircle, Undo2, Zap } from 'lucide-react';
 import type { MessageResponse, PrincipalResponse } from '@/lib/backend-api';
 import { principalDisplayName, principalFromResponse } from '@/lib/principals';
+import { AgentTypeIcon } from '@/components/dashboard/agent-type-icon';
 import { PrincipalAvatar } from '@/components/ui/principal-avatar';
 import { cancelQueuedMessage, steerQueuedMessage } from '@/lib/agent-instance-api';
 import { cn } from '@/lib/utils';
@@ -88,6 +89,8 @@ export interface QueuedMessageItem {
   /** Who queued it — set only in a session more than one person writes in. */
   author?: PrincipalResponse | null;
   fromSessionTitle?: string | null;
+  /** The agent it is for, when that is not the one running. */
+  forAgent?: { id: string; label: string } | null;
 }
 
 /** Face and name ahead of a queued message's text, inline so it wraps with it. */
@@ -115,6 +118,7 @@ function QueuedMessageRow({
   steering,
   author,
   fromSessionTitle,
+  forAgent,
   canSteer,
   onRetrieve,
 }: {
@@ -125,8 +129,9 @@ function QueuedMessageRow({
   steering?: boolean;
   author?: PrincipalResponse | null;
   fromSessionTitle?: string | null;
+  forAgent?: QueuedMessageItem['forAgent'];
   canSteer?: boolean;
-  onRetrieve?: (text: string) => void;
+  onRetrieve?: (text: string, id: string) => void;
 }) {
   const [isCancelling, setIsCancelling] = useState(false);
   const [isSteering, setIsSteering] = useState(false);
@@ -172,7 +177,7 @@ function QueuedMessageRow({
   // even if the unsend request is slow or fails.
   const handleRetrieve = async () => {
     if (actionsDisabled) return;
-    onRetrieve?.(text);
+    onRetrieve?.(text, id);
     setIsCancelling(true);
     try {
       await cancelQueuedMessage(instanceId, id);
@@ -197,6 +202,12 @@ function QueuedMessageRow({
         )}
         {userMessagePreview(text)}
       </span>
+      {forAgent && (
+        <span className="mt-0.5 flex h-[18px] shrink-0 items-center gap-1.5 text-[11px] text-muted-foreground/70">
+          <AgentTypeIcon agentTypeName={forAgent.id} size={12} whiteForOpenAI />
+          {forAgent.label}
+        </span>
+      )}
       {showSteering && (
         <span
           className="mt-0.5 inline-flex shrink-0 items-center justify-center p-0.5 text-muted-foreground/60"
@@ -290,7 +301,7 @@ export function QueuedMessagesBar({
   /** The session's agent can take a message mid-turn (catalog
    *  `supports_steer`); shows the per-row Steer button. */
   canSteer?: boolean;
-  onRetrieve?: (text: string) => void;
+  onRetrieve?: (text: string, id: string) => void;
 }) {
   if (items.length === 0) return null;
 
@@ -308,7 +319,8 @@ export function QueuedMessagesBar({
               steering={item.steering}
               author={item.author}
               fromSessionTitle={item.fromSessionTitle}
-              canSteer={canSteer}
+              forAgent={item.forAgent}
+              canSteer={canSteer && !item.forAgent}
               onRetrieve={item.fromSessionTitle ? undefined : onRetrieve}
             />
           ))}

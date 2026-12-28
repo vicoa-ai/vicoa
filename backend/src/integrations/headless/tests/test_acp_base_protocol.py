@@ -26,6 +26,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from integrations.headless.agent_switch import Handoff
+from integrations.headless.run_with import RunWithInbox
 from integrations.headless import acp_base
 from integrations.headless.inline_reasoning import InlineReasoningSplitter
 from integrations.headless.acp_base import ACPWrapperBase, ACPWrapperConfig
@@ -124,6 +126,9 @@ def _build_wrapper(
     wrapper._suspend_vicoa_polling = False
     wrapper.message_queue = []
     wrapper._cancelled_message_ids = set()
+    wrapper._run_with = RunWithInbox()
+    wrapper._handoff = Handoff()
+    wrapper._seen_message_ids = set()
 
     # Streaming state
     wrapper._awaiting_input_requested_for_message_id = None
@@ -850,6 +855,7 @@ def test_permission_mode_control_switches_mode_and_patches_config() -> None:
         _INSTANCE_ID,
         session_config={
             "agent": "testagent",
+            "takes_run_with": True,
             "permission_mode": "plan",
             "current_mode": "plan",
         },
@@ -896,6 +902,7 @@ def test_current_mode_update_patches_session_config() -> None:
         _INSTANCE_ID,
         session_config={
             "agent": "testagent",
+            "takes_run_with": True,
             "permission_mode": "plan",
             "current_mode": "plan",
         },
@@ -961,6 +968,15 @@ def test_tool_call_update_renders_as_collapsed_tool_card() -> None:
     assert "Found 3 matches" in cards[0]
     # Nothing was left glued into the narration buffer.
     assert wrapper._assistant_chunk_buffer == ""
+
+
+def test_an_empty_text_block_adds_nothing_to_the_reply() -> None:
+    wrapper = _build_wrapper()
+    read = wrapper._extract_text_fragments_from_content_payload
+    assert read({"type": "text", "text": ""}) == []
+    assert read([{"type": "text", "text": ""}, {"type": "text", "text": "Hi"}]) == [
+        "Hi"
+    ]
 
 
 def test_tool_card_flushes_pending_narration_first() -> None:

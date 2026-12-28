@@ -22,6 +22,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from integrations.headless.agent_switch import Handoff
+from integrations.headless.run_with import RunWithInbox
 from integrations.headless.inline_reasoning import InlineReasoningSplitter
 from integrations.headless.acp_base import (
     ACPWrapperBase,
@@ -101,6 +103,9 @@ def _build_wrapper(
     wrapper._stopping = False
     wrapper._replaying_session = False
     wrapper.message_queue = []
+    wrapper._run_with = RunWithInbox()
+    wrapper._handoff = Handoff()
+    wrapper._seen_message_ids = set()
     wrapper._awaiting_input_requested_for_message_id = None
     wrapper._awaiting_after_next_agent_output = False
     wrapper._assistant_chunk_buffer = ""

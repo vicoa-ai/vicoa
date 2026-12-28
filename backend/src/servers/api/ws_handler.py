@@ -58,6 +58,11 @@ from shared.websocket.protocol import (
 from shared.websocket.rpc import RpcError, rpc_router
 from shared.websocket.rpc import timeout_for as rpc_timeout_for
 from shared.websocket.watchers import narrow_instance_body
+from servers.agent_switch import (
+    SwitchNotFound,
+    switch_agent,
+    waiting_switch_blocking,
+)
 from servers.api.media import attach_stream_url
 from servers.presence import broadcast_session_connected, presence
 from servers.profile_provenance import stamp_agent_profile_in_background
@@ -472,6 +477,23 @@ async def handle_fetch_machines_request(conn: Connection, frame: dict) -> dict:
     }
 
 
+async def _switch_instead(user_id: UUID, session_id: UUID) -> bool:
+    """Resuming a session whose next message asks for another agent launches that
+    one. False leaves the resume to the caller."""
+    try:
+        message_id = await asyncio.to_thread(
+            waiting_switch_blocking, user_id, session_id
+        )
+        if message_id is None:
+            return False
+        state = await switch_agent(
+            user_id=user_id, session_id=session_id, message_id=message_id
+        )
+    except SwitchNotFound:
+        return False
+    return state == "starting"
+
+
 async def handle_rpc_call(conn: Connection, frame: dict) -> None:
     """Route a client's `rpc-call` to the owning daemon and return the result.
 
@@ -514,10 +536,6 @@ async def handle_rpc_call(conn: Connection, frame: dict) -> None:
         if not isinstance(metadata, dict):
             metadata = {}
         metadata.pop("system_prompt", None)
-        # Provider is identity: a profile whose agent no longer matches what is
-        # being spawned is not this session's agent, so nothing of it follows.
-        if agent_profile and agent_profile["agent"] != params.get("agent"):
-            agent_profile = None
         if agent_profile and (agent_profile["system_prompt"] or "").strip():
             metadata["system_prompt"] = agent_profile["system_prompt"]
         # A session started from a task (`task_id`, the task page's Start
@@ -534,6 +552,16 @@ async def handle_rpc_call(conn: Connection, frame: dict) -> None:
         # started has to come back too.
         resumed_id = resumed_session_id(params)
         if method == "spawn-session" and resumed_id and not started_with_brief:
+            switched = await _switch_instead(UUID(conn.user_id), resumed_id)
+            if switched:
+                conn.enqueue(
+                    {
+                        "type": "rpc-result",
+                        "request_id": request_id,
+                        "result": {"agent_instance_id": str(resumed_id)},
+                    }
+                )
+                return
             instructions = join_instructions(
                 metadata.get("system_prompt"),
                 await asyncio.to_thread(

@@ -8,7 +8,7 @@ import { ComposerDropOverlay, useComposerDropZone } from '@/components/composer-
 import { resolveAgentType } from '@/components/dashboard/chat-message-item';
 import { LoadError } from '@/components/dashboard/load-error';
 import { SessionTranscript } from '@/components/dashboard/session-transcript';
-import { AGENT_CATALOG_FALLBACK, effortLabel, runningSessionAgent, type CachedAgentEntry } from '@/lib/agent-catalog';
+import { AGENT_CATALOG_FALLBACK, pickerAgent, runningSessionAgent, type CachedAgentEntry } from '@/lib/agent-catalog';
 import type { MessageResponse } from '@/lib/backend-api';
 import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
 import { importAndSend, useIsFirstSending, type FirstSend } from '@/lib/first-send';
@@ -85,10 +85,7 @@ function configChips(
   const nameOf = (options: { id: string; label: string }[] | null | undefined, id: string) =>
     options?.find((option) => option.id === id)?.label ?? id;
   return {
-    currentModel: model,
-    sessionModels: model ? [{ id: model, label: nameOf(agent?.models, model) }] : [],
-    currentEffort: effort,
-    sessionEfforts: effort ? [{ id: effort, label: effortLabel(effort, agent) }] : [],
+    runningAgent: agent ? pickerAgent(agent, { model, effort }) : null,
     permissionMode,
     sessionPermissionModes: permissionMode
       ? [{ value: permissionMode, label: nameOf(agent?.permission_modes, permissionMode) }]
@@ -195,7 +192,6 @@ function LocalSession({ tabId, session, preview }: { tabId: string; session: Loc
             draftKey={importKey(session)}
             agentType={resolveAgentType(session.agent)}
             commandAgent={session.agent}
-            agentLogoName={session.agent}
             projectPath={newest.cwd ?? undefined}
             machineId={session.machineId}
             controlSettingsReadOnly
@@ -204,6 +200,7 @@ function LocalSession({ tabId, session, preview }: { tabId: string; session: Loc
               online ? 'Send a message to import and continue' : (liveStateHint('machine_offline') ?? undefined)
             }
             {...chips}
+            runReadOnly
           />
         </div>
       </div>

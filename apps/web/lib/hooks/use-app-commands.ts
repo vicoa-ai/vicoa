@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useRef, useState, type RefObject } from 'react';
 import type { ChipTextareaHandle } from '@/components/chip-textarea/chip-textarea';
-import type { ChipDropdownControl, ConfigChip } from '@/components/dashboard/session-config-dropdown';
+import type { AgentModelPickerControl } from '@/components/dashboard/agent-model-picker';
+import type { ChipDropdownControl } from '@/components/dashboard/session-config-dropdown';
 import {
   withAppCommands,
   type AppCommandAction,
@@ -8,6 +9,10 @@ import {
 } from '@/lib/constants/slash-commands';
 import { keepMovedFocus } from '@/lib/menu-focus';
 import { removeSlashCommand } from '@/lib/slash-command-utils';
+
+/** What a command can open. `model` and `effort` are two lists of one picker;
+ *  `permissions` is the mode chip, whichever kind the agent has. */
+type ConfigChip = 'model' | 'effort' | 'permissions';
 
 /** A command that is false or missing isn't offered. */
 export type AppCommandTargets = Record<ConfigChip, boolean> &
@@ -31,7 +36,7 @@ interface AppCommands {
   /** Runs the draft if it is one of these commands and nothing else; false when
    *  it isn't. */
   runTypedCommand: () => boolean;
-  chipControls: Record<ConfigChip, ChipDropdownControl>;
+  chipControls: { picker: AgentModelPickerControl; permissions: ChipDropdownControl };
 }
 
 function isConfigChip(action: AppCommandAction): action is ConfigChip {
@@ -96,19 +101,25 @@ export function useAppCommands({
   }, [commands, value, onChange, run]);
 
   const chipControls = useMemo(() => {
-    const controlFor = (chip: ConfigChip): ChipDropdownControl => ({
-      open: openChip === chip,
-      onOpenChange: (open) => {
+    const controlFor = (chip: ConfigChip, open: boolean): ChipDropdownControl => ({
+      open,
+      onOpenChange: (next) => {
         // Opened from the chip itself: the focus goes back to the chip.
-        if (open) returnCaretRef.current = null;
-        setOpenChip(open ? chip : null);
+        if (next) returnCaretRef.current = null;
+        setOpenChip(next ? chip : null);
       },
       onCloseAutoFocus: (event) => {
         if (returnCaretRef.current !== null) focusField(returnCaretRef.current);
         keepMovedFocus(event);
       },
     });
-    return { model: controlFor('model'), effort: controlFor('effort'), permissions: controlFor('permissions') };
+    return {
+      picker: {
+        ...controlFor('model', openChip === 'model' || openChip === 'effort'),
+        startAt: openChip === 'effort' ? ('efforts' as const) : ('models' as const),
+      },
+      permissions: controlFor('permissions', openChip === 'permissions'),
+    };
   }, [openChip, focusField]);
 
   return { commands, runCommand, runTypedCommand, chipControls };

@@ -9,6 +9,8 @@ from typing import Any, List, Optional, Tuple
 
 import pytest
 
+from integrations.headless.agent_switch import Handoff
+from integrations.headless.run_with import RunWithInbox
 from integrations.headless import codex_native
 from integrations.headless.codex_app_server import Answer, CodexAppServerSession
 from integrations.headless.codex_native import CodexNativeRunner
@@ -58,6 +60,9 @@ def _runner(client: Any) -> CodexNativeRunner:
     runner._turn_queue = asyncio.Queue()
     runner._consumer_task = None
     runner._cancelled_message_ids = set()
+    runner._run_with = RunWithInbox()
+    runner._handoff = Handoff()
+    runner._handed_over = False
     runner._pending_by_id = {}
     runner._steer_requested_ids = set()
     runner._steer_in_flight = {}

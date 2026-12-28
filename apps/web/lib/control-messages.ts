@@ -34,7 +34,7 @@ export function isControlEnvelope(content: string): boolean {
 
 export function parseControlCommand(
   value: string
-): { setting?: string; value?: string; action?: string } | null {
+): { setting?: string; value?: string; from?: string; action?: string } | null {
   try {
     const parsed = JSON.parse(value);
     if (parsed?.type === 'control') {

@@ -3,7 +3,7 @@
 import { useLayoutEffect, useRef } from 'react';
 import { cn } from '@/lib/utils';
 
-const ACTIVE_TAB = '[aria-selected="true"], [aria-checked="true"], [aria-pressed="true"]';
+export const ACTIVE_TAB = '[aria-selected="true"], [aria-checked="true"], [aria-pressed="true"]';
 
 /**
  * The mark that slides to the selected tab. Render it as the first child of the
@@ -22,11 +22,13 @@ export function TabIndicator({ value, className }: { value: string; className?: 
 
     const place = () => {
       const tab = row.querySelector<HTMLElement>(ACTIVE_TAB);
+      if (tab) {
+        mark.style.translate = `${tab.offsetLeft}px 0`;
+        mark.style.width = `${tab.offsetWidth}px`;
+      }
+      // Last: shown before it is placed, it would slide in from the row's start.
       mark.hidden = !tab;
       row.toggleAttribute('data-marked', !!tab);
-      if (!tab) return;
-      mark.style.translate = `${tab.offsetLeft}px 0`;
-      mark.style.width = `${tab.offsetWidth}px`;
     };
     place();
 

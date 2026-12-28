@@ -17,7 +17,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type BackendAPI from '@/lib/backend-api';
 import type { AgentInstanceResponse } from '@/lib/backend-api';
-import { bodyToInstancePatch } from '@/lib/hooks/use-ws-stream';
+import { agentChanged, bodyToInstancePatch } from '@/lib/hooks/use-ws-stream';
 import { addsSomeoneToRow } from '@/lib/session-people';
 import { POLL_IDLE_MS, useSharePoll } from '@/lib/use-share-poll';
 import { getWsClient, type UpdatePayload } from '@/lib/ws-client';
@@ -73,6 +73,8 @@ export function useSharedSessions({
       if ((body.t === 'instance-update' || body.t === 'instance-created') && body.grantee_view) {
         if (!knownIdsRef.current.has(body.id)) return;
         const patch = bodyToInstancePatch(body);
+        const row = instancesRef.current.find((i) => i.id === body.id);
+        if (row && agentChanged(row, patch)) refreshRef.current();
         setInstances((prev) => prev.map((i) => (i.id === body.id ? { ...i, ...patch } : i)));
         return;
       }

@@ -22,7 +22,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
-from typing import Any, Dict, List, NamedTuple, Optional
+from typing import Any, Coroutine, Dict, List, NamedTuple, Optional
 
 from integrations.headless import auq
 from integrations.headless.permission import PermissionReplyRegistry
@@ -50,6 +50,7 @@ from integrations.headless.pi_family.transport import (
     PiTransport,
     PiTransportClosed,
 )
+from integrations.headless.run_with import RUN_WITH_SUPPORT
 from integrations.headless.session_lifecycle import (
     WRAPPER_STOP_STATUSES as _WRAPPER_STOP_STATUSES,
 )
@@ -166,8 +167,8 @@ class PiRuntimeSession:
         # Start-up model list + command index, sent in the background; see start().
         self._startup_reports_task: Optional["asyncio.Task[None]"] = None
         self._close_task: Optional["asyncio.Task[None]"] = None
-        #: Background tasks for dialogs, which must not block the read loop.
-        self._dialog_tasks: set["asyncio.Task[None]"] = set()
+        #: Work an event started that must not block the read loop.
+        self._side_tasks: set["asyncio.Task[None]"] = set()
 
         # Prewarm (``start(report=False)``): the session is up but its row does
         # not exist yet, so nothing may reach the server. Agent events are held
@@ -364,7 +365,7 @@ class PiRuntimeSession:
         if not models:
             return
         self.available_models = models
-        delta: Dict[str, Any] = {"available_models": models}
+        delta: Dict[str, Any] = {"available_models": models, **RUN_WITH_SUPPORT}
         # Prefer what the agent says it is running over what we asked for at
         # spawn: the two differ whenever the user left the picker on "Default"
         # (no --model passed at all) or the agent resolved a fuzzy pattern.
@@ -611,7 +612,7 @@ class PiRuntimeSession:
             await self._save_commands(frame.get("commands"))
             return
         if frame_type == "model_changed":
-            await self._report_current_model()
+            self._run_beside_reader(self._report_current_model())
             return
         if frame_type in {"subagent_lifecycle", "subagent_progress"}:
             await self._handle_subagent(frame_type, frame.get("payload"))
@@ -693,7 +694,7 @@ class PiRuntimeSession:
         self._cancel_settle()
         self._mapper.reset_message()
         await self._set_status(_STATUS_AWAITING_INPUT, turn_end=not settled_by_watchdog)
-        await self._flush_usage()
+        self._run_beside_reader(self._flush_usage())
         self._finish_turn()
 
     def _finish_turn(self) -> None:
@@ -771,9 +772,14 @@ class PiRuntimeSession:
             self._permission_registry.cancel_all()
             self._auq_registry.cancel_all()
             return
-        task = asyncio.create_task(self._run_dialog(kind, frame))
-        self._dialog_tasks.add(task)
-        task.add_done_callback(self._dialog_tasks.discard)
+        self._run_beside_reader(self._run_dialog(kind, frame))
+
+    def _run_beside_reader(self, work: Coroutine[Any, Any, None]) -> None:
+        """For work that waits on a person, or on a reply only the reader can
+        deliver."""
+        task = asyncio.create_task(work)
+        self._side_tasks.add(task)
+        task.add_done_callback(self._side_tasks.discard)
 
     async def _run_dialog(self, kind: str, frame: Dict[str, Any]) -> None:
         try:
@@ -1119,7 +1125,7 @@ class PiRuntimeSession:
                 except (asyncio.CancelledError, Exception):
                     pass
         self._watchdog_task = None
-        for task in list(self._dialog_tasks):
+        for task in list(self._side_tasks):
             if not task.done():
                 task.cancel()
         self._permission_registry.cancel_all()

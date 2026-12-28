@@ -24,7 +24,7 @@ function filesOf(messages: MessageResponse[], lastTurnLive = false) {
   const items = buildTranscriptItems(groupMessagesByDate(orderTranscriptMessages(messages)), {
     agentTypeName: 'claude code',
   });
-  const files = computeTurnFiles(items, computeTurnFolds(items, { lastTurnLive }), 'claude', {
+  const files = computeTurnFiles(items, computeTurnFolds(items, { lastTurnLive }), () => 'claude', {
     cwd: '/repo',
     homeDir: null,
   });

@@ -112,7 +112,11 @@ def test_depth_defaults_to_zero_for_a_human_started_session(monkeypatch):
 
 def test_the_session_config_pill_omits_unset_values():
     runner = make_runner(model="x", thinking_effort=None, permission_mode=None)
-    assert runner._build_session_config() == {"agent": "omp", "model": "x"}
+    assert runner._build_session_config() == {
+        "agent": "omp",
+        "model": "x",
+        "takes_run_with": True,
+    }
 
 
 def test_a_burst_of_messages_coalesces_into_one_turn():

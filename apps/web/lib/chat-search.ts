@@ -26,6 +26,7 @@ export type SearchableChatItem =
   | { type: 'separator' }
   | { type: 'thinking' }
   | { type: 'work-fold' }
+  | { type: 'setting-change' }
   | { type: 'message'; message: MessageResponse }
   | { type: 'tool-group'; messages: MessageResponse[] }
   | { type: 'subagent-group'; messages: MessageResponse[]; subagentType: string; description: string };

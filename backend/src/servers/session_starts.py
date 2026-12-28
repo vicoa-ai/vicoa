@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session
 
 from protocol.session_messages import format_session_message
 from protocol.started_sessions import WORKTREE, WORKTREE_REQUEST_CAPABILITY
@@ -16,7 +16,6 @@ from shared.database.enums import AgentStatus
 from shared.database.models import AgentInstance, Machine
 from shared.database.session import SessionLocal
 from shared.database.session_runs import lock_run, running_count, starter_of
-from shared.session_resume import resume_agent_slug
 from shared.started_session_prompt import join_instructions, started_session_brief
 
 
@@ -105,21 +104,19 @@ def resume_instructions_blocking(user_id: UUID, session_id: UUID) -> str | None:
     with SessionLocal() as db:
         session = (
             db.query(AgentInstance)
-            .options(joinedload(AgentInstance.agent_type))
             .filter(AgentInstance.id == session_id, AgentInstance.user_id == user_id)
             .first()
         )
         if session is None:
             return None
         profile_id = session.agent_profile_id
-        agent = resume_agent_slug(session.session_config, session.agent_type.name)
     profile = (
         resolve_spawn_agent_profile(str(user_id), str(profile_id))
         if profile_id is not None
         else None
     )
     return join_instructions(
-        profile["system_prompt"] if profile and profile["agent"] == agent else None,
+        profile["system_prompt"] if profile else None,
         resume_briefs_blocking(user_id, session_id),
     )
 

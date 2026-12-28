@@ -38,6 +38,7 @@ import {
   ThinkingIndicator,
   getMessageVisibleText,
   resolveAgentType,
+  type UiAgentType,
 } from '@/components/dashboard/chat-message-item';
 import { parseAskUserQuestionPayload, type AskUserQuestionSubmitPayload } from '@/components/dashboard/ask-user-question-panel';
 import { parseThinkingPayload } from '@/components/dashboard/thinking-card';
@@ -50,22 +51,37 @@ import { parseUserMessage, userMessagePreview } from '@/lib/user-message-parts';
 import { applyTurnFolds, computeTurnFolds, formatWorkDuration, isTurnFoldKey } from '@/components/dashboard/turn-folds';
 import { computeTurnFiles, turnFilesExpandedKey } from '@/components/dashboard/turn-files';
 import type { EditedFileSummary } from '@/components/dashboard/tool-use-parsing';
+import { SettingChangeLines, settingNamesFor, type SettingNames } from '@/components/dashboard/setting-change-line';
+import { isSettingControl, readSettingChanges, type SettingChange } from '@/lib/setting-changes';
 
 interface FoldableRow {
   inFold?: boolean;
 }
 
+interface AgentRow {
+  /** Whose row it is, in a chat that had several agents. */
+  agent?: string;
+}
+
 export type TranscriptItem =
   | { type: 'separator'; date: string; key: string }
-  | ({ type: 'message'; message: MessageResponse; key: string } & FoldableRow)
-  | ({ type: 'tool-group'; messages: MessageResponse[]; key: string } & FoldableRow)
+  | ({ type: 'message'; message: MessageResponse; key: string } & FoldableRow & AgentRow)
+  | ({ type: 'tool-group'; messages: MessageResponse[]; key: string } & FoldableRow & AgentRow)
   | ({
       type: 'subagent-group';
       messages: MessageResponse[];
       subagentType: string;
       description: string;
       key: string;
-    } & FoldableRow)
+    } & FoldableRow &
+      AgentRow)
+  | ({
+      type: 'setting-change';
+      change: SettingChange;
+      /** Made by the message right below it, so the two appear together. */
+      sentWithMessage: boolean;
+      key: string;
+    } & AgentRow)
   | { type: 'thinking'; key: string }
   | { type: 'work-fold'; key: string; durationMs: number | null; expanded: boolean };
 
@@ -73,6 +89,14 @@ const USER_SENDER_TYPES = new Set(['user', 'human', 'USER', 'HUMAN']);
 
 export function isUserMessage(message: MessageResponse): boolean {
   return USER_SENDER_TYPES.has(message.sender_type);
+}
+
+function agentNameFor(item: TranscriptItem, sessionAgent: string | null | undefined): string | undefined {
+  return ('agent' in item && item.agent) || sessionAgent || undefined;
+}
+
+export function itemAgentType(item: TranscriptItem, sessionAgent: string | null | undefined): UiAgentType {
+  return resolveAgentType(agentNameFor(item, sessionAgent));
 }
 
 /**
@@ -85,11 +109,18 @@ export function buildTranscriptItems(
   groupedMessages: { date: string; messages: MessageResponse[] }[],
   options: { agentTypeName?: string | null; showThinking?: boolean },
 ): TranscriptItem[] {
-  const itemsAgentType = resolveAgentType(options.agentTypeName || undefined);
   const items: TranscriptItem[] = [];
+  const settings = readSettingChanges(groupedMessages.flatMap((group) => group.messages));
+  const agentRow = (message: MessageResponse): AgentRow => {
+    const agent = settings.agents.get(message.id);
+    return agent ? { agent } : {};
+  };
   for (const group of groupedMessages) {
     const filtered = group.messages.filter(
-      (msg) => msg.content.trim() !== 'Waiting for your input...' && !shouldHideControlMessage(msg),
+      (msg) =>
+        msg.content.trim() !== 'Waiting for your input...' &&
+        !shouldHideControlMessage(msg) &&
+        (!settings.hidden.has(msg.id) || settings.lines.has(msg.id)),
     );
     if (filtered.length === 0) continue;
     const firstId = filtered[0].id;
@@ -106,7 +137,7 @@ export function buildTranscriptItems(
     let toolRun: MessageResponse[] = [];
     const flushToolRun = () => {
       if (toolRun.length === 0) return;
-      items.push({ type: 'tool-group', messages: toolRun, key: `tools-${toolRun[0].id}` });
+      items.push({ type: 'tool-group', messages: toolRun, key: `tools-${toolRun[0].id}`, ...agentRow(toolRun[0]) });
       toolRun = [];
     };
     for (const bucketed of subagentBucketed) {
@@ -115,10 +146,17 @@ export function buildTranscriptItems(
       // and is pushed as-is (its children render as full messages inside).
       if (bucketed.type === 'subagent-group') {
         flushToolRun();
-        items.push(bucketed);
+        items.push({ ...bucketed, ...agentRow(bucketed.messages[0]) });
         continue;
       }
       const msg = bucketed.message;
+      const change = settings.lines.get(msg.id);
+      if (change) {
+        flushToolRun();
+        const sentWithMessage = !settings.hidden.has(msg.id);
+        items.push({ type: 'setting-change', change, sentWithMessage, key: `set-${msg.id}`, ...agentRow(msg) });
+        if (!sentWithMessage) continue;
+      }
       // Interactive messages (AskUserQuestion, permission prompts) look like
       // tool uses but must render through MessageItem so their panels show;
       // reasoning rows render as their own collapsed "Thinking" card.
@@ -129,12 +167,13 @@ export function buildTranscriptItems(
       const isToolUse =
         !isInteractive &&
         !USER_SENDER_TYPES.has(msg.sender_type) &&
-        parseToolUse(msg.content, itemsAgentType) !== null;
+        parseToolUse(msg.content, resolveAgentType(settings.agents.get(msg.id) ?? (options.agentTypeName || undefined))) !==
+          null;
       if (isToolUse) {
         toolRun.push(msg);
       } else {
         flushToolRun();
-        items.push({ type: 'message', message: msg, key: msg.id });
+        items.push({ type: 'message', message: msg, key: msg.id, ...agentRow(msg) });
       }
     }
     flushToolRun();
@@ -250,6 +289,8 @@ function rowMargins(item: TranscriptItem): RowSpacing {
       return isUserMessage(item.message) ? { top: 24, bottom: 24 } : { top: 0, bottom: 4 };
     case 'work-fold':
       return { top: 0, bottom: 8 };
+    case 'setting-change':
+      return { top: 20, bottom: 20 };
     default:
       return { top: 0, bottom: 4 };
   }
@@ -298,6 +339,10 @@ export interface TranscriptRowProps {
   turnCopyText?: ReadonlyMap<string, string>;
   /** Files each folded turn changed, by its reply's key (see `computeTurnFiles`). */
   turnFiles?: ReadonlyMap<string, EditedFileSummary[]>;
+  /** Names for the setting-change lines, by agent; the catalog's if left out. */
+  settingNames?: (agent: string | undefined) => SettingNames;
+  /** The agent this chat is switching to, until it is up. */
+  startingAgent?: string | null;
   /** This row's padding, from `computeTranscriptSpacing`. */
   spacing: RowSpacing | undefined;
   /**
@@ -342,7 +387,7 @@ function WorkFoldHeader({
 /** One Virtuoso row: separator, thinking, a fold header, a tool run, a sub-agent group, or a message. */
 export function TranscriptRow({
   item,
-  agentTypeName,
+  agentTypeName: sessionAgent,
   projectPath,
   expandedKeys,
   onToggleExpanded,
@@ -355,13 +400,16 @@ export function TranscriptRow({
   forkingMessageId = null,
   turnCopyText,
   turnFiles,
+  settingNames = settingNamesFor,
+  startingAgent = null,
   spacing,
   bylines,
   arrived = false,
 }: TranscriptRowProps) {
   // As it was when the row mounted, or the next arrival would cut this one short.
   const [arrives] = useState(arrived);
-  const agentType = resolveAgentType(agentTypeName || undefined);
+  const agentTypeName = agentNameFor(item, sessionAgent);
+  const agentType = resolveAgentType(agentTypeName);
   const shellStyle = { paddingTop: spacing?.top, paddingBottom: spacing?.bottom };
   const inFold = 'inFold' in item && item.inFold === true;
   const shell = (content: ReactNode) =>
@@ -378,6 +426,16 @@ export function TranscriptRow({
     );
   if (item.type === 'separator') return shell(<DateSeparator date={item.date} />);
   if (item.type === 'thinking') return shell(<ThinkingIndicator vibingMessage={vibingMessage} />);
+  if (item.type === 'setting-change') {
+    return shell(
+      <SettingChangeLines
+        change={item.change}
+        agentIdOrName={agentTypeName}
+        names={settingNames}
+        starting={startingAgent !== null && item.change.to.agent === startingAgent}
+      />,
+    );
+  }
   if (item.type === 'work-fold') {
     return shell(
       <WorkFoldHeader
@@ -423,7 +481,7 @@ export function TranscriptRow({
                 onOptionClick={onOptionClick}
                 onAskUserQuestionSubmit={onAskUserQuestionSubmit}
                 onAskUserQuestionCancel={onAskUserQuestionCancel}
-                agentTypeName={agentTypeName ?? undefined}
+                agentTypeName={agentTypeName}
                 projectPath={projectPath}
                 compact
               />
@@ -448,7 +506,7 @@ export function TranscriptRow({
       turnFilesExpanded={files !== undefined && expandedKeys.has(turnFilesExpandedKey(item.key))}
       sessionMessageExpanded={fromSession && expandedKeys.has(sessionMessageKey(item.message.id))}
       onToggleExpanded={files || fromSession ? onToggleExpanded : undefined}
-      agentTypeName={agentTypeName ?? undefined}
+      agentTypeName={agentTypeName}
       projectPath={projectPath}
       byline={bylines?.get(item.message.id) ?? null}
     />,
@@ -467,9 +525,12 @@ export function useArrivedRows(items: readonly TranscriptItem[]): ReadonlySet<st
     if (last?.items === items) return last.arrived;
     const rows = items.filter((item) => item.type !== 'thinking');
     const stored = new Set(
-      rows.flatMap((item) =>
-        item.type === 'message' && isUserMessage(item.message) && !item.key.startsWith('optimistic-') ? [item.key] : [],
-      ),
+      rows.flatMap((item) => {
+        const sentHere =
+          (item.type === 'message' && isUserMessage(item.message)) ||
+          (item.type === 'setting-change' && item.sentWithMessage);
+        return sentHere && !item.key.includes('optimistic-') ? [item.key] : [];
+      }),
     );
     const keys = rows.map((item) => item.key);
     const arrived = new Set(arrivedKeys(last?.keys ?? [], keys).filter((key) => !stored.has(key)));
@@ -501,8 +562,8 @@ export function opensUnderItsLine(key: string): boolean {
 /**
  * The transcript's own view of the message list: drop user rows still sitting
  * in the queue (pending ones live in the owner's queue bar, cancelled ones were
- * unsent), but never a Stop or an answer whatever its pending stamp says
- * (`isActionRecord`), and order consumed-queued messages at their consumption
+ * unsent), but never a Stop, an answer or a changed setting whatever its
+ * pending stamp says (`isActionRecord`), and order consumed-queued messages at their consumption
  * point.
  */
 export function orderTranscriptMessages(messages: MessageResponse[]): MessageResponse[] {
@@ -510,7 +571,7 @@ export function orderTranscriptMessages(messages: MessageResponse[]): MessageRes
     if (!USER_SENDER_TYPES.has(m.sender_type)) return true;
     const status = parseQueuePayload(m)?.status;
     if (status === 'cancelled') return false;
-    if (isActionRecord(m.content || '')) return true;
+    if (isActionRecord(m.content || '') || isSettingControl(m)) return true;
     if (isPendingQueueStatus(status)) return false;
     return true;
   });
@@ -647,7 +708,7 @@ export function SessionTranscript({
   const items = useMemo(() => applyTurnFolds(transcript, folds, expandedKeys), [transcript, folds, expandedKeys]);
   const turnFiles = useMemo(
     () =>
-      computeTurnFiles(transcript, folds, resolveAgentType(agentTypeName || undefined), {
+      computeTurnFiles(transcript, folds, (item) => itemAgentType(item, agentTypeName), {
         cwd: projectPath ?? null,
         homeDir: null,
       }),

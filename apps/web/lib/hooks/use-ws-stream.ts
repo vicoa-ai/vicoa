@@ -48,6 +48,14 @@ function bodyToMessage(body: NewMessageBody): MessageResponse {
   };
 }
 
+/** Another agent took the session over. A frame has its id, but no name for it. */
+export function agentChanged(
+  row: Pick<AgentInstanceResponse, 'agent_type_id'>,
+  frame: Partial<Pick<AgentInstanceResponse, 'agent_type_id'>>,
+): boolean {
+  return !!frame.agent_type_id && frame.agent_type_id !== row.agent_type_id;
+}
+
 export function bodyToInstancePatch(
   body: InstanceBody,
 ): Partial<AgentInstanceResponse> & { id: string } {
@@ -55,6 +63,7 @@ export function bodyToInstancePatch(
   const worktreeName = body.instance_metadata?.worktree_name;
   return {
     id: body.id,
+    agent_type_id: body.user_agent_id,
     status: body.status as keyof AgentStatus,
     name: body.name,
     project: body.project,

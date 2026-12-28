@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { InstanceBody } from '@/lib/ws-client';
-import { bodyToInstancePatch } from './use-ws-stream';
+import { agentChanged, bodyToInstancePatch } from './use-ws-stream';
 
 function body(extra: Partial<InstanceBody> = {}): InstanceBody {
   return {
@@ -34,5 +34,15 @@ describe('bodyToInstancePatch — project_id', () => {
 
   it("leaves the row's project alone when an older server sends none", () => {
     expect('project_id' in bodyToInstancePatch(body())).toBe(false);
+  });
+});
+
+describe('agentChanged', () => {
+  const row = { agent_type_id: 'a-1' };
+
+  it('is true only when the frame names another agent', () => {
+    expect(agentChanged(row, { agent_type_id: 'a-2' })).toBe(true);
+    expect(agentChanged(row, { agent_type_id: 'a-1' })).toBe(false);
+    expect(agentChanged(row, {})).toBe(false);
   });
 });

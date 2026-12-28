@@ -764,6 +764,40 @@ class AsyncVicoaClient:
             json={"steered": True} if steered else None,
         )
 
+    async def switch_agent(
+        self, agent_instance_id: Union[str, uuid.UUID], message_id: str
+    ) -> str:
+        """Start the agent switch a user message asks for, or ask how it is going:
+        ``starting``, ``done`` or ``failed`` (``protocol/agent_switch.py``)."""
+        response = await self._make_request(
+            "POST",
+            f"/api/v1/agent-instances/{agent_instance_id}/switch-agent",
+            json={"message_id": message_id},
+        )
+        return str(response["state"])
+
+    async def take_over_session(
+        self,
+        agent_instance_id: Union[str, uuid.UUID],
+        token: str,
+        *,
+        agent_type: str,
+        session_config: Dict[str, Any],
+        remembers: bool,
+    ) -> Dict[str, Any]:
+        """Take a session over from its agent (``protocol/agent_switch.py``)."""
+        return await self._make_request(
+            "POST",
+            f"/api/v1/agent-instances/{agent_instance_id}/take-over",
+            json={
+                "token": token,
+                "agent_type": agent_type,
+                "session_config": session_config,
+                "remembers": remembers,
+            },
+            timeout=60,
+        )
+
     async def requeue_message(self, message_id: Union[str, uuid.UUID]) -> None:
         """Put a steer-requested message back to plainly ``queued``.
 

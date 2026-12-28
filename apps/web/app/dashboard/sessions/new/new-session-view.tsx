@@ -31,10 +31,9 @@ import { TaskPickerPopover } from '@/components/dashboard/task-picker-popover';
 import { MentionTextarea } from '@/components/mention-textarea';
 import { appendMention, type ChipTextareaHandle } from '@/components/chip-textarea/chip-textarea';
 import { AgentTypeIcon, getAgentLogoSrc } from '@/components/dashboard/agent-type-icon';
-import { PrincipalAvatar } from '@/components/ui/principal-avatar';
-import { SavedAgentItems } from '@/components/dashboard/saved-agent-items';
-import { agentPrincipal, agentProfileBlockedReason } from '@/lib/use-agent-profiles';
-import { ChipDropdown, ModeIcon, ModelListItems, PERMISSION_LIST_WIDTH_CLASS, TickItem, modelListWidthClass } from '@/components/dashboard/session-config-dropdown';
+import { AgentModelPicker, type RunPick } from '@/components/dashboard/agent-model-picker';
+import { agentProfileBlockedReason } from '@/lib/use-agent-profiles';
+import { ChipDropdown, ModeIcon, PERMISSION_LIST_WIDTH_CLASS, TickItem } from '@/components/dashboard/session-config-dropdown';
 import { rpcGitStatus, rpcGitWorktreeListWithMain, type WorktreeListing } from '@/components/files-git-panel/rpc';
 import { SidePanelButton } from '@/components/workspace/layout-view';
 import { NewSessionPanel, useNewSessionPanel } from '@/components/workspace/new-session-panel';
@@ -64,15 +63,9 @@ import {
 import {
   AGENT_CATALOG_FALLBACK,
   agentById,
-  agentPickerLabel,
-  customAgentLabel,
-  catalogWithCachedModels,
-  effortChoices,
   effortField,
-  familyEffortChoices,
   loadPersistedSelection,
   permissionModeLabel,
-  pickerModels,
   reconcileAgainst,
   savePersistedSelection,
   toSpawnMetadata,
@@ -81,16 +74,17 @@ import {
   type CatalogModel,
   type SessionConfig,
 } from '@/lib/agent-catalog';
+import { withModeOf } from '@/lib/agent-switch';
 import type { MachineAgentModelsCache } from '@/lib/backend-api';
-import { machineSupportsAgentScan, readAvailableAgents, rpcScanAgents } from '@/lib/desktop-agent-scan';
+import { machineSupportsAgentScan, rpcScanAgents } from '@/lib/desktop-agent-scan';
 import { installOsForPlatform } from '@/lib/desktop-agent-install';
-import { agentAvailability, firstInstalledAgent, providerSetupHref, splitByInstalled } from '@/lib/agent-availability';
+import { firstInstalledAgent, providerSetupHref } from '@/lib/agent-availability';
+import { agentRun, machineAgents, machineCatalog, type AgentEntry } from '@/lib/machine-agents';
 import { ConnectComputerPanel } from './connect-computer-panel';
 import { InstallAgentPanel } from './install-agent-panel';
 import {
   machineSupportsAgentModelsRefresh,
   machineSupportsProviderConfig,
-  readAgentLabels,
   rpcProviderProbe,
   rpcRefreshAgentModels,
 } from '@/lib/desktop-provider-config';
@@ -175,7 +169,7 @@ import { toast, type ToastOptions } from '@/lib/toast';
 import { uploadAttachment } from '@/lib/attachment-upload';
 import { MAX_ATTACHMENTS_PER_MESSAGE, MAX_ATTACHMENT_BYTES } from '@/components/chat-input';
 import { formatFileSize } from '@/components/chat-attachments';
-import { ChevronRight, GitBranch, File as FileIcon } from 'lucide-react';
+import { GitBranch, File as FileIcon } from 'lucide-react';
 
 const MACHINE_REFRESH_INTERVAL_MS = 30_000;
 /** While ConnectComputerPanel is up: someone is waiting for the page to notice. */
@@ -554,10 +548,12 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
   perAgentConfigsRef.current = perAgentConfigs;
   const [activeAgent, setActiveAgent] = useState<string>('claude');
   // Saved agent presets (collab P1). Empty for most users, and the picker then
-  // renders exactly as it did before — the "My agents" section only appears
-  // once there is something to put in it.
+  // has no button for them.
   const [agentProfiles, setAgentProfiles] = useState<AgentProfile[]>([]);
   const [selectedProfileId, setSelectedProfileId] = useState<string | null>(null);
+  // The user's own choices, kept while a preset's stand in for them: they are
+  // what is remembered, and what comes back without the preset.
+  const ownConfigsRef = useRef<Record<string, SessionConfig> | null>(null);
   // Whether the agent was chosen on this visit (a pick, a preset, a fork link).
   // A remembered agent was not, so it may be swapped for one the machine has.
   const agentPickedRef = useRef(false);
@@ -680,10 +676,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
   // describe (a catalog-added or hand-configured provider), labelled with the
   // daemon's own `agent_labels`.
   const effectiveCatalog = useMemo(
-    () => catalogWithCachedModels(catalog, cachedAgentModels.models, {
-      modes: cachedAgentModels.modes,
-      labels: readAgentLabels(currentMachine),
-    }),
+    () => machineCatalog(catalog, currentMachine, cachedAgentModels),
     [catalog, cachedAgentModels, currentMachine],
   );
 
@@ -697,13 +690,14 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
   );
   // Which agents the selected machine reports installed. Unknown on a daemon
   // too old to report them, which then gates nothing.
-  const machineAvailableAgents = useMemo(
-    () => readAvailableAgents(currentMachine ?? { metadata: null }),
-    [currentMachine],
-  );
-  const machineAvailability = useMemo(
-    () => agentAvailability(machineAvailableAgents),
-    [machineAvailableAgents],
+  const {
+    availability: machineAvailability,
+    entries: agentEntries,
+    installed: installedAgentEntries,
+    missing: missingAgentEntries,
+  } = useMemo(
+    () => machineAgents(catalog, effectiveCatalog, currentMachine),
+    [catalog, effectiveCatalog, currentMachine],
   );
   const selectedAgentMissing = machineAvailability.known && !machineAvailability.isInstalled(activeAgent);
   const selectedProfile = useMemo(
@@ -737,26 +731,13 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
     [activeAgentDef, sessionConfig.model],
   );
 
-  // The efforts the selected model takes: what the machine's CLI reported for
-  // it, else the catalog's list for the agent. An agent with no list of its
-  // own (OpenCode, the ACP agents) gets a "Default" entry first, which sends
-  // no effort and leaves the model on its own.
-  const activeEffortField = effortField(sessionConfig.agent);
-  const visibleEfforts: CatalogEnumEntry[] = useMemo(() => {
-    if (!activeAgentDef) return [];
-    const choices = effortChoices(activeAgentDef, activeModelDef);
-    if (choices.length === 0) return [];
-    const agentHasList = !!(activeEffortField === 'reasoning_effort'
-      ? activeAgentDef.reasoning_efforts?.length
-      : activeAgentDef.thinking_efforts?.length);
-    return agentHasList ? choices : [{ id: '', label: 'Default' }, ...choices];
-  }, [activeAgentDef, activeModelDef, activeEffortField]);
-  // Antigravity: the effort is part of the model id, so its picker switches
-  // between the ids of one model.
-  const familyEfforts = useMemo(
-    () => (activeAgentDef ? familyEffortChoices(activeAgentDef, sessionConfig.model) : []),
-    [activeAgentDef, sessionConfig.model],
+  const activeAgentLabel = agentEntries.find((a) => a.id === activeAgent)?.label ?? activeAgent;
+  const runOf = useCallback(
+    (entry: AgentEntry) => agentRun(effectiveCatalog, entry, perAgentConfigs[entry.id], agentModelsSettled),
+    [effectiveCatalog, perAgentConfigs, agentModelsSettled],
   );
+  const activeRun = useMemo(() => runOf({ id: activeAgent, label: activeAgentLabel }), [runOf, activeAgent, activeAgentLabel]);
+  const installedRuns = useMemo(() => installedAgentEntries.map(runOf), [installedAgentEntries, runOf]);
 
   const visiblePermission: CatalogEnumEntry[] = useMemo(() => {
     if (!activeAgentDef?.permission_modes?.length) return [];
@@ -857,11 +838,9 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
   selectedMachineIdRef.current = selectedMachineId;
   const currentMachineOnline = !!currentMachine && isMachineOnlineShared(currentMachine);
   const currentMachineRefreshes = machineSupportsAgentModelsRefresh(currentMachine);
-  const installedAgentsKey = Object.entries(machineAvailableAgents ?? {})
-    .filter(([, installed]) => installed)
-    .map(([id]) => id)
-    .sort()
-    .join(',');
+  const installedAgentsKey = machineAvailability.known
+    ? installedAgentEntries.map(({ id }) => id).sort().join(',')
+    : '';
   useEffect(() => {
     if (!api || !selectedMachineId || !currentMachineOnline || !currentMachineRefreshes) return;
     const machineId = selectedMachineId;
@@ -927,7 +906,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
       savePersistedSelection({
         lastMachineId: overrides?.machineId ?? selectedMachineId,
         lastAgent: overrides?.agent ?? activeAgent,
-        perAgent: overrides?.configs ?? perAgentConfigsRef.current,
+        perAgent: ownConfigsRef.current ?? overrides?.configs ?? perAgentConfigsRef.current,
       });
     },
     [selectedMachineId, activeAgent],
@@ -972,7 +951,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
       savePersistedSelection({
         lastMachineId: selectedMachineId,
         lastAgent: activeAgent,
-        perAgent: updated,
+        perAgent: ownConfigsRef.current ?? updated,
       });
       return updated;
     });
@@ -1000,7 +979,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
   }, [draftKey]);
 
   const canPickModel = (activeAgentDef?.models?.length ?? 0) > 0;
-  const canPickEffort = visibleEfforts.length > 0 || familyEfforts.length > 0;
+  const canPickEffort = activeRun.efforts.length > 0;
   const canPickMode = visiblePermission.length > 0 || visibleModes.length > 0;
   const permissionPlanMode = planModeOf(visiblePermission.map(({ id }) => id));
   const opencodePlanMode = planModeOf(visibleModes.map(({ id }) => id));
@@ -1031,31 +1010,52 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
   const { track: trackSlashWord, close: closeSlashMenu } = slashMenu;
 
   // Switching agents is a different shape: the new agent has its own
-  // remembered config, so just flip the active key.
-  const switchAgent = useCallback((nextAgentId: string) => {
-    // Picking a raw provider clears any selected preset: the provider is part of
-    // an agent's identity (unlike model/effort, which stay editable within it),
-    // so a profile whose agent no longer matches is no longer what's running.
-    setSelectedProfileId(null);
+  // remembered config, so just flip the active key. A selected preset stays
+  // selected, and the new agent's mode is no freer than the current one.
+  const switchAgent = useCallback((nextAgentId: string, model?: string) => {
     agentPickedRef.current = true;
     setInstallPick(nextAgentId);
     setActiveAgent(nextAgentId);
-    persistSelection({ agent: nextAgentId });
-  }, [persistSelection]);
+    const configs = perAgentConfigsRef.current;
+    const picked = { ...configs[nextAgentId], agent: nextAgentId, ...(model ? { model } : {}) };
+    const lendsMode = !!selectedProfile && nextAgentId !== selectedProfile.agent && nextAgentId !== sessionConfig.agent;
+    const nextConfigs = lendsMode
+      ? { ...configs, [nextAgentId]: withModeOf(picked, sessionConfig, effectiveCatalog) }
+      : model ? { ...configs, [nextAgentId]: picked } : configs;
+    setPerAgentConfigs(nextConfigs);
+    persistSelection({ agent: nextAgentId, configs: nextConfigs });
+  }, [persistSelection, selectedProfile, sessionConfig, effectiveCatalog]);
+
+  const handlePickRun = useCallback(({ agentId, model, effort }: RunPick) => {
+    if (agentId !== activeAgent || (!model && effort === undefined)) {
+      switchAgent(agentId, model);
+      return;
+    }
+    updateField({
+      ...(model ? { model } : {}),
+      ...(effort !== undefined ? { [effortField(agentId)]: effort || undefined } : {}),
+    });
+  }, [activeAgent, switchAgent, updateField]);
 
   /**
-   * Apply a saved agent: its config lands in the ordinary per-agent config, so
+   * Apply a saved agent, or none: its config lands in the ordinary per-agent config, so
    * every chip below stays live and the user can tweak one field without
    * "leaving" the preset. A preset is a shortcut, never a cage.
    */
-  const applyAgentProfile = useCallback((profile: AgentProfile) => {
+  const applyAgentProfile = useCallback((profile: AgentProfile | null) => {
+    const own = ownConfigsRef.current ?? perAgentConfigsRef.current;
+    setSelectedProfileId(profile?.id ?? null);
+    ownConfigsRef.current = profile && own;
+    if (!profile) {
+      setPerAgentConfigs(own);
+      return;
+    }
     // Stored as the preset has it; `sessionConfig` reconciles it once the
     // machine's lists are in (a preset's model may be one only they name).
     const next: SessionConfig = { ...(profile.config as unknown as SessionConfig), agent: profile.agent };
     agentPickedRef.current = true;
     setActiveAgent(profile.agent);
-    setPerAgentConfigs((prev) => ({ ...prev, [profile.agent]: next }));
-    setSelectedProfileId(profile.id);
+    setPerAgentConfigs({ ...own, [profile.agent]: next });
     if (profile.default_machine_id) setSelectedMachineId(profile.default_machine_id);
     persistSelection({ agent: profile.agent });
   }, [persistSelection]);
@@ -2382,34 +2382,8 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
     });
   };
 
-  const modelEntries = activeAgentDef?.models?.length ? pickerModels(activeAgentDef, sessionConfig.model) : null;
-  // Catalog agents (static + the machine's cached extras synthesized into
-  // `effectiveCatalog`), plus any the selected machine reports that neither
-  // knows. Those are user-defined providers from that machine's
-  // ~/.vicoa/config.json that have never been probed or run — the catalog
-  // compiled into this build cannot list them, and waiting for a client
-  // release before they are selectable would defeat the whole point of
-  // letting a user add an agent by editing a file.
-  const machineAgentLabels = readAgentLabels(currentMachine);
-  const staticAgentIds = new Set(catalog.agents.map((a) => a.id));
-  const agentEntries = [
-    ...effectiveCatalog.agents
-      // A synthesized (cache-sourced) entry is only real while the machine still
-      // advertises the provider; a removed config entry must not linger.
-      .filter((a) => staticAgentIds.has(a.id) || !machineAvailableAgents || a.id in machineAvailableAgents)
-      .map((a) => ({ id: a.id, label: agentPickerLabel(a.id, a.label) })),
-    ...Object.keys(machineAvailableAgents ?? {})
-      .filter((id) => !effectiveCatalog.agents.some((a) => a.id === id))
-      .sort()
-      .map((id) => ({ id, label: machineAgentLabels[id] || customAgentLabel(id) })),
-  ];
-  const { installed: installedAgentEntries, missing: missingAgentEntries } = splitByInstalled(
-    agentEntries,
-    machineAvailability,
-  );
   const noAgentInstalled = machineAvailability.known && installedAgentEntries.length === 0;
   const fallbackAgentId = firstInstalledAgent(agentEntries.map((a) => a.id), machineAvailability);
-  const activeAgentLabel = agentEntries.find((a) => a.id === activeAgent)?.label ?? activeAgent;
   const fallbackAgentLabel = agentEntries.find((a) => a.id === fallbackAgentId)?.label ?? null;
   const machineName = currentMachine ? getDisplayName(currentMachine) : 'this machine';
 
@@ -2914,149 +2888,22 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
                   />
                   {/* Agent config chips — same pattern as the chat page. */}
                   <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                    <ChipDropdown
-                      title="Agent"
-                      contentClassName="w-52"
-                      chip={
-                        selectedProfile ? (
-                          <>
-                            <PrincipalAvatar
-                              principal={agentPrincipal(selectedProfile)}
-                              size="xs"
-                              plain
-                            />
-                            <span className="min-w-0 truncate">{selectedProfile.name}</span>
-                          </>
-                        ) : (
-                          <>
-                            <AgentTypeIcon agentTypeName={sessionConfig.agent} size={12} whiteForOpenAI />
-                            <span className="min-w-0 truncate">
-                              {agentEntries.find((a) => a.id === sessionConfig.agent)?.label ?? sessionConfig.agent}
-                            </span>
-                            {selectedAgentMissing && (
-                              <span
-                                title="Not installed on this machine"
-                                className="h-1.5 w-1.5 flex-shrink-0 rounded-full bg-amber-500"
-                              />
-                            )}
-                          </>
-                        )
-                      }
-                    >
-                      {(close) => (
-                        <>
-                          {/* Saved presets first, then the raw providers. */}
-                          <SavedAgentItems
-                            profiles={agentProfiles}
-                            teams={teams}
-                            selectedId={selectedProfileId}
-                            machine={currentMachine}
-                            onPick={(profile) => { applyAgentProfile(profile); close(); }}
-                          />
-                          {installedAgentEntries.map((a) => (
-                            <TickItem
-                              key={a.id}
-                              label={a.label}
-                              leading={<AgentTypeIcon agentTypeName={a.id} size={12} whiteForOpenAI />}
-                              isSelected={!selectedProfileId && a.id === sessionConfig.agent}
-                              isPending={false}
-                              onClick={() => { switchAgent(a.id); close(); }}
-                            />
-                          ))}
-                          {/* Agents the machine lacks stay listed, after the
-                              ones it has, so the range Vicoa supports is in
-                              view; picking one opens its setup in Providers. */}
-                          {missingAgentEntries.length > 0 && (
-                            <>
-                              {installedAgentEntries.length > 0 && <div className="my-1 h-px bg-border" />}
-                              <div className="px-3 pb-1 pt-1.5 text-[11px] text-muted-foreground/60">
-                                Not installed
-                              </div>
-                              {missingAgentEntries.map((a) => (
-                                <TickItem
-                                  key={a.id}
-                                  label={a.label}
-                                  leading={<AgentTypeIcon agentTypeName={a.id} size={12} whiteForOpenAI />}
-                                  isSelected={!selectedProfileId && a.id === sessionConfig.agent}
-                                  isPending={false}
-                                  muted
-                                  trailing={<ChevronRight className="h-3 w-3" />}
-                                  onClick={() => { close(); router.push(providerSetupHref(a.id, selectedMachineId)); }}
-                                />
-                              ))}
-                            </>
-                          )}
-                        </>
-                      )}
-                    </ChipDropdown>
-                    {modelEntries && modelEntries.length > 0 && (
-                      <ChipDropdown
-                        title="Model"
-                        contentClassName={modelListWidthClass(modelEntries)}
-                        control={chipControls.model}
-                        chip={
-                          <span className="min-w-0 truncate">
-                            {modelEntries.find((m) => m.id === sessionConfig.model)?.label ?? sessionConfig.model ?? 'Model'}
-                          </span>
-                        }
-                      >
-                        {(close) => (
-                          <ModelListItems
-                            models={modelEntries}
-                            currentModel={sessionConfig.model}
-                            onPick={(id) => { updateField({ model: id }); close(); }}
-                          />
-                        )}
-                      </ChipDropdown>
-                    )}
-                    {visibleEfforts.length > 0 && (
-                      <ChipDropdown
-                        title="Effort"
-                        contentClassName="w-44"
-                        control={chipControls.effort}
-                        chip={
-                          <span className="min-w-0 truncate">
-                            {visibleEfforts.find((e) => e.id === (sessionConfig[activeEffortField] ?? ''))?.label ?? 'Effort'}
-                          </span>
-                        }
-                      >
-                        {(close) =>
-                          visibleEfforts.map((e) => (
-                            <TickItem
-                              key={e.id || 'default'}
-                              label={e.label}
-                              isSelected={e.id === (sessionConfig[activeEffortField] ?? '')}
-                              isPending={false}
-                              onClick={() => { updateField({ [activeEffortField]: e.id || undefined }); close(); }}
-                            />
-                          ))
-                        }
-                      </ChipDropdown>
-                    )}
-                    {familyEfforts.length > 0 && (
-                      <ChipDropdown
-                        title="Effort"
-                        contentClassName="w-44"
-                        control={chipControls.effort}
-                        chip={
-                          <span className="min-w-0 truncate">
-                            {familyEfforts.find((e) => e.modelId === sessionConfig.model)?.label ?? 'Effort'}
-                          </span>
-                        }
-                      >
-                        {(close) =>
-                          familyEfforts.map((e) => (
-                            <TickItem
-                              key={e.modelId}
-                              label={e.label}
-                              isSelected={e.modelId === sessionConfig.model}
-                              isPending={false}
-                              onClick={() => { updateField({ model: e.modelId }); close(); }}
-                            />
-                          ))
-                        }
-                      </ChipDropdown>
-                    )}
+                    <AgentModelPicker
+                      current={activeRun}
+                      agents={installedRuns}
+                      onPick={handlePickRun}
+                      missingAgents={missingAgentEntries}
+                      onSetUpAgent={(agentId) => router.push(providerSetupHref(agentId, selectedMachineId))}
+                      savedAgents={{
+                        profiles: agentProfiles,
+                        teams,
+                        selected: selectedProfile,
+                        machine: currentMachine,
+                        onPick: applyAgentProfile,
+                      }}
+                      warning={selectedAgentMissing && !selectedProfile ? 'Not installed on this machine' : null}
+                      control={chipControls.picker}
+                    />
                     {visiblePermission.length > 0 && (
                       <ChipDropdown
                         title="Permission mode"

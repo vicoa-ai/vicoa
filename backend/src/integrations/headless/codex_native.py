@@ -35,6 +35,13 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from integrations.headless import auq, control_command
+from integrations.headless.agent_switch import (
+    Handoff,
+    hand_over,
+    take_over,
+    take_over_token,
+)
+from integrations.headless.run_with import RUN_WITH_SUPPORT, RunWith, RunWithInbox
 from integrations.headless.codex.commands import (
     GOAL_ACTIVE,
     CodexCommand,
@@ -150,7 +157,7 @@ class CodexNativeRunner:
     _adopted_prompt_message_id: Optional[str] = None
     _prompt_post_task: Optional[asyncio.Task[None]] = None
     _thread_id_task: Optional[asyncio.Task[None]] = None
-    _held_command: Optional[QueuedMessage] = None
+    _held_item: Optional[QueuedMessage] = None
 
     def __init__(
         self,
@@ -218,6 +225,9 @@ class CodexNativeRunner:
         # a dropped task reference stranding a message. Mirrors claude_code's
         # ``run()`` + ``_wait_for_user_input`` loop.
         self._turn_queue: "asyncio.Queue[QueuedMessage]" = asyncio.Queue()
+        self._run_with = RunWithInbox("codex")
+        self._handoff = Handoff()
+        self._handed_over = False
         self._consumer_task: Optional[asyncio.Task[None]] = None
         # Ids of queued user messages the user cancelled before this wrapper
         # picked them up. The cancel arrives as a ``message-update`` WS event
@@ -290,6 +300,7 @@ class CodexNativeRunner:
             "model": self.model,
             "reasoning_effort": self.effort,
             "permission_mode": self.permission_mode,
+            **RUN_WITH_SUPPORT,
         }
         return {k: v for k, v in sc.items() if v is not None}
 
@@ -301,11 +312,14 @@ class CodexNativeRunner:
             self.vicoa_client = AsyncVicoaClient(
                 api_key=self.api_key, base_url=self.base_url
             )
-            if take_standby_request() and not self.is_resuming:
+            token = take_over_token()
+            if token is None and take_standby_request() and not self.is_resuming:
                 # codex up now; registration, which makes the session
                 # visible, only once the launcher says go.
                 await self._standby_bring_up()
-            if self.is_resuming:
+            if token is not None:
+                await self._take_over(token)
+            elif self.is_resuming:
                 # The row already exists; re-registering it returns 409. Reopen
                 # it instead so the UI stops showing the session as stopped
                 # while codex comes back up.
@@ -362,7 +376,7 @@ class CodexNativeRunner:
 
             if not self._engine_preconnected:
                 await self._start_codex(report=True)
-            elif self._adopted_prompt:
+            elif self._adopted_prompt or self._handoff.messages:
                 # The first turn starts right away and sets the status itself;
                 # an AWAITING_INPUT landing after it would show it idle.
                 assert self.session is not None
@@ -388,6 +402,8 @@ class CodexNativeRunner:
             # can be garbage-collected mid-flight).
             self._consumer_task = asyncio.create_task(self._consume_user_messages())
 
+            for body in self._handoff.messages:
+                self._on_ws_user_message(body)
             self._start_ws_client()
 
             if self._adopted_prompt:
@@ -505,7 +521,7 @@ class CodexNativeRunner:
                 # Only a row that exists gets closed: ending an unregistered
                 # session is a wasted round-trip at a server that is already
                 # struggling.
-                if self._registered:
+                if self._registered and not self._handed_over:
                     try:
                         await self.vicoa_client.end_session(self.session_id)
                     except Exception:
@@ -514,7 +530,8 @@ class CodexNativeRunner:
                     await self.vicoa_client.close()
                 except Exception:
                     pass
-            clear_session_registered(self.session_id)
+            if not self._handed_over:
+                clear_session_registered(self.session_id)
 
     def _start_ws_client(self) -> None:
         """Spin up the session-scoped /ws subscriber on a background thread.
@@ -648,6 +665,7 @@ class CodexNativeRunner:
             if loop is None or loop.is_closed():
                 return
             message_id = body.get("id")
+            self._run_with.note(message_id, body.get("message_metadata"))
             asyncio.run_coroutine_threadsafe(
                 self._route(
                     content, attachments, str(message_id) if message_id else None
@@ -716,7 +734,9 @@ class CodexNativeRunner:
                 # session_config gets a complete identity (mobile's
                 # SessionConfig.fromJson defaults missing agent to "claude").
                 self.session.model = value
-                await self._patch_session_config({"agent": "codex", "model": value})
+                await self._patch_session_config(
+                    {"agent": "codex", "model": value, "current_model": value}
+                )
                 await self._send_feedback_message(f"Model changed to {value}")
                 await self._mark_awaiting_input_after_settings_change("model")
             elif setting == "effort" and value:
@@ -745,7 +765,12 @@ class CodexNativeRunner:
                 await self.session.settings_changed()
             return
         command = self._command_in(content, attachments)
-        if command is not None and command.name == "goal":
+        if (
+            command is not None
+            and command.name == "goal"
+            and not self._run_with.wants_other_agent(message_id)
+        ):
+            self._run_with.used_mid_turn(message_id)
             await self._mark_message_consumed(message_id)
             await self._run_command(command)
             return
@@ -760,6 +785,7 @@ class CodexNativeRunner:
         )
         if answer is Answer.TAKEN:
             logger.info("codex_native: resolved pending reply inline")
+            self._run_with.used_mid_turn(message_id)
             await self._mark_message_consumed(message_id)
             return
         # Hand the message to the serialized consumer, which runs one turn at a
@@ -814,6 +840,7 @@ class CodexNativeRunner:
             outcome.set_result(steered)
         if steered:
             self._pending_by_id.pop(message_id, None)
+            self._run_with.used_mid_turn(message_id)
             await self._mark_message_consumed(message_id, steered=True)
             return
         self._steer_in_flight.pop(message_id, None)
@@ -862,21 +889,26 @@ class CodexNativeRunner:
             await self.session.review(command.args)
 
     async def _next_batch(self) -> "list[QueuedMessage]":
-        """Everything waiting, up to a slash command, which is a batch of its own."""
-        first = self._held_command
-        self._held_command = None
+        """Everything waiting, up to a message that needs a turn of its own: a
+        slash command, or one that asks for another model or effort."""
+        first = self._held_item
+        self._held_item = None
         if first is None:
             first = await asyncio.wait_for(self._turn_queue.get(), timeout=5.0)
         batch = [first]
-        if self._command_in(first[0], first[1]) is not None:
+        if self._run_with.wants_other_agent(first[2]) or (
+            self._command_in(first[0], first[1]) is not None
+        ):
             return batch
         while True:
             try:
                 item = self._turn_queue.get_nowait()
             except asyncio.QueueEmpty:
                 return batch
-            if self._command_in(item[0], item[1]) is not None:
-                self._held_command = item
+            if self._command_in(
+                item[0], item[1]
+            ) is not None or self._run_with.starts_own_turn(item[2]):
+                self._held_item = item
                 return batch
             batch.append(item)
 
@@ -941,6 +973,7 @@ class CodexNativeRunner:
                     self._pending_by_id.pop(message_id, None)
                 if message_id and message_id in self._cancelled_message_ids:
                     self._cancelled_message_ids.discard(message_id)
+                    self._run_with.drop(message_id)
                     logger.info(
                         "codex_native: dropping cancelled queued message %s",
                         message_id,
@@ -961,6 +994,12 @@ class CodexNativeRunner:
                 kept.append(item)
             if not kept:
                 continue
+            first_id = kept[0][2]
+            if first_id and self._run_with.wants_other_agent(first_id):
+                self._run_with.drop(first_id)
+                if await self._hand_over(first_id):
+                    return
+                continue
             # Clear each message's queued badge as we pick the batch up — the
             # turn is starting, so it's no longer "queued". Mirrors the ACP /
             # claude_code consumed stamp.
@@ -968,15 +1007,31 @@ class CodexNativeRunner:
                 await self._mark_message_consumed(message_id)
             text, attachments = self._coalesce_turn_batch(kept)
             command = self._command_in(text, attachments)
+            run_with = self._run_with.take_for_turn(first_id)
+            if run_with is not None:
+                await self._apply_run_with(run_with)
             try:
                 if command is not None:
                     await self._run_command(command)
                 else:
-                    await self.session.deliver_user_message(text, attachments)
+                    await self.session.deliver_user_message(
+                        self._handoff.prepend_history(text), attachments
+                    )
             except asyncio.CancelledError:
                 raise
             except Exception:
                 logger.exception("codex_native: turn processing failed")
+
+    async def _apply_run_with(self, run_with: RunWith) -> None:
+        assert self.session is not None
+        changed: Dict[str, Any] = {}
+        if run_with.model:
+            self.session.model = run_with.model
+            changed.update(model=run_with.model, current_model=run_with.model)
+        if run_with.effort:
+            self.session.effort = changed["reasoning_effort"] = run_with.effort
+        await self._patch_session_config({"agent": "codex", **changed})
+        await self.session.settings_changed()
 
     async def _start_codex(self, *, report: bool) -> None:
         """Spawn ``codex app-server`` and open (or resume) the thread."""
@@ -999,6 +1054,37 @@ class CodexNativeRunner:
             system_prompt=self.system_prompt,
         )
         await self.session.start(report=report)
+
+    async def _take_over(self, token: str) -> None:
+        assert self.vicoa_client is not None
+        own_thread = self.thread_id
+        await self._start_codex(report=False)
+        self._engine_preconnected = True
+        assert self.session is not None
+        remembers = own_thread is not None and self.session.resumed
+        if not remembers:
+            await self.session.adopt()
+        self._handoff = await take_over(
+            self.vicoa_client,
+            self.session_id,
+            token,
+            agent_type="codex",
+            session_config=self._build_session_config(),
+            remembers=remembers,
+        )
+
+    async def _hand_over(self, message_id: str) -> bool:
+        assert self.vicoa_client is not None and self.session is not None
+        while self.session.turn_open and self.running:
+            # A turn codex started for its goal.
+            await asyncio.sleep(1.0)
+        self._handed_over = await hand_over(
+            self.vicoa_client, self.session_id, message_id
+        )
+        if self._handed_over:
+            logger.info("codex_native: another agent has the session; exiting")
+            self.running = False
+        return self._handed_over
 
     async def _standby_bring_up(self) -> None:
         """Bring codex up, then wait for the go line (``vicoa.standby``).

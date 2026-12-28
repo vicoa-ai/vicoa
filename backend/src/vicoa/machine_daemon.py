@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import enum
 import getpass
 import logging
@@ -61,6 +62,11 @@ from vicoa.terminal.host_client import create_terminal_backend
 from vicoa.terminal.pty_types import TerminalBackend
 from requests.exceptions import HTTPError, RequestException, Timeout
 
+from protocol.agent_switch import (
+    TAKE_OVER_METHOD,
+    TAKE_OVER_TOKEN_ENV,
+    TAKE_OVER_WAIT_SECONDS,
+)
 from protocol.system_prompt import SYSTEM_PROMPT_CAPABILITY
 from protocol.started_sessions import WORKTREE, WORKTREE_REQUEST_CAPABILITY
 from protocol.worktree_naming import AUTO_NAME_PARAM
@@ -2713,6 +2719,9 @@ class MachineDaemon:
         try:
             path = self._session_stderr_path(session_id)
             path.parent.mkdir(parents=True, exist_ok=True)
+            with contextlib.suppress(OSError):
+                # During an agent switch another process still writes to it.
+                path.unlink(missing_ok=True)
             return open(path, "wb")
         except Exception as exc:  # noqa: BLE001 - diagnostics must never block spawn
             logger.debug("could not open stderr log for %s: %s", session_id, exc)
@@ -2925,6 +2934,8 @@ class MachineDaemon:
             )
         if method == "spawn-session":
             return self.spawn_session_rpc(frame)
+        if method == TAKE_OVER_METHOD:
+            return self.take_over_session_rpc(frame.get("params") or {})
         if method == "prewarm-session":
             return self.prewarm_session_rpc(frame)
         if method == "list-local-sessions":
@@ -3216,6 +3227,7 @@ class MachineDaemon:
         """
         return [
             "spawn-session",
+            TAKE_OVER_METHOD,
             "prewarm-session",
             "list-local-sessions",
             "list-local-projects",
@@ -4215,6 +4227,72 @@ class MachineDaemon:
             result["branch"] = worktree_info["branch"]
             result.update(self._set_up_spawn_worktree(worktree_info))
         return result
+
+    def take_over_session_rpc(self, params: dict[str, Any]) -> dict[str, Any]:
+        """Launch another agent for a session (``protocol/agent_switch.py``).
+
+        Returns once it has taken the session over, or with why it couldn't. The
+        agent the session has keeps running until then, so a failed start leaves
+        the session's status alone.
+        """
+        try:
+            resume = params.get("resume")
+            resume = resume if isinstance(resume, dict) else {}
+            session_id = resume.get("agent_instance_id")
+            token = resume.get("take_over")
+            directory = params.get("directory")
+            if not (
+                isinstance(session_id, str)
+                and session_id
+                and isinstance(token, str)
+                and token
+                and isinstance(directory, str)
+                and directory.strip()
+            ):
+                raise ValueError("Invalid take-over request")
+            agent = self._normalize_agent(str(params.get("agent") or ""))
+            raw_metadata = params.get("metadata")
+            metadata = raw_metadata if isinstance(raw_metadata, dict) else None
+            self._validate_session_metadata(agent, metadata)
+            cwd = os.path.expanduser(directory.strip())
+            if not os.path.isdir(cwd):
+                raise ValueError(f"{directory} is no longer there.")
+            install_error = self._check_agent_installation(agent)
+            if install_error:
+                self._note_agent_missing(agent)
+                raise _SpawnRefused(SpawnFailure("not_installed", install_error))
+
+            agent_session_id = resume.get("agent_session_id")
+            command = self._build_headless_command(
+                directory=cwd,
+                agent=agent,
+                session_id=session_id,
+                metadata=metadata,
+                is_resuming=True,
+                agent_session_id=(
+                    agent_session_id if isinstance(agent_session_id, str) else None
+                ),
+            )
+            env = self._session_env(agent, session_id)
+            env[TAKE_OVER_TOKEN_ENV] = token
+            clear_session_registered(session_id)
+            process = self._launch_session_process(
+                command, cwd=cwd, env=env, session_id=session_id
+            )
+        except Exception as exc:  # noqa: BLE001 - any failure is the RPC's result
+            return _spawn_failure_from(exc).to_rpc()
+
+        failure = self._wait_for_registration(
+            session_id, process, timeout=TAKE_OVER_WAIT_SECONDS
+        )
+        if failure is not None:
+            return failure.to_rpc()
+        Thread(
+            target=self._monitor_session_process,
+            kwargs={"request_id": "", "session_id": session_id, "process": process},
+            daemon=True,
+        ).start()
+        return {"agent_instance_id": session_id}
 
     def _create_spawn_worktree(
         self, directory: str, worktree_param: dict[str, Any]

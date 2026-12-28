@@ -46,6 +46,7 @@ from integrations.headless.jsonl_stream import (
     OversizedFrameError,
 )
 from integrations.headless.model_discovery import antigravity_entries
+from integrations.headless.run_with import RUN_WITH_SUPPORT
 from integrations.headless.session_lifecycle import (
     WRAPPER_STOP_STATUSES as _WRAPPER_STOP_STATUSES,
 )
@@ -182,6 +183,8 @@ class AntigravitySession:
         self._restart_pending = False
         self.last_activity = 0.0
 
+        #: Until ``report_started``: the row is still another agent's.
+        self._holds_writes = False
         self._watchdog_task: Optional["asyncio.Task[None]"] = None
         self._models_task: Optional["asyncio.Task[None]"] = None
         self.available_models: List[Dict[str, Any]] = []
@@ -193,13 +196,25 @@ class AntigravitySession:
     # Bring-up
     # ------------------------------------------------------------------
 
-    async def start(self) -> None:
-        """Spawn, wait for ``init``, then publish models in the background."""
+    async def start(self, *, report: bool = True) -> None:
+        """Spawn and wait for ``init``. ``report=False`` writes nothing to the
+        session's row; the runner calls :py:meth:`report_started` later."""
+        self._holds_writes = not report
         if self._watchdog_task is None:
             self._watchdog_task = asyncio.create_task(self._run_status_watchdog())
         await self._spawn()
+        if report:
+            await self.report_started()
+
+    async def report_started(self, *, set_status: bool = True) -> None:
+        """``set_status=False`` when the first turn starts right away and sets the
+        status itself."""
+        if self._holds_writes:
+            self._holds_writes = False
+            await self._persist_conversation_id()
         self._models_task = asyncio.create_task(self._report_models())
-        await self._set_status(_STATUS_AWAITING_INPUT)
+        if set_status:
+            await self._set_status(_STATUS_AWAITING_INPUT)
 
     @property
     def process_alive(self) -> bool:
@@ -621,7 +636,7 @@ class AntigravitySession:
             if models and all(m["id"] != configured["id"] for m in models):
                 models.append(configured)
         current = self._effective_model()
-        delta: Dict[str, Any] = {}
+        delta: Dict[str, Any] = dict(RUN_WITH_SUPPORT)
         if models:
             models = antigravity_entries(
                 models,
@@ -632,8 +647,7 @@ class AntigravitySession:
         if current:
             self.current_model = current
             delta["current_model"] = current
-        if delta:
-            await self._patch_session_config(delta)
+        await self._patch_session_config(delta)
         if self._apply_context_window():
             await self._flush_usage()
 
@@ -716,6 +730,8 @@ class AntigravitySession:
 
     async def _persist_conversation_id(self) -> None:
         """Record the conversation handle so a later launch can ``--conversation`` it."""
+        if self._holds_writes:
+            return
         try:
             await self.vicoa_client.patch_agent_instance(
                 self.instance_id,

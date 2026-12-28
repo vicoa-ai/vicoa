@@ -1,4 +1,5 @@
 import { normalizeModelLabel, type CachedAgentEntry } from '@/lib/agent-catalog';
+import { buildControlMessage } from '@/lib/session-control-messages';
 
 export interface SessionConfigSnapshot {
   agent: string | null;
@@ -8,14 +9,12 @@ export interface SessionConfigSnapshot {
   opencodeMode: string | null;
 }
 
-export function buildModelControlMessage(slug: string): string {
-  const control = JSON.stringify({ type: 'control', setting: 'model', value: slug });
-  return `Change the model to ${slug}. ${control}`;
+export function buildModelControlMessage(slug: string, from?: string | null): string {
+  return `Change the model to ${slug}. ${buildControlMessage('model', slug, from)}`;
 }
 
-export function buildEffortControlMessage(slug: string): string {
-  const control = JSON.stringify({ type: 'control', setting: 'effort', value: slug });
-  return `Change the effort to ${slug}. ${control}`;
+export function buildEffortControlMessage(slug: string, from?: string | null): string {
+  return `Change the effort to ${slug}. ${buildControlMessage('effort', slug, from)}`;
 }
 
 export function extractSessionConfigFromInstance(
