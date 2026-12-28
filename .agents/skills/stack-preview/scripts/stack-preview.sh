@@ -4,6 +4,8 @@
 #
 #   stack-preview.sh up [--env-file FILE] [--allow-signup] [--provider cloudflare|ngrok|local]
 #                       [--auth builtin|supabase] [--viewer] [--mode web|desktop]
+#                                         # prints a sign_in link that opens the dashboard
+#                                         # already signed in as the owner
 #   stack-preview.sh status
 #   stack-preview.sh env                  # shell exports for seed scripts and curl
 #   stack-preview.sh token owner|viewer   # bearer token for a seeded account (viewer: --viewer only)
@@ -299,6 +301,15 @@ token_for() { # owner|viewer
   printf '%s' "${out%$'\n'*}" | json_field access_token
 }
 
+# No key with hosted sign-in, which has no seeded accounts, or in desktop mode,
+# which only `check` can sign in to.
+sign_in_link() { # owner|viewer
+  local key=${OWNER_LINK_KEY:-}
+  [ "$1" = viewer ] && key=${VIEWER_LINK_KEY:-}
+  [ "${AUTH:-builtin}" = builtin ] && [ "${WEB_MODE:-web}" = web ] || key=""
+  echo "$PUBLIC_URL/sign-in${key:+?key=$key}"
+}
+
 # VAR=value pairs describing the running preview, for seeds and side processes.
 preview_vars() {
   printf '%s\n' \
@@ -565,18 +576,19 @@ start_web() {
       "$node" "$next" dev --turbopack -H 127.0.0.1 -p "$WEB_PORT")
 }
 
-seed_accounts() {
-  # Both passwords are made up front, so a later `up --viewer` gives Bea the
-  # password this file already holds.
-  if [ ! -f "$STATE/accounts" ]; then
-    (
-      umask 077
-      printf "OWNER_PASSWORD='%s'\nVIEWER_PASSWORD='%s'\n" \
-        "$(openssl rand -hex 8)" "$(openssl rand -hex 8)" >"$STATE/accounts"
-    )
-  fi
+# Existing lines are never replaced: a database that `down` kept has accounts
+# with these passwords.
+load_accounts() {
+  local var
+  for var in OWNER_PASSWORD VIEWER_PASSWORD OWNER_LINK_KEY VIEWER_LINK_KEY; do
+    grep -qs "^$var=" "$STATE/accounts" ||
+      (umask 077 && printf "%s='%s'\n" "$var" "$(openssl rand -hex 8)" >>"$STATE/accounts")
+  done
   # shellcheck disable=SC1091
   . "$STATE/accounts"
+}
+
+seed_accounts() {
   local pairs=("owner:$OWNER_EMAIL:$OWNER_PASSWORD:Ada") pair email password name out code
   [ "$VIEWER" = 1 ] && pairs+=("viewer:$VIEWER_EMAIL:$VIEWER_PASSWORD:Bea")
   for pair in "${pairs[@]}"; do
@@ -662,9 +674,15 @@ cmd_up() {
     bash "$REPO/backend/scripts/generate-jwt-keys.sh" "$STATE/keys" >/dev/null
   BROADCAST_TOKEN=$(openssl rand -hex 32)
 
+  local sign_ins=""
+  if [ "$AUTH" = builtin ]; then
+    load_accounts
+    sign_ins="$OWNER_LINK_KEY $OWNER_EMAIL $OWNER_PASSWORD"$'\n'"$VIEWER_LINK_KEY $VIEWER_EMAIL $VIEWER_PASSWORD"
+  fi
+
   # The proxy first, so the tunnel has something to point at; the tunnel next,
   # because the backend allowlist and the web bundle both need its URL.
-  launch proxy "$STATE" "$(command -v node)" "$SCRIPT_DIR/proxy.mjs" \
+  PREVIEW_SIGN_INS=$sign_ins launch proxy "$STATE" "$(command -v node)" "$SCRIPT_DIR/proxy.mjs" \
     "$PROXY_PORT" "$WEB_PORT" "$BACKEND_PORT" "$SERVER_PORT"
   for _ in $(seq 1 20); do port_open "$PROXY_PORT" && break; sleep 0.5; done
   port_open "$PROXY_PORT" || die "proxy did not start (log: $STATE/proxy.log)"
@@ -709,7 +727,7 @@ cmd_up() {
   wait_http web "http://127.0.0.1:$WEB_PORT/sign-in" 240
 
   log "checking the stack through the public URL"
-  local page_code api_out api_code token ws_code
+  local page_code api_out api_code token ws_code link link_out
   page_code=$(public_probe /sign-in)
   if [ "$AUTH" = supabase ]; then
     # No password to sign in with here: a 401 from an authenticated route
@@ -735,15 +753,22 @@ cmd_up() {
   [ "$api_code" = 200 ] && token=$(printf '%s' "${api_out%$'\n'*}" | json_field access_token)
   ws_code=000
   [ -n "$token" ] && ws_code=$(ws_probe "$token")
-  # Warm the dashboard so the reviewer's first click doesn't wait on a compile.
-  curl -s -o /dev/null --max-time 180 "$PUBLIC_URL/dashboard" 2>/dev/null || true
+  # `-b ''` makes curl keep the session cookie across the redirects. This also
+  # compiles the dashboard, so the reviewer's first click doesn't wait for it.
+  link=$(sign_in_link owner)
+  [ "$WEB_MODE" = web ] || link=$PUBLIC_URL/dashboard
+  link_out=$(curl -s -L -b '' -o /dev/null -w '%{http_code} %{url_effective}' --max-time 180 "$link" 2>/dev/null || true)
 
   UP_IN_PROGRESS=0
   local status=ok message
-  message="Full stack up: web, REST and realtime all on one URL. Sign in as the owner account."
+  message="Full stack up: web, REST and realtime all on one URL."
+  [ "$WEB_MODE" = web ] && message="$message The sign_in link opens it signed in as the owner."
   if [ "$page_code" != 200 ] || [ "$api_code" != 200 ] || [ "$ws_code" != 101 ]; then
     status=error
     message="Started, but the public check failed: page $page_code, api $api_code, websocket $ws_code (101 expected). Logs: $STATE"
+  elif [[ $link_out != "200 $PUBLIC_URL/dashboard"* ]]; then
+    status=error
+    message="Started, but opening the sign_in link did not reach the dashboard (it ended at: $link_out). Logs: $STATE"
   fi
   print_result "$status" "$message"
   [ "$status" = ok ]
@@ -760,12 +785,13 @@ print_result() { # STATUS MESSAGE
     "* pid: $(pid_of proxy)" \
     "* message: $2" \
     "* public_url: ${PUBLIC_URL:-null}" \
-    "* sign_in: $([ -n "${PUBLIC_URL:-}" ] && echo "$PUBLIC_URL/sign-in" || echo null)" \
+    "* sign_in: $([ -n "${PUBLIC_URL:-}" ] && sign_in_link owner || echo null)" \
     "* auth: ${AUTH:-builtin}" \
     "* web: ${WEB_MODE:-web}" \
     "* owner: $([ "${AUTH:-builtin}" = builtin ] && echo "$OWNER_EMAIL / ${OWNER_PASSWORD:-?}" || echo "none (sign in with a hosted Supabase account)")"
   if [ "${AUTH:-builtin}" = builtin ] && has_viewer; then
     echo "* viewer: $VIEWER_EMAIL / ${VIEWER_PASSWORD:-?}"
+    [ -z "${PUBLIC_URL:-}" ] || echo "* viewer_sign_in: $(sign_in_link viewer)"
   fi
   printf '%s\n' \
     "* signup: $signup" \
