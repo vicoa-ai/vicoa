@@ -12,6 +12,7 @@ from shared.database import (
     SenderType,
     User,
 )
+from shared.database.automation_models import Automation, AutomationRun
 from shared.database.enums import AgentStatus
 
 URL = "/api/v1/agent-instances/history"
@@ -239,3 +240,40 @@ def test_leaves_out_deleted_sessions(authenticated_client, test_db, claude):
     items = authenticated_client.get(URL).json()["items"]
 
     assert [UUID(item["id"]) for item in items] == [kept.id]
+
+
+def test_the_runs_of_an_automation_are_marked(
+    authenticated_client, test_db, test_user, claude
+):
+    run = _session(test_db, claude, "PR check", days_ago=1)
+    standing = _session(test_db, claude, "Standing session", days_ago=2)
+    _session(test_db, claude, "By hand", days_ago=3)
+    for session, continued in ((run, None), (standing, standing.id)):
+        automation = Automation(
+            user_id=test_user.id,
+            title="Every day",
+            prompt="Look",
+            directory="~/code/shop",
+            session_config={"agent": "claude"},
+            schedule_kind="once",
+            agent_instance_id=continued,
+        )
+        test_db.add(automation)
+        test_db.flush()
+        test_db.add(
+            AutomationRun(
+                automation_id=automation.id,
+                user_id=test_user.id,
+                agent_instance_id=session.id,
+                status="fired",
+            )
+        )
+    test_db.commit()
+
+    items = authenticated_client.get(URL).json()["items"]
+
+    assert [(item["name"], item["is_scheduled"]) for item in items] == [
+        ("PR check", True),
+        ("Standing session", False),
+        ("By hand", False),
+    ]

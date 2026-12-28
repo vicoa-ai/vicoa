@@ -11,7 +11,7 @@ import { projectLabel } from '@/components/dashboard/task-ui';
 import { WorkingSpinner } from '@/components/dashboard/working-spinner';
 import { PANEL_BG } from '@/components/files-git-panel/styles';
 import { Button } from '@/components/ui/button';
-import { Collapse } from '@/components/ui/collapse';
+import { Collapse, CollapseOf } from '@/components/ui/collapse';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -68,7 +68,7 @@ const SHOW_OPTIONS: { value: HistoryShow; label: string }[] = [
 export function HistoryTabBody({ tab }: TabBodyProps) {
   const ws = useWorkspace();
   const openFromTool = useOpenFromTool();
-  const [view, updateView] = useHistoryView(tab.id);
+  const [view, updateView] = useHistoryView(tab.id, ws.projectId);
   const { pickedProject, show, agent, search } = view;
   const projectId =
     pickedProject && pickedProject.workspaceProjectId === ws.projectId ? pickedProject.projectId : ws.projectId;
@@ -76,8 +76,13 @@ export function HistoryTabBody({ tab }: TabBodyProps) {
   const project = projectId ? (projects.find((p) => p.id === projectId) ?? null) : null;
   const pickableProjects = projects.filter((p) => !p.is_archived || p.id === projectId);
 
-  const filter = { projectId, show, agent: agent?.id ?? null, search };
-  const { rows, agents, isLoading, firstPageError, retry, hasMore, loadMore } = useSessionHistory(filter, agent?.serverNames ?? []);
+  const codingAgent = agent && 'id' in agent ? agent : null;
+  const agentProfileId = agent && 'profileId' in agent ? agent.profileId : null;
+  const filter = { projectId, show, agent: codingAgent?.id ?? null, agentProfileId, search };
+  const { rows, agents, isLoading, firstPageError, retry, hasMore, loadMore } = useSessionHistory(
+    filter,
+    codingAgent?.serverNames ?? [],
+  );
   const revealClass = useRevealClass(isLoading);
 
   const open = useCallback(
@@ -215,6 +220,11 @@ function FilterMenu({
   onChange: (patch: Partial<HistoryView>) => void;
 }) {
   const active = view.show !== 'all' || view.agent !== null;
+  const { profiles, byId } = useAgentProfiles();
+  const pickedId = view.agent && 'profileId' in view.agent ? view.agent.profileId : null;
+  const picked = pickedId === null ? null : (byId.get(pickedId) ?? null);
+  // Only a coding agent's own sessions can be outside Vicoa.
+  const shows = pickedId === null ? SHOW_OPTIONS : SHOW_OPTIONS.filter(({ value }) => value !== 'not-imported');
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -223,29 +233,46 @@ function FilterMenu({
           title="Filter"
           aria-label="Filter"
           className={cn(
-            'inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded transition-colors hover:bg-muted hover:text-foreground',
+            'inline-flex h-7 min-w-7 shrink-0 cursor-pointer items-center justify-center rounded px-1.5 transition-colors hover:bg-muted hover:text-foreground',
             active ? 'bg-foreground/[0.08] text-foreground' : 'text-muted-foreground',
           )}
         >
-          <ListFilter className="size-3.5" />
+          <ListFilter className="size-3.5 shrink-0" />
+          <CollapseOf value={picked} axis="x">
+            {(profile) => <PrincipalAvatar principal={agentPrincipal(profile)} size="xs" className="ml-1.5" />}
+          </CollapseOf>
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-44 text-xs">
+      <DropdownMenuContent align="end" className="custom-scrollbar w-44 text-xs">
         <DropdownMenuLabel className={MENU_LABEL}>Show</DropdownMenuLabel>
-        {SHOW_OPTIONS.map(({ value, label }) => (
+        {shows.map(({ value, label }) => (
           <MenuOption key={value} label={label} checked={view.show === value} onSelect={() => onChange({ show: value })} />
         ))}
-        {(agents.size > 1 || view.agent !== null) && (
+        {(agents.size + profiles.length > 1 || view.agent !== null) && (
           <>
             <DropdownMenuSeparator />
             <DropdownMenuLabel className={MENU_LABEL}>Agent</DropdownMenuLabel>
             <MenuOption label="All agents" checked={view.agent === null} onSelect={() => onChange({ agent: null })} />
+            {profiles.map((profile) => (
+              <MenuOption
+                key={profile.id}
+                icon={<PrincipalAvatar principal={agentPrincipal(profile)} size="xs" className="-mx-px" />}
+                label={profile.name}
+                checked={pickedId === profile.id}
+                onSelect={() =>
+                  onChange({
+                    agent: { profileId: profile.id },
+                    show: view.show === 'not-imported' ? 'all' : view.show,
+                  })
+                }
+              />
+            ))}
             {[...agents].map(([id, serverNames]) => (
               <MenuOption
                 key={id}
                 icon={<AgentTypeIcon agentTypeName={id} size={14} whiteForOpenAI />}
                 label={agentLabelOf(id)}
-                checked={view.agent?.id === id}
+                checked={view.agent !== null && 'id' in view.agent && view.agent.id === id}
                 onSelect={() => onChange({ agent: { id, serverNames } })}
               />
             ))}

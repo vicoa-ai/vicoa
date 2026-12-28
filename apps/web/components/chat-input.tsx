@@ -22,7 +22,7 @@ import {
   usePluginComposerMenuItems,
 } from '@/components/plugins/plugin-composer-actions';
 import type { ComposerContext } from '@/lib/plugins/composer';
-import { ChatUsageIndicator, type ChatUsageHandle } from '@/components/chat-usage-indicator';
+import { ChatUsageIndicator, type ChatUsageHandle, type FreshStart } from '@/components/chat-usage-indicator';
 import { fetchProviderUsageWindows, providerHasUsageFetcher } from '@/lib/provider-usage';
 import { deriveUsageView } from '@/lib/usage-view';
 import type { SessionUsage } from '@/lib/backend-api';
@@ -170,6 +170,7 @@ interface ComposerProps {
   // Live context-window + rate-limit usage (Claude + Codex). Shown as a small
   // ring + popover next to the config chips; omit/null hides it.
   usage?: SessionUsage | null;
+  freshStart?: FreshStart | null;
   // Not-yet-sent messages the agent will consume in order, oldest → newest.
   // Rendered as a stack attached to the top of the input; empty hides it.
   queuedItems?: QueuedMessageItem[];
@@ -233,6 +234,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
   runReadOnly = false,
   onRetrieveQueued,
   usage = null,
+  freshStart = null,
   queuedItems = [],
   canSteer = false,
   referencesEnabled = false,
@@ -1053,7 +1055,12 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
               has no usage to show. Opening the card on a Claude / Codex /
               Copilot session refreshes the rate-limit windows from the
               machine's daemon (`fetch-provider-usage`). */}
-          <ChatUsageIndicator ref={usageRef} usage={usage} fetchLimits={usageFetchLimits} />
+          <ChatUsageIndicator
+            ref={usageRef}
+            usage={usage}
+            fetchLimits={usageFetchLimits}
+            freshStart={freshStart}
+          />
 
           {/* Standalone toolbar buttons contributed by plugins (Tier 1). */}
           <PluginComposerActions ctx={composerCtx} disabled={disabled || !canSendMessage} />

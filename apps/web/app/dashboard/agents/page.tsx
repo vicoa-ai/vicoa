@@ -32,6 +32,7 @@ import useSWR from 'swr';
 import { Bot, ChevronDown, Loader2, Plus } from 'lucide-react';
 
 import { LoadError } from '@/components/dashboard/load-error';
+import { NewAgentDialog } from '@/components/dashboard/new-agent-dialog';
 import { PageHeaderLead } from '@/components/dashboard/page-header-lead';
 import { Button } from '@/components/ui/button';
 import {
@@ -51,10 +52,8 @@ import {
 } from '@/components/ui/dialog';
 import {
   AGENT_CATALOG_FALLBACK,
-  defaultsFor,
   type AgentCatalog,
 } from '@/lib/agent-catalog';
-import { nextAgentName } from '@/lib/agent-owners';
 import { DRAG_REGION, NO_DRAG } from '@/lib/app-region';
 import { refusalReason, type AgentProfile, type TeamSummary } from '@/lib/backend-api';
 import { useRetryingLoad } from '@/lib/hooks/use-retrying-load';
@@ -62,6 +61,13 @@ import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
 import { isDesktopLocal } from '@/lib/runtime-config';
 import { canManageTeam } from '@/lib/team-settings';
 import { toast } from '@/lib/toast';
+import {
+  dropAgentProfile,
+  loadAgentProfiles,
+  refreshAgentProfiles,
+  showAgentProfile,
+  useAgentProfiles,
+} from '@/lib/use-agent-profiles';
 import { TEAMS_KEY } from '@/lib/use-team-invitations';
 import { AgentDetailPanel } from './components/agent-detail-panel';
 import { AgentList } from './components/agent-list';
@@ -83,11 +89,11 @@ function AgentsPageInner() {
   const searchParams = useSearchParams();
   const { api } = useAgentDashboard();
 
-  const [profiles, setProfiles] = useState<AgentProfile[]>([]);
+  const { profiles, loaded } = useAgentProfiles();
   const [catalog, setCatalog] = useState<AgentCatalog>(AGENT_CATALOG_FALLBACK);
-  const [isLoading, setIsLoading] = useState(true);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [creating, setCreating] = useState(false);
+  /** Whose agent the dialog makes: a team id, or null for the user's own. */
+  const [creatingFor, setCreatingFor] = useState<{ teamId: string | null } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<AgentProfile | null>(null);
   const { data: teams } = useSWR<TeamSummary[]>(
     api && !isDesktopLocal() ? TEAMS_KEY : null,
@@ -102,8 +108,7 @@ function AgentsPageInner() {
     // No auto-select: the list is the landing view, same as automations.
     // At full width each row carries its config, description and run count,
     // which is the overview you want before picking one.
-    setProfiles(await api.listAgentProfiles());
-    setIsLoading(false);
+    await loadAgentProfiles();
   }, [api]);
   const { failure: loadFailure, retry: retryLoad } = useRetryingLoad(load);
 
@@ -136,47 +141,20 @@ function AgentsPageInner() {
     [profiles, selectedId],
   );
 
-  const handleCreate = useCallback(async (teamId: string | null = null) => {
-    if (!api) return;
-    setCreating(true);
-    try {
-      // Named "New agent 2", "New agent 3"… because the name is unique per
-      // owner and a second unnamed create would otherwise 409.
-      const created = await api.createAgentProfile({
-        name: nextAgentName(profiles, teamId),
-        agent: 'claude',
-        config: defaultsFor(catalog, 'claude') as unknown as Record<string, unknown>,
-        ...(teamId ? { team_id: teamId } : {}),
-      });
-      setProfiles((prev) => [...prev, created]);
-      setSelectedId(created.id);
-    } catch (err) {
-      console.error('Failed to create agent:', err);
-      toast.error("Couldn't create the agent", { description: refusalReason(err) });
-    } finally {
-      setCreating(false);
-    }
-  }, [api, catalog, profiles]);
-
-  const replace = useCallback((updated: AgentProfile) => {
-    setProfiles((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
-  }, []);
-
   const confirmDelete = useCallback(async () => {
     if (!api || !deleteTarget) return;
     const target = deleteTarget;
     setDeleteTarget(null);
-    const before = profiles;
-    setProfiles((prev) => prev.filter((p) => p.id !== target.id));
+    dropAgentProfile(target.id);
     setSelectedId((current) => (current === target.id ? null : current));
     try {
       await api.deleteAgentProfile(target.id);
     } catch (err) {
       console.error('Failed to delete agent:', err);
-      setProfiles(before);
+      refreshAgentProfiles();
       toast.error(`Couldn't delete “${target.name}”`, { description: refusalReason(err) });
     }
-  }, [api, deleteTarget, profiles]);
+  }, [api, deleteTarget]);
 
   const panelOpen = selected !== null;
 
@@ -235,12 +213,8 @@ function AgentsPageInner() {
             {adminTeams.length > 0 ? (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button size="sm" className="h-7 gap-1 text-xs" disabled={!api || creating}>
-                    {creating ? (
-                      <Loader2 className="size-3.5 animate-spin" />
-                    ) : (
-                      <Plus className="size-3.5" />
-                    )}
+                  <Button size="sm" className="h-7 gap-1 text-xs" disabled={!api}>
+                    <Plus className="size-3.5" />
                     New agent
                     <ChevronDown className="size-3" />
                   </Button>
@@ -248,7 +222,7 @@ function AgentsPageInner() {
                 <DropdownMenuContent align="end" className="w-56 font-mono">
                   <DropdownMenuItem
                     className="cursor-pointer text-xs"
-                    onSelect={() => void handleCreate(null)}
+                    onSelect={() => setCreatingFor({ teamId: null })}
                   >
                     For yourself
                   </DropdownMenuItem>
@@ -256,7 +230,7 @@ function AgentsPageInner() {
                     <DropdownMenuItem
                       key={team.id}
                       className="cursor-pointer gap-2 text-xs"
-                      onSelect={() => void handleCreate(team.id)}
+                      onSelect={() => setCreatingFor({ teamId: team.id })}
                     >
                       <PrincipalAvatar
                         principal={{
@@ -277,28 +251,24 @@ function AgentsPageInner() {
               <Button
                 size="sm"
                 className="h-7 gap-1 text-xs"
-                onClick={() => void handleCreate()}
-                disabled={!api || creating}
+                onClick={() => setCreatingFor({ teamId: null })}
+                disabled={!api}
               >
-                {creating ? (
-                  <Loader2 className="size-3.5 animate-spin" />
-                ) : (
-                  <Plus className="size-3.5" />
-                )}
+                <Plus className="size-3.5" />
                 New agent
               </Button>
             )}
           </div>
         </div>
 
-        {isLoading && loadFailure ? (
+        {!loaded && loadFailure ? (
           <LoadError title="Couldn't load your agents" failure={loadFailure} onRetry={retryLoad} />
-        ) : isLoading ? (
+        ) : !loaded ? (
           <div className="flex flex-1 items-center justify-center text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin" />
           </div>
         ) : profiles.length === 0 ? (
-          <EmptyState onCreate={() => void handleCreate()} disabled={!api || creating} />
+          <EmptyState onCreate={() => setCreatingFor({ teamId: null })} disabled={!api} />
         ) : (
           <AgentList
             profiles={profiles}
@@ -327,13 +297,22 @@ function AgentsPageInner() {
               profile={selected}
               catalog={catalog}
               teams={teams}
-              onReplace={replace}
+              onReplace={showAgentProfile}
               onDelete={(p) => setDeleteTarget(p)}
               onClose={() => setSelectedId(null)}
             />
           </div>
         </>
       )}
+
+      <NewAgentDialog
+        open={creatingFor !== null}
+        onOpenChange={(open) => {
+          if (!open) setCreatingFor(null);
+        }}
+        teamId={creatingFor?.teamId}
+        onCreated={(profile) => setSelectedId(profile.id)}
+      />
 
       <Dialog
         open={deleteTarget !== null}
@@ -348,9 +327,9 @@ function AgentsPageInner() {
               {/* Deleting is safe by design: an automation that referenced this
                   agent falls back to the configuration it saved alongside the
                   reference, so a scheduled run never lands without one. */}
-              Delete{deleteTarget ? ` “${deleteTarget.name}”` : ''}? Sessions it already
-              started are unaffected, and automations that use it keep running off
-              their saved configuration.
+              Delete{deleteTarget ? ` “${deleteTarget.name}”` : ''}? Its memory is deleted
+              too, and its chat is archived. Sessions it started stay as they are, and
+              automations that use it keep running with their saved configuration.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

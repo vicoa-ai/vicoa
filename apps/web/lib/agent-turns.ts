@@ -17,7 +17,10 @@ export type TurnMessageKind =
   /** Agent prose — part of the turn, and a candidate footer anchor. */
   | 'agent'
   /** Tool runs, reasoning cards: inside the turn, but never a footer anchor. */
-  | 'other';
+  | 'other'
+  /** The result of a scheduled run: it answers nobody, so it has a footer to
+   *  itself. */
+  | 'report';
 
 export interface TurnMessageEntry {
   id: string;
@@ -64,6 +67,9 @@ export function groupTurns<T extends { kind: TurnMessageKind }>(entries: T[]): T
  */
 export function computeTurnEnds(entries: TurnMessageEntry[]): Map<string, string> {
   const ends = new Map<string, string>();
+  for (const { id, kind, text } of entries) {
+    if (kind === 'report') ends.set(id, text.trim());
+  }
   for (const turn of groupTurns(entries)) {
     const prose = turn.entries.filter((entry) => entry.kind === 'agent');
     if (prose.length === 0) continue;

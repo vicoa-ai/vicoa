@@ -279,6 +279,23 @@ def test_an_agent_that_comes_back_hears_only_what_it_missed(
     assert list(metadata[AGENTS_BEFORE_KEY]) == ["claude"]
 
 
+def test_claude_comes_back_to_the_conversation_it_last_had(
+    client, rpc, session, say, test_db
+):
+    session.instance_metadata = {"claude_session_id": "since-it-started-afresh"}
+    test_db.commit()
+    _switch(client, session, say("ask Codex", run_with=TO_CODEX))
+    _until_launched(rpc)
+    _take_over(client, session, rpc.token)
+    assert "claude_session_id" not in _reload(test_db, session).instance_metadata
+
+    _switch(client, session, say("and back", run_with={"agent": "claude"}))
+    _until_launched(rpc, 2)
+
+    resume = rpc.calls[1][1]["resume"]
+    assert resume["agent_session_id"] == "since-it-started-afresh"
+
+
 @pytest.mark.parametrize(
     ("result", "error", "reason"),
     [
@@ -418,10 +435,8 @@ def test_the_saved_agents_instructions_stay_on_another_agent(
     session.session_config = {"agent": "codex"}
     test_db.commit()
 
-    assert (
-        session_starts.resume_instructions_blocking(user.id, session.id)
-        == "You review."
-    )
+    told = session_starts.resume_instructions_blocking(user.id, session.id)
+    assert told is not None and told.startswith("You review.")
 
 
 def test_the_answer_does_not_wait_for_the_launch(

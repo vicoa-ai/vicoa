@@ -741,7 +741,7 @@ class TestTeamAgentsInAutomations:
                 owner_id=automation.user_id,
             )
 
-        assert resolve().system_prompt == "Team rules."
+        assert (resolve().system_prompt or "").startswith("Team rules.")
         _membership(test_db, team, alice).status = "removed"
         test_db.commit()
         resolved = resolve()

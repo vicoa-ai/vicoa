@@ -272,6 +272,46 @@ def test_watermark_advances_to_the_latest_delivered_message() -> None:
     assert client.watermark == {"created_at": "2026-05-21T12:05:00"}
 
 
+def test_a_relaunched_runner_is_not_given_what_the_last_one_took() -> None:
+    """A later fetch goes back 30 s before the watermark, which can be before
+    this process began."""
+    taken = {"queue": {"status": "consumed"}}
+    earlier = {"id": "m1", "created_at": "2026-05-21T12:00:00"}
+    lost = {"id": "m2", "created_at": "2026-05-21T12:00:05"}
+    now = {"id": "m3", "created_at": "2026-05-21T12:00:10"}
+    received: list[str] = []
+    socket = _FakeSocket(
+        [
+            _SERVER_INFO,
+            _fetch_response([]),
+            _new_message_frame(now),
+            _fetch_response([{**earlier, "message_metadata": taken}, lost, now]),
+        ]
+    )
+
+    _client(
+        socket, on_user_message=lambda body: received.append(body["id"])
+    )._connect_and_serve()
+
+    assert received == ["m3", "m2"]
+
+
+def test_a_cut_off_message_is_given_to_the_next_runner() -> None:
+    received: list[str] = []
+    cut_off = {
+        "id": "m1",
+        "created_at": "2026-05-21T12:00:00",
+        "message_metadata": {"queue": {"status": "consumed"}},
+    }
+    socket = _FakeSocket([_SERVER_INFO, _fetch_response([cut_off])])
+
+    _client(
+        socket, on_user_message=lambda body: received.append(body["id"])
+    )._connect_and_serve()
+
+    assert received == ["m1"]
+
+
 def test_reconnect_sends_the_advanced_watermark_in_the_fetch_request() -> None:
     socket1 = _FakeSocket(
         [

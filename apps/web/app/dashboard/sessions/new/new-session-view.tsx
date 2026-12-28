@@ -142,6 +142,7 @@ import { loadPromptDraft, savePromptDraft, clearPromptDraft } from '@/lib/new-se
 import { clearForkContext, loadForkContext, type ForkContext } from '@/lib/fork-session';
 import { currentPathname, openCreatedSession, shouldOpenCreatedSession } from '@/lib/new-session-navigation';
 import { getSessionPrewarmer, machineSupportsPrewarm, shouldPrewarm } from '@/lib/session-prewarm';
+import { markSessionHasPrompt } from '@/lib/session-prompt-hint';
 import { getDesktopConfig } from '@/lib/runtime-config';
 import { DRAG_REGION, NO_DRAG } from '@/lib/app-region';
 import { PageHeaderLead } from '@/components/dashboard/page-header-lead';
@@ -191,19 +192,6 @@ interface PendingImage {
   previewUrl: string;
   file: File;
   isImage: boolean;
-}
-
-/**
- * Tell the chat page whether a first message is on its way, so it shows the
- * "Starting your session" loader instead of the idle "Session ready" state
- * (web's equivalent of mobile's hasInitialPrompt nav arg).
- */
-function markSessionHasPrompt(instanceId: string, hasPrompt: boolean) {
-  try {
-    if (instanceId) {
-      sessionStorage.setItem(`vicoa.session.${instanceId}.hasPrompt`, hasPrompt ? '1' : '0');
-    }
-  } catch { /* sessionStorage unavailable — chat page falls back to idle */ }
 }
 
 /**

@@ -106,7 +106,7 @@ function LocalSession({ tabId, session, preview }: { tabId: string; session: Loc
   const { machines } = useMachines();
   const machine = machines?.find((m) => m.machine_id === session.machineId);
   const online = !!machine && canShowLocalSessionsOf(machine, now);
-  const isSending = useIsFirstSending(session);
+  const isSending = useIsFirstSending(importKey(session));
 
   const { update } = ws;
   const importState = useImportStates().get(importKey(session));

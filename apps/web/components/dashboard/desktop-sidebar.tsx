@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import useSWR from 'swr';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { Plus, Loader2, LogIn, LogOut, MessageCircle, ListTodo, BookOpen, Bot, Settings, Smartphone, Flag, Search } from 'lucide-react';
+import { Plus, Loader2, LogIn, LogOut, MessageCircle, ListTodo, BookOpen, Settings, Smartphone, Flag, Search } from 'lucide-react';
 import { AutomationIcon } from '@/components/dashboard/automation-icon';
 import { Button } from '@/components/ui/button';
 import {
@@ -216,11 +216,6 @@ export function DesktopSidebar({
             {/* Scheduled agent runs. */}
             {!hiddenNav.has('automations') && (
               <NavRow {...NAV} icon={AutomationIcon} label="Automations" selected={pathname === '/dashboard/automation'} onClick={() => router.push('/dashboard/automation')} />
-            )}
-            {/* Saved agent presets (provider + model + instructions). Distinct from
-                the session list below, which is what those agents are doing. */}
-            {!hiddenNav.has('agents') && (
-              <NavRow {...NAV} icon={Bot} label="Agents" selected={pathname === '/dashboard/agents'} onClick={() => router.push('/dashboard/agents')} />
             )}
             {/* Agent skills installed per machine. */}
             {!hiddenNav.has('skills') && (

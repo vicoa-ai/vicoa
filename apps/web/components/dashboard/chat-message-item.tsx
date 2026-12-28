@@ -24,6 +24,8 @@ import { CONTROL_COMMAND_JSON_REGEX, isControlEnvelope } from '@/lib/control-mes
 import { useFindHighlight } from '@/components/dashboard/chat-find-context';
 import { splitInlineReasoning } from '@/lib/inline-reasoning';
 import { SessionMessageRow } from '@/components/dashboard/session-message';
+import { ReportHeader } from '@/components/dashboard/agent-lines';
+import { agentReportOf } from '@/lib/agent-chat-messages';
 import { sessionMessageKey, sessionMessageOf } from '@/lib/session-messages';
 
 export type UiAgentType = 'claude' | 'codex' | 'opencode';
@@ -198,6 +200,7 @@ export const MessageItem = memo(function MessageItem({ message, onOptionClick, o
     );
   }
 
+  const report = isUser ? null : agentReportOf(message);
   const inlineReasoning = !isUser ? getInlineReasoning(message) : null;
 
   // Agent messages are flat (no bg / border / shadow) so they read as plain
@@ -248,6 +251,7 @@ export const MessageItem = memo(function MessageItem({ message, onOptionClick, o
               }`}
             >
               <div className="text-sm leading-relaxed font-mono">
+                {report && <ReportHeader report={report} />}
                 {isUser ? (
                   <CollapsibleUserMessage>
                     {hasAnsi ? (

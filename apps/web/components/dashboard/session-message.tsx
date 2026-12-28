@@ -1,5 +1,6 @@
 'use client';
 
+import type { ReactNode } from 'react';
 import { usePathname } from 'next/navigation';
 import { ChevronRight, MessageCircle } from 'lucide-react';
 
@@ -7,10 +8,12 @@ import { AgentTypeIcon } from '@/components/dashboard/agent-type-icon';
 import { CollapsibleUserMessage } from '@/components/dashboard/collapsible-user-message';
 import { MessageActions, formatMessageTime } from '@/components/dashboard/message-actions';
 import { MessageMarkdown } from '@/components/ui/message-markdown';
+import { PrincipalAvatar } from '@/components/ui/principal-avatar';
 import { ReferenceLink } from '@/components/workspace/reference-link';
 import { useChanged } from '@/lib/hooks/use-changed';
 import { firstLine, type SessionEventTone, type SessionMessage } from '@/lib/session-messages';
 import { isTextSelectionClick } from '@/lib/text-selection';
+import { agentPrincipal, useAgentOfChat } from '@/lib/use-agent-profiles';
 import { cn } from '@/lib/utils';
 
 const TONE: Record<SessionEventTone, string> = {
@@ -21,15 +24,28 @@ const TONE: Record<SessionEventTone, string> = {
 
 const FIND_RING = 'find-active-message ring-2 ring-amber-400 dark:ring-amber-500';
 
-function SenderIcon({ agentTypeName }: { agentTypeName: string | null }) {
-  if (agentTypeName) return <AgentTypeIcon agentTypeName={agentTypeName} size={14} whiteForOpenAI />;
-  return <MessageCircle className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />;
+/** A public share page's reader has no dashboard to open the sender in, nor
+ *  agents to know it as. */
+function useInDashboard(): boolean {
+  return usePathname()?.startsWith('/dashboard') ?? false;
 }
 
-/** Plain text on a public share page, whose reader has no dashboard to open it
- *  in. */
+function SenderIcon({ message: { agentTypeName, fromSessionId } }: { message: SessionMessage }) {
+  const logo = agentTypeName ? (
+    <AgentTypeIcon agentTypeName={agentTypeName} size={14} whiteForOpenAI />
+  ) : (
+    <MessageCircle className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+  );
+  return useInDashboard() ? <ChatAvatar sessionId={fromSessionId} otherwise={logo} /> : logo;
+}
+
+function ChatAvatar({ sessionId, otherwise }: { sessionId: string; otherwise: ReactNode }) {
+  const agent = useAgentOfChat(sessionId);
+  return agent ? <PrincipalAvatar principal={agentPrincipal(agent)} size="xs" /> : otherwise;
+}
+
 function SenderTitle({ message, className }: { message: SessionMessage; className?: string }) {
-  const linked = usePathname()?.startsWith('/dashboard') ?? false;
+  const linked = useInDashboard();
   const title = message.title ?? 'Another session';
   if (!linked) return <span className={cn('truncate', className)}>{title}</span>;
   return (
@@ -62,7 +78,7 @@ function SessionInstruction({ message, createdAt, agentType, findQuery, isFindAc
       <div className="flex min-w-0 max-w-[85%] flex-col items-end gap-1.5">
         <span className="flex max-w-full items-center gap-1.5 px-1">
           <SenderTitle message={message} className="text-xs font-medium text-muted-foreground" />
-          <SenderIcon agentTypeName={message.agentTypeName} />
+          <SenderIcon message={message} />
         </span>
         <div
           className={cn(
@@ -127,7 +143,7 @@ function SessionReport({
           body !== '' && 'hover:bg-muted/40',
         )}
       >
-        <SenderIcon agentTypeName={message.agentTypeName} />
+        <SenderIcon message={message} />
         <SenderTitle message={message} className="max-w-[45%] shrink-0 text-foreground" />
         {body === '' ? (
           <span className={rest}>{line}</span>

@@ -62,6 +62,9 @@ export interface AgentProfile {
   avatar_source: string | null;
   color: string | null;
   emoji: string | null;
+  /** Its drawn character (`lib/agent-characters.ts`); `color` is the
+   *  background. Null: its id gives it one. */
+  character?: string | null;
   agent: string;
   config: Record<string, unknown>;
   system_prompt: string | null;
@@ -81,6 +84,40 @@ export interface AgentProfile {
    *  newest start time, so a long session still being worked in reads as
    *  recent. Null when the agent has never run (or from the CLI mirror). */
   last_active_at?: string | null;
+  /** The caller's standing chat with it, once they opened one. */
+  chat_session_id?: string | null;
+  /** What that chat opens with. */
+  greeting?: string | null;
+  /** Its own folder (`~/vicoa/agents/<name>`), once it has one. */
+  home?: string | null;
+  /** When the caller paused it: its schedules and task runs wait. */
+  paused_at?: string | null;
+  memory_lines?: number | null;
+}
+
+/** What an agent keeps between sessions: one Markdown document. */
+export interface AgentMemory {
+  content: string;
+  /** Goes up by one with every change; 0 when nothing was ever written. */
+  revision: number;
+  lines: number;
+  max_chars: number;
+  updated_at: string | null;
+}
+
+export interface AgentMemoryRevision {
+  revision: number;
+  action: 'remember' | 'forget' | 'edit' | 'restore';
+  /** The line added or removed, for `remember` and `forget`. */
+  line: string | null;
+  created_at: string;
+  /** Null when the change before it is no longer kept. */
+  lines_added: number | null;
+  lines_removed: number | null;
+  /** The person who edited it; null when the agent itself did. */
+  author: { user_id: string; name: string | null; avatar_image_uri: string | null } | null;
+  session_id: string | null;
+  session_name: string | null;
 }
 
 export interface AgentProfileInput {
@@ -89,6 +126,7 @@ export interface AgentProfileInput {
   description?: string | null;
   color?: string | null;
   emoji?: string | null;
+  character?: string | null;
   config?: Record<string, unknown>;
   system_prompt?: string | null;
   default_machine_id?: string | null;
@@ -227,6 +265,8 @@ export interface SessionHistoryItem {
   project_id: string | null;
   /** The agent's own id for it; null for Claude, which uses `id`. */
   native_session_id: string | null;
+  /** An automation started it. Absent from an older server. */
+  is_scheduled?: boolean;
   last_active_at: string;
 }
 
@@ -244,6 +284,8 @@ export interface SessionHistoryQuery {
   search?: string;
   /** Names as `agents` lists them. */
   agents?: string[];
+  /** Only the sessions of this saved agent, its chat included. */
+  agentProfileId?: string | null;
   archivedOnly?: boolean;
 }
 
@@ -1906,6 +1948,47 @@ class BackendAPI {
     return this.request<AgentProfile>(`/api/v1/agents/${id}/avatar`, { method: 'DELETE' });
   }
 
+  /** Pausing is the caller's own: it holds back their schedules and task runs. */
+  async setAgentProfilePaused(id: string, paused: boolean): Promise<AgentProfile> {
+    return this.request<AgentProfile>(`/api/v1/agents/${id}/paused`, {
+      method: 'PUT',
+      body: JSON.stringify({ paused }),
+    });
+  }
+
+  async getAgentMemory(id: string): Promise<AgentMemory> {
+    return this.request<AgentMemory>(`/api/v1/agents/${id}/memory`);
+  }
+
+  /** `baseRevision` is the revision the edit started from: when the memory has
+   *  changed since, the save is refused (409) instead of undoing that change. */
+  async saveAgentMemory(id: string, content: string, baseRevision: number): Promise<AgentMemory> {
+    return this.request<AgentMemory>(`/api/v1/agents/${id}/memory`, {
+      method: 'PUT',
+      body: JSON.stringify({ content, base_revision: baseRevision }),
+    });
+  }
+
+  /** Newest first. */
+  async listAgentMemoryRevisions(id: string): Promise<AgentMemoryRevision[]> {
+    return this.request<AgentMemoryRevision[]>(`/api/v1/agents/${id}/memory/revisions`);
+  }
+
+  async restoreAgentMemory(id: string, revision: number): Promise<AgentMemory> {
+    return this.request<AgentMemory>(`/api/v1/agents/${id}/memory/restore`, {
+      method: 'POST',
+      body: JSON.stringify({ revision }),
+    });
+  }
+
+  /** Take back one change, keeping the ones made after it. */
+  async undoAgentMemoryChange(id: string, revision: number): Promise<AgentMemory> {
+    return this.request<AgentMemory>(`/api/v1/agents/${id}/memory/undo`, {
+      method: 'POST',
+      body: JSON.stringify({ revision }),
+    });
+  }
+
   /** This agent's run history: the sessions it started, newest first. Stamped at
    *  spawn, so editing the agent never rewrites what already ran. */
   async listAgentProfileSessions(id: string, limit = 50): Promise<AgentInstanceResponse[]> {
@@ -1947,6 +2030,7 @@ class BackendAPI {
     if (query.projectId) params.set('project_id', query.projectId);
     if (query.search) params.set('q', query.search);
     for (const agent of query.agents ?? []) params.append('agent', agent);
+    if (query.agentProfileId) params.set('agent_profile_id', query.agentProfileId);
     if (query.archivedOnly) params.set('archived_only', 'true');
     return this.request<SessionHistoryPage>(`/api/v1/agent-instances/history?${params.toString()}`);
   }

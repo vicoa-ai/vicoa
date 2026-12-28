@@ -28,6 +28,7 @@ export type SearchableChatItem =
   | { type: 'work-fold' }
   | { type: 'setting-change' }
   | { type: 'message'; message: MessageResponse }
+  | { type: 'agent-line'; message: MessageResponse }
   | { type: 'tool-group'; messages: MessageResponse[] }
   | { type: 'subagent-group'; messages: MessageResponse[]; subagentType: string; description: string };
 
@@ -56,6 +57,7 @@ export function getMessageSearchText(message: MessageResponse, agentType: ToolUs
 export function getChatItemSearchText(item: SearchableChatItem, agentType: ToolUseAgentType): string {
   switch (item.type) {
     case 'message':
+    case 'agent-line':
       return getMessageSearchText(item.message, agentType);
     case 'tool-group':
       return item.messages.map((message) => getMessageSearchText(message, agentType)).join('\n');

@@ -7,7 +7,7 @@
 // stays open, remembered across sessions; without, it opens over the chat like
 // a menu and closes on a click elsewhere.
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { ReferenceLink } from '@/components/workspace/reference-link';
 import useSWR from 'swr';
 import { ChevronRight, FolderOpen, GitBranch, Laptop, ListCollapse } from 'lucide-react';
@@ -22,12 +22,14 @@ import { rpcGitStatus } from '@/components/files-git-panel/rpc';
 import { Collapse } from '@/components/ui/collapse';
 import { FlipList } from '@/components/ui/flip-list';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { PrincipalAvatar } from '@/components/ui/principal-avatar';
 import { RollingNumber } from '@/components/ui/rolling-number';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { NO_DRAG } from '@/lib/app-region';
 import type {
   AgentInstanceDetail,
   AgentInstanceResponse,
+  AgentProfile,
   BackendApiError,
   MachineSummary,
   ProjectResponse,
@@ -47,6 +49,7 @@ import { useCollapsePhase } from '@/lib/hooks/use-collapse-phase';
 import { useNow } from '@/lib/hooks/use-session-liveness';
 import { onLayoutAhead } from '@/lib/layout-motion';
 import { awaitsUser, openAndClosedBelow, sessionsStartedBelow, startedBySessionId, withListed } from '@/lib/started-sessions';
+import { agentPrincipal, useAgentOfChat } from '@/lib/use-agent-profiles';
 import { cn } from '@/lib/utils';
 import { rollupOf } from '@/lib/workspace/rollup';
 
@@ -389,6 +392,11 @@ export function SessionSummaryCard({
     );
   }
 
+  return <SummaryGroups groups={groups} />;
+}
+
+/** A line between one group and the next. */
+export function SummaryGroups({ groups }: { groups: readonly ReactNode[] }) {
   return (
     <TooltipProvider>
       <div className="p-1.5 font-mono text-sm">
@@ -406,11 +414,11 @@ export function SessionSummaryCard({
   );
 }
 
-function Label({ children }: { children: ReactNode }) {
+export function Label({ children }: { children: ReactNode }) {
   return <div className="px-2 pb-0.5 pt-1 text-[0.8rem] font-normal text-muted-foreground">{children}</div>;
 }
 
-function Row({
+export function Row({
   icon,
   children,
   trailing,
@@ -457,11 +465,12 @@ function TaskRow({ task, onOpenedBeside }: { task: TaskResponse; onOpenedBeside?
   );
 }
 
-function SessionRow({
+export function SessionRow({
   id,
   title,
   agentTypeName,
   status,
+  chatOf = null,
   trailing,
   onOpenedBeside,
 }: {
@@ -469,6 +478,8 @@ function SessionRow({
   title: string;
   agentTypeName: string | null;
   status: string | null;
+  /** The agent whose standing chat it is, which is then who the row shows. */
+  chatOf?: AgentProfile | null;
   trailing?: ReactNode;
   onOpenedBeside?: () => void;
 }) {
@@ -480,7 +491,11 @@ function SessionRow({
       title={title}
       className="flex min-w-0 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 hover:bg-foreground/[0.06] dark:hover:bg-foreground/10"
     >
-      <SessionAgentIcon agentTypeName={agentTypeName} status={status ?? ''} size={14} />
+      {chatOf ? (
+        <PrincipalAvatar principal={agentPrincipal(chatOf)} size="xs" className="-mx-px" />
+      ) : (
+        <SessionAgentIcon agentTypeName={agentTypeName} status={status ?? ''} size={14} />
+      )}
       <span
         className={cn('min-w-0 flex-1 truncate', status && CLOSED_STATUSES.has(status) && 'text-muted-foreground')}
       >
@@ -491,7 +506,25 @@ function SessionRow({
   );
 }
 
-const OPEN_SHOWN = 6;
+/** What a started session is up to: working, waiting for the user, or when it
+ *  last did something. */
+export function SessionStanding({ session, now }: { session: AgentInstanceResponse; now: number }) {
+  return (
+    <span className="flex shrink-0 items-center text-[11px] text-muted-foreground">
+      {rollupOf([session], now).working ? (
+        <span className="flex" aria-label="Working" title="Working">
+          <WorkingSpinner />
+        </span>
+      ) : awaitsUser(session) ? (
+        <span className="size-2 rounded-full bg-sky-400" aria-label="Awaiting input" title="Awaiting input" />
+      ) : (
+        formatSidebarTime(session)
+      )}
+    </span>
+  );
+}
+
+export const OPEN_SHOWN = 6;
 const FOLD_CLOSED_ABOVE = 3;
 
 function StartedSessions({
@@ -522,19 +555,7 @@ function StartedSessions({
         agentTypeName={session.agent_type_name ?? null}
         status={session.status}
         onOpenedBeside={onOpenedBeside}
-        trailing={
-          <span className="flex shrink-0 items-center text-[11px] text-muted-foreground">
-            {rollupOf([session], now).working ? (
-              <span className="flex" aria-label="Working" title="Working">
-                <WorkingSpinner />
-              </span>
-            ) : awaitsUser(session) ? (
-              <span className="size-2 rounded-full bg-sky-400" aria-label="Awaiting input" title="Awaiting input" />
-            ) : (
-              formatSidebarTime(session)
-            )}
-          </span>
-        }
+        trailing={<SessionStanding session={session} now={now} />}
       />
     </div>
   );
@@ -633,10 +654,12 @@ function useGitSummary(
  *  sent. */
 function useStarter(
   instance: AgentInstanceDetail,
-): { id: string; title: string; agentTypeName: string | null; status: string | null } | null {
+): Pick<ComponentProps<typeof SessionRow>, 'id' | 'title' | 'agentTypeName' | 'status' | 'chatOf'> | null {
   const { recentInstances } = useAgentDashboard();
   const id = startedBySessionId(instance);
+  const chatOf = useAgentOfChat(id);
   if (!id) return null;
+  if (chatOf) return { id, title: chatOf.name, agentTypeName: null, status: null, chatOf };
   const listed = recentInstances.find((session) => session.id === id);
   if (listed) {
     return { id, title: getSessionTitle(listed), agentTypeName: listed.agent_type_name ?? null, status: listed.status };
@@ -651,15 +674,19 @@ function useStarter(
 }
 
 /** The dashboard only loads open sessions, so the closed ones are asked for. */
-function useStartedSessions(id: string): ReturnType<typeof openAndClosedBelow> & { loaded: boolean } {
+export function useStartedSessions(id: string | null): ReturnType<typeof openAndClosedBelow> & { loaded: boolean } {
   const { api, recentInstances } = useAgentDashboard();
   const { data, mutate } = useSWR(
-    api ? ['session-summary:started', id] : null,
-    () => api!.listAllAgentInstancesPage({ startedBelow: id, limit: 100 }).then((page) => page.items),
+    api && id ? { list: 'session-summary:started', id } : null,
+    ({ id: starterId }) =>
+      api!.listAllAgentInstancesPage({ startedBelow: starterId, limit: 100 }).then((page) => page.items),
     { shouldRetryOnError: false },
   );
-  const listed = useMemo(() => sessionsStartedBelow(id, recentInstances), [id, recentInstances]);
-  const started = useMemo(() => openAndClosedBelow(id, withListed(data ?? NO_SESSIONS, listed)), [id, data, listed]);
+  const listed = useMemo(() => (id ? sessionsStartedBelow(id, recentInstances) : []), [id, recentInstances]);
+  const started = useMemo(
+    () => (id ? openAndClosedBelow(id, withListed(data ?? NO_SESSIONS, listed)) : { open: [], closed: [] }),
+    [id, data, listed],
+  );
   const states = listed.map((session) => `${session.id} ${CLOSED_STATUSES.has(session.status)}`).join();
   const seen = useRef({ id, states });
   useEffect(() => {
@@ -675,7 +702,7 @@ function useStartedSessions(id: string): ReturnType<typeof openAndClosedBelow> &
   return { ...started, loaded: data !== undefined };
 }
 
-function useMachineName(machineId: string | null): string | null {
+export function useMachineName(machineId: string | null): string | null {
   const { api } = useAgentDashboard();
   const { data } = useSWR<MachineSummary[]>(
     machineId && api ? 'session-summary:machines' : null,

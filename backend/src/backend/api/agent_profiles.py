@@ -31,6 +31,7 @@ from sqlalchemy.orm import Session
 
 from shared import storage
 from shared.agent_catalog import known_agent_ids, normalize_session_config
+from shared.agent_instructions import greeting
 from shared.database.agent_profile_models import AgentProfile
 from shared.database.models import User
 from shared.database.session import get_db
@@ -39,8 +40,10 @@ from shared.images import InvalidImageError, process_image
 from ..auth.dependencies import get_current_user
 from ..db import agent_profile_queries as queries
 from ..db import collab_queries
+from ..db.agent_chat_queries import AgentStanding, chat_sessions, standing_of
 from ..db.queries import get_agent_profile_instances
 from ..models import AgentInstanceResponse, _utc_z
+from .agents import _bridge_instance_update
 
 logger = logging.getLogger(__name__)
 
@@ -80,6 +83,8 @@ class AgentProfileResponse(BaseModel):
     avatar_source: str | None
     color: str | None
     emoji: str | None
+    # Which drawn character it has. None: clients give it one from its id.
+    character: str | None = None
     agent: str
     config: dict
     system_prompt: str | None
@@ -98,6 +103,16 @@ class AgentProfileResponse(BaseModel):
     # and the CLI has no use for either number.
     session_count: int | None = None
     last_active_at: str | None = None
+    # What the caller has with it (`db/agent_chat_queries.py`). Not computed for
+    # the CLI either.
+    chat_session_id: str | None = None
+    # What that chat opens with.
+    greeting: str | None = None
+    # The agent's own folder, once it has one: its chat runs there.
+    home: str | None = None
+    # When the caller paused it, if they did.
+    paused_at: str | None = None
+    memory_lines: int | None = None
 
 
 class AgentProfileCreate(BaseModel):
@@ -106,6 +121,7 @@ class AgentProfileCreate(BaseModel):
     description: str | None = None
     color: str | None = Field(default=None, max_length=16)
     emoji: str | None = Field(default=None, max_length=16)
+    character: str | None = Field(default=None, max_length=32)
     config: dict = Field(default_factory=dict)
     system_prompt: str | None = None
     default_machine_id: UUID | None = None
@@ -137,6 +153,7 @@ class AgentProfileUpdate(BaseModel):
     description: str | None = None
     color: str | None = Field(default=None, max_length=16)
     emoji: str | None = Field(default=None, max_length=16)
+    character: str | None = Field(default=None, max_length=32)
     config: dict | None = None
     system_prompt: str | None = None
     default_machine_id: UUID | None = None
@@ -178,6 +195,7 @@ def to_response(
     session_count: int | None = None,
     last_active_at: datetime | None = None,
     can_edit: bool = True,
+    standing: AgentStanding | None = None,
 ) -> AgentProfileResponse:
     return AgentProfileResponse(
         id=str(profile.id),
@@ -189,6 +207,7 @@ def to_response(
         avatar_source=profile.avatar_source,
         color=profile.color,
         emoji=profile.emoji,
+        character=profile.character,
         agent=profile.agent,
         config=profile.config or {},
         system_prompt=profile.system_prompt,
@@ -205,6 +224,15 @@ def to_response(
         updated_at=profile.updated_at.isoformat(),
         session_count=session_count,
         last_active_at=_utc_z(last_active_at) if last_active_at else None,
+        chat_session_id=str(standing.chat_session_id)
+        if standing and standing.chat_session_id
+        else None,
+        greeting=greeting(profile) if standing else None,
+        home=standing.home if standing else None,
+        paused_at=_utc_z(standing.paused_at)
+        if standing and standing.paused_at
+        else None,
+        memory_lines=standing.memory_lines if standing else None,
     )
 
 
@@ -225,6 +253,7 @@ def _with_stats(
         session_count=count,
         last_active_at=last,
         can_edit=queries.can_edit(db, user_id, profile),
+        standing=standing_of(db, user_id, [profile.id])[profile.id],
     )
 
 
@@ -287,6 +316,7 @@ def list_agents(
     stats = queries.session_stats_by_profile(
         db, current_user.id, [p.id for p in profiles]
     )
+    standing = standing_of(db, current_user.id, [p.id for p in profiles])
     editable_teams = queries.editable_team_ids(
         db, current_user.id, {p.team_id for p in profiles if p.team_id is not None}
     )
@@ -300,6 +330,7 @@ def list_agents(
                 if p.team_id is not None
                 else p.user_id == current_user.id
             ),
+            standing=standing[p.id],
         )
         for p in profiles
     ]
@@ -324,6 +355,7 @@ def create_agent(
             description=payload.description,
             color=payload.color,
             emoji=payload.emoji,
+            character=payload.character,
             agent=payload.agent,
             config=normalize_session_config(payload.config, payload.agent),
             system_prompt=payload.system_prompt,
@@ -392,6 +424,9 @@ def update_agent(
             supplied.get("name", profile.name),
             supplied.get("team_id", profile.team_id),
         ) from exc
+    if "name" in supplied or "is_archived" in supplied:
+        for session in chat_sessions(db, updated.id):
+            _bridge_instance_update(db, session.id, session.user_id)
     return _with_stats(db, current_user.id, updated)
 
 
@@ -409,7 +444,10 @@ def delete_agent(
         except Exception:
             # An orphaned S3 object is harmless; never fail the delete on it.
             logger.warning("agent avatar S3 delete failed for %s", profile.id)
+    chats = [(s.id, s.user_id) for s in chat_sessions(db, profile.id)]
     queries.delete_agent_profile(db, profile)
+    for session_id, owner_id in chats:
+        _bridge_instance_update(db, session_id, owner_id)
     return AgentProfileDeleteResponse(id=str(profile_id), automations_affected=affected)
 
 

@@ -16,11 +16,13 @@
 // identical whichever principal is being edited.
 
 import { useRef, useState } from 'react';
-import { Camera, ImagePlus, Loader2, Trash2 } from 'lucide-react';
+import { Camera, ImagePlus, Loader2, Smile, Sprout, Trash2 } from 'lucide-react';
 
+import { AgentLookPicker, type AgentLook } from '@/components/dashboard/agent-look-picker';
 import { EmojiPicker } from '@/components/ui/emoji-picker';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { PrincipalAvatar, type PrincipalAvatarSize } from '@/components/ui/principal-avatar';
+import { ContentSwap } from '@/components/ui/swap';
 import type { Principal } from '@/lib/principals';
 import { cn } from '@/lib/utils';
 
@@ -43,6 +45,8 @@ export function AvatarEditor({
   onRemoveImage,
   onSetEmoji,
   onClearEmoji,
+  look,
+  onPickLook,
 }: {
   principal: Principal;
   size?: Extract<PrincipalAvatarSize, 'lg' | 'xl'>;
@@ -52,10 +56,15 @@ export function AvatarEditor({
    *  then offers the image actions only. */
   onSetEmoji?: (emoji: string) => Promise<void> | void;
   onClearEmoji?: () => Promise<void> | void;
+  /** An agent's drawn character. With `onPickLook` the popover opens on the
+   *  characters, and stays open while the user tries them. */
+  look?: AgentLook | null;
+  onPickLook?: (look: AgentLook) => Promise<void> | void;
 }) {
   const badge = BADGES[size];
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [showsEmoji, setShowsEmoji] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -86,6 +95,15 @@ export function AvatarEditor({
     }
     await run(() => onUploadImage(file));
   };
+
+  const emojiPicker = onSetEmoji && (
+    <EmojiPicker
+      variant="avatar"
+      onSelect={(emoji) => void run(() => onSetEmoji(emoji))}
+      onClear={principal.emoji && onClearEmoji ? () => void run(onClearEmoji) : undefined}
+      clearLabel="Remove emoji"
+    />
+  );
 
   return (
     <div className="space-y-2">
@@ -132,6 +150,16 @@ export function AvatarEditor({
               <ImagePlus className="size-3.5" />
               Upload image
             </button>
+            {onPickLook && (
+              <button
+                type="button"
+                onClick={() => setShowsEmoji(!showsEmoji)}
+                className="flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+              >
+                {showsEmoji ? <Sprout className="size-3.5" /> : <Smile className="size-3.5" />}
+                {showsEmoji ? 'Characters' : 'Emoji'}
+              </button>
+            )}
             {/* Only exists once there is a photo to remove. Removing it reveals
                 any emoji picked earlier — they are independent fields. */}
             {principal.avatarImageUri && (
@@ -145,13 +173,16 @@ export function AvatarEditor({
               </button>
             )}
           </div>
-          {onSetEmoji && (
-            <EmojiPicker
-              variant="avatar"
-              onSelect={(emoji) => void run(() => onSetEmoji(emoji))}
-              onClear={principal.emoji && onClearEmoji ? () => void run(onClearEmoji) : undefined}
-              clearLabel="Remove emoji"
-            />
+          {onPickLook ? (
+            <ContentSwap value={showsEmoji ? 'emoji' : 'characters'}>
+              {showsEmoji ? (
+                emojiPicker
+              ) : (
+                <AgentLookPicker value={look ?? null} onPick={(next) => void onPickLook(next)} />
+              )}
+            </ContentSwap>
+          ) : (
+            emojiPicker
           )}
         </PopoverContent>
       </Popover>

@@ -21,6 +21,7 @@ import { parseToolUse, type ToolUseAgentType } from '@/components/dashboard/tool
 import { parseThinkingPayload } from '@/components/dashboard/thinking-card';
 import { shouldHideControlMessage } from '@/lib/session-control-messages';
 import { groupTurns, type TurnMessageKind } from '@/lib/agent-turns';
+import { agentLineOf } from '@/lib/agent-chat-messages';
 import { sessionMessageOf } from '@/lib/session-messages';
 
 const FORK_KEY = 'vicoa:fork-context';
@@ -132,7 +133,7 @@ function classify(message: MessageResponse, agentType: ToolUseAgentType): ForkEn
   // Reasoning blocks are the model's scratchpad, not conversation — a fresh
   // agent has its own, so carrying them over is noise.
   if (parseThinkingPayload(message)) return null;
-  if (shouldHideControlMessage(message)) return null;
+  if (shouldHideControlMessage(message) || agentLineOf(message)) return null;
   if (USER_SENDER_TYPES.has(message.sender_type)) {
     return { kind: 'user', message, edited: [] };
   }

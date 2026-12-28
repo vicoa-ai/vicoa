@@ -82,6 +82,7 @@ def create_agent(
             description=payload.description,
             color=payload.color,
             emoji=payload.emoji,
+            character=payload.character,
             agent=payload.agent,
             config=normalize_session_config(payload.config, payload.agent),
             system_prompt=payload.system_prompt,

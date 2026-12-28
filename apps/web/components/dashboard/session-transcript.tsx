@@ -47,6 +47,8 @@ import { FileLinkProvider } from '@/components/dashboard/file-link-context';
 import { extractChatAttachments } from '@/components/chat-attachments';
 import { descriptionPreview } from '@/lib/description-preview';
 import { isSessionMessageKey, sessionMessageKey, sessionMessageOf } from '@/lib/session-messages';
+import { agentLineOf, agentReportOf, isStartedFreshKey, startedFreshKey, type AgentLine } from '@/lib/agent-chat-messages';
+import { AgentLineRow, type MemoryLineActions } from '@/components/dashboard/agent-lines';
 import { parseUserMessage, userMessagePreview } from '@/lib/user-message-parts';
 import { applyTurnFolds, computeTurnFolds, formatWorkDuration, isTurnFoldKey } from '@/components/dashboard/turn-folds';
 import { computeTurnFiles, turnFilesExpandedKey } from '@/components/dashboard/turn-files';
@@ -66,6 +68,7 @@ interface AgentRow {
 export type TranscriptItem =
   | { type: 'separator'; date: string; key: string }
   | ({ type: 'message'; message: MessageResponse; key: string } & FoldableRow & AgentRow)
+  | ({ type: 'agent-line'; message: MessageResponse; line: AgentLine; key: string } & AgentRow)
   | ({ type: 'tool-group'; messages: MessageResponse[]; key: string } & FoldableRow & AgentRow)
   | ({
       type: 'subagent-group';
@@ -157,6 +160,12 @@ export function buildTranscriptItems(
         items.push({ type: 'setting-change', change, sentWithMessage, key: `set-${msg.id}`, ...agentRow(msg) });
         if (!sentWithMessage) continue;
       }
+      const line = USER_SENDER_TYPES.has(msg.sender_type) ? null : agentLineOf(msg);
+      if (line) {
+        flushToolRun();
+        items.push({ type: 'agent-line', message: msg, line, key: msg.id });
+        continue;
+      }
       // Interactive messages (AskUserQuestion, permission prompts) look like
       // tool uses but must render through MessageItem so their panels show;
       // reasoning rows render as their own collapsed "Thinking" card.
@@ -203,6 +212,7 @@ export function computeTranscriptTurns(items: TranscriptItem[]): Map<string, str
 
 function turnKind(message: MessageResponse, text: string): TurnMessageEntry['kind'] {
   if (USER_SENDER_TYPES.has(message.sender_type)) return 'user';
+  if (agentReportOf(message)) return 'report';
   return parseThinkingPayload(message) || isToolUseContent(text) ? 'other' : 'agent';
 }
 
@@ -267,7 +277,8 @@ export function computeTranscriptPrompts(items: TranscriptItem[]): TranscriptPro
 /** Whether a list has any real message rows (a lone thinking item doesn't count). */
 export function hasTranscriptMessages(items: TranscriptItem[]): boolean {
   return items.some(
-    (it) => it.type === 'message' || it.type === 'tool-group' || it.type === 'subagent-group',
+    (it) =>
+      it.type === 'message' || it.type === 'agent-line' || it.type === 'tool-group' || it.type === 'subagent-group',
   );
 }
 
@@ -286,7 +297,10 @@ function rowMargins(item: TranscriptItem): RowSpacing {
       return { top: 12, bottom: 12 };
     case 'message':
       if (isReport(item.message)) return { top: 8, bottom: 8 };
+      if (agentReportOf(item.message)) return { top: 16, bottom: 4 };
       return isUserMessage(item.message) ? { top: 24, bottom: 24 } : { top: 0, bottom: 4 };
+    case 'agent-line':
+      return item.line.kind === 'fresh' ? { top: 24, bottom: 16 } : { top: 8, bottom: 8 };
     case 'work-fold':
       return { top: 0, bottom: 8 };
     case 'setting-change':
@@ -333,6 +347,7 @@ export interface TranscriptRowProps {
   onAskUserQuestionSubmit?: (payload: AskUserQuestionSubmitPayload) => void;
   onAskUserQuestionCancel?: (messageId: string) => void;
   onFork?: (message: MessageResponse) => void;
+  memoryActions?: MemoryLineActions;
   /** Message whose fork is loading the full history — its button spins. */
   forkingMessageId?: string | null;
   /** Turn-end copy text by message id (see `computeTranscriptTurns`). */
@@ -397,6 +412,7 @@ export function TranscriptRow({
   onAskUserQuestionSubmit,
   onAskUserQuestionCancel,
   onFork,
+  memoryActions,
   forkingMessageId = null,
   turnCopyText,
   turnFiles,
@@ -442,6 +458,20 @@ export function TranscriptRow({
         durationMs={item.durationMs}
         expanded={item.expanded}
         onToggle={() => onToggleExpanded(item.key)}
+      />,
+    );
+  }
+  if (item.type === 'agent-line') {
+    const lineKey = startedFreshKey(item.key);
+    return shell(
+      <AgentLineRow
+        messageId={item.key}
+        line={item.line}
+        createdAt={item.message.created_at}
+        expanded={expandedKeys.has(lineKey)}
+        onToggle={() => onToggleExpanded(lineKey)}
+        memoryActions={memoryActions}
+        isFindActive={findActiveKey === item.key}
       />,
     );
   }
@@ -556,7 +586,7 @@ export function useExpandedTranscriptKeys(): [Set<string>, (key: string) => void
 /** Whether opening it leaves the clicked line where it is, even at the bottom
  *  of the chat, where a row that grows is otherwise followed down. */
 export function opensUnderItsLine(key: string): boolean {
-  return isTurnFoldKey(key) || isSessionMessageKey(key);
+  return isTurnFoldKey(key) || isSessionMessageKey(key) || isStartedFreshKey(key);
 }
 
 /**

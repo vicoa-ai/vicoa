@@ -21,7 +21,11 @@ pytestmark = pytest.mark.integration
 @pytest.fixture
 def agent_profile(test_db, test_user):
     profile = AgentProfile(
-        user_id=test_user.id, name="Claude", agent="claude", emoji="🤖"
+        user_id=test_user.id,
+        name="Claude",
+        agent="claude",
+        character="cactus",
+        color="#ffd9b8",
     )
     test_db.add(profile)
     test_db.commit()
@@ -243,8 +247,9 @@ class TestThreads:
             author=("agent", agent_profile.id),
         )
         timeline = task_timeline_queries.build_timeline(test_db, task, test_user.id)
-        assert timeline.comments[0].author.type == "agent"
-        assert timeline.comments[0].author.name == "Claude"
+        author = timeline.comments[0].author
+        assert (author.type, author.name) == ("agent", "Claude")
+        assert (author.character, author.color) == ("cactus", "#ffd9b8")
 
     def test_an_agent_comment_does_not_subscribe_the_key_owner(
         self, test_db, test_user, agent_profile, task
@@ -454,7 +459,7 @@ class TestAssignee:
         assert response.assignee is not None
         assert response.assignee.type == "agent"
         assert response.assignee.name == "Claude"
-        assert response.assignee.emoji == "🤖"
+        assert response.assignee.character == "cactus"
 
     def test_cannot_assign_to_a_foreign_agent_profile(
         self, test_db, test_user, stranger, task

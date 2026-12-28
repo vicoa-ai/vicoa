@@ -191,6 +191,7 @@ def list_agent_instance_history(
     limit: int = Query(default=50, ge=1, le=100),
     cursor: str | None = Query(default=None, max_length=100),
     project_id: UUID | None = Query(default=None),
+    agent_profile_id: UUID | None = Query(default=None),
     q: str = Query(default="", max_length=200),
     agent: list[str] = Query(default=[], max_length=20),
     archived_only: bool = Query(default=False),
@@ -200,7 +201,8 @@ def list_agent_instance_history(
     """The caller's own sessions, open and archived, last active first.
 
     `agent` takes agent names as `agents` in the response lists them, and may
-    repeat.
+    repeat. `agent_profile_id` is one of the saved agents instead: its sessions,
+    with every session started from them.
     """
     items, next_position = list_session_history(
         db,
@@ -208,6 +210,7 @@ def list_agent_instance_history(
         limit=limit,
         before=_parse_history_cursor(cursor) if cursor else None,
         project_id=project_id,
+        agent_profile_id=agent_profile_id,
         query=q,
         agents=agent,
         archived_only=archived_only,

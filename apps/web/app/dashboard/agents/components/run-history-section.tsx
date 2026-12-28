@@ -16,16 +16,13 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ArrowUpRight, Loader2 } from 'lucide-react';
 
+import { getSessionTitle } from '@/components/dashboard/session-display';
 import { getAgentStatusColors } from '@/lib/agent-status-colors';
 import type { AgentInstanceResponse, getBackendAPI } from '@/lib/backend-api';
 import { cn } from '@/lib/utils';
 import { FieldGroup } from '../../automation/components/field-row';
 
 type Api = ReturnType<typeof getBackendAPI>;
-
-function sessionLabel(session: AgentInstanceResponse): string {
-  return session.name?.trim() || session.project?.split('/').filter(Boolean).pop() || 'Session';
-}
 
 export function RunHistorySection({ api, agentId }: { api: Api; agentId: string }) {
   const [sessions, setSessions] = useState<AgentInstanceResponse[]>([]);
@@ -67,8 +64,8 @@ export function RunHistorySection({ api, agentId }: { api: Api; agentId: string 
                 aria-label={session.status}
                 className={cn('size-2 shrink-0 rounded-full', colors.dot)}
               />
-              <span className="min-w-0 flex-1 truncate text-sm" title={sessionLabel(session)}>
-                {sessionLabel(session)}
+              <span className="min-w-0 flex-1 truncate text-sm" title={getSessionTitle(session)}>
+                {getSessionTitle(session)}
               </span>
               <span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground">
                 {new Date(session.started_at).toLocaleString()}

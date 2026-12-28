@@ -10,6 +10,10 @@ from __future__ import annotations
 
 from typing import Any
 
+#: Set once an agent's chat was started afresh: from then on Claude's
+#: conversation has an id of its own instead of the instance id.
+CLAUDE_SESSION_KEY = "claude_session_id"
+
 #: Where each wrapper records the agent's own conversation handle on
 #: `instance_metadata`, in the order the web reads them.
 AGENT_SESSION_HANDLE_KEYS = (
@@ -17,6 +21,7 @@ AGENT_SESSION_HANDLE_KEYS = (
     "acp_session_id",
     "pi_session_id",
     "antigravity_conversation_id",
+    CLAUDE_SESSION_KEY,
 )
 
 # Display-name keywords for rows that predate `session_config.agent`. Order
@@ -54,7 +59,7 @@ def resume_agent_slug(
 
 #: Agents whose native session id is stored under a key other than the ACP
 #: default. Claude stores none: Vicoa pins Claude's session id to the instance
-#: id, so the row's own id is the handle.
+#: id, so the row's own id is the handle (`CLAUDE_SESSION_KEY` is the exception).
 _HANDLE_KEY_BY_AGENT: dict[str, str] = {
     "codex": "codex_thread_id",
     "pi": "pi_session_id",
@@ -82,7 +87,7 @@ def native_handle_keys(agent: str) -> tuple[str, ...]:
     """
     key = native_handle_key(agent)
     if key is None:
-        return ()
+        return (CLAUDE_SESSION_KEY,)
     if agent == "codex":
         return (key, "acp_session_id")
     return (key,)

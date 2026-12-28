@@ -94,6 +94,14 @@ describe('layout persistence', () => {
     expect(keys).toEqual(['chat:a', 'browser:b1', 'browser:b2']);
   });
 
+  it("keeps an agent's memory open", () => {
+    const storage = memoryStorage();
+    const base = defaultLayout('a');
+    const layout = openBeside(base, { kind: 'memory', agentProfileId: 'scout' }, base.root.id);
+    saveLayout(storage, 'm1:~/vicoa/agents/scout', layout);
+    expect(loadLayout(storage, 'm1:~/vicoa/agents/scout')).toEqual(layout);
+  });
+
   it('keeps History and a session opened from it before its import', () => {
     const storage = memoryStorage();
     const base = defaultLayout('a');

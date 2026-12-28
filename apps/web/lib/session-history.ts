@@ -1,4 +1,5 @@
 import type { SessionHistoryItem } from '@/lib/backend-api';
+import { agentHomeOf } from '@/lib/agent-chat-paths';
 import { commandAgentId } from '@/lib/command-agent';
 import { parseUTCTimestamp } from '@/lib/message-grouping';
 import { importKey, type ImportableSession } from '@/lib/session-import';
@@ -12,6 +13,8 @@ export interface HistoryFilter {
   show: HistoryShow;
   /** A catalog agent id. */
   agent: string | null;
+  /** One of the user's own agents, instead. */
+  agentProfileId: string | null;
   search: string;
 }
 
@@ -32,6 +35,12 @@ function basename(path: string): string {
   return path.replace(/\/+$/, '').split('/').pop() ?? '';
 }
 
+/** Shown until the project is known, or for want of one. */
+function placeOf({ project, is_scheduled }: SessionHistoryItem): string | null {
+  if (agentHomeOf(project, null)) return is_scheduled ? 'Schedule' : null;
+  return project ? basename(project) : null;
+}
+
 function serverRow(item: SessionHistoryItem, key: string): HistoryRow {
   return {
     key,
@@ -39,7 +48,7 @@ function serverRow(item: SessionHistoryItem, key: string): HistoryRow {
     agentName: item.agent_type_name,
     agentProfileId: item.agent_profile_id,
     projectId: item.project_id,
-    fallbackProjectName: item.project ? basename(item.project) : null,
+    fallbackProjectName: placeOf(item),
     activeAt: parseUTCTimestamp(item.last_active_at).getTime(),
     instanceId: item.id,
     local: null,
@@ -88,7 +97,7 @@ export function historyRows(
   const known = new Set(items.flatMap((item) => [item.id, item.native_session_id]));
   const oldestLoaded = serverHasMore ? Math.min(...fromServer.map((row) => row.activeAt)) : -Infinity;
   const fromMachines =
-    filter.show === 'archived'
+    filter.show === 'archived' || filter.agentProfileId !== null
       ? []
       : local
           .filter((session) => matches(session, filter) && !known.has(session.nativeId))

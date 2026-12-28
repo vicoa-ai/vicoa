@@ -14,6 +14,7 @@ import pytest
 
 from servers.scheduler import loop
 from servers.scheduler.dispatch import DispatchResult
+from shared.agent_instructions import memory_brief
 from shared.database.agent_profile_models import AgentProfile
 from shared.database.automation_models import Automation
 from shared.database.models import Machine, User
@@ -85,7 +86,9 @@ class TestClaim:
         (row,) = loop._claim_due_blocking()
 
         assert row["agent_profile_id"] == profile.id
-        assert row["system_prompt"] == "Prefer small, reviewable diffs."
+        assert row["system_prompt"] == (
+            f"Prefer small, reviewable diffs.\n\n{memory_brief(None)}"
+        )
 
     def test_an_archived_profile_does_not(self, test_db, bound_session, user, machine):
         """The run falls back to the stored snapshot, so it is not that agent's

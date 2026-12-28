@@ -16,9 +16,10 @@ import pytest
 import pytest_asyncio
 
 import servers.shared.db.queries as queries_module
-from servers import profile_provenance
+from servers import agent_chats, profile_provenance, session_starts
 from servers.api import ws_handler
 from servers.scheduler import task_dispatcher
+from shared.agent_instructions import memory_brief
 from shared.database.agent_profile_models import AgentProfile
 from shared.database.enums import AgentStatus
 from shared.database.models import AgentInstance, AgentType, User
@@ -27,6 +28,10 @@ from shared.websocket.connection_manager import Connection
 # The stamp runs on a worker thread (`asyncio.to_thread`) with its own session,
 # so it must see committed rows — not the test's open transaction.
 pytestmark = pytest.mark.committed_db
+
+INSTRUCTIONS = "Prefer small, reviewable diffs."
+#: What a session of the `profile` fixture is told.
+TOLD = f"{INSTRUCTIONS}\n\n{memory_brief(None)}"
 
 
 @pytest_asyncio.fixture
@@ -38,7 +43,8 @@ async def bound_session(test_db, db_session_factory, monkeypatch):
     a `committed_db` test can deadlock against a write still in flight. Being a
     dependent of `test_db` and `monkeypatch`, this runs before both are undone.
     """
-    monkeypatch.setattr(queries_module, "SessionLocal", db_session_factory)
+    for module in (queries_module, session_starts, agent_chats):
+        monkeypatch.setattr(module, "SessionLocal", db_session_factory)
     yield db_session_factory
     # A stamp blocked on a row the test wrote but never committed would never
     # finish, so let go of the test's locks before waiting.
@@ -68,7 +74,7 @@ def profile(test_db, user) -> AgentProfile:
         name="Reviewer",
         agent="claude",
         config={"agent": "claude", "model": "claude-opus-5"},
-        system_prompt="Prefer small, reviewable diffs.",
+        system_prompt=INSTRUCTIONS,
     )
     test_db.add(row)
     test_db.commit()
@@ -145,7 +151,7 @@ async def test_spawn_stamps_the_profile_and_injects_instructions(
     await _spawn(monkeypatch, conn, params, instance_id)
 
     # The daemon must receive the profile's instructions, resolved server-side.
-    assert params["metadata"]["system_prompt"] == "Prefer small, reviewable diffs."
+    assert params["metadata"]["system_prompt"] == TOLD
     # ...and the session must carry the provenance the Run history reads.
     assert await _stamped_profile_id(test_db, instance_id) == profile.id
 
@@ -165,7 +171,8 @@ async def test_a_profile_can_run_on_another_agent(
     await _spawn(monkeypatch, _connection(user.id), params, instance_id)
 
     assert params["agent"] == "codex"
-    assert params["metadata"]["system_prompt"] == "Prefer small, reviewable diffs."
+    told = params["metadata"]["system_prompt"]
+    assert told.startswith("Prefer small, reviewable diffs.")
     assert await _stamped_profile_id(test_db, instance_id) == profile.id
 
 
@@ -349,7 +356,7 @@ def test_team_agent_resolves_for_active_members_only(test_db, bound_session, use
 
     resolve = queries_module.resolve_spawn_agent_profile
     resolved = resolve(str(teammate.id), str(team_agent.id))
-    assert resolved is not None and resolved["system_prompt"] == "Team rules."
+    assert resolved is not None and resolved["system_prompt"].startswith("Team rules.")
     assert resolve(str(stranger.id), str(team_agent.id)) is None
 
     membership.status = "removed"
@@ -411,7 +418,7 @@ async def test_prewarm_gets_the_profile_instructions_the_spawn_will_get(
 
     side_effects = await _prewarm(monkeypatch, _connection(user.id), params)
 
-    assert params["metadata"]["system_prompt"] == "Prefer small, reviewable diffs."
+    assert params["metadata"]["system_prompt"] == TOLD
     assert "agent_profile_id" not in params
     assert side_effects == []
 
@@ -523,7 +530,7 @@ async def test_resuming_an_ordinary_session_adds_no_brief(
 
     await _spawn(monkeypatch, _connection(user.id), params, instance_id)
 
-    assert params["metadata"]["system_prompt"] == "Prefer small, reviewable diffs."
+    assert params["metadata"]["system_prompt"] == TOLD
 
 
 @pytest.mark.asyncio
@@ -585,4 +592,4 @@ async def test_someone_elses_task_adds_no_brief(
 
     await _spawn(monkeypatch, _connection(user.id), params, instance_id)
 
-    assert params["metadata"]["system_prompt"] == "Prefer small, reviewable diffs."
+    assert params["metadata"]["system_prompt"] == TOLD

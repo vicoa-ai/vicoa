@@ -4,6 +4,7 @@
  * rows (same keys) it shows again when opened.
  */
 
+import { agentReportOf } from '@/lib/agent-chat-messages';
 import type { MessageResponse } from '@/lib/backend-api';
 import { isControlEnvelope, isInterruptControlMessage, isPersistOnlyMessage } from '@/lib/control-messages';
 import { messageSortKey, parseUTCTimestamp } from '@/lib/message-grouping';
@@ -33,7 +34,8 @@ export function isTurnFoldKey(key: string): boolean {
   return key.startsWith(FOLD_KEY_PREFIX);
 }
 
-type RowRole = 'user' | 'reply' | 'work' | 'keep';
+/** `aside` is a line of Vicoa's own between two of the agent's messages. */
+type RowRole = 'user' | 'reply' | 'work' | 'keep' | 'aside';
 
 export function isUserMessage(message: MessageResponse): boolean {
   const sender = message.sender_type.toLowerCase();
@@ -49,10 +51,12 @@ function roleOf(item: TranscriptItem): RowRole {
     case 'tool-group':
     case 'subagent-group':
       return 'work';
+    case 'agent-line':
+      return 'aside';
     case 'message': {
       const { message } = item;
       if (isUserMessage(message)) return 'user';
-      if (hasAnswerPanel(message)) return 'keep';
+      if (hasAnswerPanel(message) || agentReportOf(message)) return 'keep';
       if (parseThinkingPayload(message) || isToolUseContent(getMessageVisibleText(message))) return 'work';
       return 'reply';
     }
@@ -104,6 +108,7 @@ function answerBeforeClosingRemark(
   let tools = 0;
   for (let index = lastReply - 1; index > start; index--) {
     const item = items[index];
+    if (roles[index] === 'aside') continue;
     if (roles[index] === 'work') {
       tools += toolCount(item);
       if (tools > MAX_TOOLS_BEFORE_REMARK) return -1;

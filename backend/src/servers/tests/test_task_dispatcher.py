@@ -15,6 +15,7 @@ import pytest
 from servers.scheduler import task_dispatcher
 from servers.scheduler.dispatch import DispatchResult
 from shared.database import Project, Task, TaskDispatch
+from shared.database.agent_chats import ensure_chat
 from shared.database.agent_profile_models import AgentProfile
 from shared.database.enums import AgentStatus
 from shared.database.models import AgentInstance, AgentType, Machine, User
@@ -735,3 +736,18 @@ def test_resolve_worktree_spawn_passes_on_suffix_if_taken():
         "/repo",
         {"new": True, "name": "mine"},
     )
+
+
+async def test_a_paused_agents_tasks_wait(
+    test_db, harness, task, profile, machine, user
+):
+    _, recorder = harness
+    ensure_chat(test_db, user.id, profile).paused_at = datetime.now(timezone.utc)
+    row = _queue(test_db, task, profile)
+
+    await task_dispatcher.TaskDispatcher().sweep_once()
+
+    assert recorder.spawns == []
+    waiting = _reload(test_db, row)
+    assert (waiting.state, waiting.detail) == ("queued", "waiting: Claude is paused")
+    assert waiting.next_attempt_at > datetime.now(timezone.utc)

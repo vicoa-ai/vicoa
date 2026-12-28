@@ -22,6 +22,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, Protocol
 
+from vicoa.agent_homes import in_agent_home
 from vicoa.utils import get_git_identity, get_project_path, get_worktree_name
 
 from .projects import (
@@ -200,6 +201,8 @@ def _pending(
     client: ProjectClient, machine_id: str
 ) -> tuple[list[ProjectGroup], dict[str, str]]:
     found, errors = _collect(list(SUPPORTED_AGENTS), limit=SCAN_LIMIT)
+    # A saved agent's conversations before a fresh start are in its chat already.
+    found = [session for session in found if not in_agent_home(session.cwd)]
     return pending_projects(client, machine_id, found), errors
 
 

@@ -24,6 +24,7 @@ import {
   resizeSplit,
   setMaximized,
   showNewChat,
+  sideGroups,
   sideVisible,
   splitWith,
   splitWithTab,
@@ -629,6 +630,25 @@ describe('new chats', () => {
     expect(focusedChatId(layout)).toBe('b');
     // Only a new chat becomes one.
     expect(startChat(layout, draft.id, 'c')).toBe(layout);
+  });
+});
+
+describe("a new chat beside an agent's own", () => {
+  const drafts = (layout: WorkspaceLayout) =>
+    allGroups(layout.root).map((g) => g.tabs.map((t) => t.ref.kind === 'new-chat' && t.ref.side === true));
+
+  it('leaves the chat alone in the middle, wherever it was asked for', () => {
+    const base = defaultLayout('a');
+    let layout = openNewChat(base, base.root.id, { here: true, side: true });
+    expect(drafts(layout)).toEqual([[false], [true]]);
+    layout = openNewChat(layout, sideGroups(layout.root)[0].id, { here: true, side: true });
+    expect(drafts(layout)).toEqual([[false], [true, true]]);
+  });
+
+  it('goes back to one with nothing in it', () => {
+    const layout = showNewChat(defaultLayout('a'), () => false, { side: true });
+    expect(drafts(showNewChat(layout, () => false, { side: true }))).toEqual([[false], [true]]);
+    expect(drafts(showNewChat(layout, () => true, { side: true }))).toEqual([[false], [true, true]]);
   });
 });
 

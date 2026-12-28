@@ -21,8 +21,9 @@ import asyncio
 from dataclasses import dataclass
 from uuid import UUID
 
-from sqlalchemy.orm import joinedload
+from sqlalchemy.orm import Session, joinedload
 
+from shared.agent_profile_resolution import resolve_automation_config
 from shared.database import AgentInstance, Message
 from shared.database.agent_instances import withdraw_archive_after_turn
 from shared.database.enums import AgentStatus, SenderType
@@ -53,6 +54,9 @@ class _Target:
     session_config: dict
     agent_session_id: str | None
     starter_brief: str | None
+    #: What its saved agent is told, for a relaunch that brings no instructions
+    #: of its own. None when it runs as no agent.
+    agent_instructions: str | None
 
 
 def _load_target_blocking(user_id: UUID, instance_id: UUID) -> _Target | None:
@@ -88,7 +92,29 @@ def _load_target_blocking(user_id: UUID, instance_id: UUID) -> _Target | None:
             starter_brief=(
                 started_session_brief(starter.id, starter.name) if starter else None
             ),
+            agent_instructions=_agent_instructions(
+                db, user_id, instance, config["agent"]
+            ),
         )
+
+
+def _agent_instructions(
+    db: Session, user_id: UUID, instance: AgentInstance, agent: str
+) -> str | None:
+    if instance.agent_profile_id is None:
+        return None
+    resolved = resolve_automation_config(
+        db,
+        agent_profile_id=instance.agent_profile_id,
+        session_config=None,
+        owner_id=user_id,
+        session_id=instance.id,
+    )
+    return (
+        resolved.system_prompt
+        if resolved.session_config.get("agent") == agent
+        else None
+    )
 
 
 def _post_prompt_blocking(
@@ -204,8 +230,9 @@ async def deliver_to_session(
     result says how it went in: ``message`` or ``resume``.
 
     A resume relaunches the agent, so it carries `system_prompt` (the
-    instructions the session runs with); a message into a running agent can't
-    change those, so `message_prompt`, when given, is what gets posted instead.
+    instructions the session runs with; its saved agent's when left out); a
+    message into a running agent can't change those, so `message_prompt`, when
+    given, is what gets posted instead.
     """
     posted = message_prompt if message_prompt is not None else prompt
     target = await asyncio.to_thread(_load_target_blocking, user_id, instance_id)
@@ -227,7 +254,9 @@ async def deliver_to_session(
         instance_id,
         target,
         prompt=prompt,
-        system_prompt=join_instructions(system_prompt, target.starter_brief),
+        system_prompt=join_instructions(
+            system_prompt or target.agent_instructions, target.starter_brief
+        ),
     )
     if resumed.status == "already_running":
         # The daemon reopened a live agent instead of launching one, and a

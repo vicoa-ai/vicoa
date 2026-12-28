@@ -111,7 +111,9 @@ def resume_instructions_blocking(user_id: UUID, session_id: UUID) -> str | None:
             return None
         profile_id = session.agent_profile_id
     profile = (
-        resolve_spawn_agent_profile(str(user_id), str(profile_id))
+        resolve_spawn_agent_profile(
+            str(user_id), str(profile_id), session_id=session_id
+        )
         if profile_id is not None
         else None
     )

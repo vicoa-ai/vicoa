@@ -1,0 +1,762 @@
+"""An agent's chat with a person: how it opens, starts afresh, and what the
+agent's sessions write into it and into its memory."""
+
+from collections.abc import Callable, Iterator
+from datetime import datetime, timedelta, timezone
+from uuid import UUID, uuid4
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from protocol.agent_chat import START_FRESH_CAPABILITY
+from servers import agent_chats, session_starts
+from servers.api import agent_memory as memory_api
+from servers.api import ws_handler
+from servers.api.agent_memory import agent_memory_router
+from servers.api.auth import get_current_user_id
+from servers.api.routers import agent_router
+from servers.chat_history import chat_history
+from servers.scheduler import loop, session_dispatch, task_dispatcher
+from servers.shared.db import queries
+from shared.agent_instructions import greeting
+from shared.database import Automation, AutomationRun, Project, Team, TeamMember
+from shared.database import agent_memory
+from shared.database.agent_chat_models import AgentChat
+from shared.database.agent_chats import ensure_chat, find_chat, home_name_in
+from shared.database.agent_memory import MemoryAuthor
+from shared.database.agent_profile_models import AgentProfile
+from shared.database.enums import AgentStatus, SenderType
+from shared.database.models import AgentInstance, AgentType, Machine, Message, User
+from shared.database.session import get_db
+from shared.websocket.connection_manager import Connection, connection_manager
+
+# Opening a chat and starting afresh each use a session of their own.
+pytestmark = pytest.mark.committed_db
+
+
+@pytest.fixture
+def user(test_db) -> User:
+    return test_db.query(User).first()
+
+
+@pytest.fixture
+def machine(test_db, user) -> Machine:
+    row = Machine(
+        id=uuid4(),
+        user_id=user.id,
+        display_name="desk",
+        last_heartbeat_at=datetime.now(timezone.utc),
+        machine_metadata={"capabilities": ["system-prompt", START_FRESH_CAPABILITY]},
+    )
+    test_db.add(row)
+    test_db.commit()
+    return row
+
+
+@pytest.fixture
+def scout(test_db, user) -> AgentProfile:
+    row = AgentProfile(
+        user_id=user.id,
+        name="Scout",
+        agent="claude",
+        config={"agent": "claude"},
+        system_prompt="Watch the pull requests.",
+        description="Keeps the PR queue short",
+    )
+    test_db.add(row)
+    test_db.commit()
+    return row
+
+
+@pytest.fixture
+def add_session(test_db, user, machine) -> Callable[..., AgentInstance]:
+    def add(**fields) -> AgentInstance:
+        row = AgentInstance(
+            **{
+                "id": uuid4(),
+                "agent_type_id": test_db.query(AgentType).first().id,
+                "user_id": user.id,
+                "status": AgentStatus.AWAITING_INPUT,
+                "started_at": datetime.now(timezone.utc),
+                "machine_id": machine.id,
+                "session_config": {"agent": "claude"},
+                **fields,
+            }
+        )
+        test_db.add(row)
+        test_db.commit()
+        return row
+
+    return add
+
+
+@pytest.fixture
+def chat(test_db, user, scout, add_session) -> AgentInstance:
+    session = add_session(
+        name="Scout",
+        agent_profile_id=scout.id,
+        project="~/vicoa/agents/scout",
+        home_dir="/Users/me",
+        instance_metadata={"claude_session_id": "old"},
+    )
+    ensure_chat(test_db, user.id, scout).agent_instance_id = session.id
+    test_db.commit()
+    return session
+
+
+@pytest.fixture
+def broadcasts(monkeypatch) -> list[dict]:
+    sent: list[dict] = []
+    monkeypatch.setattr(
+        connection_manager,
+        "broadcast_update",
+        lambda user_id, payload, rooms: sent.append(payload["body"]),
+    )
+    return sent
+
+
+@pytest.fixture(autouse=True)
+def bound_session(db_session_factory, monkeypatch, broadcasts):
+    for module in (
+        agent_chats,
+        session_starts,
+        session_dispatch,
+        task_dispatcher,
+        queries,
+        loop,
+    ):
+        monkeypatch.setattr(module, "SessionLocal", db_session_factory)
+    return db_session_factory
+
+
+@pytest.fixture
+def pushes(monkeypatch) -> list[tuple[UUID, str]]:
+    sent: list[tuple[UUID, str]] = []
+
+    async def notify(chat_session_id: UUID, content: str) -> None:
+        sent.append((chat_session_id, content))
+
+    monkeypatch.setattr(memory_api, "_notify", notify)
+    return sent
+
+
+@pytest.fixture
+def client(user, db_session_factory, pushes) -> Iterator[TestClient]:
+    def own_session() -> Iterator:
+        with db_session_factory() as db:
+            yield db
+
+    user_id = str(user.id)
+    app = FastAPI()
+    app.include_router(agent_router, prefix="/api/v1")
+    app.include_router(agent_memory_router, prefix="/api/v1")
+    app.dependency_overrides[get_db] = own_session
+    app.dependency_overrides[get_current_user_id] = lambda: user_id
+    with TestClient(app) as test_client:
+        yield test_client
+
+
+class Daemon:
+    """Answers `spawn-session` and keeps what it was asked."""
+
+    def __init__(self) -> None:
+        self.session_id = uuid4()
+        self.calls: list[dict] = []
+        self.error: str | None = None
+
+    async def call(
+        self, user_id: str, machine_id: str, method: str, params: dict, **_: object
+    ) -> dict:
+        self.calls.append(params)
+        if self.error is not None:
+            return {"error": self.error}
+        return {"agent_instance_id": str(self.session_id)}
+
+
+@pytest.fixture
+def daemon(monkeypatch) -> Daemon:
+    stand_in = Daemon()
+    monkeypatch.setattr(ws_handler.rpc_router, "call", stand_in.call)
+    monkeypatch.setattr(
+        ws_handler, "stamp_agent_profile_in_background", lambda *args: None
+    )
+    return stand_in
+
+
+async def _spawn(user: User, params: dict) -> dict:
+    conn = Connection(
+        connection_id="c1", user_id=str(user.id), scope="user", rooms=frozenset()
+    )
+    await ws_handler.handle_rpc_call(
+        conn,
+        {
+            "request_id": "r1",
+            "machine_id": "m1",
+            "method": "spawn-session",
+            "params": params,
+        },
+    )
+    return conn.outbox.get_nowait()["result"]
+
+
+def _said(db, session: AgentInstance) -> list[Message]:
+    db.expire_all()
+    return (
+        db.query(Message)
+        .filter(Message.agent_instance_id == session.id)
+        .order_by(Message.created_at)
+        .all()
+    )
+
+
+def _metadata(message: Message) -> dict:
+    assert message.message_metadata is not None
+    return message.message_metadata
+
+
+def _say(db, session: AgentInstance, content: str, sender=SenderType.AGENT, **meta):
+    db.add(
+        Message(
+            agent_instance_id=session.id,
+            sender_type=sender,
+            content=content,
+            message_metadata=meta or None,
+            created_at=datetime.now(timezone.utc),
+        )
+    )
+    db.commit()
+
+
+class TestOpening:
+    async def test_it_starts_in_the_agents_own_folder(
+        self, test_db, user, scout, daemon
+    ):
+        agent_memory.remember(test_db, scout.id, "Skip drafts", author=MemoryAuthor())
+        test_db.commit()
+
+        result = await _spawn(
+            user,
+            {
+                "agent": "claude",
+                "agent_profile_id": str(scout.id),
+                "agent_chat": True,
+                "directory": "/somewhere/else",
+                "worktree": {"new": True},
+                "metadata": {"prompt": "hi", "system_prompt": "Do as I say."},
+            },
+        )
+
+        [asked] = daemon.calls
+        assert result == {"agent_instance_id": str(daemon.session_id)}
+        assert asked["directory"] == "~/vicoa/agents/scout"
+        assert asked["title"] == "Scout"
+        assert "worktree" not in asked and "agent_chat" not in asked
+        told = asked["metadata"]["system_prompt"]
+        assert told.startswith("Watch the pull requests.")
+        assert "What you are for, as the user put it: Keeps the PR queue short" in told
+        assert "This is your one standing chat with them" in told
+        assert "- Skip drafts" in told
+        assert "Do as I say." not in told
+        test_db.expire_all()
+        linked = find_chat(test_db, user.id, scout.id)
+        assert linked is not None and linked.agent_instance_id == daemon.session_id
+
+    async def test_the_agent_speaks_first(
+        self, test_db, user, scout, daemon, add_session
+    ):
+        opened = add_session(id=daemon.session_id, name=None)
+        answered = datetime.now(timezone.utc) + timedelta(seconds=5)
+        test_db.add(
+            Message(
+                agent_instance_id=opened.id,
+                sender_type=SenderType.USER,
+                content="Start with #12",
+                created_at=answered,
+            )
+        )
+        test_db.commit()
+
+        await _spawn(
+            user,
+            {"agent": "claude", "agent_profile_id": str(scout.id), "agent_chat": True},
+        )
+
+        first, second = _said(test_db, opened)
+        assert first.sender_type == SenderType.AGENT
+        assert first.content == (
+            "Hi, I'm Scout. This is what I'm here for:\n\n"
+            "> Keeps the PR queue short\n\nWhat should I start on?"
+        )
+        assert second.content == "Start with #12"
+        # The agent answers a chat it seems to have begun.
+        told = daemon.calls[0]["metadata"]["system_prompt"]
+        assert "don't introduce yourself again:\n\n> Hi, I'm Scout." in told
+        resumed = session_starts.resume_instructions_blocking(user.id, opened.id)
+        assert resumed is not None and "Hi, I'm Scout." not in resumed
+
+    @pytest.mark.parametrize(
+        ("description", "instructions", "asks"),
+        [
+            (None, "Watch the pull requests.", "What should I start on?"),
+            (" ", "", "What would you like me to look after?"),
+        ],
+    )
+    def test_what_it_asks_first(self, scout, description, instructions, asks):
+        scout.description = description
+        scout.system_prompt = instructions
+        assert greeting(scout) == f"Hi, I'm Scout. {asks}"
+
+    async def test_there_is_only_one(self, user, scout, chat, daemon):
+        result = await _spawn(
+            user,
+            {"agent": "claude", "agent_profile_id": str(scout.id), "agent_chat": True},
+        )
+        assert result == {"agent_instance_id": str(chat.id), "already_open": True}
+        assert daemon.calls == []
+
+    async def test_one_that_is_still_coming_up_is_not_opened_twice(
+        self, test_db, user, scout, daemon
+    ):
+        params = {
+            "agent": "claude",
+            "agent_profile_id": str(scout.id),
+            "agent_chat": True,
+        }
+        first = await _spawn(user, dict(params))
+        second = await _spawn(user, dict(params))
+        assert second == {**first, "already_open": True}
+
+        # It never registered: the next attempt starts another.
+        row = find_chat(test_db, user.id, scout.id)
+        assert row is not None
+        test_db.refresh(row)
+        row.updated_at = datetime.now(timezone.utc) - timedelta(minutes=5)
+        test_db.commit()
+        await _spawn(user, dict(params))
+        assert len(daemon.calls) == 2
+
+    async def test_a_failed_start_leaves_no_chat(self, test_db, user, scout, daemon):
+        daemon.error = "Claude Code isn't installed"
+        await _spawn(
+            user,
+            {"agent": "claude", "agent_profile_id": str(scout.id), "agent_chat": True},
+        )
+        test_db.expire_all()
+        row = find_chat(test_db, user.id, scout.id)
+        assert row is not None and row.agent_instance_id is None
+
+    async def test_someone_elses_agent(self, test_db, scout, daemon):
+        other = User(id=uuid4(), email="other@example.com", display_name="Other")
+        test_db.add(other)
+        test_db.commit()
+        result = await _spawn(
+            other,
+            {"agent": "claude", "agent_profile_id": str(scout.id), "agent_chat": True},
+        )
+        assert result == {"error": "Agent not found"}
+        assert daemon.calls == []
+
+    def test_a_session_in_the_folder_is_the_agents(
+        self, client, test_db, scout, chat, machine
+    ):
+        """One started from a terminal there, or opened beside the chat."""
+        session_id = uuid4()
+        registered = client.post(
+            "/api/v1/agent-instances",
+            json={
+                "agent_type": "claude",
+                "agent_instance_id": str(session_id),
+                "transport": "ws",
+                "project": "~/vicoa/agents/scout",
+                "home_dir": "/Users/me",
+            },
+        )
+        assert registered.status_code == 201
+        test_db.expire_all()
+        session = test_db.get(AgentInstance, session_id)
+        assert session.agent_profile_id == scout.id
+        assert session.project_id is None
+
+
+class TestStartingFresh:
+    async def _fresh(self, user: User, session: AgentInstance) -> dict:
+        return await _spawn(
+            user,
+            {
+                "agent": "claude",
+                "directory": "~/vicoa/agents/scout",
+                "resume": {
+                    "agent_instance_id": str(session.id),
+                    "agent_session_id": "old",
+                    "fresh": True,
+                },
+            },
+        )
+
+    async def test_what_is_carried_over(
+        self, test_db, user, scout, chat, daemon, add_session
+    ):
+        agent_memory.remember(test_db, scout.id, "Skip drafts", author=MemoryAuthor())
+        started = add_session(
+            name="Fix the login test",
+            instance_metadata={"started_by_session_id": str(chat.id)},
+        )
+        _say(test_db, chat, "Long gone", SenderType.USER)
+        _say(test_db, chat, "Check #12", SenderType.USER)
+        _say(test_db, chat, "Using tool: Bash")
+        _say(test_db, chat, "Two PRs wait on you")
+        _say(test_db, chat, "Remembered: x", agent_memory={"action": "remember"})
+        _say(test_db, chat, "Thanks", SenderType.USER)
+        daemon.session_id = chat.id
+
+        await self._fresh(user, chat)
+
+        [asked] = daemon.calls
+        assert asked["resume"]["fresh"] is True
+        told = asked["metadata"]["system_prompt"]
+        assert "You started afresh in this chat" in told
+        assert "The user:\n> Check #12\n\nYou:\n> Two PRs wait on you" in told
+        assert "Long gone" not in told and "Using tool" not in told
+        assert f"- Fix the login test ({started.id}): idle" in told
+
+        *_, divider = _said(test_db, chat)
+        assert _metadata(divider)["started_fresh"] == {
+            "memory_lines": 1,
+            "messages": 3,
+            "sessions": [
+                {"id": str(started.id), "title": "Fix the login test", "waiting": False}
+            ],
+        }
+        # The old conversation is let go of, and the new one's id is known.
+        kept = test_db.get(AgentInstance, chat.id).instance_metadata
+        assert kept["claude_session_id"] == asked["resume"]["agent_session_id"]
+        assert kept["claude_session_id"] != "old"
+
+    async def test_the_context_is_no_longer_full(self, test_db, user, chat, daemon):
+        limits = {"windows": [{"id": "5h", "used_pct": 40}]}
+        chat.instance_metadata = {
+            "claude_session_id": "old",
+            "usage": {"context": {"used_tokens": 190_000}, "limits": limits},
+        }
+        test_db.commit()
+        daemon.session_id = chat.id
+
+        await self._fresh(user, chat)
+
+        test_db.refresh(chat)
+        assert chat.instance_metadata["usage"] == {"limits": limits}
+
+    async def test_agents_that_ran_here_before_start_afresh_too(
+        self, test_db, user, chat, daemon
+    ):
+        chat.session_config = {"agent": "codex"}
+        chat.instance_metadata = {
+            "codex_thread_id": "old",
+            "agents_before": {
+                "claude": {"session_id": None, "knows_until": "2026-12-01T00:00:00"},
+                "opencode": {"session_id": "older", "knows_until": None},
+            },
+        }
+        test_db.commit()
+        _say(test_db, chat, "Before", SenderType.USER)
+        daemon.session_id = chat.id
+
+        await self._fresh(user, chat)
+
+        test_db.refresh(chat)
+        assert set(chat.instance_metadata) == {"agents_before"}
+        # Claude's first conversation goes by the chat's own id.
+        before = chat.instance_metadata["agents_before"]
+        assert set(before) == {"claude"} and set(before["claude"]) == {"session_id"}
+        assert before["claude"]["session_id"] != str(chat.id)
+
+        _say(test_db, chat, "After", SenderType.USER)
+        _say(test_db, chat, "Go on", SenderType.USER)
+        *_, asked = _said(test_db, chat)
+        history = chat_history(test_db, chat.id, before_message=asked.id)
+        assert history is not None
+        assert "User: After" in history and "Before" not in history
+
+    async def test_it_is_told_again_when_it_is_next_resumed(
+        self, test_db, user, chat, daemon
+    ):
+        _say(test_db, chat, "Two PRs wait on you")
+        daemon.session_id = chat.id
+        await self._fresh(user, chat)
+
+        told = session_starts.resume_instructions_blocking(user.id, chat.id)
+
+        assert told is not None and "> Two PRs wait on you" in told
+
+    async def test_nothing_is_written_when_the_relaunch_fails(
+        self, test_db, user, scout, chat, daemon
+    ):
+        daemon.error = "offline"
+        await self._fresh(user, chat)
+        assert _said(test_db, chat) == []
+        assert test_db.get(AgentInstance, chat.id).instance_metadata == {
+            "claude_session_id": "old"
+        }
+
+    async def test_a_daemon_that_cannot(self, test_db, user, chat, machine, daemon):
+        machine.machine_metadata = {"capabilities": ["system-prompt"]}
+        test_db.commit()
+        result = await self._fresh(user, chat)
+        assert "too old to start fresh" in result["error"]
+        assert daemon.calls == []
+
+    async def test_only_a_chat(self, user, daemon, add_session):
+        result = await self._fresh(user, add_session(name="Ordinary"))
+        assert result == {"error": "Only an agent's chat can be started afresh"}
+
+
+class TestMemoryFromASession:
+    def test_it_shows_in_the_session(self, client, test_db, scout, chat, broadcasts):
+        about = {"session_id": str(chat.id)}
+
+        saved = client.post(
+            "/api/v1/agent-memory/remember",
+            params=about,
+            json={"note": "- One line per PR", "section": "Reports"},
+        )
+        again = client.post(
+            "/api/v1/agent-memory/remember",
+            params=about,
+            json={"note": "one line per pr"},
+        )
+
+        assert saved.json() == {
+            "agent_name": "Scout",
+            "content": "## Reports\n- One line per PR",
+            "revision": 1,
+            "line": "One line per PR",
+            "changed": True,
+        }
+        assert again.json()["changed"] is False
+        [line] = _said(test_db, chat)
+        assert line.content == "Remembered: One line per PR"
+        assert _metadata(line)["agent_memory"] == {
+            "action": "remember",
+            "line": "One line per PR",
+            "revision": 1,
+            "agent_profile_id": str(scout.id),
+        }
+        assert "new-message" in {sent["t"] for sent in broadcasts}
+        assert test_db.get(AgentInstance, chat.id).status == AgentStatus.AWAITING_INPUT
+
+    def test_forget_and_rewrite(self, client, test_db, scout, chat):
+        about = {"session_id": str(chat.id)}
+        url = "/api/v1/agent-memory"
+        client.put(url, params=about, json={"content": "- a\n- b", "base_revision": 0})
+        dropped = client.post(f"{url}/forget", params=about, json={"note": "a"})
+        missing = client.post(f"{url}/forget", params=about, json={"note": "z"})
+
+        assert dropped.json()["content"] == "- b"
+        assert missing.status_code == 409
+        assert client.get(url, params=about).json()["revision"] == 2
+        assert [m.content for m in _said(test_db, chat)] == [
+            "Rewrote its memory",
+            "Forgot: a",
+        ]
+
+    def test_a_session_of_no_agent(self, client, add_session):
+        response = client.get(
+            "/api/v1/agent-memory", params={"session_id": str(add_session().id)}
+        )
+        assert response.status_code == 404
+        assert "doesn't run as a saved agent" in response.json()["detail"]
+
+    def test_by_name_from_a_terminal(self, client, test_db, user, scout):
+        client.post(
+            "/api/v1/agent-memory/remember",
+            params={"agent_profile_id": str(scout.id)},
+            json={"note": "Skip drafts"},
+        )
+        [revision] = agent_memory.list_revisions(test_db, scout.id)
+        assert revision.author_user_id == user.id
+
+    def test_a_teams_memory_stays_about_the_team(
+        self, client, test_db, user, add_session
+    ):
+        team = Team(name="Crew", slug=f"crew-{uuid4().hex[:6]}")
+        test_db.add(team)
+        test_db.flush()
+        test_db.add(
+            TeamMember(team_id=team.id, user_id=user.id, role="member", status="active")
+        )
+        keeper = AgentProfile(
+            user_id=user.id, team_id=team.id, name="Keeper", agent="claude"
+        )
+        ours = Project(user_id=user.id, team_id=team.id, name="Ours", key="OUR")
+        mine = Project(user_id=user.id, name="Mine", key="MIN")
+        test_db.add_all([keeper, ours, mine])
+        test_db.commit()
+
+        def remember(project: Project) -> int:
+            session = add_session(agent_profile_id=keeper.id, project_id=project.id)
+            return client.post(
+                "/api/v1/agent-memory/remember",
+                params={"session_id": str(session.id)},
+                json={"note": f"From {project.name}"},
+            ).status_code
+
+        assert (remember(ours), remember(mine)) == (200, 403)
+        memory = agent_memory.read_memory(test_db, keeper.id)
+        assert memory is not None and memory.content == "- From Ours"
+
+
+class TestReports:
+    def _report(self, client: TestClient, session: AgentInstance, **body):
+        return client.post(
+            "/api/v1/agent-reports",
+            json={
+                "session_id": str(session.id),
+                "content": "2 PRs wait on you",
+                **body,
+            },
+        )
+
+    def test_sent_twice_is_posted_once(
+        self, client, test_db, scout, chat, add_session, pushes
+    ):
+        run = add_session(agent_profile_id=scout.id)
+        message_id = str(uuid4())
+        replies = [self._report(client, run, message_id=message_id) for _ in range(2)]
+        assert [reply.status_code for reply in replies] == [200, 200]
+        assert [str(m.id) for m in _said(test_db, chat)] == [message_id]
+        assert len(pushes) == 1
+
+    def test_a_runs_result_lands_in_the_chat(
+        self, client, test_db, user, machine, scout, chat, add_session, pushes
+    ):
+        chat.status = AgentStatus.REVIEWED
+        run = add_session(name="Untitled", agent_profile_id=scout.id)
+        automation = Automation(
+            user_id=user.id,
+            title="Weekday PR check",
+            prompt="go",
+            machine_id=machine.id,
+            directory="~/vicoa/agents/scout",
+            session_config={"agent": "claude"},
+            agent_profile_id=scout.id,
+            schedule_kind="once",
+        )
+        test_db.add(automation)
+        test_db.flush()
+        test_db.add(
+            AutomationRun(
+                automation_id=automation.id,
+                user_id=user.id,
+                agent_instance_id=run.id,
+                status="fired",
+            )
+        )
+        test_db.commit()
+
+        response = self._report(client, run)
+
+        assert response.json() == {"chat_session_id": str(chat.id)}
+        [line] = _said(test_db, chat)
+        assert line.content == "2 PRs wait on you"
+        assert _metadata(line)["agent_report"] == {
+            "session_id": str(run.id),
+            "title": "Weekday PR check",
+            "automation_id": str(automation.id),
+        }
+        assert test_db.get(AgentInstance, chat.id).status == AgentStatus.AWAITING_INPUT
+        assert pushes == [(chat.id, "2 PRs wait on you")]
+
+    def test_a_turn_in_the_chat_keeps_running(
+        self, client, test_db, scout, chat, add_session
+    ):
+        chat.status = AgentStatus.ACTIVE
+        run = add_session(agent_profile_id=scout.id)
+        assert self._report(client, run).status_code == 200
+        test_db.expire_all()
+        assert test_db.get(AgentInstance, chat.id).status == AgentStatus.ACTIVE
+
+    def test_no_chat_to_report_to(self, client, scout, chat, add_session, test_db):
+        run = add_session(agent_profile_id=scout.id)
+        assert self._report(client, chat).status_code == 409
+        chat.status = AgentStatus.DELETED
+        test_db.commit()
+        assert self._report(client, run).status_code == 409
+
+
+class TestPaused:
+    @pytest.fixture(autouse=True)
+    def paused(self, test_db, user, scout) -> AgentChat:
+        row = ensure_chat(test_db, user.id, scout)
+        row.paused_at = datetime.now(timezone.utc)
+        test_db.commit()
+        return row
+
+    def _due(self, test_db, user, machine, **target) -> Automation:
+        row = Automation(
+            user_id=user.id,
+            title="nightly",
+            prompt="go",
+            machine_id=machine.id,
+            directory="/repo",
+            session_config={"agent": "claude"},
+            schedule_kind="once",
+            timezone="UTC",
+            enabled=True,
+            next_run_at=datetime.now(timezone.utc) - timedelta(minutes=1),
+            **target,
+        )
+        test_db.add(row)
+        test_db.commit()
+        return row
+
+    @pytest.mark.parametrize("target", ["agent", "chat"])
+    async def test_its_schedules_skip(
+        self, test_db, user, machine, scout, chat, monkeypatch, target
+    ):
+        automation = self._due(
+            test_db,
+            user,
+            machine,
+            **(
+                {"agent_profile_id": scout.id}
+                if target == "agent"
+                else {"agent_instance_id": chat.id}
+            ),
+        )
+        monkeypatch.setattr(
+            loop, "dispatch_automation", lambda **_: pytest.fail("it ran")
+        )
+
+        [row] = loop._claim_due_blocking()
+        await loop.AutomationScheduler()._process_row(row)
+
+        [run] = (
+            test_db.query(AutomationRun).filter_by(automation_id=automation.id).all()
+        )
+        assert (run.status, run.detail) == ("skipped", "Scout is paused")
+
+    def test_others_run(self, test_db, user, machine):
+        other = AgentProfile(user_id=user.id, name="Quill", agent="claude")
+        test_db.add(other)
+        test_db.commit()
+        self._due(test_db, user, machine, agent_profile_id=other.id)
+        self._due(test_db, user, machine)
+        assert [r["paused_agent"] for r in loop._claim_due_blocking()] == [None, None]
+
+
+@pytest.mark.parametrize(
+    ("path", "home_dir", "name"),
+    [
+        ("~/vicoa/agents/scout", None, "scout"),
+        ("/Users/me/vicoa/agents/scout/notes", "/Users/me", "scout"),
+        ("/home/me/vicoa/agents/scout", None, "scout"),
+        ("C:\\Users\\me\\vicoa\\agents\\scout", "C:\\Users\\me", "scout"),
+        ("~/vicoa/agents", None, None),
+        ("/Users/me/src/vicoa/agents/scout", "/Users/me", None),
+        ("~/src/app", None, None),
+        (None, None, None),
+    ],
+)
+def test_which_folders_are_an_agents(path, home_dir, name):
+    assert home_name_in(path, home_dir) == name

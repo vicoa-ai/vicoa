@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
-import { Info, Loader2, TriangleAlert } from 'lucide-react';
+import { Info, Loader2, Pause, TriangleAlert } from 'lucide-react';
 
-type ComposerNoticeTone = 'info' | 'progress' | 'warning';
+type ComposerNoticeTone = 'info' | 'paused' | 'progress' | 'warning';
 
 export interface ComposerNoticeCopy {
   tone: ComposerNoticeTone;
@@ -12,6 +12,7 @@ export interface ComposerNoticeCopy {
 
 const ICON: Record<ComposerNoticeTone, ReactNode> = {
   info: <Info className="size-4 text-muted-foreground" aria-hidden />,
+  paused: <Pause className="size-4 text-muted-foreground" aria-hidden />,
   progress: <Loader2 className="size-4 animate-spin text-muted-foreground" aria-hidden />,
   warning: <TriangleAlert className="size-4 text-warning" aria-hidden />,
 };

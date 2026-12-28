@@ -23,6 +23,7 @@ from shared.access_handlers import install_access_exception_handlers
 from shared.validation_errors import install_validation_error_handler
 from .api import (
     activity,
+    agent_chats,
     agent_profiles,
     agents,
     attachments,
@@ -175,6 +176,7 @@ app.include_router(auth_routes.router, prefix=settings.api_v1_prefix)
 app.include_router(activity.router, prefix=settings.api_v1_prefix)
 app.include_router(agents.router, prefix=settings.api_v1_prefix)
 app.include_router(agent_profiles.router, prefix=settings.api_v1_prefix)
+app.include_router(agent_chats.router, prefix=settings.api_v1_prefix)
 app.include_router(attachments.router, prefix=settings.api_v1_prefix)
 app.include_router(deepgram.router, prefix=settings.api_v1_prefix)
 app.include_router(limits.router, prefix=settings.api_v1_prefix)

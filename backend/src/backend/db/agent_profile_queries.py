@@ -30,6 +30,8 @@ from shared import access
 from shared.agent_profile_resolution import usable_profile_filter
 from shared.database.agent_profile_models import AgentProfile
 
+from .agent_chat_queries import chat_sessions, close_chats
+
 
 def _personal_filter(user_id: UUID):
     return and_(AgentProfile.user_id == user_id, AgentProfile.team_id.is_(None))
@@ -125,16 +127,25 @@ def create_agent_profile(db: Session, user_id: UUID, **fields) -> AgentProfile:
 def update_agent_profile(
     db: Session, profile: AgentProfile, updates: dict
 ) -> AgentProfile:
+    """An agent's chat goes by the agent's name, so a new name renames it too, and
+    archiving the agent archives its chat."""
     for key, value in updates.items():
         setattr(profile, key, value)
+    if "name" in updates:
+        for session in chat_sessions(db, profile.id):
+            session.name = profile.name
     db.commit()
+    if updates.get("is_archived"):
+        close_chats(db, profile.id)
     db.refresh(profile)
     return profile
 
 
 def delete_agent_profile(db: Session, profile: AgentProfile) -> None:
     """Hard delete. Both referencing FKs are ``ON DELETE SET NULL``, so sessions
-    keep their snapshot and automations fall back to theirs (see §4 of the plan)."""
+    keep their snapshot and automations fall back to theirs (see §4 of the plan).
+    Its chat is archived."""
+    close_chats(db, profile.id)
     db.delete(profile)
     db.commit()
 

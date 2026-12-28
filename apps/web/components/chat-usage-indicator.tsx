@@ -2,9 +2,11 @@
 
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
+import { Button } from '@/components/ui/button';
 import { UsageRing } from '@/components/usage/usage-ring';
 import type { SessionUsage, SessionUsageWindow } from '@/lib/backend-api';
 import { toast } from '@/lib/toast';
+import { cn } from '@/lib/utils';
 import {
   deriveUsageView,
   formatCost,
@@ -69,6 +71,12 @@ export interface ChatUsageHandle {
   show: () => void;
 }
 
+export interface FreshStart {
+  start: () => void;
+  /** Why not right now, in a word or two. */
+  blocked: string | null;
+}
+
 export interface ChatUsageIndicatorProps {
   ref?: Ref<ChatUsageHandle>;
   usage?: SessionUsage | null;
@@ -76,6 +84,9 @@ export interface ChatUsageIndicatorProps {
   fetchLimits?: () => Promise<SessionUsageWindow[] | null>;
   /** Also fetch immediately on mount (new-session page: no in-band usage exists). */
   fetchOnMount?: boolean;
+  /** Offered beside the token count: an agent's chat goes on for good, so its
+   *  context does fill up. */
+  freshStart?: FreshStart | null;
 }
 
 export function ChatUsageIndicator({
@@ -83,6 +94,7 @@ export function ChatUsageIndicator({
   usage,
   fetchLimits,
   fetchOnMount = false,
+  freshStart = null,
 }: ChatUsageIndicatorProps) {
   const [open, setOpen] = useState(false);
   // Fresh windows from the daemon override the (possibly stale) in-band ones.
@@ -196,13 +208,30 @@ export function ChatUsageIndicator({
                 />
               </div>
             )}
-            <div className="flex items-baseline justify-between gap-2 text-muted-foreground">
-              <span>
-                {formatTokens(view.context.used_tokens)}
-                {view.context.max_tokens ? ` / ${formatTokens(view.context.max_tokens)} tokens` : ' tokens'}
-              </span>
-              {view.context.cost_usd != null && (
-                <span className="text-muted-foreground/70">Session cost {formatCost(view.context.cost_usd)}</span>
+            <div className="flex items-center justify-between gap-2 text-muted-foreground">
+              <div className={cn('flex flex-1', freshStart ? 'flex-col' : 'items-baseline justify-between gap-2')}>
+                <span>
+                  {formatTokens(view.context.used_tokens)}
+                  {view.context.max_tokens ? ` / ${formatTokens(view.context.max_tokens)} tokens` : ' tokens'}
+                </span>
+                {view.context.cost_usd != null && (
+                  <span className="text-muted-foreground/70">Session cost {formatCost(view.context.cost_usd)}</span>
+                )}
+              </div>
+              {freshStart && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-6 cursor-pointer px-2 text-xs"
+                  disabled={freshStart.blocked !== null}
+                  title={freshStart.blocked ?? 'Clear the context and carry on in this chat'}
+                  onClick={() => {
+                    setOpen(false);
+                    freshStart.start();
+                  }}
+                >
+                  Start fresh
+                </Button>
               )}
             </div>
           </div>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { AutomationResponse } from '@/lib/backend-api';
+import type { AutomationFrequency, AutomationResponse } from '@/lib/backend-api';
 import {
   MIN_MINUTELY_INTERVAL,
   automationToDraft,
@@ -7,6 +7,7 @@ import {
   draftToFrequency,
   isDraftComplete,
   isWindowValid,
+  shortSchedule,
   summarizeFrequency,
   type ScheduleDraft,
 } from './frequency';
@@ -186,5 +187,22 @@ describe('summarizeFrequency', () => {
         window: { start: '09:00', end: '17:00' },
       }),
     ).toBe('Every 2 hours · 9:00 AM–5:00 PM');
+  });
+});
+
+describe('shortSchedule', () => {
+  it.each<[string, AutomationFrequency]>([
+    ['Hourly', { kind: 'hourly', minute: 5 }],
+    ['Weekdays 9:00 AM', { kind: 'weekdays', time: '09:00' }],
+    ['Mondays 10:00 AM', { kind: 'weekly', weekdays: [1], time: '10:00' }],
+    ['Mon, Thu 10:00 AM', { kind: 'weekly', weekdays: [4, 1], time: '10:00' }],
+    ['Every 15 minutes', { kind: 'custom', unit: 'minutely', interval: 15 }],
+    ['Every week', { kind: 'custom', unit: 'weekly', interval: 1, weekdays: [1], time: '10:00' }],
+  ])('%s', (label, frequency) => {
+    expect(shortSchedule({ schedule_kind: 'recurring', frequency })).toBe(label);
+  });
+
+  it('says once for a single run', () => {
+    expect(shortSchedule({ schedule_kind: 'once', frequency: null })).toBe('Once');
   });
 });

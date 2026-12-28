@@ -84,10 +84,12 @@ def _classify(command: str) -> tuple[Optional[str], Optional[str]]:
 
     tokens = command.split()
 
+    started_by_vicoa = _is_vicoa_launch(tokens)
+
     # ``vicoa headless`` / ``python -m vicoa.cli headless`` — claude path
     # (codex/opencode headless go through the integrations.headless.* modules
     # above, never through vicoa.cli).
-    if "headless" in tokens and any("vicoa" in t for t in tokens):
+    if "headless" in tokens and started_by_vicoa:
         return (_extract_flag(command, "--agent") or "claude", "headless")
 
     # ── TUI claude/amp wrappers ─────────────────────────────────────────
@@ -100,7 +102,7 @@ def _classify(command: str) -> tuple[Optional[str], Optional[str]]:
     # `vicoa codex` no longer launches anything, but a session started by an
     # older CLI can outlive an upgrade; its python parent (the codex child
     # carries no vicoa signature) is still a codex TUI, not the default agent.
-    if any("vicoa" in t for t in tokens):
+    if started_by_vicoa:
         if _NON_TUI_VICOA_TOKENS & set(tokens):
             return (None, None)
         if "codex" in tokens:
@@ -134,6 +136,19 @@ def _classify(command: str) -> tuple[Optional[str], Optional[str]]:
             return (_default_tui_agent(), "tui")
 
     return (None, None)
+
+
+def _is_vicoa_launch(tokens: list[str]) -> bool:
+    """Whether the program is vicoa: its name comes before the first ``--flag``.
+
+    Further on it can be anything, such as an agent's instructions, which name
+    ``vicoa`` commands and other agents."""
+    for token in tokens:
+        if token.startswith("--"):
+            return False
+        if "vicoa" in token:
+            return True
+    return False
 
 
 _AGENT_NAMES = frozenset(

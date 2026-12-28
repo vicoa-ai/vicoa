@@ -42,6 +42,7 @@ from servers.api.projects import project_router
 from servers.api.routers import agent_router
 from servers.api.session_imports import import_router
 from servers.api.session_messages import session_message_router
+from servers.api.agent_memory import agent_memory_router
 from servers.api.agent_switch import agent_switch_router
 from servers.api.agent_profiles import agent_profile_router
 from servers.api.shares import share_router
@@ -288,6 +289,7 @@ app.include_router(project_router, prefix="/api/v1")
 # backend/api/shares.py's management half; the public viewer stays on backend.
 app.include_router(share_router, prefix="/api/v1")
 app.include_router(agent_profile_router, prefix="/api/v1")
+app.include_router(agent_memory_router, prefix="/api/v1")
 # Scheduled-automation CRUD for CLI agents (agent-facing mirror of
 # backend/api/automations.py). Dispatch stays in this process's scheduler sweep.
 app.include_router(automation_router, prefix="/api/v1")

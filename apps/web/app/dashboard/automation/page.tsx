@@ -507,6 +507,7 @@ function AutomationPageInner() {
           metadata: toSpawnMetadata(config, a.prompt),
           ...(spawn.worktree ? { worktree: spawn.worktree } : {}),
           ...(a.agent_profile_id ? { agent_profile_id: a.agent_profile_id } : {}),
+          automation_run: true,
         });
         if (result.error) {
           await api

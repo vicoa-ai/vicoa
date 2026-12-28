@@ -46,6 +46,10 @@ import { useCalmReorder } from '@/lib/hooks/use-calm-reorder';
 import { useRevealClass } from '@/lib/hooks/use-reveal-class';
 import { SessionRowAvatars } from '@/components/dashboard/session-participants';
 import { agentPrincipal, useAgentProfiles } from '@/lib/use-agent-profiles';
+import { agentChatPath } from '@/lib/agent-chat-paths';
+import { placeUnderAgent, splitAgentSessions, type AgentRow } from '@/lib/agent-sidebar';
+import { SidebarAgents } from '@/components/dashboard/sidebar-agents';
+import { NewAgentDialog } from '@/components/dashboard/new-agent-dialog';
 import { WorkingSpinner } from '@/components/dashboard/working-spinner';
 import {
   SessionActionsMenu,
@@ -270,6 +274,8 @@ interface SessionRowOptions {
   machineLabel?: string | null;
   folderLabel?: string | null;
   underStarter?: boolean;
+  /** Listed under its agent, whose face would say nothing on each row. */
+  underAgent?: boolean;
   fold?: { started: readonly AgentInstanceResponse[]; folded: boolean; onToggle: () => void };
 }
 
@@ -996,24 +1002,30 @@ export function SidebarSessions({
     [api, mutateProjects, refreshProjects],
   );
 
+  const { profiles: agentProfiles, byId: agentProfilesById, loaded: agentsLoaded } = useAgentProfiles();
+  const { agents, workspaces, drawnUnderAgent } = useMemo(
+    () => splitAgentSessions(recentInstances, agentsLoaded ? agentProfiles : null),
+    [recentInstances, agentProfiles, agentsLoaded],
+  );
+
   // Worktree display is applied in a second pass (renderLayout) with live git
   // data, so grouping itself stays a pure function of the sessions.
   const sidebarGroups = useMemo(
     () =>
       withEmptyProjectGroups(
         withTeamOnlyGroups(
-          groupSessions(recentInstances, statusFilter, groupBy, agentFilter, projectOrder, projectsById),
+          groupSessions(workspaces, statusFilter, groupBy, agentFilter, projectOrder, projectsById),
           teamByProject,
           projectOrder,
           projectsById,
         ),
         groupBy === 'project' ? loadedProjects ?? [] : [],
-        recentInstances,
+        workspaces,
         projectOrder,
         activeOnly,
       ),
     [
-      recentInstances,
+      workspaces,
       statusFilter,
       groupBy,
       agentFilter,
@@ -1032,8 +1044,9 @@ export function SidebarSessions({
     () =>
       groupStartedSessions(
         groupBy === 'status' ? [] : sidebarGroups.flatMap((group) => group.instances),
+        drawnUnderAgent,
       ),
-    [groupBy, sidebarGroups],
+    [groupBy, sidebarGroups, drawnUnderAgent],
   );
 
   // Bumped after a worktree is removed so the per-project git views refetch
@@ -1514,6 +1527,26 @@ export function SidebarSessions({
     [recentInstances, machineRows, go, onNavigate, lastFocusedChatOr],
   );
 
+  const openAgent = useCallback(
+    ({ profile, chat }: AgentRow) => {
+      if (chat) openSession(chat);
+      else go(agentChatPath(profile));
+    },
+    [openSession, go],
+  );
+  const startAgentChat = useCallback(
+    ({ profile, chat }: AgentRow) => {
+      if (chat && requestNewChat(workspaceOfRow(chat).key)) {
+        onNavigate?.();
+        return;
+      }
+      if (profile.chat_session_id) arriveWithNewChat(profile.chat_session_id);
+      go(agentChatPath(profile));
+    },
+    [go, onNavigate],
+  );
+  const [creatingAgent, setCreatingAgent] = useState(false);
+
   // The order of the Machines view's sections. The machine list carries it
   // (`PUT /machines/order`, the owner's drag), so it is the same on every
   // device; while nothing is ranked, this computer leads. Session activity
@@ -1802,7 +1835,7 @@ export function SidebarSessions({
     );
     const listedProjects = groupBy === 'project' ? loadedProjects ?? [] : [];
     return sessionsByMachine(
-      recentInstances.filter((i) => !i.pinned_at),
+      workspaces.filter((i) => !i.pinned_at),
       machineOrder,
       listedProjects,
     )
@@ -1817,7 +1850,7 @@ export function SidebarSessions({
             projectsById,
           ),
           listedProjects,
-          recentInstances,
+          workspaces,
           projectOrder,
           activeOnly,
           section.machineId,
@@ -1841,7 +1874,7 @@ export function SidebarSessions({
     machinesViewOn,
     machineRows,
     livenessNow,
-    recentInstances,
+    workspaces,
     machineOrder,
     statusFilter,
     groupBy,
@@ -1973,12 +2006,14 @@ export function SidebarSessions({
         : started.drawn(entry.group.instances).map((i) => i.id)),
       ...(teamByProject.get(entry.group.key) ?? []).map((i) => i.id),
     ];
-    if (!machineSections) return renderLayout.flatMap(names);
+    const ofAgents = agents.flatMap((row) => [`agent:${row.profile.id}`, ...row.sessions.map((i) => i.id)]);
+    if (!machineSections) return [...ofAgents, ...renderLayout.flatMap(names)];
     return [
+      ...ofAgents,
       ...renderLayout.filter((entry) => entry.group.key === 'PINNED').flatMap(names),
       ...machineSections.flatMap((section) => [section.machineId ?? '', ...section.entries.flatMap(names)]),
     ];
-  }, [renderLayout, machineSections, teamByProject]);
+  }, [agents, renderLayout, machineSections, teamByProject]);
   const glides = useCalmReorder(useMemo(() => [...rowOrder].sort().join(), [rowOrder]));
 
   useEffect(() => {
@@ -2055,13 +2090,11 @@ export function SidebarSessions({
     collapsedMachines,
   ]);
 
-  const { byId: agentProfilesById } = useAgentProfiles();
-
   const renderSession = useCallback((
     instance: AgentInstanceResponse,
     opts: SessionRowOptions = {},
   ) => {
-    const { machineLabel: rowMachineLabel, folderLabel, underStarter = false, fold } = opts;
+    const { machineLabel: rowMachineLabel, folderLabel, underStarter = false, underAgent = false, fold } = opts;
     const foldedRollup = fold?.folded
       ? { ...rollupOf([instance, ...fold.started], livenessNow), count: fold.started.length }
       : null;
@@ -2089,7 +2122,7 @@ export function SidebarSessions({
     const title = getSessionTitle(instance);
     const time = formatSidebarTime(instance);
     const resumeReason = resumeBlockedReason(instance, liveState);
-    const rowAgentProfile = instance.agent_profile_id
+    const rowAgentProfile = instance.agent_profile_id && !underAgent
       ? (agentProfilesById.get(instance.agent_profile_id) ?? null)
       : null;
 
@@ -2198,7 +2231,7 @@ export function SidebarSessions({
                   {/* A session started from a saved agent wears that agent's
                       face instead of the generic provider mark (collab P1). */}
                   {rowAgentProfile ? (
-                    <PrincipalAvatar principal={agentPrincipal(rowAgentProfile)} size="2xs" />
+                    <PrincipalAvatar principal={agentPrincipal(rowAgentProfile)} size="xs" className="-mx-0.5 size-3.5 text-[11px]" />
                   ) : (
                     <AgentTypeIcon
                       agentTypeName={instance.agent_type_name ?? null}
@@ -2355,6 +2388,7 @@ export function SidebarSessions({
     recentInstances,
     stopAllWork,
     started,
+    agentProfilesById,
   ]);
 
   const renderSessionTree = (instance: AgentInstanceResponse, place?: SessionRowOptions): ReactNode => {
@@ -2802,116 +2836,136 @@ export function SidebarSessions({
   return (
     <>
       <div className="flex-1 flex flex-col min-h-0">
-        <div className="pl-4 pr-1.5 pt-1 pb-1 flex items-center justify-between">
-          <span className="text-xs font-light text-muted-foreground/70">
-            Workspaces
-          </span>
-          <div className="flex items-center gap-0.5">
-            <button
-              type="button"
-              title="Kanban"
-              aria-label="Kanban"
-              onClick={() => go('/dashboard/kanban')}
-              className={cn(
-                'flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-muted-foreground/70 transition-colors hover:bg-foreground/[0.06] dark:hover:bg-foreground/10 hover:text-foreground',
-                pathname === '/dashboard/kanban' && ITEM_SELECTED,
-              )}
-            >
-              <Kanban className="h-3.5 w-3.5" />
-            </button>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <button
-                  type="button"
-                  title="View options"
-                  aria-label="View options"
-                  className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-muted-foreground/70 transition-colors hover:bg-foreground/[0.06] dark:hover:bg-foreground/10 hover:text-foreground"
-                >
-                  <ListFilter className="h-3.5 w-3.5" />
-                </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent
-                align="end"
-                className="w-48 border-menu-border bg-menu-elevated font-mono text-[11px]"
-              >
-                <FilterSubRow
-                  label="Group by"
-                  value={GROUP_BY_OPTIONS.find((o) => o.value === groupBy)?.label ?? 'Project'}
-                >
-                  {GROUP_BY_OPTIONS.map(({ value, label }) => (
-                    <FilterOptionItem
-                      key={value}
-                      label={label}
-                      selected={groupBy === value}
-                      onSelect={() => handleSetGroupBy(value)}
-                    />
-                  ))}
-                </FilterSubRow>
-                {/* Worktree is a sub-dimension of project, so it only appears
-                    where it does anything; Machines is always offered. */}
-                <FilterSubRow label="Display">
-                  {enableWorktrees && groupBy === 'project' && (
-                    <FilterOptionItem
-                      label="Worktrees"
-                      selected={displayWorktrees}
-                      onSelect={() => handleSetDisplayWorktrees(!displayWorktrees)}
-                      keepOpen
-                    />
-                  )}
-                  <FilterOptionItem
-                    label="Machines"
-                    selected={displayMachines}
-                    onSelect={() => handleSetDisplayMachines(!displayMachines)}
-                    keepOpen
-                  />
-                </FilterSubRow>
-                <DropdownMenuSeparator />
-                <FilterSubRow
-                  label="Status"
-                  value={STATUS_FILTER_OPTIONS.find((o) => o.value === statusFilter)?.label ?? 'All'}
-                >
-                  {STATUS_FILTER_OPTIONS.map(({ value, label }) => (
-                    <FilterOptionItem
-                      key={value}
-                      label={label}
-                      selected={statusFilter === value}
-                      onSelect={() => handleSetStatusFilter(value)}
-                    />
-                  ))}
-                </FilterSubRow>
-                <FilterSubRow label="Agent" value={agentFilter === 'all' ? 'All' : agentFilter}>
-                  <FilterOptionItem
-                    label="All"
-                    selected={agentFilter === 'all'}
-                    onSelect={() => handleSetAgentFilter('all')}
-                  />
-                  {agentNames.map((name) => (
-                    <FilterOptionItem
-                      key={name}
-                      label={name}
-                      selected={agentFilter === name}
-                      onSelect={() => handleSetAgentFilter(name)}
-                    />
-                  ))}
-                </FilterSubRow>
-              </DropdownMenuContent>
-            </DropdownMenu>
-            <button
-              type="button"
-              title="New session"
-              aria-label="New session"
-              onClick={() => go('/dashboard/sessions/new')}
-              className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-muted-foreground/70 transition-colors hover:bg-foreground/[0.06] dark:hover:bg-foreground/10 hover:text-foreground"
-            >
-              <Plus className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        </div>
         <div
           ref={scrollContainerRef}
           className="flex-1 overflow-y-auto pl-2 pr-0.5 custom-scrollbar"
           onScroll={enableInfiniteScroll ? handleSessionListScroll : undefined}
         >
+          <SidebarAgents
+            rows={agents}
+            loadingSessions={isLoadingFirst}
+            selectedSessionId={selectedInstanceId}
+            selectedAgentId={pathname?.match(/^\/dashboard\/agents\/([^/]+)\/chat$/)?.[1] ?? null}
+            now={livenessNow}
+            isCollapsed={(key, byDefault) => isRowCollapsed(collapseOverrides, key, byDefault)}
+            onToggle={toggleRow}
+            onOpen={openAgent}
+            onNewChat={startAgentChat}
+            onEdit={(profile) => go(`/dashboard/agents?agent=${profile.id}`)}
+            onNewAgent={() => setCreatingAgent(true)}
+            renderSession={(session) =>
+              renderSession(session, {
+                underStarter: true,
+                underAgent: true,
+                folderLabel: placeUnderAgent(session, projectsById),
+              })
+            }
+          />
+          <div className="sticky top-0 z-10 flex items-center justify-between bg-surface-nav py-1 pl-2 pr-1">
+            <span className="text-xs font-light text-muted-foreground/70">
+              Workspaces
+            </span>
+            <div className="flex items-center gap-0.5">
+              <button
+                type="button"
+                title="Kanban"
+                aria-label="Kanban"
+                onClick={() => go('/dashboard/kanban')}
+                className={cn(
+                  'flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-muted-foreground/70 transition-colors hover:bg-foreground/[0.06] dark:hover:bg-foreground/10 hover:text-foreground',
+                  pathname === '/dashboard/kanban' && ITEM_SELECTED,
+                )}
+              >
+                <Kanban className="h-3.5 w-3.5" />
+              </button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    title="View options"
+                    aria-label="View options"
+                    className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-muted-foreground/70 transition-colors hover:bg-foreground/[0.06] dark:hover:bg-foreground/10 hover:text-foreground"
+                  >
+                    <ListFilter className="h-3.5 w-3.5" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent
+                  align="end"
+                  className="w-48 border-menu-border bg-menu-elevated font-mono text-[11px]"
+                >
+                  <FilterSubRow
+                    label="Group by"
+                    value={GROUP_BY_OPTIONS.find((o) => o.value === groupBy)?.label ?? 'Project'}
+                  >
+                    {GROUP_BY_OPTIONS.map(({ value, label }) => (
+                      <FilterOptionItem
+                        key={value}
+                        label={label}
+                        selected={groupBy === value}
+                        onSelect={() => handleSetGroupBy(value)}
+                      />
+                    ))}
+                  </FilterSubRow>
+                  {/* Worktree is a sub-dimension of project, so it only appears
+                      where it does anything; Machines is always offered. */}
+                  <FilterSubRow label="Display">
+                    {enableWorktrees && groupBy === 'project' && (
+                      <FilterOptionItem
+                        label="Worktrees"
+                        selected={displayWorktrees}
+                        onSelect={() => handleSetDisplayWorktrees(!displayWorktrees)}
+                        keepOpen
+                      />
+                    )}
+                    <FilterOptionItem
+                      label="Machines"
+                      selected={displayMachines}
+                      onSelect={() => handleSetDisplayMachines(!displayMachines)}
+                      keepOpen
+                    />
+                  </FilterSubRow>
+                  <DropdownMenuSeparator />
+                  <FilterSubRow
+                    label="Status"
+                    value={STATUS_FILTER_OPTIONS.find((o) => o.value === statusFilter)?.label ?? 'All'}
+                  >
+                    {STATUS_FILTER_OPTIONS.map(({ value, label }) => (
+                      <FilterOptionItem
+                        key={value}
+                        label={label}
+                        selected={statusFilter === value}
+                        onSelect={() => handleSetStatusFilter(value)}
+                      />
+                    ))}
+                  </FilterSubRow>
+                  <FilterSubRow label="Agent" value={agentFilter === 'all' ? 'All' : agentFilter}>
+                    <FilterOptionItem
+                      label="All"
+                      selected={agentFilter === 'all'}
+                      onSelect={() => handleSetAgentFilter('all')}
+                    />
+                    {agentNames.map((name) => (
+                      <FilterOptionItem
+                        key={name}
+                        label={name}
+                        selected={agentFilter === name}
+                        onSelect={() => handleSetAgentFilter(name)}
+                      />
+                    ))}
+                  </FilterSubRow>
+                </DropdownMenuContent>
+              </DropdownMenu>
+              <button
+                type="button"
+                title="New session"
+                aria-label="New session"
+                onClick={() => go('/dashboard/sessions/new')}
+                className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-muted-foreground/70 transition-colors hover:bg-foreground/[0.06] dark:hover:bg-foreground/10 hover:text-foreground"
+              >
+                <Plus className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
           {isLoadingFirst ? (
             <div className="px-2 py-4 space-y-3 animate-pulse">
               {Array.from({ length: 5 }).map((_, index) => (
@@ -2923,7 +2977,7 @@ export function SidebarSessions({
                 </div>
               ))}
             </div>
-          ) : recentInstances.length === 0 &&
+          ) : workspaces.length === 0 &&
             teamByProject.size === 0 &&
             !renderLayout.some((entry) => entry.empty) ? (
             <div className="flex flex-col items-center px-4 pt-10 pb-4 text-center">
@@ -3047,6 +3101,11 @@ export function SidebarSessions({
         sessionId={deleteDialog.sessionId}
         sessionName={deleteDialog.sessionName}
         onDelete={(id) => void handleDelete(id)}
+      />
+      <NewAgentDialog
+        open={creatingAgent}
+        onOpenChange={setCreatingAgent}
+        onCreated={(profile) => go(agentChatPath(profile))}
       />
       <ShareLinkDialog
         open={shareTarget !== null}

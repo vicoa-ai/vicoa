@@ -56,6 +56,33 @@ describe('computeTurnFolds', () => {
     expect(computeTurnFolds(items, { lastTurnLive: false }).map((fold) => fold.key)).toEqual(['fold-u1', 'fold-u2']);
   });
 
+  it("keeps Vicoa's own lines in view, and the answer before one", () => {
+    const answer = agent('a1', 'The release goes out from the main branch. '.repeat(8));
+    const items = build([
+      user('u1'),
+      tool('t1', '/a'),
+      answer,
+      agent('m1', 'Remembered: x', {
+        message_metadata: { agent_memory: { action: 'remember', line: 'x', revision: 1, agent_profile_id: 'p1' } },
+      }),
+      agent('a2', 'I wrote that down.'),
+    ]);
+    expect(computeTurnFolds(items, { lastTurnLive: false })[0].hiddenKeys).toEqual(['tools-t1']);
+  });
+
+  it("does not take a scheduled run's result for the reply to an earlier prompt", () => {
+    const report = { message_metadata: { agent_report: { session_id: 's1', title: 'PR check' } } };
+    const items = build([
+      user('u1'),
+      tool('t1', '/a'),
+      agent('a1', 'Done.'),
+      agent('r1', 'Two PRs need you.', report),
+      agent('r2', 'None need you.', report),
+    ]);
+    const [fold] = computeTurnFolds(items, { lastTurnLive: false });
+    expect([fold.lastReplyKey, fold.hiddenKeys]).toEqual(['a1', ['tools-t1']]);
+  });
+
   describe('a turn the user stopped', () => {
     const STOP = 'Stop current task. {"type":"control","setting":"interrupt"}';
     const MODEL = 'Change the model to opus. {"type":"control","setting":"model","value":"opus"}';

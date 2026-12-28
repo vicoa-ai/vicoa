@@ -57,6 +57,10 @@ export interface WorkspaceApi {
   /** The side panel is on screen, and showing or putting it away. */
   sideShown: boolean;
   toggleSide: () => void;
+  /** A new chat to write, where chats go, or with `here` in the group itself.
+   *  In an agent's own folder it opens beside the agent's chat, which keeps the
+   *  middle to itself. */
+  newChat: (fromGroupId: string, opts?: { here?: boolean }) => void;
   /** "Start session" on a task: a new chat with the task (and the sub-tasks
    *  chosen to ride along) picked, from the group it was asked in. */
   startTaskSession: (taskId: string, subtaskIds: string[], fromGroupId: string) => void;

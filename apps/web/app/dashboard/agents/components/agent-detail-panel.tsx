@@ -15,8 +15,11 @@
  */
 
 import { useMemo, useState } from 'react';
-import { Layers, Loader2, Trash2, X } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { CirclePlay, Laptop, Layers, Loader2, MessageCircle, NotebookPen, Pause, Trash2, X } from 'lucide-react';
 
+import { AgentMemoryDialog } from '@/components/dashboard/agent-memory-pane';
+import type { AgentLook } from '@/components/dashboard/agent-look-picker';
 import { AvatarEditor } from '@/components/dashboard/avatar-editor';
 import { SessionConfigEditor } from '@/components/dashboard/session-config-editor';
 import { ChipDropdown, TickItem } from '@/components/dashboard/session-config-dropdown';
@@ -42,8 +45,13 @@ import type {
   TeamSummary,
   getBackendAPI,
 } from '@/lib/backend-api';
+import { agentBackground, agentCharacter } from '@/lib/agent-characters';
+import { agentChatPath } from '@/lib/agent-chat-paths';
+import { setAgentPaused } from '@/lib/agent-pause';
+import { machineDisplayName } from '@/lib/machine-display';
 import { canManageTeam } from '@/lib/team-settings';
-import { agentPrincipal } from '@/lib/use-agent-profiles';
+import { useMachines } from '@/lib/use-machines';
+import { agentPrincipal, memoryLines } from '@/lib/use-agent-profiles';
 import { FieldGroup } from '../../automation/components/field-row';
 import { RunHistorySection } from './run-history-section';
 
@@ -59,6 +67,13 @@ function toSessionConfig(profile: AgentProfile, catalog: AgentCatalog): SessionC
     catalog,
     { keepUnlistedModel: true },
   );
+}
+
+/** Null while a photo or an emoji covers the drawn character. */
+function lookOf(profile: AgentProfile): AgentLook | null {
+  if (profile.avatar_image_uri || profile.emoji) return null;
+  const character = agentCharacter(profile.id, profile.character);
+  return { character: character.id, background: agentBackground(character, profile.color) };
 }
 
 const PERSONAL_OWNER = '__personal__';
@@ -112,6 +127,18 @@ export function AgentDetailPanel({
   const save = (input: AgentProfileInput) =>
     commit(() => api.updateAgentProfile(profile.id, input));
 
+  const pickLook = ({ character, background }: AgentLook) =>
+    commit(async () => {
+      if (profile.avatar_image_uri) await api.deleteAgentProfileAvatar(profile.id);
+      return api.updateAgentProfile(profile.id, { character, color: background, emoji: null });
+    });
+
+  const router = useRouter();
+  const [memoryOpen, setMemoryOpen] = useState(false);
+  const { machines } = useMachines();
+  const machine = machines?.find((m) => m.machine_id === profile.default_machine_id);
+  const paused = !!profile.paused_at;
+
   const editable = profile.can_edit !== false;
   const ownerTeam = profile.team_id ? (teams?.find((t) => t.id === profile.team_id) ?? null) : null;
   // Where an editable agent can live: your own list, or a team you run.
@@ -129,11 +156,30 @@ export function AgentDetailPanel({
               <Loader2 className="h-3 w-3 animate-spin" /> Saving…
             </span>
           )}
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-7 cursor-pointer gap-1 text-xs"
+            onClick={() => router.push(agentChatPath(profile))}
+          >
+            <MessageCircle className="size-3.5" />
+            Chat
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-7 cursor-pointer gap-1 text-xs"
+            title={paused ? undefined : 'Its schedule and tasks wait until you resume it'}
+            onClick={() => void setAgentPaused(profile, !paused)}
+          >
+            {paused ? <CirclePlay className="size-3.5" /> : <Pause className="size-3.5" />}
+            {paused ? 'Resume' : 'Pause'}
+          </Button>
           {editable && (
             <Button
               variant="ghost"
               size="sm"
-              className="h-7 gap-1 text-xs"
+              className="h-7 cursor-pointer gap-1 text-xs"
               onClick={() => onDelete(profile)}
             >
               <Trash2 className="size-3.5" />
@@ -168,6 +214,8 @@ export function AgentDetailPanel({
               onRemoveImage={() => commit(() => api.deleteAgentProfileAvatar(profile.id))}
               onSetEmoji={(emoji) => save({ emoji })}
               onClearEmoji={() => save({ emoji: null })}
+              look={lookOf(profile)}
+              onPickLook={pickLook}
             />
           ) : (
             <PrincipalAvatar principal={agentPrincipal(profile)} size="lg" />
@@ -219,6 +267,37 @@ export function AgentDetailPanel({
                 })
               }
             />
+            {!profile.team_id && machines && machines.length > 0 && (
+              <ChipDropdown
+                title="Computer for a new chat"
+                disabled={!editable}
+                side="bottom"
+                contentClassName="w-56"
+                chip={
+                  <>
+                    <Laptop className="size-3 shrink-0 text-muted-foreground" />
+                    <span className="min-w-0 truncate">
+                      {machine ? machineDisplayName(machine) : 'Any computer'}
+                    </span>
+                  </>
+                }
+              >
+                {(close) =>
+                  machines.map((option) => (
+                    <TickItem
+                      key={option.machine_id}
+                      label={machineDisplayName(option)}
+                      isSelected={option.machine_id === profile.default_machine_id}
+                      isPending={false}
+                      onClick={() => {
+                        close();
+                        void save({ default_machine_id: option.machine_id });
+                      }}
+                    />
+                  ))
+                }
+              </ChipDropdown>
+            )}
             <ChipDropdown
               title="Task sessions at once"
               disabled={!editable}
@@ -271,6 +350,25 @@ export function AgentDetailPanel({
                 void save({ system_prompt: systemPrompt.trim() || null });
               }
             }}
+          />
+        </div>
+
+        <div className="space-y-1.5">
+          <Label>Memory</Label>
+          <button
+            type="button"
+            onClick={() => setMemoryOpen(true)}
+            className="flex w-full cursor-pointer items-center gap-2 rounded-md border border-border bg-background px-3 py-2 text-left text-xs transition-colors hover:bg-foreground/[0.04]"
+          >
+            <NotebookPen className="size-3.5 shrink-0 text-muted-foreground" />
+            What it wrote down for later
+            <span className="ml-auto text-muted-foreground">{memoryLines(profile)}</span>
+          </button>
+          <AgentMemoryDialog
+            profile={profile}
+            open={memoryOpen}
+            onOpenChange={setMemoryOpen}
+            onAsked={(sessionId) => router.push(`/dashboard/sessions/${sessionId}`)}
           />
         </div>
 

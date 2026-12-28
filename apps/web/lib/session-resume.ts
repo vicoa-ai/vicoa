@@ -24,6 +24,9 @@ import {
 
 /** The agent's own conversation handle, recorded by the previous run. */
 export interface AgentSessionHandles {
+  /** Set once an agent's chat started fresh; until then a Claude session's id
+   *  is the instance id. */
+  claude_session_id?: string | null;
   /** codex `thread/resume` */
   codex_thread_id?: string | null;
   /** ACP `session/load` */
@@ -272,6 +275,7 @@ export function agentSessionHandle(
   const meta = instance.instance_metadata;
   if (!meta) return undefined;
   return (
+    meta.claude_session_id ??
     meta.codex_thread_id ??
     meta.acp_session_id ??
     meta.pi_session_id ??
@@ -296,18 +300,25 @@ export function agentSessionHandle(
 export function resumeSpawnMetadata(
   instance: ResumableInstance
 ): Record<string, unknown> {
-  const cfg = instance.session_config ?? {};
+  return toSpawnMetadata(storedSessionConfig(resumeAgentSlug(instance), instance.session_config));
+}
+
+/** A config as a session row or a saved agent stores it. */
+export function storedSessionConfig(
+  agent: string,
+  stored: Record<string, unknown> | null | undefined
+): SessionConfig {
+  const cfg = stored ?? {};
   const str = (v: unknown): string | undefined =>
     typeof v === 'string' && v.trim() ? v : undefined;
-  const config: SessionConfig = {
-    agent: resumeAgentSlug(instance),
+  return {
+    agent,
     model: str(cfg.model),
     thinking_effort: str(cfg.thinking_effort),
     reasoning_effort: str(cfg.reasoning_effort),
     permission_mode: str(cfg.permission_mode),
     opencode_mode: str(cfg.opencode_mode),
   };
-  return toSpawnMetadata(config);
 }
 
 export interface ResumeResult {
@@ -333,6 +344,22 @@ export async function resumeSession(
   instance: ResumableInstance,
   options: { prompt?: string } = {}
 ): Promise<ResumeResult> {
+  return relaunch(instance, { ...options, fresh: false });
+}
+
+/**
+ * Relaunch an agent's chat with an empty context, in the same session. The
+ * server hands the new conversation what it needs to carry on: the agent's
+ * memory, the last messages and what is still open. A running agent is replaced.
+ */
+export async function startFresh(instance: ResumableInstance): Promise<void> {
+  await relaunch(instance, { fresh: true });
+}
+
+async function relaunch(
+  instance: ResumableInstance,
+  options: { prompt?: string; fresh: boolean }
+): Promise<ResumeResult> {
   if (!instance.machine_id || !instance.project) {
     throw new Error('Session cannot be resumed: missing machine or folder');
   }
@@ -348,6 +375,7 @@ export async function resumeSession(
     resume: {
       agent_instance_id: instance.id,
       agent_session_id: handle,
+      ...(options.fresh ? { fresh: true } : {}),
     },
     ...(Object.keys(metadata).length > 0 ? { metadata } : {}),
   });

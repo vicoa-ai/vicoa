@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { AgentInstanceResponse } from '@/lib/backend-api';
 import {
+  asksUser,
   awaitsUser,
   folderApart,
   groupStartedSessions,
@@ -36,6 +37,13 @@ const ids = (sessions: readonly AgentInstanceResponse[]) => sessions.map((s) => 
 
 describe('groupStartedSessions', () => {
   const at = (minute: number) => ({ started_at: `2026-01-01T00:0${minute}:00.000Z` });
+
+  it('leaves out what is drawn elsewhere, but not what that started', () => {
+    const sessions = [session('away'), session('closed', 'away', { status: 'COMPLETED' }), session('here')];
+    const started = groupStartedSessions(sessions, new Set(['away']));
+    expect(ids(started.own(sessions))).toEqual(['closed', 'here']);
+    expect(ids(started.drawn(sessions))).toEqual(['closed', 'here']);
+  });
 
   it('puts a whole chain under the first, in the order they began', () => {
     const sessions = [
@@ -156,5 +164,14 @@ describe('hasWorkToStop', () => {
     const gone = session('child', 'starter', { live_state: 'agent_stopped' });
     expect(hasWorkToStop('starter', [starter, asking])).toBe(true);
     expect(hasWorkToStop('starter', [starter, gone])).toBe(false);
+  });
+});
+
+describe('asksUser', () => {
+  it('is about a question, not a turn that merely ended', () => {
+    const open = { instance_metadata: { open_prompt: 'm1' } };
+    expect(asksUser(session('asked', null, { ...open, status: 'AWAITING_INPUT' }))).toBe(true);
+    expect(asksUser(session('ended', null, { status: 'AWAITING_INPUT' }))).toBe(false);
+    expect(asksUser(session('answered', null, { ...open, status: 'ACTIVE' }))).toBe(false);
   });
 });

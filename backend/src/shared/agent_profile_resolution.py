@@ -29,6 +29,7 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from protocol.agent_catalog import normalize_session_config
+from shared.agent_instructions import agent_instructions
 from shared.database.agent_profile_models import AgentProfile
 from shared.database.collab_models import TeamMember
 
@@ -62,6 +63,8 @@ class ResolvedAgentConfig:
     """What an automation will actually spawn with."""
 
     session_config: dict
+    #: The agent's instructions with its memory (`shared/agent_instructions.py`),
+    #: not only the text its owner wrote.
     system_prompt: str | None
     #: True when the live profile was used; False when we fell back to the
     #: stored snapshot (profile missing or archived). Callers use it to decide
@@ -75,23 +78,27 @@ def resolve_automation_config(
     *,
     agent_profile_id: UUID | None,
     session_config: dict | None,
-    owner_id: UUID | None = None,
+    owner_id: UUID,
+    session_id: UUID | None = None,
+    scheduled: bool = False,
 ) -> ResolvedAgentConfig:
     """Prefer the referenced profile; fall back to the stored snapshot.
 
-    `owner_id` is the automation's owner: with it, a profile they can no
-    longer use (a team agent after they left the team) falls back to the
-    snapshot exactly like an archived one does."""
+    `owner_id` is the automation's owner: a profile they can no longer use (a
+    team agent after they left the team) falls back to the snapshot exactly
+    like an archived one does. `session_id` and `scheduled` say which session
+    the instructions are for (`agent_instructions`)."""
     fallback = dict(session_config or {})
     if agent_profile_id is None:
         return ResolvedAgentConfig(
             session_config=fallback, system_prompt=None, from_profile=False
         )
 
-    stmt = select(AgentProfile).where(AgentProfile.id == agent_profile_id)
-    if owner_id is not None:
-        stmt = stmt.where(usable_profile_filter(owner_id))
-    profile = db.execute(stmt).scalar_one_or_none()
+    profile = db.execute(
+        select(AgentProfile).where(
+            AgentProfile.id == agent_profile_id, usable_profile_filter(owner_id)
+        )
+    ).scalar_one_or_none()
     if profile is None or profile.is_archived:
         # Deleting a profile already NULLs the FK (ON DELETE SET NULL), so in
         # practice this is the archived (or no-longer-usable) case — but a row
@@ -103,6 +110,8 @@ def resolve_automation_config(
 
     return ResolvedAgentConfig(
         session_config=normalize_session_config(profile.config, profile.agent),
-        system_prompt=(profile.system_prompt or None),
+        system_prompt=agent_instructions(
+            db, owner_id, profile, session_id=session_id, scheduled=scheduled
+        ),
         from_profile=True,
     )

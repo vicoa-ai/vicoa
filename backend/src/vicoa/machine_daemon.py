@@ -62,6 +62,7 @@ from vicoa.terminal.host_client import create_terminal_backend
 from vicoa.terminal.pty_types import TerminalBackend
 from requests.exceptions import HTTPError, RequestException, Timeout
 
+from protocol.agent_chat import FRESH_PARAM, START_FRESH_CAPABILITY
 from protocol.agent_switch import (
     TAKE_OVER_METHOD,
     TAKE_OVER_TOKEN_ENV,
@@ -130,6 +131,9 @@ DEFAULT_HEARTBEAT_INTERVAL_SECONDS = 30
 # stay under the server's 30s RPC timeout (shared/websocket/rpc.py), or a slow
 # but successful spawn reads as a timeout to the caller.
 REGISTRATION_WAIT_SECONDS = 24.0
+# For a running agent to end by itself when its session starts afresh, before
+# it is killed. Counts towards the same RPC.
+STOP_FOR_FRESH_SECONDS = 5.0
 REQUEST_TIMEOUT_SECONDS = 15
 MACHINE_LIMIT_ANSWER_TIMEOUT_SECONDS = 5.0
 
@@ -1184,6 +1188,8 @@ class MachineDaemon:
         self._pty_coalescer: Optional[TerminalOutputCoalescer] = None
         self._terminal_lock = Lock()
         self._active_request_ids: set[str] = set()
+        #: Agents stopped so that another can serve their session.
+        self._replaced_pids: set[int] = set()
         self._active_request_ids_lock = Lock()
         self._spawn_executor = ThreadPoolExecutor(
             max_workers=4, thread_name_prefix="spawn"
@@ -1546,6 +1552,10 @@ class MachineDaemon:
         flag the agent would spawn with none of its instructions while the UI
         went on showing the profile's name — the user would just experience it
         as "this agent doesn't listen".
+
+        `start-fresh` tells the server that `spawn-session` takes `resume.fresh`:
+        stop the session's agent if it is running and launch it without its
+        earlier conversation. An old daemon would keep the running one.
         """
         return [
             "worktree",
@@ -1572,6 +1582,7 @@ class MachineDaemon:
             *(["agent-install"] if has_build_for_this_host() else []),
             SYSTEM_PROMPT_CAPABILITY,
             WORKTREE_REQUEST_CAPABILITY,
+            START_FRESH_CAPABILITY,
         ]
 
     def register_machine(self) -> MachineRegistration:
@@ -1868,10 +1879,11 @@ class MachineDaemon:
     # Session launching
     # ------------------------------------------------------------------
     #: Per-agent flag carrying the agent's *own* conversation handle, as
-    #: distinct from the Vicoa instance id. Claude needs none: Vicoa pins its
-    #: session id to the instance id at first launch, so `--resume <instance>`
-    #: already names the transcript.
+    #: distinct from the Vicoa instance id. Claude seldom has one: Vicoa pins
+    #: its session id to the instance id at first launch, so `--resume
+    #: <instance>` already names the transcript, until the session starts afresh.
     _AGENT_SESSION_FLAG: dict[str, str] = {
+        "claude": "--claude-session-id",
         "codex": "--codex-thread-id",
         "opencode": "--acp-session-id",
         # pi/omp only ever *resolve* a session id they issued themselves, so
@@ -1905,6 +1917,22 @@ class MachineDaemon:
         except Exception:
             logger.debug("running-agent scan failed", exc_info=True)
             return False
+
+    def _stop_session_process(self, instance_id: str) -> None:
+        """Stop the agent serving this instance, so another can take over.
+
+        Raises when it won't go: two agents on one instance would both answer.
+        """
+        from vicoa.agent_processes import list_running_agents, stop_pid
+
+        for agent in list_running_agents():
+            if agent.session_id != instance_id:
+                continue
+            self._replaced_pids.add(agent.pid)
+            stopped, reason = stop_pid(agent.pid, timeout=STOP_FOR_FRESH_SECONDS)
+            if not stopped:
+                self._replaced_pids.discard(agent.pid)
+                raise RuntimeError(f"Couldn't stop the running agent: {reason}")
 
     def _resume_args(
         self,
@@ -2788,6 +2816,8 @@ class MachineDaemon:
         process: subprocess.Popen[Any],
     ) -> None:
         """Monitor a running headless process and report its completion status."""
+        # Left from a process that had the same pid.
+        self._replaced_pids.discard(process.pid)
         try:
             return_code: int | None = None
             try:
@@ -2844,9 +2874,12 @@ class MachineDaemon:
                     if return_code is not None and return_code < 0
                     else "FAILED"
                 )
-                self._update_instance_status(session_id, fallback_status)
+                # Another agent is taking over this instance.
+                if process.pid not in self._replaced_pids:
+                    self._update_instance_status(session_id, fallback_status)
         finally:
             self._active_request_ids.discard(request_id)
+            self._replaced_pids.discard(process.pid)
 
     # ------------------------------------------------------------------
     # Remote terminal (pty-* over the cloud relay)
@@ -4065,6 +4098,7 @@ class MachineDaemon:
             resume = params.get("resume")
             resume_instance_id: str | None = None
             resume_agent_session_id: str | None = None
+            starts_fresh = False
             if isinstance(resume, dict):
                 raw_instance = resume.get("agent_instance_id")
                 if isinstance(raw_instance, str) and raw_instance.strip():
@@ -4074,6 +4108,7 @@ class MachineDaemon:
                     resume_agent_session_id = raw_agent_session.strip()
                 if resume_instance_id is None:
                     raise ValueError("resume requires agent_instance_id")
+                starts_fresh = resume.get(FRESH_PARAM) is True
 
                 # Archiving a session doesn't kill its agent (the archive
                 # signal now stops the wrapper, but a resume can still race it,
@@ -4082,7 +4117,9 @@ class MachineDaemon:
                 # — that would attach two wrappers to the same instance and
                 # every user message would get answered twice. Instead reopen
                 # the row and hand the caller back the running session.
-                if self._session_process_is_running(resume_instance_id):
+                if not starts_fresh and self._session_process_is_running(
+                    resume_instance_id
+                ):
                     logger.info(
                         "resume: session %s already has a running agent; "
                         "reopening instead of spawning a duplicate",
@@ -4131,6 +4168,9 @@ class MachineDaemon:
             if install_error:
                 self._note_agent_missing(normalized_agent)
                 raise _SpawnRefused(SpawnFailure("not_installed", install_error))
+
+            if resume_instance_id is not None and starts_fresh:
+                self._stop_session_process(resume_instance_id)
 
             # `title`: a title the spawn brings for its session (a task
             # session is titled after its task), handed to the registration so

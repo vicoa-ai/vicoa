@@ -2,10 +2,10 @@
 
 /**
  * Visibility preferences for the sidebar's fixed rows: the nav rows at the top
- * (New Session, Tasks, Automations, Agents, Skills, Search) and the plan-usage
+ * (New Session, Tasks, Automations, Skills, Search) and the plan-usage
  * row above the account (Usage). Not everyone uses all of them, so each can be
- * hidden from Settings → Appearance; the session list between them is always
- * shown.
+ * hidden from Settings → Appearance; the agents and sessions between them are
+ * always shown.
  *
  * Stored as the list of *hidden* ids, so a row added later shows up for existing
  * users. An absent key means "never chose" and the defaults apply; showing every
@@ -26,7 +26,6 @@ export type SidebarNavItemId =
   | 'new-session'
   | 'tasks'
   | 'automations'
-  | 'agents'
   | 'skills'
   | 'search'
   | 'usage';
@@ -40,7 +39,6 @@ export const SIDEBAR_NAV_ITEMS: ReadonlyArray<{
   { id: 'new-session', label: 'New Session', description: 'Start a session from the sidebar' },
   { id: 'tasks', label: 'Tasks', description: 'Your task backlog' },
   { id: 'automations', label: 'Automations', description: 'Scheduled agent runs' },
-  { id: 'agents', label: 'Agents', description: 'Saved agent presets' },
   { id: 'skills', label: 'Skills', description: 'Agent skills installed on your machines' },
   { id: 'search', label: 'Search', description: 'Search sessions, tasks and automations' },
   { id: 'usage', label: 'Usage', description: 'Plan limits of the agents on your machines' },
@@ -49,7 +47,7 @@ export const SIDEBAR_NAV_ITEMS: ReadonlyArray<{
 const KNOWN_IDS = new Set<string>(SIDEBAR_NAV_ITEMS.map((item) => item.id));
 
 /** Rows that start hidden: for people who already know they want them. */
-export const DEFAULT_HIDDEN_NAV_ITEMS: ReadonlyArray<SidebarNavItemId> = ['agents', 'skills'];
+export const DEFAULT_HIDDEN_NAV_ITEMS: ReadonlyArray<SidebarNavItemId> = ['skills'];
 
 export function isSidebarNavItemHiddenByDefault(id: SidebarNavItemId): boolean {
   return DEFAULT_HIDDEN_NAV_ITEMS.includes(id);

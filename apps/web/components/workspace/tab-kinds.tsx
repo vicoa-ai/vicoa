@@ -7,6 +7,7 @@ import {
   Files as FilesIcon,
   ListTodo,
   MessageCircle,
+  NotebookPen,
   Pin,
   Terminal as TerminalIcon,
 } from 'lucide-react';
@@ -31,12 +32,14 @@ import {
   ChatTabBody,
   FilesTabBody,
   FileTabBody,
+  MemoryTabBody,
   SessionTabBody,
   TaskTabBody,
   TerminalTabBody,
 } from './tab-bodies';
 import { TasksTabBody } from './tasks-tab';
 import { useSessionLabel } from './use-session-label';
+import { useWorkspaceAgent } from './use-workspace-agent';
 import { useWorkspace } from './workspace-context';
 
 export interface TabBodyProps {
@@ -66,6 +69,15 @@ const ICON = 'h-3.5 w-3.5 shrink-0 text-muted-foreground';
 function ChatLabel({ tab, titleMode }: TabLabelProps) {
   const instanceId = tab.ref.kind === 'chat' || tab.ref.kind === 'session' ? tab.ref.instanceId : '';
   const { title, agentTypeName, profile, pinned, working, unread } = useSessionLabel(instanceId);
+  if (profile?.chat_session_id === instanceId) {
+    return (
+      <>
+        <PrincipalAvatar principal={agentPrincipal(profile)} size="xs" className={titleMode ? 'size-[18px]' : undefined} />
+        <span className={cn('min-w-0 truncate', tab.preview && 'italic')}>{profile.name}</span>
+        {!titleMode && <SessionMarks working={working} unread={unread} />}
+      </>
+    );
+  }
   return (
     <>
       {profile ? (
@@ -86,9 +98,10 @@ function ChatLabel({ tab, titleMode }: TabLabelProps) {
 }
 
 function NewChatLabel() {
+  const { agent } = useWorkspaceAgent();
   return (
     <>
-      <MessageCircle className={ICON} />
+      {agent ? <PrincipalAvatar principal={agentPrincipal(agent)} size="xs" /> : <MessageCircle className={ICON} />}
       <span className="min-w-0 truncate">New chat</span>
     </>
   );
@@ -165,6 +178,15 @@ function HistoryLabel() {
   );
 }
 
+function MemoryLabel() {
+  return (
+    <>
+      <NotebookPen className={ICON} />
+      <span className="min-w-0 truncate">Memory</span>
+    </>
+  );
+}
+
 function LocalSessionLabel({ tab }: TabLabelProps) {
   if (tab.ref.kind !== 'local-session') return null;
   return (
@@ -211,6 +233,7 @@ export const TAB_KINDS: Record<TabKind, TabKindDef> = {
   automation: { Label: AutomationLabel, Body: AutomationTabBody },
   session: { Label: ChatLabel, Body: SessionTabBody },
   history: { Label: HistoryLabel, Body: HistoryTabBody },
+  memory: { Label: MemoryLabel, Body: MemoryTabBody },
   'local-session': { Label: LocalSessionLabel, Body: LocalSessionTabBody },
 };
 

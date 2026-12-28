@@ -13,10 +13,12 @@ import pytest
 from PIL import Image
 
 import shared.storage as storage_module
+from shared.agent_instructions import memory_brief
 from shared.agent_profile_resolution import resolve_automation_config
 from shared.database.agent_profile_models import AgentProfile
 from shared.database.automation_models import Automation
 from shared.database.models import Machine, User
+from shared.started_session_prompt import join_instructions
 
 
 def _png_bytes(color=(20, 120, 200)) -> bytes:
@@ -266,10 +268,13 @@ class TestAutomationReference:
             test_db,
             agent_profile_id=automation.agent_profile_id,
             session_config=automation.session_config,
+            owner_id=test_user.id,
         )
         assert resolved.from_profile is True
         assert resolved.session_config["model"] == "claude-opus-5"
-        assert resolved.system_prompt == "Refactor ruthlessly."
+        assert resolved.system_prompt == join_instructions(
+            "Refactor ruthlessly.", memory_brief(None)
+        )
 
     def test_archived_profile_falls_back_to_snapshot(self, test_db, test_user, machine):
         """The 3am run must still have something to spawn with."""
@@ -280,6 +285,7 @@ class TestAutomationReference:
             test_db,
             agent_profile_id=automation.agent_profile_id,
             session_config=automation.session_config,
+            owner_id=test_user.id,
         )
         assert resolved.from_profile is False
         assert resolved.session_config["model"] == "claude-haiku-4-5"
@@ -304,6 +310,7 @@ class TestAutomationReference:
             test_db,
             agent_profile_id=None,
             session_config=automation.session_config,
+            owner_id=test_user.id,
         )
         assert resolved.from_profile is False
         assert resolved.session_config["model"] == "claude-haiku-4-5"

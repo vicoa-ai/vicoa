@@ -42,7 +42,7 @@ export const PROJECT_AVATAR_PALETTE = [
 
 // String hash (hash*31 + charCode, unsigned), shared with the mobile app so
 // the mapping matches.
-function hashString(seed: string): number {
+export function hashString(seed: string): number {
   let hash = 0;
   for (const character of seed) {
     hash = (hash * 31 + character.charCodeAt(0)) >>> 0;

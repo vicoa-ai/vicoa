@@ -593,7 +593,9 @@ Rarely what a question is about, but worth knowing they exist:
 
 - `vicoa agent ls|add|rm` — saved agent profiles (provider + model + config +
   instructions) that `session start --agent-profile`, `automation create/update
-  --agent-profile` and the dashboard reuse.
+  --agent-profile` and the dashboard reuse. In a session that runs as one,
+  `vicoa agent remember|forget|memory` keep its memory and `vicoa agent report`
+  posts to its chat with the user (REFERENCE.md, `vicoa agent`).
 - `vicoa provider` — add and check the ACP coding agents this machine can run.
 - `vicoa plugin` — install and manage local Vicoa plugins (themes, sidebar,
   composer).

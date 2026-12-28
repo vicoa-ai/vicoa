@@ -627,6 +627,23 @@ vicoa label delete marketing ops             # asks first; --yes to skip
 
 `create` and `update --name` refuse a name another label already has, so `--label <name>` can never be ambiguous. Team labels are managed in the apps.
 
+## vicoa agent
+
+Your [agents](/docs/vicoa-features#agents): the ones you create in the app, with a name, instructions and a memory.
+
+| Command | What it does |
+|---|---|
+| `vicoa agent ls` | List your agents |
+| `vicoa agent add <name> --agent <id>` | Create one. `--model`, `--effort` and `--system-prompt` (text, or `@file`) set it up |
+| `vicoa agent rm <name>` | Delete one |
+| `vicoa agent memory` | Print an agent's memory |
+| `vicoa agent memory --rewrite -` | Replace it with what you pipe in. Add `--revision <N>`, the number `memory` printed, to keep lines added since |
+| `vicoa agent remember "<line>"` | Add a line, under a heading with `--section <heading>` |
+| `vicoa agent forget "<text>"` | Remove the line with this text in it |
+| `vicoa agent report -` | From one of an agent's sessions: post the result you pipe in to its chat with you |
+
+Agents run the memory commands themselves, from their own sessions. In a terminal, say which agent you mean with `--agent-profile <name>`.
+
 ## vicoa automation
 
 An automation is a saved **prompt + agent/model + machine/folder + schedule**. The server's scheduler fires it, spawning a real agent session at the scheduled time. These commands are **CRUD only** — there is no "run now"; to run something immediately, start a session directly instead.

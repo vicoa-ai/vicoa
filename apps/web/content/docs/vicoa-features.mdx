@@ -137,6 +137,48 @@ Open **Settings → Tasks** and pick what archiving does to a task:
 
 The setting is kept on the device you change it on, the browser or the desktop app, so set it on each one you use. The phone does not have it yet: archiving there leaves the task as it is. Deleting a worktree archives all of its sessions at once and never asks: with **Mark the task done** their tasks are closed, and otherwise they are left as they are.
 
+## Agents
+
+An agent of your own has a name, a face, instructions, and a memory. You talk to it in one chat that stays, instead of starting a new session each time, and it can start and follow other sessions for you.
+
+Agents are in the sidebar of the web app and the desktop app. The phone app does not show them there yet.
+
+### Create One
+
+Click **+** next to **Agents** in the sidebar, give it a name, and create it. The dialog already has a computer, a coding agent, a model and a permission mode picked, the ones you used last; change any of them there. A description and instructions are optional, and you can add them later under **Edit agent** in its `⋯` menu.
+
+Its chat opens with a first message from the agent. Answer it and it starts working, in a folder of its own on that computer (`~/vicoa/agents/<name>`). To have it work in one of your projects, ask: it starts a session there.
+
+You can change the model and the permission mode under the message box at any time, as in any other chat. That changes this chat; what the agent uses elsewhere, such as in its scheduled runs, is under **Edit agent**.
+
+### What It Is Doing
+
+Everything an agent starts is listed under it in the sidebar, and in the card at the top right of its chat: the sessions that wait on you, the ones at work, and its schedule. A session it started in a project is also listed under that project. **All sessions** opens [History](#find-a-past-session) with everything it has started.
+
+When one of its sessions finishes a turn or needs something, the agent hears of it and can tell you in its chat.
+
+### Memory
+
+Tell an agent something it should keep, such as "always ask me before merging", and it writes a line into its memory. The chat shows what it wrote, with **Undo**. Its memory is part of what it knows in every session it runs as itself: its chat, its scheduled runs, and its tasks.
+
+Memory is a short document. Open it from the card or from **Edit agent** to read or change it, or ask the agent to tidy it up. **History** has its last 50 versions; **Restore** goes back to one. It holds up to 8,000 characters.
+
+### Schedules
+
+Ask for something regular in its chat ("every weekday at 9, check the open pull requests"), or pick the agent in an [automation](/docs/cli-commands#vicoa-automation). Each run is a session of its own. When there is something to tell you, the result is posted in the agent's chat, with a link to the run.
+
+### Start Fresh
+
+A chat that goes on for weeks fills the agent's context. **Start fresh**, in the `⋯` menu and next to the token count, clears the context and goes on in the same chat. Your messages stay on the page. The agent keeps its memory, the last few messages, and a list of the sessions it has open; click the line that marks the place to see what it kept.
+
+### Pause
+
+**Pause** in the `⋯` menu puts an agent's schedule and tasks on hold. Scheduled runs that come due are skipped, and tasks assigned to it wait. You can still talk to it, and run an automation yourself with **Run now**. **Resume** lets it go on.
+
+### Agents of a Team
+
+Everyone on a team who can run a team's agent has a chat of their own with it. Its memory is shared: what it writes down for one person, it knows for all, and everyone who can run it can read and change it. Pausing it holds back your own schedule only.
+
 ## Assigning Tasks to People and Agents
 
 The assignee is who owns the work. Assign a task to a person and it is theirs; assign it to an agent and the agent starts working on it. When you assign someone a task, they get a push on their phone.

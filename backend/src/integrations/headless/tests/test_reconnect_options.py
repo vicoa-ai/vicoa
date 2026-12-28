@@ -162,3 +162,51 @@ def test_initial_connect_flag_defaults_false_on_real_init(monkeypatch) -> None:
         console_output=False,
     )
     assert runner._initial_connect_done is False
+
+
+class TestAnAgentsChatThatStartedAfresh:
+    """Its conversation has an id of its own (``--claude-session-id``)."""
+
+    _CONVERSATION = "9b0b4a52-0d5a-4f0c-9b8e-3d1f7a2c6e11"
+
+    def _options(self, make_runner, monkeypatch, tmp_path, *, has_transcript: bool):
+        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
+        if has_transcript:
+            folder = tmp_path / "projects" / "-tmp"
+            folder.mkdir(parents=True)
+            (folder / f"{self._CONVERSATION}.jsonl").write_text("{}\n")
+        runner = make_runner()
+        _prime(runner)
+        runner._initial_connect_done = False
+        runner.is_resuming = True
+        runner.claude_session_id = self._CONVERSATION
+        return runner._build_claude_options()
+
+    def test_the_first_launch_starts_it(self, make_runner, monkeypatch, tmp_path):
+        options = self._options(
+            make_runner, monkeypatch, tmp_path, has_transcript=False
+        )
+        assert (options.session_id, options.resume) == (self._CONVERSATION, None)
+
+    def test_a_later_one_continues_it(self, make_runner, monkeypatch, tmp_path):
+        options = self._options(make_runner, monkeypatch, tmp_path, has_transcript=True)
+        assert (options.session_id, options.resume) == (None, self._CONVERSATION)
+
+
+def test_an_agents_own_folder_keeps_the_chat_small(
+    make_runner, monkeypatch, tmp_path
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "0")
+    monkeypatch.delenv("CLAUDE_CODE_AUTO_COMPACT_WINDOW", raising=False)
+    runner = make_runner()
+    _prime(runner)
+    runner._initial_connect_done = False
+    assert runner._build_claude_options().env == {}
+
+    runner.cwd = str(tmp_path / "vicoa" / "agents" / "scout")
+
+    # What the user set themselves is left alone.
+    assert runner._build_claude_options().env == {
+        "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "100000"
+    }

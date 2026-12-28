@@ -20,6 +20,7 @@ from servers.session_starts import (
 )
 from servers.shared.db import queries
 from servers.shared.db.queries import create_agent_message, create_user_message
+from shared.agent_instructions import memory_brief
 from shared.config.settings import settings
 from shared.database.agent_instances import note_stopped_with_starter
 from shared.database.agent_profile_models import AgentProfile
@@ -217,7 +218,7 @@ class TestStarting:
         )
 
         assert metadata["system_prompt"] == (
-            "Prefer small diffs.\n\n"
+            f"Prefer small diffs.\n\n{memory_brief(None)}\n\n"
             + started_session_brief(starter.id, "Ship the plan")
         )
         assert metadata["prompt"] == format_session_message(
@@ -415,7 +416,7 @@ class TestResume:
 
         assert resume_briefs_blocking(user.id, session.id) == brief
         assert resume_instructions_blocking(user.id, session.id) == (
-            f"Prefer small diffs.\n\n{brief}"
+            f"Prefer small diffs.\n\n{memory_brief(None)}\n\n{brief}"
         )
 
     def test_a_deleted_starter_is_not_brought_up(

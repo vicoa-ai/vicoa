@@ -205,6 +205,8 @@ class TestPeopleList:
             "name": "Other",
             "avatar_image_uri": None,
             "emoji": None,
+            "character": None,
+            "color": None,
             "updated_at": person["principal"]["updated_at"],
         }
         # The address rides beside the principal, never inside it (§10.4).

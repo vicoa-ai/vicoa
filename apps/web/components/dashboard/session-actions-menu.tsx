@@ -53,6 +53,15 @@ export interface SessionActionChoice {
   onSelect: () => void;
 }
 
+/** An action only this menu has. `blocked` says in a word or two why it can't be
+ *  done right now. */
+export interface SessionExtraAction {
+  label: string;
+  icon?: LucideIcon;
+  blocked?: string | null;
+  onClick: () => void;
+}
+
 /** The set of session actions, independent of how they're rendered. Both the
     three-dot dropdown (below) and the sidebar's right-click context menu build
     from this so they can't drift apart. */
@@ -84,7 +93,7 @@ export interface SessionActionsConfig {
    *  caller cannot move it (someone else's session, no projects API). */
   projectChoices?: SessionActionChoice[];
   isSessionInView?: boolean;
-  extraActions?: Array<{ label: string; onClick: () => void }>;
+  extraActions?: SessionExtraAction[];
 }
 
 /** One rendered action: an icon, a label (optionally with a small sublabel),
@@ -130,7 +139,14 @@ export function buildSessionActions({
   const actions: SessionActionDescriptor[] = [];
 
   for (const action of extraActions) {
-    actions.push({ key: `extra:${action.label}`, label: action.label, onSelect: action.onClick });
+    actions.push({
+      key: `extra:${action.label}`,
+      icon: action.icon,
+      label: action.label,
+      sublabel: action.blocked,
+      disabled: !!action.blocked,
+      onSelect: action.onClick,
+    });
   }
   if (showResume && onResume) {
     actions.push({

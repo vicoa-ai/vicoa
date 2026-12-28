@@ -49,6 +49,7 @@ export type TabRef =
    *  was opened from. */
   | { kind: 'session'; instanceId: string }
   | { kind: 'history' }
+  | { kind: 'memory'; agentProfileId: string }
   | LocalSessionRef;
 
 /** A session not imported yet; the tab becomes a `session` tab once it is. */
@@ -164,6 +165,8 @@ export function tabKey(ref: TabRef): string {
       return `session:${ref.instanceId}`;
     case 'history':
       return 'history';
+    case 'memory':
+      return `memory:${ref.agentProfileId}`;
     case 'local-session':
       return `local-session:${ref.machineId}:${ref.agent}:${ref.nativeId}`;
   }
@@ -827,30 +830,38 @@ export function ensureChat(layout: WorkspaceLayout, instanceId: string): Workspa
  *  chats, else where chats go. With `here` (a strip's + menu, the side
  *  panel's Chat tile) it opens in that group whatever it holds, which makes a
  *  side group a chat group. Started from a task, it opens with that task (and
- *  the sub-tasks chosen to ride along) picked. */
+ *  the sub-tasks chosen to ride along) picked. With `side` it is part of the
+ *  side panel, beside the chat rather than one more of them. */
 export function openNewChat(
   layout: WorkspaceLayout,
   fromGroupId: string,
-  opts: { here?: boolean; taskId?: string; subtaskIds?: string[] } = {},
+  opts: { here?: boolean; side?: boolean; taskId?: string; subtaskIds?: string[] } = {},
 ): WorkspaceLayout {
   const ref: TabRef = {
     kind: 'new-chat',
     draftId: newId('d'),
+    ...(opts.side ? { side: true } : {}),
     ...(opts.taskId ? { taskId: opts.taskId } : {}),
     ...(opts.taskId && opts.subtaskIds?.length ? { subtaskIds: opts.subtaskIds } : {}),
   };
-  if (opts.here && findGroup(layout.root, fromGroupId)) return openTab(layout, ref, { groupId: fromGroupId });
+  const from = findGroup(layout.root, fromGroupId);
+  if (opts.here && from && (!opts.side || isSideGroup(from))) return openTab(layout, ref, { groupId: from.id });
+  if (opts.side) return openBeside(layout, ref, fromGroupId);
   return openWhereChatsGo(layout, ref, fromGroupId);
 }
 
 /** Unlike {@link openNewChat}, goes back to an open new chat with nothing
  *  written in it when there is one. */
-export function showNewChat(layout: WorkspaceLayout, hasDraft: (draftId: string) => boolean): WorkspaceLayout {
+export function showNewChat(
+  layout: WorkspaceLayout,
+  hasDraft: (draftId: string) => boolean,
+  { side = false }: { side?: boolean } = {},
+): WorkspaceLayout {
   const blank = findTab(
     layout.root,
-    ({ ref }) => ref.kind === 'new-chat' && !ref.side && !ref.taskId && !hasDraft(ref.draftId),
+    ({ ref }) => ref.kind === 'new-chat' && !!ref.side === side && !ref.taskId && !hasDraft(ref.draftId),
   );
-  const next = blank ? activateTab(layout, blank.tab.id) : openNewChat(layout, layout.focusedGroupId);
+  const next = blank ? activateTab(layout, blank.tab.id) : openNewChat(layout, layout.focusedGroupId, { side });
   return next.maximizedGroupId === next.focusedGroupId ? next : setMaximized(next, null);
 }
 

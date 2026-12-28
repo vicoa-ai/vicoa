@@ -9,7 +9,8 @@
  *
  *   1. the stored image, served from our own storage through the authed proxy;
  *   2. a picked emoji, bare — no disc behind it;
- *   3. initials on a deterministic hash-palette color (`lib/principals`);
+ *   3. an agent's drawn character (`lib/agent-characters.ts`), or for anyone
+ *      else initials on a deterministic hash-palette color (`lib/principals`);
  *   4. a generic per-type glyph, when there is no name to make initials from.
  *
  * Every principal is a circle. An agent used to be a rounded square ("it is a
@@ -31,6 +32,7 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Bot, User as UserIcon, Users } from 'lucide-react';
 
+import { AVATAR_BACKGROUNDS, agentBackground, agentCharacter } from '@/lib/agent-characters';
 import { cn } from '@/lib/utils';
 import {
   type Principal,
@@ -194,6 +196,27 @@ export function PrincipalAvatar({
         )}
       >
         {principal.emoji}
+      </span>
+    );
+  }
+
+  if (principal.type === 'agent' && principal.id) {
+    const character = agentCharacter(principal.id, principal.character);
+    return (
+      <span
+        title={label}
+        aria-hidden="true"
+        className={cn('inline-flex items-center', plain ? cn('justify-start', box) : disc)}
+      >
+        <svg
+          viewBox="0 0 128 128"
+          className={cn('rounded-full', plain ? flat.image : 'size-full')}
+          style={{
+            backgroundColor:
+              AVATAR_BACKGROUNDS[agentBackground(character, principal.background)],
+          }}
+          dangerouslySetInnerHTML={{ __html: character.art }}
+        />
       </span>
     );
   }

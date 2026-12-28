@@ -38,7 +38,7 @@ export async function resumeForSentMessage(instance: ResumableInstance): Promise
 let sending: ReadonlySet<string> = new Set();
 const listeners = new Set<() => void>();
 
-function setSending(key: string, on: boolean): void {
+export function setFirstSending(key: string, on: boolean): void {
   const next = new Set(sending);
   if (on) next.add(key);
   else next.delete(key);
@@ -53,8 +53,7 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
-export function useIsFirstSending(item: ImportItem): boolean {
-  const key = importKey(item);
+export function useIsFirstSending(key: string): boolean {
   return useSyncExternalStore(subscribe, () => sending.has(key), () => false);
 }
 
@@ -69,7 +68,7 @@ export function isAwaitingFirstReply(instanceId: string): boolean {
   );
 }
 
-async function post(instanceId: string, { message, files, taskIds }: FirstSend): Promise<void> {
+export async function postFirstMessage(instanceId: string, { message, files, taskIds }: FirstSend): Promise<void> {
   const uploaded = await Promise.all(files.map((file) => uploadAttachment(instanceId, file)));
   await postInstanceMessage(instanceId, message, uploaded.map(({ id }) => id));
   trackFirstMessageSent();
@@ -83,11 +82,11 @@ async function post(instanceId: string, { message, files, taskIds }: FirstSend):
 const NEWEST_MESSAGES = 200;
 
 export async function importAndSend(item: ImportItem, send: FirstSend): Promise<string | null> {
-  setSending(importKey(item), true);
+  setFirstSending(importKey(item), true);
   try {
     const instanceId = await importNow(item, 'history');
     try {
-      await post(instanceId, send);
+      await postFirstMessage(instanceId, send);
       const detail = await getInstanceDetail(instanceId, { messageLimit: NEWEST_MESSAGES });
       getMessageStore().hydrateFromDetail(instanceId, detail, {
         hasOlder: detail.messages.length >= NEWEST_MESSAGES,
@@ -106,6 +105,6 @@ export async function importAndSend(item: ImportItem, send: FirstSend): Promise<
     });
     return null;
   } finally {
-    setSending(importKey(item), false);
+    setFirstSending(importKey(item), false);
   }
 }

@@ -108,6 +108,9 @@ class AgentProfile(Base):
     # Generated-fallback seeds for <PrincipalAvatar>, same role as projects.color/icon.
     color: Mapped[str | None] = mapped_column(String(16), default=None)
     emoji: Mapped[str | None] = mapped_column(String(16), default=None)
+    # One of the drawn characters (`apps/web/lib/agent-characters.ts`), on `color`
+    # as its background. A photo or an emoji, when set, is shown instead.
+    character: Mapped[str | None] = mapped_column(String(32), default=None)
 
     # Catalog agent id ('claude' | 'codex' | 'opencode' | 'omp' | …). Validated
     # against the server-side catalog on write; authoritative over config['agent'].

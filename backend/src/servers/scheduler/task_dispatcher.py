@@ -51,6 +51,7 @@ from shared.database import (
     TaskComment,
     TaskDispatch,
 )
+from shared.database.agent_chats import is_paused
 from shared.database.agent_profile_models import AgentProfile
 from shared.database.enums import AgentStatus
 from shared.database.session import SessionLocal
@@ -90,6 +91,8 @@ CLAIM_LIMIT = 20
 # A profile at its cap, or a machine that's offline, is looked at again after:
 BUSY_RETRY = timedelta(seconds=5)
 OFFLINE_RETRY = timedelta(seconds=60)
+# Taking the agent off pause makes its queue due at once; this is the fallback.
+PAUSED_RETRY = timedelta(minutes=10)
 STALE_DISPATCHING = timedelta(minutes=5)
 # Comments a few seconds older than the dispatch still count as "since" it: the
 # row is created in the comment's own transaction, a moment after its insert.
@@ -403,6 +406,10 @@ def _claim_blocking() -> list[_Claim]:
             check = check_can_start(db, profile.id, profile.user_id)
             if check.reason is not None:
                 row.state, row.detail = "failed", check.reason
+                continue
+            if is_paused(db, profile.user_id, profile.id):
+                row.detail = f"waiting: {profile.name} is paused"
+                row.next_attempt_at = now + PAUSED_RETRY
                 continue
 
             session = task_session(

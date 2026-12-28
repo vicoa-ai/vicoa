@@ -64,6 +64,7 @@ from integrations.headless.session_lifecycle import (
     WRAPPER_STOP_STATUSES as _WRAPPER_STOP_STATUSES,
 )
 from protocol.codex_modes import ASK, DEFAULT, READ_ONLY
+from vicoa.agent_homes import CHAT_COMPACTS_AT, in_agent_home
 from vicoa.attachments import (
     AttachmentRef,
     attachment_note,
@@ -88,6 +89,7 @@ _AUQ_TIMEOUT_SECONDS = 24 * 60 * 60
 _TURN_START_TIMEOUT = 90.0
 _MODEL_LIST_TIMEOUT = 10.0
 _READ_TIMEOUT = 10.0
+_COMPACT_LIMIT = "model_auto_compact_token_limit"
 _APPROVE_TIMEOUT = 10.0
 _INTERRUPT_TIMEOUT = 10.0
 _STEER_TIMEOUT = 10.0
@@ -446,6 +448,8 @@ class CodexAppServerSession:
         params: Dict[str, Any] = {"cwd": self.cwd}
         if self.system_prompt and self.system_prompt.strip():
             params["developerInstructions"] = self.system_prompt.strip()
+        if in_agent_home(self.cwd) and not self.permissions.config.get(_COMPACT_LIMIT):
+            params["config"] = {_COMPACT_LIMIT: CHAT_COMPACTS_AT}
         return params
 
     def _note_thread(self, result: Mapping[str, Any]) -> None:

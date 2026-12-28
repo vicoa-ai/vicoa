@@ -26,6 +26,7 @@ import {
   WrapText,
 } from 'lucide-react';
 import { ChatView } from '@/components/chat-view/chat-view';
+import { AgentMemoryPane } from '@/components/dashboard/agent-memory-pane';
 import { TaskDetail } from '@/app/dashboard/tasks/[taskId]/task-detail';
 import { DetailPanel } from '@/app/dashboard/automation/components/detail-panel';
 import { SharedDetailPanel } from '@/app/dashboard/automation/components/shared-detail-panel';
@@ -86,7 +87,6 @@ import {
   findGroup,
   hasChat,
   newId,
-  openNewChat,
   pinTab,
   tabKey,
   updateTabRef,
@@ -94,9 +94,11 @@ import {
   type Tab,
   type TabRef,
 } from '@/lib/workspace/layout';
+import { askHistoryFor } from '@/lib/workspace/history-view';
 import { WorkspaceLinksProvider, type WorkspaceLinks } from '@/lib/workspace/links-context';
 import { workspaceOfRow } from '@/lib/workspace/workspace-key';
 import { useFadeOnChange } from '@/lib/hooks/use-fade-on-change';
+import { useAgentProfiles } from '@/lib/use-agent-profiles';
 import { useLayoutHold } from '@/lib/hooks/use-layout-hold';
 import { useMessageStoreEntry } from '@/lib/hooks/use-message-store-entry';
 import { cn } from '@/lib/utils';
@@ -172,8 +174,16 @@ function useChatOpeners() {
     () => wsRef.current.openBeside({ kind: 'changes' }, groupId),
     [wsRef, groupId],
   );
-  const onNewChat = useCallback(
-    () => wsRef.current.update((layout) => openNewChat(layout, groupId)),
+  const onNewChat = useCallback(() => wsRef.current.newChat(groupId), [wsRef, groupId]);
+  const onShowMemory = useCallback(
+    (agentProfileId: string) => wsRef.current.openBeside({ kind: 'memory', agentProfileId }, groupId),
+    [wsRef, groupId],
+  );
+  const onShowAgentSessions = useCallback(
+    (agentProfileId: string) => {
+      askHistoryFor({ agent: { profileId: agentProfileId } });
+      wsRef.current.openBeside({ kind: 'history' }, groupId);
+    },
     [wsRef, groupId],
   );
   const onAskInNewChat = useCallback(
@@ -184,14 +194,23 @@ function useChatOpeners() {
     },
     [wsRef, groupId],
   );
-  return { onOpenFile, onOpenFolder, onShowChanges, onNewChat, onAskInNewChat };
+  return {
+    onOpenFile,
+    onOpenFolder,
+    onShowChanges,
+    onNewChat,
+    onAskInNewChat,
+    onShowMemory,
+    onShowAgentSessions,
+  };
 }
 
 export function ChatTabBody({ tab, actionsContainer }: TabBodyProps) {
   const wsRef = useWorkspaceRef();
   const ws = useWorkspace();
   const links = useBesideLinks();
-  const { onOpenFile, onOpenFolder, onShowChanges, onNewChat, onAskInNewChat } = useChatOpeners();
+  const { onOpenFile, onOpenFolder, onShowChanges, onNewChat, onAskInNewChat, onShowMemory, onShowAgentSessions } =
+    useChatOpeners();
   const instanceId = tab.ref.kind === 'chat' ? tab.ref.instanceId : '';
   const hasFolder = ws.identity.hasFolder;
   const onAgentWorkingChange = useCallback(
@@ -217,6 +236,8 @@ export function ChatTabBody({ tab, actionsContainer }: TabBodyProps) {
         onAgentWorkingChange={onAgentWorkingChange}
         onNewChat={hasFolder && ws.chats ? onNewChat : undefined}
         onAskInNewChat={hasFolder && ws.chats ? onAskInNewChat : undefined}
+        onShowMemory={onShowMemory}
+        onShowAgentSessions={onShowAgentSessions}
         // The chat the URL names is the one in use (the last chat focused).
         focused={instanceId === ws.instanceId && !usedElsewhere}
       />
@@ -248,10 +269,34 @@ export function SessionTabBody({ tab, actionsContainer }: TabBodyProps) {
         onShowChanges={worksInThisFolder ? openers.onShowChanges : undefined}
         onNewChat={worksInThisFolder && ws.chats ? openers.onNewChat : undefined}
         onAskInNewChat={worksInThisFolder && ws.chats ? openers.onAskInNewChat : undefined}
+        onShowMemory={openers.onShowMemory}
+        onShowAgentSessions={openers.onShowAgentSessions}
         onSent={tab.preview ? () => ws.update((l) => pinTab(l, tab.id)) : undefined}
         focused={inUse}
       />
     </WorkspaceLinksProvider>
+  );
+}
+
+// ── An agent's memory ───────────────────────────────────────────────────────
+
+export function MemoryTabBody({ tab }: TabBodyProps) {
+  const openFromTool = useOpenFromTool();
+  const { byId, loaded } = useAgentProfiles();
+  const profile = tab.ref.kind === 'memory' ? byId.get(tab.ref.agentProfileId) : undefined;
+  if (!profile) {
+    return loaded ? (
+      <div className="flex h-full items-center justify-center px-4 text-center font-mono text-sm text-muted-foreground">
+        This agent is no longer here.
+      </div>
+    ) : null;
+  }
+  return (
+    <AgentMemoryPane
+      key={profile.id}
+      profile={profile}
+      onAsked={(sessionId) => openFromTool({ kind: 'session', instanceId: sessionId })}
+    />
   );
 }
 

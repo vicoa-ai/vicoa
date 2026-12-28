@@ -122,6 +122,8 @@ def _agent_profile_principal(profile: AgentProfile | None) -> PrincipalResponse 
         name=profile.name,
         avatar_image_uri=profile.avatar_image_uri,
         emoji=profile.emoji,
+        character=profile.character,
+        color=profile.color,
         updated_at=profile.updated_at,
     )
 

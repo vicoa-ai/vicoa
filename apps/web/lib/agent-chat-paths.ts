@@ -1,0 +1,49 @@
+import type { AgentProfile } from '@/lib/backend-api';
+import { tildePath } from '@/lib/project-paths';
+
+/** Where the server keeps a folder for each agent, on every computer it runs on
+ *  (`protocol/agent_chat.py`). */
+const AGENT_HOMES = '~/vicoa/agents/';
+const AGENT_HOME_IN = /(?:^|\/)vicoa\/agents\/([^/]+)/;
+
+/** The agent folder `path` is, or is inside of; null for any other folder. */
+export function agentHomeOf(
+  path: string | null | undefined,
+  homeDir: string | null | undefined,
+): string | null {
+  if (!path) return null;
+  const folder = path.replaceAll('\\', '/');
+  // Without a home folder to compare with, an absolute path can only be told
+  // by its shape.
+  const name =
+    homeDir || folder.startsWith('~')
+      ? nameBelowHomes(tildePath(folder, homeDir?.replaceAll('\\', '/')))
+      : AGENT_HOME_IN.exec(folder)?.[1];
+  return name ? `${AGENT_HOMES}${name}` : null;
+}
+
+function nameBelowHomes(folder: string): string | null {
+  return folder.startsWith(AGENT_HOMES) ? folder.slice(AGENT_HOMES.length).split('/', 1)[0] : null;
+}
+
+/** Whether a workspace is an agent's own folder, and not one of a project. */
+export function isAgentWorkspace(
+  workspace: { cwd: string | null; homeDir: string | null } | null,
+): boolean {
+  return agentHomeOf(workspace?.cwd, workspace?.homeDir) !== null;
+}
+
+export function agentOfFolder(
+  profiles: readonly AgentProfile[],
+  path: string | null | undefined,
+  homeDir: string | null | undefined,
+): AgentProfile | null {
+  const home = agentHomeOf(path, homeDir);
+  return (home !== null && profiles.find((profile) => profile.home === home)) || null;
+}
+
+export function agentChatPath(profile: Pick<AgentProfile, 'id' | 'chat_session_id'>): string {
+  return profile.chat_session_id
+    ? `/dashboard/sessions/${profile.chat_session_id}`
+    : `/dashboard/agents/${profile.id}/chat`;
+}

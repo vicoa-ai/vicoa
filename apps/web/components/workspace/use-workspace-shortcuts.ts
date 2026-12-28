@@ -9,7 +9,6 @@ import {
   activeTab,
   allGroups,
   findGroup,
-  openNewChat,
   setMaximized,
   splitWithTab,
   visibleRoot,
@@ -134,8 +133,7 @@ export function useWorkspaceShortcuts(api: WorkspaceApi): void {
       }
       if (ws.isOwner && ws.chats && ws.identity.cwd !== null && matchesShortcut(event, 'chat-new')) {
         event.preventDefault();
-        const from = fromGroupId();
-        ws.update((l) => openNewChat(l, from));
+        ws.newChat(fromGroupId());
         return;
       }
       if (ws.canUseTerminal && matchesShortcut(event, 'terminal-new')) {

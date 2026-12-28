@@ -48,6 +48,7 @@ def _instance_row(inst: "StoredInstance", t: str) -> dict:
         "project": inst.project,
         # The local store has no projects: a session here is never filed.
         "project_id": None,
+        "agent_profile_id": None,
         # Nor tasks: a local session never works on one.
         "task_id": None,
         "home_dir": inst.home_dir,

@@ -113,6 +113,10 @@ def _instance_row(
         # The task the session works on. Task dispatch links it a few seconds
         # after the session registers, so an open page picks it up live.
         "task_id": str(inst.task_id) if inst.task_id else None,
+        # The saved agent it runs as, stamped once the session is up.
+        "agent_profile_id": (
+            str(inst.agent_profile_id) if inst.agent_profile_id else None
+        ),
         "home_dir": inst.home_dir,
         "started_at": _iso(inst.started_at),
         "ended_at": _iso(inst.ended_at),
