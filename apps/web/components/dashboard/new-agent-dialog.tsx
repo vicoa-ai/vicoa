@@ -23,6 +23,7 @@ import { getBackendAPI, refusalReason, type AgentProfile, type MachineSummary } 
 import { readAvailableAgents } from '@/lib/desktop-agent-scan';
 import { useRunPicker } from '@/lib/hooks/use-run-picker';
 import { useNow } from '@/lib/hooks/use-session-liveness';
+import { isImeComposing } from '@/lib/ime';
 import { machineDisplayName } from '@/lib/machine-display';
 import type { Principal } from '@/lib/principals';
 import { isMachineOnline } from '@/lib/session-liveness';
@@ -88,7 +89,7 @@ function NewAgentForm({
     [photo],
   );
   const [name, setName] = useState('');
-  const [description, setDescription] = useState('');
+  const [instructions, setInstructions] = useState('');
   const [creating, setCreating] = useState(false);
 
   const now = useNow();
@@ -106,13 +107,15 @@ function NewAgentForm({
   const value = useMemo(() => pickedConfig ?? defaultConfig(lastUsed, machine), [pickedConfig, lastUsed, machine]);
   const { config, run, modes, mode, onPickMode } = useRunPicker({ machine, value, onChange: setPickedConfig });
 
+  const canCreate = !!name.trim() && !creating;
   const create = async () => {
+    if (!canCreate) return;
     setCreating(true);
     try {
       const api = getBackendAPI(true);
       let profile = await api.createAgentProfile({
         name: name.trim(),
-        description: description.trim() || null,
+        system_prompt: instructions.trim() || null,
         character: look.character,
         color: look.background,
         emoji,
@@ -193,15 +196,21 @@ function NewAgentForm({
           placeholder="Name"
           aria-label="Name"
           onChange={(event) => setName(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && !isImeComposing(event)) void create();
+          }}
           className="w-full min-w-0 bg-transparent text-lg font-semibold outline-none placeholder:text-muted-foreground/50"
         />
       </div>
       <textarea
-        value={description}
+        value={instructions}
         rows={3}
         aria-label="What does it do?"
         placeholder={"What does it do?\nFor example: watches our error reports and tells me what's new"}
-        onChange={(event) => setDescription(event.target.value)}
+        onChange={(event) => setInstructions(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !isImeComposing(event)) void create();
+        }}
         className="custom-scrollbar mt-4 block field-sizing-content max-h-[10lh] min-h-[3lh] w-full resize-none bg-transparent px-5 text-sm leading-relaxed outline-none placeholder:text-muted-foreground/50"
       />
       <div className="mt-3 flex items-center gap-1 px-3">
@@ -238,7 +247,7 @@ function NewAgentForm({
         <SessionModeChip permissionModes={modes} currentPermissionMode={mode} onPermissionModeChange={onPickMode} />
       </div>
       <div className="flex justify-end px-5 pb-4 pt-3">
-        <Button data-dialog-confirm size="sm" disabled={!name.trim() || creating} onClick={() => void create()}>
+        <Button data-dialog-confirm size="sm" disabled={!canCreate} onClick={() => void create()}>
           {creating && <Loader2 className="size-3.5 animate-spin" />}
           Create
         </Button>

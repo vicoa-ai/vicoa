@@ -1,4 +1,4 @@
-"""`/agents/{id}/memory…` and `/paused`, and what an agent's chat shares with it."""
+"""`/agents/{id}/documents/…` and `/paused`, and what an agent's chat shares with it."""
 
 from collections.abc import Callable, Iterator
 from datetime import datetime, timedelta, timezone
@@ -11,9 +11,13 @@ from sqlalchemy.orm import Session
 from backend.auth.dependencies import get_current_user
 from backend.main import app
 from shared.database import Task, TaskDispatch, Team, TeamMember
-from shared.database import agent_memory
 from shared.database.agent_chats import ensure_chat
-from shared.database.agent_memory import MemoryAuthor
+from shared.database.agent_documents import (
+    KEPT_REVISIONS,
+    INSTRUCTIONS,
+    MEMORY,
+    DocumentAuthor,
+)
 from shared.database.agent_profile_models import AgentProfile
 from shared.database.enums import AgentStatus, SenderType
 from shared.database.models import AgentInstance, Message, User
@@ -103,16 +107,18 @@ def _team_agent(db: Session, owner: User, *members: tuple[User, str]) -> AgentPr
 
 class TestMemory:
     def test_empty_until_something_is_written(self, authenticated_client, scout):
-        body = authenticated_client.get(f"/api/v1/agents/{scout.id}/memory").json()
+        body = authenticated_client.get(
+            f"/api/v1/agents/{scout.id}/documents/memory"
+        ).json()
         assert (body["content"], body["revision"], body["lines"]) == ("", 0, 0)
         assert body["updated_at"] is None
 
     def test_an_edit_keeps_what_the_agent_added_meanwhile(
         self, authenticated_client, test_db, scout
     ):
-        url = f"/api/v1/agents/{scout.id}/memory"
+        url = f"/api/v1/agents/{scout.id}/documents/memory"
         first = authenticated_client.put(url, json={"content": "- a\n- b"}).json()
-        agent_memory.remember(test_db, scout.id, "c", author=MemoryAuthor())
+        MEMORY.add_line(test_db, scout.id, "c", author=DocumentAuthor())
         test_db.commit()
 
         saved = authenticated_client.put(
@@ -125,27 +131,27 @@ class TestMemory:
 
     def test_too_long(self, authenticated_client, scout):
         saved = authenticated_client.put(
-            f"/api/v1/agents/{scout.id}/memory", json={"content": "x" * 9_000}
+            f"/api/v1/agents/{scout.id}/documents/memory", json={"content": "x" * 9_000}
         )
         assert saved.status_code == 409
-        assert "at most 8000 characters" in saved.json()["detail"]
+        assert "room for 8000 characters" in saved.json()["detail"]
 
     def test_history_says_who_and_where(
         self, authenticated_client, test_db, test_user, other, scout, add_session
     ):
         mine = add_session(test_user, name="Chat with Scout")
         theirs = add_session(other, name="Private")
-        agent_memory.edit(
-            test_db, scout.id, "- a\n- b", author=MemoryAuthor(user_id=test_user.id)
+        MEMORY.edit(
+            test_db, scout.id, "- a\n- b", author=DocumentAuthor(user_id=test_user.id)
         )
         for note, session in (("c", mine), ("d", theirs)):
-            agent_memory.remember(
-                test_db, scout.id, note, author=MemoryAuthor(session_id=session.id)
+            MEMORY.add_line(
+                test_db, scout.id, note, author=DocumentAuthor(session_id=session.id)
             )
         test_db.commit()
 
         rows = authenticated_client.get(
-            f"/api/v1/agents/{scout.id}/memory/revisions"
+            f"/api/v1/agents/{scout.id}/documents/memory/revisions"
         ).json()
 
         assert [(r["revision"], r["action"], r["lines_added"]) for r in rows] == [
@@ -160,7 +166,7 @@ class TestMemory:
         assert (rows[0]["session_id"], rows[0]["session_name"]) == (None, None)
 
     def test_restore_and_read_an_old_version(self, authenticated_client, scout):
-        base = f"/api/v1/agents/{scout.id}/memory"
+        base = f"/api/v1/agents/{scout.id}/documents/memory"
         for content in ("- a", "- b"):
             authenticated_client.put(base, json={"content": content})
 
@@ -179,9 +185,9 @@ class TestMemory:
         self, authenticated_client, test_db, scout
     ):
         for note in ("a", "b", "c"):
-            agent_memory.remember(test_db, scout.id, note, author=MemoryAuthor())
+            MEMORY.add_line(test_db, scout.id, note, author=DocumentAuthor())
         test_db.commit()
-        url = f"/api/v1/agents/{scout.id}/memory/undo"
+        url = f"/api/v1/agents/{scout.id}/documents/memory/undo"
 
         undone = authenticated_client.post(url, json={"revision": 2}).json()
         again = authenticated_client.post(url, json={"revision": 2}).json()
@@ -195,8 +201,8 @@ class TestMemory:
         session = add_session(test_user, agent_profile_id=scout.id)
         lines = []
         for note in ("a", "b"):
-            change = agent_memory.remember(
-                test_db, scout.id, note, author=MemoryAuthor(session_id=session.id)
+            change = MEMORY.add_line(
+                test_db, scout.id, note, author=DocumentAuthor(session_id=session.id)
             )
             told = {
                 "action": "remember",
@@ -215,7 +221,7 @@ class TestMemory:
         test_db.commit()
 
         authenticated_client.post(
-            f"/api/v1/agents/{scout.id}/memory/undo", json={"revision": 1}
+            f"/api/v1/agents/{scout.id}/documents/memory/undo", json={"revision": 1}
         )
 
         first, second = lines
@@ -226,34 +232,205 @@ class TestMemory:
         assert [body["id"] for body in broadcasts] == [str(first.id)]
 
     def test_only_so_many_versions_are_kept(self, authenticated_client, test_db, scout):
-        for number in range(agent_memory.KEPT_REVISIONS + 5):
-            agent_memory.edit(
-                test_db, scout.id, f"- version {number}", author=MemoryAuthor()
+        for number in range(KEPT_REVISIONS + 5):
+            MEMORY.edit(
+                test_db, scout.id, f"- version {number}", author=DocumentAuthor()
             )
         test_db.commit()
 
         rows = authenticated_client.get(
-            f"/api/v1/agents/{scout.id}/memory/revisions"
+            f"/api/v1/agents/{scout.id}/documents/memory/revisions"
         ).json()
 
-        assert len(rows) == agent_memory.KEPT_REVISIONS
+        assert len(rows) == KEPT_REVISIONS
         # The version before the oldest is gone, so its difference is unknown.
         assert rows[-1]["lines_added"] is None
         stale = authenticated_client.put(
-            f"/api/v1/agents/{scout.id}/memory",
+            f"/api/v1/agents/{scout.id}/documents/memory",
             json={"content": "- mine", "base_revision": 1},
         )
         assert stale.status_code == 409
 
 
+class TestInstructions:
+    def _create(self, client: TestClient, **fields) -> dict:
+        created = client.post(
+            "/api/v1/agents", json={"name": "Wren", "agent": "claude", **fields}
+        )
+        assert created.status_code == 201
+        return created.json()
+
+    def test_begin_with_what_it_is_for(self, authenticated_client, test_user):
+        agent = self._create(
+            authenticated_client,
+            description="Reviews PRs\nand says what matters.",
+            system_prompt="- Be brief",
+        )
+        assert agent["system_prompt"] == (
+            "Reviews PRs\nand says what matters.\n\n- Be brief"
+        )
+        assert agent["description"] == "Reviews PRs and says what matters."
+        assert agent["greeting"].endswith("What should I start on?")
+        [first] = authenticated_client.get(
+            f"/api/v1/agents/{agent['id']}/documents/instructions/revisions"
+        ).json()
+        assert (first["revision"], first["author"]["user_id"]) == (
+            1,
+            str(test_user.id),
+        )
+
+    def test_none_is_not_a_version(self, authenticated_client):
+        agent = self._create(authenticated_client)
+        assert (agent["system_prompt"], agent["description"]) == (None, None)
+        body = authenticated_client.get(
+            f"/api/v1/agents/{agent['id']}/documents/instructions"
+        ).json()
+        assert (body["content"], body["revision"]) == ("", 0)
+
+    def test_a_client_that_has_two_fields(self, authenticated_client):
+        agent = self._create(authenticated_client, system_prompt="Old.\n\n- Be brief")
+        url = f"/api/v1/agents/{agent['id']}"
+
+        described = authenticated_client.patch(url, json={"description": "New."})
+        rewritten = authenticated_client.patch(url, json={"system_prompt": "- Ask"})
+
+        assert described.json()["system_prompt"] == "New.\n\n- Be brief"
+        assert rewritten.json()["system_prompt"] == "- Ask"
+        history = authenticated_client.get(f"{url}/documents/instructions/revisions")
+        assert [r["revision"] for r in history.json()] == [3, 2, 1]
+
+    def test_restore_and_undo(self, authenticated_client, test_db, scout):
+        url = f"/api/v1/agents/{scout.id}/documents/instructions"
+        for content in ("PRs.\n\n- Be brief", "PRs.\n\n- Be brief\n- Ask"):
+            authenticated_client.put(url, json={"content": content})
+        INSTRUCTIONS.add_line(test_db, scout.id, "Skip drafts", author=DocumentAuthor())
+        test_db.commit()
+
+        undone = authenticated_client.post(f"{url}/undo", json={"revision": 2})
+        restored = authenticated_client.post(f"{url}/restore", json={"revision": 1})
+
+        assert undone.json()["content"] == "PRs.\n\n- Be brief\n- Skip drafts"
+        assert restored.json()["content"] == "PRs.\n\n- Be brief"
+
+    def test_too_long(self, authenticated_client, scout):
+        url = f"/api/v1/agents/{scout.id}"
+        long = "x" * (INSTRUCTIONS.max_chars + 1)
+        saved = (
+            authenticated_client.put(
+                f"{url}/documents/instructions", json={"content": long}
+            ),
+            authenticated_client.patch(url, json={"system_prompt": long}),
+        )
+        assert [response.status_code for response in saved] == [409, 409]
+
+    def test_a_teams_are_its_admins(self, as_user, test_db, test_user, other):
+        keeper = _team_agent(test_db, test_user, (other, "member"))
+        url = f"/api/v1/agents/{keeper.id}/documents/instructions"
+        as_user(test_user).put(url, json={"content": "Team rules."})
+
+        member = as_user(other)
+
+        assert member.get(url).json()["content"] == "Team rules."
+        assert member.get(f"{url}/revisions/1").status_code == 200
+        assert [
+            member.put(url, json={"content": "Mine."}).status_code,
+            member.post(f"{url}/restore", json={"revision": 0}).status_code,
+            member.post(f"{url}/undo", json={"revision": 1}).status_code,
+        ] == [403, 403, 403]
+
+
+class TestTellingARunningChat:
+    @pytest.fixture
+    def say(self, authenticated_client):
+        def post(session: AgentInstance, content: str) -> dict[str, object]:
+            sent = authenticated_client.post(
+                f"/api/v1/agent-instances/{session.id}/messages",
+                json={"content": content},
+            )
+            assert sent.status_code == 200
+            metadata = sent.json()["message_metadata"] or {}
+            return {k: v for k, v in metadata.items() if k.startswith("new_")}
+
+        return post
+
+    def test_with_the_next_message(
+        self, authenticated_client, test_user, scout, open_chat, add_session, say
+    ):
+        chat = open_chat(test_user, scout)
+        another = add_session(test_user, agent_profile_id=scout.id)
+        assert say(chat, "hi") == {}
+
+        authenticated_client.put(
+            f"/api/v1/agents/{scout.id}/documents/instructions",
+            json={"content": "Reviews PRs."},
+        )
+
+        assert say(another, "hi") == {}
+        assert [say(chat, "go on"), say(chat, "thanks")] == [
+            {"new_instructions": True},
+            {},
+        ]
+
+    def test_what_changed_in_its_memory(
+        self, authenticated_client, test_db, test_user, scout, open_chat, say
+    ):
+        chat = open_chat(test_user, scout)
+        for note in ("Short", "English"):
+            MEMORY.add_line(test_db, scout.id, note, author=DocumentAuthor())
+        test_db.commit()
+        say(chat, "hi")
+        MEMORY.drop_line(test_db, scout.id, "English", author=DocumentAuthor())
+        test_db.commit()
+
+        assert [say(chat, "go on"), say(chat, "thanks")] == [
+            {"new_memory_since": 2},
+            {},
+        ]
+
+        # The instructions come with the whole memory.
+        MEMORY.add_line(test_db, scout.id, "French", author=DocumentAuthor())
+        test_db.commit()
+        authenticated_client.put(
+            f"/api/v1/agents/{scout.id}/documents/instructions",
+            json={"content": "Reviews PRs."},
+        )
+        assert [say(chat, "and now"), say(chat, "thanks")] == [
+            {"new_instructions": True},
+            {},
+        ]
+
+    @pytest.mark.parametrize(
+        "content",
+        ["/compact", 'Stop {"type": "control", "setting": "interrupt"}'],
+    )
+    def test_not_with_one_it_does_not_read(
+        self, authenticated_client, test_user, scout, open_chat, say, content
+    ):
+        chat = open_chat(test_user, scout)
+        authenticated_client.put(
+            f"/api/v1/agents/{scout.id}/documents/instructions",
+            json={"content": "Reviews PRs."},
+        )
+        assert [say(chat, content), say(chat, "go on")] == [
+            {},
+            {"new_instructions": True},
+        ]
+
+
 class TestWhoseAgent:
     PATHS = (
-        ("get", "memory", None),
-        ("put", "memory", {"content": "- mine now"}),
-        ("get", "memory/revisions", None),
-        ("get", "memory/revisions/1", None),
-        ("post", "memory/restore", {"revision": 0}),
-        ("post", "memory/undo", {"revision": 1}),
+        ("get", "documents/memory", None),
+        ("put", "documents/memory", {"content": "- mine now"}),
+        ("get", "documents/memory/revisions", None),
+        ("get", "documents/memory/revisions/1", None),
+        ("post", "documents/memory/restore", {"revision": 0}),
+        ("post", "documents/memory/undo", {"revision": 1}),
+        ("get", "documents/instructions", None),
+        ("put", "documents/instructions", {"content": "Mine now."}),
+        ("get", "documents/instructions/revisions", None),
+        ("get", "documents/instructions/revisions/1", None),
+        ("post", "documents/instructions/restore", {"revision": 0}),
+        ("post", "documents/instructions/undo", {"revision": 1}),
         ("put", "paused", {"paused": True}),
     )
 
@@ -266,7 +443,7 @@ class TestWhoseAgent:
         }
 
     def test_someone_elses_is_not_found(self, as_user, test_db, scout, other):
-        agent_memory.edit(test_db, scout.id, "- secret", author=MemoryAuthor())
+        MEMORY.edit(test_db, scout.id, "- secret", author=DocumentAuthor())
         test_db.commit()
         assert self._statuses(as_user(other), scout) == {404}
 
@@ -277,9 +454,9 @@ class TestWhoseAgent:
         keeper = _team_agent(test_db, test_user, (other, "member"), (viewer, "viewer"))
 
         saved = as_user(other).put(
-            f"/api/v1/agents/{keeper.id}/memory", json={"content": "- ours"}
+            f"/api/v1/agents/{keeper.id}/documents/memory", json={"content": "- ours"}
         )
-        read = as_user(test_user).get(f"/api/v1/agents/{keeper.id}/memory")
+        read = as_user(test_user).get(f"/api/v1/agents/{keeper.id}/documents/memory")
 
         assert saved.status_code == 200
         assert read.json()["content"] == "- ours"
@@ -335,9 +512,7 @@ class TestTheChat:
         never = AgentProfile(user_id=test_user.id, name="Quill", agent="claude")
         test_db.add(never)
         session = open_chat(test_user, scout)
-        agent_memory.edit(
-            test_db, scout.id, "## Reports\n- a\n- b", author=MemoryAuthor()
-        )
+        MEMORY.edit(test_db, scout.id, "## Reports\n- a\n- b", author=DocumentAuthor())
         test_db.commit()
 
         rows = {r["name"]: r for r in authenticated_client.get("/api/v1/agents").json()}

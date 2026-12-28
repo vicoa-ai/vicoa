@@ -6,7 +6,7 @@ assignable to a task from P2.
 
 A profile is personal (``team_id`` NULL) or a team's (§3.6). This router is the
 dashboard, so it resolves both: every member *runs* a team's agents, its owner
-and admins *edit* them (``can_edit``) — the instructions run on every member's
+and admins *edit* them (``can_edit_agent``) — the instructions run on every member's
 machine that picks one. The CLI mirror in ``servers`` stays personal-only.
 
 The clean ``/agents`` path is free because P0.5 renamed the *agent type* table
@@ -29,13 +29,16 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from shared import storage
+from shared import access, storage
 from shared.agent_catalog import known_agent_ids, normalize_session_config
+from shared.agent_document import opening
 from shared.agent_instructions import greeting
+from shared.database.agent_documents import DocumentFull
 from shared.database.agent_profile_models import AgentProfile
 from shared.database.models import User
 from shared.database.session import get_db
 from shared.images import InvalidImageError, process_image
+from shared.stored_text import StoredText
 
 from ..auth.dependencies import get_current_user
 from ..db import agent_profile_queries as queries
@@ -78,6 +81,8 @@ class AgentProfileResponse(BaseModel):
     # caller's own, so the default is the true answer there.
     can_edit: bool = True
     name: str
+    # The first paragraph of its instructions, on one line. Writing it writes that
+    # paragraph.
     description: str | None
     avatar_image_uri: str | None
     avatar_source: str | None
@@ -118,12 +123,12 @@ class AgentProfileResponse(BaseModel):
 class AgentProfileCreate(BaseModel):
     name: str = Field(min_length=1, max_length=64)
     agent: str
-    description: str | None = None
+    description: StoredText | None = None
     color: str | None = Field(default=None, max_length=16)
     emoji: str | None = Field(default=None, max_length=16)
     character: str | None = Field(default=None, max_length=32)
     config: dict = Field(default_factory=dict)
-    system_prompt: str | None = None
+    system_prompt: StoredText | None = None
     default_machine_id: UUID | None = None
     default_project_id: UUID | None = None
     max_concurrent_sessions: int = Field(default=2, ge=1, le=5)
@@ -150,12 +155,12 @@ class AgentProfileUpdate(BaseModel):
 
     name: str | None = Field(default=None, min_length=1, max_length=64)
     agent: str | None = None
-    description: str | None = None
+    description: StoredText | None = None
     color: str | None = Field(default=None, max_length=16)
     emoji: str | None = Field(default=None, max_length=16)
     character: str | None = Field(default=None, max_length=32)
     config: dict | None = None
-    system_prompt: str | None = None
+    system_prompt: StoredText | None = None
     default_machine_id: UUID | None = None
     default_project_id: UUID | None = None
     max_concurrent_sessions: int | None = Field(default=None, ge=1, le=5)
@@ -202,7 +207,7 @@ def to_response(
         team_id=str(profile.team_id) if profile.team_id else None,
         can_edit=can_edit,
         name=profile.name,
-        description=profile.description,
+        description=opening(profile.system_prompt or ""),
         avatar_image_uri=profile.avatar_image_uri,
         avatar_source=profile.avatar_source,
         color=profile.color,
@@ -252,7 +257,7 @@ def _with_stats(
         profile,
         session_count=count,
         last_active_at=last,
-        can_edit=queries.can_edit(db, user_id, profile),
+        can_edit=access.can_edit_agent(db, user_id, profile),
         standing=standing_of(db, user_id, [profile.id])[profile.id],
     )
 
@@ -270,7 +275,7 @@ def _load_editable(db: Session, user: User, profile_id: UUID) -> AgentProfile:
     """A profile the caller can see *and* change: 404 when invisible, 403 when
     it is a team agent and they are a plain member."""
     profile = _load_or_404(db, user, profile_id)
-    if not queries.can_edit(db, user.id, profile):
+    if not access.can_edit_agent(db, user.id, profile):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Only the team's owner and admins can change its agents",
@@ -364,6 +369,11 @@ def create_agent(
             max_concurrent_sessions=payload.max_concurrent_sessions,
             position=queries.next_position(db, current_user.id, payload.team_id),
         )
+    except DocumentFull as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=str(exc)
+        ) from exc
     except IntegrityError as exc:
         db.rollback()
         raise _name_conflict(payload.name, payload.team_id) from exc
@@ -417,7 +427,12 @@ def update_agent(
         )
 
     try:
-        updated = queries.update_agent_profile(db, profile, supplied)
+        updated = queries.update_agent_profile(db, current_user.id, profile, supplied)
+    except DocumentFull as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=str(exc)
+        ) from exc
     except IntegrityError as exc:
         db.rollback()
         raise _name_conflict(

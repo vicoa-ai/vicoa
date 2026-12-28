@@ -49,8 +49,12 @@ export type TabRef =
    *  was opened from. */
   | { kind: 'session'; instanceId: string }
   | { kind: 'history' }
-  | { kind: 'memory'; agentProfileId: string }
+  /** One of the user's agents: who it is and how it is set up. */
+  | { kind: 'agent'; agentProfileId: string; view?: AgentTabView }
   | LocalSessionRef;
+
+/** One of an agent's documents, opened from the overview its tab begins on. */
+export type AgentTabView = 'instructions' | 'memory';
 
 /** A session not imported yet; the tab becomes a `session` tab once it is. */
 export interface LocalSessionRef extends ImportItem {
@@ -165,8 +169,8 @@ export function tabKey(ref: TabRef): string {
       return `session:${ref.instanceId}`;
     case 'history':
       return 'history';
-    case 'memory':
-      return `memory:${ref.agentProfileId}`;
+    case 'agent':
+      return `agent:${ref.agentProfileId}`;
     case 'local-session':
       return `local-session:${ref.machineId}:${ref.agent}:${ref.nativeId}`;
   }
@@ -464,6 +468,7 @@ export interface OpenTabOptions {
 /** A choice to compare with what is staged was made in the tab itself, so only
  *  another branch ends it. */
 function reopenedAs(open: TabRef, ref: TabRef): TabRef {
+  if (ref.kind === 'agent') return ref;
   if (open.kind !== 'file' || ref.kind !== 'file' || ref.mode !== 'diff') return open;
   const againstBranch = typeof ref.baseRef === 'object' || typeof open.baseRef === 'object';
   return againstBranch ? ref : open;
@@ -702,10 +707,11 @@ function appendSideGroup(layout: WorkspaceLayout, group: Group): WorkspaceLayout
 }
 
 /** The window's one action: show or hide the side panel. With nothing in it,
- *  showing it opens an empty group that lists what can be opened. */
-export function toggleSide(layout: WorkspaceLayout): WorkspaceLayout {
+ *  showing it opens `first`, or an empty group that lists what can be opened. */
+export function toggleSide(layout: WorkspaceLayout, first?: TabRef): WorkspaceLayout {
   const sides = sideGroups(layout.root);
   if (sides.length === 0) {
+    if (first) return openBeside(layout, first, layout.focusedGroupId);
     return { ...appendSideGroup(layout, emptyGroup({ side: true })), sideHidden: false };
   }
   if (layout.sideHidden) return { ...layout, sideHidden: false };

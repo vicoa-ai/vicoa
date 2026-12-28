@@ -74,6 +74,7 @@ import {
 } from '@/components/dashboard/session-project-choices';
 import { newProjectFolder } from '@/lib/project-paths';
 import { useProjects } from '@/lib/use-projects';
+import type { AgentTabView } from '@/lib/workspace/layout';
 import {
   SessionSummaryCard,
   SessionSummaryColumn,
@@ -280,8 +281,8 @@ export interface ChatViewProps {
   /** Opens a new chat on a passage selected in the transcript, beside this one
    *  and on its agent. Without it, the passage goes to the new-session page. */
   onAskInNewChat?: (quote: string, agent: string | null) => void;
-  /** Shows the memory of the agent this session runs as. */
-  onShowMemory?: (agentProfileId: string) => void;
+  /** Shows the agent this session runs as, or one of its documents. */
+  onShowAgent?: (agentProfileId: string, view?: AgentTabView) => void;
   /** Shows everything that agent has run. */
   onShowAgentSessions?: (agentProfileId: string) => void;
   onSent?: () => void;
@@ -299,7 +300,7 @@ export function ChatView({
   onAgentWorkingChange,
   onNewChat,
   onAskInNewChat,
-  onShowMemory,
+  onShowAgent,
   onShowAgentSessions,
   onSent,
   focused = true,
@@ -1530,12 +1531,12 @@ export function ChatView({
     onAgentWorkingChangeRef.current?.(agentIsWorking);
   }, [agentIsWorking]);
 
-  const { chatOf, menuActions, fresh, memoryActions } = useAgentChat({
+  const { chatOf, menuActions, fresh, documentActions } = useAgentChat({
     instance,
     isOwner,
     working: agentIsWorking,
     resumeBlocked,
-    onShowMemory,
+    onShowAgent,
     reload: fetchInstanceDetail,
   });
 
@@ -2481,7 +2482,7 @@ export function ChatView({
       messageCount={instance.messages.length}
       onShowMemory={() => {
         setSummaryFloating(false);
-        onShowMemory?.(chatOf.id);
+        onShowAgent?.(chatOf.id, 'memory');
       }}
       onShowSessions={
         onShowAgentSessions &&
@@ -2996,7 +2997,7 @@ export function ChatView({
                 onAskUserQuestionCancel={canAnswer ? handleAskUserQuestionCancel : undefined}
                 // A fork starts on the source's machine and folder — the owner's.
                 onFork={isOwner ? handleForkMessage : undefined}
-                memoryActions={memoryActions}
+                documentActions={documentActions}
                 forkingMessageId={forkingMessageId}
                 turnCopyText={turnCopyText}
                 turnFiles={turnFiles}

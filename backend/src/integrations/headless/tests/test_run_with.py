@@ -6,6 +6,7 @@ from typing import Any, AsyncIterator, Callable, Dict, List, Optional, Tuple
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from claude_agent_sdk import SystemMessage
 
 from _fakes import FakeAsyncVicoaClient
 from integrations.headless.antigravity.runner import AntigravityRunner
@@ -338,3 +339,172 @@ def test_acp_leaves_a_message_that_asks_for_another_model_for_the_next_turn() ->
     order.model.assert_called_once_with("new", announce=False)
     order.prompt.assert_called_once_with("b\n\nc", ())
     assert wrapper.message_queue == []
+
+
+# ----- instructions that were changed after the session started -----
+
+_CHANGED = {"new_instructions": True}
+
+
+_MEMORY = {"new_memory_since": 3}
+
+
+def _client(**answers: Any) -> MagicMock:
+    client = MagicMock()
+    for name in ("session_instructions", "memory_changes"):
+        setattr(client, name, AsyncMock(**answers))
+    return client
+
+
+def test_new_instructions_wait_for_the_message_that_brings_them() -> None:
+    inbox = RunWithInbox()
+    inbox.note("m1", _CHANGED)
+    inbox.note("m2", asks(model="opus"))
+    inbox.used_mid_turn("m1")
+
+    assert inbox.take_for_turn("m2") == RunWith(model="opus", new_instructions=True)
+
+
+def test_memory_changes_add_up_from_the_oldest_version_it_knows() -> None:
+    inbox = RunWithInbox()
+    inbox.note("m1", _MEMORY)
+    inbox.note("m2", {"new_memory_since": 5})
+    inbox.used_mid_turn("m1")
+
+    assert inbox.take_for_turn("m2") == RunWith(memory_since=3)
+
+
+def test_after_a_compaction_the_next_turn_brings_them_again() -> None:
+    inbox = RunWithInbox()
+    inbox.compacted()
+
+    assert inbox.take_for_turn("m1") == RunWith(new_instructions=True)
+    assert inbox.take_for_turn("m2") is None
+
+
+async def test_claude_is_told_its_new_instructions_once(make_runner) -> None:
+    runner = _claude(make_runner)
+    runner.vicoa_client.session_instructions = AsyncMock(return_value="Be brief.")
+
+    await runner._apply_run_with(RunWith(new_instructions=True))
+
+    runner._reconnect_claude_client.assert_not_awaited()
+    assert runner.system_prompt == "Be brief."
+    first = runner._handoff.prepend_history("go on")
+    assert "Be brief." in first and first.endswith("go on")
+    assert runner._handoff.prepend_history("thanks") == "thanks"
+
+
+async def test_claude_goes_on_when_they_cannot_be_read(make_runner) -> None:
+    runner = _claude(make_runner)
+    runner.system_prompt = "As before."
+    runner.vicoa_client.session_instructions = AsyncMock(side_effect=OSError("down"))
+
+    await runner._apply_run_with(RunWith(new_instructions=True))
+
+    assert runner.system_prompt == "As before."
+    assert runner._handoff.prepend_history("go on") == "go on"
+
+
+async def test_claude_is_told_what_changed_in_its_memory(make_runner) -> None:
+    runner = _claude(make_runner)
+    runner.system_prompt = "As before."
+    runner.vicoa_client.memory_changes = AsyncMock(return_value="Added: Short.")
+
+    await runner._apply_run_with(RunWith(memory_since=3))
+
+    runner.vicoa_client.memory_changes.assert_awaited_once_with(runner.session_id, 3)
+    runner._reconnect_claude_client.assert_not_awaited()
+    assert runner.system_prompt == "As before."
+    told = runner._handoff.prepend_history("go on")
+    assert "Added: Short." in told and told.endswith("go on")
+
+
+@pytest.mark.parametrize("folder", ["~/vicoa/agents/scout", "~/work/shop"])
+async def test_an_agents_chat_with_claude_hears_them_after_a_compaction(
+    make_runner, folder: str
+) -> None:
+    runner = _claude(make_runner)
+    runner.cwd = folder
+
+    await runner._process_sdk_message(
+        SystemMessage(subtype="compact_boundary", data={})
+    )
+
+    is_chat = "agents" in folder
+    assert runner._run_with.take_for_turn("m1") == (
+        RunWith(new_instructions=True) if is_chat else None
+    )
+
+
+@pytest.mark.parametrize("build", [_codex, _pi], ids=["codex", "pi"])
+async def test_memory_changes_go_ahead_of_the_message(
+    build: Callable[[], Any],
+) -> None:
+    runner = build()
+    runner.vicoa_client = _client(return_value="Added: Short.")
+    runner.session_id = "sess-1"
+    runner.system_prompt = "As before."
+    async with _consuming(runner) as session:
+        session.gate.set()
+        _queue(runner, "go on", _MEMORY)
+        await _until(lambda: len(session.turns) == 1)
+
+    [(told, _model, _effort)] = session.turns
+    assert "Added: Short." in told and told.endswith("go on")
+    assert runner.system_prompt == "As before."
+    runner.vicoa_client.memory_changes.assert_awaited_once_with("sess-1", 3)
+
+
+@pytest.mark.parametrize("build", [_codex, _pi], ids=["codex", "pi"])
+async def test_new_instructions_go_ahead_of_the_message(
+    build: Callable[[], Any],
+) -> None:
+    runner = build()
+    runner.vicoa_client = MagicMock()
+    runner.session_id = "sess-1"
+    runner.vicoa_client.session_instructions = AsyncMock(return_value="Be brief.")
+    async with _consuming(runner) as session:
+        session.gate.set()
+        _queue(runner, "go on", _CHANGED)
+        await _until(lambda: len(session.turns) == 1)
+        _queue(runner, "thanks")
+        await _until(lambda: len(session.turns) == 2)
+
+    told, plain = (text for text, _model, _effort in session.turns)
+    assert "Be brief." in told and told.endswith("go on")
+    assert plain == "thanks"
+    assert runner.system_prompt == "Be brief."
+
+
+@pytest.mark.parametrize("changed", [_CHANGED, _MEMORY])
+async def test_antigravity_replaces_what_goes_ahead_of_every_message(
+    changed: Dict[str, Any],
+) -> None:
+    runner = _antigravity()
+    runner.vicoa_client = MagicMock()
+    runner.session_id = "sess-1"
+    runner.vicoa_client.session_instructions = AsyncMock(return_value="Be brief.")
+    async with _consuming(runner) as session:
+        _queue(runner, "go on", changed)
+        await _until(lambda: len(session.turns) == 1)
+
+    assert getattr(session, "system_prompt") == "Be brief."
+
+
+@pytest.mark.parametrize(
+    "changed", [RunWith(new_instructions=True), RunWith(memory_since=3)]
+)
+def test_acp_replaces_what_goes_ahead_of_every_message(changed: RunWith) -> None:
+    client = MagicMock()
+    client.session_instructions.return_value = "Be brief."
+    wrapper = _build_wrapper(vicoa_client=client)
+    wrapper.config.agent_instance_id = "sess-1"
+    wrapper.config.system_prompt = "As before."
+
+    wrapper._apply_run_with(changed)
+    assert wrapper.config.system_prompt == "Be brief."
+
+    client.session_instructions.side_effect = OSError("down")
+    wrapper._apply_run_with(changed)
+    assert wrapper.config.system_prompt == "Be brief."

@@ -2,19 +2,20 @@
 
 import { useState } from 'react';
 import dynamic from 'next/dynamic';
-import { Loader2 } from 'lucide-react';
+import { ChevronLeft, Loader2 } from 'lucide-react';
 
 import { LoadError } from '@/components/dashboard/load-error';
 import { PANEL_BG } from '@/components/files-git-panel/styles';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { MessageMarkdown } from '@/components/ui/message-markdown';
 import { PrincipalAvatar } from '@/components/ui/principal-avatar';
 import { ContentSwap } from '@/components/ui/swap';
 import { askAgent } from '@/lib/agent-chat';
 import {
   getBackendAPI,
   refusalReason,
-  type AgentMemoryRevision,
+  type AgentDocumentName,
+  type AgentDocumentRevision,
   type AgentProfile,
 } from '@/lib/backend-api';
 import { useCurrentUserId } from '@/lib/hooks/use-current-user-id';
@@ -22,11 +23,11 @@ import { recordLoadFailure } from '@/lib/load-failure';
 import { formatDateGroup } from '@/lib/message-grouping';
 import { toast } from '@/lib/toast';
 import {
-  agentMemoryChanged,
-  useAgentMemory,
-  useAgentMemoryDraft,
-  useAgentMemoryRevisions,
-} from '@/lib/use-agent-memory';
+  agentDocumentChanged,
+  useAgentDocument,
+  useAgentDocumentDraft,
+  useAgentDocumentRevisions,
+} from '@/lib/use-agent-document';
 import { agentPrincipal } from '@/lib/use-agent-profiles';
 
 const MarkdownEditor = dynamic(
@@ -39,64 +40,90 @@ const TIDY_UP =
 
 const TOOL_BUTTON = 'h-7 cursor-pointer px-2 text-xs';
 
-/** An agent's memory as a document you can edit, with its earlier versions. */
-export function AgentMemoryPane({
+export const DOCUMENT_TITLES: Record<AgentDocumentName, string> = {
+  instructions: 'Instructions',
+  memory: 'Memory',
+};
+
+export function emptyDocumentHint(name: AgentDocumentName, { name: agent }: AgentProfile): string {
+  return name === 'memory'
+    ? `Nothing yet. ${agent} writes down what you ask it to remember.`
+    : `What ${agent} is for, and how it should work.`;
+}
+
+/** Everyone on a team shapes its agent's memory; its instructions are for those
+ *  who can edit the agent. */
+export function canWriteDocument(name: AgentDocumentName, profile: AgentProfile): boolean {
+  return name === 'memory' || profile.can_edit !== false;
+}
+
+/** One of an agent's documents, to read and edit, with its earlier versions. */
+export function AgentDocumentPane({
   profile,
+  name,
+  onBack,
   onAsked,
 }: {
   profile: AgentProfile;
+  name: AgentDocumentName;
+  onBack: () => void;
   /** The agent was asked something in its chat: a good moment to show it. */
-  onAsked?: (sessionId: string) => void;
+  onAsked: (sessionId: string) => void;
 }) {
   const [showsHistory, setShowsHistory] = useState(false);
-  const { memory, error, reload } = useAgentMemory(profile.id);
-  const { draft, edit, discard } = useAgentMemoryDraft(profile.id);
+  const { document, error, reload } = useAgentDocument(profile.id, name);
+  const { draft, edit, discard } = useAgentDocumentDraft(profile.id, name);
   const [saving, setSaving] = useState(false);
   const chatId = profile.chat_session_id;
+  const title = DOCUMENT_TITLES[name];
+  const canWrite = canWriteDocument(name, profile);
 
   const save = async () => {
     if (!draft || saving) return;
     setSaving(true);
     try {
-      const saved = await getBackendAPI(true).saveAgentMemory(profile.id, draft.content, draft.baseRevision);
+      const saved = await getBackendAPI(true).saveAgentDocument(profile.id, name, draft.content, draft.baseRevision);
       discard();
-      agentMemoryChanged(profile.id, saved);
-      toast.success('Memory saved');
+      agentDocumentChanged(profile.id, name, saved);
+      toast.success(`${title} saved`, {
+        description: name === 'instructions' && chatId ? 'It follows them from your next message.' : undefined,
+      });
     } catch (err) {
-      console.error('Failed to save agent memory:', err);
-      toast.error("Couldn't save the memory", { description: refusalReason(err) });
+      console.error(`Failed to save agent ${name}:`, err);
+      toast.error(`Couldn't save the ${name}`, { description: refusalReason(err) });
     } finally {
       setSaving(false);
     }
   };
 
   const askToTidyUp = async () => {
-    if (chatId && (await askAgent(chatId, TIDY_UP))) onAsked?.(chatId);
+    if (chatId && (await askAgent(chatId, TIDY_UP))) onAsked(chatId);
   };
 
   if (error !== undefined) {
     return (
       <LoadError
-        title="Couldn't load the memory"
+        title={`Couldn't load the ${name}`}
         failure={recordLoadFailure(null, { error, startedAt: 0, failedAt: 0 })}
         onRetry={reload}
       />
     );
   }
+  const content = draft?.content ?? document?.content ?? '';
   return (
     <div className="flex h-full min-h-0 flex-col bg-panel font-mono">
-      <div className="flex min-h-9 shrink-0 items-center gap-1 border-b border-border px-2 py-1">
-        <span className="flex min-w-0 flex-1 items-center gap-2 pl-1.5 text-xs text-muted-foreground">
-          <PrincipalAvatar principal={agentPrincipal(profile)} size="xs" />
-          <span className="truncate">{profile.name}</span>
-        </span>
-        {showsHistory ? (
-          <Button variant="ghost" size="sm" className={TOOL_BUTTON} onClick={() => setShowsHistory(false)}>
-            Back to memory
-          </Button>
-        ) : (
+      <div className="flex min-h-10 shrink-0 items-center gap-1 px-2 py-1">
+        <button
+          type="button"
+          onClick={() => (showsHistory ? setShowsHistory(false) : onBack())}
+          className="mr-auto flex h-7 min-w-0 cursor-pointer items-center gap-1 rounded-md pl-1 pr-2 text-xs transition-colors hover:bg-foreground/[0.06]"
+        >
+          <ChevronLeft className="size-3.5 shrink-0 text-muted-foreground" />
+          <span className="truncate">{showsHistory ? `${title} history` : title}</span>
+        </button>
+        {!showsHistory && (
           <>
-            {chatId && !!memory?.lines && (
+            {name === 'memory' && chatId && !!document?.lines && (
               <Button
                 variant="ghost"
                 size="sm"
@@ -108,69 +135,85 @@ export function AgentMemoryPane({
                 Ask {profile.name} to tidy up
               </Button>
             )}
-            {!!memory?.revision && (
+            {!!document?.revision && (
               <Button variant="ghost" size="sm" className={TOOL_BUTTON} onClick={() => setShowsHistory(true)}>
                 History
               </Button>
             )}
-            <Button size="sm" className={TOOL_BUTTON} disabled={!draft || saving} onClick={() => void save()}>
-              {saving && <Loader2 className="size-3 animate-spin" />}
-              Save
-            </Button>
+            {canWrite && (
+              <Button size="sm" className={TOOL_BUTTON} disabled={!draft || saving} onClick={() => void save()}>
+                {saving && <Loader2 className="size-3 animate-spin" />}
+                Save
+              </Button>
+            )}
           </>
         )}
       </div>
-      <ContentSwap value={showsHistory ? 'history' : 'memory'} className="min-h-0 flex-1">
+      <ContentSwap value={showsHistory ? 'history' : 'document'} className="min-h-0 flex-1">
         {showsHistory ? (
-          <MemoryHistory profile={profile} onRestored={discard} />
-        ) : memory ? (
-          <div className="relative h-full">
-            <MarkdownEditor
-              path={`${profile.id}.md`}
-              value={draft?.content ?? memory.content}
-              onChange={(content) => edit(content, memory)}
-              onSave={() => void save()}
-            />
-            {!(draft?.content ?? memory.content) && (
-              <p className="pointer-events-none absolute inset-x-5 top-2.5 text-[13px] leading-[1.7] text-muted-foreground/60">
-                Nothing yet. {profile.name} writes down what you ask it to remember. You can add to it here.
-              </p>
+          <DocumentHistory profile={profile} name={name} canRestore={canWrite} onRestored={discard} />
+        ) : !document ? null : canWrite ? (
+          <MarkdownEditor
+            prose
+            placeholder={emptyDocumentHint(name, profile)}
+            path={`${profile.id}-${name}.md`}
+            value={content}
+            onChange={(next) => edit(next, document)}
+            onSave={() => void save()}
+          />
+        ) : (
+          <div className="custom-scrollbar h-full overflow-y-auto px-5 pb-10 pt-2.5 text-[13px] leading-[1.7]">
+            {content ? (
+              <MessageMarkdown>{content}</MessageMarkdown>
+            ) : (
+              <p className="text-muted-foreground/60">Nothing yet.</p>
             )}
           </div>
-        ) : null}
+        )}
       </ContentSwap>
     </div>
   );
 }
 
-function whatChanged({ action, revision, lines_added, lines_removed }: AgentMemoryRevision): string {
+function whatChanged({ action, revision, lines_added, lines_removed }: AgentDocumentRevision): string {
   const lines = (count: number) => (count === 1 ? '1 line' : `${count} lines`);
   if (action === 'restore') return 'Restored an earlier version';
+  if (revision === 1) return 'Written';
   if (lines_added && !lines_removed) return `Added ${lines(lines_added)}`;
   if (lines_removed && !lines_added) return `Removed ${lines(lines_removed)}`;
-  return revision === 1 ? 'Written' : 'Edited';
+  return 'Edited';
 }
 
-function MemoryHistory({ profile, onRestored }: { profile: AgentProfile; onRestored: () => void }) {
-  const revisions = useAgentMemoryRevisions(profile.id);
+function DocumentHistory({
+  profile,
+  name,
+  canRestore,
+  onRestored,
+}: {
+  profile: AgentProfile;
+  name: AgentDocumentName;
+  canRestore: boolean;
+  onRestored: () => void;
+}) {
+  const revisions = useAgentDocumentRevisions(profile.id, name);
   const userId = useCurrentUserId(getBackendAPI(true));
   const [restoring, setRestoring] = useState<number | null>(null);
 
   const restore = async (revision: number) => {
     setRestoring(revision);
     try {
-      const memory = await getBackendAPI(true).restoreAgentMemory(profile.id, revision);
+      const restored = await getBackendAPI(true).restoreAgentDocument(profile.id, name, revision);
       onRestored();
-      agentMemoryChanged(profile.id, memory);
+      agentDocumentChanged(profile.id, name, restored);
     } catch (err) {
-      console.error('Failed to restore agent memory:', err);
+      console.error(`Failed to restore agent ${name}:`, err);
       toast.error("Couldn't restore that version", { description: refusalReason(err) });
     } finally {
       setRestoring(null);
     }
   };
 
-  const madeIn = ({ author, session_name }: AgentMemoryRevision) => {
+  const madeIn = ({ author, session_name }: AgentDocumentRevision) => {
     if (!author) return session_name ? `Chat “${session_name}”` : `By ${profile.name}`;
     return author.user_id === userId ? 'Edited here' : `Edited by ${author.name ?? 'someone on the team'}`;
   };
@@ -214,44 +257,21 @@ function MemoryHistory({ profile, onRestored }: { profile: AgentProfile; onResto
           {index === 0 ? (
             <span className="py-1 text-muted-foreground/70">Current</span>
           ) : (
-            <Button
-              variant="outline"
-              size="sm"
-              className={TOOL_BUTTON}
-              disabled={restoring !== null}
-              onClick={() => void restore(revision.revision)}
-            >
-              {restoring === revision.revision && <Loader2 className="size-3 animate-spin" />}
-              Restore
-            </Button>
+            canRestore && (
+              <Button
+                variant="outline"
+                size="sm"
+                className={TOOL_BUTTON}
+                disabled={restoring !== null}
+                onClick={() => void restore(revision.revision)}
+              >
+                {restoring === revision.revision && <Loader2 className="size-3 animate-spin" />}
+                Restore
+              </Button>
+            )
           )}
         </li>
       ))}
     </ul>
-  );
-}
-
-export function AgentMemoryDialog({
-  profile,
-  open,
-  onOpenChange,
-  onAsked,
-}: {
-  profile: AgentProfile;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  onAsked?: (sessionId: string) => void;
-}) {
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange} focusField={false}>
-      <DialogContent className="flex h-[min(70vh,640px)] max-w-2xl flex-col gap-0 overflow-hidden p-0">
-        <DialogHeader className="px-4 py-3">
-          <DialogTitle>Memory</DialogTitle>
-        </DialogHeader>
-        <div className="min-h-0 flex-1 border-t border-border">
-          <AgentMemoryPane profile={profile} onAsked={onAsked} />
-        </div>
-      </DialogContent>
-    </Dialog>
   );
 }

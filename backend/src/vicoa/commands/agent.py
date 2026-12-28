@@ -1,4 +1,5 @@
-"""``vicoa agent`` — named agent profiles, their memory, and what they report.
+"""``vicoa agent`` — named agent profiles, their instructions and memory, and what
+they report.
 
 An "Agent" here is the user-facing preset: a saved provider + model + config +
 instructions with a name, the same thing the web app's Agents page edits
@@ -159,7 +160,7 @@ def _cmd_rm(args, api_key: str) -> int:
     return 0
 
 
-# -- Memory and reports -------------------------------------------------------
+# -- Instructions, memory and reports -----------------------------------------
 
 _NOT_AN_AGENTS_SESSION = (
     "Run this in a session of the agent, or name the agent with "
@@ -167,7 +168,7 @@ _NOT_AN_AGENTS_SESSION = (
 )
 
 
-def _whose_memory(args, api_key: str) -> dict[str, str]:
+def _whose(args, api_key: str) -> dict[str, str]:
     """The agent named, else the one whose session this command runs in."""
     name = getattr(args, "agent_profile", None)
     if name:
@@ -181,48 +182,75 @@ def _whose_memory(args, api_key: str) -> dict[str, str]:
     return {"session_id": session_id}
 
 
-def _change_memory(
-    args, api_key: str, method: str, path: str, body: dict[str, Any]
+def _document(
+    args,
+    api_key: str,
+    method: str,
+    path: str,
+    body: dict[str, Any] | None = None,
 ) -> dict:
     return _request(
         args,
         api_key,
         method,
-        f"/api/v1/agent-memory{path}",
-        params=_whose_memory(args, api_key),
+        f"/api/v1/agent-documents/{path}",
+        params=_whose(args, api_key),
         json=body,
     )
 
 
-def _cmd_memory(args, api_key: str) -> int:
+def _print_or_rewrite(args, api_key: str, name: str) -> int:
     if args.rewrite is not None:
         body: dict[str, Any] = {"content": read_text(args.rewrite)}
         if args.revision is not None:
             body["base_revision"] = args.revision
-        saved = _change_memory(args, api_key, "PUT", "", body)
+        saved = _document(args, api_key, "PUT", name, body)
         if args.json:
             print(_json.dumps(saved, indent=2))
         else:
-            print(f"Saved {saved['agent_name']}'s memory.")
+            print(f"Saved {saved['agent_name']}'s {name}.")
         return 0
-    memory = _request(
-        args,
-        api_key,
-        "GET",
-        "/api/v1/agent-memory",
-        params=_whose_memory(args, api_key),
-    )
+    document = _document(args, api_key, "GET", name)
     if args.json:
-        print(_json.dumps(memory, indent=2))
+        print(_json.dumps(document, indent=2))
         return 0
-    if memory["content"]:
-        print(memory["content"])
+    if document["content"]:
+        print(document["content"])
     # Not part of the document, which may be piped to a file and back.
     print(
-        f"({memory['agent_name']}'s memory, revision {memory['revision']}. To replace "
-        f"it: vicoa agent memory --rewrite - --revision {memory['revision']})",
+        f"({document['agent_name']}'s {name}, revision {document['revision']}. To "
+        f"replace the text: vicoa agent {name} --rewrite - --revision "
+        f"{document['revision']})",
         file=sys.stderr,
     )
+    return 0
+
+
+def _cmd_memory(args, api_key: str) -> int:
+    return _print_or_rewrite(args, api_key, "memory")
+
+
+def _cmd_instructions(args, api_key: str) -> int:
+    if args.add is not None:
+        body = {"note": read_text(args.add)}
+        if args.section:
+            body["section"] = args.section
+        done, path = "Added", "instructions/add"
+    elif args.remove is not None:
+        body = {"note": read_text(args.remove)}
+        done, path = "Removed", "instructions/drop"
+    else:
+        return _print_or_rewrite(args, api_key, "instructions")
+    if not body["note"]:
+        print("Say which line.", file=sys.stderr)
+        return 2
+    saved = _document(args, api_key, "POST", path, body)
+    if args.json:
+        print(_json.dumps(saved, indent=2))
+    elif saved["changed"]:
+        print(f"{done}: {saved['line']}")
+    else:
+        print("The instructions say that already.")
     return 0
 
 
@@ -234,7 +262,7 @@ def _cmd_remember(args, api_key: str) -> int:
     body = {"note": note}
     if args.section:
         body["section"] = args.section
-    saved = _change_memory(args, api_key, "POST", "/remember", body)
+    saved = _document(args, api_key, "POST", "memory/add", body)
     if args.json:
         print(_json.dumps(saved, indent=2))
     elif saved["changed"]:
@@ -249,7 +277,7 @@ def _cmd_forget(args, api_key: str) -> int:
     if not note:
         print("Say which line to forget.", file=sys.stderr)
         return 2
-    saved = _change_memory(args, api_key, "POST", "/forget", {"note": note})
+    saved = _document(args, api_key, "POST", "memory/drop", {"note": note})
     if args.json:
         print(_json.dumps(saved, indent=2))
     else:
@@ -289,6 +317,7 @@ _HANDLERS = {
     "ls": _cmd_ls,
     "add": _cmd_add,
     "rm": _cmd_rm,
+    "instructions": _cmd_instructions,
     "memory": _cmd_memory,
     "remember": _cmd_remember,
     "forget": _cmd_forget,

@@ -180,7 +180,7 @@ def read_machine_id(
     return machine_id if isinstance(machine_id, str) and machine_id else None
 
 
-def _pid_alive(pid: int) -> bool:
+def pid_alive(pid: int) -> bool:
     """Cheap liveness probe for the wait below.
 
     POSIX ``kill(pid, 0)``; on Windows the only portable check is ``tasklist``
@@ -214,7 +214,7 @@ def daemon_registration_pending(
     if entry.get(_MACHINE_ID_KEY):
         return False
     pid = entry.get(_PID_KEY)
-    return isinstance(pid, int) and _pid_alive(pid)
+    return isinstance(pid, int) and pid_alive(pid)
 
 
 def wait_for_machine_id(

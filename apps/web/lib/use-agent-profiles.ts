@@ -18,6 +18,7 @@ import { useMemo } from 'react';
 import useSWR, { mutate } from 'swr';
 
 import { getBackendAPI, type AgentProfile } from '@/lib/backend-api';
+import { humanizeDuration } from '@/lib/machine-display';
 import type { Principal } from '@/lib/principals';
 
 const KEY = 'agent-profiles';
@@ -90,6 +91,13 @@ export function agentPrincipal(profile: AgentProfile): Principal {
 export function memoryLines({ memory_lines }: Pick<AgentProfile, 'memory_lines'>): string {
   if (!memory_lines) return 'Empty';
   return memory_lines === 1 ? '1 line' : `${memory_lines} lines`;
+}
+
+/** "2h ago" since the agent last did anything, or null when it never has. */
+export function lastUsed({ last_active_at }: Pick<AgentProfile, 'last_active_at'>, now: number): string | null {
+  if (!last_active_at) return null;
+  const active = new Date(last_active_at).getTime();
+  return Number.isNaN(active) ? null : `${humanizeDuration(now - active)} ago`;
 }
 
 /**

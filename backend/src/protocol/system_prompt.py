@@ -4,11 +4,10 @@ One enum, one per-agent table, and **this is the only place the decision exists*
 Everything else — the daemon, the wrappers, the capability gate — asks this module
 rather than branching on the agent id itself.
 
-**No transport writes to disk.** That is a product rule, not an implementation
-detail: the alternative routes all mean dropping a file into the user's real repo
-(git dirt, committed by an agent running ``git add -A``, residue when a session is
-killed) or into their home agent config. Rationale and the full list of rejected
-routes: ``plans/todos/agent-profiles-p1.md`` §5.
+**No transport writes to the user's project or to an agent's own configuration.**
+That is a product rule, not an implementation detail: a file in the user's real repo
+is git dirt, committed by an agent running ``git add -A``, and residue when a session
+is killed. An agent that can only be reached that way gets ``PROMPT_PREFIX``.
 
 Why each agent lands where it does:
 
@@ -20,6 +19,9 @@ Why each agent lands where it does:
                     turn's ``CollaborationMode.Settings`` is no substitute: codex
                     accepts it but doesn't show it to a GPT-6 model (0.176.0).
 ``CLI_FLAG``        pi/omp expose ``--append-system-prompt <text>``.
+``INSTRUCTIONS_FILE``  OpenCode and Copilot put files their environment names in
+                    their system prompt; ours is under ``~/.vicoa``
+                    (``integrations/headless/instructions_file.py``).
 ``PROMPT_PREFIX``   ACP has no system-prompt slot in v1 **or** v2 (``session/new``
                     is cwd / mcpServers / additionalDirectories / _meta, and no
                     v2 RFD proposes one), and ``_meta.systemPrompt`` is a
@@ -54,6 +56,9 @@ class SystemPromptTransport(str, Enum):
     THREAD_PARAM = "thread_param"
     #: A CLI flag on the agent binary (pi/omp ``--append-system-prompt``).
     CLI_FLAG = "cli_flag"
+    #: A file of ours, named in the agent's environment. A version that reads none
+    #: gets ``PROMPT_PREFIX``.
+    INSTRUCTIONS_FILE = "instructions_file"
     #: A leading text block prepended to every ACP ``session/prompt``.
     PROMPT_PREFIX = "prompt_prefix"
 
@@ -67,6 +72,8 @@ TRANSPORT_BY_AGENT: dict[str, SystemPromptTransport] = {
     "codex": SystemPromptTransport.THREAD_PARAM,
     "pi": SystemPromptTransport.CLI_FLAG,
     "omp": SystemPromptTransport.CLI_FLAG,
+    "opencode": SystemPromptTransport.INSTRUCTIONS_FILE,
+    "copilot": SystemPromptTransport.INSTRUCTIONS_FILE,
 }
 
 #: The flag to pass, per ``CLI_FLAG`` agent. Verified against pi 0.67.2+:

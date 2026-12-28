@@ -1,11 +1,10 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { useParams, useRouter } from 'next/navigation';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { Bot, Loader2, Pencil } from 'lucide-react';
 
 import { AgentIntro } from '@/components/dashboard/agent-intro';
-import { AgentMemoryDialog } from '@/components/dashboard/agent-memory-pane';
 import { AgentSummaryCard } from '@/components/dashboard/agent-summary';
 import { LoadError } from '@/components/dashboard/load-error';
 import { PageHeaderLead } from '@/components/dashboard/page-header-lead';
@@ -15,11 +14,13 @@ import {
   SessionSummaryToggle,
   useSessionSummary,
 } from '@/components/dashboard/session-summary';
+import { DesktopWindowControlsSpacer } from '@/components/desktop/window-chrome';
 import { Button } from '@/components/ui/button';
 import { PrincipalAvatar } from '@/components/ui/principal-avatar';
+import { SidePanelButton } from '@/components/workspace/layout-view';
+import { PagePanel, useAgentPagePanel } from '@/components/workspace/page-panel';
 import { machineForAgent } from '@/lib/agent-chat';
-import { agentChatPath } from '@/lib/agent-chat-paths';
-import { agentPauseAction } from '@/lib/agent-pause';
+import { AGENT_PANEL, PANEL_PARAM, agentChatPath, agentSettingsPath } from '@/lib/agent-chat-paths';
 import { DRAG_REGION, NO_DRAG } from '@/lib/app-region';
 import type { AgentProfile } from '@/lib/backend-api';
 import { useLaneGlide } from '@/components/chat-view/use-lane-glide';
@@ -28,15 +29,26 @@ import { SUMMARY_CHAT_LANE } from '@/lib/session-summary';
 import { agentPrincipal, loadAgentProfiles, useAgentProfiles } from '@/lib/use-agent-profiles';
 import { useLocalMachineId } from '@/lib/use-is-local-machine';
 import { useMachines } from '@/lib/use-machines';
+import { openBeside, type AgentTabView } from '@/lib/workspace/layout';
+import { arriveWithPanel } from '@/lib/workspace/session-signals';
 
 /** An agent's chat until its first message; from then on the chat is a session. */
 export default function AgentChatPage() {
   const { agentId } = useParams<{ agentId: string }>();
   const router = useRouter();
+  const asksForAgent = useSearchParams().get(PANEL_PARAM) === AGENT_PANEL;
   const { byId, loaded, error } = useAgentProfiles();
   const profile = byId.get(agentId);
 
-  const chatPath = profile?.chat_session_id ? agentChatPath(profile) : null;
+  // A chat that begins on this page stays on it until its session opens.
+  const [beginsHere, setBeginsHere] = useState<string | null>(null);
+  if (profile && !profile.chat_session_id && beginsHere !== profile.id) setBeginsHere(profile.id);
+
+  const chatPath = profile?.chat_session_id && beginsHere !== profile.id
+    ? asksForAgent
+      ? agentSettingsPath(profile)
+      : agentChatPath(profile)
+    : null;
   useEffect(() => {
     if (chatPath) router.replace(chatPath);
   }, [chatPath, router]);
@@ -68,20 +80,62 @@ export default function AgentChatPage() {
       </div>
     );
   }
-  return <NewAgentChat key={profile.id} profile={profile} />;
+  return <NewAgentChat key={profile.id} profile={profile} asksForAgent={asksForAgent} />;
 }
 
-function NewAgentChat({ profile }: { profile: AgentProfile }) {
+function NewAgentChat({ profile, asksForAgent }: { profile: AgentProfile; asksForAgent: boolean }) {
   const router = useRouter();
   const { machines } = useMachines();
   const { id: localMachineId } = useLocalMachineId();
-  const [pickedMachineId, setPickedMachineId] = useState<string | null>(null);
+  // A computer picked for this chat, until the agent's own is changed.
+  const [picked, setPicked] = useState<{ machineId: string; insteadOf: string | null } | null>(null);
   const machine = machineForAgent(
-    { default_machine_id: pickedMachineId ?? profile.default_machine_id },
+    {
+      default_machine_id:
+        picked?.insteadOf === profile.default_machine_id ? picked.machineId : profile.default_machine_id,
+    },
     machines ?? [],
     localMachineId,
   );
-  const [showsMemory, setShowsMemory] = useState(false);
+
+  const panel = useAgentPagePanel(profile.id);
+  const { ready, update } = panel;
+  const showAgent = useCallback(
+    (view?: AgentTabView) =>
+      update((l) =>
+        openBeside(l, { kind: 'agent', agentProfileId: profile.id, ...(view ? { view } : {}) }, l.focusedGroupId),
+      ),
+    [profile.id, update],
+  );
+  useEffect(() => {
+    if (!asksForAgent || !ready) return;
+    showAgent();
+    router.replace(agentChatPath(profile), { scroll: false });
+  }, [asksForAgent, ready, showAgent, profile, router]);
+  const startTaskSession = useCallback(
+    (taskId: string, subtaskIds: string[]) => {
+      const params = new URLSearchParams({ taskId });
+      if (subtaskIds.length > 0) params.set('subtasks', subtaskIds.join(','));
+      router.push(`/dashboard/sessions/new?${params.toString()}`);
+    },
+    [router],
+  );
+  const shownPanel = useRef(panel);
+  shownPanel.current = panel;
+  const opened = useRef(false);
+  const openStarted = useCallback(
+    (sessionId: string) => {
+      if (opened.current) return;
+      opened.current = true;
+      if (shownPanel.current.shown) arriveWithPanel(sessionId, shownPanel.current.layout);
+      router.replace(`/dashboard/sessions/${sessionId}`);
+    },
+    [router],
+  );
+  const chatId = profile.chat_session_id;
+  useEffect(() => {
+    if (chatId) openStarted(chatId);
+  }, [chatId, openStarted]);
 
   const [column, setColumn] = useState<HTMLDivElement | null>(null);
   const summary = useSessionSummary(column, true);
@@ -93,49 +147,60 @@ function NewAgentChat({ profile }: { profile: AgentProfile }) {
       profile={profile}
       machineId={machine?.machine_id ?? null}
       machines={machines}
-      onPickMachine={setPickedMachineId}
-      onShowMemory={() => setShowsMemory(true)}
+      onPickMachine={(machineId) => setPicked({ machineId, insteadOf: profile.default_machine_id })}
+      onShowMemory={() => showAgent('memory')}
       onOpenedBeside={() => summary.setFloating(false)}
     />
   );
 
   return (
-    <div ref={setColumn} className="flex h-full min-w-0 flex-col">
-      <header style={DRAG_REGION} className="flex h-11 shrink-0 items-center gap-2 px-4">
-        <PageHeaderLead className="-ml-2" />
-        <PrincipalAvatar principal={agentPrincipal(profile)} size="xs" />
-        <h1 className="min-w-0 truncate font-mono text-sm">{profile.name}</h1>
-        <div style={NO_DRAG} className="ml-auto flex shrink-0 items-center gap-0.5">
-          <SessionActionsMenu
-            extraActions={[
-              {
-                label: 'Edit agent',
-                icon: Pencil,
-                onClick: () => router.push(`/dashboard/agents?agent=${profile.id}`),
-              },
-              agentPauseAction(profile),
-            ]}
-            className="h-8 w-8 p-0 hover:bg-muted"
-            iconClassName="size-3.5"
-            contentClassName="font-mono"
+    <div className="flex h-full">
+      <div
+        ref={setColumn}
+        onPointerDownCapture={panel.focusComposer}
+        onFocusCapture={panel.focusComposer}
+        className="flex h-full min-w-0 flex-1 flex-col"
+      >
+        <header style={DRAG_REGION} className="flex h-12 shrink-0 items-center gap-2 pl-2 pr-2 sm:pl-6">
+          <PageHeaderLead />
+          <PrincipalAvatar principal={agentPrincipal(profile)} size="xs" className="size-[18px]" />
+          <h1 className="min-w-0 truncate font-mono text-sm">{profile.name}</h1>
+          <div
+            style={NO_DRAG}
+            className="ml-auto flex shrink-0 items-center gap-0.5 [:has(>[data-panel=closing])_&]:invisible"
+          >
+            <SessionActionsMenu
+              extraActions={[{ label: 'Edit agent', icon: Pencil, onClick: () => showAgent() }]}
+              className="h-8 w-8 p-0 hover:bg-muted"
+              iconClassName="size-3.5"
+              contentClassName="font-mono"
+            />
+            <SessionSummaryToggle state={summary}>{card}</SessionSummaryToggle>
+            {!panel.shown && (
+              <>
+                <SidePanelButton shown={false} onToggle={panel.toggle} />
+                <DesktopWindowControlsSpacer />
+              </>
+            )}
+          </div>
+        </header>
+        <div className="relative min-h-0 flex-1">
+          <AgentIntro
+            profile={profile}
+            machine={machine}
+            machinesLoaded={machines !== undefined}
+            beside={null}
+            draftKey={`agent-chat:${profile.id}`}
+            lane={lane}
+            inUse={!panel.sessionInUse}
+            onStarted={openStarted}
           />
-          <SessionSummaryToggle state={summary}>{card}</SessionSummaryToggle>
+          <SessionSummaryColumn state={summary}>{card}</SessionSummaryColumn>
         </div>
-      </header>
-      <div className="relative min-h-0 flex-1">
-        <AgentIntro
-          profile={profile}
-          machine={machine}
-          machinesLoaded={machines !== undefined}
-          beside={null}
-          draftKey={`agent-chat:${profile.id}`}
-          lane={lane}
-          inUse
-          onStarted={(sessionId) => router.replace(`/dashboard/sessions/${sessionId}`)}
-        />
-        <SessionSummaryColumn state={summary}>{card}</SessionSummaryColumn>
       </div>
-      <AgentMemoryDialog profile={profile} open={showsMemory} onOpenChange={setShowsMemory} />
+      {panel.ready && (
+        <PagePanel panel={panel} projectId={null} machineOnline={false} startTaskSession={startTaskSession} />
+      )}
     </div>
   );
 }

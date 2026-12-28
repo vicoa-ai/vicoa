@@ -2,12 +2,12 @@
 
 import type { ComponentType } from 'react';
 import {
+  Bot,
   Clock,
   FileDiff,
   Files as FilesIcon,
   ListTodo,
   MessageCircle,
-  NotebookPen,
   Pin,
   Terminal as TerminalIcon,
 } from 'lucide-react';
@@ -21,6 +21,7 @@ import { useReferenceInfo } from '@/lib/use-reference-info';
 import { agentPrincipal } from '@/lib/use-agent-profiles';
 import type { Tab, TabKind, TabRef } from '@/lib/workspace/layout';
 import { cn } from '@/lib/utils';
+import { AgentTabBody } from './agent-tab';
 import { BrowserLabel, BrowserTabBody } from './browser-tab';
 import { HistoryTabBody } from './history-tab';
 import { LocalSessionTabBody } from './local-session-tab';
@@ -32,7 +33,6 @@ import {
   ChatTabBody,
   FilesTabBody,
   FileTabBody,
-  MemoryTabBody,
   SessionTabBody,
   TaskTabBody,
   TerminalTabBody,
@@ -178,11 +178,11 @@ function HistoryLabel() {
   );
 }
 
-function MemoryLabel() {
+function AgentLabel() {
   return (
     <>
-      <NotebookPen className={ICON} />
-      <span className="min-w-0 truncate">Memory</span>
+      <Bot className={ICON} />
+      <span className="min-w-0 truncate">Agent</span>
     </>
   );
 }
@@ -233,7 +233,7 @@ export const TAB_KINDS: Record<TabKind, TabKindDef> = {
   automation: { Label: AutomationLabel, Body: AutomationTabBody },
   session: { Label: ChatLabel, Body: SessionTabBody },
   history: { Label: HistoryLabel, Body: HistoryTabBody },
-  memory: { Label: MemoryLabel, Body: MemoryTabBody },
+  agent: { Label: AgentLabel, Body: AgentTabBody },
   'local-session': { Label: LocalSessionLabel, Body: LocalSessionTabBody },
 };
 

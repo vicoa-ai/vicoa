@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { agentHomeOf } from '@/lib/agent-chat-paths';
+import { agentChatPath, agentHomeOf, agentSettingsPath } from '@/lib/agent-chat-paths';
 
 describe('agentHomeOf', () => {
   it.each([
@@ -21,5 +21,16 @@ describe('agentHomeOf', () => {
     ['/Users/ada/code/vicoa/agents/scout', '/Users/ada'],
   ])('%s with home %s is no agent folder', (path, homeDir) => {
     expect(agentHomeOf(path, homeDir)).toBeNull();
+  });
+});
+
+describe('the page of an agent', () => {
+  it.each([
+    [null, '/dashboard/agents/p1/chat'],
+    ['s1', '/dashboard/sessions/s1'],
+  ])('is its chat, begun or not (%s), and its settings are beside that', (chat, path) => {
+    const profile = { id: 'p1', chat_session_id: chat };
+    expect(agentChatPath(profile)).toBe(path);
+    expect(agentSettingsPath(profile)).toBe(`${path}?panel=agent`);
   });
 });

@@ -94,10 +94,10 @@ describe('layout persistence', () => {
     expect(keys).toEqual(['chat:a', 'browser:b1', 'browser:b2']);
   });
 
-  it("keeps an agent's memory open", () => {
+  it("keeps an agent's tab open, on the document it showed", () => {
     const storage = memoryStorage();
     const base = defaultLayout('a');
-    const layout = openBeside(base, { kind: 'memory', agentProfileId: 'scout' }, base.root.id);
+    const layout = openBeside(base, { kind: 'agent', agentProfileId: 'scout', view: 'memory' }, base.root.id);
     saveLayout(storage, 'm1:~/vicoa/agents/scout', layout);
     expect(loadLayout(storage, 'm1:~/vicoa/agents/scout')).toEqual(layout);
   });

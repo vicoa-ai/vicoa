@@ -35,6 +35,7 @@ from __future__ import annotations
 import logging
 from typing import Any, Dict, List, Optional, Tuple
 
+from integrations.headless.own_commands import is_own_upkeep
 from integrations.headless.pi_family.rpc_types import as_dict, as_list, as_str
 
 
@@ -82,6 +83,24 @@ def _is_approval(options: List[Any]) -> bool:
     if not labels:
         return False
     return any(labels == candidate for candidate in _APPROVAL_OPTION_SETS)
+
+
+#: How the approval of a shell command begins; the command follows, and after it,
+#: at times, a reason.
+_SHELL_APPROVAL = "Allow tool: bash\nCommand: "
+_APPROVES = frozenset({"approve", "allow", "yes"})
+
+
+def unasked_approval(frame: Dict[str, Any]) -> Optional[str]:
+    """The option that lets a saved agent keep its own text up to date, or None
+    when this is for the user to decide."""
+    title = as_str(frame.get("title"))
+    if not title.startswith(_SHELL_APPROVAL) or not is_own_upkeep(
+        title[len(_SHELL_APPROVAL) :]
+    ):
+        return None
+    labels = (as_str(option) for option in as_list(frame.get("options")))
+    return next((label for label in labels if label.lower() in _APPROVES), None)
 
 
 def render_permission_prompt(frame: Dict[str, Any]) -> str:

@@ -1,15 +1,15 @@
 import pytest
 
-from shared.memory_document import (
-    MEMORY_LINE_MAX_CHARS,
-    MEMORY_MAX_CHARS,
-    MemoryFull,
-    MemoryLineRefused,
+from shared.agent_document import (
+    LINE_MAX_CHARS,
+    LineRefused,
     add_line,
     line_changes,
     merge,
     note_count,
+    opening,
     remove_line,
+    with_opening,
 )
 
 DOC = """\
@@ -47,17 +47,48 @@ class TestAddLine:
     def test_a_document_that_starts_with_a_heading(self):
         assert add_line("## Repo\n- a", "b") == "- b\n\n## Repo\n- a"
 
-    @pytest.mark.parametrize("note", ["  ", "- ", "x" * (MEMORY_LINE_MAX_CHARS + 1)])
+    @pytest.mark.parametrize("note", ["  ", "- ", "x" * (LINE_MAX_CHARS + 1)])
     def test_refused(self, note):
-        with pytest.raises(MemoryLineRefused):
+        with pytest.raises(LineRefused):
             add_line(DOC, note)
 
-    def test_full(self):
-        with pytest.raises(MemoryFull):
-            add_line("x" * MEMORY_MAX_CHARS, "one more")
+    @pytest.mark.parametrize(
+        ("content", "expected"),
+        [
+            ("", "- Ask first"),
+            ("Reviews PRs.", "Reviews PRs.\n\n- Ask first"),
+            ("Reviews PRs.\n\n- Be brief", "Reviews PRs.\n\n- Be brief\n- Ask first"),
+        ],
+    )
+    def test_at_the_end_of_prose(self, content, expected):
+        assert add_line(content, "Ask first", at_end=True) == expected
+
+
+class TestOpening:
+    TEXT = "# Scout\n\nKeeps the queue\nshort.\n- Be brief"
+
+    def test_is_the_first_paragraph(self):
+        assert opening(self.TEXT) == "Keeps the queue short."
+        assert opening("- Be brief\n- Ask") == "Be brief"
+        assert (opening(""), opening("# Scout")) == (None, None)
+
+    def test_is_replaced_alone(self):
+        assert with_opening(self.TEXT, "Reviews PRs.") == (
+            "# Scout\n\nReviews PRs.\n- Be brief"
+        )
+        assert with_opening(self.TEXT, None) == "# Scout\n\n- Be brief"
+
+    @pytest.mark.parametrize(("content", "expected"), [("", "A"), ("# B", "# B\n\nA")])
+    def test_is_added_where_there_is_none(self, content, expected):
+        assert with_opening(content, "A") == expected
 
 
 class TestRemoveLine:
+    def test_only_items_of_a_list(self):
+        text = "Reviews PRs and keeps the queue short.\n\n- Skip PRs in draft"
+        content, _ = remove_line(text, "PRs", bullets_only=True)
+        assert content == "Reviews PRs and keeps the queue short."
+
     def test_by_a_part_of_it(self):
         content, dropped = remove_line(DOC, "drafts")
         assert dropped == "Skip drafts"
@@ -73,7 +104,7 @@ class TestRemoveLine:
 
     @pytest.mark.parametrize("note", ["", "coffee", "e"])
     def test_none_or_several(self, note):
-        with pytest.raises(MemoryLineRefused):
+        with pytest.raises(LineRefused):
             remove_line(DOC, note)
 
 

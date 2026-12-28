@@ -48,7 +48,7 @@ import { extractChatAttachments } from '@/components/chat-attachments';
 import { descriptionPreview } from '@/lib/description-preview';
 import { isSessionMessageKey, sessionMessageKey, sessionMessageOf } from '@/lib/session-messages';
 import { agentLineOf, agentReportOf, isStartedFreshKey, startedFreshKey, type AgentLine } from '@/lib/agent-chat-messages';
-import { AgentLineRow, type MemoryLineActions } from '@/components/dashboard/agent-lines';
+import { AgentLineRow, type DocumentLineActions } from '@/components/dashboard/agent-lines';
 import { parseUserMessage, userMessagePreview } from '@/lib/user-message-parts';
 import { applyTurnFolds, computeTurnFolds, formatWorkDuration, isTurnFoldKey } from '@/components/dashboard/turn-folds';
 import { computeTurnFiles, turnFilesExpandedKey } from '@/components/dashboard/turn-files';
@@ -347,7 +347,7 @@ export interface TranscriptRowProps {
   onAskUserQuestionSubmit?: (payload: AskUserQuestionSubmitPayload) => void;
   onAskUserQuestionCancel?: (messageId: string) => void;
   onFork?: (message: MessageResponse) => void;
-  memoryActions?: MemoryLineActions;
+  documentActions?: DocumentLineActions;
   /** Message whose fork is loading the full history — its button spins. */
   forkingMessageId?: string | null;
   /** Turn-end copy text by message id (see `computeTranscriptTurns`). */
@@ -412,7 +412,7 @@ export function TranscriptRow({
   onAskUserQuestionSubmit,
   onAskUserQuestionCancel,
   onFork,
-  memoryActions,
+  documentActions,
   forkingMessageId = null,
   turnCopyText,
   turnFiles,
@@ -470,7 +470,7 @@ export function TranscriptRow({
         createdAt={item.message.created_at}
         expanded={expandedKeys.has(lineKey)}
         onToggle={() => onToggleExpanded(lineKey)}
-        memoryActions={memoryActions}
+        documentActions={documentActions}
         isFindActive={findActiveKey === item.key}
       />,
     );

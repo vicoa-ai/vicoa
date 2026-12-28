@@ -19,7 +19,7 @@ import servers.shared.db.queries as queries_module
 from servers import agent_chats, profile_provenance, session_starts
 from servers.api import ws_handler
 from servers.scheduler import task_dispatcher
-from shared.agent_instructions import memory_brief
+from shared.agent_instructions import agent_instructions
 from shared.database.agent_profile_models import AgentProfile
 from shared.database.enums import AgentStatus
 from shared.database.models import AgentInstance, AgentType, User
@@ -30,8 +30,6 @@ from shared.websocket.connection_manager import Connection
 pytestmark = pytest.mark.committed_db
 
 INSTRUCTIONS = "Prefer small, reviewable diffs."
-#: What a session of the `profile` fixture is told.
-TOLD = f"{INSTRUCTIONS}\n\n{memory_brief(None)}"
 
 
 @pytest_asyncio.fixture
@@ -79,6 +77,16 @@ def profile(test_db, user) -> AgentProfile:
     test_db.add(row)
     test_db.commit()
     return row
+
+
+@pytest.fixture
+def told(test_db, user, profile) -> str:
+    """What a session of that agent is told."""
+    text = agent_instructions(test_db, user.id, profile)
+    assert INSTRUCTIONS in text
+    # The server opens sessions of its own.
+    test_db.rollback()
+    return text
 
 
 def _connection(user_id) -> Connection:
@@ -137,7 +145,7 @@ async def _stamped_profile_id(test_db, instance_id, timeout: float = 3.0):
 
 @pytest.mark.asyncio
 async def test_spawn_stamps_the_profile_and_injects_instructions(
-    test_db, bound_session, monkeypatch, user, profile
+    test_db, bound_session, monkeypatch, user, profile, told
 ):
     instance_id = uuid4()
     _instance(test_db, user, instance_id)
@@ -151,7 +159,7 @@ async def test_spawn_stamps_the_profile_and_injects_instructions(
     await _spawn(monkeypatch, conn, params, instance_id)
 
     # The daemon must receive the profile's instructions, resolved server-side.
-    assert params["metadata"]["system_prompt"] == TOLD
+    assert params["metadata"]["system_prompt"] == told
     # ...and the session must carry the provenance the Run history reads.
     assert await _stamped_profile_id(test_db, instance_id) == profile.id
 
@@ -172,7 +180,7 @@ async def test_a_profile_can_run_on_another_agent(
 
     assert params["agent"] == "codex"
     told = params["metadata"]["system_prompt"]
-    assert told.startswith("Prefer small, reviewable diffs.")
+    assert INSTRUCTIONS in told
     assert await _stamped_profile_id(test_db, instance_id) == profile.id
 
 
@@ -356,7 +364,7 @@ def test_team_agent_resolves_for_active_members_only(test_db, bound_session, use
 
     resolve = queries_module.resolve_spawn_agent_profile
     resolved = resolve(str(teammate.id), str(team_agent.id))
-    assert resolved is not None and resolved["system_prompt"].startswith("Team rules.")
+    assert resolved is not None and "Team rules." in resolved["system_prompt"]
     assert resolve(str(stranger.id), str(team_agent.id)) is None
 
     membership.status = "removed"
@@ -405,7 +413,7 @@ async def _prewarm(monkeypatch, conn: Connection, params: dict) -> list[str]:
 
 @pytest.mark.asyncio
 async def test_prewarm_gets_the_profile_instructions_the_spawn_will_get(
-    test_db, bound_session, monkeypatch, user, profile
+    test_db, bound_session, monkeypatch, user, profile, told
 ):
     """The daemon only hands a prompt to a prewarmed session whose settings
     match the spawn, so both must carry the same server-resolved prompt."""
@@ -418,7 +426,7 @@ async def test_prewarm_gets_the_profile_instructions_the_spawn_will_get(
 
     side_effects = await _prewarm(monkeypatch, _connection(user.id), params)
 
-    assert params["metadata"]["system_prompt"] == TOLD
+    assert params["metadata"]["system_prompt"] == told
     assert "agent_profile_id" not in params
     assert side_effects == []
 
@@ -510,13 +518,13 @@ async def test_resuming_a_task_session_brings_the_task_brief_back(
     await _spawn(monkeypatch, _connection(user.id), params, instance_id)
 
     prompt = params["metadata"]["system_prompt"]
-    assert prompt.startswith("Prefer small, reviewable diffs.")
+    assert INSTRUCTIONS in prompt
     assert prompt.endswith(TASK_BRIEF)
 
 
 @pytest.mark.asyncio
 async def test_resuming_an_ordinary_session_adds_no_brief(
-    test_db, bound_session, monkeypatch, user, profile
+    test_db, bound_session, monkeypatch, user, profile, told
 ):
     monkeypatch.setattr(task_dispatcher, "SessionLocal", bound_session)
     instance_id = uuid4()
@@ -530,7 +538,7 @@ async def test_resuming_an_ordinary_session_adds_no_brief(
 
     await _spawn(monkeypatch, _connection(user.id), params, instance_id)
 
-    assert params["metadata"]["system_prompt"] == TOLD
+    assert params["metadata"]["system_prompt"] == told
 
 
 @pytest.mark.asyncio
@@ -561,7 +569,7 @@ async def test_a_session_started_from_a_task_gets_the_task_brief(
 
     assert "task_id" not in params  # never forwarded to the daemon
     prompt = params["metadata"]["system_prompt"]
-    assert prompt.startswith("Prefer small, reviewable diffs.")
+    assert INSTRUCTIONS in prompt
     assert prompt.endswith(TASK_BRIEF)
     deadline = asyncio.get_running_loop().time() + 3.0
     flagged = False
@@ -578,7 +586,7 @@ async def test_a_session_started_from_a_task_gets_the_task_brief(
 
 @pytest.mark.asyncio
 async def test_someone_elses_task_adds_no_brief(
-    test_db, bound_session, monkeypatch, user, profile
+    test_db, bound_session, monkeypatch, user, profile, told
 ):
     monkeypatch.setattr(task_dispatcher, "SessionLocal", bound_session)
     instance_id = uuid4()
@@ -592,4 +600,4 @@ async def test_someone_elses_task_adds_no_brief(
 
     await _spawn(monkeypatch, _connection(user.id), params, instance_id)
 
-    assert params["metadata"]["system_prompt"] == TOLD
+    assert params["metadata"]["system_prompt"] == told

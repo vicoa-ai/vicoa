@@ -13,7 +13,6 @@ import { buttonVariants } from '@/components/ui/button';
 import { Collapse } from '@/components/ui/collapse';
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from '@/components/ui/context-menu';
 import { PrincipalAvatar } from '@/components/ui/principal-avatar';
-import { agentPauseAction } from '@/lib/agent-pause';
 import type { AgentRow } from '@/lib/agent-sidebar';
 import type { AgentInstanceResponse, AgentProfile } from '@/lib/backend-api';
 import { agentPrincipal } from '@/lib/use-agent-profiles';
@@ -168,7 +167,6 @@ function AgentHeader({
     extraActions: [
       { label: 'Edit agent', icon: Pencil, onClick: onEdit },
       { label: 'Start a new chat', icon: Plus, onClick: onNewChat },
-      agentPauseAction(profile),
     ],
   };
   const foldLabel = folded ? 'Show the sessions it started' : 'Hide the sessions it started';

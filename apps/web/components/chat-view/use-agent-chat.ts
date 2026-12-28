@@ -1,13 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
 import { Pencil, RotateCcw } from 'lucide-react';
 
 import type { FreshStart } from '@/components/chat-usage-indicator';
-import type { MemoryLineActions } from '@/components/dashboard/agent-lines';
+import type { DocumentLineActions } from '@/components/dashboard/agent-lines';
 import type { SessionExtraAction } from '@/components/dashboard/session-actions-menu';
 import { startChatFresh } from '@/lib/agent-chat';
 import { agentLineOf, asUndone } from '@/lib/agent-chat-messages';
-import { agentPauseAction } from '@/lib/agent-pause';
 import {
   getBackendAPI,
   refusalReason,
@@ -17,8 +15,9 @@ import {
 import { getMessageStore } from '@/lib/message-store';
 import { resumeBlockedShortLabel, type ResumeBlockedReason } from '@/lib/session-resume';
 import { toast } from '@/lib/toast';
-import { agentMemoryChanged } from '@/lib/use-agent-memory';
+import { agentDocumentChanged } from '@/lib/use-agent-document';
 import { useAgentOfChat, useAgentProfiles } from '@/lib/use-agent-profiles';
+import type { AgentTabView } from '@/lib/workspace/layout';
 
 /** What the chat view does differently for a session that runs as one of the
  *  viewer's agents, and for that agent's standing chat. */
@@ -27,23 +26,22 @@ export function useAgentChat({
   isOwner,
   working,
   resumeBlocked,
-  onShowMemory,
+  onShowAgent,
   reload,
 }: {
   instance: AgentInstanceDetail | null;
   isOwner: boolean;
   working: boolean;
   resumeBlocked: ResumeBlockedReason | null;
-  onShowMemory?: (agentProfileId: string) => void;
+  onShowAgent?: (agentProfileId: string, view?: AgentTabView) => void;
   reload: () => Promise<unknown>;
 }): {
   /** Set when this session is the agent's standing chat. */
   chatOf: AgentProfile | null;
   menuActions: SessionExtraAction[];
   fresh: FreshStart | null;
-  memoryActions: MemoryLineActions | undefined;
+  documentActions: DocumentLineActions | undefined;
 } {
-  const router = useRouter();
   const { byId } = useAgentProfiles();
   const chatOf = useAgentOfChat(isOwner ? instance?.id : null);
   const runsAs = isOwner ? (byId.get(instance?.agent_profile_id ?? '') ?? null) : null;
@@ -73,39 +71,37 @@ export function useAgentChat({
   const menuActions = useMemo<SessionExtraAction[]>(() => {
     if (!chatOf || !fresh) return [];
     return [
-      {
-        label: 'Edit agent',
-        icon: Pencil,
-        onClick: () => router.push(`/dashboard/agents?agent=${chatOf.id}`),
-      },
+      { label: 'Edit agent', icon: Pencil, onClick: () => onShowAgent?.(chatOf.id) },
       { label: 'Start fresh', icon: RotateCcw, blocked: fresh.blocked, onClick: fresh.start },
-      agentPauseAction(chatOf),
     ];
-  }, [chatOf, fresh, router]);
+  }, [chatOf, fresh, onShowAgent]);
 
   const agentId = runsAs?.id ?? null;
-  const memoryActions = useMemo<MemoryLineActions | undefined>(() => {
+  const canRewrite = runsAs?.can_edit !== false;
+  const documentActions = useMemo<DocumentLineActions | undefined>(() => {
     if (!agentId) return undefined;
     return {
-      show: () => onShowMemory?.(agentId),
-      undo: async (messageId, { revision }) => {
+      show: (document) => onShowAgent?.(agentId, document),
+      canUndo: (document) => document === 'memory' || canRewrite,
+      undo: async (messageId, { document, revision }) => {
         try {
-          agentMemoryChanged(agentId, await getBackendAPI(true).undoAgentMemoryChange(agentId, revision));
+          const undone = await getBackendAPI(true).undoAgentDocumentChange(agentId, document, revision);
+          agentDocumentChanged(agentId, document, undone);
           const session = latest.current.instance;
           const message = session?.messages.find(({ id }) => id === messageId);
           if (session && message) {
-            getMessageStore().patchMetadata(session.id, messageId, asUndone(message.message_metadata));
+            getMessageStore().patchMetadata(session.id, messageId, asUndone(message.message_metadata, document));
           }
         } catch (err) {
-          console.error('Failed to undo a memory change:', err);
+          console.error('Failed to undo a change:', err);
           toast.error("Couldn't undo that", { description: refusalReason(err) });
         }
       },
     };
-  }, [agentId, onShowMemory]);
+  }, [agentId, canRewrite, onShowAgent]);
 
   const lastChange = useMemo(
-    () => instance?.messages.findLast((message) => agentLineOf(message)?.kind === 'memory')?.id ?? null,
+    () => instance?.messages.findLast((message) => agentLineOf(message)?.kind === 'document')?.id ?? null,
     [instance?.messages],
   );
   const seen = useRef<{ sessionId: string; change: string | null } | null>(null);
@@ -114,8 +110,10 @@ export function useAgentChat({
     if (!sessionId || !agentId) return;
     const before = seen.current;
     seen.current = { sessionId, change: lastChange };
-    if (before?.sessionId === sessionId && before.change !== lastChange) agentMemoryChanged(agentId);
+    if (before?.sessionId !== sessionId || before.change === lastChange) return;
+    agentDocumentChanged(agentId, 'memory');
+    agentDocumentChanged(agentId, 'instructions');
   }, [sessionId, agentId, lastChange]);
 
-  return { chatOf, menuActions, fresh, memoryActions };
+  return { chatOf, menuActions, fresh, documentActions };
 }

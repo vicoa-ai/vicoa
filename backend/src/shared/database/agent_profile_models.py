@@ -97,6 +97,8 @@ class AgentProfile(Base):
     )
 
     name: Mapped[str] = mapped_column(String(64))
+    # No longer written: it is the first paragraph of `system_prompt` now. The
+    # column goes once no release that reads it is running.
     description: Mapped[str | None] = mapped_column(Text, default=None)
 
     # Identity, mirroring users.avatar_* as-built (collab P0, shared/avatars.py):
@@ -118,10 +120,16 @@ class AgentProfile(Base):
     config: Mapped[dict] = mapped_column(
         JSONB, default=dict, server_default=text("'{}'")
     )
-    # Optional instructions prepended at spawn. Delivery is per-provider (plan §5):
-    # a native in-process channel where one exists, else a per-turn prompt prefix.
-    # No provider writes this to disk.
+    # Its instructions, one Markdown document: what it is for in the first
+    # paragraph, then how it works. Changed through `INSTRUCTIONS`
+    # (`agent_documents.py`), which keeps the versions. Delivery is per-provider
+    # (plan §5): a native in-process channel where one exists, else a per-turn
+    # prompt prefix. No provider writes this to disk.
     system_prompt: Mapped[str | None] = mapped_column(Text, default=None)
+    # Counts up with every change to them.
+    instructions_revision: Mapped[int] = mapped_column(
+        Integer, default=0, server_default=text("0")
+    )
 
     # Prefills for the new-session flow; SET NULL so removing a machine or project
     # degrades the preset rather than breaking it.

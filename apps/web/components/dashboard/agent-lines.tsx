@@ -2,35 +2,44 @@
 
 import { useState } from 'react';
 import { usePathname } from 'next/navigation';
-import { ChevronRight, NotebookPen } from 'lucide-react';
+import { ChevronRight, FileText, NotebookPen } from 'lucide-react';
 
 import { AutomationIcon } from '@/components/dashboard/automation-icon';
 import { formatMessageTime } from '@/components/dashboard/message-actions';
 import { Collapse } from '@/components/ui/collapse';
 import { TextSwap } from '@/components/ui/swap';
 import { ReferenceLink } from '@/components/workspace/reference-link';
-import type { AgentLine, AgentReport, FreshLine, MemoryLine } from '@/lib/agent-chat-messages';
+import type { AgentLine, AgentReport, DocumentLine, FreshLine } from '@/lib/agent-chat-messages';
+import type { AgentDocumentName } from '@/lib/backend-api';
 import { useChanged } from '@/lib/hooks/use-changed';
 import { isTextSelectionClick } from '@/lib/text-selection';
 import { cn } from '@/lib/utils';
 
 const FIND_RING = 'find-active-message ring-2 ring-amber-400 dark:ring-amber-500';
 
-/** What a reader who may run the agent can do from a line about its memory. */
-export interface MemoryLineActions {
-  show: () => void;
-  undo: (messageId: string, line: MemoryLine) => Promise<void>;
+/** What a reader who may run the agent can do from a line about one of its
+ *  documents. */
+export interface DocumentLineActions {
+  show: (document: AgentDocumentName) => void;
+  canUndo: (document: AgentDocumentName) => boolean;
+  undo: (messageId: string, line: DocumentLine) => Promise<void>;
 }
 
-function MemoryNote({
+const NOTES = {
+  memory: { icon: NotebookPen, title: 'Open memory' },
+  instructions: { icon: FileText, title: 'Open instructions' },
+} as const;
+
+function DocumentNote({
   messageId,
   line,
   actions,
 }: {
   messageId: string;
-  line: MemoryLine;
-  actions?: MemoryLineActions;
+  line: DocumentLine;
+  actions?: DocumentLineActions;
 }) {
+  const { icon: Icon, title } = NOTES[line.document];
   const [undoing, setUndoing] = useState(false);
   const words = <TextSwap>{line.words}</TextSwap>;
   const undo = async () => {
@@ -40,13 +49,13 @@ function MemoryNote({
   };
   return (
     <div className="flex min-w-0 items-start gap-2 text-xs leading-relaxed text-muted-foreground/80">
-      <NotebookPen className="mt-[3px] size-3.5 shrink-0" aria-hidden />
+      <Icon className="mt-[3px] size-3.5 shrink-0" aria-hidden />
       {actions ? (
         <button
           type="button"
-          title="Open memory"
+          title={title}
           onClick={(event) => {
-            if (!isTextSelectionClick(event)) actions.show();
+            if (!isTextSelectionClick(event)) actions.show(line.document);
           }}
           className="min-w-0 cursor-pointer break-words text-left transition-colors select-text hover:text-foreground"
         >
@@ -55,7 +64,7 @@ function MemoryNote({
       ) : (
         <span className="min-w-0 break-words">{words}</span>
       )}
-      <Collapse open={actions !== undefined && !line.undone} axis="x" className="shrink-0">
+      <Collapse open={!!actions?.canUndo(line.document) && !line.undone} axis="x" className="shrink-0">
         <button
           type="button"
           disabled={undoing}
@@ -133,7 +142,7 @@ export function AgentLineRow({
   createdAt,
   expanded,
   onToggle,
-  memoryActions,
+  documentActions,
   isFindActive,
 }: {
   messageId: string;
@@ -141,13 +150,13 @@ export function AgentLineRow({
   createdAt: string;
   expanded: boolean;
   onToggle: () => void;
-  memoryActions?: MemoryLineActions;
+  documentActions?: DocumentLineActions;
   isFindActive: boolean;
 }) {
   return (
-    <div className={cn('rounded-xl font-mono', line.kind === 'memory' && 'px-4 py-0.5', isFindActive && FIND_RING)}>
-      {line.kind === 'memory' ? (
-        <MemoryNote messageId={messageId} line={line} actions={memoryActions} />
+    <div className={cn('rounded-xl font-mono', line.kind === 'document' && 'px-4 py-0.5', isFindActive && FIND_RING)}>
+      {line.kind === 'document' ? (
+        <DocumentNote messageId={messageId} line={line} actions={documentActions} />
       ) : (
         <StartedFresh line={line} createdAt={createdAt} expanded={expanded} onToggle={onToggle} />
       )}

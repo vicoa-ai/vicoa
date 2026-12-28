@@ -395,6 +395,33 @@ describe('toggleSide', () => {
     expect(shape(layout.root)).toEqual({ row: [['chat:a'], ['files']] });
     expect(groupOf(layout, 'files').side).toBeUndefined();
   });
+
+  it('begins on the tab it is given, and only when nothing is there yet', () => {
+    const agent: TabRef = { kind: 'agent', agentProfileId: 'p1' };
+    let layout = toggleSide(defaultLayout('a'), agent);
+    expect(shape(layout.root)).toEqual({ row: [['chat:a'], ['agent:p1']] });
+    expect(sideVisible(layout)).toBe(true);
+    layout = openBeside(layout, { kind: 'files' }, chatGroupId(layout));
+    layout = closeTab(layout, groupOf(layout, 'agent:p1').tabs[0].id);
+    layout = toggleSide(toggleSide(layout, agent), agent);
+    expect(shape(layout.root)).toEqual({ row: [['chat:a'], ['files']] });
+  });
+});
+
+describe('the tab of an agent', () => {
+  it('is one per agent, and shows what it was last opened on', () => {
+    const base = defaultLayout('a');
+    const agent = (view?: 'instructions' | 'memory'): TabRef => ({
+      kind: 'agent',
+      agentProfileId: 'p1',
+      ...(view ? { view } : {}),
+    });
+    let layout = openBeside(base, agent(), base.root.id);
+    layout = openBeside(layout, agent('memory'), chatGroupId(layout));
+    expect(groupOf(layout, 'agent:p1').tabs.map(({ ref }) => ref)).toEqual([agent('memory')]);
+    layout = openBeside(layout, agent(), chatGroupId(layout));
+    expect(groupOf(layout, 'agent:p1').tabs.map(({ ref }) => ref)).toEqual([agent()]);
+  });
 });
 
 describe('moving and splitting tabs', () => {

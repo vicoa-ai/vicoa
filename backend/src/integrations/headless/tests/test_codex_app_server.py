@@ -1673,3 +1673,17 @@ def test_an_agents_own_folder_keeps_the_chat_small(
         profiles=None, config=own_config, requirements={}
     )
     assert session._thread_params().get("config") == expected
+
+
+async def test_a_compaction_of_its_own_thread_is_passed_on():
+    session, _vicoa_client = _idle_session()
+    compactions: list[bool] = []
+    session._on_compacted = lambda: compactions.append(True)
+    item = {"type": "contextCompaction", "id": "c-1"}
+
+    for thread_id in ("a-sub-agents", session.thread_id):
+        await session._handle_notification(
+            "item/completed", {"threadId": thread_id, "turnId": "t", "item": item}
+        )
+
+    assert compactions == [True]

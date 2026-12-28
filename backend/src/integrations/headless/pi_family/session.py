@@ -22,13 +22,13 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
-from typing import Any, Coroutine, Dict, List, NamedTuple, Optional
+from typing import Any, Callable, Coroutine, Dict, List, NamedTuple, Optional
 
 from integrations.headless import auq
 from integrations.headless.permission import PermissionReplyRegistry
 from integrations.headless import command_index as commands_mod
 from integrations.headless.pi_family import ui_requests
-from integrations.headless.pi_family.event_mapper import EventMapper
+from integrations.headless.pi_family.event_mapper import EventMapper, compacted
 from integrations.headless.pi_family.host_tools import HostToolRouter
 from integrations.headless.pi_family.protocol import ReadyGate, perform_handshake
 from integrations.headless.pi_family.rpc_types import (
@@ -124,8 +124,10 @@ class PiRuntimeSession:
         permission_mode: Optional[str] = None,
         stderr_tail: Optional[Any] = None,
         machine_id: Optional[str] = None,
+        on_compacted: Optional[Callable[[], None]] = None,
     ) -> None:
         self.vicoa_client = vicoa_client
+        self._on_compacted = on_compacted
         self.instance_id = instance_id
         self.cwd = cwd
         self.transport = transport
@@ -625,6 +627,8 @@ class PiRuntimeSession:
             return
 
         await self._handle_lifecycle(frame_type, frame)
+        if self._on_compacted is not None and compacted(frame):
+            self._on_compacted()
 
         for emission in self._mapper.handle(frame):
             await self._post(emission.content, emission.metadata)
@@ -801,6 +805,10 @@ class PiRuntimeSession:
             self._respond(frame, {"cancelled": True})
 
     async def _run_permission_dialog(self, frame: Dict[str, Any]) -> None:
+        unasked = ui_requests.unasked_approval(frame)
+        if unasked is not None:
+            self._respond(frame, {"value": unasked})
+            return
         request_id = as_str(frame.get("id")) or uuid.uuid4().hex
         future = self._permission_registry.create(request_id)
         body = ui_requests.render_permission_prompt(frame)

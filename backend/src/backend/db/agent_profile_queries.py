@@ -14,7 +14,7 @@ Two lenses, as in ``task_queries``: the owner-only default sees the caller's
 *personal* profiles (what the CLI mirror in ``servers`` serves); ``sharing=True``
 — the dashboard — adds the agents of every team the caller is an active member
 of (§3.6, ``team_id`` NULL ⇒ personal). A team agent is *used* by any member
-and *edited* by the team's owner and admins only (``can_edit``): its
+and *edited* by the team's owner and admins only (``can_edit_agent``): its
 instructions run on every member's machine that picks it.
 """
 
@@ -27,7 +27,9 @@ from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session
 
 from shared import access
+from shared.agent_document import join_paragraphs, with_opening
 from shared.agent_profile_resolution import usable_profile_filter
+from shared.database.agent_documents import INSTRUCTIONS, DocumentAuthor
 from shared.database.agent_profile_models import AgentProfile
 
 from .agent_chat_queries import chat_sessions, close_chats
@@ -71,16 +73,8 @@ def get_agent_profile(
     ).scalar_one_or_none()
 
 
-def can_edit(db: Session, user_id: UUID, profile: AgentProfile) -> bool:
-    """Personal: its owner. Team: the team's owner or admins — a plain member
-    can run a team agent but not rewrite what it tells everyone's agents."""
-    if profile.team_id is None:
-        return profile.user_id == user_id
-    return access.team_role(db, user_id, profile.team_id) in ("owner", "admin")
-
-
 def editable_team_ids(db: Session, user_id: UUID, team_ids: set[UUID]) -> set[UUID]:
-    """Which of these teams the caller administers — `can_edit` for a whole
+    """Which of these teams the caller administers — `can_edit_agent` for a whole
     list in one query."""
     if not team_ids:
         return set()
@@ -116,21 +110,42 @@ def next_position(db: Session, user_id: UUID, team_id: UUID | None = None) -> fl
     return float(highest or 0.0) + 1.0
 
 
-def create_agent_profile(db: Session, user_id: UUID, **fields) -> AgentProfile:
+def create_agent_profile(
+    db: Session,
+    user_id: UUID,
+    *,
+    description: str | None = None,
+    system_prompt: str | None = None,
+    **fields,
+) -> AgentProfile:
+    """`description` is the first paragraph of its instructions, given apart."""
     profile = AgentProfile(user_id=user_id, **fields)
     db.add(profile)
+    db.flush()
+    INSTRUCTIONS.edit(
+        db,
+        profile.id,
+        join_paragraphs(description, system_prompt),
+        author=DocumentAuthor(user_id=user_id),
+    )
     db.commit()
     db.refresh(profile)
     return profile
 
 
 def update_agent_profile(
-    db: Session, profile: AgentProfile, updates: dict
+    db: Session, user_id: UUID, profile: AgentProfile, updates: dict
 ) -> AgentProfile:
     """An agent's chat goes by the agent's name, so a new name renames it too, and
     archiving the agent archives its chat."""
+    texts = {
+        key: updates[key] for key in ("description", "system_prompt") if key in updates
+    }
     for key, value in updates.items():
-        setattr(profile, key, value)
+        if key not in texts:
+            setattr(profile, key, value)
+    if texts:
+        _write_instructions(db, user_id, profile, texts)
     if "name" in updates:
         for session in chat_sessions(db, profile.id):
             session.name = profile.name
@@ -139,6 +154,17 @@ def update_agent_profile(
         close_chats(db, profile.id)
     db.refresh(profile)
     return profile
+
+
+def _write_instructions(
+    db: Session, user_id: UUID, profile: AgentProfile, texts: dict[str, str | None]
+) -> None:
+    """From a client that knows an agent's description and its instructions as two
+    fields: the first is the first paragraph of the second."""
+    content = texts.get("system_prompt", profile.system_prompt) or ""
+    if "description" in texts:
+        content = with_opening(content, texts["description"])
+    INSTRUCTIONS.edit(db, profile.id, content, author=DocumentAuthor(user_id=user_id))
 
 
 def delete_agent_profile(db: Session, profile: AgentProfile) -> None:
@@ -192,16 +218,11 @@ def session_stats_by_profile(
 ) -> dict[UUID, tuple[int, datetime | None]]:
     """``{profile_id: (session_count, last_active_at)}`` — one grouped query.
 
-    Powers the agent row's "N sessions" and "used 2h ago": the same two facts the
-    Run history card spells out, condensed. Uses the partial
-    ``ix_agent_instances_agent_profile`` index.
-
-    Recency is ``max(updated_at)``, not ``max(started_at)``: "last used" should
-    mean the last time the agent was *doing* something. ``updated_at`` is the
-    monotonic last-modified marker the WebSocket catch-up already relies on, so
-    it moves with status and message activity — whereas a start time would show
-    a session opened three days ago and worked in five minutes ago as "3d ago".
+    Powers the agent row's "N sessions" and "used 2h ago". Uses the partial
+    ``ix_agent_instances_agent_profile`` index. Recency goes by messages, as in
+    History: ``updated_at`` moves with every heartbeat of a session that is idle.
     """
+    from backend.db.history_queries import last_active
     from shared.database.agent_instances import AgentInstance
     from shared.database.enums import AgentStatus
 
@@ -211,7 +232,7 @@ def session_stats_by_profile(
         select(
             AgentInstance.agent_profile_id,
             func.count(),
-            func.max(AgentInstance.updated_at),
+            func.max(last_active()),
         )
         .where(
             AgentInstance.agent_profile_id.in_(profile_ids),

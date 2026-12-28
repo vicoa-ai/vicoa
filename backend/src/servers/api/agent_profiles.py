@@ -33,6 +33,7 @@ from backend.api.agent_profiles import (
 )
 from backend.db import agent_profile_queries as queries
 from shared.agent_catalog import normalize_session_config
+from shared.database.agent_documents import DocumentFull
 from shared.database.session import get_db
 
 from .auth import get_current_user_id
@@ -90,6 +91,11 @@ def create_agent(
             default_project_id=payload.default_project_id,
             position=queries.next_position(db, uid),
         )
+    except DocumentFull as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=str(exc)
+        ) from exc
     except IntegrityError as exc:
         db.rollback()
         raise HTTPException(
@@ -106,7 +112,8 @@ def update_agent(
     user_id: Annotated[str, Depends(get_current_user_id)],
     db: Session = Depends(get_db),
 ) -> AgentProfileResponse:
-    profile = queries.get_agent_profile(db, _user_uuid(user_id), profile_id)
+    uid = _user_uuid(user_id)
+    profile = queries.get_agent_profile(db, uid, profile_id)
     if profile is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Agent not found"
@@ -127,7 +134,12 @@ def update_agent(
             supplied.get("config", profile.config), next_agent
         )
     try:
-        return to_response(queries.update_agent_profile(db, profile, supplied))
+        return to_response(queries.update_agent_profile(db, uid, profile, supplied))
+    except DocumentFull as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=str(exc)
+        ) from exc
     except IntegrityError as exc:
         db.rollback()
         raise HTTPException(

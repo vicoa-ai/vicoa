@@ -46,7 +46,7 @@ import { useCalmReorder } from '@/lib/hooks/use-calm-reorder';
 import { useRevealClass } from '@/lib/hooks/use-reveal-class';
 import { SessionRowAvatars } from '@/components/dashboard/session-participants';
 import { agentPrincipal, useAgentProfiles } from '@/lib/use-agent-profiles';
-import { agentChatPath } from '@/lib/agent-chat-paths';
+import { agentChatPath, agentSettingsPath } from '@/lib/agent-chat-paths';
 import { placeUnderAgent, splitAgentSessions, type AgentRow } from '@/lib/agent-sidebar';
 import { SidebarAgents } from '@/components/dashboard/sidebar-agents';
 import { NewAgentDialog } from '@/components/dashboard/new-agent-dialog';
@@ -2851,7 +2851,7 @@ export function SidebarSessions({
             onToggle={toggleRow}
             onOpen={openAgent}
             onNewChat={startAgentChat}
-            onEdit={(profile) => go(`/dashboard/agents?agent=${profile.id}`)}
+            onEdit={(profile) => go(agentSettingsPath(profile))}
             onNewAgent={() => setCreatingAgent(true)}
             renderSession={(session) =>
               renderSession(session, {

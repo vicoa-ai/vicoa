@@ -1237,6 +1237,42 @@ def test_permission_grant_returns_status_to_active() -> None:
     assert statuses == ["AWAITING_INPUT", "ACTIVE"]
 
 
+@pytest.mark.parametrize(
+    ("raw_input", "asked"),
+    [
+        ({"command": 'vicoa agent remember "Likes tea"'}, False),
+        ({"command": "vicoa agent memory && ls"}, True),
+        (None, True),
+    ],
+)
+def test_an_agent_keeps_its_own_notes_without_asking(raw_input, asked) -> None:
+    wrapper = _build_wrapper()
+    wrapper.session_id = _SESSION_ID
+    wrapper._wait_for_permission_decision = MagicMock(  # type: ignore[method-assign]
+        return_value="reject"
+    )
+
+    option_id = wrapper._handle_permission_request(
+        {
+            "sessionId": _SESSION_ID,
+            "toolCall": {
+                "toolCallId": "tc-1",
+                "title": "vicoa agent memory",
+                "kind": "execute",
+                "rawInput": raw_input,
+            },
+            "options": [
+                {"optionId": "always", "name": "Always", "kind": "allow_always"},
+                {"optionId": "allow", "name": "Allow", "kind": "allow_once"},
+                {"optionId": "reject", "name": "Reject", "kind": "reject_once"},
+            ],
+        }
+    )
+
+    assert option_id == ("reject" if asked else "allow")
+    assert wrapper._wait_for_permission_decision.called is asked
+
+
 def test_permission_request_with_object_locations_does_not_crash() -> None:
     """ACP toolCall.locations are {path, line} objects, not strings. The
     handler must not crash joining them (the bug that made Gemini render

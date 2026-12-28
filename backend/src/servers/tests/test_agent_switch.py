@@ -436,7 +436,7 @@ def test_the_saved_agents_instructions_stay_on_another_agent(
     test_db.commit()
 
     told = session_starts.resume_instructions_blocking(user.id, session.id)
-    assert told is not None and told.startswith("You review.")
+    assert told is not None and "You review." in told
 
 
 def test_the_answer_does_not_wait_for_the_launch(

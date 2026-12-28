@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
 from protocol.agent_chat import (
+    AGENT_INSTRUCTIONS,
     AGENT_MEMORY,
     AGENT_REPORT,
     FRESH_PARAM,
@@ -22,6 +23,8 @@ from protocol.agent_switch import AGENTS_BEFORE_KEY, SWITCH_KEY
 from protocol.session_messages import FROM_SESSION_ID
 from servers.session_messages import open_prompt_id
 from servers.started_sessions import started_sessions
+from shared.access import can_edit_agent
+from shared.agent_document import note_count
 from shared.agent_instructions import agent_instructions, greeting
 from shared.agent_profile_resolution import usable_profile_filter
 from shared.database.agent_chat_models import AgentChat
@@ -31,15 +34,21 @@ from shared.database.agent_chats import (
     chat_session,
     ensure_chat,
     find_chat,
+    knows_own_change,
+    take_chat_news,
 )
-from shared.database.agent_memory import MemoryChange, read_memory
+from shared.database.agent_documents import (
+    INSTRUCTIONS,
+    MEMORY,
+    AgentDocument,
+    DocumentChange,
+)
 from shared.database.agent_profile_models import AgentProfile
 from shared.database.automation_models import Automation, AutomationRun
 from shared.database.enums import AgentStatus, SenderType
 from shared.database.models import AgentInstance, Message
 from shared.database.session import SessionLocal
 from shared.database.task_models import Project
-from shared.memory_document import note_count
 from shared.session_resume import (
     AGENT_SESSION_HANDLE_KEYS,
     CLAUDE_SESSION_KEY,
@@ -155,6 +164,7 @@ def link_chat_blocking(user_id: UUID, opening: ChatOpening, session_id: UUID) ->
             session.agent_profile_id = profile.id
             session.name = profile.name
             db.flush()
+            take_chat_news(db, user_id, session.id)
             # The person's message is there by now, and answers this one.
             _write_line(
                 db, session, opening.greeting, None, created_at=opening.opened_at
@@ -211,6 +221,7 @@ def record_fresh_blocking(fresh: FreshStart) -> None:
         if chat is None or session is None or session.id != fresh.session_id:
             return
         chat.fresh_context = fresh.carried
+        take_chat_news(db, fresh.chat_owner_id, session.id)
         db.refresh(session, with_for_update=True)
         metadata = dict(session.instance_metadata or {})
         for key, handle in fresh.old_handles.items():
@@ -290,9 +301,8 @@ def _carry_over(
         sessions.append(
             {"id": str(started.session.id), "title": title, "waiting": waiting}
         )
-    memory = read_memory(db, profile.id)
     summary = {
-        "memory_lines": note_count(memory.content) if memory else 0,
+        "memory_lines": note_count(MEMORY.read(db, profile.id).content),
         "messages": len(said),
         "sessions": sessions,
     }
@@ -317,7 +327,13 @@ def _last_messages(db: Session, session: AgentInstance) -> list[Message]:
             or _TOOL_MESSAGE.match(message.content)
             or '"type":"control"' in message.content.replace(" ", "")
             or any(
-                key in metadata for key in (AGENT_MEMORY, FROM_SESSION_ID, "subagent")
+                key in metadata
+                for key in (
+                    AGENT_MEMORY,
+                    AGENT_INSTRUCTIONS,
+                    FROM_SESSION_ID,
+                    "subagent",
+                )
             )
         ):
             continue
@@ -369,45 +385,71 @@ def agent_of_session(db: Session, user_id: UUID, session_id: UUID) -> SessionAge
     return SessionAgent(session, profile, find_chat(db, user_id, profile.id))
 
 
-def check_may_remember(db: Session, agent: SessionAgent) -> None:
-    """A team agent's memory is read by the whole team, so what one of them does
-    in a project of their own stays out of it."""
-    if agent.profile.team_id is None or agent.is_chat:
+def check_may_write(db: Session, agent: SessionAgent, document: AgentDocument) -> None:
+    """A team agent's memory and instructions are the whole team's: only its owner
+    and admins change the instructions, and what one of the team does in a project
+    of their own stays out of both."""
+    profile = agent.profile
+    if document is INSTRUCTIONS and not can_edit_agent(
+        db, agent.session.user_id, profile
+    ):
+        raise AgentChatRefused(
+            f"Only the team's owner and admins can change {profile.name}'s "
+            "instructions. Nothing was saved."
+        )
+    if profile.team_id is None or agent.is_chat:
         return
     team_id = (
         db.scalar(select(Project.team_id).where(Project.id == agent.session.project_id))
         if agent.session.project_id is not None
         else None
     )
-    if team_id != agent.profile.team_id:
+    if team_id != profile.team_id:
         raise AgentChatRefused(
-            f"{agent.profile.name}'s memory is shared with its team, and this "
-            "session isn't in one of the team's projects. Nothing was saved."
+            f"{profile.name}'s {document.name} "
+            f"{'are' if document is INSTRUCTIONS else 'is'} shared with its team, and "
+            "this session isn't in one of the team's projects. Nothing was saved."
         )
 
 
-def save_memory_change(
-    db: Session, agent: SessionAgent | None, action: str, change: MemoryChange
+def save_document_change(
+    db: Session,
+    agent: SessionAgent | None,
+    document: AgentDocument,
+    action: str,
+    change: DocumentChange,
 ) -> None:
     """Commit it, and show it in the session it was made from, if any."""
     if agent is not None and change.changed:
-        _show_memory_change(db, agent, action, change)
+        if agent.chat is not None and agent.is_chat:
+            knows_own_change(agent.chat, document, change.revision)
+        _show_document_change(db, agent, document, action, change)
     db.commit()
 
 
-def _show_memory_change(
-    db: Session, agent: SessionAgent, action: str, change: MemoryChange
+def _show_document_change(
+    db: Session,
+    agent: SessionAgent,
+    document: AgentDocument,
+    action: str,
+    change: DocumentChange,
 ) -> None:
-    text = {
-        "remember": f"Remembered: {change.line}",
-        "forget": f"Forgot: {change.line}",
-    }.get(action, "Rewrote its memory")
+    if document is INSTRUCTIONS:
+        said = {
+            "remember": f"Added to its instructions: {change.line}",
+            "forget": f"Removed from its instructions: {change.line}",
+        }
+    else:
+        said = {
+            "remember": f"Remembered: {change.line}",
+            "forget": f"Forgot: {change.line}",
+        }
     _write_line(
         db,
         agent.session,
-        text,
+        said.get(action, f"Rewrote its {document.name}"),
         {
-            AGENT_MEMORY: {
+            document.message_key: {
                 "action": action,
                 "line": change.line,
                 "revision": change.revision,

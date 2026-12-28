@@ -11,6 +11,7 @@ import {
 import { isAgentWorkspace } from '@/lib/agent-chat-paths';
 import { loadPromptDraft, newChatDraftKey } from '@/lib/new-session-draft';
 import {
+  carrySidePanel,
   defaultLayout,
   ensureChat,
   pruneTabs,
@@ -23,6 +24,7 @@ import { loadLayout, saveLayout, treeStorageKey } from '@/lib/workspace/persist'
 import {
   arrived,
   arrivesWithNewChat,
+  arrivesWithPanel,
   onNewChatRequest,
   onOpenSessionRequest,
 } from '@/lib/workspace/session-signals';
@@ -44,7 +46,7 @@ function allowedWithoutFolder(ref: TabRef): boolean {
     ref.kind === 'task' ||
     ref.kind === 'automation' ||
     ref.kind === 'history' ||
-    ref.kind === 'memory' ||
+    ref.kind === 'agent' ||
     ref.kind === 'local-session'
   );
 }
@@ -82,6 +84,8 @@ function arriveOn(
   identity: WorkspaceIdentity | null,
 ): WorkspaceLayout {
   const withChat = ensureChat(layout, instanceId);
+  const panel = arrivesWithPanel(instanceId);
+  if (panel) return carrySidePanel(withChat, panel, () => true);
   return arrivesWithNewChat(instanceId) ? addNewChat(withChat, identity) : withChat;
 }
 

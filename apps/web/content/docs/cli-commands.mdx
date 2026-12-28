@@ -640,9 +640,12 @@ Your [agents](/docs/vicoa-features#agents): the ones you create in the app, with
 | `vicoa agent memory --rewrite -` | Replace it with what you pipe in. Add `--revision <N>`, the number `memory` printed, to keep lines added since |
 | `vicoa agent remember "<line>"` | Add a line, under a heading with `--section <heading>` |
 | `vicoa agent forget "<text>"` | Remove the line with this text in it |
+| `vicoa agent instructions` | Print an agent's instructions |
+| `vicoa agent instructions --add "<line>"` | Add a line, under a heading with `--section <heading>`. `--remove "<text>"` drops the line with this text in it |
+| `vicoa agent instructions --rewrite -` | Replace them with what you pipe in. `--revision <N>` works as for `memory` |
 | `vicoa agent report -` | From one of an agent's sessions: post the result you pipe in to its chat with you |
 
-Agents run the memory commands themselves, from their own sessions. In a terminal, say which agent you mean with `--agent-profile <name>`.
+Agents run the memory and instructions commands themselves, from their own sessions. One whose session was started by a schedule can read its instructions but not change them. In a terminal, say which agent you mean with `--agent-profile <name>`.
 
 ## vicoa automation
 

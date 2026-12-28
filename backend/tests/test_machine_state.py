@@ -131,7 +131,7 @@ def test_dead_pid_is_not_pending(tmp_path: Path, monkeypatch) -> None:
     """A stale pid from a crashed daemon must not make every wrapper wait."""
     state = tmp_path / "daemon_state.json"
     _write(state, {"daemon_pid": 2**22 + 12345})
-    monkeypatch.setattr("vicoa.machine_state._pid_alive", lambda _pid: False)
+    monkeypatch.setattr("vicoa.machine_state.pid_alive", lambda _pid: False)
     started = time.monotonic()
     assert wait_for_machine_id(URL, timeout=2.0, state_path=state) is None
     assert time.monotonic() - started < 0.5

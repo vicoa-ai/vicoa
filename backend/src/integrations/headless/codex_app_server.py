@@ -19,7 +19,7 @@ import uuid
 from collections import deque
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any, Deque, Dict, List, Mapping, Optional
+from typing import Any, Callable, Deque, Dict, List, Mapping, Optional
 
 from integrations.headless import auq
 from integrations.headless import usage as usage_mod
@@ -45,6 +45,8 @@ from integrations.headless.codex.permission import (
     command_prompt,
     elicitation_prompt,
     file_change_prompt,
+    runs_a_command,
+    script_of,
 )
 from integrations.headless.codex.permission_modes import (
     CodexPermissions,
@@ -59,6 +61,7 @@ from integrations.headless.codex.transport import (
     CodexTransportClosed,
 )
 from integrations.headless.thinking import build_thinking_metadata
+from integrations.headless.own_commands import is_own_upkeep
 from integrations.headless.run_with import RUN_WITH_SUPPORT
 from integrations.headless.session_lifecycle import (
     WRAPPER_STOP_STATUSES as _WRAPPER_STOP_STATUSES,
@@ -231,8 +234,10 @@ class CodexAppServerSession:
         permission_mode: Optional[str] = None,
         unattended: bool = False,
         system_prompt: Optional[str] = None,
+        on_compacted: Optional[Callable[[], None]] = None,
     ) -> None:
         self.vicoa_client = vicoa_client
+        self._on_compacted = on_compacted
         self.instance_id = instance_id
         self.cwd = cwd
         self.transport = transport
@@ -1129,6 +1134,8 @@ class CodexAppServerSession:
         return items
 
     async def _handle_command_approval(self, params: Dict[str, Any]) -> Dict[str, Any]:
+        if runs_a_command(params) and is_own_upkeep(script_of(params["command"])):
+            return {"decision": "accept"}
         return await self._ask(command_prompt(params), params)
 
     async def _handle_file_change_approval(
@@ -1278,6 +1285,12 @@ class CodexAppServerSession:
             item = params.get("item") or {}
             self._running_commands.pop(item.get("id", ""), None)
             self._pending_changes.pop(item.get("id", ""), None)
+            if (
+                item.get("type") == "contextCompaction"
+                and self._is_this_thread(params)
+                and self._on_compacted is not None
+            ):
+                self._on_compacted()
             await self._handle_item(
                 item, thread_id=params.get("threadId"), turn_id=params.get("turnId")
             )

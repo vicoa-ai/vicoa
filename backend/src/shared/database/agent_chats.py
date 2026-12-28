@@ -9,16 +9,18 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from uuid import UUID
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from protocol.agent_chat import AGENT_HOMES
 
-from .agent_chat_models import AgentChat
+from .agent_chat_models import AgentChat, AgentMemory
+from .agent_documents import INSTRUCTIONS, MEMORY, AgentDocument
 from .agent_profile_models import AgentProfile
 from .automation_models import Automation
 from .enums import AgentStatus
@@ -137,6 +139,54 @@ def chat_session(db: Session, chat: AgentChat) -> AgentInstance | None:
             AgentInstance.status != AgentStatus.DELETED,
         )
     ).first()
+
+
+@dataclass(frozen=True)
+class ChatNews:
+    """What changed since a chat's agent was last told."""
+
+    instructions: bool = False
+    #: The version of its memory it knows, when that is all that changed: its
+    #: instructions come with the whole memory.
+    memory_since: int | None = None
+
+
+def take_chat_news(db: Session, user_id: UUID, session_id: UUID) -> ChatNews:
+    """For a session that is an agent's chat. It counts as told from here on."""
+    row = db.execute(
+        select(
+            AgentChat,
+            AgentProfile.instructions_revision,
+            func.coalesce(AgentMemory.revision, 0),
+        )
+        .join(AgentProfile, AgentProfile.id == AgentChat.agent_profile_id)
+        .outerjoin(
+            AgentMemory, AgentMemory.agent_profile_id == AgentChat.agent_profile_id
+        )
+        .where(AgentChat.user_id == user_id, AgentChat.agent_instance_id == session_id)
+    ).first()
+    if row is None:
+        return ChatNews()
+    chat, instructions, memory = row
+    known = chat.memory_told
+    news = ChatNews(
+        instructions=chat.instructions_told != instructions,
+        memory_since=known
+        if chat.instructions_told == instructions and known != memory
+        else None,
+    )
+    chat.instructions_told = instructions
+    chat.memory_told = memory
+    return news
+
+
+def knows_own_change(chat: AgentChat, document: AgentDocument, revision: int) -> None:
+    """The chat's agent made this version itself. If it hadn't been told of the
+    one before, the person's next message still brings both."""
+    if document is INSTRUCTIONS and chat.instructions_told == revision - 1:
+        chat.instructions_told = revision
+    elif document is MEMORY and chat.memory_told == revision - 1:
+        chat.memory_told = revision
 
 
 def live_chat_sessions(

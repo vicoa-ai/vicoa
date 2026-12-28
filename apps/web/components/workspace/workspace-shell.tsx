@@ -1,18 +1,21 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useWorktreeSetupHandoff } from '@/components/files-git-panel/use-worktree-setup-handoff';
 import { WorktreeSetupConfirmDialog } from '@/components/files-git-panel/worktree-setup-confirm-dialog';
+import { AGENT_PANEL, PANEL_PARAM, agentOfFolder } from '@/lib/agent-chat-paths';
 import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
 import { useMessageStoreEntry } from '@/lib/hooks/use-message-store-entry';
 import { useSessionLiveness } from '@/lib/hooks/use-session-liveness';
+import { useAgentProfiles } from '@/lib/use-agent-profiles';
 import {
   activeTab,
   allGroups,
   chatInstanceIds,
   closeTab as closeLayoutTab,
   findGroup,
+  openBeside,
   openNewChat,
   showsChat,
   shownSessionIds,
@@ -75,7 +78,12 @@ export function WorkspaceShell({ instanceId }: { instanceId: string }) {
   const liveState = useSessionLiveness(detail);
   const projectId = detail?.project_id ?? listed?.project_id ?? null;
   const sideShown = sideVisible(layout);
-  const toggle = useCallback(() => update(toggleSide), [update]);
+  const { profiles } = useAgentProfiles();
+  const agentId = agentOfFolder(profiles, shownIdentity.cwd, shownIdentity.homeDir)?.id ?? null;
+  const toggle = useCallback(
+    () => update((l) => toggleSide(l, agentId ? { kind: 'agent', agentProfileId: agentId } : undefined)),
+    [agentId, update],
+  );
   // A session started from a task opens as a new chat beside where it was
   // asked, the task picked.
   const startTaskSession = useCallback(
@@ -104,6 +112,12 @@ export function WorkspaceShell({ instanceId }: { instanceId: string }) {
   // highlight and a shared link all agree with what is on screen. The URL
   // arriving on a session is the other direction (useWorkspaceLayout).
   const router = useRouter();
+  const asksForAgent = useSearchParams().get(PANEL_PARAM) === AGENT_PANEL;
+  useEffect(() => {
+    if (!asksForAgent || !agentId || !identity) return;
+    update((l) => openBeside(l, { kind: 'agent', agentProfileId: agentId }, l.focusedGroupId));
+    router.replace(`/dashboard/sessions/${encodeURIComponent(instanceId)}`, { scroll: false });
+  }, [asksForAgent, agentId, identity, instanceId, router, update]);
   const focusedChatId = useMemo(() => {
     const group = findGroup(layout.root, layout.focusedGroupId);
     const tab = group ? activeTab(group) : null;

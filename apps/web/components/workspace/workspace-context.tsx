@@ -50,6 +50,8 @@ export interface WorkspaceApi {
   isOwner: boolean;
   /** New chats open here; on the new-session page the composer is the new chat. */
   chats: boolean;
+  /** The agent whose page this is, before its chat has a folder to tell it by. */
+  agentProfileId: string | null;
   /** The project the workspace's tasks are listed from; null lists them all. */
   projectId: string | null;
   layout: WorkspaceLayout;

@@ -1,29 +1,40 @@
 import { describe, expect, it } from 'vitest';
 import { agentLineOf, agentReportOf, asUndone } from './agent-chat-messages';
 
-const memory = (change: Record<string, unknown>) => ({
-  message_metadata: { agent_memory: { agent_profile_id: 'scout', revision: 4, ...change } },
+const changed = (key: string, change: Record<string, unknown>) => ({
+  message_metadata: { [key]: { agent_profile_id: 'scout', revision: 4, ...change } },
 });
+const words = (key: string, change: Record<string, unknown>) => {
+  const line = agentLineOf(changed(key, change));
+  return line?.kind === 'document' ? line.words : null;
+};
 
 describe('agentLineOf', () => {
   it('says what changed in the memory', () => {
-    const words = (change: Record<string, unknown>) => {
-      const line = agentLineOf(memory(change));
-      return line?.kind === 'memory' ? line.words : null;
-    };
-    expect(words({ action: 'remember', line: 'Squash merges.' })).toBe('Remembered: Squash merges.');
-    expect(words({ action: 'forget', line: 'Squash merges.' })).toBe('Forgot: Squash merges.');
-    expect(words({ action: 'edit', line: null })).toBe('Rewrote its memory');
-    expect(words({ action: 'constructor' })).toBeNull();
+    const memory = (change: Record<string, unknown>) => words('agent_memory', change);
+    expect(memory({ action: 'remember', line: 'Squash merges.' })).toBe('Remembered: Squash merges.');
+    expect(memory({ action: 'forget', line: 'Squash merges.' })).toBe('Forgot: Squash merges.');
+    expect(memory({ action: 'edit', line: null })).toBe('Rewrote its memory');
+    expect(memory({ action: 'constructor' })).toBeNull();
+  });
+
+  it('says what changed in the instructions', () => {
+    const instructions = (change: Record<string, unknown>) => words('agent_instructions', change);
+    expect(instructions({ action: 'remember', line: 'Skip drafts.' })).toBe('Added to its instructions: Skip drafts.');
+    expect(instructions({ action: 'forget', line: 'Skip drafts.' })).toBe(
+      'Removed from its instructions: Skip drafts.',
+    );
+    expect(instructions({ action: 'edit', line: null })).toBe('Rewrote its instructions');
   });
 
   it('says what became of a change that was taken back', () => {
-    const { message_metadata } = memory({ action: 'remember', line: 'Squash merges.' });
-    expect(agentLineOf({ message_metadata: asUndone(message_metadata) })).toEqual({
-      kind: 'memory',
+    const { message_metadata } = changed('agent_instructions', { action: 'remember', line: 'Skip drafts.' });
+    expect(agentLineOf({ message_metadata: asUndone(message_metadata, 'instructions') })).toEqual({
+      kind: 'document',
+      document: 'instructions',
       agentProfileId: 'scout',
       revision: 4,
-      words: 'Removed from memory',
+      words: 'Removed from its instructions',
       undone: true,
     });
   });

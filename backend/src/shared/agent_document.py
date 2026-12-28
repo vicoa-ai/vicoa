@@ -1,4 +1,5 @@
-"""Edits to an agent's memory: a small Markdown document of one-line notes.
+"""Edits to an agent's own documents, its instructions and its memory: small
+Markdown texts.
 
 A person edits the whole text, an agent adds and drops single lines, and both
 may happen at once, so every edit here is by line.
@@ -7,28 +8,19 @@ may happen at once, so every edit here is by line.
 from __future__ import annotations
 
 import re
+from collections import Counter
 from collections.abc import Sequence
 from difflib import SequenceMatcher
 
-#: The document is part of the agent's instructions in every session, so it has
-#: to stay small: around 2,000 tokens.
-MEMORY_MAX_CHARS = 8_000
-MEMORY_LINE_MAX_CHARS = 500
+#: One line an agent adds. A person may write longer ones.
+LINE_MAX_CHARS = 500
 
 _BULLET = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
 _HEADING = re.compile(r"^#{1,6}\s+(?P<title>.*?)\s*#*\s*$")
 
 
-class MemoryFull(ValueError):
-    def __init__(self) -> None:
-        super().__init__(
-            f"Memory is full ({MEMORY_MAX_CHARS} characters). Merge or remove "
-            "lines first."
-        )
-
-
-class MemoryLineRefused(ValueError):
-    """The line can't be remembered or forgotten as given; the message says why."""
+class LineRefused(ValueError):
+    """The line can't be added or dropped as given; the message says why."""
 
 
 def note_text(line: str) -> str:
@@ -37,7 +29,7 @@ def note_text(line: str) -> str:
 
 
 def note_count(content: str) -> int:
-    """How many lines of memory there are. Headings are not counted."""
+    """How many lines there are. Headings are not counted."""
     return sum(
         1 for line in content.splitlines() if line.strip() and not _HEADING.match(line)
     )
@@ -46,12 +38,6 @@ def note_count(content: str) -> int:
 def tidy(content: str) -> str:
     """The stored form: no trailing spaces, no blank lines at the ends."""
     return "\n".join(line.rstrip() for line in content.splitlines()).strip("\n")
-
-
-def check_size(content: str) -> str:
-    if len(content) > MEMORY_MAX_CHARS:
-        raise MemoryFull()
-    return content
 
 
 def _same(a: str, b: str) -> bool:
@@ -75,53 +61,66 @@ def _end_of_block(lines: Sequence[str], start: int) -> int:
     return end
 
 
-def add_line(content: str, note: str, section: str | None = None) -> str:
+def add_line(
+    content: str, note: str, section: str | None = None, *, at_end: bool = False
+) -> str:
     """Add a note, under `section` when one is named (made if it isn't there).
+    Without one it goes above the first heading, or last with `at_end`.
 
     A note the document already has is left where it is.
     """
     text = note_text(note)
     if not text:
-        raise MemoryLineRefused("There is nothing to remember.")
-    if len(text) > MEMORY_LINE_MAX_CHARS:
-        raise MemoryLineRefused(
-            f"A line of memory is at most {MEMORY_LINE_MAX_CHARS} characters. "
-            "Keep the fact and leave out the story."
+        raise LineRefused("There is nothing to add.")
+    if len(text) > LINE_MAX_CHARS:
+        raise LineRefused(
+            f"A line is at most {LINE_MAX_CHARS} characters. Keep the fact and "
+            "leave out the story."
         )
     lines = tidy(content).splitlines()
     if any(_same(line, text) for line in lines if not _HEADING.match(line)):
         return tidy(content)
     bullet = f"- {text}"
     wanted = note_text(section or "").lstrip("# ").strip()
+    if not wanted and at_end:
+        if lines and not _BULLET.match(lines[-1]):
+            lines.append("")
+        return tidy("\n".join([*lines, bullet]))
     if not wanted:
         at = _end_of_block(lines, 0)
         lines.insert(at, bullet)
         if at + 1 < len(lines) and lines[at + 1].strip():
             lines.insert(at + 1, "")
-        return check_size(tidy("\n".join(lines)))
+        return tidy("\n".join(lines))
     for index, line in enumerate(lines):
         if _section_title(line) == wanted.casefold():
             lines.insert(_end_of_block(lines, index + 1), bullet)
-            return check_size(tidy("\n".join(lines)))
+            return tidy("\n".join(lines))
     if lines:
         lines.append("")
     lines += [f"## {wanted}", bullet]
-    return check_size(tidy("\n".join(lines)))
+    return tidy("\n".join(lines))
 
 
-def remove_line(content: str, note: str) -> tuple[str, str]:
+def remove_line(
+    content: str, note: str, *, bullets_only: bool = False
+) -> tuple[str, str]:
     """Drop the note `note` names, by its text or by a part only it has.
 
     Returns the new document and the text of what was dropped.
     """
     text = note_text(note)
     if not text:
-        raise MemoryLineRefused("Say which line to forget.")
+        raise LineRefused("Say which line.")
     lines = tidy(content).splitlines()
     notes = [
         index
         for index, line in enumerate(lines)
-        if line.strip() and not _HEADING.match(line)
+        if (
+            _BULLET.match(line)
+            if bullets_only
+            else line.strip() and not _HEADING.match(line)
+        )
     ]
     matches = [index for index in notes if _same(lines[index], text)]
     if not matches:
@@ -131,10 +130,10 @@ def remove_line(content: str, note: str) -> tuple[str, str]:
             if text.casefold() in note_text(lines[index]).casefold()
         ]
     if not matches:
-        raise MemoryLineRefused("No line of memory says that.")
+        raise LineRefused("No line says that.")
     if len(matches) > 1:
         found = "\n".join(f"- {note_text(lines[index])}" for index in matches)
-        raise MemoryLineRefused(f"More than one line says that. Name one:\n{found}")
+        raise LineRefused(f"More than one line says that. Name one:\n{found}")
     dropped = note_text(lines.pop(matches[0]))
     return tidy("\n".join(_without_empty_section(lines, matches[0]))), dropped
 
@@ -201,3 +200,67 @@ def line_changes(before: str, after: str) -> tuple[list[str], list[str]]:
             removed += old[i1:i2]
             added += new[j1:j2]
     return added, removed
+
+
+def under_headings(content: str, wanted: Sequence[str]) -> list[str]:
+    """The lines `wanted` of `content`, in its order, with the heading each group
+    stands under."""
+    left = Counter(wanted)
+    picked: list[str] = []
+    heading: str | None = None
+    for line in content.splitlines():
+        if _HEADING.match(line):
+            heading = line
+        if not left[line]:
+            continue
+        left[line] -= 1
+        if heading is not None:
+            if heading != line:
+                picked.append(heading)
+            heading = None
+        picked.append(line)
+    return picked
+
+
+def _opening(lines: Sequence[str]) -> tuple[int, int] | None:
+    """Where the first paragraph is, headings above it aside."""
+    start = next(
+        (
+            i
+            for i, line in enumerate(lines)
+            if line.strip() and not _HEADING.match(line)
+        ),
+        None,
+    )
+    if start is None:
+        return None
+    if _BULLET.match(lines[start]):
+        return start, start + 1
+    end = start + 1
+    while end < len(lines) and lines[end].strip():
+        if _HEADING.match(lines[end]) or _BULLET.match(lines[end]):
+            break
+        end += 1
+    return start, end
+
+
+def opening(content: str) -> str | None:
+    """The first paragraph as one line: what a document says it is about."""
+    lines = tidy(content).splitlines()
+    found = _opening(lines)
+    return note_text(" ".join(lines[slice(*found)])) if found else None
+
+
+def with_opening(content: str, text: str | None) -> str:
+    """`content` with `text` for its first paragraph."""
+    lines = tidy(content).splitlines()
+    start, end = _opening(lines) or (len(lines), len(lines))
+    if start == end and lines:
+        lines.append("")
+        start = end = len(lines)
+    lines[start:end] = tidy(text or "").splitlines()
+    return tidy("\n".join(lines))
+
+
+def join_paragraphs(*parts: str | None) -> str:
+    return "\n\n".join(filter(None, (tidy(part or "") for part in parts)))

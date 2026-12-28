@@ -17,7 +17,9 @@ from fastapi import (
     Query,
 )
 from fastapi.responses import Response, StreamingResponse
+from protocol.agent_chat import NEW_INSTRUCTIONS, NEW_MEMORY_SINCE
 from shared.agent_catalog import AGENT_CATALOG_ETAG, AGENT_CATALOG_JSON
+from shared.database.agent_chats import ChatNews, take_chat_news
 from shared.database.agent_instances import (
     lock_for_metadata,
     note_stopped_with_starter,
@@ -70,6 +72,7 @@ from ..models import (
 )
 from servers.shared.db import update_session_title_if_needed
 from integrations.headless.auq import is_persist_only_message
+from integrations.headless.control_command import is_control_envelope
 from shared.websocket import (
     after_commit,
     build_instance_update,
@@ -444,6 +447,16 @@ def _announce_message_change(db: Session, message: Message, owner_id: UUID) -> N
     after_commit(db, lambda: post_broadcast(str(owner_id), payload, rooms))
 
 
+def _opens_a_turn(content: str) -> bool:
+    """Whether the agent reads this as words. A control message it doesn't see, and
+    in front of a slash command nothing can be put."""
+    return not (
+        content.lstrip().startswith("/")
+        or is_control_envelope(content)
+        or is_persist_only_message(content)
+    )
+
+
 def _write_user_message(
     db: Session,
     instance_id: UUID,
@@ -493,8 +506,17 @@ def _write_user_message(
     # session reads ACTIVE while a question is open whenever the agent
     # posts anything after the prompt.
     queued = prior_status == AgentStatus.ACTIVE and not is_persist_only_message(content)
-    if queued or run_with:
+    news = (
+        take_chat_news(db, owner_id, instance_id)
+        if _opens_a_turn(content)
+        else ChatNews()
+    )
+    if queued or run_with or news != ChatNews():
         md = dict(message.message_metadata or {})
+        if news.instructions:
+            md[NEW_INSTRUCTIONS] = True
+        if news.memory_since is not None:
+            md[NEW_MEMORY_SINCE] = news.memory_since
         if queued:
             md["queue"] = {"status": "queued"}
         if run_with:

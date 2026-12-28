@@ -69,6 +69,8 @@ from integrations.headless.agent_switch import (
     take_over,
     take_over_token,
 )
+from integrations.headless.chat_news import tell_news
+from integrations.headless.own_commands import is_own_upkeep
 from integrations.headless.run_with import RUN_WITH_SUPPORT, RunWith, RunWithInbox
 from integrations.headless import usage as usage_mod
 from integrations.headless.usage import UsageState
@@ -1021,7 +1023,9 @@ class HeadlessClaudeRunner:
         if not self.vicoa_client or not self.session_id:
             return PermissionResultDeny(message="Vicoa client not initialized")
 
-        if self._permission_cache.is_cached(tool_name, tool_input):
+        if self._permission_cache.is_cached(tool_name, tool_input) or (
+            tool_name == "Bash" and is_own_upkeep(tool_input.get("command"))
+        ):
             return PermissionResultAllow(updated_input=tool_input)
 
         prompt_text = permission_module.render_permission_prompt(tool_name, tool_input)
@@ -1122,6 +1126,11 @@ class HeadlessClaudeRunner:
     async def _apply_run_with(self, run_with: RunWith) -> None:
         # A mode change still in the worker may be reconnecting the client too.
         await self._control_command_queue.join()
+        if run_with.brings_news:
+            instructions = await tell_news(
+                self.vicoa_client, self.session_id, run_with, self._handoff
+            )
+            self.system_prompt = instructions or self.system_prompt
         previous = (self.model, self.thinking_effort)
         self.model = run_with.model or self.model
         self.thinking_effort = run_with.effort or self.thinking_effort
@@ -2181,6 +2190,8 @@ class HeadlessClaudeRunner:
             # Compaction shrinks the window; stamp it so a turn ending right
             # after compacting doesn't leave a stale near-full reading up.
             if getattr(message, "subtype", None) == "compact_boundary":
+                if in_agent_home(self.cwd):
+                    self._run_with.compacted()
                 await self._stamp_context_usage(
                     usage_mod.claude_compaction_post_tokens(
                         getattr(message, "data", None)

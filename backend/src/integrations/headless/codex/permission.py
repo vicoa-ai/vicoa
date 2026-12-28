@@ -69,6 +69,16 @@ class Prompt:
         return choice.reply if choice else self.declined
 
 
+def runs_a_command(params: Mapping[str, Any]) -> bool:
+    """Whether this asks to run the command it names, and for nothing more than to
+    leave the sandbox: not for a host, input to a running command or extra access."""
+    return bool(params.get("command")) and not (
+        params.get("kind") == "writeStdin"
+        or params.get("networkApprovalContext")
+        or params.get("additionalPermissions")
+    )
+
+
 def command_prompt(params: Mapping[str, Any]) -> Prompt:
     """``item/commandExecution/requestApproval``."""
     command = script_of(params.get("command") or "")

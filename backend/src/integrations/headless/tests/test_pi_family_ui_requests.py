@@ -170,3 +170,26 @@ def test_notify_renders_by_level():
         {"method": "notify", "message": "careful", "notifyType": "warning"}
     ).startswith("⚠️")
     assert ui_requests.render_notice({"method": "notify", "message": ""}) is None
+
+
+@pytest.mark.parametrize(
+    ("title", "options", "answer"),
+    [
+        (
+            'Allow tool: bash\nCommand: vicoa agent remember "Likes tea"',
+            ["Approve", "Deny"],
+            "Approve",
+        ),
+        (
+            "Allow tool: bash\nCommand: vicoa agent memory\nReason: always ask",
+            ["Approve", "Deny"],
+            None,
+        ),
+        ("Allow tool: bash\nCommand: ls", ["Approve", "Deny"], None),
+        ("Allow tool: write\nPath: vicoa agent memory", ["Approve", "Deny"], None),
+        ("Allow tool: bash\nCommand: vicoa agent memory", ["Once", "Deny"], None),
+    ],
+)
+def test_an_agent_keeps_its_own_notes_without_asking(title, options, answer):
+    frame = {"method": "select", "title": title, "options": options}
+    assert ui_requests.unasked_approval(frame) == answer

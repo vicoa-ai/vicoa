@@ -1865,12 +1865,18 @@ Examples:
         "--opencode-mode", dest="opencode_mode", help="OpenCode agent mode (build|plan)"
     )
     agent_add.add_argument(
+        "--instructions",
         "--system-prompt",
         dest="system_prompt",
         metavar="TEXT|@FILE",
-        help="Custom instructions; `@path` reads them from a file",
+        help="What this agent is for, in the first paragraph, then how it works; "
+        "`@path` reads them from a file",
     )
-    agent_add.add_argument("--description", help="What this agent is for")
+    agent_add.add_argument(
+        "--description",
+        help="What this agent is for, given apart: it becomes the first paragraph "
+        "of the instructions",
+    )
     agent_add.add_argument("--emoji", help="Emoji shown when there's no avatar")
     agent_add.add_argument("--color", help="Fallback avatar colour")
     agent_add.add_argument(
@@ -1896,22 +1902,41 @@ Examples:
         help="Which agent (default: the one whose session this runs in)",
     )
 
+    _REWRITE_HELP = "Replace the whole text with this Markdown; `-` reads stdin"
+    _REVISION_HELP = (
+        "With --rewrite: the revision the text was edited from. Lines added since "
+        "then are kept"
+    )
+    agent_instructions = agent_sub.add_parser(
+        "instructions",
+        parents=[agent_common, agent_whose],
+        help="Print what an agent is told to do, or change it",
+    )
+    agent_instructions_change = agent_instructions.add_mutually_exclusive_group()
+    agent_instructions_change.add_argument(
+        "--add", metavar="LINE", help="Add a line; `-` reads stdin"
+    )
+    agent_instructions_change.add_argument(
+        "--remove",
+        metavar="LINE",
+        help="Drop a line of a list: the line, or a part that only it has",
+    )
+    agent_instructions_change.add_argument(
+        "--rewrite", metavar="TEXT", help=_REWRITE_HELP
+    )
+    agent_instructions.add_argument("--revision", type=int, help=_REVISION_HELP)
+    agent_instructions.add_argument(
+        "--section",
+        help="With --add: the heading to put it under, made if it isn't there",
+    )
+
     agent_memory = agent_sub.add_parser(
         "memory",
         parents=[agent_common, agent_whose],
         help="Print an agent's memory, or replace it",
     )
-    agent_memory.add_argument(
-        "--rewrite",
-        metavar="TEXT",
-        help="Replace the whole memory with this Markdown; `-` reads stdin",
-    )
-    agent_memory.add_argument(
-        "--revision",
-        type=int,
-        help="With --rewrite: the revision the text was edited from. Lines added "
-        "since then are kept",
-    )
+    agent_memory.add_argument("--rewrite", metavar="TEXT", help=_REWRITE_HELP)
+    agent_memory.add_argument("--revision", type=int, help=_REVISION_HELP)
 
     agent_remember = agent_sub.add_parser(
         "remember",

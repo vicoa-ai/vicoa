@@ -13,6 +13,7 @@ import {
 } from 'react';
 import { useRouter } from 'next/navigation';
 import {
+  Bot,
   ChevronDown,
   Clock,
   FileDiff,
@@ -21,7 +22,6 @@ import {
   ListTodo,
   Maximize2,
   MessageCircle,
-  NotebookPen,
   Minimize2,
   PanelRight,
   Plus,
@@ -625,10 +625,12 @@ export function SidePanelButton({ shown, onToggle }: { shown: boolean; onToggle:
   );
 }
 
-/** A chat-only workspace has a side panel only once a link opened one. */
+/** A chat-only workspace has a side panel only once a link opened one, unless it
+ *  is an agent's. */
 function useSideToggleOffered(): boolean {
   const ws = useWorkspace();
-  return ws.identity.hasFolder || sideGroups(ws.layout.root).length > 0;
+  const { agent } = useWorkspaceAgent();
+  return ws.identity.hasFolder || agent !== null || sideGroups(ws.layout.root).length > 0;
 }
 
 function SidePanelToggle() {
@@ -827,7 +829,7 @@ function useOpeners(group: Group) {
     openFiles: () => open({ kind: 'files' }),
     openTasks: () => open({ kind: 'tasks' }),
     openHistory: () => open({ kind: 'history' }),
-    openMemory: agent ? () => open({ kind: 'memory', agentProfileId: agent.id }) : null,
+    openAgent: agent ? () => open({ kind: 'agent', agentProfileId: agent.id }) : null,
     openTerminal: () => ws.newTerminal(group.id, { here: true }),
     openBrowser: () => ws.newBrowser(group.id, { here: true }),
     openTask: (taskId: string) => open({ kind: 'task', taskId }),
@@ -882,10 +884,10 @@ function PlusMenu({ group }: { group: Group }) {
             <ShortcutKeys id="chat-new" />
           </DropdownMenuItem>
         )}
-        {o.openMemory && (
-          <DropdownMenuItem className="cursor-pointer gap-2" onSelect={o.openMemory}>
-            <NotebookPen className="h-4 w-4 text-muted-foreground" />
-            Memory
+        {o.openAgent && (
+          <DropdownMenuItem className="cursor-pointer gap-2" onSelect={o.openAgent}>
+            <Bot className="h-4 w-4 text-muted-foreground" />
+            Agent
           </DropdownMenuItem>
         )}
         {o.folder && (
@@ -1062,7 +1064,7 @@ function EmptySideGroup({ group }: { group: Group }) {
   if (!ws.isOwner) return null;
   const tiles = [
     o.newChat && <OpenTile key="chat" icon={<MessageCircle />} label="Chat" onClick={o.newChat} />,
-    o.openMemory && <OpenTile key="memory" icon={<NotebookPen />} label="Memory" onClick={o.openMemory} />,
+    o.openAgent && <OpenTile key="agent" icon={<Bot />} label="Agent" onClick={o.openAgent} />,
     o.folder && <OpenTile key="files" icon={<FilesIcon />} label="Files" onClick={o.openFiles} />,
     o.canUseTerminal && <OpenTile key="terminal" icon={<TerminalIcon />} label="Terminal" onClick={o.openTerminal} />,
     o.canUseBrowser && <OpenTile key="browser" icon={<Globe />} label="Browser" onClick={o.openBrowser} />,

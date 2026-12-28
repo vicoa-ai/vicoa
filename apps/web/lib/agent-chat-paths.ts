@@ -42,6 +42,14 @@ export function agentOfFolder(
   return (home !== null && profiles.find((profile) => profile.home === home)) || null;
 }
 
+export const PANEL_PARAM = 'panel';
+export const AGENT_PANEL = 'agent';
+
+/** The chat with the agent itself open beside it, to look at or change. */
+export function agentSettingsPath(profile: Pick<AgentProfile, 'id' | 'chat_session_id'>): string {
+  return `${agentChatPath(profile)}?${PANEL_PARAM}=${AGENT_PANEL}`;
+}
+
 export function agentChatPath(profile: Pick<AgentProfile, 'id' | 'chat_session_id'>): string {
   return profile.chat_session_id
     ? `/dashboard/sessions/${profile.chat_session_id}`

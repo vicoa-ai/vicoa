@@ -56,9 +56,9 @@ from .task_models import (
 from .agent_profile_models import AgentProfile
 from .agent_chat_models import (
     AgentChat,
+    AgentInstructionsRevision,
     AgentMemory,
     AgentMemoryRevision,
-    AGENT_MEMORY_ACTIONS,
 )
 from .task_dispatch_models import (
     TaskDispatch,
@@ -144,7 +144,7 @@ __all__ = [
     "AgentChat",
     "AgentMemory",
     "AgentMemoryRevision",
-    "AGENT_MEMORY_ACTIONS",
+    "AgentInstructionsRevision",
     "TaskDispatch",
     "TASK_DISPATCH_FINAL_STATES",
     "TASK_DISPATCH_MODES",

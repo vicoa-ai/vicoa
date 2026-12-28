@@ -51,6 +51,19 @@ def _agent_sessions(user_id: UUID, agent_profile_id: UUID) -> CTE:
     )
 
 
+def last_active() -> ColumnElement[datetime]:
+    """When something was last said in the session a query is at."""
+    newest_message = (
+        select(Message.created_at)
+        .where(Message.agent_instance_id == AgentInstance.id)
+        .order_by(Message.created_at.desc())
+        .limit(1)
+        .correlate(AgentInstance)
+        .scalar_subquery()
+    )
+    return func.coalesce(newest_message, AgentInstance.started_at)
+
+
 def _is_scheduled() -> ColumnElement[bool]:
     """Whether a run of an automation is what the session is. One that an
     automation keeps writing to is not."""
@@ -79,18 +92,10 @@ def list_session_history(
 ) -> tuple[list[dict], HistoryPosition | None]:
     """``query`` matches what a History row shows: its name, and its folder too when
     the list isn't one project's."""
-    newest_message = (
-        select(Message.created_at)
-        .where(Message.agent_instance_id == AgentInstance.id)
-        .order_by(Message.created_at.desc())
-        .limit(1)
-        .correlate(AgentInstance)
-        .scalar_subquery()
-    )
     sessions = (
         select(
             AgentInstance.id,
-            func.coalesce(newest_message, AgentInstance.started_at).label("active_at"),
+            last_active().label("active_at"),
         )
         .join(AgentType, AgentType.id == AgentInstance.agent_type_id)
         .where(

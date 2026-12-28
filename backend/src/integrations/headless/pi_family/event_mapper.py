@@ -87,6 +87,18 @@ _HANDLED_ELSEWHERE = frozenset(
 )
 
 
+def compacted(frame: Dict[str, Any]) -> bool:
+    """Whether this event says the conversation was shortened."""
+    return as_str(frame.get("type")) in {
+        "compaction_end",
+        "auto_compaction_end",
+    } and not (
+        frame.get("aborted")
+        or frame.get("skipped")
+        or as_str(frame.get("errorMessage")).strip()
+    )
+
+
 @dataclass
 class Emission:
     """One Vicoa ``messages`` row the caller should POST."""

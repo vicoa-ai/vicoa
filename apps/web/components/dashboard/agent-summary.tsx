@@ -1,7 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, type ReactNode } from 'react';
-import useSWR from 'swr';
+import { useMemo, useRef, type ReactNode } from 'react';
 import { ChevronDown, FolderOpen, Laptop, NotebookPen } from 'lucide-react';
 
 import { shortSchedule } from '@/app/dashboard/automation/lib/frequency';
@@ -27,22 +26,16 @@ import {
 import { FlipList } from '@/components/ui/flip-list';
 import { ReferenceLink } from '@/components/workspace/reference-link';
 import { placeUnderAgent, splitAgentSessions } from '@/lib/agent-sidebar';
-import {
-  getBackendAPI,
-  type AgentInstanceResponse,
-  type AgentProfile,
-  type AutomationResponse,
-  type MachineSummary,
-} from '@/lib/backend-api';
+import type { AgentInstanceResponse, AgentProfile, MachineSummary } from '@/lib/backend-api';
 import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
 import { useNow } from '@/lib/hooks/use-session-liveness';
 import { machineDisplayName } from '@/lib/machine-display';
 import { asksUser } from '@/lib/started-sessions';
 import { memoryLines } from '@/lib/use-agent-profiles';
+import { useAgentSchedule } from '@/lib/use-agent-schedule';
 import { useProjects } from '@/lib/use-projects';
 
 const CLOSED_SHOWN = 3;
-const SETTLE_MS = 1500;
 
 /** What an agent has going on, in the place of its chat's session summary. */
 export function AgentSummaryCard({
@@ -73,7 +66,7 @@ export function AgentSummaryCard({
     [recentInstances, profile],
   );
   const { closed } = useStartedSessions(profile.chat_session_id ?? null);
-  const schedule = useAgentSchedule(profile, messageCount);
+  const schedule = useAgentSchedule(profile, messageCount).schedule.filter(({ enabled }) => enabled);
   const machineName = useMachineName(machineId);
 
   const waiting = open.filter(asksUser);
@@ -241,7 +234,7 @@ function Sessions({
             }}
             className="w-full cursor-pointer rounded-md px-2 py-1 text-left text-xs text-muted-foreground hover:bg-muted"
           >
-            All sessions
+            History
           </button>
         )}
       </div>
@@ -282,30 +275,5 @@ function ComputerPicker({
         </DropdownMenuRadioGroup>
       </DropdownMenuContent>
     </DropdownMenu>
-  );
-}
-
-const NO_AUTOMATIONS: AutomationResponse[] = [];
-
-function useAgentSchedule({ id, chat_session_id }: AgentProfile, messageCount: number): AutomationResponse[] {
-  const { data, mutate } = useSWR('agent-summary:automations', () => getBackendAPI(true).listAutomations(), {
-    shouldRetryOnError: false,
-  });
-  const seen = useRef(messageCount);
-  useEffect(() => {
-    if (seen.current === messageCount) return;
-    seen.current = messageCount;
-    const timer = setTimeout(() => void mutate(), SETTLE_MS);
-    return () => clearTimeout(timer);
-  }, [messageCount, mutate]);
-  return useMemo(
-    () =>
-      (data ?? NO_AUTOMATIONS).filter(
-        (automation) =>
-          automation.enabled &&
-          (automation.agent_profile_id === id ||
-            (!!chat_session_id && automation.agent_instance_id === chat_session_id)),
-      ),
-    [data, id, chat_session_id],
   );
 }

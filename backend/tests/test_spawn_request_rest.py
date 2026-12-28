@@ -24,7 +24,6 @@ import pytest
 from fastapi import HTTPException
 from psycopg2.extensions import ISOLATION_LEVEL_AUTOCOMMIT
 
-from shared.agent_instructions import memory_brief
 from shared.database.agent_profile_models import AgentProfile
 from shared.database.models import (
     AgentInstance,
@@ -150,9 +149,7 @@ def test_agent_profile_instructions_reach_the_daemon(owners: Owners) -> None:
     )
 
     metadata, agent_profile_id = _stored(response.request_id)
-    assert metadata["system_prompt"] == (
-        f"Prefer small, reviewable diffs.\n\n{memory_brief(None)}"
-    )
+    assert "Prefer small, reviewable diffs." in metadata["system_prompt"]
     assert agent_profile_id == profile_id
 
 
@@ -186,7 +183,7 @@ def test_an_agent_profile_can_run_on_another_agent(owners: Owners) -> None:
     )
 
     metadata, agent_profile_id = _stored(response.request_id)
-    assert metadata["system_prompt"].startswith("Prefer small, reviewable diffs.")
+    assert "Prefer small, reviewable diffs." in metadata["system_prompt"]
     assert agent_profile_id == profile_id
 
 

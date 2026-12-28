@@ -577,12 +577,27 @@ class AntigravityRunner:
     async def _apply_run_with(self, run_with: RunWith) -> None:
         """The effort is part of agy's model id, so there is only a model."""
         session = self.session
-        if session is None or run_with.model in (None, session.model):
+        if session is None:
+            return
+        if run_with.brings_news:
+            await self._take_new_instructions(session)
+        if run_with.model in (None, session.model):
             return
         if await session.set_model(run_with.model):
             self.model = session.model
         else:
             await self._send_feedback(f"Could not switch to model {run_with.model}")
+
+    async def _take_new_instructions(self, session: AntigravitySession) -> None:
+        if self.vicoa_client is None:
+            return
+        try:
+            told = await self.vicoa_client.session_instructions(self.session_id)
+        except Exception:
+            logger.warning("antigravity: no new instructions", exc_info=True)
+            return
+        # It goes in front of every message.
+        self.system_prompt = session.system_prompt = told
 
     async def _consume_user_messages(self) -> None:
         """Single consumer: run queued messages one turn at a time.

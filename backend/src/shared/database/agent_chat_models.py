@@ -1,4 +1,5 @@
-"""What makes a saved agent someone you keep talking to: its chat and its memory.
+"""What makes a saved agent someone you keep talking to: its chat, its memory, and
+the versions of its instructions.
 
 An agent (`agent_profiles`) is still only a preset; these tables hang off it.
 
@@ -25,8 +26,6 @@ from sqlalchemy.dialects.postgresql import UUID as PostgresUUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .models import Base
-
-AGENT_MEMORY_ACTIONS = ("remember", "forget", "edit", "restore")
 
 
 def _utcnow() -> datetime:
@@ -70,6 +69,15 @@ class AgentChat(Base):
     # What the last "Start fresh" carried over. Given to the agent again each
     # time it is relaunched, since its own conversation doesn't hold it.
     fresh_context: Mapped[str | None] = mapped_column(Text, default=None)
+    # The version of its instructions the agent has in this chat. When there is a
+    # newer one, the person's next message brings it.
+    instructions_told: Mapped[int] = mapped_column(
+        Integer, default=0, server_default=text("0")
+    )
+    # The same for its memory, of which the message brings only what changed.
+    memory_told: Mapped[int] = mapped_column(
+        Integer, default=0, server_default=text("0")
+    )
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_utcnow
@@ -97,23 +105,8 @@ class AgentMemory(Base):
     )
 
 
-class AgentMemoryRevision(Base):
-    """A version of the document, and who made it."""
-
-    __tablename__ = "agent_memory_revisions"
-    __table_args__ = (
-        CheckConstraint(
-            "action IN ('remember','forget','edit','restore')",
-            name="ck_agent_memory_revisions_action",
-        ),
-        Index(
-            "uq_agent_memory_revisions_revision",
-            "agent_profile_id",
-            "revision",
-            unique=True,
-        ),
-        Index("ix_agent_memory_revisions_agent_instance", "agent_instance_id"),
-    )
+class _DocumentRevision:
+    """A version of one of an agent's documents, and who made it."""
 
     id: Mapped[UUID] = mapped_column(
         PostgresUUID(as_uuid=True), primary_key=True, default=uuid4
@@ -125,8 +118,9 @@ class AgentMemoryRevision(Base):
     revision: Mapped[int] = mapped_column(Integer)
     # The whole document as of this revision.
     content: Mapped[str] = mapped_column(Text)
+    # `remember` and `forget` are a line added and one dropped, in either document.
     action: Mapped[str] = mapped_column(String(16))
-    # The one line that was remembered or forgotten.
+    # That line.
     line: Mapped[str | None] = mapped_column(Text, default=None)
     # Exactly one of these is set at write time: a person edited it, or an agent
     # changed it from a session.
@@ -142,4 +136,40 @@ class AgentMemoryRevision(Base):
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_utcnow
+    )
+
+
+class AgentMemoryRevision(_DocumentRevision, Base):
+    __tablename__ = "agent_memory_revisions"
+    __table_args__ = (
+        CheckConstraint(
+            "action IN ('remember','forget','edit','restore')",
+            name="ck_agent_memory_revisions_action",
+        ),
+        Index(
+            "uq_agent_memory_revisions_revision",
+            "agent_profile_id",
+            "revision",
+            unique=True,
+        ),
+        Index("ix_agent_memory_revisions_agent_instance", "agent_instance_id"),
+    )
+
+
+class AgentInstructionsRevision(_DocumentRevision, Base):
+    """The document itself is `agent_profiles.system_prompt`."""
+
+    __tablename__ = "agent_instructions_revisions"
+    __table_args__ = (
+        CheckConstraint(
+            "action IN ('remember','forget','edit','restore')",
+            name="ck_agent_instructions_revisions_action",
+        ),
+        Index(
+            "uq_agent_instructions_revisions_revision",
+            "agent_profile_id",
+            "revision",
+            unique=True,
+        ),
+        Index("ix_agent_instructions_revisions_agent_instance", "agent_instance_id"),
     )

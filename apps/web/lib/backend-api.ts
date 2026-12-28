@@ -95,8 +95,11 @@ export interface AgentProfile {
   memory_lines?: number | null;
 }
 
-/** What an agent keeps between sessions: one Markdown document. */
-export interface AgentMemory {
+/** The two Markdown documents an agent has: what it goes by, and what it keeps
+ *  between sessions. */
+export type AgentDocumentName = 'instructions' | 'memory';
+
+export interface AgentDocument {
   content: string;
   /** Goes up by one with every change; 0 when nothing was ever written. */
   revision: number;
@@ -105,7 +108,7 @@ export interface AgentMemory {
   updated_at: string | null;
 }
 
-export interface AgentMemoryRevision {
+export interface AgentDocumentRevision {
   revision: number;
   action: 'remember' | 'forget' | 'edit' | 'restore';
   /** The line added or removed, for `remember` and `forget`. */
@@ -131,7 +134,7 @@ export interface AgentProfileInput {
   system_prompt?: string | null;
   default_machine_id?: string | null;
   default_project_id?: string | null;
-  /** 1–20. */
+  /** 1–5. */
   max_concurrent_sessions?: number;
   position?: number;
   is_archived?: boolean;
@@ -1938,45 +1941,42 @@ class BackendAPI {
     });
   }
 
-  async getAgentMemory(id: string): Promise<AgentMemory> {
-    return this.request<AgentMemory>(`/api/v1/agents/${id}/memory`);
+  async getAgentDocument(id: string, name: AgentDocumentName): Promise<AgentDocument> {
+    return this.request<AgentDocument>(`/api/v1/agents/${id}/documents/${name}`);
   }
 
-  /** `baseRevision` is the revision the edit started from: when the memory has
-   *  changed since, the save is refused (409) instead of undoing that change. */
-  async saveAgentMemory(id: string, content: string, baseRevision: number): Promise<AgentMemory> {
-    return this.request<AgentMemory>(`/api/v1/agents/${id}/memory`, {
+  /** `baseRevision` is the revision the edit started from: lines changed since
+   *  then are kept. */
+  async saveAgentDocument(
+    id: string,
+    name: AgentDocumentName,
+    content: string,
+    baseRevision: number,
+  ): Promise<AgentDocument> {
+    return this.request<AgentDocument>(`/api/v1/agents/${id}/documents/${name}`, {
       method: 'PUT',
       body: JSON.stringify({ content, base_revision: baseRevision }),
     });
   }
 
   /** Newest first. */
-  async listAgentMemoryRevisions(id: string): Promise<AgentMemoryRevision[]> {
-    return this.request<AgentMemoryRevision[]>(`/api/v1/agents/${id}/memory/revisions`);
+  async listAgentDocumentRevisions(id: string, name: AgentDocumentName): Promise<AgentDocumentRevision[]> {
+    return this.request<AgentDocumentRevision[]>(`/api/v1/agents/${id}/documents/${name}/revisions`);
   }
 
-  async restoreAgentMemory(id: string, revision: number): Promise<AgentMemory> {
-    return this.request<AgentMemory>(`/api/v1/agents/${id}/memory/restore`, {
+  async restoreAgentDocument(id: string, name: AgentDocumentName, revision: number): Promise<AgentDocument> {
+    return this.request<AgentDocument>(`/api/v1/agents/${id}/documents/${name}/restore`, {
       method: 'POST',
       body: JSON.stringify({ revision }),
     });
   }
 
   /** Take back one change, keeping the ones made after it. */
-  async undoAgentMemoryChange(id: string, revision: number): Promise<AgentMemory> {
-    return this.request<AgentMemory>(`/api/v1/agents/${id}/memory/undo`, {
+  async undoAgentDocumentChange(id: string, name: AgentDocumentName, revision: number): Promise<AgentDocument> {
+    return this.request<AgentDocument>(`/api/v1/agents/${id}/documents/${name}/undo`, {
       method: 'POST',
       body: JSON.stringify({ revision }),
     });
-  }
-
-  /** This agent's run history: the sessions it started, newest first. Stamped at
-   *  spawn, so editing the agent never rewrites what already ran. */
-  async listAgentProfileSessions(id: string, limit = 50): Promise<AgentInstanceResponse[]> {
-    return this.request<AgentInstanceResponse[]>(
-      `/api/v1/agents/${id}/sessions?limit=${limit}`,
-    );
   }
 
   // API Key management

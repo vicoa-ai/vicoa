@@ -1,10 +1,12 @@
-"""An agent's memory and its chat, for the agent itself (`vicoa agent …`).
+"""An agent's memory, its instructions and its chat, for the agent itself
+(`vicoa agent …`).
 
 Addressed by the session the agent runs in, which is what an agent knows about
 itself (`$VICOA_AGENT_INSTANCE_ID`), or by the agent's id, for a person at a
 terminal. The caller's own sessions and own agents only.
 """
 
+from enum import Enum
 from typing import Annotated
 from uuid import UUID
 
@@ -17,25 +19,44 @@ from servers.agent_chats import (
     AgentChatRefused,
     SessionAgent,
     agent_of_session,
-    check_may_remember,
+    check_may_write,
     post_report,
-    save_memory_change,
+    save_document_change,
 )
+from servers.session_starts import resume_instructions_blocking
 from servers.shared.notification_utils import send_message_notifications
-from shared.database import agent_memory
-from shared.database.agent_memory import MemoryAuthor, MemoryChange, StaleMemoryEdit
+from shared.agent_document import LineRefused
+from shared.agent_instructions import memory_changes
+from shared.database.agent_documents import (
+    INSTRUCTIONS,
+    MEMORY,
+    AgentDocument,
+    DocumentAuthor,
+    DocumentChange,
+    StaleEdit,
+)
 from shared.database.agent_profile_models import AgentProfile
 from shared.database.session import SessionLocal, get_db
-from shared.memory_document import MemoryFull, MemoryLineRefused
 from shared.stored_text import StoredText
 
 from .agent_profiles import _user_uuid
 from .auth import get_current_user_id
 
-agent_memory_router = APIRouter(tags=["agent-memory"])
+agent_documents_router = APIRouter(tags=["agent-documents"])
 
 
-class AgentMemoryBody(BaseModel):
+class DocumentName(str, Enum):
+    MEMORY = "memory"
+    INSTRUCTIONS = "instructions"
+
+
+_DOCUMENTS: dict[DocumentName, AgentDocument] = {
+    DocumentName.MEMORY: MEMORY,
+    DocumentName.INSTRUCTIONS: INSTRUCTIONS,
+}
+
+
+class AgentDocumentBody(BaseModel):
     agent_name: str
     content: str
     revision: int
@@ -45,12 +66,12 @@ class AgentMemoryBody(BaseModel):
     changed: bool = True
 
 
-class RememberRequest(BaseModel):
+class AddLineRequest(BaseModel):
     note: StoredText = Field(min_length=1)
     section: StoredText | None = Field(default=None, max_length=80)
 
 
-class ForgetRequest(BaseModel):
+class DropLineRequest(BaseModel):
     note: StoredText = Field(min_length=1)
 
 
@@ -58,6 +79,15 @@ class RewriteRequest(BaseModel):
     content: StoredText
     #: The revision the text was written from. Lines added since are kept.
     base_revision: int | None = Field(default=None, ge=0)
+
+
+class SessionInstructionsResponse(BaseModel):
+    instructions: str | None
+
+
+class MemoryChangesResponse(BaseModel):
+    #: None when it says the same as before.
+    changes: str | None
 
 
 class ReportRequest(BaseModel):
@@ -72,16 +102,18 @@ class ReportResponse(BaseModel):
 
 
 class _Target:
-    """Whose memory a request is about, and from which session, if any."""
+    """Whose document a request is about, and from which session, if any."""
 
     def __init__(
         self,
+        name: DocumentName,
         user_id: Annotated[str, Depends(get_current_user_id)],
         session_id: Annotated[UUID | None, Query()] = None,
         agent_profile_id: Annotated[UUID | None, Query()] = None,
         db: Session = Depends(get_db),
     ) -> None:
         self.db = db
+        self.document = _DOCUMENTS[name]
         self.user_id = _user_uuid(user_id)
         self.session: SessionAgent | None = None
         self.profile: AgentProfile
@@ -105,23 +137,23 @@ class _Target:
             )
 
     @property
-    def author(self) -> MemoryAuthor:
+    def author(self) -> DocumentAuthor:
         if self.session is not None:
-            return MemoryAuthor(session_id=self.session.session.id)
-        return MemoryAuthor(user_id=self.user_id)
+            return DocumentAuthor(session_id=self.session.session.id)
+        return DocumentAuthor(user_id=self.user_id)
 
     def check_may_write(self) -> None:
         if self.session is None:
             return
         try:
-            check_may_remember(self.db, self.session)
+            check_may_write(self.db, self.session, self.document)
         except AgentChatRefused as exc:
             raise HTTPException(status.HTTP_403_FORBIDDEN, str(exc)) from exc
 
-    def finish(self, action: str, change: MemoryChange) -> AgentMemoryBody:
+    def finish(self, action: str, change: DocumentChange) -> AgentDocumentBody:
         agent_name = self.profile.name
-        save_memory_change(self.db, self.session, action, change)
-        return AgentMemoryBody(
+        save_document_change(self.db, self.session, self.document, action, change)
+        return AgentDocumentBody(
             agent_name=agent_name,
             content=change.content,
             revision=change.revision,
@@ -133,63 +165,101 @@ class _Target:
 Target = Annotated[_Target, Depends()]
 
 
-@agent_memory_router.get("/agent-memory", response_model=AgentMemoryBody)
-def read_agent_memory(target: Target) -> AgentMemoryBody:
-    memory = agent_memory.read_memory(target.db, target.profile.id)
-    return AgentMemoryBody(
+@agent_documents_router.get("/agent-documents/{name}", response_model=AgentDocumentBody)
+def read_document(target: Target) -> AgentDocumentBody:
+    state = target.document.read(target.db, target.profile.id)
+    return AgentDocumentBody(
         agent_name=target.profile.name,
-        content=memory.content if memory else "",
-        revision=memory.revision if memory else 0,
+        content=state.content,
+        revision=state.revision,
     )
 
 
-@agent_memory_router.post("/agent-memory/remember", response_model=AgentMemoryBody)
-def remember(request: RememberRequest, target: Target) -> AgentMemoryBody:
+@agent_documents_router.post(
+    "/agent-documents/{name}/add", response_model=AgentDocumentBody
+)
+def add_line(request: AddLineRequest, target: Target) -> AgentDocumentBody:
     target.check_may_write()
     try:
-        change = agent_memory.remember(
+        change = target.document.add_line(
             target.db,
             target.profile.id,
             request.note,
             author=target.author,
             section=request.section,
         )
-    except (MemoryLineRefused, MemoryFull) as exc:
+    except LineRefused as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
     return target.finish("remember", change)
 
 
-@agent_memory_router.post("/agent-memory/forget", response_model=AgentMemoryBody)
-def forget(request: ForgetRequest, target: Target) -> AgentMemoryBody:
+@agent_documents_router.post(
+    "/agent-documents/{name}/drop", response_model=AgentDocumentBody
+)
+def drop_line(request: DropLineRequest, target: Target) -> AgentDocumentBody:
     target.check_may_write()
     try:
-        change = agent_memory.forget(
+        change = target.document.drop_line(
             target.db, target.profile.id, request.note, author=target.author
         )
-    except MemoryLineRefused as exc:
+    except LineRefused as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
     return target.finish("forget", change)
 
 
-@agent_memory_router.put("/agent-memory", response_model=AgentMemoryBody)
-def rewrite(request: RewriteRequest, target: Target) -> AgentMemoryBody:
+@agent_documents_router.put("/agent-documents/{name}", response_model=AgentDocumentBody)
+def rewrite(request: RewriteRequest, target: Target) -> AgentDocumentBody:
     target.check_may_write()
     try:
-        change = agent_memory.edit(
+        change = target.document.edit(
             target.db,
             target.profile.id,
             request.content,
             author=target.author,
             base_revision=request.base_revision,
         )
-    except (MemoryFull, StaleMemoryEdit) as exc:
+    except LineRefused as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+    except StaleEdit as exc:
         raise HTTPException(
             status.HTTP_409_CONFLICT,
-            str(exc)
-            or "That revision is no longer kept. Read the memory again and redo "
-            "the edit.",
+            "That revision is no longer kept. Print it again and redo the edit.",
         ) from exc
     return target.finish("edit", change)
+
+
+@agent_documents_router.get(
+    "/agent-instances/{instance_id}/instructions",
+    response_model=SessionInstructionsResponse,
+)
+def session_instructions(
+    instance_id: UUID,
+    user_id: Annotated[str, Depends(get_current_user_id)],
+) -> SessionInstructionsResponse:
+    """What the session's agent would be told if it were launched now, for a runner
+    whose chat got a message with `new_instructions`."""
+    return SessionInstructionsResponse(
+        instructions=resume_instructions_blocking(_user_uuid(user_id), instance_id)
+    )
+
+
+@agent_documents_router.get(
+    "/agent-instances/{instance_id}/memory-changes",
+    response_model=MemoryChangesResponse,
+)
+def session_memory_changes(
+    instance_id: UUID,
+    since: Annotated[int, Query(ge=0)],
+    user_id: Annotated[str, Depends(get_current_user_id)],
+    db: Session = Depends(get_db),
+) -> MemoryChangesResponse:
+    """What changed in the memory of the session's agent after version `since`, for a
+    runner whose chat got a message with `new_memory_since`."""
+    try:
+        agent = agent_of_session(db, _user_uuid(user_id), instance_id)
+    except AgentChatRefused as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    return MemoryChangesResponse(changes=memory_changes(db, agent.profile, since))
 
 
 async def _notify(chat_session_id: UUID, content: str) -> None:
@@ -202,7 +272,7 @@ async def _notify(chat_session_id: UUID, content: str) -> None:
         )
 
 
-@agent_memory_router.post("/agent-reports", response_model=ReportResponse)
+@agent_documents_router.post("/agent-reports", response_model=ReportResponse)
 def report(
     request: ReportRequest,
     background_tasks: BackgroundTasks,

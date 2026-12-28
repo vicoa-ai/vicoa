@@ -1,16 +1,17 @@
-import type { MessageResponse } from '@/lib/backend-api';
+import type { AgentDocumentName, MessageResponse } from '@/lib/backend-api';
 
 /**
- * What Vicoa itself writes into an agent's sessions: a change to its memory,
- * the result of a scheduled run, the place where it started fresh. They are
+ * What Vicoa itself writes into an agent's sessions: a change to its
+ * instructions or its memory, the result of a scheduled run, the place where it started fresh. They are
  * stored as agent messages. The wire format is the backend's
  * `protocol/agent_chat.py`.
  */
 
 type Written = Pick<MessageResponse, 'message_metadata'>;
 
-export interface MemoryLine {
-  kind: 'memory';
+export interface DocumentLine {
+  kind: 'document';
+  document: AgentDocumentName;
   agentProfileId: string;
   /** The version the change made, which is what undoing it takes. */
   revision: number;
@@ -24,7 +25,7 @@ export interface FreshLine {
   kept: string[];
 }
 
-export type AgentLine = MemoryLine | FreshLine;
+export type AgentLine = DocumentLine | FreshLine;
 
 export interface AgentReport {
   sessionId: string;
@@ -39,20 +40,36 @@ function countOf(value: unknown): number {
   return typeof value === 'number' ? value : 0;
 }
 
-const MEMORY_WORDS: Record<string, { done: (line: string) => string; undone: string }> = {
-  remember: { done: (line) => `Remembered: ${line}`, undone: 'Removed from memory' },
-  forget: { done: (line) => `Forgot: ${line}`, undone: 'Put back in memory' },
-  edit: { done: () => 'Rewrote its memory', undone: 'Put its memory back as it was' },
+type ChangeWords = Record<string, { done: (line: string) => string; undone: string }>;
+
+const WORDS: Record<AgentDocumentName, ChangeWords> = {
+  memory: {
+    remember: { done: (line) => `Remembered: ${line}`, undone: 'Removed from memory' },
+    forget: { done: (line) => `Forgot: ${line}`, undone: 'Put back in memory' },
+    edit: { done: () => 'Rewrote its memory', undone: 'Put its memory back as it was' },
+  },
+  instructions: {
+    remember: { done: (line) => `Added to its instructions: ${line}`, undone: 'Removed from its instructions' },
+    forget: { done: (line) => `Removed from its instructions: ${line}`, undone: 'Put back in its instructions' },
+    edit: { done: () => 'Rewrote its instructions', undone: 'Put its instructions back as they were' },
+  },
 };
 
-function memoryLineOf(value: unknown): MemoryLine | null {
+const METADATA_KEY = {
+  memory: 'agent_memory',
+  instructions: 'agent_instructions',
+} as const;
+
+function documentLineOf(document: AgentDocumentName, value: unknown): DocumentLine | null {
   if (!isRecord(value)) return null;
   const { action, line, revision, agent_profile_id: agentProfileId } = value;
-  const words = typeof action === 'string' && Object.hasOwn(MEMORY_WORDS, action) ? MEMORY_WORDS[action] : null;
+  const known = WORDS[document];
+  const words = typeof action === 'string' && Object.hasOwn(known, action) ? known[action] : null;
   if (!words || typeof revision !== 'number' || typeof agentProfileId !== 'string') return null;
   const undone = value.undone === true;
   return {
-    kind: 'memory',
+    kind: 'document',
+    document,
     agentProfileId,
     revision,
     words: undone ? words.undone : words.done(typeof line === 'string' ? line : ''),
@@ -80,7 +97,11 @@ function freshLineOf(value: unknown): FreshLine | null {
 
 /** Null for everything that is a message someone wrote. */
 export function agentLineOf({ message_metadata: metadata }: Written): AgentLine | null {
-  return memoryLineOf(metadata?.agent_memory) ?? freshLineOf(metadata?.started_fresh);
+  return (
+    documentLineOf('memory', metadata?.[METADATA_KEY.memory]) ??
+    documentLineOf('instructions', metadata?.[METADATA_KEY.instructions]) ??
+    freshLineOf(metadata?.started_fresh)
+  );
 }
 
 /** The run a message in an agent's chat is the result of. */
@@ -93,10 +114,14 @@ export function agentReportOf({ message_metadata: metadata }: Written): AgentRep
   };
 }
 
-/** The metadata of a memory line once its change was taken back. */
-export function asUndone(metadata: MessageResponse['message_metadata']): Record<string, unknown> {
-  const memory = metadata?.agent_memory;
-  return { ...metadata, agent_memory: { ...(isRecord(memory) ? memory : {}), undone: true } };
+/** The metadata of a line about `document` once its change was taken back. */
+export function asUndone(
+  metadata: MessageResponse['message_metadata'],
+  document: AgentDocumentName,
+): Record<string, unknown> {
+  const key = METADATA_KEY[document];
+  const change = metadata?.[key];
+  return { ...metadata, [key]: { ...(isRecord(change) ? change : {}), undone: true } };
 }
 
 const FRESH_PREFIX = 'started-fresh-';

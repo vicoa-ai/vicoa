@@ -1,4 +1,4 @@
-"""The dashboard's side of an agent's chat and memory.
+"""The dashboard's side of an agent's chat, its memory and its instructions.
 
 The router has checked that the caller may run the agent. Everything here that
 writes commits.
@@ -14,25 +14,26 @@ from uuid import UUID
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from protocol.agent_chat import AGENT_MEMORY, AGENT_MEMORY_UNDONE
-from shared.database import agent_memory
-from shared.database.agent_chat_models import (
-    AgentChat,
-    AgentMemory,
-    AgentMemoryRevision,
-)
+from protocol.agent_chat import CHANGE_UNDONE
+from shared.agent_document import line_changes, note_text
+from shared.database.agent_chat_models import AgentChat
 from shared.database.agent_chats import (
     agent_home,
     chats_of,
     ensure_chat,
     live_chat_sessions,
 )
-from shared.database.agent_memory import MemoryAuthor, MemoryChange, StaleMemoryEdit
+from shared.database.agent_documents import (
+    AgentDocument,
+    DocumentAuthor,
+    DocumentChange,
+    StaleEdit,
+    memory_lines,
+)
 from shared.database.agent_profile_models import AgentProfile
 from shared.database.enums import AgentStatus
 from shared.database.models import AgentInstance, Message, User
 from shared.database.task_dispatch_models import TaskDispatch
-from shared.memory_document import line_changes, note_count, note_text
 
 from .queries import archive_and_commit
 
@@ -53,17 +54,16 @@ def standing_of(
 ) -> dict[UUID, AgentStanding]:
     chats = chats_of(db, user_id, profile_ids)
     sessions = live_chat_sessions(db, chats.values())
-    memories = agent_memory.memories_of(db, profile_ids)
+    remembered = memory_lines(db, profile_ids)
     standing: dict[UUID, AgentStanding] = {}
     for profile_id in profile_ids:
         chat = chats.get(profile_id)
         session = sessions.get(profile_id)
-        memory = memories.get(profile_id)
         standing[profile_id] = AgentStanding(
             chat_session_id=session.id if session else None,
             home=agent_home(chat.home_name) if chat else None,
             paused_at=chat.paused_at if chat else None,
-            memory_lines=note_count(memory.content) if memory else 0,
+            memory_lines=remembered.get(profile_id, 0),
         )
     return standing
 
@@ -113,12 +113,12 @@ def close_chats(db: Session, agent_profile_id: UUID) -> list[AgentInstance]:
 
 
 # ---------------------------------------------------------------------------
-# Memory
+# Memory and instructions
 # ---------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
-class MemoryVersion:
+class DocumentVersion:
     revision: int
     action: str
     line: str | None
@@ -132,61 +132,66 @@ class MemoryVersion:
     session_name: str | None
 
 
-def read_memory(db: Session, agent_profile_id: UUID) -> AgentMemory | None:
-    return agent_memory.read_memory(db, agent_profile_id)
-
-
-def save_memory(
+def save_document(
     db: Session,
+    document: AgentDocument,
     user_id: UUID,
     agent_profile_id: UUID,
     content: str,
     base_revision: int | None,
 ) -> None:
-    agent_memory.edit(
+    document.edit(
         db,
         agent_profile_id,
         content,
-        author=MemoryAuthor(user_id=user_id),
+        author=DocumentAuthor(user_id=user_id),
         base_revision=base_revision,
     )
     db.commit()
 
 
-def restore_memory(
-    db: Session, user_id: UUID, agent_profile_id: UUID, revision: int
+def restore_document(
+    db: Session,
+    document: AgentDocument,
+    user_id: UUID,
+    agent_profile_id: UUID,
+    revision: int,
 ) -> None:
-    author = MemoryAuthor(user_id=user_id)
-    if agent_memory.restore(db, agent_profile_id, revision, author=author) is None:
-        raise StaleMemoryEdit()
+    document.restore(
+        db, agent_profile_id, revision, author=DocumentAuthor(user_id=user_id)
+    )
     db.commit()
 
 
-def undo_memory_change(
+def undo_document_change(
     db: Session,
+    document: AgentDocument,
     user_id: UUID,
     agent_profile_id: UUID,
     revision: int,
     announce: Callable[[Message, UUID], None],
-) -> MemoryChange:
+) -> DocumentChange:
     """Take back what one version changed and keep what came after it. The line
     in the chat that told of the change says so from now on: `announce` gets it
     and its session's owner, before the commit."""
-    before = agent_memory.content_at(db, agent_profile_id, revision - 1)
+    before = document.content_at(db, agent_profile_id, revision - 1)
     if before is None:
-        raise StaleMemoryEdit()
-    change = agent_memory.edit(
+        raise StaleEdit()
+    change = document.edit(
         db,
         agent_profile_id,
         before,
-        author=MemoryAuthor(user_id=user_id),
+        author=DocumentAuthor(user_id=user_id),
         base_revision=revision,
     )
-    for message, owner_id in _lines_telling_of(db, agent_profile_id, revision):
+    key = document.message_key
+    for message, owner_id in _lines_telling_of(
+        db, document, agent_profile_id, revision
+    ):
         metadata = message.message_metadata or {}
         message.message_metadata = {
             **metadata,
-            AGENT_MEMORY: {**metadata[AGENT_MEMORY], AGENT_MEMORY_UNDONE: True},
+            key: {**metadata[key], CHANGE_UNDONE: True},
         }
         announce(message, owner_id)
     db.commit()
@@ -194,19 +199,17 @@ def undo_memory_change(
 
 
 def _lines_telling_of(
-    db: Session, agent_profile_id: UUID, revision: int
+    db: Session, document: AgentDocument, agent_profile_id: UUID, revision: int
 ) -> list[tuple[Message, UUID]]:
-    told = Message.message_metadata[AGENT_MEMORY]
+    session_id = document.session_of(db, agent_profile_id, revision)
+    if session_id is None:
+        return []
+    told = Message.message_metadata[document.message_key]
     rows = db.execute(
         select(Message, AgentInstance.user_id)
         .join(AgentInstance, AgentInstance.id == Message.agent_instance_id)
-        .join(
-            AgentMemoryRevision,
-            AgentMemoryRevision.agent_instance_id == Message.agent_instance_id,
-        )
         .where(
-            AgentMemoryRevision.agent_profile_id == agent_profile_id,
-            AgentMemoryRevision.revision == revision,
+            Message.agent_instance_id == session_id,
             told["agent_profile_id"].as_string() == str(agent_profile_id),
             told["revision"].as_integer() == revision,
         )
@@ -222,11 +225,11 @@ def _only_line(changes: tuple[list[str], list[str]] | None) -> str | None:
     return note_text(lines[0]) if len(lines) == 1 else None
 
 
-def memory_versions(
-    db: Session, user_id: UUID, agent_profile_id: UUID
-) -> list[MemoryVersion]:
+def document_versions(
+    db: Session, document: AgentDocument, user_id: UUID, agent_profile_id: UUID
+) -> list[DocumentVersion]:
     """Newest first."""
-    revisions = agent_memory.list_revisions(db, agent_profile_id)
+    revisions = document.revisions(db, agent_profile_id)
     authors = {
         user.id: user
         for user in db.scalars(
@@ -248,7 +251,7 @@ def memory_versions(
         )
     }
     contents = {r.revision: r.content for r in revisions} | {0: ""}
-    versions: list[MemoryVersion] = []
+    versions: list[DocumentVersion] = []
     for revision in revisions:
         before = contents.get(revision.revision - 1)
         changes = line_changes(before, revision.content) if before is not None else None
@@ -258,7 +261,7 @@ def memory_versions(
             else None
         )
         versions.append(
-            MemoryVersion(
+            DocumentVersion(
                 revision=revision.revision,
                 action=revision.action,
                 line=revision.line or _only_line(changes),
@@ -273,9 +276,3 @@ def memory_versions(
             )
         )
     return versions
-
-
-def memory_version_content(
-    db: Session, agent_profile_id: UUID, revision: int
-) -> str | None:
-    return agent_memory.content_at(db, agent_profile_id, revision)

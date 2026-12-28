@@ -11,8 +11,20 @@ from typing import Final
 #: the document and has no ``line``.
 AGENT_MEMORY: Final = "agent_memory"
 
-#: Set in ``agent_memory`` once the person took that change back.
-AGENT_MEMORY_UNDONE: Final = "undone"
+#: The same for its instructions, with the same fields.
+AGENT_INSTRUCTIONS: Final = "agent_instructions"
+
+#: Set in either once the person took that change back.
+CHANGE_UNDONE: Final = "undone"
+
+#: Set on a person's message when the agent's instructions have changed since it
+#: was last told them: the runner fetches them and passes them on with it.
+NEW_INSTRUCTIONS: Final = "new_instructions"
+
+#: Set on a person's message when the agent's memory was changed from elsewhere:
+#: the version it knows. The runner fetches what changed since and passes it on.
+#: Not set beside ``NEW_INSTRUCTIONS``, which brings the whole memory again.
+NEW_MEMORY_SINCE: Final = "new_memory_since"
 
 #: A scheduled run posted its result into the agent's chat:
 #: ``{session_id, title, automation_id}``. The text is the result.

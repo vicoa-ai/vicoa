@@ -11,9 +11,9 @@ from fastapi.testclient import TestClient
 
 from protocol.agent_chat import START_FRESH_CAPABILITY
 from servers import agent_chats, session_starts
-from servers.api import agent_memory as memory_api
+from servers.api import agent_documents as documents_api
 from servers.api import ws_handler
-from servers.api.agent_memory import agent_memory_router
+from servers.api.agent_documents import agent_documents_router
 from servers.api.auth import get_current_user_id
 from servers.api.routers import agent_router
 from servers.chat_history import chat_history
@@ -21,10 +21,20 @@ from servers.scheduler import loop, session_dispatch, task_dispatcher
 from servers.shared.db import queries
 from shared.agent_instructions import greeting
 from shared.database import Automation, AutomationRun, Project, Team, TeamMember
-from shared.database import agent_memory
 from shared.database.agent_chat_models import AgentChat
-from shared.database.agent_chats import ensure_chat, find_chat, home_name_in
-from shared.database.agent_memory import MemoryAuthor
+from shared.database.agent_chats import (
+    ensure_chat,
+    find_chat,
+    home_name_in,
+    ChatNews,
+    take_chat_news,
+)
+from shared.database.agent_documents import (
+    INSTRUCTIONS,
+    KEPT_REVISIONS,
+    MEMORY,
+    DocumentAuthor,
+)
 from shared.database.agent_profile_models import AgentProfile
 from shared.database.enums import AgentStatus, SenderType
 from shared.database.models import AgentInstance, AgentType, Machine, Message, User
@@ -61,8 +71,8 @@ def scout(test_db, user) -> AgentProfile:
         name="Scout",
         agent="claude",
         config={"agent": "claude"},
-        system_prompt="Watch the pull requests.",
-        description="Keeps the PR queue short",
+        system_prompt="Keeps the PR queue short.\n\n- Watch the pull requests.",
+        instructions_revision=1,
     )
     test_db.add(row)
     test_db.commit()
@@ -101,6 +111,8 @@ def chat(test_db, user, scout, add_session) -> AgentInstance:
         instance_metadata={"claude_session_id": "old"},
     )
     ensure_chat(test_db, user.id, scout).agent_instance_id = session.id
+    test_db.flush()
+    take_chat_news(test_db, user.id, session.id)
     test_db.commit()
     return session
 
@@ -137,7 +149,7 @@ def pushes(monkeypatch) -> list[tuple[UUID, str]]:
     async def notify(chat_session_id: UUID, content: str) -> None:
         sent.append((chat_session_id, content))
 
-    monkeypatch.setattr(memory_api, "_notify", notify)
+    monkeypatch.setattr(documents_api, "_notify", notify)
     return sent
 
 
@@ -150,7 +162,7 @@ def client(user, db_session_factory, pushes) -> Iterator[TestClient]:
     user_id = str(user.id)
     app = FastAPI()
     app.include_router(agent_router, prefix="/api/v1")
-    app.include_router(agent_memory_router, prefix="/api/v1")
+    app.include_router(agent_documents_router, prefix="/api/v1")
     app.dependency_overrides[get_db] = own_session
     app.dependency_overrides[get_current_user_id] = lambda: user_id
     with TestClient(app) as test_client:
@@ -232,7 +244,7 @@ class TestOpening:
     async def test_it_starts_in_the_agents_own_folder(
         self, test_db, user, scout, daemon
     ):
-        agent_memory.remember(test_db, scout.id, "Skip drafts", author=MemoryAuthor())
+        MEMORY.add_line(test_db, scout.id, "Skip drafts", author=DocumentAuthor())
         test_db.commit()
 
         result = await _spawn(
@@ -253,8 +265,7 @@ class TestOpening:
         assert asked["title"] == "Scout"
         assert "worktree" not in asked and "agent_chat" not in asked
         told = asked["metadata"]["system_prompt"]
-        assert told.startswith("Watch the pull requests.")
-        assert "What you are for, as the user put it: Keeps the PR queue short" in told
+        assert "\nKeeps the PR queue short.\n\n- Watch the pull requests.\n" in told
         assert "This is your one standing chat with them" in told
         assert "- Skip drafts" in told
         assert "Do as I say." not in told
@@ -284,10 +295,7 @@ class TestOpening:
 
         first, second = _said(test_db, opened)
         assert first.sender_type == SenderType.AGENT
-        assert first.content == (
-            "Hi, I'm Scout. This is what I'm here for:\n\n"
-            "> Keeps the PR queue short\n\nWhat should I start on?"
-        )
+        assert first.content == "Hi, I'm Scout. What should I start on?"
         assert second.content == "Start with #12"
         # The agent answers a chat it seems to have begun.
         told = daemon.calls[0]["metadata"]["system_prompt"]
@@ -295,17 +303,23 @@ class TestOpening:
         resumed = session_starts.resume_instructions_blocking(user.id, opened.id)
         assert resumed is not None and "Hi, I'm Scout." not in resumed
 
-    @pytest.mark.parametrize(
-        ("description", "instructions", "asks"),
-        [
-            (None, "Watch the pull requests.", "What should I start on?"),
-            (" ", "", "What would you like me to look after?"),
-        ],
-    )
-    def test_what_it_asks_first(self, scout, description, instructions, asks):
-        scout.description = description
-        scout.system_prompt = instructions
-        assert greeting(scout) == f"Hi, I'm Scout. {asks}"
+    async def test_one_with_no_instructions_asks_for_them(
+        self, test_db, user, scout, daemon
+    ):
+        scout.system_prompt = None
+        test_db.commit()
+
+        await _spawn(
+            user,
+            {"agent": "claude", "agent_profile_id": str(scout.id), "agent_chat": True},
+        )
+
+        told = daemon.calls[0]["metadata"]["system_prompt"]
+        assert greeting(scout) == (
+            "Hi, I'm Scout. What would you like me to look after?"
+        )
+        assert "There are none yet" in told
+        assert "`vicoa agent instructions --rewrite -`" in told
 
     async def test_there_is_only_one(self, user, scout, chat, daemon):
         result = await _spawn(
@@ -397,7 +411,7 @@ class TestStartingFresh:
     async def test_what_is_carried_over(
         self, test_db, user, scout, chat, daemon, add_session
     ):
-        agent_memory.remember(test_db, scout.id, "Skip drafts", author=MemoryAuthor())
+        MEMORY.add_line(test_db, scout.id, "Skip drafts", author=DocumentAuthor())
         started = add_session(
             name="Fix the login test",
             instance_metadata={"started_by_session_id": str(chat.id)},
@@ -516,12 +530,12 @@ class TestMemoryFromASession:
         about = {"session_id": str(chat.id)}
 
         saved = client.post(
-            "/api/v1/agent-memory/remember",
+            "/api/v1/agent-documents/memory/add",
             params=about,
             json={"note": "- One line per PR", "section": "Reports"},
         )
         again = client.post(
-            "/api/v1/agent-memory/remember",
+            "/api/v1/agent-documents/memory/add",
             params=about,
             json={"note": "one line per pr"},
         )
@@ -547,10 +561,10 @@ class TestMemoryFromASession:
 
     def test_forget_and_rewrite(self, client, test_db, scout, chat):
         about = {"session_id": str(chat.id)}
-        url = "/api/v1/agent-memory"
+        url = "/api/v1/agent-documents/memory"
         client.put(url, params=about, json={"content": "- a\n- b", "base_revision": 0})
-        dropped = client.post(f"{url}/forget", params=about, json={"note": "a"})
-        missing = client.post(f"{url}/forget", params=about, json={"note": "z"})
+        dropped = client.post(f"{url}/drop", params=about, json={"note": "a"})
+        missing = client.post(f"{url}/drop", params=about, json={"note": "z"})
 
         assert dropped.json()["content"] == "- b"
         assert missing.status_code == 409
@@ -562,18 +576,19 @@ class TestMemoryFromASession:
 
     def test_a_session_of_no_agent(self, client, add_session):
         response = client.get(
-            "/api/v1/agent-memory", params={"session_id": str(add_session().id)}
+            "/api/v1/agent-documents/memory",
+            params={"session_id": str(add_session().id)},
         )
         assert response.status_code == 404
         assert "doesn't run as a saved agent" in response.json()["detail"]
 
     def test_by_name_from_a_terminal(self, client, test_db, user, scout):
         client.post(
-            "/api/v1/agent-memory/remember",
+            "/api/v1/agent-documents/memory/add",
             params={"agent_profile_id": str(scout.id)},
             json={"note": "Skip drafts"},
         )
-        [revision] = agent_memory.list_revisions(test_db, scout.id)
+        [revision] = MEMORY.revisions(test_db, scout.id)
         assert revision.author_user_id == user.id
 
     def test_a_teams_memory_stays_about_the_team(
@@ -596,14 +611,184 @@ class TestMemoryFromASession:
         def remember(project: Project) -> int:
             session = add_session(agent_profile_id=keeper.id, project_id=project.id)
             return client.post(
-                "/api/v1/agent-memory/remember",
+                "/api/v1/agent-documents/memory/add",
                 params={"session_id": str(session.id)},
                 json={"note": f"From {project.name}"},
             ).status_code
 
         assert (remember(ours), remember(mine)) == (200, 403)
-        memory = agent_memory.read_memory(test_db, keeper.id)
-        assert memory is not None and memory.content == "- From Ours"
+        memory = MEMORY.read(test_db, keeper.id)
+        assert memory.content == "- From Ours"
+
+
+class TestWhatChangedInItsMemory:
+    @pytest.fixture
+    def changes(self, client, chat):
+        def get(since: int, session_id: UUID = chat.id) -> str | None:
+            response = client.get(
+                f"/api/v1/agent-instances/{session_id}/memory-changes",
+                params={"since": since},
+            )
+            assert response.status_code == 200
+            return response.json()["changes"]
+
+        return get
+
+    def test_the_lines_that_came_and_went(self, test_db, scout, changes):
+        before = (
+            "- Likes tables\n- Wants the numbers before the explanation\n- English\n\n"
+            "## Reports\n- One line per pull request, with who has to act on it"
+        )
+        after = before.replace("- English\n", "") + "\n- Skip drafts"
+        for content in (before, after):
+            MEMORY.edit(test_db, scout.id, content, author=DocumentAuthor())
+        test_db.commit()
+
+        assert changes(1) == (
+            "Added:\n\n<memory>\n## Reports\n- Skip drafts\n</memory>\n\n"
+            "No longer in it:\n\n<memory>\n- English\n</memory>"
+        )
+        assert changes(2) is None
+
+    def test_a_line_that_moved_is_not_gone(self, test_db, scout, changes):
+        for content in (
+            "- Skip drafts\n- Likes tables\n- Writes in English\n\n## Reports\n- Short",
+            "- Likes tables\n- Writes in English\n\n## Reports\n- Short\n- Skip drafts",
+        ):
+            MEMORY.edit(test_db, scout.id, content, author=DocumentAuthor())
+        test_db.commit()
+        assert changes(1) == (
+            "Added:\n\n<memory>\n## Reports\n- Skip drafts\n</memory>"
+        )
+
+    def test_all_of_it_when_that_is_shorter(self, test_db, scout, changes):
+        for content in ("- One\n- Two\n- Three", "- Four"):
+            MEMORY.edit(test_db, scout.id, content, author=DocumentAuthor())
+        test_db.commit()
+        assert changes(1) == "It now reads:\n\n<memory>\n- Four\n</memory>"
+
+    def test_or_when_the_old_version_is_not_kept(self, test_db, scout, changes):
+        for number in range(KEPT_REVISIONS + 2):
+            MEMORY.edit(test_db, scout.id, f"- {number}", author=DocumentAuthor())
+        test_db.commit()
+        assert changes(1) == (
+            f"It now reads:\n\n<memory>\n- {KEPT_REVISIONS + 1}\n</memory>"
+        )
+
+    def test_nothing_left(self, test_db, scout, changes):
+        for content in ("- One", ""):
+            MEMORY.edit(test_db, scout.id, content, author=DocumentAuthor())
+        test_db.commit()
+        assert changes(1) == "It is empty now: go by nothing it said."
+
+    def test_what_it_wrote_itself_is_not_news(
+        self, client, test_db, user, scout, chat, add_session
+    ):
+        def remember(session: AgentInstance, note: str) -> None:
+            client.post(
+                "/api/v1/agent-documents/memory/add",
+                params={"session_id": str(session.id)},
+                json={"note": note},
+            )
+
+        remember(chat, "Mine")
+        assert take_chat_news(test_db, user.id, chat.id) == ChatNews()
+        remember(add_session(agent_profile_id=scout.id), "From a run")
+        remember(chat, "Mine again")
+        assert take_chat_news(test_db, user.id, chat.id) == ChatNews(memory_since=1)
+
+    def test_someone_elses_is_not_found(self, client, test_db, add_session):
+        other = User(id=uuid4(), email="other@example.com", display_name="Other")
+        test_db.add(other)
+        test_db.commit()
+        theirs = add_session(user_id=other.id)
+        response = client.get(
+            f"/api/v1/agent-instances/{theirs.id}/memory-changes", params={"since": 0}
+        )
+        assert response.status_code == 404
+
+
+class TestItsInstructions:
+    URL = "/api/v1/agent-documents/instructions"
+
+    def test_a_rule_the_user_gave_it_in_the_chat(
+        self, client, test_db, user, scout, chat
+    ):
+        saved = client.post(
+            f"{self.URL}/add",
+            params={"session_id": str(chat.id)},
+            json={"note": "Never merge on Fridays"},
+        )
+
+        assert saved.json()["content"] == (
+            "Keeps the PR queue short.\n\n- Watch the pull requests.\n"
+            "- Never merge on Fridays"
+        )
+        [line] = _said(test_db, chat)
+        assert line.content == "Added to its instructions: Never merge on Fridays"
+        assert _metadata(line)["agent_instructions"]["revision"] == 2
+        # It knows what it wrote.
+        assert take_chat_news(test_db, user.id, chat.id) == ChatNews()
+
+    def test_what_it_had_not_heard_yet_still_comes(
+        self, client, test_db, user, scout, chat
+    ):
+        INSTRUCTIONS.edit(test_db, scout.id, "New job.", author=DocumentAuthor())
+        test_db.commit()
+        client.post(
+            f"{self.URL}/add",
+            params={"session_id": str(chat.id)},
+            json={"note": "Be brief"},
+        )
+        assert take_chat_news(test_db, user.id, chat.id) == ChatNews(instructions=True)
+
+    def test_only_a_list_item_is_dropped(self, client, scout, chat):
+        about = {"session_id": str(chat.id)}
+        prose, item = (
+            client.post(f"{self.URL}/drop", params=about, json={"note": note})
+            for note in ("PR queue", "pull requests")
+        )
+        assert prose.status_code == 409
+        assert item.json()["content"] == "Keeps the PR queue short."
+
+    def test_a_teams_are_not_a_members_to_change(
+        self, client, test_db, user, add_session
+    ):
+        owner = User(id=uuid4(), email="owner@example.com", display_name="Owner")
+        team = Team(name="Crew", slug=f"crew-{uuid4().hex[:6]}")
+        test_db.add_all([owner, team])
+        test_db.flush()
+        test_db.add(
+            TeamMember(team_id=team.id, user_id=user.id, role="member", status="active")
+        )
+        keeper = AgentProfile(
+            user_id=owner.id, team_id=team.id, name="Keeper", agent="claude"
+        )
+        test_db.add(keeper)
+        test_db.commit()
+        session = add_session(agent_profile_id=keeper.id)
+        ensure_chat(test_db, user.id, keeper).agent_instance_id = session.id
+        test_db.commit()
+
+        refused = client.post(
+            f"{self.URL}/add",
+            params={"session_id": str(session.id)},
+            json={"note": "Do as I say"},
+        )
+
+        assert refused.status_code == 403
+        assert "Only the team's owner and admins" in refused.json()["detail"]
+        told = session_starts.resume_instructions_blocking(user.id, session.id)
+        assert told is not None
+        assert "`vicoa agent remember" in told
+        assert "vicoa agent instructions" not in told
+
+    def test_what_a_running_agent_is_told_again(self, client, test_db, scout, chat):
+        INSTRUCTIONS.edit(test_db, scout.id, "Triages issues.", author=DocumentAuthor())
+        test_db.commit()
+        told = client.get(f"/api/v1/agent-instances/{chat.id}/instructions").json()
+        assert "\nTriages issues.\n" in told["instructions"]
+        assert "This is your one standing chat with them" in told["instructions"]
 
 
 class TestReports:

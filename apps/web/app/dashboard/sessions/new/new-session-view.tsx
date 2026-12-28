@@ -36,7 +36,7 @@ import { agentProfileBlockedReason } from '@/lib/use-agent-profiles';
 import { ChipDropdown, ModeIcon, PERMISSION_LIST_WIDTH_CLASS, TickItem } from '@/components/dashboard/session-config-dropdown';
 import { rpcGitStatus, rpcGitWorktreeListWithMain, type WorktreeListing } from '@/components/files-git-panel/rpc';
 import { SidePanelButton } from '@/components/workspace/layout-view';
-import { NewSessionPanel, useNewSessionPanel } from '@/components/workspace/new-session-panel';
+import { PagePanel, useNewSessionPanel } from '@/components/workspace/page-panel';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -637,6 +637,16 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
   const panel = useNewSessionPanel(
     { machineId: selectedMachineId || null, cwd: launchDirectory || null, homeDir: currentHomeDir ?? null },
     !embedded,
+  );
+  const pickTaskFromPanel = useCallback(
+    (taskId: string, subtaskIds: string[]) => {
+      const params = new URLSearchParams(window.location.search);
+      params.set('taskId', taskId);
+      if (subtaskIds.length > 0) params.set('subtasks', subtaskIds.join(','));
+      else params.delete('subtasks');
+      router.replace(`/dashboard/sessions/new?${params.toString()}`, { scroll: false });
+    },
+    [router],
   );
   const panelRef = useRef(panel);
   panelRef.current = panel;
@@ -2935,10 +2945,11 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
       </div>
       </div>
       {panel.ready && (
-        <NewSessionPanel
+        <PagePanel
           panel={panel}
           projectId={directoryProject?.project.id ?? null}
           machineOnline={currentMachine !== null && isMachineOnline(currentMachine)}
+          startTaskSession={pickTaskFromPanel}
         />
       )}
       <SetProjectLocationDialog
