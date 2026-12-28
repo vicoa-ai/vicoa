@@ -13,12 +13,11 @@
  *      else initials on a deterministic hash-palette color (`lib/principals`);
  *   4. a generic per-type glyph, when there is no name to make initials from.
  *
- * Every principal is a circle. An agent used to be a rounded square ("it is a
- * thing, not a face"), but the distinction cost more than it bought: every
- * editor affordance drawn on top of an avatar (the hover scrim, the camera
- * badge) is round, so a square agent avatar hovered into a grey circle that did
- * not fit it. One shape, one hover state, everywhere. The one opt-out is
- * `plain`, which drops the disc for rows that sit beside bare provider glyphs.
+ * A person and a team are circles, an agent is a rounded square: the shape
+ * tells them apart in a list that mixes them, and a circle cut the corners off
+ * the drawn characters. Anything drawn on top of an avatar takes its shape from
+ * `AVATAR_SHAPE`. `plain` drops the disc for rows that sit beside bare provider
+ * glyphs.
  *
  * Nothing else should render an avatar `<img>`: hot-linking an identity
  * provider's CDN leaks a viewer's IP to it, and hashed-email services like
@@ -42,13 +41,19 @@ import {
   principalInitial,
 } from '@/lib/principals';
 
+export const AVATAR_SHAPE: Record<PrincipalType, string> = {
+  user: 'rounded-full',
+  team: 'rounded-full',
+  agent: 'rounded-[28%]',
+};
+
 export type PrincipalAvatarSize = '2xs' | 'xs' | 'sm' | 'md' | 'lg' | 'xl';
 
 // Box size, plus the type size the initial needs to sit right inside it.
 // The letter runs ~0.25-0.30 of the box (it climbs at the small end only
 // because 16px has a legibility floor): a monogram wants to read as a mark
-// inside the circle, not fill it. Keep the Flutter twin's table in step.
-// An emoji is a picture, not a letter, and it sits bare in the circle's slot
+// inside the shape, not fill it. Keep the Flutter twin's table in step.
+// An emoji is a picture, not a letter, and it sits bare in the avatar's slot
 // (see below): sized to fill most of the box (~0.8), so it reads the same size
 // as a photo or monogram beside it. Its own column rather than reusing `text`.
 const SIZES: Record<
@@ -130,8 +135,8 @@ export function PrincipalAvatar({
    * No disc: the mark sits directly on the row, the way a provider glyph does,
    * at the icon's size (`PLAIN`). For a list that mixes saved agents with bare
    * provider icons (the agent picker), a disc on every other row is the odd
-   * one out. A stored image keeps its circular clip — a picture needs a
-   * shape, a glyph does not.
+   * one out. A stored image keeps its shape — a picture needs one, a glyph
+   * does not.
    *
    * A plain emoji or initial is typeset like the text beside it — inherited
    * font size, line-height equal to the box — so it sits on the same baseline
@@ -144,7 +149,8 @@ export function PrincipalAvatar({
   const dims = SIZES[size];
   const flat = PLAIN[size];
   const box = cn('shrink-0', plain ? flat.box : dims.box, className);
-  const disc = cn('shrink-0 overflow-hidden rounded-full', plain ? flat.image : dims.box, className);
+  const shape = AVATAR_SHAPE[principal.type];
+  const disc = cn('shrink-0 overflow-hidden', shape, plain ? flat.image : dims.box, className);
   const label = title ?? principal.name ?? undefined;
 
   const src = useContext(PrincipalAvatarSrcContext)(principal);
@@ -172,13 +178,13 @@ export function PrincipalAvatar({
 
   // No disc: an emoji already carries its own colour and shape, and any fill
   // behind it (the hash-palette colour, or the muted neutral it used to sit on)
-  // reads as a second badge around the first. The round slot stays — same box,
-  // same `rounded-full` — so every overlay drawn on an avatar still fits it;
-  // only its clipping goes, or the circle would shave the corners off a square
-  // emoji. A caller's separating ring (`ring-1 ring-background` in an avatar
-  // stack, on an owner badge) is dropped too: around a bare emoji it draws the
-  // very circle this removes, most visibly on the sidebar, whose surface is
-  // not the `background` colour the ring is painted in.
+  // reads as a second badge around the first. The slot stays — same box, same
+  // shape — so every overlay drawn on an avatar still fits it; only its
+  // clipping goes, or it would shave the corners off a square emoji. A caller's
+  // separating ring (`ring-1 ring-background` in an avatar stack, on an owner
+  // badge) is dropped too: around a bare emoji it draws the very shape this
+  // removes, most visibly on the sidebar, whose surface is not the `background`
+  // colour the ring is painted in.
   // Plain: flush left, not centred. An emoji glyph's advance box is wider than
   // its ink (Apple Color Emoji carries a right-side bearing) and wider than
   // the slot, so centring it hangs the ink over the column's left edge by a
@@ -210,7 +216,7 @@ export function PrincipalAvatar({
       >
         <svg
           viewBox="0 0 128 128"
-          className={cn('rounded-full', plain ? flat.image : 'size-full')}
+          className={cn(shape, plain ? flat.image : 'size-full')}
           style={{ backgroundColor: backgroundColor(agentBackground(character, principal.background)) }}
           dangerouslySetInnerHTML={{ __html: character.art }}
         />
@@ -226,7 +232,7 @@ export function PrincipalAvatar({
   if (initial) {
     // Without a disc the letter is the whole mark, so it takes the palette
     // colour itself, and the 0.25-0.30 ratio above no longer applies: that is
-    // about fitting inside a circle, and there is no circle to fit.
+    // about fitting inside a shape, and there is none to fit.
     return (
       <span
         title={label}

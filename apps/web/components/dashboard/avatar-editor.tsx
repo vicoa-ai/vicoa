@@ -11,9 +11,8 @@
 // `ProjectIconEditor`, deliberately — a project, a user and an agent all answer
 // "what does this thing look like" and should not answer it three ways.
 //
-// Everything here is round because `<PrincipalAvatar>` is round for every
-// principal; the hover scrim and both badges inherit that, so the hover state is
-// identical whichever principal is being edited.
+// The button and its hover scrim take the avatar's own shape (`AVATAR_SHAPE`);
+// the camera badge is round on every one of them.
 
 import { useRef, useState } from 'react';
 import { Camera, ImagePlus, Loader2, Smile, Sprout, Trash2 } from 'lucide-react';
@@ -21,7 +20,7 @@ import { Camera, ImagePlus, Loader2, Smile, Sprout, Trash2 } from 'lucide-react'
 import { AgentLookPicker, type AgentLook } from '@/components/dashboard/agent-look-picker';
 import { EmojiPicker } from '@/components/ui/emoji-picker';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { PrincipalAvatar, type PrincipalAvatarSize } from '@/components/ui/principal-avatar';
+import { AVATAR_SHAPE, PrincipalAvatar, type PrincipalAvatarSize } from '@/components/ui/principal-avatar';
 import { ContentSwap } from '@/components/ui/swap';
 import { refusalReason } from '@/lib/backend-api';
 import type { Principal } from '@/lib/principals';
@@ -64,6 +63,7 @@ export function AvatarEditor({
   onPickLook?: (look: AgentLook) => Promise<void> | void;
 }) {
   const badge = BADGES[size];
+  const shape = AVATAR_SHAPE[principal.type];
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [showsEmoji, setShowsEmoji] = useState(false);
@@ -149,13 +149,14 @@ export function AvatarEditor({
             type="button"
             disabled={busy}
             aria-label={`Change ${principal.name ?? 'this'} avatar`}
-            className="group/avatar relative block w-fit cursor-pointer rounded-full disabled:cursor-default"
+            className={cn('group/avatar relative flex w-fit cursor-pointer disabled:cursor-default', shape)}
           >
             <PrincipalAvatar principal={principal} size={size} />
             <span
               aria-hidden="true"
               className={cn(
-                'absolute inset-0 rounded-full bg-black/45 opacity-0 transition-opacity',
+                'absolute inset-0 bg-black/45 opacity-0 transition-opacity',
+                shape,
                 'group-hover/avatar:opacity-100 group-focus-visible/avatar:opacity-100',
                 busy && 'opacity-100',
               )}

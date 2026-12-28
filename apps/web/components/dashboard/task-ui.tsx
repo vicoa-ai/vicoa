@@ -68,6 +68,7 @@ import {
   principalForAvatar,
   type Principal,
 } from '@/lib/principals';
+import { agentPrincipal } from '@/lib/use-agent-profiles';
 import { cn } from '@/lib/utils';
 import { pointerWithin, closestCenter, type CollisionDetection } from '@dnd-kit/core';
 
@@ -863,17 +864,7 @@ export function AssigneePickerPill({
             selected={assignee?.type === 'agent' && assignee.id === profile.id}
             onClick={() => pick({ type: 'agent', id: profile.id })}
           >
-            <PrincipalAvatar
-              principal={{
-                type: 'agent',
-                id: profile.id,
-                name: profile.name,
-                avatarImageUri: profile.avatar_image_uri,
-                emoji: profile.emoji,
-                updatedAt: profile.updated_at,
-              }}
-              size="xs"
-            />
+            <PrincipalAvatar principal={agentPrincipal(profile)} size="xs" />
             <span className="truncate">{profile.name}</span>
           </PickerItem>
         ))}

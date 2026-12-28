@@ -27,8 +27,8 @@ enum PrincipalAvatarSize { xs, sm, md, lg, xl }
 /// apps/web/components/ui/principal-avatar.tsx one-for-one. The letter runs
 /// ~0.25-0.30 of the box (higher at the small end only because 16px has a
 /// legibility floor) so the monogram reads as a mark rather than filling the
-/// circle. Change one table, change the other.
-/// An emoji is a picture, not a letter, and it sits bare in the circle's slot
+/// shape. Change one table, change the other.
+/// An emoji is a picture, not a letter, and it sits bare in the avatar's slot
 /// sized to fill most of it, so it gets its own column (the web's sizes).
 const Map<PrincipalAvatarSize, ({double box, double text, double emoji})>
     _metrics = {
@@ -156,11 +156,11 @@ class PrincipalAvatar extends StatelessWidget {
   double get _textPx => _metrics[size]!.text;
   double get _emojiPx => _metrics[size]!.emoji;
 
-  /// Every principal is a circle. Agents used to be square-ish ("a thing, not a
-  /// face"), but every editor affordance drawn on an avatar is round, so the
-  /// distinction only produced a hover state that did not fit. Web made the
-  /// same change — keep the two in step.
-  BorderRadius get _radius => BorderRadius.circular(_px / 2);
+  /// A person and a team are circles, an agent is a rounded square.
+  /// Keep in sync with AVATAR_SHAPE in
+  /// apps/web/components/ui/principal-avatar.tsx.
+  BorderRadius get _radius => BorderRadius.circular(
+      _px * (type == PrincipalType.agent ? 0.28 : 0.5));
 
   IconData get _glyph {
     switch (type) {
@@ -176,8 +176,8 @@ class PrincipalAvatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final box = SizedBox(width: _px, height: _px, child: _content(context));
-    // A bare emoji fills most of the slot; the circle's clip would shave its
-    // corners off.
+    // A bare emoji fills most of the slot; the clip would shave its corners
+    // off.
     final bareEmoji = (avatarImageUri ?? '').isEmpty && (emoji ?? '').trim().isNotEmpty;
     return bareEmoji ? box : ClipRRect(borderRadius: _radius, child: box);
   }

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { HexColorInput, HexColorPicker } from 'react-colorful';
 
 import { Collapse } from '@/components/ui/collapse';
-import { PrincipalAvatar } from '@/components/ui/principal-avatar';
+import { AVATAR_SHAPE, PrincipalAvatar } from '@/components/ui/principal-avatar';
 import {
   AGENT_CHARACTERS,
   AVATAR_BACKGROUNDS,
@@ -22,8 +22,8 @@ export interface AgentLook {
 }
 
 const CHOICE =
-  'cursor-pointer rounded-full outline-none ring-offset-2 ring-offset-popover transition-shadow hover:ring-1 hover:ring-foreground/30 focus-visible:ring-2 focus-visible:ring-ring aria-checked:ring-2 aria-checked:ring-foreground';
-const SWATCH = 'size-5 disabled:cursor-not-allowed disabled:opacity-40';
+  'cursor-pointer outline-none ring-offset-2 ring-offset-popover transition-shadow hover:ring-1 hover:ring-foreground/30 focus-visible:ring-2 focus-visible:ring-ring aria-checked:ring-2 aria-checked:ring-foreground';
+const SWATCH = 'size-5 rounded-full disabled:cursor-not-allowed disabled:opacity-40';
 const EVERY_COLOR =
   'conic-gradient(hsl(0 90% 78%), hsl(45 95% 74%), hsl(100 55% 74%), hsl(170 55% 70%), hsl(215 90% 78%), hsl(275 80% 82%), hsl(0 90% 78%))';
 
@@ -89,7 +89,7 @@ export function AgentLookPicker({
               aria-label={label}
               title={label}
               onClick={() => pick({ character: id, background: custom ?? own })}
-              className={cn(CHOICE, 'size-8')}
+              className={cn(CHOICE, AVATAR_SHAPE.agent, 'size-8')}
             >
               <PrincipalAvatar
                 principal={{ type: 'agent', id, name: label, character: id, background: chosen ? background : null }}
