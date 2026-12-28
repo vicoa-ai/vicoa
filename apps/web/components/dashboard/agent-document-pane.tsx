@@ -57,18 +57,16 @@ export function canWriteDocument(name: AgentDocumentName, profile: AgentProfile)
   return name === 'memory' || profile.can_edit !== false;
 }
 
-/** One of an agent's documents, to read and edit, with its earlier versions. */
 export function AgentDocumentPane({
   profile,
   name,
   onBack,
-  onAsked,
+  onShowChat,
 }: {
   profile: AgentProfile;
   name: AgentDocumentName;
   onBack: () => void;
-  /** The agent was asked something in its chat: a good moment to show it. */
-  onAsked: (sessionId: string) => void;
+  onShowChat: (sessionId: string) => void;
 }) {
   const [showsHistory, setShowsHistory] = useState(false);
   const { document, error, reload } = useAgentDocument(profile.id, name);
@@ -97,7 +95,7 @@ export function AgentDocumentPane({
   };
 
   const askToTidyUp = async () => {
-    if (chatId && (await askAgent(chatId, TIDY_UP))) onAsked(chatId);
+    if (chatId && (await askAgent(chatId, TIDY_UP))) onShowChat(chatId);
   };
 
   if (error !== undefined) {

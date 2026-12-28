@@ -35,9 +35,9 @@ _CATCH_UP_REQUEST_ID = "catch-up"
 
 
 def _was_taken(row: dict) -> bool:
-    """A runner has the message already. A fetch from a watermark goes back a
-    little before it, and so past the start of a runner that was just
-    relaunched, to what the one before it was given."""
+    """Already given to a runner. The catch-up fetch starts a little before the
+    watermark, so a runner that was just relaunched would otherwise get again what the
+    one before it took."""
     queue = (row.get("message_metadata") or {}).get("queue") or {}
     return queue.get("status") == "consumed"
 

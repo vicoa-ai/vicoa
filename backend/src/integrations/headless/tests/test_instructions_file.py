@@ -1,5 +1,3 @@
-"""An ACP agent's instructions in its own system prompt."""
-
 from __future__ import annotations
 
 import json

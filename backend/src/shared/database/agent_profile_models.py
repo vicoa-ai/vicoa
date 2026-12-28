@@ -51,7 +51,6 @@ def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
-# How many tasks an agent works on at once unless someone chose another number.
 DEFAULT_PARALLEL_TASKS = 5
 
 
@@ -126,9 +125,8 @@ class AgentProfile(Base):
     )
     # Its instructions, one Markdown document: what it is for in the first
     # paragraph, then how it works. Changed through `INSTRUCTIONS`
-    # (`agent_documents.py`), which keeps the versions. Delivery is per-provider
-    # (plan §5): a native in-process channel where one exists, else a per-turn
-    # prompt prefix. No provider writes this to disk.
+    # (`agent_documents.py`), which keeps the versions. How each agent gets them:
+    # `protocol/system_prompt.py`.
     system_prompt: Mapped[str | None] = mapped_column(Text, default=None)
     # Counts up with every change to them.
     instructions_revision: Mapped[int] = mapped_column(

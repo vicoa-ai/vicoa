@@ -29,7 +29,6 @@ def note_text(line: str) -> str:
 
 
 def note_count(content: str) -> int:
-    """How many lines there are. Headings are not counted."""
     return sum(
         1 for line in content.splitlines() if line.strip() and not _HEADING.match(line)
     )

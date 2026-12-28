@@ -6,9 +6,8 @@
  *
  * A *session* is a different object and lives under a different prefix:
  * `/dashboard/sessions/[instanceId]`, mirroring the backend, where an agent is
- * `/api/v1/agents/<id>` and a session is `/api/v1/agent-instances/<id>`. Those
- * session routes used to sit under `/dashboard/agents/`; the old URLs are kept
- * alive by redirects in `next.config.ts`.
+ * `/api/v1/agents/<id>` and a session is `/api/v1/agent-instances/<id>`. Old
+ * session links, `/dashboard/agents/<id>`, redirect there (`next.config.ts`).
  *
  * Agents are yours or a team's (§3.6): every member can run a team's agents,
  * its owner and admins create and edit them, so "New agent" offers the teams
@@ -65,7 +64,6 @@ function AgentsPageInner() {
 
   const { profiles, loaded } = useAgentProfiles();
   const [catalog, setCatalog] = useState<AgentCatalog>(AGENT_CATALOG_FALLBACK);
-  /** Whose agent the dialog makes: a team id, or null for the user's own. */
   const [creatingFor, setCreatingFor] = useState<{ teamId: string | null } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<AgentProfile | null>(null);
   const { data: teams } = useSWR<TeamSummary[]>(

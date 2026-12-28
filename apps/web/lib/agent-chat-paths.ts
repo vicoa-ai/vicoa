@@ -26,7 +26,6 @@ function nameBelowHomes(folder: string): string | null {
   return folder.startsWith(AGENT_HOMES) ? folder.slice(AGENT_HOMES.length).split('/', 1)[0] : null;
 }
 
-/** Whether a workspace is an agent's own folder, and not one of a project. */
 export function isAgentWorkspace(
   workspace: { cwd: string | null; homeDir: string | null } | null,
 ): boolean {

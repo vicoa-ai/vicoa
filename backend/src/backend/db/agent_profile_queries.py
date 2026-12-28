@@ -138,8 +138,6 @@ def create_agent_profile(
 def update_agent_profile(
     db: Session, user_id: UUID, profile: AgentProfile, updates: dict
 ) -> AgentProfile:
-    """An agent's chat goes by the agent's name, so a new name renames it too, and
-    archiving the agent archives its chat."""
     project = profile.default_project_id
     texts = {
         key: updates[key] for key in ("description", "system_prompt") if key in updates

@@ -30,8 +30,7 @@ const EVERY_COLOR =
 /** Each `onPick` can be a request, and a drag over the colours is dozens of them. */
 const SETTLED_MS = 250;
 
-/** The drawn characters, and the colour the chosen one stands on. `value` is
- *  null while the agent wears a photo or an emoji instead. */
+/** `value` is null while the agent wears a photo or an emoji instead. */
 export function AgentLookPicker({
   value,
   onPick,

@@ -1,7 +1,6 @@
 'use client';
 
 import { useState } from 'react';
-import { usePathname } from 'next/navigation';
 import { FileText, NotebookPen } from 'lucide-react';
 
 import { AutomationIcon } from '@/components/dashboard/automation-icon';
@@ -10,6 +9,7 @@ import { TextSwap } from '@/components/ui/swap';
 import { ReferenceLink } from '@/components/workspace/reference-link';
 import type { AgentReport, DocumentLine } from '@/lib/agent-chat-messages';
 import type { AgentDocumentName } from '@/lib/backend-api';
+import { useInDashboard } from '@/lib/hooks/use-in-dashboard';
 import { isTextSelectionClick } from '@/lib/text-selection';
 import { cn } from '@/lib/utils';
 
@@ -93,10 +93,8 @@ export function AgentLineRow({
   );
 }
 
-/** Above the result of a scheduled run. A public share page's reader has no
- *  dashboard to open the run in. */
 export function ReportHeader({ report }: { report: AgentReport }) {
-  const linked = usePathname()?.startsWith('/dashboard') ?? false;
+  const linked = useInDashboard();
   return (
     <div className="mb-1.5 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground/75">
       <AutomationIcon className="size-3.5 shrink-0" aria-hidden />

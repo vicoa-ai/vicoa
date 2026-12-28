@@ -189,7 +189,6 @@ class AgentProfileUpdate(BaseModel):
         return stripped
 
     def changes(self) -> dict:
-        """What was supplied, less a null for a column that can't hold one."""
         columns = AgentProfile.__table__.c
         return {
             key: value

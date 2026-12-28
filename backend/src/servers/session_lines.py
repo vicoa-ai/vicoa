@@ -15,7 +15,6 @@ from shared.websocket.envelope import build_instance_update, build_new_message_u
 from shared.websocket.in_tx import after_commit
 from shared.websocket.protocol import watcher_room
 
-#: A turn is running, or is about to.
 AT_WORK = (AgentStatus.ACTIVE, AgentStatus.STARTING)
 
 
@@ -77,7 +76,6 @@ def write_line_after_last(
 
 
 def announce_session(db: Session, session: AgentInstance) -> None:
-    """Tell every open client of a change to the session's own row."""
     payload = build_instance_update(session)
     user_id = str(session.user_id)
     rooms = [

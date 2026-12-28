@@ -52,19 +52,18 @@ import { useProjects } from '@/lib/use-projects';
 import { TEAMS_KEY } from '@/lib/use-team-invitations';
 import { cn } from '@/lib/utils';
 
-// How many tasks assigned to it an agent works on at once. The API takes 1-5.
+// The API takes 1-5.
 const MAX_CONCURRENT_CHOICES = [1, 2, 3, 4, 5] as const;
 
 type Save = (input: AgentProfileInput) => Promise<void>;
 
-/** Null while a photo or an emoji covers the drawn character. */
 function lookOf(profile: AgentProfile): AgentLook | null {
   if (profile.avatar_image_uri || profile.emoji) return null;
   const character = agentCharacter(profile.id, profile.character);
   return { character: character.id, background: agentBackground(character, profile.color) };
 }
 
-/** Who an agent is and how it is set up. What is changed here is saved at once. */
+/** Every change here is saved at once. */
 export function AgentOverview({
   profile,
   onShowDocument,
@@ -496,7 +495,6 @@ function Sessions({ profile, onShow }: { profile: AgentProfile; onShow: () => vo
   );
 }
 
-/** Opens a list that has a tab of its own. */
 function ListRow({ icon, label, onClick }: { icon: ReactNode; label: string; onClick: () => void }) {
   return (
     <div className="-mx-2">

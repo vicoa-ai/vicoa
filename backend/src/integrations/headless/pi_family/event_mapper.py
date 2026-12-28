@@ -88,7 +88,6 @@ _HANDLED_ELSEWHERE = frozenset(
 
 
 def compacted(frame: Dict[str, Any]) -> bool:
-    """Whether this event says the conversation was shortened."""
     return as_str(frame.get("type")) in {
         "compaction_end",
         "auto_compaction_end",

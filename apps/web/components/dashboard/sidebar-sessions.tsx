@@ -2908,7 +2908,7 @@ export function SidebarSessions({
                     ))}
                   </FilterSubRow>
                   {/* Worktree is a sub-dimension of project, so it only appears
-                      where it does anything; Machines is always offered. */}
+                      where it does anything. */}
                   <FilterSubRow label="Display">
                     {enableWorktrees && groupBy === 'project' && (
                       <FilterOptionItem

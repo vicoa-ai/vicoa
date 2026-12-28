@@ -13,8 +13,8 @@
  *      else initials on a deterministic hash-palette color (`lib/principals`);
  *   4. a generic per-type glyph, when there is no name to make initials from.
  *
- * A person and a team are circles, an agent is a rounded square: the shape
- * tells them apart in a list that mixes them, and a circle cut the corners off
+ * A person and a team are circles, an agent is a rounded square: the shape tells
+ * them apart in a list that mixes them, and a circle would cut the corners off
  * the drawn characters. Anything drawn on top of an avatar takes its shape from
  * `AVATAR_SHAPE`. `plain` drops the disc for rows that sit beside bare provider
  * glyphs.

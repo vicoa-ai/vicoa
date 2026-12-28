@@ -35,8 +35,7 @@ function basename(path: string): string {
   return path.replace(/\/+$/, '').split('/').pop() ?? '';
 }
 
-/** Shown until the project is known, or for want of one. */
-function placeOf({ project, is_scheduled }: SessionHistoryItem): string | null {
+function fallbackProjectNameOf({ project, is_scheduled }: SessionHistoryItem): string | null {
   if (agentHomeOf(project, null)) return is_scheduled ? 'Schedule' : null;
   return project ? basename(project) : null;
 }
@@ -48,7 +47,7 @@ function serverRow(item: SessionHistoryItem, key: string): HistoryRow {
     agentName: item.agent_type_name,
     agentProfileId: item.agent_profile_id,
     projectId: item.project_id,
-    fallbackProjectName: placeOf(item),
+    fallbackProjectName: fallbackProjectNameOf(item),
     activeAt: parseUTCTimestamp(item.last_active_at).getTime(),
     instanceId: item.id,
     local: null,

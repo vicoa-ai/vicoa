@@ -448,8 +448,8 @@ def _announce_message_change(db: Session, message: Message, owner_id: UUID) -> N
 
 
 def _opens_a_turn(content: str) -> bool:
-    """Whether the agent reads this as words. A control message it doesn't see, and
-    in front of a slash command nothing can be put."""
+    """Whether news for the agent can go along with this message. The agent never
+    reads some of them, and a slash command only works at the start of a prompt."""
     return not (
         content.lstrip().startswith("/")
         or is_control_envelope(content)

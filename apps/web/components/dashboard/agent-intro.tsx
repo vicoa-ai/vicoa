@@ -44,10 +44,8 @@ export function AgentIntro({
   machinesLoaded?: boolean;
   /** The agent's folder for one more session beside its chat; null for the chat. */
   beside: string | null;
-  /** The chat this one takes the place of, if there is one. */
   replaces?: string | null;
   draftKey: string;
-  /** What a docked summary card leaves free. */
   lane?: ChatLane | null;
   /** The composer the window's keys go to. */
   inUse: boolean;

@@ -28,9 +28,7 @@ const NO_PROFILES: AgentProfile[] = [];
 export function useAgentProfiles(): {
   profiles: AgentProfile[];
   byId: Map<string, AgentProfile>;
-  /** False until the list was read once. */
   loaded: boolean;
-  /** Why the last read failed. */
   error: unknown;
 } {
   const { data, error } = useSWR<AgentProfile[]>(KEY, () =>
@@ -87,7 +85,6 @@ export function agentPrincipal(profile: AgentProfile): Principal {
   };
 }
 
-/** How much it remembers, for beside the word "Memory". */
 export function memoryLines({ memory_lines }: Pick<AgentProfile, 'memory_lines'>): string {
   if (!memory_lines) return 'Empty';
   return memory_lines === 1 ? '1 line' : `${memory_lines} lines`;

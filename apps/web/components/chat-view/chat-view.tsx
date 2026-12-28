@@ -291,7 +291,6 @@ export interface ChatViewProps {
   onAskInNewChat?: (quote: string, agent: string | null) => void;
   /** Shows the agent this session runs as, or one of its documents. */
   onShowAgent?: (agentProfileId: string, view?: AgentTabView) => void;
-  /** Shows everything that agent has run. */
   onShowAgentSessions?: (agentProfileId: string) => void;
   onSent?: () => void;
   /** The chat in use, of those on screen: the window's shortcuts (⌘F, ⌘L,
@@ -362,7 +361,6 @@ export function ChatView({
   // A resume is in flight, from the menu or from a send to a stopped session.
   const [isResuming, setIsResuming] = useState(false);
   const [streamEnabled] = useState(true);
-  // Its agent was already at work when the chat was loaded to be opened.
   const opensAtWorkRef = useRef<boolean | null>(null);
   opensAtWorkRef.current ??=
     Date.now() - (storeEntry?.lastFetchedAt ?? 0) < JUST_LOADED_MS && isRunningStatus(instance?.status);

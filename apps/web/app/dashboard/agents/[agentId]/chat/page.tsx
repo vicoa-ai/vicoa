@@ -99,7 +99,6 @@ function NewAgentChat({
   asksForAgent,
 }: {
   profile: AgentProfile;
-  /** The chat a new one takes the place of, if there is one. */
   replaces: string | null;
   asksForAgent: boolean;
 }) {

@@ -60,7 +60,7 @@ _USER_CHARS = 4_000
 _AGENT_CHARS = 2_000
 _INSTRUCTIONS_CHARS = 2_000
 
-#: A memory shorter than this may be rewritten as a whole.
+#: A memory of up to this many lines may be rewritten as a whole.
 _FEW_LINES = 6
 
 _NEVER = datetime(1970, 1, 1)
@@ -318,7 +318,6 @@ def _claim(
 class _Excerpt:
     text: str
     read_until: datetime
-    #: Whether the user said any of it.
     has_user: bool
 
 
@@ -494,8 +493,8 @@ def save_blocking(tidy_up: TidyUp, answer: str) -> None:
 
 
 def put_off_blocking(tidy_up: TidyUp, *, failed: bool) -> None:
-    """Try again later: soon when the agent couldn't be asked, much later when it
-    failed."""
+    """`failed` is False when the computer was busy or out of reach: that is tried
+    again soon and doesn't count as a failure."""
     now = datetime.now(timezone.utc)
     with SessionLocal() as db:
         row = _locked(db, tidy_up)
@@ -574,9 +573,9 @@ def replaced_chat_title(
     *,
     given_name: str | None,
 ) -> str | None:
-    """What a chat was about that a new one just took the place of, if all of it was
-    gone through before. Otherwise the rest is due from now on, and gives it a better
-    name than `given_name`, unless its user gives it one first."""
+    """The title of a chat that was just replaced, if all of it had been read.
+    Otherwise None, and what is left becomes due (unless the agent's tidying is off):
+    that run renames the chat as long as it still goes by `given_name`."""
     row = db.get(AgentChatTidyUp, session.id, with_for_update=True)
     if not _has_unread(db, session.id, row.read_until if row else None):
         title = row.title if row else None
@@ -613,7 +612,6 @@ def _name_replaced(db: Session, row: AgentChatTidyUp) -> None:
 
 
 def rename_replaced_chat(session_id: UUID, given_name: str, title: str) -> None:
-    """Unless it goes by another name than `given_name` by now."""
     with SessionLocal() as db:
         row = db.get(AgentChatTidyUp, session_id, with_for_update=True)
         session = db.get(AgentInstance, session_id)

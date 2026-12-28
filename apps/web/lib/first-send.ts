@@ -108,7 +108,6 @@ export function lastSentIn(instanceId: string): MessageResponse | null {
   return getMessageStore().getSnapshot(instanceId)?.messages.findLast(isUserMessage) ?? null;
 }
 
-/** Shows a first message in its chat until the server's copy of it is there. */
 export function showUntilStored(instanceId: string, sent: MessageResponse): void {
   const store = getMessageStore();
   const isStored = () =>

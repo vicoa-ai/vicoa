@@ -22,9 +22,9 @@ class RunWith:
     model: Optional[str] = None
     effort: Optional[str] = None
     agent: Optional[str] = None
-    #: The agent's instructions have changed since it was told them.
     new_instructions: bool = False
-    #: Its memory has: the version it knows.
+    #: The version of its memory the agent knows, when it has changed since
+    #: (``NEW_MEMORY_SINCE``).
     memory_since: Optional[int] = None
 
     @property

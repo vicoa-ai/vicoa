@@ -119,7 +119,6 @@ def write_instructions_file(
 
 
 def _remove_left_behind(root: Path) -> None:
-    """The folders of processes that were killed."""
     for folder in root.glob("*.*"):
         pid = folder.suffix[1:]
         if pid.isdigit() and not pid_alive(int(pid)):

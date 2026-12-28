@@ -1,6 +1,3 @@
-"""Going through an agent's chats for its memory: when, what is read, what may be
-saved, and what the user sees of it."""
-
 import asyncio
 from collections.abc import Callable, Iterator
 from datetime import datetime, timedelta, timezone
@@ -473,7 +470,6 @@ class TestAReplacedChat:
         assert tidy_up.session_id == chat.id
         save_blocking(tidy_up, TestSaving.ANSWER)
 
-        # It is told in the chat that is open now.
         assert _lines(test_db, chat) == []
         [line] = _lines(test_db, fresh)
         assert line.content.startswith("Tidied its memory")

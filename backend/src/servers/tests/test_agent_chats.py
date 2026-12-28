@@ -1,6 +1,3 @@
-"""An agent's chat with a person: how it opens, how a new one takes its place, and
-what the agent's sessions write into it and into its memory."""
-
 import asyncio
 from collections.abc import Awaitable, Callable, Iterator
 from datetime import datetime, timedelta, timezone
@@ -176,8 +173,6 @@ def client(user, db_session_factory, pushes) -> Iterator[TestClient]:
 
 
 class Daemon:
-    """Answers `spawn-session` and keeps what it was asked."""
-
     def __init__(self) -> None:
         self.session_id = uuid4()
         self.calls: list[dict] = []
@@ -304,7 +299,6 @@ class TestOpening:
         assert first.sender_type == SenderType.AGENT
         assert first.content == "Hi, I'm Scout. What should I start on?"
         assert second.content == "Start with #12"
-        # The agent answers a chat it seems to have begun.
         told = daemon.calls[0]["metadata"]["system_prompt"]
         assert "don't introduce yourself again:\n\n> Hi, I'm Scout." in told
         resumed = session_starts.resume_instructions_blocking(user.id, opened.id)
@@ -434,7 +428,6 @@ class TestStartingANewChat:
         assert linked is not None and linked.agent_instance_id == new.id
         assert (new.name, new.status) == ("Scout", AgentStatus.AWAITING_INPUT)
         assert [m.content for m in _said(test_db, new)] == [greeting(scout)]
-        # The one before is in History, under what it began with.
         assert (chat.name, chat.status) == (
             "Which PRs wait on me?",
             AgentStatus.COMPLETED,

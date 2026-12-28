@@ -106,7 +106,6 @@ def open_chat_blocking(
 @dataclass(frozen=True)
 class ReplacedChat:
     session_id: UUID
-    #: What it goes by for now.
     name: str
     #: What the person began it with, to find a better name in. None when it has
     #: its name already.
@@ -117,7 +116,7 @@ def link_chat_blocking(
     user_id: UUID, opening: ChatOpening, session_id: UUID
 ) -> ReplacedChat | None:
     """Make the session that just started the person's chat with the agent. Returns
-    the chat whose place it took, if it took one's."""
+    the chat it replaced, if any."""
     agent_profile_id = UUID(opening.agent_profile_id)
     with SessionLocal() as db:
         chat = find_chat(db, user_id, agent_profile_id)
@@ -226,7 +225,6 @@ class SessionAgent:
 
 
 def agent_of_session(db: Session, user_id: UUID, session_id: UUID) -> SessionAgent:
-    """The saved agent one of the person's sessions runs as."""
     session = db.scalars(
         select(AgentInstance)
         .options(joinedload(AgentInstance.agent_type))

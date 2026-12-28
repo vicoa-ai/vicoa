@@ -9,8 +9,8 @@ const KEY = 'agent-tasks';
 const NO_TASKS: TaskResponse[] = [];
 const NO_SESSION_IDS: string[] = [];
 
-/** The tasks assigned to an agent, closed ones included. `messageCount` grows with
- *  its chat, where it may be given another. */
+/** The tasks assigned to an agent, closed ones included. Read again when
+ *  `messageCount` changes: its chat may have given it another. */
 export function useAgentTasks(
   agentProfileId: string,
   messageCount = 0,

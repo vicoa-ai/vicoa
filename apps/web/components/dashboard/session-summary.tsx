@@ -395,7 +395,6 @@ export function SessionSummaryCard({
   return <SummaryGroups groups={groups} />;
 }
 
-/** A line between one group and the next. */
 export function SummaryGroups({ groups }: { groups: readonly ReactNode[] }) {
   return (
     <TooltipProvider>
@@ -515,8 +514,6 @@ export function SessionRow({
   );
 }
 
-/** What a started session is up to: working, waiting for the user, or when it
- *  last did something. */
 export function SessionStanding({ session, now }: { session: AgentInstanceResponse; now: number }) {
   return (
     <span className="flex shrink-0 items-center text-[11px] text-muted-foreground">

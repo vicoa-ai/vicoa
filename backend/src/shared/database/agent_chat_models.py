@@ -53,10 +53,9 @@ class AgentChat(Base):
         type_=PostgresUUID(as_uuid=True),
         primary_key=True,
     )
-    # The session that is the chat, the newest of them. NULL until the first
-    # message. No foreign
-    # key: it is set as soon as the computer has named the new session, which is
-    # before the session's own row exists.
+    # The newest session that is this chat. NULL until the first message. No
+    # foreign key: it is set as soon as the computer has named the new session,
+    # which can be before that session's row exists.
     agent_instance_id: Mapped[UUID | None] = mapped_column(
         PostgresUUID(as_uuid=True), default=None
     )
@@ -114,7 +113,6 @@ class AgentChatTidyUp(Base):
     read_until: Mapped[datetime | None] = mapped_column(DateTime, default=None)
     # What the chat has been about up to there.
     title: Mapped[str | None] = mapped_column(String(255), default=None)
-    # Set ⇒ a new chat took its place.
     replaced_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), default=None
     )
@@ -125,7 +123,7 @@ class AgentChatTidyUp(Base):
     claimed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), default=None
     )
-    # In a row; the wait before the next try is until `retry_at`.
+    # In a row.
     failures: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
     retry_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), default=None
@@ -151,8 +149,6 @@ class AgentMemory(Base):
 
 
 class _DocumentRevision:
-    """A version of one of an agent's documents, and who made it."""
-
     id: Mapped[UUID] = mapped_column(
         PostgresUUID(as_uuid=True), primary_key=True, default=uuid4
     )
@@ -166,7 +162,6 @@ class _DocumentRevision:
     # `remember` and `forget` are a line added and one dropped, in either document;
     # `tidy` is what was learned from the chat, in the memory.
     action: Mapped[str] = mapped_column(String(16))
-    # That line.
     line: Mapped[str | None] = mapped_column(Text, default=None)
     # Exactly one of these is set at write time: a person edited it, or an agent
     # changed it from a session.

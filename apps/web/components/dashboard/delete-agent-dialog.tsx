@@ -9,7 +9,6 @@ export function DeleteAgentDialog({
   onClose,
   onConfirm,
 }: {
-  /** The agent to delete; null while nothing is asked. */
   profile: AgentProfile | null;
   onClose: () => void;
   onConfirm: (profile: AgentProfile) => void;

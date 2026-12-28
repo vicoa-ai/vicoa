@@ -71,7 +71,6 @@ def find_chat(db: Session, user_id: UUID, agent_profile_id: UUID) -> AgentChat |
 def agent_of_home(
     db: Session, user_id: UUID, path: str | None, home_dir: str | None
 ) -> UUID | None:
-    """The agent whose own folder a session runs in."""
     home_name = home_name_in(path, home_dir)
     if home_name is None:
         return None
@@ -83,7 +82,6 @@ def agent_of_home(
 
 
 def ensure_chat(db: Session, user_id: UUID, profile: AgentProfile) -> AgentChat:
-    """The person's chat row with this agent, made on first use."""
     slug = _slug(profile.name)
     attempt = 1
     while True:

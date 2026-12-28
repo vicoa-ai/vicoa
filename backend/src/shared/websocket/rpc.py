@@ -77,7 +77,6 @@ class RpcRouter:
         return self._handlers.get((user_id, machine_id, method))
 
     def machines_serving(self, method: str) -> set[str]:
-        """The machines a daemon serves `method` for right now."""
         return {
             machine_id for _, machine_id, served in self._handlers if served == method
         }

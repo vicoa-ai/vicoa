@@ -357,7 +357,6 @@ export function summarizeFrequency(f: AutomationFrequency): string {
   return 'Custom';
 }
 
-/** The schedule in a word or two, for beside an automation's title. */
 export function shortSchedule({
   schedule_kind,
   frequency,

@@ -243,7 +243,6 @@ function usePagePanel(
  * The panel itself, right of the page's composer: the workspace's side
  * panel (tabs, groups, the + menu, the tiles of an empty one) for the
  * composer's folder. Laid over the page from the right on a narrow window.
- * Its tasks are the folder's project's.
  */
 export function PagePanel({
   panel,
@@ -254,7 +253,6 @@ export function PagePanel({
   panel: PagePanelState;
   projectId: string | null;
   machineOnline: boolean;
-  /** "Start session" on a task. */
   startTaskSession: (taskId: string, subtaskIds: string[]) => void;
 }) {
   const { api, dialogs } = useWorkspaceApi({

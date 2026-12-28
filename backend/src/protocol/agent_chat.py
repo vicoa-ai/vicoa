@@ -1,16 +1,17 @@
-"""What Vicoa itself writes into an agent's sessions, as message metadata.
+"""What the server, the runners and the clients share about saved agents: message
+metadata keys, ``spawn-session`` parameters and the agents' folder.
 
-Each is an ordinary agent message whose text says the same in words, for
-clients that don't know the key.
+A message with ``AGENT_MEMORY``, ``AGENT_INSTRUCTIONS`` or ``AGENT_REPORT`` is an
+ordinary agent message whose text says the same in words, for clients that don't
+know the key.
 """
 
 from typing import Final
 
 #: The agent changed its memory: ``{action, line, revision, agent_profile_id}``.
-#: ``action`` is one of ``remember``, ``forget`` and ``edit``; an edit rewrote
-#: the document and has no ``line``. ``tidy`` is what it learned from going
-#: through the chat: no ``line`` either, but how many are ``saved``, ``changed``
-#: and ``removed``.
+#: ``action`` is ``remember``, ``forget``, ``edit`` or ``tidy`` (what it learned
+#: from going through the chat). ``line`` is null for the last two; ``tidy`` adds
+#: the counts ``saved``, ``changed`` and ``removed``.
 AGENT_MEMORY: Final = "agent_memory"
 
 #: The same for its instructions, with the same fields.
@@ -28,8 +29,9 @@ NEW_INSTRUCTIONS: Final = "new_instructions"
 #: Not set beside ``NEW_INSTRUCTIONS``, which brings the whole memory again.
 NEW_MEMORY_SINCE: Final = "new_memory_since"
 
-#: A scheduled run posted its result into the agent's chat:
-#: ``{session_id, title, automation_id}``. The text is the result.
+#: Another of the agent's sessions posted its result into the chat:
+#: ``{session_id, title, automation_id}``, with ``automation_id`` null when that
+#: session is no automation's run. The text is the result.
 AGENT_REPORT: Final = "agent_report"
 
 #: ``spawn-session`` parameter: open this agent's chat, which picks the folder

@@ -203,7 +203,6 @@ MEMORY_CLEARED = "It is empty now: go by nothing it said."
 
 
 def greeting(profile: AgentProfile) -> str:
-    """What an agent's chat with a person opens with."""
     if (profile.system_prompt or "").strip():
         return f"Hi, I'm {profile.name}. What should I start on?"
     return f"Hi, I'm {profile.name}. What would you like me to look after?"

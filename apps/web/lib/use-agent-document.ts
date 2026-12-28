@@ -12,7 +12,7 @@ import { refreshAgentProfiles } from '@/lib/use-agent-profiles';
 const documentKey = (agentId: string, name: AgentDocumentName) => ['agent-document', agentId, name] as const;
 const revisionsKey = (agentId: string, name: AgentDocumentName) => ['agent-document-revisions', agentId, name] as const;
 
-/** Someone changed it: `document` is the new state when the caller has it. */
+/** `document` is the new state, when the caller has it. */
 export function agentDocumentChanged(agentId: string, name: AgentDocumentName, document?: AgentDocument): void {
   if (document) void mutate(documentKey(agentId, name), document, { revalidate: false });
   else void mutate(documentKey(agentId, name));

@@ -4,7 +4,6 @@ import { useLayoutEffect } from 'react';
  *  or else the next to open. */
 export function tabRequest<Request>(): {
   ask: (request: Request) => void;
-  /** `take` is to stay the same between renders. */
   useTake: (take: (request: Request) => void) => void;
 } {
   let asked: { request: Request } | null = null;

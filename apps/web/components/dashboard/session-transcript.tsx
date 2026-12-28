@@ -639,9 +639,8 @@ export function JumpToLatestButton({
   );
 }
 
-/** The end of a chat: the word that says the agent is working, in a block that
- *  keeps its height without it, so the list never grows or shrinks when the
- *  agent starts or stops. */
+/** Keeps its height with no word in it, so the list never grows or shrinks when
+ *  the agent starts or stops. */
 export function ChatTail({ working }: { working: string | null }) {
   const [opensAtWork, setOpensAtWork] = useState(working !== null);
   if (opensAtWork && !working) setOpensAtWork(false);
@@ -658,7 +657,6 @@ export function ChatTail({ working }: { working: string | null }) {
 
 interface ListContext {
   loadingOlder: boolean;
-  /** For a transcript that ends as a chat does (`ChatTail`). */
   working?: string | null;
 }
 

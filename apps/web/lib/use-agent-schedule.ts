@@ -13,9 +13,8 @@ import { toast } from '@/lib/toast';
 
 const NO_AUTOMATIONS: AutomationResponse[] = [];
 
-/** What runs an agent on a schedule, the automations it set up in its chat among
- *  them; nothing without an agent. `messageCount` grows with that chat, where it
- *  may set up another. */
+/** The automations that run an agent or continue its chat. Read again when
+ *  `messageCount` changes: the agent may have set one up there. */
 export function useAgentSchedule(
   profile: AgentProfile | null,
   messageCount = 0,

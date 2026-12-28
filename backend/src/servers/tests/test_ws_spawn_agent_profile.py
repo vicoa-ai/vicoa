@@ -81,7 +81,6 @@ def profile(test_db, user) -> AgentProfile:
 
 @pytest.fixture
 def told(test_db, user, profile) -> str:
-    """What a session of that agent is told."""
     text = agent_instructions(test_db, user.id, profile)
     assert INSTRUCTIONS in text
     # The server opens sessions of its own.

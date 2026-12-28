@@ -10,9 +10,6 @@
 // upload a face, and a photo is the heavier of the two options. Same shape as
 // `ProjectIconEditor`, deliberately — a project, a user and an agent all answer
 // "what does this thing look like" and should not answer it three ways.
-//
-// The button and its hover scrim take the avatar's own shape (`AVATAR_SHAPE`);
-// the camera badge is round on every one of them.
 
 import { useRef, useState } from 'react';
 import { Camera, ImagePlus, Loader2, Smile, Sprout, Trash2 } from 'lucide-react';
@@ -126,8 +123,8 @@ export function AvatarEditor({
           {showsEmoji ? 'Characters' : 'Emoji'}
         </button>
       )}
-      {/* Only exists once there is a photo to remove. Removing it reveals
-          any emoji picked earlier — they are independent fields. */}
+      {/* Removing the photo reveals any emoji picked earlier: they are
+          independent fields. */}
       {principal.avatarImageUri && (
         <button
           type="button"

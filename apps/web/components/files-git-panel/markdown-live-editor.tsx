@@ -32,7 +32,6 @@ export interface MarkdownLiveEditorProps {
   wrap?: boolean;
   /** The document is text to read, not a file among source files. */
   prose?: boolean;
-  /** Shown while the document is empty. */
   placeholder?: string;
   onChange: (value: string) => void;
   /** Fired on Cmd/Ctrl+S. */
@@ -183,7 +182,8 @@ export function MarkdownLiveEditor({
       view.destroy();
       viewRef.current = null;
     };
-    // Only `path` — value/wrap are reconfigured live below, and `prose` and `placeholder` never change.
+    // Only `path`: `value` and `wrap` are applied by the effects below, and
+    // `prose` and `placeholder` are read once per file.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path]);
 

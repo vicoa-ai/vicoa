@@ -43,7 +43,6 @@ class MemoryTidyUps:
         await asyncio.gather(*tasks, return_exceptions=True)
 
     def wake(self) -> None:
-        """Something may be due now."""
         self._wake.set()
 
     async def _run(self) -> None:

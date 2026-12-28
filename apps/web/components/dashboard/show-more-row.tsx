@@ -11,7 +11,6 @@ const ROWS = {
   session: { row: 'px-2 text-xs', picture: 'mr-1 h-4 w-2.5' },
 } as const;
 
-/** The last row of a cut-off list in the sidebar, drawn like the rows above it. */
 export function ShowMoreRow({
   under,
   hiddenCount,

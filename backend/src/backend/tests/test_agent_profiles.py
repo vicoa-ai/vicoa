@@ -345,8 +345,6 @@ class TestAutomationReference:
     def test_delete_pauses_its_automations(
         self, authenticated_client, test_db, test_user, machine, test_agent_type
     ):
-        """What runs as the agent, and what runs in its chat, which a run would
-        open again."""
         profile = self._profile(test_db, test_user)
         chat = AgentInstance(
             id=uuid4(),

@@ -1,11 +1,10 @@
 /**
- * The drawn characters an agent can have as its avatar: 12 plants and 12
- * fruits, each a face with two eyes in one flat colour per part.
+ * The drawn characters an agent can have as its avatar.
  *
  * An agent that never picked one gets one from its id, so it looks the same on
- * every screen and device without a write. Only the character and the
- * background are choices; the background is stored in `agent_profiles.color`,
- * by name, or as `#rrggbb` when it is a colour of the user's own.
+ * every screen and device without a write. The background is stored in
+ * `agent_profiles.color`, by name, or as `#rrggbb` when it is a colour of the
+ * user's own.
  *
  * Coordinates are local to the head: (0, 0) is the middle of the face.
  */
@@ -58,7 +57,6 @@ const ellipse = (x: number, y: number, rx: number, ry: number, fill: string, tur
   }/>`;
 const line = (d: string, stroke: string, width: number) =>
   `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"/>`;
-/** A filled shape with its corners rounded off by a stroke of the same colour. */
 const rounded = (d: string, fill: string, width: number) =>
   `<path d="${d}" fill="${fill}" stroke="${fill}" stroke-width="${width}" stroke-linejoin="round"/>`;
 const petal = (w: number, h: number) =>
@@ -79,7 +77,7 @@ const ringOfPetals = (
   ).join('');
 
 // The right cheek is round; the left one runs off the edge in the same curve,
-// so the lower left of the circle is always full.
+// so the lower left of the avatar is always full.
 const CHIN = 'C56 26 46 42 30 52V120H-84V60C-82 40-76 16-68-5';
 const HEAD = `M0-47C33-47 53-27 55 3${CHIN}C-58-31-34-47 0-47Z`;
 // Under a hat: the same face with a flat top, so nothing shows above the brim.
@@ -95,7 +93,7 @@ type Drawing = {
   blush: string;
   head?: string;
   scale?: number;
-  /** How far the eyes and cheeks sit below the middle. */
+  /** How much lower the eyes and cheeks sit than on the other heads. */
   drop?: number;
   back?: string;
   front?: string;
@@ -547,7 +545,6 @@ export function backgroundColor(background: AvatarBackground): CustomBackground 
   return isNamedBackground(background) ? AVATAR_BACKGROUNDS[background] : background;
 }
 
-/** The background an agent's character stands on. */
 export function agentBackground(
   character: AgentCharacter,
   picked?: string | null,
@@ -555,7 +552,6 @@ export function agentBackground(
   return picked && (isNamedBackground(picked) || isCustomBackground(picked)) ? picked : character.background;
 }
 
-/** A character no agent in the list has yet, so a new one looks like itself. */
 export function unusedCharacter(
   taken: ReadonlySet<string>,
   random: () => number = Math.random,

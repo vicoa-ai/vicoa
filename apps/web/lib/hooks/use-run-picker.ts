@@ -31,7 +31,6 @@ export function useRunPicker({
   value,
   onChange,
 }: {
-  /** Where it will run, for what is installed there. */
   machine: MachineSummary | null;
   value: SessionConfig;
   onChange: (next: SessionConfig) => void;

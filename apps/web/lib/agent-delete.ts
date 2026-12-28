@@ -10,7 +10,6 @@ export function onAutomationsPaused(listener: () => void): () => void {
   return () => window.removeEventListener(PAUSED_EVENT, listener);
 }
 
-/** What the question before a delete says, given how many automations it pauses. */
 export function whatDeletingAgentDoes(automations: number): string {
   if (automations === 0) return 'This also deletes its instructions and memory.';
   const paused = automations === 1 ? 'its automation' : `its ${automations} automations`;

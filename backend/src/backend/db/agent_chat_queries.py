@@ -102,7 +102,6 @@ def chat_sessions(db: Session, agent_profile_id: UUID) -> list[AgentInstance]:
 
 
 def close_chats(db: Session, agent_profile_id: UUID) -> list[AgentInstance]:
-    """Archive the chats of an agent that is going away; they stay in History."""
     closed = [
         session
         for session in chat_sessions(db, agent_profile_id)
@@ -123,11 +122,9 @@ class DocumentVersion:
     action: str
     line: str | None
     created_at: datetime
-    #: None when the version before it is no longer kept.
     lines_added: int | None
     lines_removed: int | None
     author: User | None
-    #: The session it was made from, when it is one of the caller's own.
     session_id: UUID | None
     session_name: str | None
 

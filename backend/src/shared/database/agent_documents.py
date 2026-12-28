@@ -30,7 +30,6 @@ from .agent_chat_models import (
 )
 from .agent_profile_models import AgentProfile
 
-#: Older versions are dropped as new ones come.
 KEPT_REVISIONS = 50
 
 
@@ -44,7 +43,7 @@ class DocumentFull(LineRefused):
 
 @dataclass(frozen=True)
 class DocumentAuthor:
-    """A person editing it in the app, or an agent from one of its sessions."""
+    """A person, or an agent from one of its sessions."""
 
     user_id: UUID | None = None
     session_id: UUID | None = None
@@ -53,7 +52,6 @@ class DocumentAuthor:
 @dataclass(frozen=True)
 class DocumentState:
     content: str = ""
-    #: Counts up with every change; the number of the newest version.
     revision: int = 0
 
 
@@ -67,7 +65,6 @@ class DocumentChange:
     changed: bool = True
 
 
-#: The row a document is in.
 Holder = TypeVar("Holder", AgentMemory, AgentProfile)
 
 
@@ -232,7 +229,6 @@ class AgentDocument(ABC, Generic[Holder]):
     def session_of(
         self, db: Session, agent_profile_id: UUID, revision: int
     ) -> UUID | None:
-        """The session the agent made that version from, if it did."""
         return db.scalar(
             select(self._revisions.agent_instance_id).where(
                 self._revisions.agent_profile_id == agent_profile_id,
@@ -251,7 +247,6 @@ class AgentDocument(ABC, Generic[Holder]):
     def revisions(
         self, db: Session, agent_profile_id: UUID
     ) -> Sequence[AgentMemoryRevision | AgentInstructionsRevision]:
-        """Newest first."""
         return db.scalars(
             select(self._revisions)
             .where(self._revisions.agent_profile_id == agent_profile_id)

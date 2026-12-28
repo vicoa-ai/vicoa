@@ -27,8 +27,6 @@ import { toast } from '@/lib/toast';
 import { agentProfileBlockedReason, refreshAgentProfiles } from '@/lib/use-agent-profiles';
 import { getWsClient, RpcError } from '@/lib/ws-client';
 
-/** Where a new chat runs: the agent's own computer, else this one, else one
- *  that is online. */
 export function machineForAgent(
   profile: Pick<AgentProfile, 'default_machine_id'>,
   machines: readonly MachineSummary[],
@@ -65,7 +63,7 @@ export interface AgentSend {
   /** The agent's folder, for another session beside its chat; null for the
    *  chat itself, whose folder the server knows. */
   beside: string | null;
-  /** The chat a new one takes the place of, if there is one. */
+  /** Session id of the chat this one replaces, if any. */
   replaces: string | null;
   /** What `useIsFirstSending` is asked with. */
   sendingKey: string;
@@ -85,14 +83,13 @@ function spawnParams({ profile, config, beside, replaces }: AgentStart, prompt?:
   };
 }
 
-/** Have the agent up by the time its first message is sent. */
 export function prewarmAgent({ machine, ...start }: AgentStart & Pick<AgentSend, 'machine'>): void {
   if (!machineSupportsPrewarm(machine)) return;
   getSessionPrewarmer().request(machine.machine_id, spawnParams(start));
 }
 
-/** Start the agent with a first message. Resolves to its session, or to null
- *  when it didn't start and the message should stay in the composer. */
+/** Resolves to the session's id, or to null when it didn't start and the message
+ *  should stay in the composer. */
 export async function startWithAgent({
   profile,
   config,
@@ -153,7 +150,6 @@ function noteReferences(sessionId: string, taskIds: string[]): void {
     .catch((err: unknown) => console.error('Failed to record referenced tasks:', err));
 }
 
-/** Say something to the agent in its chat, from another page. */
 export async function askAgent(chatId: string, message: string): Promise<boolean> {
   try {
     await postInstanceMessage(chatId, message);

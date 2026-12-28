@@ -832,7 +832,6 @@ export function ensureChat(layout: WorkspaceLayout, instanceId: string): Workspa
   return openWhereChatsGo(peek ? closeTab(layout, peek.tab.id) : layout, ref);
 }
 
-/** `instanceId` in the tab `replacedId` has, if that is open. */
 export function takeChatPlace(layout: WorkspaceLayout, replacedId: string, instanceId: string): WorkspaceLayout {
   const replaced = findTabByKey(layout.root, tabKey({ kind: 'chat', instanceId: replacedId }));
   return replaced ? updateTabRef(layout, replaced.tab.id, { kind: 'chat', instanceId }) : layout;

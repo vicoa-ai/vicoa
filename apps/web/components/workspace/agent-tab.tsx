@@ -16,7 +16,6 @@ import { useBesideLinks, useOpenFromTool } from './tab-bodies';
 import type { TabBodyProps } from './tab-kinds';
 import { useWorkspace } from './workspace-context';
 
-/** One of the user's agents, beside its chat. */
 export function AgentTabBody({ tab }: TabBodyProps) {
   const { byId, loaded } = useAgentProfiles();
   if (tab.ref.kind !== 'agent') return null;
@@ -48,7 +47,7 @@ function AgentTab({ tabId, profile, view }: { tabId: string; profile: AgentProfi
             profile={profile}
             name={view}
             onBack={() => show()}
-            onAsked={(sessionId) => openFromTool({ kind: 'session', instanceId: sessionId })}
+            onShowChat={(sessionId) => openFromTool({ kind: 'session', instanceId: sessionId })}
           />
         ) : (
           <AgentOverview

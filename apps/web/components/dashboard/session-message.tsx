@@ -1,7 +1,6 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import { usePathname } from 'next/navigation';
 import { ChevronRight, MessageCircle } from 'lucide-react';
 
 import { AgentTypeIcon } from '@/components/dashboard/agent-type-icon';
@@ -11,6 +10,7 @@ import { MessageMarkdown } from '@/components/ui/message-markdown';
 import { PrincipalAvatar } from '@/components/ui/principal-avatar';
 import { ReferenceLink } from '@/components/workspace/reference-link';
 import { useChanged } from '@/lib/hooks/use-changed';
+import { useInDashboard } from '@/lib/hooks/use-in-dashboard';
 import { firstLine, type SessionEventTone, type SessionMessage } from '@/lib/session-messages';
 import { isTextSelectionClick } from '@/lib/text-selection';
 import { agentPrincipal, useAgentOfChat } from '@/lib/use-agent-profiles';
@@ -23,12 +23,6 @@ const TONE: Record<SessionEventTone, string> = {
 };
 
 const FIND_RING = 'find-active-message ring-2 ring-amber-400 dark:ring-amber-500';
-
-/** A public share page's reader has no dashboard to open the sender in, nor
- *  agents to know it as. */
-function useInDashboard(): boolean {
-  return usePathname()?.startsWith('/dashboard') ?? false;
-}
 
 function SenderIcon({ message: { agentTypeName, fromSessionId } }: { message: SessionMessage }) {
   const logo = agentTypeName ? (

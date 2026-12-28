@@ -63,7 +63,6 @@ export function AgentSummaryCard({
   /** To choose from, before the chat has a computer of its own. */
   machines?: readonly MachineSummary[];
   onPickMachine?: (machineId: string) => void;
-  /** Grows with the chat, where the agent may have set up an automation or got a task. */
   messageCount?: number;
   onShowSessions?: () => void;
   onOpenedBeside?: () => void;

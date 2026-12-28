@@ -66,7 +66,6 @@ def tell_news_blocking(
     run_with: RunWith,
     handoff: Handoff,
 ) -> Optional[str]:
-    """Sync twin of ``tell_news``."""
     if client is None or not session_id:
         return None
     try:
