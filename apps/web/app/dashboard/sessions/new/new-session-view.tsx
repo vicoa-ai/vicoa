@@ -164,9 +164,8 @@ import {
   type AnnotationSubject,
   type ChatAnnotation,
 } from '@/lib/chat-annotations';
-import { postInstanceMessage } from '@/lib/agent-instance-api';
-import { toast, type ToastOptions } from '@/lib/toast';
-import { uploadAttachment } from '@/lib/attachment-upload';
+import { toast } from '@/lib/toast';
+import { startNewSession } from '@/lib/new-session-start';
 import { MAX_ATTACHMENTS_PER_MESSAGE, MAX_ATTACHMENT_BYTES } from '@/components/chat-input';
 import { formatFileSize } from '@/components/chat-attachments';
 import { GitBranch, File as FileIcon } from 'lucide-react';
@@ -185,7 +184,7 @@ const LISTED_WITHOUT_A_SESSION = new Set(['claude', 'codex', 'pi', 'omp', 'antig
  * Unlike the chat input's `PendingUpload` there is no `uploading` / `meta`
  * state, because nothing can be uploaded at pick time — `POST /api/attachments`
  * requires an `agent_instance_id`, and on this page no instance exists until
- * `spawn-session` returns. See `handleSubmit` for the deferred-upload order. */
+ * `spawn-session` returns. See `startNewSession` for the deferred-upload order. */
 interface PendingImage {
   key: string;
   previewUrl: string;
@@ -245,18 +244,6 @@ function markSessionSetupCommands(
       );
     }
   } catch { /* sessionStorage unavailable — setup just won't auto-run */ }
-}
-
-/** Upload one picked image against a now-existing instance. Resolves to the
- * attachment id, or null when the upload failed — the caller sends whatever
- * made it through rather than failing the (already created) session. */
-async function uploadImageAttachment(instanceId: string, file: File): Promise<string | null> {
-  try {
-    return (await uploadAttachment(instanceId, file)).id;
-  } catch (error) {
-    console.error('Attachment upload failed:', error);
-    return null;
-  }
 }
 
 /**
@@ -1860,192 +1847,154 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
         : typedPrompt;
       const images = pendingImages;
 
-      // With images attached the prompt can NOT ride along in the spawn
-      // metadata: attachments upload against an agent_instance_id that doesn't
-      // exist yet, so the prompt has to wait and travel with them as the first
-      // chat message once the session is up (see below).
-      // No images → unchanged: the prompt spawns with the session, and no
-      // prompt at all starts the session with no initial message (the chat
-      // shows "Session ready / Waiting for messages"); don't inject a "Hi".
-      const metadata = toSpawnMetadata(
-        sessionConfig,
-        images.length > 0 ? undefined : finalPrompt || undefined,
-      );
-
       const spawn = worktreeSpawn;
+      let newWorktreePath = '';
 
-      const result = await getWsClient().callRpc(
-        selectedMachineId,
-        'spawn-session',
-        {
-          directory: spawn.directory,
-          agent: sessionConfig.agent,
-          metadata,
-          // The server resolves the profile's instructions from this id — they
-          // are deliberately never sent in `metadata`.
-          ...(selectedProfileId ? { agent_profile_id: selectedProfileId } : {}),
-          // A session for a task works on it like an assigned agent: the server
-          // adds the task's working rules to its instructions.
-          ...(linkTaskId ? { task_id: linkTaskId } : {}),
-          ...(spawn.worktree ? { worktree: spawn.worktree } : {}),
+      const outcome = await startNewSession({
+        spawn: (initialPrompt) =>
+          getWsClient().callRpc(
+            selectedMachineId,
+            'spawn-session',
+            {
+              directory: spawn.directory,
+              agent: sessionConfig.agent,
+              metadata: toSpawnMetadata(sessionConfig, initialPrompt),
+              // The server resolves the profile's instructions from this id — they
+              // are deliberately never sent in `metadata`.
+              ...(selectedProfileId ? { agent_profile_id: selectedProfileId } : {}),
+              // A session for a task works on it like an assigned agent: the server
+              // adds the task's working rules to its instructions.
+              ...(linkTaskId ? { task_id: linkTaskId } : {}),
+              ...(spawn.worktree ? { worktree: spawn.worktree } : {}),
+            },
+          ),
+        started: (result) => {
+          persistSelection();
+          clearPromptDraft(draftKey);
+          // The worktree name is consumed by this spawn (it now exists as a branch).
+          setNewWorktreeName('');
+          // The forked history and carried-over text are consumed by this spawn.
+          clearForkContext();
+          setForkContext(null);
+          clearAnnotationHandoff(draftKey);
+          setHandoffAnnotations([]);
+          // The task is consumed by this spawn — forget it so the next visit starts
+          // task-free (machine/directory/worktree intentionally persist as context).
+          restoredTaskIdRef.current = '';
+          savePersistedSelection({ lastTaskId: undefined });
+          // Drop the previews now that the session is committed; the `File`s are
+          // captured in `images` above, so they survive this reset for the upload.
+          images.forEach((img) => URL.revokeObjectURL(img.previewUrl));
+          setPendingImages([]);
+          setPendingFolderRefs([]);
+
+          // `source` deliberately omitted: the super property registered in
+          // instrumentation-client.ts supplies it, and event properties OVERRIDE
+          // super properties — so hardcoding 'web' here counted every desktop
+          // session as a web one. Deleting it is the whole fix: identical value on
+          // web, correct value on desktop, no new key, no query migration.
+          posthog.capture('session_created', {
+            agent_type: sessionConfig.agent,
+            worktree: worktreeMode === 'new' ? 'new' : worktreeMode === 'existing' ? 'existing' : 'none',
+            prewarmed: result.prewarmed === true,
+          });
+          if (typeof window !== 'undefined' &&
+              localStorage.getItem('vicoa.hasCreatedFirstRemoteSession') !== '1') {
+            localStorage.setItem('vicoa.hasCreatedFirstRemoteSession', '1');
+            posthog.capture('first_remote_session_created', { agent_type: sessionConfig.agent });
+          }
+
+          const newInstanceId = String(result.agent_instance_id ?? '');
+          // A prompt or images both mean a first message is on its way.
+          markSessionHasPrompt(newInstanceId, !!finalPrompt || images.length > 0);
+          // A fresh worktree may carry setup commands (committed vicoa.json). The
+          // daemon runs them itself on a trusted repo and then omits
+          // `setup_commands`; they're only present when the daemon did NOT run them
+          // (untrusted → the session view confirms first; old daemon → it types them
+          // into its terminal). Absent for non-worktree spawns.
+          const worktreeSetup =
+            result.worktree_setup && typeof result.worktree_setup === 'object'
+              ? (result.worktree_setup as { worktree_path?: unknown })
+              : null;
+          newWorktreePath =
+            typeof worktreeSetup?.worktree_path === 'string'
+              ? worktreeSetup.worktree_path
+              : typeof result.worktree_path === 'string'
+                ? result.worktree_path
+                : '';
+          markSessionSetupCommands(newInstanceId, {
+            commands: Array.isArray(result.setup_commands)
+              ? result.setup_commands.filter((c): c is string => typeof c === 'string')
+              : [],
+            teardownCommands: Array.isArray(result.teardown_commands)
+              ? result.teardown_commands.filter((c): c is string => typeof c === 'string')
+              : null,
+            trusted: result.setup_trusted === true,
+            sourceRepo: worktreeSourceRepo(result, spawn.directory, startMachine?.home_dir),
+            // VICOA_* hook env resolved by the daemon; the session view exports it
+            // before typing setup into the terminal (that shell doesn't inherit it).
+            env:
+              result.setup_env && typeof result.setup_env === 'object'
+                ? Object.fromEntries(
+                    Object.entries(result.setup_env as Record<string, unknown>).filter(
+                      (entry): entry is [string, string] => typeof entry[1] === 'string',
+                    ),
+                  )
+                : {},
+            daemonRuns: worktreeSetup !== null,
+            worktreePath: newWorktreePath,
+          });
+          return newInstanceId;
         },
-      );
-      if (result.error) {
+        registered: async (newInstanceId) => {
+          await getWsClient().waitForEntity('agent_instances', newInstanceId);
+
+          // Link the run to its task (§8b): the row exists now (waitForEntity),
+          // and the backend re-evaluates the status linkage on this PATCH, so an
+          // already-ACTIVE session still moves the task to in_progress. Failure
+          // here must not strand the session — worst case the task stays unlinked.
+          if (linkTaskId && newInstanceId) {
+            try {
+              await api.updateAgentInstance(newInstanceId, { task_id: linkTaskId });
+            } catch (error) {
+              console.error('Failed to link the session to its task:', error);
+            }
+            // Advance the chosen sub-tasks in step with the parent (the link above
+            // flips it to in_progress). Best-effort per child — a failed PATCH must
+            // not strand the already-created session.
+            if (selectedTask && subtasks.length > 0) {
+              await Promise.all(
+                subtasks.map((sub) =>
+                  api
+                    .updateTask(sub.id, { status: 'in_progress' })
+                    .catch((error) => console.error('Failed to advance sub-task status:', error)),
+                ),
+              );
+            }
+          }
+          // The prompt's `#` tasks note the new session in their activity.
+          // Fire-and-forget: like the link above, a failure must not strand the
+          // session.
+          if (referencedTasks.length > 0 && newInstanceId) {
+            void api
+              .recordReferences(newInstanceId, referencedTasks)
+              .catch((error) => console.error('Failed to record referenced tasks:', error));
+          }
+        },
+        prompt: finalPrompt,
+        images: images.map((img) => img.file),
+      });
+      if ('refused' in outcome) {
         trackSessionCreateFailed('spawn_error', {
           agent_type: sessionConfig.agent,
-          ...readSpawnFailure(result),
+          ...readSpawnFailure(outcome.refused),
         });
-        setErrorMessage(String(result.error));
+        setErrorMessage(String(outcome.refused.error));
         setIsSubmitting(false);
         return;
       }
-      persistSelection();
-      clearPromptDraft(draftKey);
-      // The worktree name is consumed by this spawn (it now exists as a branch).
-      setNewWorktreeName('');
-      // The forked history and carried-over text are consumed by this spawn.
-      clearForkContext();
-      setForkContext(null);
-      clearAnnotationHandoff(draftKey);
-      setHandoffAnnotations([]);
-      // The task is consumed by this spawn — forget it so the next visit starts
-      // task-free (machine/directory/worktree intentionally persist as context).
-      restoredTaskIdRef.current = '';
-      savePersistedSelection({ lastTaskId: undefined });
-      // Drop the previews now that the session is committed; the `File`s are
-      // captured in `images` above, so they survive this reset for the upload.
-      images.forEach((img) => URL.revokeObjectURL(img.previewUrl));
-      setPendingImages([]);
-      setPendingFolderRefs([]);
-
-      // `source` deliberately omitted: the super property registered in
-      // instrumentation-client.ts supplies it, and event properties OVERRIDE
-      // super properties — so hardcoding 'web' here counted every desktop
-      // session as a web one. Deleting it is the whole fix: identical value on
-      // web, correct value on desktop, no new key, no query migration.
-      posthog.capture('session_created', {
-        agent_type: sessionConfig.agent,
-        worktree: worktreeMode === 'new' ? 'new' : worktreeMode === 'existing' ? 'existing' : 'none',
-        prewarmed: result.prewarmed === true,
-      });
-      if (typeof window !== 'undefined' &&
-          localStorage.getItem('vicoa.hasCreatedFirstRemoteSession') !== '1') {
-        localStorage.setItem('vicoa.hasCreatedFirstRemoteSession', '1');
-        posthog.capture('first_remote_session_created', { agent_type: sessionConfig.agent });
-      }
-
-      const newInstanceId = String(result.agent_instance_id ?? '');
-      // A prompt or images both mean a first message is on its way.
-      markSessionHasPrompt(newInstanceId, !!finalPrompt || images.length > 0);
-      // A fresh worktree may carry setup commands (committed vicoa.json). The
-      // daemon runs them itself on a trusted repo and then omits
-      // `setup_commands`; they're only present when the daemon did NOT run them
-      // (untrusted → the session view confirms first; old daemon → it types them
-      // into its terminal). Absent for non-worktree spawns.
-      const worktreeSetup =
-        result.worktree_setup && typeof result.worktree_setup === 'object'
-          ? (result.worktree_setup as { worktree_path?: unknown })
-          : null;
-      const newWorktreePath =
-        typeof worktreeSetup?.worktree_path === 'string'
-          ? worktreeSetup.worktree_path
-          : typeof result.worktree_path === 'string'
-            ? result.worktree_path
-            : '';
-      markSessionSetupCommands(newInstanceId, {
-        commands: Array.isArray(result.setup_commands)
-          ? result.setup_commands.filter((c): c is string => typeof c === 'string')
-          : [],
-        teardownCommands: Array.isArray(result.teardown_commands)
-          ? result.teardown_commands.filter((c): c is string => typeof c === 'string')
-          : null,
-        trusted: result.setup_trusted === true,
-        sourceRepo: worktreeSourceRepo(result, spawn.directory, startMachine?.home_dir),
-        // VICOA_* hook env resolved by the daemon; the session view exports it
-        // before typing setup into the terminal (that shell doesn't inherit it).
-        env:
-          result.setup_env && typeof result.setup_env === 'object'
-            ? Object.fromEntries(
-                Object.entries(result.setup_env as Record<string, unknown>).filter(
-                  (entry): entry is [string, string] => typeof entry[1] === 'string',
-                ),
-              )
-            : {},
-        daemonRuns: worktreeSetup !== null,
-        worktreePath: newWorktreePath,
-      });
-      await getWsClient().waitForEntity('agent_instances', newInstanceId);
-
-      // Link the run to its task (§8b): the row exists now (waitForEntity),
-      // and the backend re-evaluates the status linkage on this PATCH, so an
-      // already-ACTIVE session still moves the task to in_progress. Failure
-      // here must not strand the session — worst case the task stays unlinked.
-      if (linkTaskId && newInstanceId) {
-        try {
-          await api.updateAgentInstance(newInstanceId, { task_id: linkTaskId });
-        } catch (error) {
-          console.error('Failed to link the session to its task:', error);
-        }
-        // Advance the chosen sub-tasks in step with the parent (the link above
-        // flips it to in_progress). Best-effort per child — a failed PATCH must
-        // not strand the already-created session.
-        if (selectedTask && subtasks.length > 0) {
-          await Promise.all(
-            subtasks.map((sub) =>
-              api
-                .updateTask(sub.id, { status: 'in_progress' })
-                .catch((error) => console.error('Failed to advance sub-task status:', error)),
-            ),
-          );
-        }
-      }
-      // The prompt's `#` tasks note the new session in their activity.
-      // Fire-and-forget: like the link above, a failure must not strand the
-      // session.
-      if (referencedTasks.length > 0 && newInstanceId) {
-        void api
-          .recordReferences(newInstanceId, referencedTasks)
-          .catch((error) => console.error('Failed to record referenced tasks:', error));
-      }
-
-      // Deferred upload: only now does an instance id exist to bind the images
-      // to. The session is ALREADY created at this point, so nothing below may
-      // strand the user — a partial failure sends whatever uploaded, a total
-      // failure still sends the text, and we navigate either way.
-      if (images.length > 0 && newInstanceId) {
-        const uploaded = await Promise.all(
-          images.map((img) => uploadImageAttachment(newInstanceId, img.file)),
-        );
-        // Order is preserved so the images arrive as the user arranged them.
-        const attachmentIds = uploaded.filter((id): id is string => id !== null);
-        const failedCount = images.length - attachmentIds.length;
-        let problem: { title: string; options: ToastOptions } | null = failedCount > 0
-          ? {
-              title: `Couldn't upload ${failedCount} image${failedCount > 1 ? 's' : ''}`,
-              options: { description: `The session started without ${failedCount > 1 ? 'them' : 'it'}.` },
-            }
-          : null;
-
-        if (attachmentIds.length > 0 || finalPrompt) {
-          try {
-            // Empty content is valid when attachments ride along (matches the
-            // chat input, which sends images with no text).
-            await postInstanceMessage(newInstanceId, finalPrompt, attachmentIds);
-          } catch (error) {
-            console.error('Failed to send the first message:', error);
-            markSessionHasPrompt(newInstanceId, false);
-            problem = {
-              title: "Couldn't send the first message",
-              options: { description: 'The session started. Please resend it in the chat.' },
-            };
-          }
-        } else {
-          // Every upload failed and there was no text: nothing left to send, so
-          // let the chat show its idle state rather than a loader that never ends.
-          markSessionHasPrompt(newInstanceId, false);
-        }
-        if (problem) toast.error(problem.title, problem.options);
-      }
+      const newInstanceId = outcome.instanceId;
+      markSessionHasPrompt(newInstanceId, outcome.openingMessageSent);
 
       refreshData();
       // Only open the session if the user is still on the page they launched
@@ -2820,7 +2769,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
               )}
 
               {/* Pending attachments — previews only; these upload after the
-                  session exists (see handleSubmit). Folder chips reference a
+                  session exists (see startNewSession). Folder chips reference a
                   path and fold into the prompt on submit. */}
               <ComposerTray items={trayItems} />
 
