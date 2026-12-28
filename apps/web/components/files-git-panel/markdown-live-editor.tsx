@@ -5,12 +5,12 @@ import { EditorState, Compartment, Annotation } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
 import { indentWithTab } from '@codemirror/commands';
 import { basicSetup } from 'codemirror';
-import { oneDark } from '@codemirror/theme-one-dark';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { markdownLivePreview } from './cm-markdown-live';
 import { markdownLinkOpener } from './cm-markdown-links';
 import { markdownPaste } from './cm-markdown-paste';
 import { SCROLL_PERSIST_MS, scrollToAnchor, topAnchor } from './cm-scroll';
+import { editorTheme } from './editor-themes';
 import { CM_SCROLLBAR_FIREFOX, CM_SCROLLBAR_WEBKIT, PANEL_BG } from './styles';
 import { resolvedThemeNow, useIsDarkTheme } from '@/lib/hooks/use-resolved-theme';
 
@@ -44,11 +44,6 @@ export interface MarkdownLiveEditorProps {
 /** Marks a programmatic doc replacement (external reload) so the change
  * listener doesn't echo it back to the parent as if the user typed it. */
 const External = Annotation.define<boolean>();
-
-// Dark gets oneDark; light falls through to `basicSetup`'s bundled
-// `defaultHighlightStyle`. Compartmentalized so a theme flip reconfigures the
-// live editor rather than rebuilding it (see FileEditor for the same idiom).
-const syntaxTheme = (dark: boolean) => (dark ? oneDark : []);
 
 const baseTheme = EditorView.theme({
   '&': { height: '100%', fontSize: '13px', backgroundColor: PANEL_BG },
@@ -126,7 +121,7 @@ export function MarkdownLiveEditor({
           saveKeymap, // highest precedence so Cmd/Ctrl+S is ours, not the browser's
           keymap.of([indentWithTab]),
           basicSetup,
-          themeComp.current.of(syntaxTheme(resolvedThemeNow() === 'dark')),
+          themeComp.current.of(editorTheme(resolvedThemeNow() === 'dark')),
           baseTheme,
           // GFM base (not commonmark) so tables + strikethrough are parsed —
           // the live layer renders/styles them.
@@ -194,7 +189,7 @@ export function MarkdownLiveEditor({
 
   useEffect(() => {
     viewRef.current?.dispatch({
-      effects: themeComp.current.reconfigure(syntaxTheme(isDark)),
+      effects: themeComp.current.reconfigure(editorTheme(isDark)),
     });
   }, [isDark]);
 

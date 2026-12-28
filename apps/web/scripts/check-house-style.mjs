@@ -51,9 +51,6 @@ const THEME_EXEMPT_PREFIXES = [
 const THEME_EXEMPT_FILES = new Set([
   'components/desktop/window-chrome.tsx', // Windows close-button system red (#c42b1c)
   'components/onboarding/intro-slides.tsx', // decorative onboarding gradient
-  // atom-one-dark's own code-block background (#282c34), applied under `dark:`
-  // only — it belongs to the highlight.js theme, not to the app's token set.
-  'components/files-git-panel/markdown-preview.tsx',
 ]);
 
 // The one module that turns a shortcut into ⌘ or Ctrl for the platform.

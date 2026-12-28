@@ -3,8 +3,7 @@
 export const SCROLL_STYLE =
   '[&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar]:h-2 ' +
   '[&::-webkit-scrollbar-track]:bg-transparent ' +
-  '[&::-webkit-scrollbar-thumb]:bg-border [&::-webkit-scrollbar-thumb]:rounded-full ' +
-  'dark:[&::-webkit-scrollbar-thumb]:bg-muted-foreground/20';
+  '[&::-webkit-scrollbar-thumb]:bg-(--scrollbar-thumb) [&::-webkit-scrollbar-thumb]:rounded-full';
 
 /** The panel's surface, as a CSS value. Follows the site theme: `--panel` is
  *  #171717 in dark (what the panel used to hard-code) and white in light. Used
@@ -17,24 +16,18 @@ export const PANEL_BG = 'hsl(var(--panel))';
  *  of the app's overlays. */
 export const DROPDOWN_BG = 'hsl(var(--menu))';
 
-// Scrollbar styling for the panel's CodeMirror surfaces (plain editor, markdown
-// live editor, and both diff panels), matching the site-wide `.custom-scrollbar`
-// (app/globals.css): thin 6px, transparent track, rounded, brighten on hover.
-// The thumb is keyed off `--muted-foreground` at low opacity rather than
-// `--border`: `--border` is near-white in light and would flare against the
-// dark panel, whereas `--muted-foreground` reads on both surfaces. Spread
-// `CM_SCROLLBAR_WEBKIT` into an `EditorView.theme` object and merge
-// `CM_SCROLLBAR_FIREFOX` into that theme's `.cm-scroller` block. Kept here so the
-// three editors can't drift apart.
+// `.custom-scrollbar` (app/globals.css) for the panel's CodeMirror editors, which
+// build their own scroller, so the class can't be set in JSX. Spread into each
+// `EditorView.theme`.
 export const CM_SCROLLBAR_WEBKIT = {
   '.cm-scroller::-webkit-scrollbar': { width: '6px', height: '6px' },
   '.cm-scroller::-webkit-scrollbar-track': { background: 'transparent' },
   '.cm-scroller::-webkit-scrollbar-thumb': {
-    backgroundColor: 'hsl(var(--muted-foreground) / 0.3)',
+    backgroundColor: 'var(--scrollbar-thumb)',
     borderRadius: '3px',
   },
   '.cm-scroller::-webkit-scrollbar-thumb:hover': {
-    backgroundColor: 'hsl(var(--muted-foreground) / 0.5)',
+    backgroundColor: 'var(--scrollbar-thumb-hover)',
   },
 };
 
@@ -43,7 +36,7 @@ export const CM_SCROLLBAR_WEBKIT = {
  *  scroller's font rules on spread). */
 export const CM_SCROLLBAR_FIREFOX = {
   scrollbarWidth: 'thin',
-  scrollbarColor: 'hsl(var(--muted-foreground) / 0.3) transparent',
+  scrollbarColor: 'var(--scrollbar-thumb) transparent',
 };
 
 // The tab strip overflows horizontally when there are many tabs; keep its
@@ -53,6 +46,5 @@ export const CM_SCROLLBAR_FIREFOX = {
 export const TAB_SCROLL_STYLE =
   '[&::-webkit-scrollbar]:h-[3px] ' +
   '[&::-webkit-scrollbar-track]:bg-transparent ' +
-  '[&::-webkit-scrollbar-thumb]:bg-border [&::-webkit-scrollbar-thumb]:rounded-full ' +
-  'dark:[&::-webkit-scrollbar-thumb]:bg-muted-foreground/20 ' +
+  '[&::-webkit-scrollbar-thumb]:bg-(--scrollbar-thumb) [&::-webkit-scrollbar-thumb]:rounded-full ' +
   '[scrollbar-width:none]';

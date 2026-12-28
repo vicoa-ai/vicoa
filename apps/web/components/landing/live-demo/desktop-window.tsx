@@ -394,7 +394,7 @@ function TaskCard({ task, session, dispatch }: { task: DemoTask; session?: DemoS
   const [picking, setPicking] = useState(false);
   const done = task.status === 'done';
   return (
-    <div className="group/card relative rounded-lg border border-border/60 bg-card px-2.5 py-3 shadow-xs transition-colors hover:border-foreground/20">
+    <div className="group/card relative rounded-lg border border-border bg-card px-2.5 py-3 shadow-xs dark:bg-[color-mix(in_srgb,var(--color-secondary),var(--color-background)_22%)] transition-colors hover:bg-accent/30 dark:hover:bg-secondary">
       <div className="flex h-4 items-center gap-1.5 text-[11px] text-muted-foreground">
         <PriorityBars level={task.priority} />
         {task.id}
@@ -465,7 +465,7 @@ function NewTask({ onAdd }: { onAdd: (title: string) => void }) {
         if (e.key === 'Escape') e.currentTarget.value = '';
         if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur();
       }}
-      className="site-rise w-full rounded-lg border border-sky-500/60 bg-card px-2.5 py-2.5 text-sm outline-none placeholder:text-muted-foreground/60"
+      className="site-rise w-full rounded-lg border border-sky-500/60 bg-card dark:bg-[color-mix(in_srgb,var(--color-secondary),var(--color-background)_22%)] px-2.5 py-2.5 text-sm outline-none placeholder:text-muted-foreground/60"
     />
   );
 }

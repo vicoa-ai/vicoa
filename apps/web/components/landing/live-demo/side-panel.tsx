@@ -280,13 +280,13 @@ function FileTab({ path, inDiff, worktree, state, dispatch }: PanelProps & { pat
 const OUTPUT: [RegExp, string][] = [
   [/^(✓|PASS|All \d+ tests)/, 'text-emerald-300'],
   [/^RERUN/, 'text-sky-300'],
-  [/^▲/, 'text-slate-100'],
+  [/^▲/, 'text-neutral-100'],
 ];
 
 function Output({ text, delay }: { text: string; delay?: number }) {
   return (
     <p
-      className={cn('whitespace-pre-wrap', OUTPUT.find(([start]) => start.test(text))?.[1] ?? 'text-slate-400', delay !== undefined && 'site-fade')}
+      className={cn('whitespace-pre-wrap', OUTPUT.find(([start]) => start.test(text))?.[1] ?? 'text-neutral-400', delay !== undefined && 'site-fade')}
       style={delay ? { animationDelay: `${delay}ms` } : undefined}
     >
       {text}
@@ -309,14 +309,14 @@ function TerminalTab({ tab, worktree, state }: PanelProps & { tab: PanelTab }) {
   return (
     <div
       ref={boxRef}
-      className="site-mono site-bare min-h-0 flex-1 overflow-y-auto bg-[#161c24] p-3 text-[12px] leading-[1.7] text-slate-200"
+      className="site-mono site-bare min-h-0 flex-1 overflow-y-auto bg-[#171717] p-3 text-[12px] leading-[1.7] text-neutral-200"
       onClick={(e) => e.currentTarget.querySelector('input')?.focus({ preventScroll: true })}
     >
       {running && (
         <>
           <p>{prompt} {running.command}</p>
           {running.lines.map((text, i) => <Output key={i} text={text} delay={i < running.startCount ? undefined : ((i - running.startCount) % 4) * 110} />)}
-          {!running.finished && <span aria-hidden className="mt-1 block h-[14px] w-[7px] bg-slate-300/80" />}
+          {!running.finished && <span aria-hidden className="mt-1 block h-[14px] w-[7px] bg-neutral-300/80" />}
         </>
       )}
       {lines.map((line, i) => (
@@ -344,7 +344,7 @@ function TerminalTab({ tab, worktree, state }: PanelProps & { tab: PanelTab }) {
             autoCapitalize="off"
             autoComplete="off"
             spellCheck={false}
-            className="min-w-0 flex-1 bg-transparent caret-emerald-300 outline-none placeholder:text-slate-600"
+            className="min-w-0 flex-1 bg-transparent caret-emerald-300 outline-none placeholder:text-neutral-600"
           />
         </form>
       )}

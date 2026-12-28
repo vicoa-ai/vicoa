@@ -86,23 +86,25 @@ html:has([data-sky]) .site-header:not([data-past-sky]) [data-logo='on-light'] { 
 */
 .site-app {
   --color-background: hsl(0 20% 99%);
-  --color-foreground: hsl(222.2 84% 4.9%);
+  --color-foreground: hsl(0 0% 7%);
   --color-card: hsl(0 0% 100%);
   --color-popover: hsl(0 0% 100%);
-  --color-muted: hsl(210 40% 96.1%);
-  --color-accent: hsl(210 40% 96.1%);
-  --color-border: hsl(214.3 31.8% 91.4%);
-  --color-muted-foreground: hsl(215.4 16.3% 40%);
+  --color-secondary: hsl(0 0% 96%);
+  --color-muted: hsl(0 0% 96%);
+  --color-accent: hsl(0 0% 95%);
+  --color-border: hsl(0 0% 91%);
+  --color-muted-foreground: hsl(0 0% 38%);
 }
 .dark .site-app {
-  --color-background: hsl(205 25% 8.6%);
-  --color-foreground: hsl(210 40% 98%);
-  --color-card: hsl(205 23% 12.9%);
-  --color-popover: hsl(205 23% 12.9%);
-  --color-muted: hsl(205 23% 12.9%);
-  --color-accent: hsl(205 23% 12.9%);
-  --color-border: hsl(205 20% 20%);
-  --color-muted-foreground: hsl(215 20.2% 84%);
+  --color-background: hsl(0 0% 9%);
+  --color-foreground: hsl(0 0% 98%);
+  --color-card: hsl(0 0% 12.5%);
+  --color-popover: hsl(0 0% 18%);
+  --color-secondary: hsl(0 0% 18%);
+  --color-muted: hsl(0 0% 15%);
+  --color-accent: hsl(0 0% 22%);
+  --color-border: hsl(0 0% 20%);
+  --color-muted-foreground: hsl(0 0% 83%);
 }
 
 /* globals.css draws every `.font-mono` in Geist Sans; this is for real code. */

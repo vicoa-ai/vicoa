@@ -365,7 +365,7 @@ export function SidebarSharedWithMe({
                       onClick={() =>
                         router.push(`/dashboard/tasks?project=${encodeURIComponent(project.id)}`)
                       }
-                      className="flex w-full cursor-pointer items-center gap-1.5 rounded px-2 py-1.5 text-left text-xs text-muted-foreground hover:bg-muted"
+                      className="flex w-full cursor-pointer items-center gap-1.5 rounded px-2 py-1.5 text-left text-xs text-muted-foreground hover:bg-foreground/[0.06] dark:hover:bg-foreground/10"
                     >
                       <ListTodo className="h-3.5 w-3.5" />
                       Task board

@@ -1,38 +1,39 @@
-// Default xterm options + a fixed dark theme matching the Vicoa dashboard
-// (.dark tokens in app/globals.css: background #161C24, card #212B36).
-// ANSI colors are the Tailwind 400-series the dashboard already leans on.
+// xterm options and a fixed dark theme. xterm needs literal colors, so these copy
+// the dark tokens in app/globals.css (background #171717, muted #262626). ANSI
+// colors are Tailwind's 400 series, 300 for the bright ones, neutral for the greys.
 
 import type { ITerminalOptions, ITheme } from '@xterm/xterm';
 import { openTerminalLink } from './terminal-links';
 
-export const VICOA_TERMINAL_BACKGROUND = '#161C24';
+export const VICOA_TERMINAL_BACKGROUND = '#171717';
 
 export const VICOA_TERMINAL_THEME: ITheme = {
   background: VICOA_TERMINAL_BACKGROUND,
-  foreground: '#E2E8F0',
-  cursor: '#E2E8F0',
+  foreground: '#E5E5E5',
+  cursor: '#E5E5E5',
   cursorAccent: VICOA_TERMINAL_BACKGROUND,
-  selectionBackground: 'rgba(148, 163, 184, 0.30)',
-  black: '#1C2430',
+  selectionBackground: 'rgba(163, 163, 163, 0.30)',
+  black: '#262626',
   red: '#F87171',
   green: '#4ADE80',
   yellow: '#FACC15',
   blue: '#60A5FA',
   magenta: '#C084FC',
   cyan: '#22D3EE',
-  white: '#E2E8F0',
-  brightBlack: '#64748B',
+  white: '#E5E5E5',
+  brightBlack: '#737373',
   brightRed: '#FCA5A5',
   brightGreen: '#86EFAC',
   brightYellow: '#FDE047',
   brightBlue: '#93C5FD',
   brightMagenta: '#D8B4FE',
   brightCyan: '#67E8F9',
-  brightWhite: '#F8FAFC',
-  // Match the dashboard scrollbar (dark: bg-muted-foreground/20).
-  scrollbarSliderBackground: 'rgba(148, 163, 184, 0.20)',
-  scrollbarSliderHoverBackground: 'rgba(148, 163, 184, 0.30)',
-  scrollbarSliderActiveBackground: 'rgba(148, 163, 184, 0.40)',
+  brightWhite: '#FAFAFA',
+  // `--scrollbar-thumb` and `--scrollbar-thumb-hover` over the dark `--foreground`,
+  // as literals because xterm can't read CSS variables.
+  scrollbarSliderBackground: 'rgba(250, 250, 250, 0.18)',
+  scrollbarSliderHoverBackground: 'rgba(250, 250, 250, 0.32)',
+  scrollbarSliderActiveBackground: 'rgba(250, 250, 250, 0.40)',
 };
 
 // Defaults trimmed to what stable @xterm/xterm 6.0.0 supports (the

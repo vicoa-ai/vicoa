@@ -88,6 +88,11 @@ export const STATUS_ORDER: TaskStatus[] = [
   'cancelled',
 ];
 
+/** Dark lifts the card with a lighter fill, because a shadow doesn't show there. */
+export const TASK_CARD =
+  'border border-border bg-card dark:bg-[color-mix(in_srgb,var(--color-secondary),var(--color-background)_22%)]';
+export const TASK_CARD_HOVER = 'transition-colors hover:bg-accent/30 dark:hover:bg-secondary';
+
 export const STATUS_CONFIG: Record<
   TaskStatus,
   { label: string; iconColor: string; hoverBg: string; columnBg: string }

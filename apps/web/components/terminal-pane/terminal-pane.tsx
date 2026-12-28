@@ -488,7 +488,7 @@ export function TerminalPane({
             {(status.kind === 'loading' ||
               status.kind === 'spawning' ||
               status.kind === 'attaching') && (
-              <p className="text-sm text-slate-400">
+              <p className="text-sm text-neutral-400">
                 {status.kind === 'loading'
                   ? 'Loading terminal…'
                   : status.kind === 'spawning'
@@ -497,7 +497,7 @@ export function TerminalPane({
               </p>
             )}
             {status.kind === 'exited' && (
-              <p className="text-sm text-slate-400">
+              <p className="text-sm text-neutral-400">
                 Process exited
                 {status.exitCode !== null ? ` (code ${status.exitCode})` : ''}
               </p>
@@ -509,7 +509,7 @@ export function TerminalPane({
               <button
                 type="button"
                 onClick={handleRestart}
-                className="rounded-md border border-slate-600 px-3 py-1.5 text-sm text-slate-200 transition-colors hover:bg-slate-700/40"
+                className="rounded-md border border-neutral-600 px-3 py-1.5 text-sm text-neutral-200 transition-colors hover:bg-neutral-700/40"
               >
                 Restart
               </button>

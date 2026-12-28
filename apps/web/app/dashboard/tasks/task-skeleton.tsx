@@ -6,6 +6,8 @@
 // shape, matching the sidebar/session skeleton style rather than a centered
 // spinner.
 
+import { TASK_CARD } from '@/components/dashboard/task-ui';
+import { cn } from '@/lib/utils';
 import { BOARD_COL_WIDTH } from './task-board';
 
 // A couple of sections with a few rows each; widths vary per row so the
@@ -72,7 +74,7 @@ export function TaskBoardSkeleton() {
                 // Card (task-board TaskCard): identifier, title, chips.
                 <div
                   key={cardIndex}
-                  className="rounded-lg border border-border/60 bg-card px-2.5 py-3"
+                  className={cn('rounded-lg px-2.5 py-3', TASK_CARD)}
                 >
                   <div className="h-2.5 w-12 rounded-full bg-muted-foreground/10" />
                   <div className={`mt-2.5 h-3 rounded-full bg-muted-foreground/15 ${width}`} />

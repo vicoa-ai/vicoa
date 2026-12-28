@@ -4,8 +4,8 @@ import { cn } from '@/lib/utils';
 
 /**
  * The whole chord in one chip, never a box per key. A neutral tint of whatever
- * it sits on rather than the muted fill, which reads blue on the dark theme's
- * grey menus.
+ * it sits on rather than the muted fill, which all but disappears on the dark
+ * theme's sidebar and menus.
  */
 export function Kbd({ keys, className, children, ...props }: React.ComponentProps<'kbd'> & { keys?: string[] }) {
   const parts = keys ? (isMacPlatform() ? keys : [joinKeycaps(keys)]) : null;

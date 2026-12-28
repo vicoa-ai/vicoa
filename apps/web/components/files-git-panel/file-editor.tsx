@@ -5,9 +5,9 @@ import { EditorState, Compartment, Annotation } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
 import { indentWithTab } from '@codemirror/commands';
 import { basicSetup } from 'codemirror';
-import { oneDark } from '@codemirror/theme-one-dark';
 import { languageExtensionForPath } from './cm-languages';
 import { SCROLL_PERSIST_MS, revealLine, scrollToAnchor, topAnchor } from './cm-scroll';
+import { editorTheme } from './editor-themes';
 import { CM_SCROLLBAR_FIREFOX, CM_SCROLLBAR_WEBKIT, PANEL_BG } from './styles';
 import { resolvedThemeNow, useIsDarkTheme } from '@/lib/hooks/use-resolved-theme';
 
@@ -48,12 +48,6 @@ export interface FileEditorProps {
 /** Marks a programmatic doc replacement (external reload) so the change
  * listener doesn't echo it back to the parent as if the user typed it. */
 const External = Annotation.define<boolean>();
-
-// Syntax colors. Dark gets oneDark; light falls through to `basicSetup`'s
-// bundled `defaultHighlightStyle`, which is a light palette — so this is the
-// whole theme swap. Lives in a compartment (below) so toggling the site theme
-// reconfigures the live editor instead of rebuilding it and dropping undo.
-const syntaxTheme = (dark: boolean) => (dark ? oneDark : []);
 
 const baseTheme = EditorView.theme({
   '&': { height: '100%', fontSize: '12px', backgroundColor: PANEL_BG },
@@ -137,7 +131,7 @@ export function FileEditor({
           saveKeymap, // highest precedence so Cmd/Ctrl+S is ours, not the browser's
           keymap.of([indentWithTab]),
           basicSetup,
-          themeComp.current.of(syntaxTheme(resolvedThemeNow() === 'dark')),
+          themeComp.current.of(editorTheme(resolvedThemeNow() === 'dark')),
           baseTheme,
           langComp.current.of(lang ?? []),
           readOnlyComp.current.of(EditorState.readOnly.of(readOnly)),
@@ -218,7 +212,7 @@ export function FileEditor({
 
   useEffect(() => {
     viewRef.current?.dispatch({
-      effects: themeComp.current.reconfigure(syntaxTheme(isDark)),
+      effects: themeComp.current.reconfigure(editorTheme(isDark)),
     });
   }, [isDark]);
 

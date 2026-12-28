@@ -95,7 +95,7 @@ export function GitMenuItem({
     <button
       type="button"
       onClick={onClick}
-      className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-xs text-foreground hover:bg-muted/40"
+      className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-xs text-foreground hover:bg-foreground/[0.06] dark:hover:bg-foreground/10"
     >
       <span className="text-muted-foreground">{icon}</span>
       <span className="flex-1">{label}</span>

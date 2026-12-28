@@ -610,7 +610,7 @@ function DashboardSidebar({
                     onClick={onDrawerClose}
                     title="Settings"
                     aria-label="Settings"
-                    className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                    className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-foreground/[0.06] dark:hover:bg-foreground/10 hover:text-foreground"
                   >
                     <Settings className="h-4 w-4" />
                   </Link>

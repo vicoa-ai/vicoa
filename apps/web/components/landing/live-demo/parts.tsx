@@ -616,7 +616,7 @@ export function Code({ code }: { code: string }) {
   return <>{out}</>;
 }
 
-export const EDITOR = 'site-mono bg-[#fafafa] text-[12px] leading-[1.6] text-[#383a42] dark:bg-[#282c34] dark:text-[#abb2bf]';
+export const EDITOR = 'site-mono bg-[#fafafa] text-[12px] leading-[1.6] text-[#383a42] dark:bg-panel dark:text-[#abb2bf]';
 
 function nearChange(lines: DiffLine[], i: number): boolean {
   return [i - 1, i, i + 1].some((at) => lines[at] && lines[at].kind !== 'same');

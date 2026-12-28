@@ -222,7 +222,7 @@ export function SessionSummaryColumn({ state, children }: { state: SessionSummar
       )}
       style={{ width: SUMMARY_CARD_WIDTH, marginRight: SUMMARY_COLUMN_EDGE }}
     >
-      <div className="rounded-xl border border-border bg-popover text-popover-foreground shadow-sm">
+      <div className="rounded-xl border border-border bg-card text-card-foreground shadow-sm">
         {children}
       </div>
     </aside>
@@ -371,7 +371,7 @@ export function SessionSummaryCard({
               kind="automation"
               id={automation.id}
               onOpenedBeside={onOpenedBeside}
-              className="flex min-w-0 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 hover:bg-muted"
+              className="flex min-w-0 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 hover:bg-foreground/[0.06] dark:hover:bg-foreground/10"
             >
               <AutomationIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
               <span className="truncate">{automation.title}</span>
@@ -433,7 +433,7 @@ function Row({
   const shell = 'flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left';
   if (onClick) {
     return (
-      <button type="button" onClick={onClick} title={title} className={cn(shell, 'cursor-pointer hover:bg-muted')}>
+      <button type="button" onClick={onClick} title={title} className={cn(shell, 'cursor-pointer hover:bg-foreground/[0.06] dark:hover:bg-foreground/10')}>
         {body}
       </button>
     );
@@ -448,7 +448,7 @@ function TaskRow({ task, onOpenedBeside }: { task: TaskResponse; onOpenedBeside?
       id={task.id}
       onOpenedBeside={onOpenedBeside}
       title={task.title}
-      className="flex min-w-0 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 hover:bg-muted"
+      className="flex min-w-0 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 hover:bg-foreground/[0.06] dark:hover:bg-foreground/10"
     >
       <StatusIcon status={task.status} className="h-3.5 w-3.5 shrink-0" />
       <TaskIdentifier task={task} className="shrink-0" />
@@ -478,7 +478,7 @@ function SessionRow({
       id={id}
       onOpenedBeside={onOpenedBeside}
       title={title}
-      className="flex min-w-0 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 hover:bg-muted"
+      className="flex min-w-0 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 hover:bg-foreground/[0.06] dark:hover:bg-foreground/10"
     >
       <SessionAgentIcon agentTypeName={agentTypeName} status={status ?? ''} size={14} />
       <span
@@ -563,7 +563,7 @@ function StartedSessions({
           <button
             type="button"
             onClick={() => setShowAll(true)}
-            className="w-full cursor-pointer rounded-md px-2 py-1 text-left text-xs text-muted-foreground hover:bg-muted"
+            className="w-full cursor-pointer rounded-md px-2 py-1 text-left text-xs text-muted-foreground hover:bg-foreground/[0.06] dark:hover:bg-foreground/10"
           >
             Show {rest.length} more
           </button>
@@ -573,7 +573,7 @@ function StartedSessions({
             type="button"
             aria-expanded={showClosed}
             onClick={() => setShowClosed((shown) => !shown)}
-            className="flex w-full cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-left text-xs text-muted-foreground hover:bg-muted"
+            className="flex w-full cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-left text-xs text-muted-foreground hover:bg-foreground/[0.06] dark:hover:bg-foreground/10"
           >
             {closed.length} archived
             <ChevronRight className={cn('size-3 transition-transform', showClosed && 'rotate-90')} />
