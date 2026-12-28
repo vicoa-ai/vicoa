@@ -109,7 +109,7 @@ export function wasSteered(message: MessageResponse): boolean {
   return queueOf(message).steered === true;
 }
 
-function isFromUser(message: MessageResponse): boolean {
+export function isFromUser(message: Pick<MessageResponse, 'sender_type'>): boolean {
   const sender = message.sender_type.toLowerCase();
   return sender === 'user' || sender === 'human';
 }

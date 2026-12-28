@@ -6,7 +6,8 @@
 
 import type { MessageResponse } from '@/lib/backend-api';
 import { CONTROL_COMMAND_JSON_REGEX, isControlEnvelope, parseControlCommand } from '@/lib/control-messages';
-import { runWithOf, wasSteered, type RunSettings, type RunWith } from '@/lib/run-with';
+import { refusedModeChanges } from '@/lib/mode-refusals';
+import { isFromUser, runWithOf, wasSteered, type RunSettings, type RunWith } from '@/lib/run-with';
 
 type Setting = 'model' | 'effort' | 'mode';
 
@@ -85,16 +86,13 @@ function agentRun({ agent, model, effort }: RunSettings): RunSettings {
   return { ...(agent ? { agent } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
 }
 
-function isFromUser(message: MessageResponse): boolean {
-  const sender = message.sender_type.toLowerCase();
-  return sender === 'user' || sender === 'human';
-}
-
 /** `messages` in the order the chat shows them. */
 export function readSettingChanges(messages: readonly MessageResponse[]): SettingChanges {
   const lines = new Map<string, SettingChange>();
   const hidden = new Set<string>();
   const unconfirmed = new Set<Setting>();
+  const refused = refusedModeChanges(messages);
+  let lastRefusal: { asked: string; kept: string | undefined } | null = null;
   // Changes with nothing said between them share one line, drawn at the first.
   let lineAt: string | null = null;
   let steeredIn = NOTHING;
@@ -141,8 +139,15 @@ export function readSettingChanges(messages: readonly MessageResponse[]): Settin
     const control = settingControl(message);
     if (control) {
       hidden.add(message.id);
+      let { from } = control;
+      if (control.setting === 'mode') {
+        // A client that missed the refusal says it replaced the refused mode.
+        if (lastRefusal && from === lastRefusal.asked) from = lastRefusal.kept;
+        lastRefusal = refused.has(message.id) ? { asked: control.to, kept: from } : null;
+        if (lastRefusal) continue;
+      }
       unconfirmed.add(control.setting);
-      draw(message.id, (line) => add(line, control.setting, control.from, control.to));
+      draw(message.id, (line) => add(line, control.setting, from, control.to));
       continue;
     }
     const asked = runWithOf(message);
