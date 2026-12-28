@@ -10,9 +10,13 @@
    On web: a narrow window with the drawer shut (a phone has no rail), or a wide
    one with the sidebar collapsed. On desktop: whenever it is collapsed. */
 @custom-variant rail {
-  @media (40rem <= width < 80rem) {
-    &:is([data-sidebar][data-drawer='shut'] *) {
-      @slot;
+  /* Two queries, not one range: a range with both ends compiles to a nested
+     `not`, which browsers before Chrome 104 drop with every rule inside. */
+  @media (width >= 40rem) {
+    @media (width < 80rem) {
+      &:is([data-sidebar][data-drawer='shut'] *) {
+        @slot;
+      }
     }
   }
   @media (width >= 80rem) {
