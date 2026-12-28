@@ -43,7 +43,7 @@ Future<void> _openSheet(
             isCancelling: cancelling.contains,
             onCancel: (_) async {},
             onRevert: (_, __) async {},
-            canSteer: canSteer,
+            canSteer: () => canSteer,
             isSteering: steering.contains,
             onSteer: (id) async => steered?.add(id),
           ),
@@ -75,6 +75,18 @@ void main() {
     expect(find.text('done'), findsOneWidget);
     expect(find.byIcon(_revertIcon), findsNothing);
     expect(find.byIcon(_cancelIcon), findsOneWidget);
+  });
+
+  testWidgets("a message that brings another agent in names it, and can't be steered into this one", (tester) async {
+    await _openSheet(
+      tester,
+      items: const [QueuedMessageEntry(id: 'm1', text: 'review it', forAgent: (id: 'codex', label: 'Codex')), QueuedMessageEntry(id: 'm2', text: 'and this')],
+      revision: ValueNotifier(0),
+      canSteer: true,
+    );
+    expect(find.text('Codex'), findsOneWidget);
+    expect(find.byIcon(_steerIcon), findsOneWidget);
+    expect(find.byIcon(_revertIcon), findsNWidgets(2));
   });
 
   group('QueuedMessagesBar', () {

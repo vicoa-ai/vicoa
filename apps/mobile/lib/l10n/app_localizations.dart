@@ -554,12 +554,6 @@ abstract class AppLocalizations {
   /// **'Add to chat'**
   String get agentChatAddToChat;
 
-  /// No description provided for @agentChatAgentMode.
-  ///
-  /// In en, this message translates to:
-  /// **'Agent Mode'**
-  String get agentChatAgentMode;
-
   /// No description provided for @agentChatCancelQueuedMessageTooltip.
   ///
   /// In en, this message translates to:
@@ -655,12 +649,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No messages to share'**
   String get agentChatNoMessagesToShare;
-
-  /// No description provided for @agentChatPermissionMode.
-  ///
-  /// In en, this message translates to:
-  /// **'Permission Mode'**
-  String get agentChatPermissionMode;
 
   /// No description provided for @agentChatPinFailed.
   ///
@@ -800,24 +788,6 @@ abstract class AppLocalizations {
   /// **'Starting your session'**
   String get agentChatStartingYourSession;
 
-  /// No description provided for @agentChatThinking.
-  ///
-  /// In en, this message translates to:
-  /// **'Thinking'**
-  String get agentChatThinking;
-
-  /// No description provided for @agentChatThinkingOff.
-  ///
-  /// In en, this message translates to:
-  /// **'Off'**
-  String get agentChatThinkingOff;
-
-  /// No description provided for @agentChatThinkingOn.
-  ///
-  /// In en, this message translates to:
-  /// **'On'**
-  String get agentChatThinkingOn;
-
   /// No description provided for @agentChatTranscribing.
   ///
   /// In en, this message translates to:
@@ -866,12 +836,6 @@ abstract class AppLocalizations {
   /// **'You can view this session. Only its owner and editors can send messages.'**
   String get agentChatReadOnly;
 
-  /// No description provided for @agentConfigAgent.
-  ///
-  /// In en, this message translates to:
-  /// **'Agent'**
-  String get agentConfigAgent;
-
   /// No description provided for @agentConfigEffort.
   ///
   /// In en, this message translates to:
@@ -889,12 +853,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Mode'**
   String get agentConfigMode;
-
-  /// No description provided for @agentConfigModel.
-  ///
-  /// In en, this message translates to:
-  /// **'Model'**
-  String get agentConfigModel;
 
   /// No description provided for @agentConfigMyAgents.
   ///
@@ -932,71 +890,65 @@ abstract class AppLocalizations {
   /// **' to use it.'**
   String get agentConfigNotInstalledSuffix;
 
-  /// No description provided for @agentConfigPanelAgent.
-  ///
-  /// In en, this message translates to:
-  /// **'Agent'**
-  String get agentConfigPanelAgent;
-
-  /// No description provided for @agentConfigPanelMode.
-  ///
-  /// In en, this message translates to:
-  /// **'Mode'**
-  String get agentConfigPanelMode;
-
-  /// No description provided for @agentConfigPanelModel.
-  ///
-  /// In en, this message translates to:
-  /// **'Model'**
-  String get agentConfigPanelModel;
-
-  /// No description provided for @agentConfigPanelPermission.
-  ///
-  /// In en, this message translates to:
-  /// **'Permission'**
-  String get agentConfigPanelPermission;
-
-  /// No description provided for @agentConfigPanelReasoning.
-  ///
-  /// In en, this message translates to:
-  /// **'Reasoning'**
-  String get agentConfigPanelReasoning;
-
-  /// No description provided for @agentConfigPanelThinking.
-  ///
-  /// In en, this message translates to:
-  /// **'Thinking'**
-  String get agentConfigPanelThinking;
-
-  /// No description provided for @agentConfigPanelUnknownAgent.
-  ///
-  /// In en, this message translates to:
-  /// **'Unknown agent — update the app to configure this.'**
-  String get agentConfigPanelUnknownAgent;
-
   /// No description provided for @agentConfigPermission.
   ///
   /// In en, this message translates to:
   /// **'Permission'**
   String get agentConfigPermission;
 
-  /// No description provided for @agentConfigReasoningEffort.
+  /// No description provided for @agentPickerTitle.
   ///
   /// In en, this message translates to:
-  /// **'Reasoning Effort'**
-  String get agentConfigReasoningEffort;
+  /// **'Agent, model and effort'**
+  String get agentPickerTitle;
 
-  /// No description provided for @agentConfigThinkingEffort.
+  /// No description provided for @agentPickerSearch.
   ///
   /// In en, this message translates to:
-  /// **'Thinking Effort'**
-  String get agentConfigThinkingEffort;
+  /// **'Search models'**
+  String get agentPickerSearch;
 
-  /// No description provided for @agentConfigUnknownAgent.
+  /// No description provided for @agentPickerSearchWithAgents.
   ///
   /// In en, this message translates to:
-  /// **'Unknown agent — update the app to configure this.'**
-  String get agentConfigUnknownAgent;
+  /// **'Search agents and models'**
+  String get agentPickerSearchWithAgents;
+
+  /// No description provided for @agentPickerCloseSearch.
+  ///
+  /// In en, this message translates to:
+  /// **'Close search'**
+  String get agentPickerCloseSearch;
+
+  /// No description provided for @agentPickerNoModelMatch.
+  ///
+  /// In en, this message translates to:
+  /// **'No models match'**
+  String get agentPickerNoModelMatch;
+
+  /// No description provided for @agentPickerNothingMatches.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing matches'**
+  String get agentPickerNothingMatches;
+
+  /// No description provided for @agentPickerOwnModel.
+  ///
+  /// In en, this message translates to:
+  /// **'Picks its own model'**
+  String get agentPickerOwnModel;
+
+  /// No description provided for @agentPickerNoSavedAgent.
+  ///
+  /// In en, this message translates to:
+  /// **'None'**
+  String get agentPickerNoSavedAgent;
+
+  /// No description provided for @agentPickerOwnerOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Only the session\'s owner can change this.'**
+  String get agentPickerOwnerOnly;
 
   /// No description provided for @appLanguageTitle.
   ///
@@ -1292,11 +1244,35 @@ abstract class AppLocalizations {
   /// **'Your computer is offline. Bring it back online to send messages.'**
   String get chatInputMachineOffline;
 
-  /// No description provided for @chatInputModelConfig.
+  /// No description provided for @chatChangeEffort.
   ///
   /// In en, this message translates to:
-  /// **'Model Config'**
-  String get chatInputModelConfig;
+  /// **'Effort {effort}'**
+  String chatChangeEffort(String effort);
+
+  /// No description provided for @chatChangeEffortSet.
+  ///
+  /// In en, this message translates to:
+  /// **'Effort set to {effort}'**
+  String chatChangeEffortSet(String effort);
+
+  /// No description provided for @chatChangeFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t change the setting. Check your connection and try again.'**
+  String get chatChangeFailed;
+
+  /// No description provided for @chatChangeStarting.
+  ///
+  /// In en, this message translates to:
+  /// **'Starting'**
+  String get chatChangeStarting;
+
+  /// No description provided for @chatChangeSwitchedTo.
+  ///
+  /// In en, this message translates to:
+  /// **'Switched to {name}'**
+  String chatChangeSwitchedTo(String name);
 
   /// No description provided for @chatInputOpenWebPreview.
   ///
@@ -1321,12 +1297,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Searching…'**
   String get chatInputReferencesSearching;
-
-  /// No description provided for @chatInputSessionConfig.
-  ///
-  /// In en, this message translates to:
-  /// **'Session Config'**
-  String get chatInputSessionConfig;
 
   /// No description provided for @chatInputSendToResumeArchived.
   ///

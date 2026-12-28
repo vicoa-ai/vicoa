@@ -17,6 +17,7 @@ import '/custom_code/utils/worktree_selection.dart';
 import '/pages/agent_chat/components/pending_attachment.dart';
 import '/pages/agent_chat/components/voice_dictation_bar.dart';
 import '/pages/agent_chat/voice_transcription_provider.dart';
+import 'last_used_configs.dart';
 import 'new_session_widget.dart' show NewSessionWidget;
 import 'package:audio_waveforms/audio_waveforms.dart';
 import 'package:file_picker/file_picker.dart';
@@ -236,7 +237,6 @@ class NewSessionModel extends FlutterFlowModel<NewSessionWidget>
 
   // Per-agent catalog + selection state (plan §7.3). Loaded SWR-style on
   // sheet open; the baked-in fallback keeps the sheet renderable offline.
-  static const String _persistenceKey = 'vicoa:last-remote-session-selection-v2';
   static const String _legacyPersistenceKey = 'vicoa:last-remote-session-selection';
   // Agents a daemon lists without a session (`refresh-agent-models`); the rest
   // (the ACP agents) need [_maybeProbeAgent] to show their own lists.
@@ -298,8 +298,6 @@ class NewSessionModel extends FlutterFlowModel<NewSessionWidget>
   /// or only on another machine) is remembered all the same. What the card
   /// shows and a spawn sends is [sessionConfig], worked out from it.
   final Map<String, SessionConfig> _perAgentConfigs = {};
-
-  Map<String, SessionConfig> get storedConfigs => Map.unmodifiable(_perAgentConfigs);
 
   SessionConfig storedConfigFor(String agentId) => _perAgentConfigs[agentId] ?? SessionConfig(agent: agentId);
 
@@ -500,7 +498,7 @@ class NewSessionModel extends FlutterFlowModel<NewSessionWidget>
   Future<void> _restorePersistedSelection() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      String? rawV2 = prefs.getString(_persistenceKey);
+      String? rawV2 = prefs.getString(kNewSessionSelectionKey);
       if (rawV2 == null) {
         // Silent v1 → v2 migration (plan §3.5). v1 only stored {machineId, agent}.
         final rawV1 = prefs.getString(_legacyPersistenceKey);
@@ -512,7 +510,7 @@ class NewSessionModel extends FlutterFlowModel<NewSessionWidget>
               'lastAgent': v1['agent'],
               'perAgent': const <String, dynamic>{},
             };
-            await prefs.setString(_persistenceKey, json.encode(migrated));
+            await prefs.setString(kNewSessionSelectionKey, json.encode(migrated));
             await prefs.remove(_legacyPersistenceKey);
             rawV2 = json.encode(migrated);
           } catch (_) {
@@ -529,14 +527,7 @@ class NewSessionModel extends FlutterFlowModel<NewSessionWidget>
       // As stored: reconciling here, against the baked-in catalog, would drop
       // every model only a machine's list names (and the next save would make
       // that permanent). [sessionConfig] works out what to show from it.
-      final perAgent = decoded['perAgent'] as Map<String, dynamic>?;
-      if (perAgent != null) {
-        perAgent.forEach((agentId, raw) {
-          if (raw is Map) {
-            _perAgentConfigs[agentId] = SessionConfig.fromJson({...Map<String, dynamic>.from(raw), 'agent': agentId});
-          }
-        });
-      }
+      _perAgentConfigs.addAll(configsPerAgent(decoded['perAgent']));
       onStateChanged?.call();
       unawaited(loadSlashCommands());
     } catch (e) {
@@ -558,7 +549,7 @@ class NewSessionModel extends FlutterFlowModel<NewSessionWidget>
     if (catalog != null) payload['catalogVersion'] = catalog.version;
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_persistenceKey, json.encode(payload));
+      await prefs.setString(kNewSessionSelectionKey, json.encode(payload));
     } catch (e) {
       debugPrint('NewSession: persist failed: $e');
     }

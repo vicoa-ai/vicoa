@@ -8,15 +8,19 @@ import 'dart:async';
 
 import '/backend/posthog/posthog_analytics.dart';
 
+/// [runWith] is the agent, model and effort the message asks to run with
+/// (`message_metadata.run_with`).
 Future<dynamic> apiChatWithAgent(
   String instanceId,
   String message, {
   List<String> attachmentIds = const [],
+  Map<String, dynamic>? runWith,
 }) async {
   try {
     final body = {
       'content': message,
       if (attachmentIds.isNotEmpty) 'attachment_ids': attachmentIds,
+      if (runWith != null) 'run_with': runWith,
     };
 
     final result = await vicoaApiRequest('post', '/api/v1/agent-instances/$instanceId/messages', body);
