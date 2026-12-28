@@ -8,6 +8,7 @@ import {
   SessionActionsMenu,
   buildSessionActions,
 } from '@/components/dashboard/session-actions-menu';
+import { ShowMoreRow } from '@/components/dashboard/show-more-row';
 import { RollupMarks } from '@/components/dashboard/workspace-rollup-mark';
 import { buttonVariants } from '@/components/ui/button';
 import { Collapse } from '@/components/ui/collapse';
@@ -127,14 +128,14 @@ export function SidebarAgents({
             </Collapse>
           ))}
           {(hidden.length > 0 || (showsAll && rest.length > 0)) && (
-            <button
-              type="button"
-              onClick={() => setShowsAll(!showsAll)}
-              className="group/label flex w-full cursor-pointer items-center justify-between py-1 pl-[31px] pr-2 text-left text-[11px] text-muted-foreground/70 transition-colors hover:text-foreground"
+            <ShowMoreRow
+              under="agent"
+              hiddenCount={hidden.length}
+              open={showsAll}
+              onToggle={() => setShowsAll(!showsAll)}
             >
-              {showsAll ? 'Show less' : `Show ${hidden.length} more`}
               <Marks sessions={hidden.flatMap(chatAndSessions)} now={now} />
-            </button>
+            </ShowMoreRow>
           )}
         </div>
       )}</Collapse>
