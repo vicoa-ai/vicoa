@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from backend.auth.dependencies import get_current_user
 from backend.main import app
-from shared.database import Task, TaskDispatch, Team, TeamMember
+from shared.database import Project, Task, TaskDispatch, Team, TeamMember
 from shared.database.agent_chats import ensure_chat
 from shared.database.agent_documents import (
     KEPT_REVISIONS,
@@ -409,6 +409,29 @@ class TestTellingARunningChat:
             {},
         ]
 
+    def test_the_project_it_works_on(
+        self, authenticated_client, test_db, test_user, scout, open_chat, say
+    ):
+        project = Project(user_id=test_user.id, name="site")
+        test_db.add(project)
+        test_db.commit()
+        chat = open_chat(test_user, scout)
+        assert say(chat, "hi") == {}
+
+        def give(project_id: UUID | None) -> dict[str, object]:
+            saved = authenticated_client.patch(
+                f"/api/v1/agents/{scout.id}",
+                json={"default_project_id": str(project_id) if project_id else None},
+            )
+            assert saved.status_code == 200
+            return say(chat, "go on")
+
+        assert [give(project.id), give(project.id), give(None)] == [
+            {"new_instructions": True},
+            {},
+            {"new_instructions": True},
+        ]
+
     @pytest.mark.parametrize(
         "content",
         ["/compact", 'Stop {"type": "control", "setting": "interrupt"}'],
@@ -615,6 +638,23 @@ def test_history_of_one_agent(
         started.id,
         in_turn.id,
     }
+
+
+def test_only_a_project_the_caller_has(as_user, test_db, test_user, other, scout):
+    theirs = Project(user_id=other.id, name="secret")
+    test_db.add(theirs)
+    test_db.commit()
+    client = as_user(test_user)
+    given = {"default_project_id": str(theirs.id)}
+
+    assert [
+        client.post(
+            "/api/v1/agents", json={"name": "Spy", "agent": "claude", **given}
+        ).status_code,
+        client.patch(f"/api/v1/agents/{scout.id}", json=given).status_code,
+    ] == [404, 404]
+    test_db.refresh(scout)
+    assert scout.default_project_id is None
 
 
 def test_character_is_kept(authenticated_client):

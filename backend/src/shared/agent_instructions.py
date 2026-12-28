@@ -9,6 +9,7 @@ one to its memory (`NEW_MEMORY_SINCE`). In order:
 * its instructions, which its owner sets;
 * in its chat with a person: that this is where they talk, and what goes on in
   sessions of its own; in a scheduled run: to report to that chat;
+* in both, the project it was given, if any;
 * its memory, and how it keeps both up to date.
 """
 
@@ -16,14 +17,16 @@ from __future__ import annotations
 
 from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from shared.access import can_edit_agent
+from shared.access import can_edit_agent, visible_project_select
 from shared.agent_document import line_changes, under_headings
 from shared.database.agent_chat_models import AgentChat
 from shared.database.agent_chats import agent_home, chat_session, find_chat
 from shared.database.agent_documents import MEMORY
 from shared.database.agent_profile_models import AgentProfile
+from shared.database.task_models import Project, ProjectDirectory
 from shared.started_session_prompt import join_instructions
 
 INSTRUCTIONS = """\
@@ -54,7 +57,8 @@ which they come back to: write to someone who knows you, and briefly.
 memory go along, what was said here doesn't.
 - Keep this chat light. Answer, look things up and decide here. Work that \
 changes code, or takes more than a few minutes, goes into a session of its own \
-in the project's folder:
+in the project's folder (`vicoa project ls` lists the user's projects, `vicoa \
+project get <name>` shows where one is):
 
   vicoa session start --dir <folder> --prompt - <<'EOF'
   everything the session needs to know, since it can't see this chat
@@ -106,6 +110,22 @@ goes to your chat with them:
 chat.
 - When nothing is left to do here, close this session with `vicoa session \
 archive "$VICOA_AGENT_INSTANCE_ID"`.\
+"""
+
+PROJECT_BRIEF = """\
+## Your project
+
+You work on {name}. {where}
+
+Unless the user names another project, that is where work on code goes: the \
+sessions you start, and the automations whose runs need its files.\
+"""
+
+_ONE_FOLDER = "It is in {folder}."
+_FOLDERS = "It is in:\n\n{folders}"
+_NO_FOLDER = """\
+Vicoa doesn't know its folder, so ask the user where it is before you start work \
+on it.\
 """
 
 MEMORY_BRIEF = """\
@@ -207,6 +227,38 @@ def _chat_brief(profile: AgentProfile, chat: AgentChat, *, opens: bool) -> str:
     )
 
 
+def _project_brief(db: Session, user_id: UUID, profile: AgentProfile) -> str | None:
+    """Nothing for someone who can't see the project: a team's agent may be given
+    one that only some of the team have."""
+    project = db.scalar(
+        select(Project).where(
+            Project.id == profile.default_project_id,
+            Project.id.in_(visible_project_select(user_id)),
+        )
+    )
+    if project is None:
+        return None
+    checkouts = db.scalars(
+        select(ProjectDirectory)
+        .where(
+            ProjectDirectory.project_id == project.id,
+            ProjectDirectory.user_id == user_id,
+        )
+        .order_by(ProjectDirectory.created_at)
+    ).all()
+    folders = [
+        f"{checkout.local_path} on {checkout.machine_name or 'a computer of theirs'}"
+        for checkout in checkouts
+    ]
+    if not folders:
+        where = _NO_FOLDER
+    elif len(folders) == 1:
+        where = _ONE_FOLDER.format(folder=folders[0])
+    else:
+        where = _FOLDERS.format(folders="\n".join(f"- {folder}" for folder in folders))
+    return PROJECT_BRIEF.format(name=project.name, where=where)
+
+
 def _memory_brief(content: str) -> str:
     text = content.strip()
     return MEMORY_BRIEF.format(
@@ -275,6 +327,7 @@ def agent_instructions(
             SCHEDULED_RUN_BRIEF
             if scheduled and chat is not None and chat_session(db, chat) is not None
             else None,
+            _project_brief(db, user_id, profile) if is_chat or scheduled else None,
             _memory_brief(MEMORY.read(db, profile.id).content),
             KEEP_BRIEF.format(
                 instructions=KEEP_INSTRUCTIONS if may_rewrite else "",

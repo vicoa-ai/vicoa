@@ -29,6 +29,7 @@ from sqlalchemy.orm import Session
 from shared import access
 from shared.agent_document import join_paragraphs, with_opening
 from shared.agent_profile_resolution import usable_profile_filter
+from shared.database.agent_chats import tell_chats_again
 from shared.database.agent_documents import INSTRUCTIONS, DocumentAuthor
 from shared.database.agent_profile_models import AgentProfile
 
@@ -138,6 +139,7 @@ def update_agent_profile(
 ) -> AgentProfile:
     """An agent's chat goes by the agent's name, so a new name renames it too, and
     archiving the agent archives its chat."""
+    project = profile.default_project_id
     texts = {
         key: updates[key] for key in ("description", "system_prompt") if key in updates
     }
@@ -146,6 +148,8 @@ def update_agent_profile(
             setattr(profile, key, value)
     if texts:
         _write_instructions(db, user_id, profile, texts)
+    if profile.default_project_id != project:
+        tell_chats_again(db, profile.id)
     if "name" in updates:
         for session in chat_sessions(db, profile.id):
             session.name = profile.name

@@ -98,6 +98,7 @@ from vicoa.cli_shim import path_with_own_command
 from vicoa.constants import HOSTED_API_URL
 from vicoa.machine_fingerprint import compute_stable_machine_id, hardware_id_hash
 from vicoa.sdk.exceptions import AuthenticationError, MachineLimitReached
+from vicoa.agent_homes import in_agent_home
 from vicoa.agent_install import (
     MANAGED_AGENTS,
     SELF_UPDATE_OFF,
@@ -3993,8 +3994,13 @@ class MachineDaemon:
         if self._fatal_auth.is_set():
             return {"skipped": "auth"}
         expanded_directory = os.path.expanduser(directory.strip())
+        # A saved agent's own folder is made for its first chat.
+        if in_agent_home(expanded_directory):
+            os.makedirs(expanded_directory, exist_ok=True)
         if not os.path.isdir(expanded_directory):
             return {"skipped": "directory"}
+        title = params.get("title")
+        session_title = title.strip() if isinstance(title, str) else None
 
         key = self._standby_key_for(expanded_directory, agent, metadata)
         if self._prewarm.refresh(key) is not None:
@@ -4017,7 +4023,7 @@ class MachineDaemon:
             process = self._launch_session_process(
                 command,
                 cwd=expanded_directory,
-                env=self._session_env(agent, session_id),
+                env=self._session_env(agent, session_id, session_title),
                 session_id=session_id,
                 stdin_pipe=True,
             )

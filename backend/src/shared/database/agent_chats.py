@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from uuid import UUID
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -27,6 +27,8 @@ from .enums import AgentStatus
 from .models import AgentInstance
 
 _HOME_NAME_MAX = 40
+#: No version of an agent's instructions has this number.
+_NOT_TOLD = -1
 _HOME_PATH = re.compile(r"(?:^|/)vicoa/agents/(?P<name>[^/]+)(?:/|$)")
 
 
@@ -178,6 +180,16 @@ def take_chat_news(db: Session, user_id: UUID, session_id: UUID) -> ChatNews:
     chat.instructions_told = instructions
     chat.memory_told = memory
     return news
+
+
+def tell_chats_again(db: Session, agent_profile_id: UUID) -> None:
+    """Something the agent is told beside its instructions changed: the person's
+    next message brings all of it."""
+    db.execute(
+        update(AgentChat)
+        .where(AgentChat.agent_profile_id == agent_profile_id)
+        .values(instructions_told=_NOT_TOLD)
+    )
 
 
 def knows_own_change(chat: AgentChat, document: AgentDocument, revision: int) -> None:

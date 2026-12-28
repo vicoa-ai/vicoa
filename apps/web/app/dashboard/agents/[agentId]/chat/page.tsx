@@ -18,12 +18,14 @@ import { DesktopWindowControlsSpacer } from '@/components/desktop/window-chrome'
 import { Button } from '@/components/ui/button';
 import { PrincipalAvatar } from '@/components/ui/principal-avatar';
 import { SidePanelButton } from '@/components/workspace/layout-view';
+import { loadWorkspace } from '@/components/workspace/load-workspace';
 import { PagePanel, useAgentPagePanel } from '@/components/workspace/page-panel';
 import { machineForAgent } from '@/lib/agent-chat';
 import { AGENT_PANEL, NEW_CHAT_PARAM, PANEL_PARAM, agentChatPath, agentSettingsPath } from '@/lib/agent-chat-paths';
 import { DRAG_REGION, NO_DRAG } from '@/lib/app-region';
 import type { AgentProfile } from '@/lib/backend-api';
 import { useLaneGlide } from '@/components/chat-view/use-lane-glide';
+import { useIsFirstSending } from '@/lib/first-send';
 import { recordLoadFailure } from '@/lib/load-failure';
 import { SUMMARY_CHAT_LANE } from '@/lib/session-summary';
 import { agentPrincipal, loadAgentProfiles, useAgentProfiles } from '@/lib/use-agent-profiles';
@@ -150,10 +152,17 @@ function NewAgentChat({
     },
     [replaces, router],
   );
+  const draftKey = `agent-chat:${profile.id}`;
+  // The chat can also begin on another device. One that begins here opens once
+  // it is loaded, not as soon as the agent has it.
+  const isSending = useIsFirstSending(draftKey);
   const chatId = profile.chat_session_id;
   useEffect(() => {
-    if (chatId && chatId !== replaces) openStarted(chatId);
-  }, [chatId, replaces, openStarted]);
+    if (chatId && chatId !== replaces && !isSending) openStarted(chatId);
+  }, [chatId, replaces, isSending, openStarted]);
+  useEffect(() => {
+    void loadWorkspace();
+  }, []);
 
   const [column, setColumn] = useState<HTMLDivElement | null>(null);
   const summary = useSessionSummary(column, true);
@@ -209,7 +218,7 @@ function NewAgentChat({
             machinesLoaded={machines !== undefined}
             beside={null}
             replaces={replaces}
-            draftKey={`agent-chat:${profile.id}`}
+            draftKey={draftKey}
             lane={lane}
             inUse={!panel.sessionInUse}
             onStarted={openStarted}

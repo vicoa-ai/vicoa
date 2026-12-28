@@ -243,6 +243,7 @@ export function ChipDropdown({
   children,
   contentClassName,
   side = 'top',
+  chevron = true,
   readOnly = false,
   control,
 }: {
@@ -254,6 +255,7 @@ export function ChipDropdown({
   /** Which side to prefer; Radix flips on collision. New-session opens up
    *  (chips sit at the screen bottom); the automation panel opens down. */
   side?: 'top' | 'bottom';
+  chevron?: boolean;
   /** A plain label: no list, no chevron. */
   readOnly?: boolean;
   control?: ChipDropdownControl;
@@ -273,7 +275,7 @@ export function ChipDropdown({
       <DropdownMenuTrigger asChild>
         <button type="button" title={title} disabled={disabled} className={CHIP_CLASS}>
           {chip}
-          <ChevronDown className="h-3 w-3 flex-shrink-0 opacity-60" />
+          {chevron && <ChevronDown className="h-3 w-3 flex-shrink-0 opacity-60" />}
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent

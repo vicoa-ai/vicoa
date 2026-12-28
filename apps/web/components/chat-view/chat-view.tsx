@@ -31,13 +31,14 @@ import { cn } from '@/lib/utils';
 import { useRevealClass } from '@/lib/hooks/use-reveal-class';
 import { WorktreeSetupBadge } from '@/components/dashboard/worktree-setup-badge';
 import { commandAgentId } from '@/lib/command-agent';
-import { resolveAgentType, vibingMessages, VibingText } from '@/components/dashboard/chat-message-item';
+import { resolveAgentType, vibingWord } from '@/components/dashboard/chat-message-item';
 import { ChatFindBar } from '@/components/dashboard/chat-find-bar';
 import { FindHighlightProvider } from '@/components/dashboard/chat-find-context';
 import { FileLinkProvider } from '@/components/dashboard/file-link-context';
 import type { WorkspaceFileLink } from '@/lib/message-links';
 import {
   buildTranscriptItems,
+  ChatTail,
   itemAgentType,
   JumpToLatestButton,
   computeTranscriptPrompts,
@@ -258,6 +259,13 @@ const REATTACH_PX = 8;
 // still followed.
 const STICK_TOLERANCE_PX = 72;
 
+/** A day, a greeting, and a message or two with their answers. */
+const FEW_ROWS = 6;
+
+const JUST_LOADED_MS = 5000;
+
+const isRunningStatus = (status: string | undefined) => status === 'STARTING' || status === 'ACTIVE';
+
 export interface ChatViewProps {
   instanceId: string;
   /** Opens a file the chat links to (a path in a message, a tool chip). Only
@@ -354,14 +362,20 @@ export function ChatView({
   // A resume is in flight, from the menu or from a send to a stopped session.
   const [isResuming, setIsResuming] = useState(false);
   const [streamEnabled] = useState(true);
-  const [isAgentThinking, setIsAgentThinking] = useState(() => isAwaitingFirstReply(instanceId));
+  // Its agent was already at work when the chat was loaded to be opened.
+  const opensAtWorkRef = useRef<boolean | null>(null);
+  opensAtWorkRef.current ??=
+    Date.now() - (storeEntry?.lastFetchedAt ?? 0) < JUST_LOADED_MS && isRunningStatus(instance?.status);
+  const [isAgentThinking, setIsAgentThinking] = useState(
+    () => isAwaitingFirstReply(instanceId) || opensAtWorkRef.current === true,
+  );
   // The vibing row's *visibility*, debounced. `isAgentThinking` gets toggled
   // off→on by separate stream events (every agent message clears it; mode/status
   // pings clear it with nothing re-arming until the next content message), which
   // made the row blink and the list jitter. Showing is immediate; hiding waits a
   // grace window so those sub-second off-blips never remove the row — it only
   // disappears once the agent is genuinely idle.
-  const [showThinking, setShowThinking] = useState(false);
+  const [showThinking, setShowThinking] = useState(isAgentThinking);
   const hideThinkingTimerRef = useRef<number | null>(null);
   const [renameDialog, setRenameDialog] = useState<{
     open: boolean;
@@ -473,12 +487,11 @@ export function ChatView({
   const INITIAL_MESSAGE_PAGE_SIZE = 200;
   const OLDER_MESSAGE_PAGE_SIZE = 200;
 
-  // Generate a random vibing message (regenerates when messages change)
-  const vibingMessage = useMemo(() => {
-    const message = vibingMessages[Math.floor(Math.random() * vibingMessages.length)];
-    // Capitalize first letter only
-    return message.charAt(0).toUpperCase() + message.slice(1).toLowerCase() + '…';
-  }, [instance?.messages.length]);
+  // Another word per message, but not per word of a reply that streams in.
+  const vibingMessage = useMemo(
+    () => vibingWord(instance?.messages.at(-1)?.content ?? ''),
+    [instance?.messages.length],
+  );
 
   // Debounce the vibing row's hide so brief isAgentThinking off-blips (mode/
   // status pings between content messages) don't flicker the row in and out.
@@ -1024,9 +1037,9 @@ export function ChatView({
         });
         if (currentInstanceIdRef.current !== targetId) return;
         setLoadFailure(null);
-        if (detail.status === 'STARTING' || detail.status === 'ACTIVE') {
-          setIsAgentThinking(true);
-        }
+        if (isRunningStatus(detail.status)) setIsAgentThinking(true);
+        else if (opensAtWorkRef.current) setIsAgentThinking(false);
+        opensAtWorkRef.current = false;
       } catch (err) {
         const isGone = (err as { status?: number }).status === 404;
         if (isGone) forgetSession(targetId);
@@ -2826,6 +2839,31 @@ export function ChatView({
     </div>
   );
 
+  const renderRow = (item: ChatItem) => (
+    <TranscriptRow
+      item={item}
+      agentTypeName={instance.agent_type_name}
+      projectPath={projectRootPath}
+      expandedKeys={expandedToolItems}
+      onToggleExpanded={toggleTranscriptItem}
+      findActiveKey={findActiveKey}
+      onOptionClick={canAnswer ? handleOptionClick : undefined}
+      onAskUserQuestionSubmit={canAnswer ? handleAskUserQuestionSubmit : undefined}
+      onAskUserQuestionCancel={canAnswer ? handleAskUserQuestionCancel : undefined}
+      // A fork starts on the source's machine and folder — the owner's.
+      onFork={isOwner ? handleForkMessage : undefined}
+      documentActions={documentActions}
+      forkingMessageId={forkingMessageId}
+      turnCopyText={turnCopyText}
+      turnFiles={turnFiles}
+      settingNames={settingNames}
+      startingAgent={agentGone ? null : arrivingAgent}
+      spacing={rowSpacing.get(item.key)}
+      arrived={arrivedRows.has(item.key)}
+      bylines={bylines}
+    />
+  );
+
   return (
     <div className="h-full flex">
       <div
@@ -2980,30 +3018,7 @@ export function ChatView({
             // and the only height changes left are real per-message growth.
             increaseViewportBy={{ top: 3000, bottom: 1200 }}
             computeItemKey={(_, item) => item.key}
-            itemContent={(_, item) => (
-              <TranscriptRow
-                item={item}
-                agentTypeName={instance.agent_type_name}
-                projectPath={projectRootPath}
-                expandedKeys={expandedToolItems}
-                onToggleExpanded={toggleTranscriptItem}
-                findActiveKey={findActiveKey}
-                onOptionClick={canAnswer ? handleOptionClick : undefined}
-                onAskUserQuestionSubmit={canAnswer ? handleAskUserQuestionSubmit : undefined}
-                onAskUserQuestionCancel={canAnswer ? handleAskUserQuestionCancel : undefined}
-                // A fork starts on the source's machine and folder — the owner's.
-                onFork={isOwner ? handleForkMessage : undefined}
-                documentActions={documentActions}
-                forkingMessageId={forkingMessageId}
-                turnCopyText={turnCopyText}
-                turnFiles={turnFiles}
-                settingNames={settingNames}
-                startingAgent={agentGone ? null : arrivingAgent}
-                spacing={rowSpacing.get(item.key)}
-                arrived={arrivedRows.has(item.key)}
-                bylines={bylines}
-              />
-            )}
+            itemContent={(_, item) => renderRow(item)}
             context={virtuosoContext}
             components={VIRTUOSO_COMPONENTS}
           />
@@ -3031,9 +3046,25 @@ export function ChatView({
 
         {/* Holds back the paint until Virtuoso has measured and scrolled to the
            tail. Without this the list visibly seeks down through 3-4 reposition
-           steps as item heights are discovered. */}
+           steps as item heights are discovered. A chat of a few rows is drawn
+           on it meanwhile, where the list will have it, so it opens with no
+           blank. */}
         {!isViewReady && hasMessageItems && (
-          <div className="absolute inset-0 z-10 bg-background pointer-events-none" />
+          <div
+            inert
+            className="absolute inset-0 z-10 flex flex-col justify-end overflow-hidden bg-background pointer-events-none"
+          >
+            {chatItems.length <= FEW_ROWS && (
+              <>
+                {chatItems.map((item) => (
+                  <div key={item.key} style={lanePadding(chatLane)}>
+                    {renderRow(item)}
+                  </div>
+                ))}
+                <VIRTUOSO_COMPONENTS.Footer context={virtuosoContext} />
+              </>
+            )}
+          </div>
         )}
 
         <JumpToLatestButton
@@ -3305,22 +3336,9 @@ const VIRTUOSO_COMPONENTS = {
     ) : (
       <div className="h-6" />
     ),
-  // Tail spacer, and the home of the "working…" indicator. The word sits at
-  // the top of this fixed-height block (in the message column, at the offset
-  // the old inline row had), so it reads as the tail of the conversation —
-  // but because the block is the same height whether or not the word is
-  // showing, the list never grows or shrinks when the agent starts or stops.
-  // A data row did: every appear pushed the transcript up and every
-  // disappear dropped it back.
   Footer: ({ context }: { context?: TranscriptListContext }) => (
     <div style={lanePadding(context?.lane)}>
-      <div className="h-32 max-w-4xl mx-auto px-6" role="status">
-        {context?.vibing && (
-          <div className="px-4 pt-6 text-sm text-muted-foreground motion-fade-in">
-            <VibingText text={context.vibing} />
-          </div>
-        )}
-      </div>
+      <ChatTail working={context?.vibing ?? null} />
     </div>
   ),
   // Every row's wrapper. Virtuoso's own props (its data-* attributes and

@@ -18,8 +18,15 @@ from servers.api.auth import get_current_user_id
 from servers.api.routers import agent_router
 from servers.scheduler import loop, session_dispatch, task_dispatcher
 from servers.shared.db import queries
-from shared.agent_instructions import greeting
-from shared.database import Automation, AutomationRun, Project, Team, TeamMember
+from shared.agent_instructions import agent_instructions, greeting
+from shared.database import (
+    Automation,
+    AutomationRun,
+    Project,
+    ProjectDirectory,
+    Team,
+    TeamMember,
+)
 from shared.database.agent_chat_models import AgentChat
 from shared.database.agent_chats import (
     ensure_chat,
@@ -786,6 +793,73 @@ class TestItsInstructions:
         told = client.get(f"/api/v1/agent-instances/{chat.id}/instructions").json()
         assert "\nTriages issues.\n" in told["instructions"]
         assert "This is your chat with them" in told["instructions"]
+
+
+class TestItsProject:
+    @pytest.fixture
+    def site(self, test_db, user, scout) -> Project:
+        row = Project(user_id=user.id, name="site")
+        test_db.add(row)
+        test_db.flush()
+        scout.default_project_id = row.id
+        test_db.commit()
+        return row
+
+    @pytest.fixture
+    def check_out(self, test_db, site) -> Callable[..., None]:
+        def add(owner: User, computer: str, path: str) -> None:
+            machine = Machine(id=uuid4(), user_id=owner.id, display_name=computer)
+            test_db.add(machine)
+            test_db.flush()
+            test_db.add(
+                ProjectDirectory(
+                    project_id=site.id,
+                    machine_id=machine.id,
+                    user_id=owner.id,
+                    local_path=path,
+                )
+            )
+            test_db.commit()
+
+        return add
+
+    async def test_a_new_chat_is_told_where_it_is(self, user, scout, daemon, check_out):
+        check_out(user, "desk", "/code/site")
+
+        await _spawn(user, {"agent_chat": True, "agent_profile_id": str(scout.id)})
+
+        [call] = daemon.calls
+        assert call["directory"] == "~/vicoa/agents/scout"
+        told = call["metadata"]["system_prompt"]
+        assert "You work on site. It is in /code/site on desk.\n" in told
+
+    def test_on_several_computers(self, test_db, user, scout, chat, check_out):
+        check_out(user, "desk", "/code/site")
+        check_out(user, "laptop", "/src/site")
+        told = agent_instructions(test_db, user.id, scout, session_id=chat.id)
+        assert "\n- /code/site on desk\n- /src/site on laptop\n" in told
+
+    def test_in_no_known_folder(self, test_db, user, scout, chat, site):
+        told = agent_instructions(test_db, user.id, scout, session_id=chat.id)
+        assert "You work on site. Vicoa doesn't know its folder" in told
+
+    def test_a_scheduled_run_knows_it_and_a_task_has_its_own(
+        self, test_db, user, scout, site
+    ):
+        assert [
+            "## Your project"
+            in agent_instructions(test_db, user.id, scout, scheduled=scheduled)
+            for scheduled in (True, False)
+        ] == [True, False]
+
+    def test_one_the_person_cannot_see_is_left_out(self, test_db, user, scout, site):
+        other = User(id=uuid4(), email="other@example.com", display_name="Other")
+        test_db.add(other)
+        test_db.flush()
+        site.user_id = other.id
+        test_db.commit()
+        told = agent_instructions(test_db, user.id, scout, scheduled=True)
+        assert "## Your project" not in told
 
 
 class TestReports:

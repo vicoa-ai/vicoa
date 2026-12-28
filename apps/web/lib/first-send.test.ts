@@ -25,7 +25,15 @@ vi.mock('@/lib/message-draft', () => ({ saveDraftForUnopenedChat: mocks.saveDraf
 vi.mock('@/lib/desktop-telemetry', () => ({ trackFirstMessageSent: vi.fn() }));
 vi.mock('@/lib/toast', () => ({ toast: { error: mocks.toastError } }));
 
-import { importAndSend, isAwaitingFirstReply, type FirstSend } from '@/lib/first-send';
+import {
+  importAndSend,
+  isAwaitingFirstReply,
+  lastSentIn,
+  loadChat,
+  sentMessage,
+  showUntilStored,
+  type FirstSend,
+} from '@/lib/first-send';
 import { getMessageStore } from '@/lib/message-store';
 import { DaemonError } from '@/lib/session-import';
 
@@ -84,5 +92,44 @@ describe('importAndSend', () => {
       'No agent on this machine. Your message is saved. Resume the session from its menu to deliver it.',
     );
     expect(mocks.saveDraftForUnopenedChat).not.toHaveBeenCalled();
+  });
+});
+
+describe('showUntilStored', () => {
+  const at = (seconds: number) => `2026-01-01T00:00:${String(seconds).padStart(2, '0')}.000Z`;
+  const row = (id: string, sender_type: string, created_at: string) => ({
+    id,
+    content: id,
+    sender_type,
+    created_at,
+    requires_user_input: false,
+  });
+  const open = async (id: string, messages: ReturnType<typeof row>[]) => {
+    mocks.getInstanceDetail.mockResolvedValue({ id, status: 'ACTIVE', messages });
+    await loadChat(id);
+  };
+  const ids = (id: string) => getMessageStore().getSnapshot(id)?.messages.map((message) => message.id);
+  const sent = { ...sentMessage('hello'), created_at: at(1) };
+
+  it('shows the message under the greeting, though this clock is behind the server', async () => {
+    await open('s1', [row('greeting', 'agent', at(30))]);
+    showUntilStored('s1', sent);
+    expect(ids('s1')).toEqual(['greeting', sent.id]);
+    expect(lastSentIn('s1')?.content).toBe('hello');
+  });
+
+  it("gives way to the server's copy, not to a second message on its way", async () => {
+    await open('s2', [row('greeting', 'agent', at(0))]);
+    showUntilStored('s2', sent);
+    getMessageStore().appendOptimistic('s2', row('optimistic-second', 'user', at(5)));
+    expect(ids('s2')).toEqual(['greeting', sent.id, 'optimistic-second']);
+    getMessageStore().appendOrMerge('s2', [row('stored', 'USER', at(2))]);
+    expect(ids('s2')).toEqual(['greeting', 'stored', 'optimistic-second']);
+  });
+
+  it('adds nothing when the server has it already', async () => {
+    await open('s3', [row('greeting', 'agent', at(0)), row('stored', 'user', at(2))]);
+    showUntilStored('s3', sent);
+    expect(ids('s3')).toEqual(['greeting', 'stored']);
   });
 });

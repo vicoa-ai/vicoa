@@ -1,15 +1,17 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { startTransition, useEffect, useMemo, useState } from 'react';
 import { ChevronRight, Laptop, Loader2, X } from 'lucide-react';
 
 import type { AgentLook } from '@/components/dashboard/agent-look-picker';
 import { AgentModelPicker } from '@/components/dashboard/agent-model-picker';
+import { AgentProjectChip, agentProjects } from '@/components/dashboard/agent-project-chip';
 import { AvatarEditor } from '@/components/dashboard/avatar-editor';
-import { ChipDropdown, SessionModeChip, TickItem } from '@/components/dashboard/session-config-dropdown';
+import { ChipDropdown, TickItem } from '@/components/dashboard/session-config-dropdown';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { PrincipalAvatarSrcProvider } from '@/components/ui/principal-avatar';
+import { TextSwap } from '@/components/ui/swap';
 import { agentAvailability, firstInstalledAgent } from '@/lib/agent-availability';
 import {
   AGENT_CATALOG_FALLBACK,
@@ -19,6 +21,7 @@ import {
 } from '@/lib/agent-catalog';
 import { agentCharacter, unusedCharacter } from '@/lib/agent-characters';
 import { machineForAgent } from '@/lib/agent-chat';
+import { onAutoMode } from '@/lib/agent-modes';
 import { getBackendAPI, refusalReason, type AgentProfile, type MachineSummary } from '@/lib/backend-api';
 import { readAvailableAgents } from '@/lib/desktop-agent-scan';
 import { useRunPicker } from '@/lib/hooks/use-run-picker';
@@ -31,6 +34,7 @@ import { toast } from '@/lib/toast';
 import { showAgentProfile, useAgentProfiles } from '@/lib/use-agent-profiles';
 import { useLocalMachineId } from '@/lib/use-is-local-machine';
 import { useMachines } from '@/lib/use-machines';
+import { useProjects } from '@/lib/use-projects';
 
 interface NewAgentDialogProps {
   open: boolean;
@@ -103,9 +107,16 @@ function NewAgentForm({
     localMachineId ?? lastUsed.lastMachineId ?? null,
     now,
   );
+  const { projects = [] } = useProjects();
+  const projectOptions = agentProjects(projects, { teamId, machineId: machine?.machine_id ?? null });
+  const [pickedProjectId, setPickedProjectId] = useState<string | null>(null);
+  const project = projectOptions.find(({ id }) => id === pickedProjectId) ?? null;
   const [pickedConfig, setPickedConfig] = useState<SessionConfig | null>(null);
-  const value = useMemo(() => pickedConfig ?? defaultConfig(lastUsed, machine), [pickedConfig, lastUsed, machine]);
-  const { config, run, modes, mode, onPickMode } = useRunPicker({ machine, value, onChange: setPickedConfig });
+  const value = useMemo(
+    () => onAutoMode(pickedConfig ?? defaultConfig(lastUsed, machine)),
+    [pickedConfig, lastUsed, machine],
+  );
+  const { config, run } = useRunPicker({ machine, value, onChange: setPickedConfig });
 
   const canCreate = !!name.trim() && !creating;
   const create = async () => {
@@ -121,6 +132,7 @@ function NewAgentForm({
         emoji,
         agent: config.agent,
         config: { ...config },
+        default_project_id: project?.id ?? null,
         ...(teamId ? { team_id: teamId } : { default_machine_id: machine?.machine_id ?? null }),
       });
       if (photo) {
@@ -132,8 +144,12 @@ function NewAgentForm({
         }
       }
       showAgentProfile(profile);
-      onClose();
-      onCreated(profile);
+      // One transition with the navigation: the dialog stays until the agent's
+      // page is there, not the page it was opened on.
+      startTransition(() => {
+        onCreated(profile);
+        onClose();
+      });
     } catch (err) {
       console.error('Failed to create agent:', err);
       toast.error("Couldn't create the agent", { description: refusalReason(err) });
@@ -241,15 +257,17 @@ function NewAgentForm({
             }
           </ChipDropdown>
         )}
-        <div className="flex max-w-[45%] shrink-0">
-          <AgentModelPicker {...run} />
-        </div>
-        <SessionModeChip permissionModes={modes} currentPermissionMode={mode} onPermissionModeChange={onPickMode} />
+        <AgentModelPicker {...run} />
+        <AgentProjectChip
+          options={projectOptions}
+          project={project}
+          onPick={(picked) => setPickedProjectId(picked?.id ?? null)}
+        />
       </div>
       <div className="flex justify-end px-5 pb-4 pt-3">
         <Button data-dialog-confirm size="sm" disabled={!canCreate} onClick={() => void create()}>
           {creating && <Loader2 className="size-3.5 animate-spin" />}
-          Create
+          <TextSwap>{creating ? 'Creating' : 'Create'}</TextSwap>
         </Button>
       </div>
     </>

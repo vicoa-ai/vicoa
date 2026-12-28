@@ -8,7 +8,7 @@ import {
   reconcileAgainst,
   type SessionConfig,
 } from '@/lib/agent-catalog';
-import { modesOf } from '@/lib/agent-modes';
+import { startModes } from '@/lib/agent-modes';
 import { configAfterPick, modeField } from '@/lib/agent-switch';
 import { getBackendAPI, type MachineSummary } from '@/lib/backend-api';
 import { NO_LISTS, useMachineAgentModels } from '@/lib/hooks/use-machine-agent-models';
@@ -66,7 +66,7 @@ export function useRunPicker({
       onPick: (pick: RunPick) => onChange(configAfterPick(config, pick, { catalog, lastUsed })),
     },
     missingAgents: missing,
-    modes: modesOf(agent, config.model).map(({ id, label }) => ({ value: id, label })),
+    modes: startModes(agent, config.model).map(({ id, label }) => ({ value: id, label })),
     mode: config[field] ?? null,
     onPickMode: (mode) => onChange({ ...config, [field]: mode }),
   };

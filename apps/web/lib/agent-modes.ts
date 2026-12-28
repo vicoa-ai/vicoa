@@ -1,4 +1,4 @@
-import type { CatalogAgent, CatalogEnumEntry } from '@/lib/agent-catalog';
+import type { CatalogAgent, CatalogEnumEntry, SessionConfig } from '@/lib/agent-catalog';
 import type { RunSettings } from '@/lib/run-with';
 
 /** How much an agent may do without being asked, by mode id. */
@@ -33,6 +33,12 @@ export function takeoverModes(agent: CatalogAgent | undefined, modelId: string |
   // agents don't take.
   if (agent?.live_permission_modes && !agent.modes?.length) return agent.permission_modes ?? [];
   return startModes(agent, modelId);
+}
+
+/** For where the mode isn't asked: auto, or once reconciled the agent's own
+ *  default where it has no such mode. Never what was picked for another run. */
+export function onAutoMode(config: SessionConfig): SessionConfig {
+  return { ...config, permission_mode: 'auto', opencode_mode: undefined };
 }
 
 /** The freest mode of `to` that allows no more than `from` did, else its strictest. */

@@ -42,7 +42,7 @@ from shared.stored_text import StoredText
 
 from ..auth.dependencies import get_current_user
 from ..db import agent_profile_queries as queries
-from ..db import collab_queries
+from ..db import collab_queries, task_queries
 from ..db.agent_chat_queries import AgentStanding, chat_sessions, standing_of
 from ..db.queries import get_agent_profile_instances
 from ..models import AgentInstanceResponse, _utc_z
@@ -302,6 +302,17 @@ def _require_team_admin(db: Session, user: User, team_id: UUID) -> None:
         ) from exc
 
 
+def _require_project(db: Session, user: User, project_id: UUID | None) -> None:
+    if (
+        project_id is not None
+        and task_queries.get_accessible_project(db, user.id, project_id, sharing=True)
+        is None
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Project not found"
+        )
+
+
 def _name_conflict(name: str | None, team_id: UUID | None) -> HTTPException:
     # The only unique constraints here are (user_id, lower(name)) among
     # personal rows and (team_id, lower(name)) among a team's, both over
@@ -355,6 +366,7 @@ def create_agent(
 ) -> AgentProfileResponse:
     if payload.team_id is not None:
         _require_team_admin(db, current_user, payload.team_id)
+    _require_project(db, current_user, payload.default_project_id)
     try:
         profile = queries.create_agent_profile(
             db,
@@ -406,6 +418,8 @@ def update_agent(
     for key in ("max_concurrent_sessions", "tidies_memory"):
         if supplied.get(key, 0) is None:
             supplied.pop(key)
+    if supplied.get("default_project_id") != profile.default_project_id:
+        _require_project(db, current_user, supplied.get("default_project_id"))
 
     # Moving between the caller's own list and a team's. Into a team needs
     # its owner/admin; out of one makes the caller the owner. The list

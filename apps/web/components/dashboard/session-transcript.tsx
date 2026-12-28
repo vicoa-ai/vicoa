@@ -36,6 +36,7 @@ import {
   DateSeparator,
   MessageItem,
   ThinkingIndicator,
+  VibingText,
   getMessageVisibleText,
   resolveAgentType,
   type UiAgentType,
@@ -638,8 +639,27 @@ export function JumpToLatestButton({
   );
 }
 
+/** The end of a chat: the word that says the agent is working, in a block that
+ *  keeps its height without it, so the list never grows or shrinks when the
+ *  agent starts or stops. */
+export function ChatTail({ working }: { working: string | null }) {
+  const [opensAtWork, setOpensAtWork] = useState(working !== null);
+  if (opensAtWork && !working) setOpensAtWork(false);
+  return (
+    <div className="h-32 max-w-4xl mx-auto px-6" role="status">
+      {working && (
+        <div className={cn('px-4 pt-6 text-sm text-muted-foreground', !opensAtWork && 'motion-fade-in')}>
+          <VibingText text={working} />
+        </div>
+      )}
+    </div>
+  );
+}
+
 interface ListContext {
   loadingOlder: boolean;
+  /** For a transcript that ends as a chat does (`ChatTail`). */
+  working?: string | null;
 }
 
 // Module-level: Virtuoso treats each entry as a component type, and an inline
@@ -653,7 +673,8 @@ const LIST_COMPONENTS = {
     ) : (
       <div className="h-6" />
     ),
-  Footer: () => <div className="h-24" />,
+  Footer: ({ context }: { context?: ListContext }) =>
+    context?.working === undefined ? <div className="h-24" /> : <ChatTail working={context.working} />,
 };
 
 // A large virtual index so prepended history can decrement it without ever
@@ -692,6 +713,8 @@ export interface SessionTranscriptProps {
   projectPath?: string | null;
   /** Show the "working…" indicator at the tail (the session is mid-turn). */
   thinking?: boolean;
+  /** Ends the list as the chat does, with this word while the agent works. */
+  working?: string | null;
   /** Where the list opens: a document reads from the top, a live session from the tail. */
   startAt?: 'top' | 'bottom';
   /** Messages too few to fill the list sit at its bottom, as in the chat. */
@@ -715,6 +738,7 @@ export function SessionTranscript({
   agentTypeName,
   projectPath = null,
   thinking = false,
+  working,
   startAt = 'top',
   alignToBottom = false,
   hasOlder = false,
@@ -775,7 +799,10 @@ export function SessionTranscript({
     prevFirstMessageIdRef.current = current;
   }, [items]);
 
-  const context = useMemo<ListContext>(() => ({ loadingOlder: hasOlder || loadingOlder }), [hasOlder, loadingOlder]);
+  const context = useMemo<ListContext>(
+    () => ({ loadingOlder: hasOlder || loadingOlder, working }),
+    [hasOlder, loadingOlder, working],
+  );
   const hasRows = hasTranscriptMessages(items);
   const scrollToBottom = useCallback(() => {
     virtuosoRef.current?.scrollToIndex({ index: 'LAST', align: 'end', behavior: 'smooth' });
@@ -794,8 +821,12 @@ export function SessionTranscript({
             data={items}
             firstItemIndex={firstItemIndex}
             className="absolute inset-0 overscroll-none [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar]:h-2 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-corner]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-(--scrollbar-thumb) [&::-webkit-scrollbar-thumb]:rounded-full"
+            // Virtuoso hides the list until it has scrolled there. One message
+            // is at the bottom without that.
             initialTopMostItemIndex={
-              startAt === 'bottom' ? { index: Math.max(0, items.length - 1), align: 'end' } : 0
+              startAt === 'bottom' && !(alignToBottom && messages.length === 1)
+                ? { index: Math.max(0, items.length - 1), align: 'end' }
+                : 0
             }
             defaultItemHeight={120}
             alignToBottom={alignToBottom}

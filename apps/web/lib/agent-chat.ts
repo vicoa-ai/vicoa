@@ -11,13 +11,17 @@ import { getInstanceDetail, postInstanceMessage } from '@/lib/agent-instance-api
 import { toSpawnMetadata, type SessionConfig } from '@/lib/agent-catalog';
 import { getBackendAPI, type AgentProfile, type MachineSummary } from '@/lib/backend-api';
 import {
+  loadChat,
   postFirstMessage,
   resumeForSentMessage,
+  sentMessage,
   setFirstSending,
+  showUntilStored,
   type FirstSend,
 } from '@/lib/first-send';
 import { saveDraftForUnopenedChat } from '@/lib/message-draft';
 import { isClosedByDesign, isMachineOnline } from '@/lib/session-liveness';
+import { getSessionPrewarmer, machineSupportsPrewarm } from '@/lib/session-prewarm';
 import { markSessionHasPrompt } from '@/lib/session-prompt-hint';
 import { toast } from '@/lib/toast';
 import { agentProfileBlockedReason, refreshAgentProfiles } from '@/lib/use-agent-profiles';
@@ -68,6 +72,25 @@ export interface AgentSend {
   send: FirstSend;
 }
 
+type AgentStart = Pick<AgentSend, 'profile' | 'config' | 'beside' | 'replaces'>;
+
+function spawnParams({ profile, config, beside, replaces }: AgentStart, prompt?: string): Record<string, unknown> {
+  return {
+    agent: config.agent,
+    metadata: toSpawnMetadata(config, prompt),
+    agent_profile_id: profile.id,
+    ...(beside === null
+      ? { agent_chat: true, ...(replaces ? { replaces_chat: replaces } : {}) }
+      : { directory: beside }),
+  };
+}
+
+/** Have the agent up by the time its first message is sent. */
+export function prewarmAgent({ machine, ...start }: AgentStart & Pick<AgentSend, 'machine'>): void {
+  if (!machineSupportsPrewarm(machine)) return;
+  getSessionPrewarmer().request(machine.machine_id, spawnParams(start));
+}
+
 /** Start the agent with a first message. Resolves to its session, or to null
  *  when it didn't start and the message should stay in the composer. */
 export async function startWithAgent({
@@ -85,14 +108,11 @@ export async function startWithAgent({
     if (blocked) throw new SpawnRefused(blocked);
     // An upload needs the session, so a message with files waits for it.
     const travelsAlong = send.files.length === 0;
-    const result = await getWsClient().callRpc(machine.machine_id, 'spawn-session', {
-      agent: config.agent,
-      metadata: toSpawnMetadata(config, travelsAlong ? send.message : undefined),
-      agent_profile_id: profile.id,
-      ...(beside === null
-        ? { agent_chat: true, ...(replaces ? { replaces_chat: replaces } : {}) }
-        : { directory: beside }),
-    });
+    const result = await getWsClient().callRpc(
+      machine.machine_id,
+      'spawn-session',
+      spawnParams({ profile, config, beside, replaces }, travelsAlong ? send.message : undefined),
+    );
     if (result.error) throw new SpawnRefused(String(result.error));
     const sessionId = String(result.agent_instance_id ?? '');
     if (!sessionId) throw new SpawnRefused("The computer didn't say which session it started.");
@@ -110,6 +130,12 @@ export async function startWithAgent({
     refreshAgentProfiles();
     if (travelsAlong && !wasOpen) noteReferences(sessionId, send.taskIds);
     else await deliver(sessionId, send, wasOpen);
+    try {
+      await loadChat(sessionId);
+      if (travelsAlong && !wasOpen) showUntilStored(sessionId, sentMessage(send.message));
+    } catch (err) {
+      console.error('Failed to load the chat before opening it:', err);
+    }
     return sessionId;
   } catch (err) {
     console.error('Failed to start an agent session:', err);

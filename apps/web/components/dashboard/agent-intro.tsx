@@ -6,19 +6,19 @@ import { useRouter } from 'next/navigation';
 import { ChatInput, type ChatInputHandle } from '@/components/chat-input';
 import { ComposerDropOverlay, useComposerDropZone } from '@/components/composer-drop-zone';
 import { AgentPausedNotice } from '@/components/dashboard/agent-paused-notice';
-import { resolveAgentType } from '@/components/dashboard/chat-message-item';
+import { resolveAgentType, vibingWord } from '@/components/dashboard/chat-message-item';
 import { SessionTranscript } from '@/components/dashboard/session-transcript';
 import { PrincipalAvatar } from '@/components/ui/principal-avatar';
 import { providerSetupHref } from '@/lib/agent-availability';
 import type { SessionConfig } from '@/lib/agent-catalog';
-import { startWithAgent } from '@/lib/agent-chat';
+import { prewarmAgent, startWithAgent } from '@/lib/agent-chat';
 import type { AgentProfile, MachineSummary, MessageResponse } from '@/lib/backend-api';
 import {
   clearAnnotationHandoff,
   loadAnnotationHandoff,
   saveSessionAnnotations,
 } from '@/lib/chat-annotations';
-import { useIsFirstSending, type FirstSend } from '@/lib/first-send';
+import { lastSentIn, sentMessage, useIsFirstSending, type FirstSend } from '@/lib/first-send';
 import { useRunPicker } from '@/lib/hooks/use-run-picker';
 import { useNow } from '@/lib/hooks/use-session-liveness';
 import { loadPickedConfig, savePickedConfig } from '@/lib/picked-config';
@@ -56,7 +56,9 @@ export function AgentIntro({
   const router = useRouter();
   const now = useNow();
   const online = isMachineOnline(machine, now);
-  const isSending = useIsFirstSending(draftKey);
+  // The first message, from the moment it is sent. It stays while its chat opens.
+  const [sent, setSent] = useState<MessageResponse | null>(null);
+  const isSending = useIsFirstSending(draftKey) || sent !== null;
   const blocked = machine && agentProfileBlockedReason(profile, machine);
   const canSend = online && !blocked;
 
@@ -92,6 +94,8 @@ export function AgentIntro({
   }, []);
   const send = async (first: FirstSend): Promise<boolean> => {
     if (!machine) return false;
+    // Files go up once there is a session, and their message with them.
+    if (first.files.length === 0) setSent(sentMessage(first.message));
     const sessionId = await startWithAgent({
       profile,
       config,
@@ -102,10 +106,16 @@ export function AgentIntro({
       send: first,
     });
     if (sessionId) savePickedConfig(draftKey, null);
+    setSent((shown) => (sessionId ? (shown ?? lastSentIn(sessionId)) : null));
     // Whoever has moved on by now stays where they are.
     if (sessionId && mounted.current) onStarted(sessionId);
     return sessionId !== null;
   };
+
+  const canPrewarm = canSend && !isSending;
+  const prewarm = useCallback(() => {
+    if (machine && canPrewarm) prewarmAgent({ profile, config, machine, beside, replaces });
+  }, [canPrewarm, profile, config, machine, beside, replaces]);
 
   const inputRef = useRef<ChatInputHandle>(null);
   const drop = useComposerDropZone({
@@ -129,7 +139,11 @@ export function AgentIntro({
         className="relative flex min-h-0 flex-1 flex-col"
         style={lane ? { marginLeft: lane.left, marginRight: lane.right } : undefined}
       >
-        {beside === null ? <Greeting profile={profile} /> : <Identity profile={profile} />}
+        {beside !== null && !sent ? (
+          <Identity profile={profile} />
+        ) : (
+          <Opening profile={profile} greets={beside === null} sent={sent} />
+        )}
       </div>
       <div
         className="flex-shrink-0 p-4"
@@ -142,6 +156,8 @@ export function AgentIntro({
             windowInputs={inUse}
             canSendMessage={canSend}
             onFirstSend={send}
+            onDraft={prewarm}
+            shownAsSent={sent !== null}
             isSending={isSending}
             draftKey={draftKey}
             agentType={resolveAgentType(config.agent)}
@@ -169,24 +185,39 @@ export function AgentIntro({
   );
 }
 
-/** What the server puts at the top of the chat once it begins, already said. */
-function Greeting({ profile }: { profile: AgentProfile }) {
-  const { greeting } = profile;
-  const [saidAt] = useState(() => new Date().toISOString());
-  const messages = useMemo<MessageResponse[]>(
-    () => [
-      {
-        id: 'greeting',
-        content: greeting ?? '',
-        sender_type: 'agent',
-        created_at: saidAt,
-        requires_user_input: false,
-      },
-    ],
-    [greeting, saidAt],
+/** The chat as it will open: what the server puts at its top, already said,
+ *  and the first message once it is sent. */
+function Opening({
+  profile,
+  greets,
+  sent,
+}: {
+  profile: AgentProfile;
+  greets: boolean;
+  sent: MessageResponse | null;
+}) {
+  const greeting = greets ? profile.greeting : null;
+  const [openedAt] = useState(() => new Date().toISOString());
+  const messages = useMemo<MessageResponse[]>(() => {
+    const said = greeting && {
+      id: 'greeting',
+      content: greeting,
+      sender_type: 'agent',
+      created_at: sent?.created_at ?? openedAt,
+      requires_user_input: false,
+    };
+    return [...(said ? [said] : []), ...(sent ? [sent] : [])];
+  }, [greeting, openedAt, sent]);
+  if (messages.length === 0) return null;
+  return (
+    <SessionTranscript
+      messages={messages}
+      agentTypeName={profile.agent}
+      working={sent && vibingWord(sent.content)}
+      startAt="bottom"
+      alignToBottom
+    />
   );
-  if (!greeting) return null;
-  return <SessionTranscript messages={messages} agentTypeName={profile.agent} startAt="bottom" alignToBottom />;
 }
 
 function Identity({ profile }: { profile: AgentProfile }) {

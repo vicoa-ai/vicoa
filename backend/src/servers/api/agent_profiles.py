@@ -32,6 +32,7 @@ from backend.api.agent_profiles import (
     to_response,
 )
 from backend.db import agent_profile_queries as queries
+from backend.db.task_queries import get_accessible_project
 from shared.agent_catalog import normalize_session_config
 from shared.database.agent_documents import DocumentFull
 from shared.database.session import get_db
@@ -50,6 +51,16 @@ def _user_uuid(user_id: str) -> UUID:
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Token subject is not a valid user id",
         ) from exc
+
+
+def _require_project(db: Session, user_id: UUID, project_id: UUID | None) -> None:
+    if (
+        project_id is not None
+        and get_accessible_project(db, user_id, project_id) is None
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Project not found"
+        )
 
 
 @agent_profile_router.get("/agents", response_model=list[AgentProfileResponse])
@@ -75,6 +86,7 @@ def create_agent(
     db: Session = Depends(get_db),
 ) -> AgentProfileResponse:
     uid = _user_uuid(user_id)
+    _require_project(db, uid, payload.default_project_id)
     try:
         profile = queries.create_agent_profile(
             db,
@@ -128,6 +140,8 @@ def update_agent(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Moving an agent into a team's list isn't supported here. Use the Vicoa app.",
         )
+    if supplied.get("default_project_id") != profile.default_project_id:
+        _require_project(db, uid, supplied.get("default_project_id"))
     next_agent = supplied.get("agent", profile.agent)
     if "config" in supplied or "agent" in supplied:
         supplied["config"] = normalize_session_config(

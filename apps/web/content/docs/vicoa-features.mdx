@@ -145,17 +145,19 @@ Agents are in the sidebar of the web app and the desktop app. The phone app does
 
 ### Create One
 
-Click **+** next to **Agents** in the sidebar, give it a name, and create it. The dialog already has a computer, a coding agent, a model and a permission mode picked, the ones you used last; change any of them there. **What does it do?** is optional: what you write becomes the agent's [instructions](#its-instructions).
+Click **+** next to **Agents** in the sidebar, give it a name, and create it. The dialog already has a computer, a coding agent and a model picked, the ones you used last; change any of them there. **What does it do?** is optional: what you write becomes the agent's [instructions](#its-instructions). So is **Link project**, for an agent that works mostly in one project. It offers the projects that have a folder on the computer you picked.
+
+A new agent starts in auto mode, so it works without asking you about each step. If its coding agent or model has no such mode, it starts in that one's default mode. Change it later under [**Runs on**](#change-an-agent), and link a project there too.
 
 Click its face to choose another character and the color behind it, one of the eight or your own, or to use an emoji or an image instead.
 
-Its chat opens with a first message from the agent. Answer it and it starts working, in a folder of its own on that computer (`~/vicoa/agents/<name>`). To have it work in one of your projects, ask: it starts a session there.
+Its chat opens with a first message from the agent. Answer it and it starts working, in a folder of its own on that computer (`~/vicoa/agents/<name>`). When something needs a project's files, it starts a session in that project's folder: the project you gave the agent, unless you name another one. Its chat stays in its own folder.
 
 You can change the model and the permission mode under the message box at any time, as in any other chat. That changes this chat; what the agent uses elsewhere, such as in its scheduled runs, is under [**Runs on**](#change-an-agent).
 
 ### Change an Agent
 
-The **Agent** tab in the panel to the right of its chat has everything about it: name and face, the computer, coding agent, model and permission mode it runs with, how many tasks it works on at once, its instructions, its memory and its schedule. It is what the panel shows the first time you open it. **Edit agent** in the `⋯` menu and an agent on the **Agents** page open it too. What you change there is saved right away; instructions and memory have a **Save** button.
+The **Agent** tab in the panel to the right of its chat has everything about it: name and face, the computer, project, coding agent, model and permission mode it runs with, how many tasks it works on at once, its instructions, its memory and its schedule. It is what the panel shows the first time you open it. **Edit agent** in the `⋯` menu and an agent on the **Agents** page open it too. What you change there is saved right away; instructions and memory have a **Save** button.
 
 **Runs on** is for the sessions the agent starts from now on. A chat that is open keeps the model and permission mode picked under its message box.
 

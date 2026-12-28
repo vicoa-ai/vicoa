@@ -12,6 +12,7 @@ import {
 } from '@/components/dashboard/agent-document-pane';
 import type { AgentLook } from '@/components/dashboard/agent-look-picker';
 import { AgentModelPicker } from '@/components/dashboard/agent-model-picker';
+import { AgentProjectChip, agentProjects } from '@/components/dashboard/agent-project-chip';
 import { AutomationIcon } from '@/components/dashboard/automation-icon';
 import { AvatarEditor } from '@/components/dashboard/avatar-editor';
 import { DeleteAgentDialog } from '@/components/dashboard/delete-agent-dialog';
@@ -47,6 +48,7 @@ import { agentPrincipal, lastUsed, memoryLines, showAgentProfile } from '@/lib/u
 import { useAgentSchedule } from '@/lib/use-agent-schedule';
 import { useLocalMachineId } from '@/lib/use-is-local-machine';
 import { useMachines } from '@/lib/use-machines';
+import { useProjects } from '@/lib/use-projects';
 import { TEAMS_KEY } from '@/lib/use-team-invitations';
 import { cn } from '@/lib/utils';
 
@@ -215,6 +217,14 @@ function RunsOn({ profile, editable, save }: { profile: AgentProfile; editable: 
   const { machines = [] } = useMachines();
   const { id: localMachineId } = useLocalMachineId();
   const own = machines.find(({ machine_id }) => machine_id === profile.default_machine_id);
+  const { projects } = useProjects();
+  const project = projects?.find(({ id }) => id === profile.default_project_id) ?? null;
+  const projectsOn = (machineId: string | null) =>
+    agentProjects(projects ?? [], { teamId: profile.team_id ?? null, machineId });
+  const moveTo = (machineId: string) => {
+    const leavesProject = project && !projectsOn(machineId).includes(project);
+    void save({ default_machine_id: machineId, ...(leavesProject ? { default_project_id: null } : {}) });
+  };
   const stored = useMemo(() => storedSessionConfig(profile.agent, profile.config), [profile.agent, profile.config]);
   const { run, modes, mode, onPickMode } = useRunPicker({
     machine: machineForAgent(profile, machines, localMachineId),
@@ -247,7 +257,7 @@ function RunsOn({ profile, editable, save }: { profile: AgentProfile; editable: 
                   isPending={false}
                   onClick={() => {
                     close();
-                    void save({ default_machine_id: option.machine_id });
+                    moveTo(option.machine_id);
                   }}
                 />
               ))
@@ -261,6 +271,13 @@ function RunsOn({ profile, editable, save }: { profile: AgentProfile; editable: 
           permissionModes={modes}
           currentPermissionMode={mode}
           onPermissionModeChange={onPickMode}
+        />
+        <AgentProjectChip
+          options={projectsOn(own?.machine_id ?? null)}
+          project={project}
+          onPick={(picked) => void save({ default_project_id: picked?.id ?? null })}
+          disabled={!editable}
+          side="bottom"
         />
         <ChipDropdown
           title="Tasks at once"
