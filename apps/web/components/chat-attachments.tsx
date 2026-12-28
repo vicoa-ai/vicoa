@@ -61,6 +61,10 @@ export function formatFileSize(bytes: number): string {
   return `${size < 10 ? size.toFixed(1) : Math.round(size)} ${units[unit]}`;
 }
 
+export function attachmentCountLabel(count: number): string {
+  return count === 1 ? '1 attachment' : `${count} attachments`;
+}
+
 type AttachmentUrlResolver = (attachmentId: string) => string;
 
 /** The dashboard default: the cookie-authenticated same-origin proxy. */
