@@ -4,10 +4,10 @@
 // task's assignee picker and the agent starting work (plans/todos/task-
 // assignment-agents.md, B1). Assigning an agent hands it the task, and that
 // starts a session on one of your computers, so it says where first: the
-// new-session page's computer and folder chips. There is no worktree chip: the
-// session runs in the folder as it is, and the agent makes a worktree itself
-// when the work changes code. Anything the agent should know belongs in the
-// task itself; the dialog only confirms.
+// new-session page's computer and project chips. If the task's own project has
+// no folder on that computer, its chip sets one up: another project holds the
+// wrong code. No worktree chip: the agent makes a worktree itself when the work
+// changes code. No prompt field: what the agent should know belongs in the task.
 //
 // Enter starts. "Assign only" records the agent as the assignee without
 // starting anything. When the server can't place the run (no computer, no
@@ -52,7 +52,9 @@ import {
 import { setConfirmAgentStart } from '@/lib/assign-agent-pref';
 import { machineDisplayName } from '@/lib/machine-display';
 import {
+  canLinkMyFolder,
   directoryChipLabel,
+  pickerAsksFor,
   projectsNotOnMachine,
   projectsOnMachine,
   resolveProjectForDirectory,
@@ -71,7 +73,7 @@ export function AssignAgentDialog({
   onClose,
   onConfirm,
 }: {
-  task: Pick<TaskResponse, 'id' | 'status' | 'title' | 'identifier'>;
+  task: Pick<TaskResponse, 'id' | 'status' | 'title' | 'identifier' | 'project_id'>;
   /** The agent picked; null = closed. */
   profile: AgentProfile | null;
   onClose: () => void;
@@ -146,11 +148,21 @@ export function AssignAgentDialog({
     [directory, machineId, projects, selectedRow?.home_dir],
   );
   const directoryLabel = directoryChipLabel(directory, directoryProject);
+  const directoryNoun = pickerAsksFor(projects, machineId);
+
+  const taskProject = projects?.find((p) => p.id === task.project_id) ?? null;
+  // `machines` dates from when the dialog opened; `projects` also has folders
+  // set up since.
+  const taskFolderOn = (id: string): string | null =>
+    taskProject?.directories.find((d) => d.machine_id === id)?.local_path ??
+    machines.find((m) => m.machine_id === id)?.directory ??
+    null;
+  const projectToSetUp =
+    !directory.trim() && taskProject && canLinkMyFolder(taskProject) ? taskProject : null;
 
   const pickMachine = (id: string) => {
     setMachineId(id);
-    // The folder follows the computer: this project's folder there, if any.
-    setDirectory(machines.find((m) => m.machine_id === id)?.directory ?? '');
+    setDirectory(taskFolderOn(id) ?? '');
   };
 
   // The server's `problem` describes its own pick; once there are computers to
@@ -159,7 +171,10 @@ export function AssignAgentDialog({
     if (!target) return null;
     if (machines.length === 0) return target.problem ?? 'No computer to run it on.';
     if (!machineId) return 'Pick a computer to run it on.';
-    if (!directory.trim()) return `Pick a folder on ${selected?.name ?? 'that computer'}.`;
+    if (projectToSetUp) {
+      return `Choose where ${projectToSetUp.name} lives on ${selected?.name ?? 'that computer'}.`;
+    }
+    if (!directory.trim()) return `Pick a ${directoryNoun} to run it in.`;
     return null;
   })();
   const waitsForBacklog = task.status === 'backlog';
@@ -244,7 +259,7 @@ export function AssignAgentDialog({
           </div>
         ) : (
           <div className="min-w-0">
-            {/* Setup chips: computer · folder, as on a new session. */}
+            {/* Setup chips */}
             {machines.length > 0 && (
               <div className="mb-2 flex flex-wrap items-center gap-1.5">
                 <DropdownMenu>
@@ -285,7 +300,7 @@ export function AssignAgentDialog({
                         <span className={cn('flex-1 truncate', !m.online && 'text-muted-foreground')}>
                           {m.name}
                         </span>
-                        {!m.directory && (
+                        {task.project_id && !taskFolderOn(m.machine_id) && (
                           <span className="shrink-0 text-[10px] text-muted-foreground">no project folder</span>
                         )}
                         {m.machine_id === machineId && <Check className="h-3.5 w-3.5 flex-shrink-0" />}
@@ -295,36 +310,50 @@ export function AssignAgentDialog({
                 </DropdownMenu>
 
                 {/* Not gated on the computer being online: the run waits for it. */}
-                <DirectoryPickerPopover
-                  value={directory}
-                  onChange={setDirectory}
-                  machineId={machineId}
-                  projects={pickerProjects}
-                  selectedProjectId={directoryProject?.project.id ?? null}
-                  unlinkedProjects={unlinkedProjects}
-                  machineName={selectedRow ? machineDisplayName(selectedRow) : undefined}
-                  onSetLocation={(project) => {
-                    if (selectedRow) setLocationTarget({ project, machine: selectedRow });
-                  }}
-                  disabled={!selected}
-                >
+                {projectToSetUp ? (
                   <button
                     type="button"
-                    title={directory.trim() || 'Project folder'}
-                    disabled={!selected}
+                    title={`Set up ${projectToSetUp.name}`}
+                    disabled={!selectedRow}
+                    onClick={() => {
+                      if (selectedRow) setLocationTarget({ project: projectToSetUp, machine: selectedRow });
+                    }}
                     className={SETUP_CHIP_CLASS}
                   >
-                    {directoryProject ? (
-                      <ProjectIcon project={directoryProject.project} className="size-3.5" />
-                    ) : (
-                      <Folder className="h-3.5 w-3.5 flex-shrink-0 text-muted-foreground" />
-                    )}
-                    <span className={cn('max-w-44 truncate', !directory.trim() && 'text-muted-foreground/60')}>
-                      {directoryLabel || 'Choose folder'}
-                    </span>
+                    <ProjectIcon project={projectToSetUp} className="size-3.5 opacity-60" />
+                    <span className="max-w-44 truncate text-muted-foreground/60">{projectToSetUp.name}</span>
                   </button>
-                </DirectoryPickerPopover>
-
+                ) : (
+                  <DirectoryPickerPopover
+                    value={directory}
+                    onChange={setDirectory}
+                    machineId={machineId}
+                    projects={pickerProjects}
+                    selectedProjectId={directoryProject?.project.id ?? null}
+                    unlinkedProjects={unlinkedProjects}
+                    machineName={selectedRow ? machineDisplayName(selectedRow) : undefined}
+                    onSetLocation={(project) => {
+                      if (selectedRow) setLocationTarget({ project, machine: selectedRow });
+                    }}
+                    disabled={!selected}
+                  >
+                    <button
+                      type="button"
+                      title={directory.trim() || 'Project folder'}
+                      disabled={!selected}
+                      className={SETUP_CHIP_CLASS}
+                    >
+                      {directoryProject ? (
+                        <ProjectIcon project={directoryProject.project} className="size-3.5" />
+                      ) : (
+                        <Folder className="h-3.5 w-3.5 flex-shrink-0 text-muted-foreground" />
+                      )}
+                      <span className={cn('max-w-44 truncate', !directory.trim() && 'text-muted-foreground/60')}>
+                        {directoryLabel || `Choose ${directoryNoun}`}
+                      </span>
+                    </button>
+                  </DirectoryPickerPopover>
+                )}
               </div>
             )}
 

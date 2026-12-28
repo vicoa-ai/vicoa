@@ -41,6 +41,7 @@ import { TEAMS_KEY } from '@/lib/use-team-invitations';
 import { machineDisplayName } from '@/lib/machine-display';
 import {
   directoryChipLabel,
+  pickerAsksFor,
   projectsNotOnMachine,
   projectsOnMachine,
   resolveProjectForDirectory,
@@ -297,7 +298,7 @@ export function DetailsSection({
                   <Folder className="h-3.5 w-3.5 flex-shrink-0 text-muted-foreground" />
                 )}
                 <span className={cn('truncate', !directory.trim() && 'text-muted-foreground/60')}>
-                  {directoryLabel || 'Choose folder'}
+                  {directoryLabel || `Choose ${pickerAsksFor(projects, machineId)}`}
                 </span>
                 <ChevronDown className="h-3.5 w-3.5 flex-shrink-0 opacity-60" />
               </button>

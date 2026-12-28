@@ -6,6 +6,7 @@ import {
   joinSubpath,
   newProjectFolder,
   pathBasename,
+  pickerAsksFor,
   pickProjectMachine,
   projectsNotOnMachine,
   projectsOnMachine,
@@ -245,6 +246,24 @@ describe('projectsNotOnMachine', () => {
       'm1',
     );
     expect(rows.map((p) => p.name)).toEqual(['editor', 'team']);
+  });
+});
+
+describe('pickerAsksFor', () => {
+  const linked = project('vicoa', [{ machine_id: 'm1', local_path: '~/src/vicoa' }]);
+
+  it('asks for a project when the picker lists one, set up there or not', () => {
+    expect(pickerAsksFor([linked], 'm1')).toBe('project');
+    expect(pickerAsksFor([linked], 'm2')).toBe('project');
+  });
+
+  it('asks for a folder when there is no project to list', () => {
+    expect(pickerAsksFor([], 'm1')).toBe('folder');
+    expect(pickerAsksFor([{ ...linked, is_archived: true }], 'm1')).toBe('folder');
+  });
+
+  it('asks for a project while projects are loading', () => {
+    expect(pickerAsksFor(undefined, 'm1')).toBe('project');
   });
 });
 

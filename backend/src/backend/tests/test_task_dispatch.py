@@ -525,6 +525,51 @@ class TestPlacement:
         placement = task_dispatch.resolve_placement(test_db, profile, task)
         assert placement.directory == "/work/vicoa"
 
+    @pytest.fixture
+    def default_project_laptop(self, test_db, test_user, profile):
+        laptop = Machine(id=uuid4(), user_id=test_user.id, display_name="laptop")
+        test_db.add(laptop)
+        other = task_queries.create_project(test_db, test_user.id, name="Website")
+        test_db.flush()
+        test_db.add(
+            ProjectDirectory(
+                user_id=test_user.id,
+                project_id=other.id,
+                machine_id=laptop.id,
+                local_path="/src/website",
+            )
+        )
+        profile.default_machine_id = laptop.id
+        profile.default_project_id = other.id
+        test_db.commit()
+        return laptop
+
+    def test_a_project_not_set_up_there_does_not_run_in_the_default_project(
+        self, test_db, task, profile, default_project_laptop
+    ):
+        placement = task_dispatch.resolve_placement(test_db, profile, task)
+        assert placement.machine_id == default_project_laptop.id
+        assert placement.directory is None
+        assert placement.reason == "no folder for this project on laptop"
+
+    def test_a_task_with_no_project_runs_in_the_default_project(
+        self, test_db, test_user, profile, default_project_laptop
+    ):
+        loose = task_queries.create_task(test_db, test_user.id, "Tidy up")
+        placement = task_dispatch.resolve_placement(test_db, profile, loose)
+        assert placement.directory == "/src/website"
+        assert placement.reason is None
+
+    def test_no_project_anywhere_says_so(
+        self, test_db, test_user, profile, default_project_laptop
+    ):
+        profile.default_project_id = None
+        test_db.commit()
+        loose = task_queries.create_task(test_db, test_user.id, "Tidy up")
+        placement = task_dispatch.resolve_placement(test_db, profile, loose)
+        assert placement.directory is None
+        assert placement.reason == "this task has no project to run in"
+
     def test_nowhere_to_run_says_so(self, test_db, test_user, task, profile):
         placement = task_dispatch.resolve_placement(test_db, profile, task)
         assert placement.machine_id is None
