@@ -12,9 +12,7 @@ import '/l10n/app_localizations.dart';
 /// `filterFileMentions` / `filterReferences` / `filterSlashCommands` to surface
 /// the panel.
 ///
-/// Header shape mirrors `agent_config_sheet.dart` (handle + close + centred
-/// title) so the sheet reads as a sibling surface. Body is intrinsic-height
-/// since there are only two rows.
+/// Body is intrinsic-height since there are only two rows.
 Future<void> showAddToChatSheet({
   required BuildContext context,
   required VoidCallback onMentionFiles,
@@ -337,8 +335,7 @@ class _SheetHeader extends StatelessWidget {
             ),
           ),
           // Empty 40×40 placeholder balances the close button so the title
-          // stays optically centred (matches agent_config_sheet's
-          // close/confirm symmetry without needing a confirm action here).
+          // stays optically centred.
           const SizedBox(width: 40.0, height: 40.0),
         ],
       ),

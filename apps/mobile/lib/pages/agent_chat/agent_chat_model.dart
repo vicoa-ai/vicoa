@@ -10,10 +10,11 @@ import '/backend/posthog/posthog_analytics.dart';
 import '/custom_code/utils/text_sanitizer.dart';
 import '/custom_code/utils/fetch_with_retry.dart';
 import '/custom_code/utils/chat_annotations.dart';
-import '/custom_code/utils/command_agent.dart';
+import '/custom_code/utils/agent_change.dart';
+import '/custom_code/utils/control_messages.dart';
+import '/custom_code/utils/run_with.dart';
 import '/custom_code/utils/composer_references.dart';
 import '/custom_code/utils/session_liveness.dart' show SessionLiveness;
-import '/custom_code/utils/session_messages.dart' show sessionMessageOf;
 import '/custom_code/utils/file_mention_utils.dart';
 import '/custom_code/utils/fork_transcript.dart' show lastAgentMessage;
 import '/custom_code/utils/slash_command_utils.dart';
@@ -24,6 +25,7 @@ import '/constants/welcome_demo_session.dart';
 import '/pages/agent_chat/components/voice_dictation_bar.dart';
 import '/pages/agent_chat/voice_transcription_provider.dart';
 import 'agent_chat_widget.dart' show AgentChatWidget;
+import 'chat_run_mixin.dart';
 import 'components/chat_usage_indicator.dart' show SessionUsage;
 import 'components/pending_attachment.dart';
 import 'components/message_queue_status.dart';
@@ -37,31 +39,6 @@ import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 import 'dart:async';
 import 'dart:convert';
 
-enum AgentPermissionMode {
-  defaultMode('default', 'Default', controlValue: 'default'),
-  planMode('plan', 'Plan mode', controlValue: 'plan'),
-  auto('auto', 'Auto mode', controlValue: 'auto'),
-  acceptEdits('accept_edits', 'Accept edits', controlValue: 'acceptEdits'),
-  bypassPermissions('bypass_permissions', 'YOLO', controlValue: 'bypassPermissions');
-
-  const AgentPermissionMode(this.apiValue, this.displayName, {required this.controlValue});
-
-  final String apiValue;
-  final String displayName;
-  final String controlValue;
-}
-
-enum OpencodeAgentMode {
-  build('build', 'Build'),
-  plan('plan', 'Plan');
-
-  const OpencodeAgentMode(this.apiValue, this.displayName);
-
-  final String apiValue;
-  final String displayName;
-}
-
-final RegExp _controlCommandJsonRegex = RegExp(r'\{\s*"type"\s*:\s*"control"[^}]*\}', caseSensitive: false);
 const String _waitingForInputMessage = 'Waiting for your input...';
 const List<String> _webPreviewLinkKeywords = ['trycloudflare.com', 'ngrok'];
 final RegExp _webUrlRegex = RegExp(r'''https?://[^\s<>"'`]+''', caseSensitive: false);
@@ -69,12 +46,13 @@ final RegExp _webUrlRegex = RegExp(r'''https?://[^\s<>"'`]+''', caseSensitive: f
 enum StopResult { stopped, unanswered, notSent }
 
 class AgentChatModel extends FlutterFlowModel<AgentChatWidget>
-    with FileMentionMixin, SlashCommandMixin, ComposerReferenceMixin, ChatAnnotationsMixin {
+    with FileMentionMixin, SlashCommandMixin, ComposerReferenceMixin, ChatAnnotationsMixin, ChatRunMixin {
   final Map<String, DebugDataField> debugGeneratorVariables = {};
   final Map<String, DebugDataField> debugBackendQueries = {};
   final Map<String, FlutterFlowModel> widgetBuilderComponents = {};
 
   // Chat state
+  @override
   List<dynamic> messages = [];
   bool isLoadingMessages = false;
   bool isSendingMessage = false;
@@ -85,7 +63,9 @@ class AgentChatModel extends FlutterFlowModel<AgentChatWidget>
   // True from successful send until the WebSocket confirms the agent is active.
   // Drives the vibing indicator independently of the send-button spinner.
   bool isWaitingForAgentResponse = false;
+  @override
   String? instanceId;
+  @override
   dynamic instanceData;
   String? errorMessage;
   bool hasError = false;
@@ -94,8 +74,6 @@ class AgentChatModel extends FlutterFlowModel<AgentChatWidget>
   bool sessionUnavailable = false;
   String? projectRoot; // Project root resolved from the instance record (project + home_dir)
   String? sessionChangeType; // Track session changes: 'renamed', 'moved', 'closed', 'deleted', null for no changes
-  AgentPermissionMode permissionMode = AgentPermissionMode.defaultMode;
-  AgentPermissionMode? pendingPermissionMode;
 
   // Images picked for the next message (uploaded at send time).
   final List<PendingAttachment> pendingAttachments = [];
@@ -111,12 +89,13 @@ class AgentChatModel extends FlutterFlowModel<AgentChatWidget>
     onStateChanged?.call();
   }
 
-  // Bumped whenever a `message-update` WS frame patches an existing
-  // message's `message_metadata` in place. The page's _handleModelChanged
+  // Bumped whenever a message already here changes: a `message-update` WS
+  // frame patches its `message_metadata` in place, or its send settles. The page's _handleModelChanged
   // rebuild gate diffs message *count*, sending state, etc. — none of which
   // change on an in-place mutation — so without this revision the patched
   // queued/consumed/cancelled + sub-agent state wouldn't repaint until an
   // unrelated event forced a rebuild. Mirrors pendingAttachmentsRevision.
+  @override
   int messageMetadataRevision = 0;
 
   // Message ids the user produced by tapping an inline option / permission
@@ -126,10 +105,7 @@ class AgentChatModel extends FlutterFlowModel<AgentChatWidget>
   // queue bar forever. Recorded on send so the bar can skip them.
   final Set<String> optionResponseMessageIds = {};
 
-  OpencodeAgentMode opencodeAgentMode = OpencodeAgentMode.build;
-  OpencodeAgentMode? pendingOpencodeAgentMode;
-  bool? thinkingSettingEnabled;
-String? latestWebPreviewUrl;
+  String? latestWebPreviewUrl;
 
   // Last seen message tracking
   String? lastSeenMessageId;
@@ -187,6 +163,10 @@ String? latestWebPreviewUrl;
   @override
   bool get referencesEnabled => !isWelcomeDemoInstance(instanceId) && isSessionOwner;
 
+  @override
+  VoidCallback? get runOnStateChanged => onStateChanged;
+
+  @override
   bool get isSessionOwner => isOwnSession(instanceData);
 
   /// Whether the user may write in this session: its owner, or someone it was
@@ -206,10 +186,7 @@ String? latestWebPreviewUrl;
   @override
   VoidCallback? get slashCommandOnStateChanged => onStateChanged;
   @override
-  String? resolveSlashCommandAgentId() => commandAgentId(
-        configuredAgent: _sessionConfigMap?['agent'],
-        agentTypeName: instanceData?['agent_type_name']?.toString() ?? instanceData?['agent_type']?.toString(),
-      );
+  String? resolveSlashCommandAgentId() => chatRun().next.agent ?? runningAgentId;
   @override
   String? resolveSlashCommandMachineId() => _resolveMachineId();
   @override
@@ -514,7 +491,9 @@ String? latestWebPreviewUrl;
       final details = await actions.apiGetInstanceById(instanceId!, throwOnError: true);
       if (details != null) {
         debugPrint('Instance details: ${details['agent_type_name']}, ${details['status']}');
-        instanceData = details;
+        whileInstanceChanges(() => instanceData = details);
+        // Who may change what is in the details too.
+        runRevision++;
 
         // The instance record already carries the working directory
         // (`project` + `home_dir`), so resolve the project root directly
@@ -587,8 +566,6 @@ String? latestWebPreviewUrl;
     return null;
   }
 
-  bool isAcpAgent() => acpAgentId() != null;
-
   /// Catalog id the usage indicator's out-of-band refresh asks the daemon
   /// about (`fetch-provider-usage {provider}`): 'claude' / 'codex' / the ACP
   /// id ('copilot', …). Null when the session's agent can't be told.
@@ -652,13 +629,14 @@ String? latestWebPreviewUrl;
     return out;
   }
 
+  @override
   List<Map<String, String>> get acpAvailableModes => _acpEntries('available_modes');
-  List<Map<String, String>> get acpAvailableModels => _acpEntries('available_models');
 
   /// The models the running session reported (`session_config.available_models`)
   /// with what its agent said about each: efforts, default, "More models", an
   /// Antigravity id's effort. Labels lose an older daemon's `(provider)`
-  /// suffix, as in [acpAvailableModels].
+  /// suffix, as in [acpAvailableModes].
+  @override
   List<CachedAgentEntry> get liveModelEntries => [
         for (final e in CachedAgentEntry.listFromJson(_sessionConfigMap?['available_models']))
           CachedAgentEntry(
@@ -675,48 +653,17 @@ String? latestWebPreviewUrl;
           ),
       ];
 
-  /// The effort the session runs on, as its `session_config` records it.
-  String? get sessionEffort {
-    final sc = _sessionConfigMap;
-    final thinking = sc?['thinking_effort'];
-    if (thinking is String) return thinking;
-    final reasoning = sc?['reasoning_effort'];
-    return reasoning is String ? reasoning : null;
-  }
-  String? get acpCurrentMode =>
-      _sessionConfigMap?['current_mode']?.toString() ??
-      _sessionConfigMap?['permission_mode']?.toString();
-  String? get acpCurrentModel =>
-      _sessionConfigMap?['current_model']?.toString() ??
-      _sessionConfigMap?['model']?.toString();
-
-  /// Whether the ACP session advertised any switchable modes/models — gates
-  /// the gear so we never show an empty sheet.
-  bool hasAcpControls() =>
-      acpAvailableModes.isNotEmpty || acpAvailableModels.isNotEmpty;
-
-  /// True when the gear pill should be shown — Claude (TUI + headless),
-  /// Codex (TUI + native headless), OpenCode, and ACP agents that advertised
-  /// live modes/models all surface mid-session editable dimensions.
-  bool canShowAgentConfigSheet() {
-    return supportsControlSettings() ||
-        isCodexAgent() ||
-        isOpencodeAgent() ||
-        (isAcpAgent() && hasAcpControls());
-  }
-
   @override
   Set<AppCommand> resolveAppCommands() {
-    final canConfigure = canShowAgentConfigSheet() && canSendMessages() && !resumesOnSend;
-    final isClaudeOrCodex = supportsControlSettings() || isCodexAgent();
-    final models = liveModelEntries;
+    final run = chatRun();
+    final current = run.current;
+    final canPickModel = canPickRun && current != null;
+    final canPickAMode = canPickMode(run);
     return {
-      if (canConfigure) ...{
-        if (isClaudeOrCodex || models.isNotEmpty) AppCommand.model,
-        if (isClaudeOrCodex || models.any((m) => m.effort != null || (m.efforts?.isNotEmpty ?? false))) AppCommand.effort,
-        if (isClaudeOrCodex || isOpencodeAgent() || acpAvailableModes.isNotEmpty) AppCommand.permissions,
-        if (supportsControlSettings() || isOpencodeAgent() || _acpPlanModeId != null) AppCommand.plan,
-      },
+      if (canPickModel && (current.models.length > 1 || run.agents.length > 1)) AppCommand.model,
+      if (canPickModel && current.efforts.isNotEmpty) AppCommand.effort,
+      if (canPickAMode && run.modes.isNotEmpty) AppCommand.permissions,
+      if (canPickAMode && run.modes.any((mode) => isPlanModeId(mode.id))) AppCommand.plan,
       if (SessionUsage.fromInstanceData(instanceData) != null) AppCommand.usage,
       if (isSessionOwner && !isWelcomeDemoInstance(instanceId)) ...{
         AppCommand.newSession,
@@ -724,38 +671,6 @@ String? latestWebPreviewUrl;
         AppCommand.rename,
       },
     };
-  }
-
-  String? get _acpPlanModeId {
-    for (final mode in acpAvailableModes) {
-      if (isPlanModeId(mode['id']!)) return mode['id'];
-    }
-    return null;
-  }
-
-  Future<void> switchToPlanMode() async {
-    final acpPlanModeId = _acpPlanModeId;
-    if (isAcpAgent() && acpPlanModeId != null) {
-      await requestPermissionModeChangeRaw(acpPlanModeId);
-    } else if (isOpencodeAgent()) {
-      await requestOpencodeAgentModeChange(OpencodeAgentMode.plan);
-    } else {
-      await requestPermissionModeChange(AgentPermissionMode.planMode);
-    }
-  }
-
-  /// Send a raw permission/mode change for a session that reported its modes
-  /// (an ACP agent or Codex) — an arbitrary mode id, not the
-  /// AgentPermissionMode enum. The wrapper validates it against those modes.
-  Future<void> requestPermissionModeChangeRaw(String modeId, {String? label}) async {
-    if (instanceId == null || modeId.isEmpty) return;
-    final message =
-        'Change the permission mode to ${label ?? modeId}. ${_buildControlMessage('permission_mode', modeId)}';
-    try {
-      await actions.apiChatWithAgent(instanceId!, message);
-    } catch (e) {
-      debugPrint('Error updating mode: $e');
-    }
   }
 
   // Resolve the project's absolute path on disk from instanceData, or null
@@ -946,7 +861,7 @@ String? latestWebPreviewUrl;
       return '';
     }
 
-    if (_containsControlSetting(content, 'ask_user_question')) {
+    if (controlTokensIn(content).any((token) => token['setting'] == 'ask_user_question')) {
       return '';
     }
 
@@ -965,25 +880,13 @@ String? latestWebPreviewUrl;
     );
 
     // Remove control messages only if they're NOT in code blocks
-    sanitized = removePatternOutsideCodeBlocks(sanitized, _controlCommandJsonRegex);
+    sanitized = removePatternOutsideCodeBlocks(sanitized, controlTokenRegex);
 
     sanitized = sanitized.replaceAll(_waitingForInputMessage, '');
     // Replace multiple spaces/tabs ONLY outside code blocks to preserve code formatting
     sanitized = replacePatternOutsideCodeBlocks(sanitized, RegExp(r'[ \t]{2,}'), ' ');
     sanitized = sanitized.replaceAll(RegExp(r'\n{3,}'), '\n\n');
     return sanitized.trim();
-  }
-
-  bool _containsControlSetting(String content, String setting) {
-    final matches = _controlCommandJsonRegex.allMatches(content);
-    for (final match in matches) {
-      final snippet = match.group(0);
-      final parsed = _parseControlCommand(snippet);
-      if (parsed?['setting']?.toString() == setting) {
-        return true;
-      }
-    }
-    return false;
   }
 
   // Load messages for the agent instance
@@ -1018,8 +921,6 @@ String? latestWebPreviewUrl;
         _refreshLatestWebPreviewUrl();
         isLoadingMessages = false;
         onStateChanged?.call();
-
-        _hydrateControlSettingsFromMessages();
       }
     }
 
@@ -1032,6 +933,8 @@ String? latestWebPreviewUrl;
       final result = await fetchWithRetry(() => actions.apiGetInstanceMessages(instanceId!, throwOnError: true), isFinal: _isNotFound);
       final hadCachedMessages = messages.isNotEmpty;
       _mergeMessages(result);
+      messages = inOrderTaken(messages);
+      messageMetadataRevision++;
       _backfillRequiresUserInput();
       _refreshLatestWebPreviewUrl();
       hasError = false;
@@ -1039,11 +942,10 @@ String? latestWebPreviewUrl;
       // Cache the messages for next time
       FFAppState().setCachedMessages(instanceId!, messages);
 
-      _hydrateControlSettingsFromMessages();
-
       onStateChanged?.call();
 
       unawaited(loadSlashCommands());
+      unawaited(loadRunChoices());
 
       // File mentions: if no disk cache → load eagerly so first `@` is
       // instant. If cache > 1 day → silent background refresh. Otherwise
@@ -1178,7 +1080,7 @@ String? latestWebPreviewUrl;
         break;
 
       case 'instance_updated':
-        if (data is Map) _handleInstanceUpdated(data);
+        if (data is Map) handleInstanceFrame(data);
         break;
 
       case 'message':
@@ -1201,10 +1103,9 @@ String? latestWebPreviewUrl;
   // `last_heartbeat_at` and `updated_at`, both touched on every heartbeat,
   // ~30s) silently updates instanceData but does NOT trigger a rebuild —
   // otherwise the whole chat page would repaint every heartbeat. Keep this
-  // in sync with the fields read by agent_chat_widget.dart and
-  // _AgentConfigPill.
+  // in sync with the fields read by agent_chat_widget.dart and [chatRun].
   static const Set<String> _uiVisibleInstanceFields = {
-    'session_config', // gear-pill sheet
+    'session_config', // agent, model and effort chip
     'name', // header title
     'project', // header subtitle path
     'home_dir', // resolves project path expansion (rendered in subtitle)
@@ -1214,7 +1115,7 @@ String? latestWebPreviewUrl;
   };
 
   // Merge a canonical instance row from a WS instance-update frame into
-  // instanceData. Lets the gear-pill sheet show the latest session_config
+  // instanceData. Lets the agent picker show the latest session_config
   // the moment the wrapper PATCHes it (e.g., after Shift+Tab in TUI) —
   // without requiring the user to close + reopen the chat page.
   //
@@ -1222,18 +1123,24 @@ String? latestWebPreviewUrl;
   // only canonical agent_instances columns; presentation fields like
   // agent_type_name are joined client-side, so we MERGE rather than
   // replace to keep those intact.
-  void _handleInstanceUpdated(Map data) {
+  @visibleForTesting
+  void handleInstanceFrame(Map data) {
     if (instanceData == null) return;
-    bool uiChanged = false;
-    for (final entry in data.entries) {
-      final key = entry.key.toString();
-      // 'status' is owned by _handleStatusUpdate (with its no-op suppression).
-      if (key == 'status' || key == 't' || key == 'id') continue;
-      if (instanceData![key] != entry.value) {
-        instanceData![key] = entry.value;
-        if (_uiVisibleInstanceFields.contains(key)) uiChanged = true;
+    final newAgent = agentChangeIn(instanceData, data);
+    bool uiChanged = newAgent != null;
+    whileInstanceChanges(() {
+      for (final entry in data.entries) {
+        final key = entry.key.toString();
+        // 'status' is owned by _handleStatusUpdate (with its no-op suppression).
+        if (key == 'status' || key == 't' || key == 'id') continue;
+        if (instanceData![key] != entry.value) {
+          instanceData![key] = entry.value;
+          if (_uiVisibleInstanceFields.contains(key)) uiChanged = true;
+        }
       }
-    }
+      if (newAgent != null) instanceData!.addAll(newAgent);
+    });
+    if (newAgent != null) unawaited(_loadNewAgent());
     if (uiChanged) {
       _renderedLiveState = liveState;
       onStateChanged?.call();
@@ -1242,6 +1149,16 @@ String? latestWebPreviewUrl;
       // first beat of a resumed one): rebuild for that, not for every beat.
       _recheckLiveness();
     }
+  }
+
+  Future<void> _loadNewAgent() async {
+    try {
+      await _loadInstanceDetails();
+    } on actions.ApiException catch (e) {
+      debugPrint('Details after a change of agent: $e');
+    }
+    onStateChanged?.call();
+    unawaited(loadSlashCommands());
   }
 
   // Schedule the "Reconnecting…" banner — only flips visible after the
@@ -1276,6 +1193,7 @@ String? latestWebPreviewUrl;
     String optimisticId,
     String content, {
     List<PendingAttachment> attachments = const [],
+    RunWith? runWith,
   }) {
     messages.add(<String, dynamic>{
       'id': optimisticId,
@@ -1285,14 +1203,17 @@ String? latestWebPreviewUrl;
       '_optimistic': true,
       kSendStatusKey: kSendStatusSending,
       kSentAtKey: DateTime.now().toIso8601String(),
-      if (attachments.isNotEmpty) ...{
-        // Mirror the server's message_metadata.attachments shape so the
-        // bubble renders identically before and after the round-trip.
+      // Mirror the server's message_metadata shape so the bubble renders
+      // identically before and after the round-trip.
+      if (attachments.isNotEmpty || runWith != null)
         'message_metadata': <String, dynamic>{
-          'attachments': [
-            for (final a in attachments) {...?a.meta, 'id': a.id},
-          ],
+          if (attachments.isNotEmpty)
+            'attachments': [
+              for (final a in attachments) {...?a.meta, 'id': a.id},
+            ],
+          if (runWith != null) 'run_with': runWith.toJson(),
         },
+      if (attachments.isNotEmpty)
         // Local-only hint: render from disk instead of re-downloading what
         // we just uploaded. Stripped implicitly when the WS copy replaces
         // this entry; harmless if it survives in the cache.
@@ -1300,7 +1221,6 @@ String? latestWebPreviewUrl;
           for (final a in attachments)
             if (a.id != null) a.id!: a.localPath,
         },
-      },
     });
     if (instanceId != null) {
       FFAppState().setCachedMessages(instanceId!, messages);
@@ -1327,6 +1247,7 @@ String? latestWebPreviewUrl;
       promoted.remove(kSentAtKey);
       messages[optimisticIndex] = promoted;
     }
+    messageMetadataRevision++;
 
     if (instanceId != null) {
       FFAppState().setCachedMessages(instanceId!, messages);
@@ -1338,6 +1259,7 @@ String? latestWebPreviewUrl;
     final index = messages.indexWhere((msg) => msg['id'] == optimisticId);
     if (index != -1) {
       messages.removeAt(index);
+      messageMetadataRevision++;
       if (instanceId != null) {
         FFAppState().setCachedMessages(instanceId!, messages);
       }
@@ -1482,6 +1404,7 @@ String? latestWebPreviewUrl;
     final outgoing = composeOutgoingMessage(appendAnnotations(content, sentAnnotations), refs);
     // Read before the POST: a send to a stopped session resumes it afterwards.
     final resumeAfter = resumesOnSend;
+    final runWith = isOptionClick ? null : runWithForNextMessage();
 
     isSendingMessage = true;
     isWaitingForAgentResponse = true;
@@ -1509,7 +1432,7 @@ String? latestWebPreviewUrl;
 
     // Show the message immediately — no need to wait for the round-trip.
     final optimisticId = 'opt_${DateTime.now().millisecondsSinceEpoch}';
-    _addOptimisticMessage(optimisticId, outgoing, attachments: sendAttachments);
+    _addOptimisticMessage(optimisticId, outgoing, attachments: sendAttachments, runWith: runWith);
     if (!isOptionClick) {
       messageController.clear();
       clearDraftMessage();
@@ -1541,6 +1464,7 @@ String? latestWebPreviewUrl;
       content: outgoing,
       attachmentIds: attachmentIds,
       isOptionClick: isOptionClick,
+      runWith: runWith,
     );
     // Only while the screen is still there: the snack needs a live context.
     if (!delivered && context.mounted) {
@@ -1631,12 +1555,14 @@ String? latestWebPreviewUrl;
     required String content,
     required List<String> attachmentIds,
     required bool isOptionClick,
+    required RunWith? runWith,
   }) {
     final run = _sendChain.then((_) => _postUserMessage(
           optimisticId: optimisticId,
           content: content,
           attachmentIds: attachmentIds,
           isOptionClick: isOptionClick,
+          runWith: runWith,
         ));
     // A failure is handled inside; never let it poison the chain.
     _sendChain = run.then((_) {}, onError: (_) {});
@@ -1651,6 +1577,7 @@ String? latestWebPreviewUrl;
     required String content,
     required List<String> attachmentIds,
     required bool isOptionClick,
+    required RunWith? runWith,
   }) async {
     bool sentOk = false;
     try {
@@ -1658,8 +1585,10 @@ String? latestWebPreviewUrl;
         instanceId!,
         content,
         attachmentIds: attachmentIds,
+        runWith: runWith?.toJson(),
       );
       if (result != null) {
+        if (runWith != null) forgetPicked(runWith);
         // Swap the optimistic ID for the real server-assigned ID so that when
         // the SSE delivery arrives with the same ID, _handleMessageUpdate's
         // dedup logic finds the existing entry and updates in-place rather than
@@ -1742,6 +1671,7 @@ String? latestWebPreviewUrl;
       updated[kSentAtKey] = DateTime.now().toIso8601String();
     }
     messages[index] = updated;
+    messageMetadataRevision++;
     if (instanceId != null) {
       FFAppState().setCachedMessages(instanceId!, messages);
     }
@@ -1796,102 +1726,10 @@ String? latestWebPreviewUrl;
       content: content,
       attachmentIds: attachmentIds,
       isOptionClick: false,
+      runWith: runWithOf(entry),
     );
     if (!delivered && context.mounted) {
       await _afterFailedSend(context, isOptionClick: false);
-    }
-  }
-
-  Future<void> requestPermissionModeChange(AgentPermissionMode newMode) async {
-    if (instanceId == null) return;
-    if (pendingPermissionMode == newMode) return;
-    if (permissionMode == newMode) {
-      return;
-    }
-
-    pendingPermissionMode = newMode;
-    onStateChanged?.call();
-
-    final requestMessage = _buildPermissionModeRequestMessage(newMode);
-
-    try {
-      await actions.apiChatWithAgent(instanceId!, requestMessage);
-    } catch (e) {
-      debugPrint('Error updating permission mode: $e');
-      pendingPermissionMode = null;
-      onStateChanged?.call();
-    }
-  }
-
-  /// Send a model change to the active wrapper. The wrapper applies it
-  /// (Claude TUI: PTY-types `/model <slug>`; Codex TUI: dispatches
-  /// Op::OverrideTurnContext via vicoa_integration.rs; both headless: rebuild
-  /// session config) and PATCHes session_config so the pill re-renders.
-  /// No pending-state mirror today — mobile relies on the WS frame from the
-  /// wrapper's PATCH to drive the next render.
-  Future<void> requestModelChange(String slug) async {
-    if (instanceId == null) return;
-    final message = 'Change model to $slug. ${_buildControlMessage('model', slug)}';
-    try {
-      await actions.apiChatWithAgent(instanceId!, message);
-    } catch (e) {
-      debugPrint('Error updating model: $e');
-    }
-  }
-
-  /// Send a reasoning/thinking effort change to the active wrapper. The
-  /// wire format uses the unified `effort` setting cross-agent (Q4); each
-  /// wrapper maps to its own catalog field (Claude: thinking_effort; Codex:
-  /// reasoning_effort) when PATCHing session_config.
-  Future<void> requestEffortChange(String slug) async {
-    if (instanceId == null) return;
-    final message = 'Change effort to $slug. ${_buildControlMessage('effort', slug)}';
-    try {
-      await actions.apiChatWithAgent(instanceId!, message);
-    } catch (e) {
-      debugPrint('Error updating effort: $e');
-    }
-  }
-
-  Future<void> requestOpencodeAgentModeChange(OpencodeAgentMode newMode) async {
-    if (instanceId == null) return;
-    if (pendingOpencodeAgentMode == newMode) return;
-    if (opencodeAgentMode == newMode) {
-      return;
-    }
-
-    pendingOpencodeAgentMode = newMode;
-    onStateChanged?.call();
-
-    final requestMessage = _buildOpencodeAgentModeRequestMessage(newMode);
-
-    try {
-      await actions.apiChatWithAgent(instanceId!, requestMessage);
-    } catch (e) {
-      debugPrint('Error updating OpenCode agent mode: $e');
-      pendingOpencodeAgentMode = null;
-      onStateChanged?.call();
-    }
-  }
-
-  Future<void> requestThinkingToggle(bool enabled) async {
-    if (instanceId == null) return;
-    if (thinkingSettingEnabled != null && thinkingSettingEnabled == enabled) {
-      return;
-    }
-
-    final previousState = thinkingSettingEnabled;
-    thinkingSettingEnabled = enabled;
-    onStateChanged?.call();
-
-    final requestMessage = _buildThinkingControlMessage(enabled);
-
-    try {
-      await actions.apiChatWithAgent(instanceId!, requestMessage);
-    } catch (e) {
-      debugPrint('Error updating thinking setting: $e');
-      thinkingSettingEnabled = previousState;
-      onStateChanged?.call();
     }
   }
 
@@ -1922,224 +1760,6 @@ String? latestWebPreviewUrl;
     } finally {
       _awaitingStopAnswer = false;
     }
-  }
-
-  void _hydrateControlSettingsFromMessages() {
-    // What another session sent is text for the agent whatever it quotes.
-    final own = [
-      for (final message in messages)
-        if (sessionMessageOf(message) == null) message,
-    ];
-    final latestMode = _findLatestPermissionMode(own);
-    if (latestMode != null) {
-      permissionMode = latestMode;
-      if (pendingPermissionMode == latestMode) {
-        pendingPermissionMode = null;
-      }
-    }
-
-    final latestOpencodeMode = _findLatestOpencodeAgentMode(own);
-    if (latestOpencodeMode != null) {
-      opencodeAgentMode = latestOpencodeMode;
-      if (pendingOpencodeAgentMode == latestOpencodeMode) {
-        pendingOpencodeAgentMode = null;
-      }
-    }
-
-    final latestThinking = _findLatestThinkingSetting(own);
-    if (latestThinking != null) {
-      thinkingSettingEnabled = latestThinking;
-    }
-  }
-
-  void _applyControlSettingsFromMessage(Map newMessage) {
-    if (sessionMessageOf(newMessage) != null) return;
-    final content = newMessage['content']?.toString();
-    if (content == null || content.isEmpty) {
-      return;
-    }
-
-    final derivedMode = _extractPermissionModeFromContent(content);
-    if (derivedMode != null) {
-      permissionMode = derivedMode;
-      if (pendingPermissionMode == derivedMode) {
-        pendingPermissionMode = null;
-      }
-    }
-
-    final derivedOpencodeMode = _extractOpencodeAgentModeFromContent(content);
-    if (derivedOpencodeMode != null) {
-      opencodeAgentMode = derivedOpencodeMode;
-      if (pendingOpencodeAgentMode == derivedOpencodeMode) {
-        pendingOpencodeAgentMode = null;
-      }
-    }
-
-    final thinkingSetting = _extractThinkingSettingFromContent(content);
-    if (thinkingSetting != null) {
-      thinkingSettingEnabled = thinkingSetting;
-    }
-  }
-
-  AgentPermissionMode? _findLatestPermissionMode(List<dynamic> messageList) {
-    for (int idx = messageList.length - 1; idx >= 0; idx--) {
-      final message = messageList[idx];
-      if (message is! Map) {
-        continue;
-      }
-      final content = message['content']?.toString();
-      if (content == null || content.isEmpty) {
-        continue;
-      }
-      final detected = _extractPermissionModeFromContent(content);
-      if (detected != null) {
-        return detected;
-      }
-    }
-    return null;
-  }
-
-  OpencodeAgentMode? _findLatestOpencodeAgentMode(List<dynamic> messageList) {
-    for (int idx = messageList.length - 1; idx >= 0; idx--) {
-      final message = messageList[idx];
-      if (message is! Map) {
-        continue;
-      }
-      final content = message['content']?.toString();
-      if (content == null || content.isEmpty) {
-        continue;
-      }
-      final detected = _extractOpencodeAgentModeFromContent(content);
-      if (detected != null) {
-        return detected;
-      }
-    }
-    return null;
-  }
-
-  bool? _findLatestThinkingSetting(List<dynamic> messageList) {
-    for (int idx = messageList.length - 1; idx >= 0; idx--) {
-      final message = messageList[idx];
-      if (message is! Map) {
-        continue;
-      }
-      final content = message['content']?.toString();
-      if (content == null || content.isEmpty) {
-        continue;
-      }
-      final detected = _extractThinkingSettingFromContent(content);
-      if (detected != null) {
-        return detected;
-      }
-    }
-    return null;
-  }
-
-  AgentPermissionMode? _extractPermissionModeFromContent(String content) {
-    final detected = functions.extractPermissionModeFromContent(content);
-    if (detected == null) {
-      return null;
-    }
-    switch (detected) {
-      case 'default':
-        return AgentPermissionMode.defaultMode;
-      case 'plan':
-        return AgentPermissionMode.planMode;
-      case 'auto':
-        return AgentPermissionMode.auto;
-      case 'acceptEdits':
-        return AgentPermissionMode.acceptEdits;
-      case 'bypassPermissions':
-        return AgentPermissionMode.bypassPermissions;
-      default:
-        return null;
-    }
-  }
-
-  OpencodeAgentMode? _extractOpencodeAgentModeFromContent(String content) {
-    final controlValue = _extractControlSettingValue(content, 'agent_type');
-    if (controlValue == null) {
-      return null;
-    }
-
-    switch (controlValue.toLowerCase()) {
-      case 'build':
-        return OpencodeAgentMode.build;
-      case 'plan':
-        return OpencodeAgentMode.plan;
-      default:
-        return null;
-    }
-  }
-
-  bool? _extractThinkingSettingFromContent(String content) {
-    final controlValue = _extractControlSettingValue(content, 'thinking');
-    if (controlValue == null) {
-      return null;
-    }
-
-    final normalized = controlValue.toLowerCase();
-    if (normalized == 'on') return true;
-    if (normalized == 'off') return false;
-    return null;
-  }
-
-  String? _extractControlSettingValue(String content, String setting) {
-    final matches = _controlCommandJsonRegex.allMatches(content);
-    for (final match in matches) {
-      final snippet = match.group(0);
-      final parsed = _parseControlCommand(snippet);
-      final parsedSetting = parsed?['setting']?.toString();
-      final parsedValue = parsed?['value'];
-      if (parsedSetting == setting && parsedValue is String) {
-        return parsedValue;
-      }
-    }
-    return null;
-  }
-
-  Map<String, dynamic>? _parseControlCommand(String? value) {
-    if (value == null || value.isEmpty) {
-      return null;
-    }
-
-    try {
-      final parsed = jsonDecode(value);
-      if (parsed is Map && parsed['type'] == 'control') {
-        return Map<String, dynamic>.from(parsed);
-      }
-    } catch (e) {
-      debugPrint('Failed to parse control command: $e');
-    }
-    return null;
-  }
-
-  AgentPermissionMode? _permissionModeFromValue(String raw) {
-    final normalized = raw.toLowerCase();
-    for (final mode in AgentPermissionMode.values) {
-      final controlValueNormalized = mode.controlValue.toLowerCase();
-      if (controlValueNormalized == normalized ||
-          mode.apiValue.toLowerCase() == normalized) {
-        return mode;
-      }
-    }
-    return null;
-  }
-
-  String _buildPermissionModeRequestMessage(AgentPermissionMode mode) {
-    final label = _getPermissionModeLabel(mode);
-    return 'Change the permission mode to $label. ${_buildControlMessage('permission_mode', mode.controlValue)}';
-  }
-
-  String _buildOpencodeAgentModeRequestMessage(OpencodeAgentMode mode) {
-    final humanReadable = 'Switch agent to ${mode.apiValue}.';
-    return '$humanReadable ${_buildControlMessage('agent_type', mode.apiValue)}';
-  }
-
-  String _buildThinkingControlMessage(bool enabled) {
-    final humanReadable = enabled ? 'Turn thinking on.' : 'Turn thinking off.';
-    final value = enabled ? 'on' : 'off';
-    return '$humanReadable ${_buildControlMessage('thinking', value)}';
   }
 
   String _buildInterruptControlMessage() {
@@ -2288,21 +1908,6 @@ String? latestWebPreviewUrl;
     } catch (e) {
       debugPrint('Error cancelling AskUserQuestion: $e');
       _removeOptimistic(optimisticId);
-    }
-  }
-
-  String _getPermissionModeLabel(AgentPermissionMode mode) {
-    switch (mode) {
-      case AgentPermissionMode.defaultMode:
-        return 'default mode';
-      case AgentPermissionMode.planMode:
-        return 'plan mode';
-      case AgentPermissionMode.auto:
-        return 'auto mode';
-      case AgentPermissionMode.acceptEdits:
-        return 'accept edits';
-      case AgentPermissionMode.bypassPermissions:
-        return 'bypass permissions';
     }
   }
 
@@ -2520,11 +2125,11 @@ String? latestWebPreviewUrl;
         newMessage['_local_paths'] = existing['_local_paths'];
       }
       messages[existingIndex] = newMessage;
+      messageMetadataRevision++;
     }
+    messages = inOrderTaken(messages);
 
     _refreshLatestWebPreviewUrl();
-
-    _applyControlSettingsFromMessage(newMessage);
 
     // Cache messages after update
     if (instanceId != null) {
@@ -2546,6 +2151,7 @@ String? latestWebPreviewUrl;
   void _handleMessageMetadataUpdate(Map<String, dynamic> body) {
     final patched = ws_protocol.applyMessageMetadataUpdate(messages, body);
     if (!patched) return;
+    messages = inOrderTaken(messages);
 
     // Bump so the widget's needsRebuild gate (which otherwise only tracks
     // message count/sending/indicator/permission/attachment state) notices
@@ -2562,6 +2168,7 @@ String? latestWebPreviewUrl;
   }
 
   // Check if instance can receive messages
+  @override
   bool canSendMessages() {
     // The welcome demo is a read-only sample — there's no live agent to send
     // to, so the composer stays disabled (interaction is via the CTA buttons).
@@ -2622,6 +2229,7 @@ String? latestWebPreviewUrl;
 
   /// A closed session, or one whose agent stopped, that a send resumes. See
   /// `shouldResumeOnSend` in api_resume_session.dart.
+  @override
   bool get resumesOnSend {
     if (isWelcomeDemoInstance(instanceId)) return false;
     final data = instanceData;
@@ -2757,6 +2365,7 @@ String? latestWebPreviewUrl;
     _realtimeDegradedDebounceTimer = null;
     _livenessTimer?.cancel();
     _livenessTimer = null;
+    disposeChatRun();
     disposeFileMentionMixin();
     disposeComposerReferenceMixin();
     _voiceElapsedTimer?.cancel();

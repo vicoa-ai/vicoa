@@ -110,6 +110,15 @@ class FFAppState extends ChangeNotifier {
       }
     });
     _safeInit(() {
+      final pickedJson = prefs.getString('ff_chatPickedSettings') ?? '{}';
+      try {
+        _chatPickedSettings = Map<String, dynamic>.from(jsonDecode(pickedJson) as Map);
+      } catch (e) {
+        debugPrint("Can't decode picked chat settings. Error: $e.");
+        _chatPickedSettings = {};
+      }
+    });
+    _safeInit(() {
       final lastSeenIdsJson = prefs.getString('ff_lastSeenMessageIds') ?? '{}';
       try {
         final decoded = jsonDecode(lastSeenIdsJson) as Map<String, dynamic>;
@@ -534,6 +543,26 @@ class FFAppState extends ChangeNotifier {
     prefs.remove('ff_chatAnnotations');
   }
 
+  // The agent, model and effort picked for a session's next message, as stored
+  // maps (see pages/agent_chat/chat_run_mixin.dart). They wait beside its draft.
+  Map<String, dynamic> _chatPickedSettings = {};
+
+  void setChatPickedSettings(String instanceId, Map<String, dynamic>? picked) {
+    if (picked == null) {
+      _chatPickedSettings.remove(instanceId);
+    } else {
+      _chatPickedSettings[instanceId] = picked;
+    }
+    prefs.setString('ff_chatPickedSettings', jsonEncode(_chatPickedSettings));
+  }
+
+  dynamic getChatPickedSettings(String instanceId) => _chatPickedSettings[instanceId];
+
+  void clearAllChatPickedSettings() {
+    _chatPickedSettings = {};
+    prefs.remove('ff_chatPickedSettings');
+  }
+
   Map<String, String> _lastSeenMessageIds = {};
   Map<String, String> get lastSeenMessageIds => _lastSeenMessageIds;
 
@@ -863,6 +892,7 @@ class FFAppState extends ChangeNotifier {
     setLastWebPreviewDesktopMode(false);
     // Quotes from this account's sessions.
     clearAllChatAnnotations();
+    clearAllChatPickedSettings();
 
     // Reset the getting-started checklist so a different account on this device
     // starts fresh (progress is per-account, not per-device).

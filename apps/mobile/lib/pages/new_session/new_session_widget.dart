@@ -15,12 +15,13 @@ import '/pages/agent_chat/components/add_to_chat_actions.dart';
 import '/pages/agent_chat/components/annotations_chip.dart';
 import '/pages/agent_chat/components/pending_attachment.dart';
 import 'fork_context_chip.dart';
+import '/components/agent_model_picker/agent_model_picker.dart';
 import '/components/agent_type_icon/agent_type_icon_widget.dart';
 import '/components/connect_computer/connect_computer_widget.dart';
 import '/backend/agent_catalog.dart';
 import '/constants/slash_commands.dart' show AppCommand;
-import '/pages/new_session/components/agent_config_sheet.dart';
 import '/pages/new_session/components/directory_picker_sheet.dart';
+import '/pages/new_session/components/new_session_agent_picker.dart';
 import '/pages/new_session/components/set_project_location_sheet.dart';
 import '/pages/new_session/components/worktree_picker_sheet.dart';
 import '/pages/tasks/task_glyphs.dart' show TaskProjectIcon;
@@ -563,7 +564,7 @@ class _NewSessionWidgetState extends State<NewSessionWidget>
 
   /// Agent card showing a two-row dot-separated summary of the session
   /// config (row 1: agent + model; row 2: permission + effort). Tap opens
-  /// the agent-config bottom sheet.
+  /// the agent picker.
   Widget _buildAgentCard() {
     final theme = FlutterFlowTheme.of(context);
     final config = _model.sessionConfig;
@@ -577,7 +578,7 @@ class _NewSessionWidgetState extends State<NewSessionWidget>
         color: Colors.transparent,
         child: InkWell(
           borderRadius: BorderRadius.circular(16.0),
-          onTap: _openAgentConfigSheet,
+          onTap: _openAgentPicker,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 14.0),
             child: Row(children: [
@@ -609,25 +610,11 @@ class _NewSessionWidgetState extends State<NewSessionWidget>
     );
   }
 
-  Future<void> _openAgentConfigSheet() async {
+  Future<void> _openAgentPicker() async {
     HapticFeedback.lightImpact();
     FocusScope.of(context).unfocus();
-    final catalog = _model.pickerCatalog;
-    if (catalog == null) return;
-    // The stored config, not the reconciled one: the sheet shows what it
-    // resolves to and returns the user's edits over it, so a model the
-    // machine's lists don't name yet is not replaced by a fallback.
-    final result = await showAgentConfigSheet(
-      context: context,
-      catalog: catalog,
-      initial: _model.storedConfigFor(_model.selectedAgentType ?? 'claude'),
-      availableAgents: _model.selectedMachineAvailableAgents,
-      lists: _model.pickerLists,
-      rememberedConfigs: _model.storedConfigs,
-      onAgentSwitched: _model.ensureAgentModels,
-    );
-    if (!mounted || result == null) return;
-    setState(() => _model.setSessionConfig(result));
+    final l10n = AppLocalizations.of(context);
+    await showAgentModelPicker(context, read: () => newSessionPickerData(l10n, _model), changes: _model.pickerLists);
   }
 
   Widget _buildPromptInput() {
@@ -870,7 +857,7 @@ class _NewSessionWidgetState extends State<NewSessionWidget>
   Future<void> _runAppCommand(AppCommand command) async {
     switch (command) {
       case AppCommand.model || AppCommand.effort || AppCommand.permissions:
-        await _openAgentConfigSheet();
+        await _openAgentPicker();
       case AppCommand.plan:
         _model.switchToPlanMode();
       case AppCommand.usage || AppCommand.newSession || AppCommand.fork || AppCommand.rename:

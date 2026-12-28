@@ -448,60 +448,6 @@ List<List<String>> sessionConfigSummaryRows(AgentCatalog catalog, SessionConfig 
   return [row1, if (row2.isNotEmpty) row2];
 }
 
-/// Hydrate the SessionConfig the chat-header gear-icon pill should show.
-///
-/// Prefers the canonical spawn-time snapshot persisted on the row
-/// (`instanceData['session_config']`) — this surfaces model + thinking/
-/// reasoning effort, which the live pill state doesn't track. Falls back
-/// to whatever the live state currently is (permission/opencode mode kept
-/// up to date mid-chat by `_hydrateControlSettingsFromMessages`) when the
-/// column is null — legacy sessions spawned before the column existed.
-///
-/// Does NOT call `reconcileAgainst(catalog)` because that synthesizes
-/// catalog defaults for missing fields — e.g., a session that's running
-/// on `default` permission_mode but whose row hasn't yet been PATCHed
-/// would be shown as `acceptEdits` (the catalog's old default). For the
-/// chat-header gear the truth source is what's stored or what the live
-/// state reports; missing fields stay null so the pill renders nothing
-/// rather than lying. The new-session picker still uses
-/// `SessionConfig.defaultsFor` separately to populate defaults at spawn
-/// time — that's the right place for the catalog default.
-SessionConfig initialPillConfigFor({
-  required Map<dynamic, dynamic>? instanceData,
-  required AgentCatalog catalog,
-  required String fallbackAgentId,
-  required String? livePermissionMode,
-  required String? liveOpencodeMode,
-}) {
-  final stored = instanceData?['session_config'];
-  if (stored is Map) {
-    final fromStored = SessionConfig.fromJson(Map<String, dynamic>.from(stored));
-    return SessionConfig(
-      // ALWAYS use the caller's agent (derived from instanceData['agent_type'])
-      // — that's the authoritative source. The session_config column's agent
-      // field is just a copy from spawn time and may be missing entirely on
-      // a row whose first PATCH was a partial update (e.g. Rust bridge sending
-      // {model: X} without an agent key) — SessionConfig.fromJson defaults
-      // missing agent to 'claude', which would otherwise mis-render the
-      // gear pill's dropdowns as Claude's models on a Codex session.
-      agent: fallbackAgentId,
-      model: fromStored.model,
-      thinkingEffort: fromStored.thinkingEffort,
-      reasoningEffort: fromStored.reasoningEffort,
-      // Live state from the message-scan beats a stale stored value for
-      // the mid-chat-editable dimensions (permission/opencode mode), and
-      // beats null when the row hasn't been PATCHed yet.
-      permissionMode: fromStored.permissionMode ?? livePermissionMode,
-      opencodeMode: fromStored.opencodeMode ?? liveOpencodeMode,
-    );
-  }
-  return SessionConfig(
-    agent: fallbackAgentId,
-    permissionMode: livePermissionMode,
-    opencodeMode: liveOpencodeMode,
-  );
-}
-
 /// Human-readable chip label: "Claude · Sonnet 4.6 · Accept Edits".
 String sessionConfigSummary(AgentCatalog catalog, SessionConfig config) {
   final agent = catalog.agentById(config.agent);

@@ -15,8 +15,7 @@
 // (renders like a normal message); `cancelled` means the user pulled it back
 // before the agent consumed it. Any other/missing value renders normally.
 
-import 'dart:convert';
-
+import '/custom_code/utils/control_messages.dart';
 import '/custom_code/utils/session_messages.dart' show opensWithSessionHeader;
 
 const String kQueueStatusQueued = 'queued';
@@ -46,8 +45,6 @@ String? queueStatus(dynamic message) {
 bool isPendingQueueStatus(String? status) =>
     status == kQueueStatusQueued || status == kQueueStatusSteer;
 
-final RegExp _controlCommandJsonRegex =
-    RegExp(r'\{\s*"type"\s*:\s*"control"[^}]*\}', caseSensitive: false);
 const String _waitingForInputPlaceholder = 'Waiting for your input...';
 
 /// True for the control/artifact messages that ride the same send path as
@@ -63,7 +60,7 @@ bool isControlOrArtifactMessage(dynamic message) {
   final content = message['content']?.toString() ?? '';
   if (opensWithSessionHeader(content)) return false;
   if (content.trim() == _waitingForInputPlaceholder) return true;
-  return _controlCommandJsonRegex.hasMatch(content);
+  return controlTokenRegex.hasMatch(content);
 }
 
 /// True for a persist-only artifact: a record of something the user already
@@ -74,32 +71,9 @@ bool isControlOrArtifactMessage(dynamic message) {
 /// does not count (mirrors `is_persist_only_message` in the backend's
 /// `integrations/headless/auq.py`). Every runner acks one without marking it
 /// `consumed`.
-bool isPersistOnlyArtifact(dynamic message) {
-  if (message is! Map) return false;
-  final content = message['content']?.toString() ?? '';
-  if (opensWithSessionHeader(content)) return false;
-  final first = _controlCommandJsonRegex.firstMatch(content);
-  if (first == null) return false;
-  // From the first control token to the end there must be nothing but control
-  // tokens and whitespace.
-  final tail = content.substring(first.start);
-  if (tail.replaceAll(_controlCommandJsonRegex, '').trim().isNotEmpty) {
-    return false;
-  }
-  for (final match in _controlCommandJsonRegex.allMatches(tail)) {
-    try {
-      final parsed = jsonDecode(match.group(0)!);
-      if (parsed is Map &&
-          parsed['type'] == 'control' &&
-          parsed['action'] == 'persist_only') {
-        return true;
-      }
-    } on FormatException {
-      continue;
-    }
-  }
-  return false;
-}
+bool isPersistOnlyArtifact(dynamic message) =>
+    message is Map &&
+    controlTokensOf(message['content']?.toString() ?? '').any((token) => token['action'] == 'persist_only');
 
 /// Whether the transcript leaves [message] out because of its send-queue
 /// status: a user message that is still pending (`queued`/`steer`, shown in

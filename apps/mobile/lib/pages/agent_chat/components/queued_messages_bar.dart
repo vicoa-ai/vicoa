@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '/components/agent_type_icon/agent_type_icon_widget.dart';
 import '/components/motion.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/l10n/app_localizations.dart';
+import '/custom_code/utils/machine_agents.dart' show AgentEntry;
 import '/custom_code/utils/user_message_parts.dart';
 
 /// One user message staged behind a busy agent, ready to surface in the queue
@@ -19,12 +21,17 @@ class QueuedMessageEntry {
     required this.text,
     this.steering = false,
     this.fromSessionTitle,
+    this.forAgent,
   });
   final String id;
   final String text;
   final bool steering;
 
   final String? fromSessionTitle;
+
+  /// The agent it brings in, when that is another than the one at work. That
+  /// one can't take it, so there is no steering it.
+  final AgentEntry? forAgent;
 }
 
 /// Collapsed queue bar that sits directly above the chat input. Shows the
@@ -131,7 +138,7 @@ class QueuedMessagesBar extends StatelessWidget {
 
 /// Opens the expanded queue as a bottom sheet: a scrollable stack of the
 /// staged messages, each with a revert-to-input and a cancel action — plus,
-/// when [canSteer] (the session's agent can take a message mid-turn, catalog
+/// while [canSteer] (the agent at work can take a message mid-turn, catalog
 /// `supports_steer`), a Steer action that delivers the message into the
 /// running turn now. Stays live while open by rebuilding off [revision] and
 /// re-reading [itemsProvider] / [isCancelling] / [isSteering], so items
@@ -146,7 +153,7 @@ Future<void> showQueuedMessagesSheet({
   required bool Function(String id) isCancelling,
   required Future<void> Function(String id) onCancel,
   required Future<void> Function(String id, String text) onRevert,
-  bool canSteer = false,
+  bool Function()? canSteer,
   bool Function(String id)? isSteering,
   Future<void> Function(String id)? onSteer,
 }) {
@@ -160,7 +167,7 @@ Future<void> showQueuedMessagesSheet({
       isCancelling: isCancelling,
       onCancel: onCancel,
       onRevert: onRevert,
-      canSteer: canSteer && onSteer != null,
+      canSteer: canSteer ?? () => false,
       isSteering: isSteering ?? (_) => false,
       onSteer: onSteer ?? (_) async {},
     ),
@@ -184,7 +191,7 @@ class _QueuedMessagesSheet extends StatefulWidget {
   final bool Function(String id) isCancelling;
   final Future<void> Function(String id) onCancel;
   final Future<void> Function(String id, String text) onRevert;
-  final bool canSteer;
+  final bool Function() canSteer;
   final bool Function(String id) isSteering;
   final Future<void> Function(String id) onSteer;
 
@@ -237,9 +244,6 @@ class _QueuedMessagesSheetState extends State<_QueuedMessagesSheet> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                // Handle + centered title mirror the agent config sheet
-                // (agent_config_sheet.dart) — minus its close/confirm buttons,
-                // which have no place here.
                 Padding(
                   padding:
                       const EdgeInsetsDirectional.fromSTEB(0.0, 12.0, 0.0, 0.0),
@@ -284,7 +288,7 @@ class _QueuedMessagesSheetState extends State<_QueuedMessagesSheet> {
                       // settles.
                       steering: items[i].steering ||
                           widget.isSteering(items[i].id),
-                      canSteer: widget.canSteer,
+                      canSteer: widget.canSteer() && items[i].forAgent == null,
                       onSteer: () => widget.onSteer(items[i].id),
                       onCancel: () => widget.onCancel(items[i].id),
                       // Close the sheet first so the composer (now holding the
@@ -330,6 +334,12 @@ class _QueuedRow extends StatelessWidget {
   final VoidCallback onCancel;
   final VoidCallback onRevert;
 
+  Widget _caption(FlutterFlowTheme theme, Widget icon, String text) => Row(children: [
+        icon,
+        const SizedBox(width: 5.0),
+        Expanded(child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.bodySmall.override(font: GoogleFonts.sourceSans3(), color: theme.secondaryText, fontSize: 13.0, letterSpacing: 0.0))),
+      ]);
+
   @override
   Widget build(BuildContext context) {
     final theme = FlutterFlowTheme.of(context);
@@ -343,21 +353,8 @@ class _QueuedRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (entry.fromSessionTitle case final title?)
-                  Row(
-                    children: [
-                      Icon(Icons.chat_bubble_outline_rounded, size: 13.0, color: theme.secondaryText),
-                      const SizedBox(width: 5.0),
-                      Expanded(
-                        child: Text(
-                          title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.bodySmall.override(font: GoogleFonts.sourceSans3(), color: theme.secondaryText, fontSize: 13.0, letterSpacing: 0.0),
-                        ),
-                      ),
-                    ],
-                  ),
+                if (entry.fromSessionTitle case final title?) _caption(theme, Icon(Icons.chat_bubble_outline_rounded, size: 13.0, color: theme.secondaryText), title),
+                if (entry.forAgent case final agent?) _caption(theme, AgentTypeIconWidget(agentTypeName: agent.id, size: 13.0), agent.label),
                 Text(
                   referencePreview(splitReferenceBlock(entry.text).body),
                   maxLines: 2,

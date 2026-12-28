@@ -20,7 +20,7 @@ const _agentLogos = [
   _AgentLogo(match: 'gemini', asset: 'assets/images/integrations/gemini-color.svg', invertInDark: false),
   _AgentLogo(match: 'cursor', asset: 'assets/images/integrations/cursor.svg', invertInDark: true),
   _AgentLogo(match: 'copilot', asset: 'assets/images/integrations/copilot.svg', invertInDark: true),
-  _AgentLogo(match: 'kimi', asset: 'assets/images/integrations/kimi-color.svg', invertInDark: false),
+  _AgentLogo(match: 'kimi', asset: 'assets/images/integrations/kimi-color.svg', lightAsset: 'assets/images/integrations/kimi-dark.svg', invertInDark: false),
   // Hermes is a dark `currentColor` glyph: render it as-is (dark, no
   // background) in light mode, and on a white rounded-square chip in dark mode
   // — instead of inverting it to a bare white glyph that loses its detail.

@@ -1,6 +1,5 @@
 // ignore: unused_import
 import 'package:intl/intl.dart' as intl;
-
 import 'app_localizations.dart';
 
 // ignore_for_file: type=lint
@@ -244,9 +243,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get agentChatAddToChat => '添加到对话';
 
   @override
-  String get agentChatAgentMode => 'Agent 模式';
-
-  @override
   String get agentChatCancelQueuedMessageTooltip => '取消消息';
 
   @override
@@ -307,9 +303,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get agentChatNoMessagesToShare => '没有可分享的消息';
-
-  @override
-  String get agentChatPermissionMode => '权限模式';
 
   @override
   String get agentChatPinFailed => '无法置顶任务';
@@ -388,15 +381,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get agentChatStartingYourSession => '正在启动任务';
 
   @override
-  String get agentChatThinking => '思考';
-
-  @override
-  String get agentChatThinkingOff => '关闭';
-
-  @override
-  String get agentChatThinkingOn => '开启';
-
-  @override
   String get agentChatTranscribing => '转写中…';
 
   @override
@@ -421,9 +405,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get agentChatReadOnly => '你可以查看这个会话。只有它的所有者和编辑者可以发送消息。';
 
   @override
-  String get agentConfigAgent => 'Agent';
-
-  @override
   String get agentConfigEffort => '强度';
 
   @override
@@ -431,9 +412,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get agentConfigMode => '模式';
-
-  @override
-  String get agentConfigModel => '模型';
 
   @override
   String get agentConfigMyAgents => '我的 Agent';
@@ -456,37 +434,34 @@ class AppLocalizationsZh extends AppLocalizations {
   String get agentConfigNotInstalledSuffix => ' 以使用它。';
 
   @override
-  String get agentConfigPanelAgent => 'Agent';
-
-  @override
-  String get agentConfigPanelMode => '模式';
-
-  @override
-  String get agentConfigPanelModel => '模型';
-
-  @override
-  String get agentConfigPanelPermission => '权限';
-
-  @override
-  String get agentConfigPanelReasoning => '推理';
-
-  @override
-  String get agentConfigPanelThinking => '思考';
-
-  @override
-  String get agentConfigPanelUnknownAgent => '未知 Agent — 请更新应用以进行配置。';
-
-  @override
   String get agentConfigPermission => '权限';
 
   @override
-  String get agentConfigReasoningEffort => '推理强度';
+  String get agentPickerTitle => 'Agent、模型和强度';
 
   @override
-  String get agentConfigThinkingEffort => '思考强度';
+  String get agentPickerSearch => '搜索模型';
 
   @override
-  String get agentConfigUnknownAgent => '未知 Agent —— 请更新 App 以进行配置。';
+  String get agentPickerSearchWithAgents => '搜索 Agent 和模型';
+
+  @override
+  String get agentPickerCloseSearch => '关闭搜索';
+
+  @override
+  String get agentPickerNoModelMatch => '没有匹配的模型';
+
+  @override
+  String get agentPickerNothingMatches => '没有匹配的结果';
+
+  @override
+  String get agentPickerOwnModel => '由 Agent 自己选择模型';
+
+  @override
+  String get agentPickerNoSavedAgent => '不使用';
+
+  @override
+  String get agentPickerOwnerOnly => '只有会话的所有者可以更改。';
 
   @override
   String get appLanguageTitle => '语言';
@@ -647,7 +622,25 @@ class AppLocalizationsZh extends AppLocalizations {
   String get chatInputMachineOffline => '你的电脑已离线。重新上线后才能发送消息。';
 
   @override
-  String get chatInputModelConfig => '设置';
+  String chatChangeEffort(String effort) {
+    return '强度 $effort';
+  }
+
+  @override
+  String chatChangeEffortSet(String effort) {
+    return '强度设为 $effort';
+  }
+
+  @override
+  String get chatChangeFailed => '设置更改失败，请检查网络后重试。';
+
+  @override
+  String get chatChangeStarting => '启动中';
+
+  @override
+  String chatChangeSwitchedTo(String name) {
+    return '已切换到 $name';
+  }
 
   @override
   String get chatInputOpenWebPreview => '打开网页预览';
@@ -660,9 +653,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get chatInputReferencesSearching => '搜索中…';
-
-  @override
-  String get chatInputSessionConfig => '设置';
 
   @override
   String get chatInputSendToResumeArchived => '任务已结束。发送消息即可继续会话。';

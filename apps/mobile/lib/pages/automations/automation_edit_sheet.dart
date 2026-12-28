@@ -7,7 +7,7 @@ import 'package:intl/intl.dart';
 
 import '/app_state.dart';
 import '/backend/agent_catalog.dart';
-import '/components/principal_avatar/principal_avatar.dart';
+import '/components/agent_model_picker/agent_model_picker.dart';
 import '/custom_code/actions/index.dart' as actions;
 import '/custom_code/utils/automation_utils.dart' as autils;
 import '/custom_code/utils/keyboard_utils.dart';
@@ -18,9 +18,10 @@ import '/flutter_flow/flutter_flow_theme.dart';
 import '/l10n/app_localizations.dart';
 import '/pages/common/mention_prompt_field.dart';
 import '/pages/common/session_actions.dart';
-import '/pages/new_session/components/agent_config_sheet.dart';
 import '/pages/new_session/components/directory_picker_sheet.dart';
 import '/pages/tasks/task_pickers.dart' show showAnchoredSingleSelect, PickerOption;
+import 'automation_agent.dart';
+import 'automation_agent_value.dart';
 import 'automation_controls.dart';
 import 'automation_l10n.dart';
 import 'automation_run_history.dart';
@@ -85,32 +86,19 @@ class _AutomationEditSheetState extends State<_AutomationEditSheet> {
   late final TextEditingController _promptController;
   String? _machineId;
   late String _directory;
-  late SessionConfig _sessionConfig;
+  late final AutomationAgent _agent;
   late autils.AutomationScheduleDraft _draft;
 
-  // The saved agent the automation follows (null = a plain agent). Sent on
-  // save only when it changed, so an edit made here can't drop a link to an
-  // agent this app couldn't list.
-  String? _agentProfileId;
-  String? _initialAgentProfileId;
   // Set when every run continues this session. It brings its own machine,
   // folder and agent, so the sheet shows it in place of those rows and leaves
   // them out of the save. Sent on save only when it changed, like the agent.
   String? _targetSessionId;
   String? _initialTargetSessionId;
 
-  // The selected machine's own model lists, so the Agent sheet offers what
-  // its CLIs have (the new-session picker's source), and which machine they
-  // are for. Until they arrive, a stored model the catalog doesn't list is
-  // kept as it is.
-  actions.MachineAgentModelsCache _machineLists = const actions.MachineAgentModelsCache();
-  String? _machineListsFor;
   String? _targetSessionName;
   // The picked session's agent, for the prompt's `/` and `@`. Null on open:
-  // a saved target's agent is already in [_sessionConfig], its snapshot.
+  // a saved target's agent is already in [_agent], its snapshot.
   String? _targetSessionAgent;
-  List<dynamic> _agentProfiles = const [];
-  Map<String, String> _teamNames = const {};
   bool _titleError = false;
 
   // Live machine list, seeded from the passed-in snapshot then kept fresh via
@@ -147,14 +135,8 @@ class _AutomationEditSheetState extends State<_AutomationEditSheet> {
     if (a != null) {
       _machineId = autils.automationMachineId(a);
       _directory = autils.automationDirectory(a);
-      // Kept unlisted: the static catalog can't name a model only the
-      // machine's lists have, and the Agent sheet shows the reconciled view.
-      _sessionConfig =
-          SessionConfig.fromJson(autils.automationSessionConfig(a))
-              .reconcileAgainst(widget.catalog, keepUnlistedModel: true);
+      _agent = AutomationAgent(base: widget.catalog, config: SessionConfig.fromJson(autils.automationSessionConfig(a)), profileId: autils.automationAgentProfileId(a));
       _draft = autils.automationToDraft(a);
-      _agentProfileId = autils.automationAgentProfileId(a);
-      _initialAgentProfileId = _agentProfileId;
       _targetSessionId = autils.automationTargetSessionId(a);
       _initialTargetSessionId = _targetSessionId;
       _targetSessionName = autils.automationTargetSessionName(a);
@@ -165,75 +147,35 @@ class _AutomationEditSheetState extends State<_AutomationEditSheet> {
       );
       _machineId = defaultMachine == null ? null : machineId(defaultMachine);
       _directory = _defaultDirectoryFor(defaultMachine);
-      _sessionConfig = SessionConfig.defaultsFor(widget.catalog, 'claude');
+      _agent = AutomationAgent(base: widget.catalog, config: SessionConfig.defaultsFor(widget.catalog, 'claude'));
       _draft = autils.AutomationScheduleDraft();
     }
     _startMachineRealtime();
     if (_machines.isEmpty) _loadMachines();
-    _loadAgentProfiles();
-    _loadMachineLists();
+    _syncAgentMachine();
+    _agent.addListener(_onAgentChanged);
+    _agent.loadSavedAgents();
   }
 
   Future<void> _loadMachines() async {
     try {
       final machines = sortMachinesByStatus(await actions.apiGetMachines());
-      if (mounted) setState(() => _machines = machines);
+      if (!mounted) return;
+      _machines = machines;
+      _syncAgentMachine();
     } catch (e) {
       debugPrint('Error loading machines: $e');
     }
   }
 
-  bool get _machineListsLoaded => _machineId != null && _machineListsFor == _machineId;
+  void _syncAgentMachine() => _agent.setMachine(_machineId, _machine);
 
-  /// The catalog the Agent row and sheet use: the selected machine's lists
-  /// merged in once they have loaded.
-  AgentCatalog get _editorCatalog => _machineListsLoaded
-      ? catalogForAutomations(catalogWithCachedModels(widget.catalog, _machineLists.models, cachedModes: _machineLists.modes, agentLabels: parseAgentLabels(_machine)))
-      : widget.catalog;
-
-  /// Fetch [_machineId]'s model lists. Best effort: on error the lists are
-  /// empty and the catalog's stand.
-  Future<void> _loadMachineLists() async {
-    final id = _machineId;
-    if (id == null || _machineListsFor == id) return;
-    final lists = await actions.apiGetMachineAgentModels(id);
-    if (!mounted || _machineId != id) return;
-    setState(() {
-      _machineLists = lists;
-      _machineListsFor = id;
-    });
-  }
-
-  /// The caller's saved agents for the Agent picker, plus team names when a
-  /// team's agent is among them. Additive: the plain agents work without it.
-  Future<void> _loadAgentProfiles() async {
-    final profiles = await actions.apiListAgentProfiles();
-    if (!mounted || profiles == null) return;
-    setState(() => _agentProfiles = profiles);
-    final hasTeamAgents = profiles.any(
-        (p) => p is Map && (p['team_id']?.toString() ?? '').isNotEmpty);
-    if (!hasTeamAgents) return;
-    final teams = await actions.apiListTeams();
-    if (!mounted || teams == null) return;
-    setState(() => _teamNames = {
-          for (final t in teams)
-            if (t is Map && t['id'] != null)
-              t['id'].toString(): t['name']?.toString() ?? '',
-        });
-  }
-
-  dynamic get _selectedAgentProfile {
-    final id = _agentProfileId;
-    if (id == null) return null;
-    for (final p in _agentProfiles) {
-      if (p is Map && p['id']?.toString() == id) return p;
-    }
-    return null;
-  }
+  void _onAgentChanged() => setState(() {});
 
   @override
   void dispose() {
     _stopMachineRealtime();
+    _agent.dispose();
     _titleController.dispose();
     _promptController.dispose();
     super.dispose();
@@ -275,7 +217,7 @@ class _AutomationEditSheetState extends State<_AutomationEditSheet> {
       };
       _machines = List<dynamic>.from(_machines)..[idx] = merged;
     }
-    if (mounted) setState(() {});
+    if (mounted) _syncAgentMachine();
   }
 
   String _defaultDirectoryFor(dynamic machine) {
@@ -330,9 +272,8 @@ class _AutomationEditSheetState extends State<_AutomationEditSheet> {
       if (_targetSessionId == null) ...{
         'machine_id': _machineId,
         'directory': _directory.trim(),
-        'session_config': _sessionConfig.toJson(),
-        if (_agentProfileId != _initialAgentProfileId)
-          'agent_profile_id': _agentProfileId,
+        'session_config': _agent.config.toJson(),
+        if (_agent.profileChanged) 'agent_profile_id': _agent.profileId,
       },
       ..._draft.toScheduleApi(),
     });
@@ -362,7 +303,7 @@ class _AutomationEditSheetState extends State<_AutomationEditSheet> {
         _directory = target.project;
       }
     });
-    _loadMachineLists();
+    _syncAgentMachine();
   }
 
   Future<void> _pickDirectory() async {
@@ -376,58 +317,10 @@ class _AutomationEditSheetState extends State<_AutomationEditSheet> {
     setState(() => _directory = picked);
   }
 
-  Future<void> _pickAgentConfig() async {
+  Future<void> _pickAgent() async {
     dismissKeyboard();
-    final picked = await showAutomationAgentSheet(
-      context: context,
-      catalog: _editorCatalog,
-      keepUnlistedModel: !_machineListsLoaded,
-      initial: _sessionConfig,
-      savedAgents: _agentProfiles,
-      initialAgentProfileId: _agentProfileId,
-      teamNames: _teamNames,
-      machineSupportsInstructions: machineSupportsSystemPrompt(_machine),
-      availableAgents: parseAvailableAgents(_machine),
-    );
-    if (picked == null) return;
-    setState(() {
-      _sessionConfig = picked.config;
-      _agentProfileId = picked.agentProfileId;
-    });
-  }
-
-  /// A linked automation's Agent row shows the saved agent, not its config:
-  /// the run uses the agent's settings as they are at the time.
-  Widget? _savedAgentValue(FlutterFlowTheme theme) {
-    final p = _selectedAgentProfile;
-    if (p == null) return null;
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.end,
-      children: [
-        PrincipalAvatar(
-          type: PrincipalType.agent,
-          id: p['id']?.toString(),
-          name: p['name']?.toString(),
-          avatarImageUri: p['avatar_image_uri']?.toString(),
-          emoji: p['emoji']?.toString(),
-          updatedAt: p['updated_at']?.toString(),
-          size: PrincipalAvatarSize.xs,
-        ),
-        const SizedBox(width: 6.0),
-        Flexible(
-          child: Text(
-            p['name']?.toString() ?? '',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: theme.bodyMedium.override(
-              font: GoogleFonts.sourceSans3(),
-              letterSpacing: 0.0,
-              color: theme.secondaryText,
-            ),
-          ),
-        ),
-      ],
-    );
+    final l10n = AppLocalizations.of(context);
+    await showAgentModelPicker(context, read: () => _agent.pickerData(l10n), changes: _agent);
   }
 
   Icon _repeatIcon(String mode) {
@@ -683,8 +576,8 @@ class _AutomationEditSheetState extends State<_AutomationEditSheet> {
                       machineId: _machineId,
                       projectPath: _absolutePromptDirectory(),
                       agentType: _targetSessionId == null
-                          ? _sessionConfig.agent
-                          : _targetSessionAgent ?? _sessionConfig.agent,
+                          ? _agent.run.agent
+                          : _targetSessionAgent ?? _agent.run.agent,
                       maxLines: 5,
                       minLines: 2,
                       onChanged: (_) => setState(() {}),
@@ -857,7 +750,7 @@ class _AutomationEditSheetState extends State<_AutomationEditSheet> {
           _machineId = value;
           _directory = _defaultDirectoryFor(_machineForId(value));
         });
-        _loadMachineLists();
+        _syncAgentMachine();
       },
     );
   }
@@ -928,9 +821,8 @@ class _AutomationEditSheetState extends State<_AutomationEditSheet> {
       ),
       AutomationFieldRow(
         label: l10n.automationsAgent,
-        value: sessionConfigSummary(_editorCatalog, _sessionConfig),
-        valueWidget: _savedAgentValue(theme),
-        onTap: _pickAgentConfig,
+        valueWidget: AutomationAgentValue(data: _agent.pickerData(l10n)),
+        onTap: _pickAgent,
       ),
     ];
   }
