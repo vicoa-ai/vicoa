@@ -123,7 +123,7 @@ export function WorktreeSubGroupHeader({
       <div
         className={cn(
           // As tall as a session row, so the two read as one list.
-          'group/label relative flex min-h-7 w-full select-none items-center gap-1 py-1 pl-3 pr-2',
+          'group/label relative flex min-h-7 w-full select-none items-center gap-1 py-1 pl-4.5 pr-2',
           current && collapsed && 'rounded-md bg-foreground/[0.08] dark:bg-foreground/10',
         )}
       >

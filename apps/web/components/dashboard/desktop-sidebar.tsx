@@ -48,8 +48,8 @@ import { useTerminalSessions } from '@/components/terminal-pane/terminal-session
 
 const NAV: NavRowLook = {
   rowClassName: 'w-full justify-start h-auto py-1.5 mb-0.5 text-xs font-normal overflow-hidden',
-  iconClassName: 'h-4 w-4 mr-1.5',
-  labelClassName: `${RAIL_LABEL} w-[calc(var(--sidebar-full)-71px)]`,
+  iconClassName: 'h-4 w-4',
+  labelClassName: `${RAIL_LABEL} w-[calc(var(--sidebar-full)-65px)]`,
   selectedClassName: 'bg-foreground/[0.08] dark:bg-foreground/10 text-foreground',
 };
 
@@ -293,7 +293,7 @@ function LocalAccountArea() {
             title="Connect account"
             onClick={() => router.push('/desktop-signin')}
           >
-            <LogIn className="h-4 w-4 mr-2" />
+            <LogIn className="h-4 w-4" />
             <span className="transition-opacity rail:opacity-0">Connect account</span>
           </Button>
         </div>

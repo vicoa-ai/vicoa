@@ -46,9 +46,9 @@ export function TeamSubGroup({
         data-flip={`team:${label}`}
         onClick={onToggle}
         aria-expanded={expanded}
-        className="group/label flex w-full cursor-pointer select-none items-center gap-1 py-0.5 pl-3 pr-2 text-left"
+        className="group/label flex w-full cursor-pointer select-none items-center gap-1 py-0.5 pl-4.5 pr-2 text-left"
       >
-        <Users className="h-3 w-3 shrink-0 text-muted-foreground/60" />
+        <Users className="mx-px h-3 w-3 shrink-0 text-muted-foreground/60" />
         <span className="truncate text-[11px] font-light text-muted-foreground/60">{label}</span>
         <span className="shrink-0 text-[11px] font-light text-muted-foreground/40">· {sessions.length}</span>
         <ChevronRight
@@ -64,7 +64,7 @@ export function TeamSubGroup({
         )}
       </button>
       <Collapse open={expanded}>{() => (
-        <div className="space-y-0.5 pl-2">
+        <div className="space-y-0.5 pl-3.5">
           {sessions.slice(0, TEAM_ROWS_SHOWN).map(renderSession)}
           <Collapse open={showAll}>{() => <div className="space-y-0.5">{rest.map(renderSession)}</div>}</Collapse>
           {rest.length > 0 && (

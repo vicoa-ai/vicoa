@@ -84,7 +84,7 @@ export function SidebarAgents({
         />
         <Collapse open={isOpen}>{() => (
           // The line stands under the middle of the avatar.
-          <div className="mb-1 ml-[15px] mt-0.5 space-y-0.5 border-l border-border pl-0.5">
+          <div className="mb-1 ml-[19px] mt-0.5 space-y-0.5 border-l border-border pl-0.5">
             {row.sessions.map(renderSession)}
           </div>
         )}</Collapse>
@@ -94,7 +94,7 @@ export function SidebarAgents({
 
   return (
     <div className="pb-1">
-      <div className="group/label relative flex items-center justify-between py-1 pl-2">
+      <div className="group/label relative flex items-center justify-between py-1 pl-3">
         <button
           type="button"
           onClick={() => onToggle(GROUP_KEY, false)}
@@ -185,7 +185,7 @@ function AgentHeader({
             onClick={onOpen}
             className={cn(
               buttonVariants({ variant: 'subtle' }),
-              'flex h-auto w-full justify-between gap-1 px-2 py-1.5 text-left ring-ring/50 has-[[data-row-title]:focus-visible]:ring-[1px]',
+              'flex h-auto w-full justify-between gap-1 pl-3 pr-2 py-1.5 text-left ring-ring/50 has-[[data-row-title]:focus-visible]:ring-[1px]',
               selected && ITEM_SELECTED,
             )}
           >
@@ -198,7 +198,7 @@ function AgentHeader({
                   paused && 'opacity-45',
                 )}
               >
-                <PrincipalAvatar principal={agentPrincipal(profile)} size="xs" className="-ml-0.5 size-5 text-[16px]" />
+                <PrincipalAvatar principal={agentPrincipal(profile)} size="xs" className="-ml-[3px] size-[22px] text-[18px]" />
                 <span className="truncate text-[0.8rem] font-normal text-foreground">{profile.name}</span>
               </button>
               <Collapse axis="x" open={sessions.length > 0} className="shrink-0">

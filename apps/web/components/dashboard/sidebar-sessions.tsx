@@ -2231,7 +2231,7 @@ export function SidebarSessions({
                   {/* A session started from a saved agent wears that agent's
                       face instead of the generic provider mark (collab P1). */}
                   {rowAgentProfile ? (
-                    <PrincipalAvatar principal={agentPrincipal(rowAgentProfile)} size="xs" className="-mx-0.5 size-3.5 text-[11px]" />
+                    <PrincipalAvatar principal={agentPrincipal(rowAgentProfile)} size="xs" className="-ml-1 size-3.5 text-[11px]" />
                   ) : (
                     <AgentTypeIcon
                       agentTypeName={instance.agent_type_name ?? null}
@@ -2538,7 +2538,7 @@ export function SidebarSessions({
         }
         onDragEnd={canDrag ? handleProjectDragEnd : undefined}
         className={cn(
-          'group/label flex w-full items-center gap-1 px-2 py-1 mt-2 first:mt-0',
+          'group/label flex w-full items-center gap-1 pl-3 pr-2 py-1 mt-2 first:mt-0',
           canDrag && 'cursor-grab active:cursor-grabbing',
           rollup && 'relative',
           holdsSelected && cn('rounded-md', ITEM_SELECTED),
@@ -2553,7 +2553,7 @@ export function SidebarSessions({
           }
           aria-expanded={empty || openRow ? undefined : !isGroupCollapsed}
           className={cn(
-            'flex min-w-0 cursor-pointer items-center gap-1.5 text-left',
+            'flex min-w-0 cursor-pointer items-center gap-2 text-left',
             // A workspace row's chevron is its own button, right after the name.
             !(openRow && !empty) && 'flex-1',
           )}
@@ -2741,8 +2741,8 @@ export function SidebarSessions({
         <Collapse open={!isGroupCollapsed}>{() => (
           // Indent sessions a step in from their group header so they
           // read as children, not siblings — matching the worktree
-          // split's pl-2, whether or not worktree display is on.
-          <div className={cn('space-y-0.5', !split && 'pl-2')}>
+          // split's pl-3.5, whether or not worktree display is on.
+          <div className={cn('space-y-0.5', !split && 'pl-3.5')}>
             {!split
               ? instances.map((instance) =>
                   renderSessionTree(
@@ -2804,7 +2804,7 @@ export function SidebarSessions({
                         />
                       </div>
                       <Collapse open={!isSubCollapsed && subInstances.length > 0}>{() => (
-                        <div className="space-y-0.5 pl-2">
+                        <div className="space-y-0.5 pl-3.5">
                           {subInstances.map((instance) => renderSessionTree(instance))}
                         </div>
                       )}</Collapse>
@@ -2862,7 +2862,7 @@ export function SidebarSessions({
               })
             }
           />
-          <div className="sticky top-0 z-10 flex items-center justify-between bg-surface-nav py-1 pl-2 pr-1">
+          <div className="sticky top-0 z-10 flex items-center justify-between bg-surface-nav py-1 pl-3 pr-1">
             <span className="text-xs font-light text-muted-foreground/70">
               Workspaces
             </span>
@@ -2968,7 +2968,7 @@ export function SidebarSessions({
             </div>
           </div>
           {isLoadingFirst ? (
-            <div className="px-2 py-4 space-y-3 animate-pulse">
+            <div className="pl-3 pr-2 py-4 space-y-3 animate-pulse">
               {Array.from({ length: 5 }).map((_, index) => (
                 <div key={`session-skeleton-${index}`} className="rounded-md bg-muted/20 p-2">
                   <div className="space-y-2">

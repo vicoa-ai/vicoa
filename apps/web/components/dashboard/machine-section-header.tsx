@@ -50,9 +50,9 @@ export function MachineSectionHeader({
         type="button"
         onClick={onToggle}
         aria-expanded={!collapsed}
-        // px-[7px] + the 1px border puts the icon where a project header's sits.
+        // pl-[11px] + the 1px border puts the icon where a project header's sits.
         // Outline only: any fill, even a faint one, reads as the open session.
-        className="group/label flex w-full cursor-pointer items-center gap-1.5 rounded-md border border-foreground/15 px-[7px] py-1.5 text-left"
+        className="group/label flex w-full cursor-pointer items-center gap-2 rounded-md border border-foreground/15 pl-[11px] pr-[7px] py-1.5 text-left"
       >
         <Server className="size-4 shrink-0 text-foreground/80" />
         <span className="truncate text-[0.8rem] font-normal text-foreground">{label}</span>

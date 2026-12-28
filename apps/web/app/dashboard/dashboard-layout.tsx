@@ -106,8 +106,8 @@ const NARROW_WINDOW = 'not all and (min-width: 80rem)';
 const NAV: NavRowLook = {
   // `px-3` is what the button's `has-[>svg]` gives; `:has()` needs Chrome 105.
   rowClassName: 'w-full justify-start h-auto px-3 py-1.5 mt-1 text-xs overflow-hidden',
-  iconClassName: 'h-4 w-4 mr-2',
-  labelClassName: `${RAIL_LABEL} w-[calc(var(--sidebar-full)-73px)]`,
+  iconClassName: 'h-4 w-4',
+  labelClassName: `${RAIL_LABEL} w-[calc(var(--sidebar-full)-65px)]`,
   selectedClassName: 'bg-foreground/10 text-foreground',
 };
 

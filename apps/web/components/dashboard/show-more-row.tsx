@@ -5,10 +5,10 @@ import { buttonVariants } from '@/components/ui/button';
 import { TextSwap } from '@/components/ui/swap';
 import { cn } from '@/lib/utils';
 
-/** The rows above it: the size of their text, and the column their picture is in. */
+/** What the rows above it look like, and the column their picture is in. */
 const ROWS = {
-  agent: { text: 'text-[0.8rem]', picture: 'mr-[7px] h-5 w-4' },
-  session: { text: 'text-xs', picture: 'mr-1 h-4 w-2.5' },
+  agent: { row: 'pl-3 pr-2 text-[0.8rem]', picture: 'mr-2 h-[22px] w-4' },
+  session: { row: 'px-2 text-xs', picture: 'mr-1 h-4 w-2.5' },
 } as const;
 
 /** The last row of a cut-off list in the sidebar, drawn like the rows above it. */
@@ -33,8 +33,8 @@ export function ShowMoreRow({
       aria-expanded={open}
       className={cn(
         buttonVariants({ variant: 'subtle' }),
-        'flex h-auto w-full justify-between gap-1 px-2 py-1.5 text-left font-normal text-muted-foreground',
-        ROWS[under].text,
+        'flex h-auto w-full justify-between gap-1 py-1.5 text-left font-normal text-muted-foreground',
+        ROWS[under].row,
       )}
     >
       <span className="flex min-w-0 items-center">
