@@ -4,12 +4,12 @@ import { useLayoutEffect, useRef, useState, type Dispatch, type MouseEvent, type
 import {
   ArrowUpRight, Check, ChevronDown, ChevronRight, Circle, CircleCheck, CirclePause, Clock, Columns3, Copy, Ellipsis, ExternalLink, Folder,
   FolderOpen, Folders, GitBranch, Kanban, Laptop, ListFilter, ListTodo, ListTree, MessageCirclePlus, MessageSquareQuote, Monitor, PanelLeft,
-  PanelRight, Play, Plus, Search, Settings, Share, SlidersHorizontal, Zap,
+  PanelRight, Play, Plus, Search, Settings, Share, SlidersHorizontal,
 } from 'lucide-react';
 import { AutomationIcon } from '@/components/dashboard/automation-icon';
 import { WorkingSpinner } from '@/components/dashboard/working-spinner';
 import { cn } from '@/lib/utils';
-import { DEMO_MODELS } from './demo-content';
+import { ComposerPicks } from './composer-picks';
 import {
   AGENT_NAMES, AGENTS, AUTOMATION_MACHINE, DEFAULT_MACHINE, PROJECT_IDS, PROJECTS, worktreeOf, writersOf,
   type AgentId, type DemoAction, type DemoSession, type DemoState, type DemoTask, type DemoWorktree, type ProjectId, type TaskStatus,
@@ -196,36 +196,6 @@ function PrCard({ state }: { state: DemoState }) {
   );
 }
 
-function Pick({ children, onClick }: { children: ReactNode; onClick?: () => void }) {
-  const look = 'flex items-center gap-1.5 rounded-md px-2 py-1 text-foreground/85';
-  if (!onClick) return <span className={look}>{children}</span>;
-  return (
-    <button type="button" onClick={onClick} className={cn(look, 'cursor-pointer transition-colors hover:bg-foreground/10')}>
-      {children}
-      <ChevronDown className="size-3 text-muted-foreground" />
-    </button>
-  );
-}
-
-function ComposerPicks({ agent, onAgent }: { agent: AgentId; onAgent?: () => void }) {
-  const models: readonly string[] = DEMO_MODELS[agent];
-  const [picked, setPicked] = useState({ agent, index: 0 });
-  const [high, setHigh] = useState(true);
-  const index = picked.agent === agent ? picked.index : 0;
-  return (
-    <span className="flex min-w-0 items-center gap-1 text-xs">
-      <Plus aria-hidden className="mx-1 size-4" />
-      {onAgent && <Pick onClick={onAgent}><AgentMark agent={agent} size={12} />{AGENT_NAMES[agent]}</Pick>}
-      <Pick onClick={() => setPicked({ agent, index: (index + 1) % models.length })}>
-        {!onAgent && <AgentMark agent={agent} size={12} />}
-        {models[index]}
-      </Pick>
-      <Pick onClick={() => setHigh(!high)}>{high ? 'High' : 'Medium'}</Pick>
-      <Pick><Zap className="size-3.5" />Auto mode</Pick>
-    </span>
-  );
-}
-
 type Spot = { x: number; y: number; text: string };
 
 function SelectionMenu({ spot, commenting, onCopy, onQuote, onAsk }: {
@@ -374,7 +344,7 @@ function ChatPane({ session, state, dispatch }: SurfaceProps & { session: DemoSe
           onRemoveQuote={(index) => dispatch({ type: 'remove-quote', index })}
           tour="send"
           className="mx-[max(1rem,calc(50%-18.5rem))] mb-4 rounded-[1.6rem] px-5 pb-3 pt-4 text-sm"
-          controls={<ComposerPicks agent={session.agent} />}
+          controls={<ComposerPicks agent={session.agent} onAgent={(agent) => dispatch({ type: 'switch-agent', id: session.id, agent })} />}
         />
       </div>
     </section>
@@ -663,7 +633,7 @@ function NewSessionPane({ state, dispatch }: SurfaceProps) {
           quotes={state.quotes}
           onRemoveQuote={(index) => dispatch({ type: 'remove-quote', index })}
           className="rounded-[1.6rem] px-5 pb-3 pt-4 text-sm"
-          controls={<ComposerPicks agent={agent} onAgent={() => setAgent(AGENTS[(AGENTS.indexOf(agent) + 1) % AGENTS.length])} />}
+          controls={<ComposerPicks agent={agent} onAgent={setAgent} />}
         />
       </div>
     </section>
