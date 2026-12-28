@@ -152,8 +152,8 @@ class AgentProfileCreate(BaseModel):
 
 
 class AgentProfileUpdate(BaseModel):
-    """All-optional PATCH. ``None`` means "not supplied" — use the model's
-    ``model_fields_set`` so an explicit ``null`` can still clear a nullable field."""
+    """All-optional PATCH. Read it through ``changes()``, so an explicit ``null``
+    clears a nullable field and leaves any other as it is."""
 
     name: str | None = Field(default=None, min_length=1, max_length=64)
     agent: str | None = None
@@ -187,6 +187,15 @@ class AgentProfileUpdate(BaseModel):
         if not stripped:
             raise ValueError("name must not be blank")
         return stripped
+
+    def changes(self) -> dict:
+        """What was supplied, less a null for a column that can't hold one."""
+        columns = AgentProfile.__table__.c
+        return {
+            key: value
+            for key, value in self.model_dump(exclude_unset=True).items()
+            if value is not None or columns[key].nullable
+        }
 
 
 class AgentProfileDeleteResponse(BaseModel):
@@ -411,10 +420,7 @@ def update_agent(
     db: Session = Depends(get_db),
 ) -> AgentProfileResponse:
     profile = _load_editable(db, current_user, profile_id)
-    supplied = payload.model_dump(exclude_unset=True)
-    # Not nullable: an explicit null leaves it as it is.
-    if supplied.get("tidies_memory", 0) is None:
-        supplied.pop("tidies_memory")
+    supplied = payload.changes()
     if supplied.get("default_project_id") != profile.default_project_id:
         _require_project(db, current_user, supplied.get("default_project_id"))
 

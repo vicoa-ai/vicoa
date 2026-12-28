@@ -125,6 +125,22 @@ def test_patch_with_null_team_still_updates_the_rest(client, test_engine, profil
     )
 
 
+@pytest.mark.parametrize(
+    "column", ["name", "agent", "config", "position", "is_archived", "tidies_memory"]
+)
+def test_patch_with_null_for_what_is_always_set_leaves_it(
+    client, test_engine, profile, column
+):
+    before = getattr(_stored(test_engine, profile.id), column)
+    resp = client.patch(
+        f"/api/v1/agents/{profile.id}", json={column: None, "color": "#123456"}
+    )
+    assert resp.status_code == 200, resp.text
+
+    stored = _stored(test_engine, profile.id)
+    assert (getattr(stored, column), stored.color) == (before, "#123456")
+
+
 def test_post_with_a_team_creates_a_personal_agent(
     client, test_db, test_engine, test_user
 ):

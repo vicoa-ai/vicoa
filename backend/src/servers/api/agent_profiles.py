@@ -130,7 +130,7 @@ def update_agent(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Agent not found"
         )
-    supplied = payload.model_dump(exclude_unset=True)
+    supplied = payload.changes()
     # This route edits the caller's own agents only. Moving one into a team's
     # list needs that team's owner/admin, which the dashboard route checks, so
     # it is refused here before anything is written. An explicit null is a
