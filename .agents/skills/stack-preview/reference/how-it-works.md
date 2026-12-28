@@ -31,11 +31,20 @@ block. `<slug>` is `<parent-dir>-<dir>` of the checkout, e.g. `swift-cedar-vicoa
 |---|---|
 | `/ws` (WebSocket) | server |
 | `/api/v1/...` | backend |
+| `/sign-in?key=...` (GET) | answered by the proxy, see below |
 | everything else, including Next's `/api/*` route handlers and the `/_next/webpack-hmr` socket | web |
 
 The proxy passes the `Host` header through unchanged, so Next and the backend
 see the public hostname, exactly as with a direct tunnel. Responses carry
 `x-vicoa-preview: <service>`, which shows which upstream answered.
+
+**The sign-in link.** `up` hands the proxy each account's key and password. For
+a key it knows, the proxy signs in at the backend, sets the `vicoa_session`
+cookie the login form would have set, and redirects to `/sign-in` without the
+key. The web app sends a signed-in visitor on from there, to `redirect` if it
+stays on this site or else the dashboard. An unknown key or a failed sign-in sets
+no cookie, so the visitor gets the form; the reason is in `proxy.log`. Each open
+makes a new session, so the link outlives sign-outs and restarts.
 
 ## State dir
 
@@ -44,7 +53,7 @@ see the public hostname, exactly as with a direct tunnel. Responses carry
 | File | What |
 |---|---|
 | `ports`, `public` | ports; public URL and provider |
-| `accounts` | Ada's and Bea's passwords (mode 600, created once; plain `down` keeps it, so a new database gets the same passwords). Bea's is used only with `--viewer` |
+| `accounts` | Ada's and Bea's passwords and sign-in link keys (mode 600, created once; plain `down` keeps it, so a new database gets the same ones). Bea's are used only with `--viewer` |
 | `backend.env` | the variables backend and server run with (mode 600) |
 | `env_file` | path of the `--env-file` in use, reused by `restart` |
 | `python` | the backend Python `up` ran with (`VICOA_PREVIEW_PYTHON` or the checkout's venv), used by later commands unless the variable is set again |

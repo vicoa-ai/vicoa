@@ -3,6 +3,7 @@
 //
 //   /ws          -> agent-facing server (realtime WebSocket)
 //   /api/v1/...  -> user-facing backend REST API
+//   /sign-in?key= -> signs in here, then the web's own /sign-in without the key
 //   anything else -> web dashboard (pages, assets, Next route handlers, HMR)
 //
 // The web app has its own Next route handlers under /api/ (attachments,
@@ -14,6 +15,9 @@
 // node_modules.
 //
 //   node proxy.mjs <listen-port> <web-port> <backend-port> <server-port>
+//
+// PREVIEW_SIGN_INS holds the accounts the sign-in links open, one
+// "<key> <email> <password>" per line.
 
 import http from 'node:http';
 import net from 'node:net';
@@ -39,7 +43,62 @@ function route(url) {
   return { name: 'web', port: webPort };
 }
 
+const signIns = new Map(
+  (process.env.PREVIEW_SIGN_INS ?? '')
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => {
+      const [key, email, password] = line.split(' ');
+      return [key, { email, password }];
+    }),
+);
+
+async function sessionCookie({ email, password }, secure) {
+  const response = await fetch(`http://${HOST}:${backendPort}/api/v1/auth/builtin/sign-in`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email, password }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!response.ok) throw new Error(`the backend answered HTTP ${response.status}`);
+  const session = await response.json();
+  // Same cookie as setBuiltinSession in apps/web/lib/auth/builtin-client.ts;
+  // `up` fails if the web stops reading it.
+  return (
+    `vicoa_session=${encodeURIComponent(session.access_token)}; Path=/; SameSite=Lax` +
+    `; Expires=${new Date(session.expires_at).toUTCString()}${secure ? '; Secure' : ''}`
+  );
+}
+
+// Redirects to the web's /sign-in, not the dashboard: it honours `redirect`, and
+// shows the form when there is no session.
+async function openSignInLink(req, res, url) {
+  const account = signIns.get(url.searchParams.get('key'));
+  url.searchParams.delete('key');
+  const headers = {
+    location: `/sign-in${url.search}`,
+    'cache-control': 'no-store',
+    'referrer-policy': 'no-referrer',
+    'x-vicoa-preview': 'proxy',
+  };
+  if (account) {
+    try {
+      headers['set-cookie'] = await sessionCookie(account, req.headers['x-forwarded-proto'] === 'https');
+    } catch (error) {
+      console.error(`stack-preview: sign-in link for ${account.email}: ${error.message}`);
+    }
+  }
+  res.writeHead(302, headers).end();
+}
+
 const proxy = http.createServer((req, res) => {
+  if (req.method === 'GET' && req.url?.startsWith('/sign-in?')) {
+    const url = new URL(req.url, `http://${HOST}`);
+    if (url.searchParams.has('key')) {
+      void openSignInLink(req, res, url);
+      return;
+    }
+  }
   const target = route(req.url);
   const upstream = http.request(
     {

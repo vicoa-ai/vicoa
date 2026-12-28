@@ -33,9 +33,9 @@ the git checkout of the **current directory** (a worktree is fine), or `--repo D
 ```
 
 It creates and migrates the database, opens the tunnel, starts server, backend
-and web, seeds an owner account, closes sign-up, then checks the page, the API and
-the WebSocket handshake **through the public URL**. About 30 s, longer on a
-first web compile. The result is `* key: value` lines, the same contract as
+and web, seeds an owner account, closes sign-up, then checks the page, the API,
+the WebSocket handshake and the sign-in link **through the public URL**. About
+30 s, longer on a first web compile. The result is `* key: value` lines, the same contract as
 `/live-preview`, so the Vicoa app opens the link in Live Preview.
 
 - `status: error` means one of those public checks failed. Read the log it
@@ -79,9 +79,9 @@ Flags:
 
 ## 2. Seed what the change needs
 
-A fresh database holds only Ada (`ada@example.com`, the owner); her password is
-in the output. With `--viewer` it also holds Bea (`bea@example.com`), a second
-person for sharing and permissions. If a running preview turns out to need Bea,
+A fresh database holds only Ada (`ada@example.com`, the owner); her sign-in link
+and password are in the output. With `--viewer` it also holds Bea
+(`bea@example.com`), a second person for sharing and permissions. If a running preview turns out to need Bea,
 `down --keep-db` then `up --viewer` adds her and keeps the data (the URL
 changes). An empty dashboard reviews nothing, so read the diff
 (`git diff origin/main...`), list the screens and states it touches, and seed
@@ -160,11 +160,22 @@ save nothing until you pass `--shot` (`--viewport 390x844` for a phone); crop wi
 
 ## 4. Hand over
 
-Give the user the sign-in link (the `sign_in:` line, i.e. the public URL plus
-`/sign-in`, such as `https://<name>.trycloudflare.com/sign-in`), so it opens
-straight on the login form. Add the login (both, with `--viewer`), what you
-seeded and where to click, and the stop command. Leave the preview running
-until they say they're done.
+Give the user the `sign_in:` link exactly as printed
+(`https://<name>.trycloudflare.com/sign-in?key=...`): it opens the dashboard
+already signed in as Ada, so there is no password to copy. To open it on the
+screen under review, add `&redirect=/dashboard/tasks`. Add what you seeded and
+where to click, and the stop command. Leave the preview running until they say
+they're done.
+
+- The link works any number of times, on any device, and whoever has it is Ada.
+  Without the key, `/sign-in` still asks for a login.
+- With `--viewer`, also give the `viewer_sign_in:` link, for Bea. One browser
+  holds one sign-in, so tell them to open it in a private window or another
+  browser.
+- Give the email and password only when the login itself is under review (with
+  `<public_url>/sign-in`, the form) or when they ask.
+- With `--auth supabase` or `--mode desktop` there is no key: the link is the
+  plain form.
 
 While it runs: web edits hot-reload by themselves. After backend changes, run
 `stack-preview.sh restart` (default: server and backend; or
