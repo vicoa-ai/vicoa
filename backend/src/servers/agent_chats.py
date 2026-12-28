@@ -5,16 +5,18 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session, joinedload
 
 from protocol.agent_chat import AGENT_REPORT
+from servers.memory_tidy_up import replaced_chat_title, rename_replaced_chat
+from servers.session_lines import AT_WORK, announce_session, write_line
 from servers.started_sessions import started_sessions
 from shared.access import can_edit_agent
 from shared.agent_instructions import agent_instructions, greeting
-from shared.agent_profile_resolution import usable_profile_filter
+from shared.agent_profile_resolution import usable_agent
 from shared.database.agent_chat_models import AgentChat
 from shared.database.agent_chats import (
     agent_home,
@@ -36,15 +38,11 @@ from shared.database.models import AgentInstance, Message
 from shared.database.session import SessionLocal
 from shared.database.session_messages import not_written_by_a_session
 from shared.database.task_models import Project
-from shared.websocket.connection_manager import connection_manager
-from shared.websocket.envelope import build_instance_update, build_new_message_update
-from shared.websocket.in_tx import after_commit
-from shared.websocket.protocol import watcher_room
+from shared.llms.session_names import generate_conversation_title
 
 #: How long a chat that was just opened may take to show up as a session.
 _OPENING = timedelta(minutes=2)
 
-_AT_WORK = (AgentStatus.ACTIVE, AgentStatus.STARTING)
 _TITLE_CHARS = 60
 
 
@@ -66,16 +64,6 @@ class ChatOpening:
     opened_at: datetime
 
 
-def _agent(db: Session, user_id: UUID, agent_profile_id: UUID) -> AgentProfile | None:
-    return db.scalars(
-        select(AgentProfile).where(
-            AgentProfile.id == agent_profile_id,
-            usable_profile_filter(user_id),
-            AgentProfile.is_archived.is_(False),
-        )
-    ).first()
-
-
 # ---------------------------------------------------------------------------
 # Opening
 # ---------------------------------------------------------------------------
@@ -87,7 +75,7 @@ def open_chat_blocking(
     """None when the person can't run this agent. `replaces` is the chat to start
     a new one in place of; if that is no longer the chat, the one there opens."""
     with SessionLocal() as db:
-        profile = _agent(db, user_id, agent_profile_id)
+        profile = usable_agent(db, user_id, agent_profile_id)
         if profile is None:
             return None
         chat = ensure_chat(db, user_id, profile)
@@ -115,42 +103,64 @@ def open_chat_blocking(
         return found
 
 
-def link_chat_blocking(user_id: UUID, opening: ChatOpening, session_id: UUID) -> None:
-    """Make the session that just started the person's chat with the agent."""
+@dataclass(frozen=True)
+class ReplacedChat:
+    session_id: UUID
+    #: What it goes by for now.
+    name: str
+    #: What the person began it with, to find a better name in. None when it has
+    #: its name already.
+    began_with: str | None
+
+
+def link_chat_blocking(
+    user_id: UUID, opening: ChatOpening, session_id: UUID
+) -> ReplacedChat | None:
+    """Make the session that just started the person's chat with the agent. Returns
+    the chat whose place it took, if it took one's."""
     agent_profile_id = UUID(opening.agent_profile_id)
     with SessionLocal() as db:
         chat = find_chat(db, user_id, agent_profile_id)
         if chat is None:
-            return
+            return None
+        put_away: ReplacedChat | None = None
         replaced = chat_session(db, chat)
         chat.agent_instance_id = session_id
         session = chat_session(db, chat)
-        profile = _agent(db, user_id, agent_profile_id)
+        profile = usable_agent(db, user_id, agent_profile_id)
         if session is not None and profile is not None:
             session.agent_profile_id = profile.id
             session.name = profile.name
             db.flush()
             take_chat_news(db, user_id, session.id)
             # The person's message is there by now, and answers this one.
-            _write_line(
+            write_line(
                 db, session, opening.greeting, None, created_at=opening.opened_at
             )
-            _announce_session(db, session)
+            announce_session(db, session)
             if replaced is not None and replaced.id != session.id:
-                _put_away(db, replaced, session, profile)
+                put_away = _put_away(db, replaced, session, profile)
         db.commit()
+        return put_away
 
 
 def _put_away(
     db: Session, old: AgentInstance, new: AgentInstance, profile: AgentProfile
-) -> None:
+) -> ReplacedChat:
     """`new` takes the place of `old`, which stays in History. One that is still
     at work, or waits for a session it started, stays open to finish."""
     # Imported here to avoid a circular import at module load.
     from backend.db.queries import _notify_terminate
 
-    if old.name == profile.name:
-        old.name = _first_words(db, old) or old.name
+    unnamed = old.name == profile.name
+    began_with = _began_with(db, old) if unnamed else None
+    if unnamed:
+        old.name = _first_words(began_with) or old.name
+    title = replaced_chat_title(
+        db, old, profile, given_name=old.name if unnamed else None
+    )
+    if unnamed and title is not None:
+        old.name, began_with = title, None
     db.execute(
         update(Automation)
         .where(
@@ -159,20 +169,27 @@ def _put_away(
         )
         .values(agent_instance_id=new.id)
     )
-    busy = old.status in _AT_WORK or any(
-        started.session.status in _AT_WORK for started in started_sessions(db, old)
+    busy = old.status in AT_WORK or any(
+        started.session.status in AT_WORK for started in started_sessions(db, old)
     )
     if not busy and old.status != AgentStatus.COMPLETED:
         old.status = AgentStatus.COMPLETED
         old.ended_at = datetime.now(timezone.utc)
         _notify_terminate(db, old.id)
     db.flush()
-    _announce_session(db, old)
+    announce_session(db, old)
+    return ReplacedChat(old.id, old.name or profile.name, began_with)
 
 
-def _first_words(db: Session, session: AgentInstance) -> str | None:
-    """What the person began the chat with, to tell it from the agent's others."""
-    first = db.scalar(
+def name_replaced_chat_blocking(chat: ReplacedChat) -> None:
+    """Asks a model, so not while the person waits for their new chat."""
+    title = generate_conversation_title(chat.began_with or "")
+    if title is not None:
+        rename_replaced_chat(chat.session_id, chat.name, title)
+
+
+def _began_with(db: Session, session: AgentInstance) -> str | None:
+    return db.scalar(
         select(Message.content)
         .where(
             Message.agent_instance_id == session.id,
@@ -182,7 +199,11 @@ def _first_words(db: Session, session: AgentInstance) -> str | None:
         .order_by(Message.created_at)
         .limit(1)
     )
-    words = " ".join((first or "").split())
+
+
+def _first_words(text: str | None) -> str | None:
+    """To tell it from the agent's other chats."""
+    words = " ".join((text or "").split())
     if len(words) <= _TITLE_CHARS:
         return words or None
     return f"{words[:_TITLE_CHARS].rstrip()}…"
@@ -218,7 +239,7 @@ def agent_of_session(db: Session, user_id: UUID, session_id: UUID) -> SessionAge
     if session is None:
         raise AgentChatRefused("Session not found")
     profile = (
-        _agent(db, user_id, session.agent_profile_id)
+        usable_agent(db, user_id, session.agent_profile_id)
         if session.agent_profile_id is not None
         else None
     )
@@ -286,10 +307,10 @@ def _show_document_change(
         }
     else:
         said = {
-            "remember": f"Remembered: {change.line}",
-            "forget": f"Forgot: {change.line}",
+            "remember": f"Saved to memory: {change.line}",
+            "forget": f"Removed from memory: {change.line}",
         }
-    _write_line(
+    write_line(
         db,
         agent.session,
         said.get(action, f"Rewrote its {document.name}"),
@@ -329,10 +350,10 @@ def post_report(
         .limit(1)
     ).first()
     # Unread, as after a reply. A turn that is running says so itself at its end.
-    if chat_with.status not in _AT_WORK:
+    if chat_with.status not in AT_WORK:
         chat_with.status = AgentStatus.AWAITING_INPUT
         db.flush()
-    _write_line(
+    write_line(
         db,
         chat_with,
         content,
@@ -345,54 +366,7 @@ def post_report(
         },
         message_id=message_id,
     )
-    _announce_session(db, chat_with)
+    announce_session(db, chat_with)
     chat_id = chat_with.id
     db.commit()
     return chat_id, True
-
-
-def _write_line(
-    db: Session,
-    session: AgentInstance,
-    content: str,
-    metadata: dict | None,
-    *,
-    message_id: UUID | None = None,
-    created_at: datetime | None = None,
-) -> None:
-    """Add a message the agent's runner didn't write.
-
-    Straight to the table: the usual path also moves the session's read marker
-    and status, which belong to the runner.
-    """
-    message = Message(
-        id=message_id or uuid4(),
-        agent_instance_id=session.id,
-        sender_type=SenderType.AGENT,
-        content=content,
-        requires_user_input=False,
-        message_metadata=metadata,
-        created_at=created_at or datetime.now(timezone.utc),
-    )
-    db.add(message)
-    db.flush()
-    db.refresh(message)
-    payload = build_new_message_update(message)
-    user_id = str(session.user_id)
-    rooms = [f"user:{user_id}:user-scoped", watcher_room(str(session.id))]
-    after_commit(
-        db, lambda: connection_manager.broadcast_update(user_id, payload, rooms)
-    )
-
-
-def _announce_session(db: Session, session: AgentInstance) -> None:
-    payload = build_instance_update(session)
-    user_id = str(session.user_id)
-    rooms = [
-        f"user:{user_id}:user-scoped",
-        f"user:{user_id}:session:{session.id}",
-        watcher_room(str(session.id)),
-    ]
-    after_commit(
-        db, lambda: connection_manager.broadcast_update(user_id, payload, rooms)
-    )

@@ -266,7 +266,7 @@ def _cmd_remember(args, api_key: str) -> int:
     if args.json:
         print(_json.dumps(saved, indent=2))
     elif saved["changed"]:
-        print(f"Remembered: {saved['line']}")
+        print(f"Saved to memory: {saved['line']}")
     else:
         print("That is in memory already.")
     return 0
@@ -281,7 +281,7 @@ def _cmd_forget(args, api_key: str) -> int:
     if args.json:
         print(_json.dumps(saved, indent=2))
     else:
-        print(f"Forgot: {saved['line']}")
+        print(f"Removed from memory: {saved['line']}")
     return 0
 
 

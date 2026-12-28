@@ -23,6 +23,7 @@ from types import ModuleType
 from typing import Any, Protocol
 
 from vicoa.agent_homes import in_agent_home
+from vicoa.rpc.agent_models import PROBE_DIR
 from vicoa.utils import get_git_identity, get_project_path, get_worktree_name
 
 from .projects import (
@@ -197,12 +198,19 @@ def list_local_sessions(
     }
 
 
+def _asked_by_vicoa(session: LocalSession) -> bool:
+    return bool(session.cwd) and os.path.realpath(session.cwd) == os.path.realpath(
+        PROBE_DIR
+    )
+
+
 def _pending(
     client: ProjectClient, machine_id: str
 ) -> tuple[list[ProjectGroup], dict[str, str]]:
     found, errors = _collect(list(SUPPORTED_AGENTS), limit=SCAN_LIMIT)
-    # A saved agent's conversations before a fresh start are in its chat already.
-    found = [session for session in found if not in_agent_home(session.cwd)]
+    # A saved agent's chats are in Vicoa already, and what Vicoa itself asked an
+    # agent is no session of the user's.
+    found = [s for s in found if not in_agent_home(s.cwd) and not _asked_by_vicoa(s)]
     return pending_projects(client, machine_id, found), errors
 
 

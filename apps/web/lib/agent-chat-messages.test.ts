@@ -11,9 +11,11 @@ const words = (key: string, change: Record<string, unknown>) => {
 describe('agentLineOf', () => {
   it('says what changed in the memory', () => {
     const memory = (change: Record<string, unknown>) => words('agent_memory', change);
-    expect(memory({ action: 'remember', line: 'Squash merges.' })).toBe('Remembered: Squash merges.');
-    expect(memory({ action: 'forget', line: 'Squash merges.' })).toBe('Forgot: Squash merges.');
+    expect(memory({ action: 'remember', line: 'Squash merges.' })).toBe('Saved to memory: Squash merges.');
+    expect(memory({ action: 'forget', line: 'Squash merges.' })).toBe('Removed from memory: Squash merges.');
     expect(memory({ action: 'edit', line: null })).toBe('Rewrote its memory');
+    expect(memory({ action: 'tidy', saved: 2, changed: 0, removed: 1 })).toBe('Tidied its memory: 2 saved, 1 removed');
+    expect(memory({ action: 'tidy', saved: 0, changed: 0, removed: 0 })).toBe('Tidied its memory');
     expect(memory({ action: 'constructor' })).toBeNull();
   });
 
@@ -26,13 +28,13 @@ describe('agentLineOf', () => {
     expect(instructions({ action: 'edit', line: null })).toBe('Rewrote its instructions');
   });
 
-  it('says what became of a change that was taken back', () => {
+  it('still says what a change was once it was taken back', () => {
     const { message_metadata } = changed('agent_instructions', { action: 'remember', line: 'Skip drafts.' });
     expect(agentLineOf({ message_metadata: asUndone(message_metadata, 'instructions') })).toEqual({
       document: 'instructions',
       agentProfileId: 'scout',
       revision: 4,
-      words: 'Removed from its instructions',
+      words: 'Added to its instructions: Skip drafts.',
       undone: true,
     });
   });

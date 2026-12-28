@@ -85,6 +85,13 @@ FAKE_AGENT = textwrap.dedent(
                     ],
                 },
             }
+            if mode == "answers":
+                result["configOptions"] = [{
+                    "id": "model",
+                    "category": "model",
+                    "currentValue": "fast",
+                    "options": [{"value": "fast"}, {"value": "smart"}],
+                }]
             if mode == "efforts":
                 result["configOptions"] = [{
                     "id": "effort",
@@ -100,6 +107,21 @@ FAKE_AGENT = textwrap.dedent(
             with open(os.environ.get("FAKE_ACP_LOG", os.devnull), "a") as log:
                 log.write("cwd " + str(params.get("cwd")) + "\\n")
             print(json.dumps({"jsonrpc": "2.0", "id": mid, "result": result}), flush=True)
+        elif method == "session/set_config_option":
+            with open(os.environ.get("FAKE_ACP_LOG", os.devnull), "a") as log:
+                log.write("model " + str(params.get("value")) + "\\n")
+            print(json.dumps({"jsonrpc": "2.0", "id": mid, "result": {}}), flush=True)
+        elif method == "session/prompt" and mode == "answers":
+            wants = {"sessionId": "sess-1", "options": [
+                {"optionId": "y", "kind": "allow_once"},
+                {"optionId": "n", "kind": "reject_once"},
+            ]}
+            print(json.dumps({"jsonrpc": "2.0", "id": 900, "method": "session/request_permission", "params": wants}), flush=True)
+            reply = json.loads(sys.stdin.readline())["result"]["outcome"]["optionId"]
+            for text in ("You said ", params["prompt"][0]["text"], ", allowed: ", reply):
+                update = {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}}
+                print(json.dumps({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "sess-1", "update": update}}), flush=True)
+            print(json.dumps({"jsonrpc": "2.0", "id": mid, "result": {"stopReason": "end_turn"}}), flush=True)
         elif method == "session/close":
             with open(os.environ.get("FAKE_ACP_LOG", os.devnull), "a") as log:
                 log.write("close " + str(params.get("sessionId")) + "\\n")
@@ -577,3 +599,46 @@ def test_a_probe_that_raises_can_be_run_again(monkeypatch):
         with pytest.raises(RuntimeError):
             checks.run("fake")
     assert checks.status("fake") is None
+
+
+# ----------------------------------------------------------------------------
+# ask
+# ----------------------------------------------------------------------------
+
+
+def test_ask_picks_the_model_and_lets_the_agent_do_nothing(
+    config_path: Path, fake_agent: list[str], tmp_path: Path
+):
+    log = tmp_path / "acp.log"
+    env = {"FAKE_ACP_MODE": "answers", "FAKE_ACP_LOG": str(log)}
+    provider_ops.provider_add(
+        {"id": "fake", "label": "Fake", "command": fake_agent, "env": env}
+    )
+    answer = provider_ops.provider_ask("fake", "hello", model="smart", timeout=20)
+    assert answer == "You said hello, allowed: n"
+    assert "model smart" in log.read_text()
+
+
+def test_ask_keeps_the_agents_model_when_it_lacks_the_wanted_one(
+    config_path: Path, fake_agent: list[str], tmp_path: Path
+):
+    log = tmp_path / "acp.log"
+    env = {"FAKE_ACP_MODE": "answers", "FAKE_ACP_LOG": str(log)}
+    provider_ops.provider_add(
+        {"id": "fake", "label": "Fake", "command": fake_agent, "env": env}
+    )
+    provider_ops.provider_ask("fake", "hello", model="gone", timeout=20)
+    assert "model" not in log.read_text()
+
+
+def test_ask_says_when_the_agent_cannot_be_asked(
+    config_path: Path, fake_agent: list[str]
+):
+    with pytest.raises(ACPError, match="unknown provider"):
+        provider_ops.provider_ask("nobody", "hello", model=None, timeout=5)
+    env = {"FAKE_ACP_MODE": "signed-out"}
+    provider_ops.provider_add(
+        {"id": "fake", "label": "Fake", "command": fake_agent, "env": env}
+    )
+    with pytest.raises(ACPError, match="Run fake login first"):
+        provider_ops.provider_ask("fake", "hello", model=None, timeout=20)

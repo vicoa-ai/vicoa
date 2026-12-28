@@ -142,6 +142,7 @@ class AgentDocument(ABC, Generic[Holder]):
         *,
         author: DocumentAuthor,
         base_revision: int | None = None,
+        action: str = "edit",
     ) -> DocumentChange:
         """Replace the document. With `base_revision`, the version the text was
         written from, lines changed since then are kept."""
@@ -154,7 +155,7 @@ class AgentDocument(ABC, Generic[Holder]):
                 raise StaleEdit()
             edited = agent_document.merge(base, current.content, edited)
         return self._write(
-            db, agent_profile_id, holder, edited, action="edit", author=author
+            db, agent_profile_id, holder, edited, action=action, author=author
         )
 
     def restore(

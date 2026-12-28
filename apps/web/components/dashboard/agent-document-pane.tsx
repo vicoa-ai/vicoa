@@ -178,6 +178,7 @@ export function AgentDocumentPane({
 function whatChanged({ action, revision, lines_added, lines_removed }: AgentDocumentRevision): string {
   const lines = (count: number) => (count === 1 ? '1 line' : `${count} lines`);
   if (action === 'restore') return 'Restored an earlier version';
+  if (action === 'tidy') return 'Tidied up';
   if (revision === 1) return 'Written';
   if (lines_added && !lines_removed) return `Added ${lines(lines_added)}`;
   if (lines_removed && !lines_added) return `Removed ${lines(lines_removed)}`;

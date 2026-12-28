@@ -8,7 +8,9 @@ from typing import Final
 
 #: The agent changed its memory: ``{action, line, revision, agent_profile_id}``.
 #: ``action`` is one of ``remember``, ``forget`` and ``edit``; an edit rewrote
-#: the document and has no ``line``.
+#: the document and has no ``line``. ``tidy`` is what it learned from going
+#: through the chat: no ``line`` either, but how many are ``saved``, ``changed``
+#: and ``removed``.
 AGENT_MEMORY: Final = "agent_memory"
 
 #: The same for its instructions, with the same fields.

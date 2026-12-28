@@ -118,6 +118,8 @@ class AgentProfileResponse(BaseModel):
     # When the caller paused it, if they did.
     paused_at: str | None = None
     memory_lines: int | None = None
+    # Whether what was said in its chats goes into its memory by itself.
+    tidies_memory: bool = True
 
 
 class AgentProfileCreate(BaseModel):
@@ -166,6 +168,7 @@ class AgentProfileUpdate(BaseModel):
     max_concurrent_sessions: int | None = Field(default=None, ge=1, le=5)
     position: float | None = None
     is_archived: bool | None = None
+    tidies_memory: bool | None = None
     # Move to a team's list (its owner/admin), or back to the caller's own
     # with an explicit ``null``.
     team_id: UUID | None = None
@@ -238,6 +241,7 @@ def to_response(
         if standing and standing.paused_at
         else None,
         memory_lines=standing.memory_lines if standing else None,
+        tidies_memory=profile.tidies_memory,
     )
 
 
@@ -398,9 +402,10 @@ def update_agent(
 ) -> AgentProfileResponse:
     profile = _load_editable(db, current_user, profile_id)
     supplied = payload.model_dump(exclude_unset=True)
-    # Not nullable: an explicit null leaves the cap as it is.
-    if supplied.get("max_concurrent_sessions", 0) is None:
-        supplied.pop("max_concurrent_sessions")
+    # Not nullable: an explicit null leaves them as they are.
+    for key in ("max_concurrent_sessions", "tidies_memory"):
+        if supplied.get(key, 0) is None:
+            supplied.pop(key)
 
     # Moving between the caller's own list and a team's. Into a team needs
     # its owner/admin; out of one makes the caller the owner. The list

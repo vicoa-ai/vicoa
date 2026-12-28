@@ -58,6 +58,18 @@ def usable_profile_filter(user_id: UUID):
     )
 
 
+def usable_agent(
+    db: Session, user_id: UUID, agent_profile_id: UUID
+) -> AgentProfile | None:
+    return db.scalars(
+        select(AgentProfile).where(
+            AgentProfile.id == agent_profile_id,
+            usable_profile_filter(user_id),
+            AgentProfile.is_archived.is_(False),
+        )
+    ).first()
+
+
 @dataclass(frozen=True)
 class ResolvedAgentConfig:
     """What an automation will actually spawn with."""

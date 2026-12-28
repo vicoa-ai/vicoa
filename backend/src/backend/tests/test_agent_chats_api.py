@@ -213,7 +213,7 @@ class TestMemory:
             line = Message(
                 agent_instance_id=session.id,
                 sender_type=SenderType.AGENT,
-                content=f"Remembered: {note}",
+                content=f"Saved to memory: {note}",
                 message_metadata={"agent_memory": told},
             )
             test_db.add(line)
@@ -250,6 +250,16 @@ class TestMemory:
             json={"content": "- mine", "base_revision": 1},
         )
         assert stale.status_code == 409
+
+
+class TestTidyingUpByItself:
+    def test_it_is_on_until_switched_off(self, authenticated_client, scout):
+        url = f"/api/v1/agents/{scout.id}"
+        assert authenticated_client.get(url).json()["tidies_memory"] is True
+        off = authenticated_client.patch(url, json={"tidies_memory": False})
+        assert off.json()["tidies_memory"] is False
+        untouched = authenticated_client.patch(url, json={"tidies_memory": None})
+        assert untouched.json()["tidies_memory"] is False
 
 
 class TestInstructions:

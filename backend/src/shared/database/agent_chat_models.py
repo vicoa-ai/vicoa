@@ -7,6 +7,7 @@ An agent (`agent_profiles`) is still only a preset; these tables hang off it.
   one member pausing it doesn't pause it for the others.
 * `agent_memories` is per agent: everyone who runs a team's agent runs it with
   the same memory.
+* `agent_chat_tidy_ups` is per chat: what of it went into the memory.
 """
 
 from datetime import datetime, timezone
@@ -85,6 +86,52 @@ class AgentChat(Base):
     )
 
 
+class AgentChatTidyUp(Base):
+    """How far an agent's chat has been gone through for its memory.
+
+    One per chat, the ones a new chat replaced included until all of them is read.
+    """
+
+    __tablename__ = "agent_chat_tidy_ups"
+    __table_args__ = (
+        Index("ix_agent_chat_tidy_ups_agent_profile", "agent_profile_id"),
+        Index("ix_agent_chat_tidy_ups_user", "user_id"),
+    )
+
+    agent_instance_id: Mapped[UUID] = mapped_column(
+        ForeignKey("agent_instances.id", ondelete="CASCADE"),
+        type_=PostgresUUID(as_uuid=True),
+        primary_key=True,
+    )
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), type_=PostgresUUID(as_uuid=True)
+    )
+    agent_profile_id: Mapped[UUID] = mapped_column(
+        ForeignKey("agent_profiles.id", ondelete="CASCADE"),
+        type_=PostgresUUID(as_uuid=True),
+    )
+    # `created_at` of the last message that was read, without a time zone as there.
+    read_until: Mapped[datetime | None] = mapped_column(DateTime, default=None)
+    # What the chat has been about up to there.
+    title: Mapped[str | None] = mapped_column(String(255), default=None)
+    # Set ⇒ a new chat took its place.
+    replaced_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), default=None
+    )
+    # The name it was given then. A session called anything else was renamed by
+    # its user.
+    given_name: Mapped[str | None] = mapped_column(String(255), default=None)
+    # Set ⇒ being read since then.
+    claimed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), default=None
+    )
+    # In a row; the wait before the next try is until `retry_at`.
+    failures: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    retry_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), default=None
+    )
+
+
 class AgentMemory(Base):
     """What an agent keeps between sessions: one Markdown document."""
 
@@ -116,7 +163,8 @@ class _DocumentRevision:
     revision: Mapped[int] = mapped_column(Integer)
     # The whole document as of this revision.
     content: Mapped[str] = mapped_column(Text)
-    # `remember` and `forget` are a line added and one dropped, in either document.
+    # `remember` and `forget` are a line added and one dropped, in either document;
+    # `tidy` is what was learned from the chat, in the memory.
     action: Mapped[str] = mapped_column(String(16))
     # That line.
     line: Mapped[str | None] = mapped_column(Text, default=None)
@@ -141,7 +189,7 @@ class AgentMemoryRevision(_DocumentRevision, Base):
     __tablename__ = "agent_memory_revisions"
     __table_args__ = (
         CheckConstraint(
-            "action IN ('remember','forget','edit','restore')",
+            "action IN ('remember','forget','edit','restore','tidy')",
             name="ck_agent_memory_revisions_action",
         ),
         Index(

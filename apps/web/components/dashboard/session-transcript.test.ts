@@ -229,7 +229,7 @@ describe('computeTranscriptTurns', () => {
     const items = build([
       user('u1', 'go'),
       agent('a1', 'Done.'),
-      agent('m1', 'Remembered: x', {
+      agent('m1', 'Saved to memory: x', {
         agent_memory: { action: 'remember', line: 'x', revision: 1, agent_profile_id: 'p1' },
       }),
     ]);

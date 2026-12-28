@@ -93,6 +93,8 @@ export interface AgentProfile {
   /** When the caller paused it: its schedules and task runs wait. */
   paused_at?: string | null;
   memory_lines?: number | null;
+  /** Whether what was said in its chats goes into its memory by itself. */
+  tidies_memory?: boolean;
 }
 
 /** The two Markdown documents an agent has: what it goes by, and what it keeps
@@ -110,7 +112,7 @@ export interface AgentDocument {
 
 export interface AgentDocumentRevision {
   revision: number;
-  action: 'remember' | 'forget' | 'edit' | 'restore';
+  action: 'remember' | 'forget' | 'edit' | 'restore' | 'tidy';
   /** The line added or removed, for `remember` and `forget`. */
   line: string | null;
   created_at: string;
@@ -138,6 +140,7 @@ export interface AgentProfileInput {
   max_concurrent_sessions?: number;
   position?: number;
   is_archived?: boolean;
+  tidies_memory?: boolean;
   /** Create in (or move to) a team's list; `null` moves it back to yours. */
   team_id?: string | null;
 }

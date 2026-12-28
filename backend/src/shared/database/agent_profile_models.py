@@ -130,6 +130,11 @@ class AgentProfile(Base):
     instructions_revision: Mapped[int] = mapped_column(
         Integer, default=0, server_default=text("0")
     )
+    # Whether what was said in its chats goes into its memory by itself
+    # (`servers/memory_tidy_up.py`).
+    tidies_memory: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default=text("true")
+    )
 
     # Prefills for the new-session flow; SET NULL so removing a machine or project
     # degrades the preset rather than breaking it.

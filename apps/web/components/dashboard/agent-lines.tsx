@@ -39,7 +39,6 @@ function DocumentNote({
 }) {
   const { icon: Icon, title } = NOTES[line.document];
   const [undoing, setUndoing] = useState(false);
-  const words = <TextSwap>{line.words}</TextSwap>;
   const undo = async () => {
     setUndoing(true);
     await actions?.undo(messageId, line);
@@ -57,19 +56,19 @@ function DocumentNote({
           }}
           className="min-w-0 cursor-pointer break-words text-left transition-colors select-text hover:text-foreground"
         >
-          {words}
+          {line.words}
         </button>
       ) : (
-        <span className="min-w-0 break-words">{words}</span>
+        <span className="min-w-0 break-words">{line.words}</span>
       )}
-      <Collapse open={!!actions?.canUndo(line.document) && !line.undone} axis="x" className="shrink-0">
+      <Collapse open={line.undone || !!actions?.canUndo(line.document)} axis="x" className="shrink-0">
         <button
           type="button"
-          disabled={undoing}
+          disabled={undoing || line.undone}
           onClick={() => void undo()}
-          className="cursor-pointer text-muted-foreground/60 transition-colors hover:text-foreground disabled:cursor-default disabled:opacity-60"
+          className="cursor-pointer text-muted-foreground/60 transition-colors enabled:hover:text-foreground disabled:cursor-default"
         >
-          Undo
+          <TextSwap>{line.undone ? 'Undone' : 'Undo'}</TextSwap>
         </button>
       </Collapse>
     </div>

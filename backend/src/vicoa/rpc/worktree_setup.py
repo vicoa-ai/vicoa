@@ -216,7 +216,7 @@ def _build_env(
     return env
 
 
-def _popen_kwargs() -> dict[str, Any]:
+def own_process_group() -> dict[str, Any]:
     """Put the child in its own process group so the whole tree can be killed."""
     if os.name == "nt":
         flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
@@ -330,7 +330,7 @@ def _run_one(
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            **_popen_kwargs(),
+            **own_process_group(),
         )
     except OSError as exc:
         # e.g. bash/powershell not found — surface as a failed command, not a raise.

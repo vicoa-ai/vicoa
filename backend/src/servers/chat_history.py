@@ -143,7 +143,7 @@ def _said(rows: Iterable[ChatRow], since: datetime | None) -> list[ChatRow]:
     for row in rows:
         if since is not None and row.said_at <= since:
             continue
-        text = _prose(row)
+        text = prose(row)
         if text is None and not _edited_paths(row):
             continue
         said.append(row)
@@ -172,7 +172,7 @@ def render_history(
         edited.clear()
 
     for row in rows:
-        text = _prose(row)
+        text = prose(row)
         if row.from_user:
             close_turn()
             if text:
@@ -214,7 +214,7 @@ def render_history(
     )
 
 
-def _prose(row: ChatRow) -> str | None:
+def prose(row: ChatRow) -> str | None:
     content = row.content
     if row.from_user:
         queue = row.metadata.get("queue")

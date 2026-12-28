@@ -1,6 +1,7 @@
 """An agent's chat with a person: how it opens, how a new one takes its place, and
 what the agent's sessions write into it and into its memory."""
 
+import asyncio
 from collections.abc import Awaitable, Callable, Iterator
 from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
@@ -9,7 +10,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from servers import agent_chats, session_starts
+from servers import agent_chats, memory_tidy_up, session_starts
 from servers.api import agent_documents as documents_api
 from servers.api import ws_handler
 from servers.api.agent_documents import agent_documents_router
@@ -129,6 +130,7 @@ def broadcasts(monkeypatch) -> list[dict]:
 def bound_session(db_session_factory, monkeypatch, broadcasts):
     for module in (
         agent_chats,
+        memory_tidy_up,
         session_starts,
         session_dispatch,
         task_dispatcher,
@@ -186,6 +188,7 @@ class Daemon:
 @pytest.fixture
 def daemon(monkeypatch) -> Daemon:
     stand_in = Daemon()
+    monkeypatch.setattr(agent_chats, "generate_conversation_title", lambda _: None)
     monkeypatch.setattr(ws_handler.rpc_router, "call", stand_in.call)
     monkeypatch.setattr(
         ws_handler, "stamp_agent_profile_in_background", lambda *args: None
@@ -431,6 +434,27 @@ class TestStartingANewChat:
         )
         assert chat.ended_at is not None
 
+    async def test_the_one_before_gets_a_good_name_and_goes_into_memory(
+        self, test_db, chat, daemon, start, add_session, monkeypatch
+    ):
+        monkeypatch.setattr(
+            agent_chats, "generate_conversation_title", lambda _: "Open pull requests"
+        )
+        monkeypatch.setattr(ws_handler, "_naming", set())
+        woken: list[bool] = []
+        monkeypatch.setattr(
+            ws_handler.memory_tidy_ups, "wake", lambda: woken.append(True)
+        )
+        _say(test_db, chat, "Which PRs wait on me?", SenderType.USER)
+        add_session(id=daemon.session_id, name=None)
+
+        await start()
+        await asyncio.gather(*ws_handler._naming)
+
+        test_db.refresh(chat)
+        assert chat.name == "Open pull requests"
+        assert woken == [True]
+
     @pytest.mark.parametrize("who", ["the chat", "a session it started"])
     async def test_one_with_work_going_on_stays_open(
         self, test_db, chat, daemon, start, add_session, who
@@ -522,7 +546,7 @@ class TestMemoryFromASession:
         }
         assert again.json()["changed"] is False
         [line] = _said(test_db, chat)
-        assert line.content == "Remembered: One line per PR"
+        assert line.content == "Saved to memory: One line per PR"
         assert _metadata(line)["agent_memory"] == {
             "action": "remember",
             "line": "One line per PR",
@@ -544,7 +568,7 @@ class TestMemoryFromASession:
         assert client.get(url, params=about).json()["revision"] == 2
         assert [m.content for m in _said(test_db, chat)] == [
             "Rewrote its memory",
-            "Forgot: a",
+            "Removed from memory: a",
         ]
 
     def test_a_session_of_no_agent(self, client, add_session):

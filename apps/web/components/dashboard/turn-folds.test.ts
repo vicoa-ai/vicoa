@@ -62,7 +62,7 @@ describe('computeTurnFolds', () => {
       user('u1'),
       tool('t1', '/a'),
       answer,
-      agent('m1', 'Remembered: x', {
+      agent('m1', 'Saved to memory: x', {
         message_metadata: { agent_memory: { action: 'remember', line: 'x', revision: 1, agent_profile_id: 'p1' } },
       }),
       agent('a2', 'I wrote that down.'),

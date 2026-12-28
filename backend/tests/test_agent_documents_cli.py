@@ -92,7 +92,9 @@ def test_remember_and_forget(sent, monkeypatch, capsys):
             {"note": "drafts"},
         ),
     ]
-    assert capsys.readouterr().out == "Remembered: Skip drafts\nForgot: Skip drafts\n"
+    assert capsys.readouterr().out == (
+        "Saved to memory: Skip drafts\nRemoved from memory: Skip drafts\n"
+    )
 
 
 @pytest.mark.parametrize(

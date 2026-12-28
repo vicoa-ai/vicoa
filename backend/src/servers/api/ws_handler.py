@@ -78,9 +78,12 @@ from servers.scheduler.task_dispatcher import (
 )
 from servers.agent_chats import (
     ChatOpening,
+    ReplacedChat,
     link_chat_blocking,
+    name_replaced_chat_blocking,
     open_chat_blocking,
 )
+from servers.scheduler.memory_tidy_ups import memory_tidy_ups
 from servers.session_starts import (
     resume_briefs_blocking,
     resume_instructions_blocking,
@@ -521,6 +524,20 @@ async def _open_chat(
     )
 
 
+#: Held here because the event loop itself keeps no hold on a task.
+_naming: set[asyncio.Task] = set()
+
+
+def _settle_replaced_chat(chat: ReplacedChat) -> None:
+    """What can wait until the new chat is open: a good name for the one it
+    replaced, and what the agent should remember of it."""
+    if chat.began_with is not None:
+        task = asyncio.create_task(asyncio.to_thread(name_replaced_chat_blocking, chat))
+        _naming.add(task)
+        task.add_done_callback(_naming.discard)
+    memory_tidy_ups.wake()
+
+
 async def handle_rpc_call(conn: Connection, frame: dict) -> None:
     """Route a client's `rpc-call` to the owning daemon and return the result.
 
@@ -640,12 +657,14 @@ async def handle_rpc_call(conn: Connection, frame: dict) -> None:
         if isinstance(result, dict) and not result.get("error"):
             instance_id = result.get("agent_instance_id")
             if chat_opening is not None and isinstance(instance_id, str):
-                await asyncio.to_thread(
+                replaced = await asyncio.to_thread(
                     link_chat_blocking,
                     UUID(conn.user_id),
                     chat_opening,
                     UUID(instance_id),
                 )
+                if replaced is not None:
+                    _settle_replaced_chat(replaced)
         answer(result)
         # Mirror the legacy HTTP spawn-session side effect: when the web/CLI
         # spawns a session through the daemon, push the directory onto the

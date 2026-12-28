@@ -56,6 +56,7 @@ from .task_models import (
 from .agent_profile_models import AgentProfile
 from .agent_chat_models import (
     AgentChat,
+    AgentChatTidyUp,
     AgentInstructionsRevision,
     AgentMemory,
     AgentMemoryRevision,
@@ -142,6 +143,7 @@ __all__ = [
     "set_session_actor",
     "AgentProfile",
     "AgentChat",
+    "AgentChatTidyUp",
     "AgentMemory",
     "AgentMemoryRevision",
     "AgentInstructionsRevision",

@@ -91,7 +91,8 @@ class RevisionAuthorResponse(BaseModel):
 
 class RevisionResponse(BaseModel):
     revision: int
-    # remember (a line added), forget (one dropped), edit or restore
+    # remember (a line added), forget (one dropped), edit, restore or tidy (what
+    # the agent learned from going through a chat)
     action: str
     # The one line that was added or dropped, when it was one.
     line: str | None

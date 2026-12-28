@@ -83,6 +83,7 @@ export function AgentOverview({
       showAgentProfile(await write());
     } catch (err) {
       console.error('Failed to save agent:', err);
+      showAgentProfile(profile);
       toast.error("Couldn't save the change", { description: refusalReason(err) });
     }
   };
@@ -105,7 +106,9 @@ export function AgentOverview({
           aside={profile.memory_lines ? memoryLines(profile) : undefined}
           previewClassName="max-h-40"
           onShow={() => onShowDocument('memory')}
-        />
+        >
+          {editable && <TidiesMemory profile={profile} save={save} />}
+        </DocumentSection>
         <Schedule profile={profile} />
         <Sessions profile={profile} onShow={onShowSessions} />
         {editable && <Owner profile={profile} save={save} />}
@@ -302,12 +305,14 @@ function DocumentSection({
   aside,
   previewClassName,
   onShow,
+  children,
 }: {
   profile: AgentProfile;
   name: AgentDocumentName;
   aside?: string;
   previewClassName: string;
   onShow: () => void;
+  children?: ReactNode;
 }) {
   const { document } = useAgentDocument(profile.id, name);
   const { draft } = useAgentDocumentDraft(profile.id, name);
@@ -348,7 +353,26 @@ function DocumentSection({
           )}
         </button>
       </div>
+      {children}
     </Section>
+  );
+}
+
+function TidiesMemory({ profile, save }: { profile: AgentProfile; save: Save }) {
+  return (
+    <label
+      title="After an hour's break in your chat, and when you start a new one"
+      className="mt-1.5 flex cursor-pointer items-center justify-between gap-3 py-1 text-xs"
+    >
+      Tidy up automatically
+      <Switch
+        checked={profile.tidies_memory !== false}
+        onCheckedChange={(tidies_memory) => {
+          showAgentProfile({ ...profile, tidies_memory });
+          void save({ tidies_memory });
+        }}
+      />
+    </label>
   );
 }
 

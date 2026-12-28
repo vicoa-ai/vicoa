@@ -48,6 +48,7 @@ from vicoa.prewarm import (
     send_go,
     standby_key,
 )
+from vicoa.rpc.agent_ask import AgentQuestions
 from vicoa.rpc.agent_models import (
     AgentChoices,
     AgentModelsRefresher,
@@ -62,6 +63,7 @@ from vicoa.terminal.host_client import create_terminal_backend
 from vicoa.terminal.pty_types import TerminalBackend
 from requests.exceptions import HTTPError, RequestException, Timeout
 
+from protocol.agent_ask import ASK_METHOD
 from protocol.agent_switch import (
     TAKE_OVER_METHOD,
     TAKE_OVER_TOKEN_ENV,
@@ -1143,6 +1145,10 @@ class MachineDaemon:
             binary_for=self._model_listing_binary,
             env_for=self._model_listing_env,
             publish=self._publish_agent_models,
+        )
+        self._agent_questions = AgentQuestions(
+            binary_for=self._model_listing_binary,
+            env_for=self._model_listing_env,
         )
         self._agent_updates = AgentUpdates(
             binary_for=self._agent_cli,
@@ -3204,6 +3210,8 @@ class MachineDaemon:
                 self._provider_checks.start(str(params.get("provider_id")))
                 return {"started": True}
             return self._provider_checks.run(**params)
+        if method == ASK_METHOD:
+            return self._agent_questions.rpc(frame.get("params") or {})
         if method == "agent-status":
             return self.agent_status_rpc(frame.get("params") or {})
         if method == "agent-update":
@@ -3290,6 +3298,7 @@ class MachineDaemon:
             "provider-remove",
             "provider-set-enabled",
             "provider-probe",
+            ASK_METHOD,
             "agent-status",
             "agent-update",
             "refresh-agent-models",

@@ -26,18 +26,27 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-type ChangeWords = Record<string, { done: (line: string) => string; undone: string }>;
+type Change = Record<string, unknown>;
+type ChangeWords = Record<string, (line: string, change: Change) => string>;
+
+/** How many lines going through a chat added, reworded and dropped. */
+function tidied(_line: string, change: Change): string {
+  const counts = [change.saved, change.changed, change.removed].map((count) => (typeof count === 'number' ? count : 0));
+  const parts = ['saved', 'changed', 'removed'].flatMap((what, i) => (counts[i] ? [`${counts[i]} ${what}`] : []));
+  return ['Tidied its memory', ...(parts.length ? [parts.join(', ')] : [])].join(': ');
+}
 
 const WORDS: Record<AgentDocumentName, ChangeWords> = {
   memory: {
-    remember: { done: (line) => `Remembered: ${line}`, undone: 'Removed from memory' },
-    forget: { done: (line) => `Forgot: ${line}`, undone: 'Put back in memory' },
-    edit: { done: () => 'Rewrote its memory', undone: 'Put its memory back as it was' },
+    remember: (line) => `Saved to memory: ${line}`,
+    forget: (line) => `Removed from memory: ${line}`,
+    edit: () => 'Rewrote its memory',
+    tidy: tidied,
   },
   instructions: {
-    remember: { done: (line) => `Added to its instructions: ${line}`, undone: 'Removed from its instructions' },
-    forget: { done: (line) => `Removed from its instructions: ${line}`, undone: 'Put back in its instructions' },
-    edit: { done: () => 'Rewrote its instructions', undone: 'Put its instructions back as they were' },
+    remember: (line) => `Added to its instructions: ${line}`,
+    forget: (line) => `Removed from its instructions: ${line}`,
+    edit: () => 'Rewrote its instructions',
   },
 };
 
@@ -52,13 +61,12 @@ function documentLineOf(document: AgentDocumentName, value: unknown): DocumentLi
   const known = WORDS[document];
   const words = typeof action === 'string' && Object.hasOwn(known, action) ? known[action] : null;
   if (!words || typeof revision !== 'number' || typeof agentProfileId !== 'string') return null;
-  const undone = value.undone === true;
   return {
     document,
     agentProfileId,
     revision,
-    words: undone ? words.undone : words.done(typeof line === 'string' ? line : ''),
-    undone,
+    words: words(typeof line === 'string' ? line : '', value),
+    undone: value.undone === true,
   };
 }
 
