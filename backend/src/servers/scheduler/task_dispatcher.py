@@ -436,7 +436,7 @@ def _claim_blocking() -> list[_Claim]:
                     count = busy_sessions(
                         db, owner_id=profile.user_id, profile_id=profile.id
                     )
-                cap = max(1, profile.max_concurrent_sessions)
+                cap = profile.parallel_tasks
                 if count >= cap:
                     row.detail = f"queued: {count} of {cap} sessions busy"
                     row.next_attempt_at = now + BUSY_RETRY

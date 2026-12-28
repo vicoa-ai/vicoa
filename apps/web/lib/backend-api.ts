@@ -71,8 +71,8 @@ export interface AgentProfile {
   default_machine_id: string | null;
   default_project_id: string | null;
   /** How many of this agent's task sessions may be mid-turn at once; the rest
-   *  of its task runs queue. Absent on older backends (treat as 2). */
-  max_concurrent_sessions?: number;
+   *  of its task runs queue. */
+  max_concurrent_sessions: number;
   position: number;
   is_archived: boolean;
   created_at: string;

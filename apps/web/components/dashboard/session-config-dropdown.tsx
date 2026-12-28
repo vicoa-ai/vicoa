@@ -243,6 +243,7 @@ export function ChipDropdown({
   children,
   contentClassName,
   side = 'top',
+  align = 'start',
   chevron = true,
   readOnly = false,
   control,
@@ -255,6 +256,7 @@ export function ChipDropdown({
   /** Which side to prefer; Radix flips on collision. New-session opens up
    *  (chips sit at the screen bottom); the automation panel opens down. */
   side?: 'top' | 'bottom';
+  align?: 'start' | 'end';
   chevron?: boolean;
   /** A plain label: no list, no chevron. */
   readOnly?: boolean;
@@ -279,7 +281,7 @@ export function ChipDropdown({
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
-        align="start"
+        align={align}
         side={side}
         onFocus={focusCurrentChoice}
         onCloseAutoFocus={control?.onCloseAutoFocus ?? keepMovedFocus}

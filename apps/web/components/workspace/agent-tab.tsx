@@ -11,6 +11,7 @@ import { useAgentProfiles } from '@/lib/use-agent-profiles';
 import { askHistoryFor } from '@/lib/workspace/history-view';
 import { updateTabRef, type AgentTabView } from '@/lib/workspace/layout';
 import { WorkspaceLinksProvider } from '@/lib/workspace/links-context';
+import { askTasksOf } from '@/lib/workspace/tasks-view';
 import { useBesideLinks, useOpenFromTool } from './tab-bodies';
 import type { TabBodyProps } from './tab-kinds';
 import { useWorkspace } from './workspace-context';
@@ -53,6 +54,10 @@ function AgentTab({ tabId, profile, view }: { tabId: string; profile: AgentProfi
           <AgentOverview
             profile={profile}
             onShowDocument={show}
+            onShowTasks={() => {
+              askTasksOf(profile.id);
+              openFromTool({ kind: 'tasks' });
+            }}
             onShowSessions={() => {
               askHistoryFor({ agent: { profileId: profile.id } });
               openFromTool({ kind: 'history' });

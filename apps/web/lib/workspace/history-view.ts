@@ -1,5 +1,6 @@
-import { useCallback, useLayoutEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import type { HistoryShow } from '@/lib/session-history';
+import { tabRequest } from '@/lib/workspace/tab-request';
 
 /** One of the coding agents, or one of the user's own. */
 export type HistoryAgent = { id: string; serverNames: string[] } | { profileId: string };
@@ -19,14 +20,10 @@ const DEFAULT_VIEW: HistoryView = { pickedProject: null, show: 'all', agent: nul
 const views = new Map<string, HistoryView>();
 const scrollTops = new Map<string, number>();
 
-let asked: Partial<HistoryView> | null = null;
-const askListeners = new Set<() => void>();
+const { ask, useTake } = tabRequest<Partial<HistoryView>>();
 
 /** What the History tab shows next: the one on screen, or the one about to open. */
-export function askHistoryFor(view: Partial<HistoryView>): void {
-  asked = view;
-  for (const listener of askListeners) listener();
-}
+export const askHistoryFor: (view: Partial<HistoryView>) => void = ask;
 
 export function useHistoryView(
   tabId: string,
@@ -42,19 +39,13 @@ export function useHistoryView(
     },
     [tabId],
   );
-  useLayoutEffect(() => {
-    const takeAsked = () => {
-      if (!asked) return;
-      const patch = asked;
-      asked = null;
-      update({ ...DEFAULT_VIEW, pickedProject: { workspaceProjectId, projectId: null }, ...patch });
-    };
-    takeAsked();
-    askListeners.add(takeAsked);
-    return () => {
-      askListeners.delete(takeAsked);
-    };
-  }, [update, workspaceProjectId]);
+  useTake(
+    useCallback(
+      (asked: Partial<HistoryView>) =>
+        update({ ...DEFAULT_VIEW, pickedProject: { workspaceProjectId, projectId: null }, ...asked }),
+      [update, workspaceProjectId],
+    ),
+  );
   return [view, update];
 }
 

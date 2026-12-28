@@ -157,7 +157,7 @@ You can change the model and the permission mode under the message box at any ti
 
 ### Change an Agent
 
-The **Agent** tab in the panel to the right of its chat has everything about it: name and face, the computer, project, coding agent, model and permission mode it runs with, how many tasks it works on at once, its instructions, its memory and its schedule. It is what the panel shows the first time you open it. **Edit agent** in the `⋯` menu and an agent on the **Agents** page open it too. What you change there is saved right away; instructions and memory have a **Save** button.
+The **Agent** tab in the panel to the right of its chat has everything about it: name and face, the computer, project, coding agent, model and permission mode it runs with, its instructions, its memory, its schedule, and its tasks with how many it works on at a time. It is what the panel shows the first time you open it. **Edit agent** in the `⋯` menu and an agent on the **Agents** page open it too. What you change there is saved right away; instructions and memory have a **Save** button.
 
 **Runs on** is for the sessions the agent starts from now on. A chat that is open keeps the model and permission mode picked under its message box.
 
@@ -169,7 +169,9 @@ You can also tell it in the chat ("from now on, answer in English"). It changes 
 
 ### What It Is Doing
 
-Everything an agent starts is listed under it in the sidebar, and in the card at the top right of its chat: the sessions that wait on you, the ones at work, and its schedule. A session it started in a project is also listed under that project. **History**, below those sessions and in the agent's side panel, opens [the list of past sessions](#find-a-past-session) with everything it has started.
+Everything an agent starts is listed under it in the sidebar, and in the card at the top right of its chat: the sessions that wait on you, the ones at work, and its schedule. The card also has its tasks that are in progress or waiting on you: a question to answer, work to review, or a task it couldn't start. Click one to open it beside the chat. **All tasks** in the agent's side panel opens the Tasks tab with only that agent's tasks. Next to it you choose how many it works on at a time, up to 5, which is what a new agent starts with; the rest wait their turn.
+
+A session it started in a project is also listed under that project. **History**, below those sessions and in the agent's side panel, opens [the list of past sessions](#find-a-past-session) with everything it has started.
 
 When one of its sessions finishes a turn or needs something, the agent hears of it and can tell you in its chat.
 
@@ -177,7 +179,7 @@ When one of its sessions finishes a turn or needs something, the agent hears of 
 
 Tell an agent something it should keep, such as "always ask me before merging", and it writes a line into its memory. The chat shows what it wrote, with **Undo**. Its memory is part of what it knows in every session it runs as itself: its chat, its scheduled runs, and its tasks.
 
-Memory is a short document. Open it from the card or from the agent's [side panel](#change-an-agent) to read or change it, or ask the agent to tidy it up. **History** has its last 50 versions; **Restore** goes back to one. It holds up to 8,000 characters. An open chat hears what changed with your next message.
+Memory is a short document. Open it from the agent's [side panel](#change-an-agent) to read or change it, or ask the agent to tidy it up. **History** has its last 50 versions; **Restore** goes back to one. It holds up to 8,000 characters. An open chat hears what changed with your next message.
 
 An agent also goes through its chat by itself for what is worth keeping. It does so once you have been away from the chat for an hour and said at least five things in it since the last time, and right after you start a new chat. If it learned something, the chat shows a line such as "Tidied its memory: 2 saved, 1 removed", with **Undo**. Only its chats with you are read, not the sessions it runs in your projects. This runs on the agent's computer with its own coding agent and model, so it counts toward your plan with that provider, and it waits while the computer is off. Turn it off with **Tidy up automatically**, under **Memory** in the side panel.
 

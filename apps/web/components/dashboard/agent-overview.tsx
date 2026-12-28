@@ -2,7 +2,7 @@
 
 import { useMemo, useState, type ReactNode } from 'react';
 import useSWR from 'swr';
-import { ChevronRight, CirclePlay, Clock, Laptop, Layers, Pause, Pencil, Trash2, Users } from 'lucide-react';
+import { ChevronRight, CirclePlay, Clock, Laptop, ListTodo, Pause, Pencil, Trash2, Users } from 'lucide-react';
 
 import { shortSchedule } from '@/app/dashboard/automation/lib/frequency';
 import {
@@ -37,15 +37,15 @@ import {
   type TeamSummary,
 } from '@/lib/backend-api';
 import { useRunPicker } from '@/lib/hooks/use-run-picker';
-import { useNow } from '@/lib/hooks/use-session-liveness';
 import { machineDisplayName } from '@/lib/machine-display';
 import { isDesktopLocal } from '@/lib/runtime-config';
 import { storedSessionConfig } from '@/lib/session-resume';
 import { canManageTeam } from '@/lib/team-settings';
 import { toast } from '@/lib/toast';
 import { useAgentDocument, useAgentDocumentDraft } from '@/lib/use-agent-document';
-import { agentPrincipal, lastUsed, memoryLines, showAgentProfile } from '@/lib/use-agent-profiles';
+import { agentPrincipal, memoryLines, showAgentProfile } from '@/lib/use-agent-profiles';
 import { useAgentSchedule } from '@/lib/use-agent-schedule';
+import { useAgentTasks } from '@/lib/use-agent-tasks';
 import { useLocalMachineId } from '@/lib/use-is-local-machine';
 import { useMachines } from '@/lib/use-machines';
 import { useProjects } from '@/lib/use-projects';
@@ -53,7 +53,6 @@ import { TEAMS_KEY } from '@/lib/use-team-invitations';
 import { cn } from '@/lib/utils';
 
 // How many tasks assigned to it an agent works on at once. The API takes 1-5.
-const DEFAULT_MAX_CONCURRENT = 2;
 const MAX_CONCURRENT_CHOICES = [1, 2, 3, 4, 5] as const;
 
 type Save = (input: AgentProfileInput) => Promise<void>;
@@ -69,11 +68,13 @@ function lookOf(profile: AgentProfile): AgentLook | null {
 export function AgentOverview({
   profile,
   onShowDocument,
+  onShowTasks,
   onShowSessions,
   onDelete,
 }: {
   profile: AgentProfile;
   onShowDocument: (name: AgentDocumentName) => void;
+  onShowTasks: () => void;
   onShowSessions: () => void;
   onDelete: () => void;
 }) {
@@ -112,6 +113,7 @@ export function AgentOverview({
           {editable && <TidiesMemory profile={profile} save={save} />}
         </DocumentSection>
         <Schedule profile={profile} />
+        <Tasks profile={profile} editable={editable} save={save} onShow={onShowTasks} />
         <Sessions profile={profile} onShow={onShowSessions} />
         {editable && <Owner profile={profile} save={save} />}
         {editable && (
@@ -231,7 +233,6 @@ function RunsOn({ profile, editable, save }: { profile: AgentProfile; editable: 
     value: stored,
     onChange: (next) => void save({ agent: next.agent, config: { ...next } }),
   });
-  const atOnce = profile.max_concurrent_sessions ?? DEFAULT_MAX_CONCURRENT;
   return (
     <Section title="Runs on">
       <div className="-mx-2 flex min-w-0 flex-wrap items-center gap-1">
@@ -279,38 +280,6 @@ function RunsOn({ profile, editable, save }: { profile: AgentProfile; editable: 
           disabled={!editable}
           side="bottom"
         />
-        <ChipDropdown
-          title="Tasks at once"
-          disabled={!editable}
-          side="bottom"
-          contentClassName="w-56"
-          chip={
-            <>
-              <Layers className="size-3.5 shrink-0" />
-              <span className="min-w-0 truncate">{atOnce === 1 ? '1 task' : `${atOnce} tasks`}</span>
-            </>
-          }
-        >
-          {(close) => (
-            <>
-              <p className="px-3 pb-1 pt-1.5 text-[11px] text-muted-foreground">
-                Tasks it works on at the same time. The rest wait their turn.
-              </p>
-              {MAX_CONCURRENT_CHOICES.map((count) => (
-                <TickItem
-                  key={count}
-                  label={count === 1 ? '1 task at once' : `${count} tasks at once`}
-                  isSelected={count === atOnce}
-                  isPending={false}
-                  onClick={() => {
-                    close();
-                    if (count !== atOnce) void save({ max_concurrent_sessions: count });
-                  }}
-                />
-              ))}
-            </>
-          )}
-        </ChipDropdown>
       </div>
     </Section>
   );
@@ -461,27 +430,86 @@ function Schedule({ profile }: { profile: AgentProfile }) {
   );
 }
 
+function Tasks({
+  profile,
+  editable,
+  save,
+  onShow,
+}: {
+  profile: AgentProfile;
+  editable: boolean;
+  save: Save;
+  onShow: () => void;
+}) {
+  const { tasks, loaded } = useAgentTasks(profile.id);
+  return (
+    <Section title="Tasks" aside={<ParallelTasks profile={profile} editable={editable} save={save} />}>
+      {tasks.length > 0 ? (
+        <ListRow icon={<ListTodo />} label="All tasks" onClick={onShow} />
+      ) : (
+        loaded && <p className="text-xs text-muted-foreground/60">None yet.</p>
+      )}
+    </Section>
+  );
+}
+
+function ParallelTasks({ profile, editable, save }: { profile: AgentProfile; editable: boolean; save: Save }) {
+  const limit = profile.max_concurrent_sessions;
+  return (
+    <div className="-mr-2">
+      <ChipDropdown
+        title="Parallel tasks"
+        disabled={!editable}
+        side="bottom"
+        align="end"
+        contentClassName="w-44"
+        chip={<TextSwap>{`${limit} at a time`}</TextSwap>}
+      >
+        {(close) =>
+          MAX_CONCURRENT_CHOICES.map((count) => (
+            <TickItem
+              key={count}
+              label={`${count} at a time`}
+              isSelected={count === limit}
+              isPending={false}
+              onClick={() => {
+                close();
+                if (count !== limit) void save({ max_concurrent_sessions: count });
+              }}
+            />
+          ))
+        }
+      </ChipDropdown>
+    </div>
+  );
+}
+
 function Sessions({ profile, onShow }: { profile: AgentProfile; onShow: () => void }) {
-  const used = lastUsed(profile, useNow());
   return (
     <Section title="Sessions">
-      {used ? (
-        <div className="-mx-2">
-          <button
-            type="button"
-            onClick={onShow}
-            className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors hover:bg-foreground/[0.04]"
-          >
-            <Clock className="size-3.5 shrink-0 text-muted-foreground" />
-            <span className="min-w-0 flex-1 truncate">History</span>
-            <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">Last active {used}</span>
-            <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
-          </button>
-        </div>
+      {profile.last_active_at ? (
+        <ListRow icon={<Clock />} label="History" onClick={onShow} />
       ) : (
         <p className="text-xs text-muted-foreground/60">None yet.</p>
       )}
     </Section>
+  );
+}
+
+/** Opens a list that has a tab of its own. */
+function ListRow({ icon, label, onClick }: { icon: ReactNode; label: string; onClick: () => void }) {
+  return (
+    <div className="-mx-2">
+      <button
+        type="button"
+        onClick={onClick}
+        className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors hover:bg-foreground/[0.04] [&_svg]:size-3.5 [&_svg]:shrink-0 [&_svg]:text-muted-foreground"
+      >
+        {icon}
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+        <ChevronRight />
+      </button>
+    </div>
   );
 }
 

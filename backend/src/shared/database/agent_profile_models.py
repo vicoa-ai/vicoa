@@ -51,6 +51,10 @@ def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
+# How many tasks an agent works on at once unless someone chose another number.
+DEFAULT_PARALLEL_TASKS = 5
+
+
 class AgentProfile(Base):
     __tablename__ = "agent_profiles"
     __table_args__ = (
@@ -155,10 +159,8 @@ class AgentProfile(Base):
     # How many of this agent's task sessions may be mid-turn at once; the rest of
     # its task dispatches wait in the queue (plans/todos/task-assignment-agents.md
     # D7). Counts only sessions working on a task, never ones started by hand.
-    # The API accepts 1-5.
-    max_concurrent_sessions: Mapped[int] = mapped_column(
-        Integer, default=2, server_default=text("2")
-    )
+    # The API accepts 1-5. NULL: nobody chose, so it goes by the default.
+    max_concurrent_sessions: Mapped[int | None] = mapped_column(Integer, default=None)
     is_archived: Mapped[bool] = mapped_column(Boolean, default=False)
 
     created_at: Mapped[datetime] = mapped_column(
@@ -167,3 +169,7 @@ class AgentProfile(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_utcnow, onupdate=_utcnow
     )
+
+    @property
+    def parallel_tasks(self) -> int:
+        return self.max_concurrent_sessions or DEFAULT_PARALLEL_TASKS

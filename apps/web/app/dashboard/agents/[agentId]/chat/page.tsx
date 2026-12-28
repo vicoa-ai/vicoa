@@ -175,7 +175,6 @@ function NewAgentChat({
       machineId={machine?.machine_id ?? null}
       machines={machines}
       onPickMachine={(machineId) => setPicked({ machineId, insteadOf: profile.default_machine_id })}
-      onShowMemory={() => showAgent('memory')}
       onOpenedBeside={() => summary.setFloating(false)}
     />
   );

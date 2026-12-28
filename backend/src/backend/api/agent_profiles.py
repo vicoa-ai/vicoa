@@ -96,7 +96,7 @@ class AgentProfileResponse(BaseModel):
     default_machine_id: str | None
     default_project_id: str | None
     # How many of its task sessions may be mid-turn at once (task dispatch).
-    max_concurrent_sessions: int = 2
+    max_concurrent_sessions: int
     position: float
     is_archived: bool
     created_at: str
@@ -133,7 +133,7 @@ class AgentProfileCreate(BaseModel):
     system_prompt: StoredText | None = None
     default_machine_id: UUID | None = None
     default_project_id: UUID | None = None
-    max_concurrent_sessions: int = Field(default=2, ge=1, le=5)
+    max_concurrent_sessions: int | None = Field(default=None, ge=1, le=5)
     # Create in a team's list instead of the caller's own (team owner/admin).
     team_id: UUID | None = None
 
@@ -225,7 +225,7 @@ def to_response(
         default_project_id=(
             str(profile.default_project_id) if profile.default_project_id else None
         ),
-        max_concurrent_sessions=profile.max_concurrent_sessions,
+        max_concurrent_sessions=profile.parallel_tasks,
         position=profile.position,
         is_archived=profile.is_archived,
         created_at=profile.created_at.isoformat(),
@@ -414,10 +414,9 @@ def update_agent(
 ) -> AgentProfileResponse:
     profile = _load_editable(db, current_user, profile_id)
     supplied = payload.model_dump(exclude_unset=True)
-    # Not nullable: an explicit null leaves them as they are.
-    for key in ("max_concurrent_sessions", "tidies_memory"):
-        if supplied.get(key, 0) is None:
-            supplied.pop(key)
+    # Not nullable: an explicit null leaves it as it is.
+    if supplied.get("tidies_memory", 0) is None:
+        supplied.pop("tidies_memory")
     if supplied.get("default_project_id") != profile.default_project_id:
         _require_project(db, current_user, supplied.get("default_project_id"))
 

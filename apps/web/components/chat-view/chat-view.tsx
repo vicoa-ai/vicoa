@@ -2487,10 +2487,6 @@ export function ChatView({
       profile={chatOf}
       machineId={instance.machine_id ?? null}
       messageCount={instance.messages.length}
-      onShowMemory={() => {
-        setSummaryFloating(false);
-        onShowAgent?.(chatOf.id, 'memory');
-      }}
       onShowSessions={
         onShowAgentSessions &&
         (() => {

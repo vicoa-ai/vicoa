@@ -17,6 +17,7 @@ function agent(id: string, over: Partial<AgentProfile> = {}): AgentProfile {
     system_prompt: null,
     default_machine_id: null,
     default_project_id: null,
+    max_concurrent_sessions: 5,
     position: 0,
     is_archived: false,
     created_at: '2026-01-01T00:00:00.000Z',

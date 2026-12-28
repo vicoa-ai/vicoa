@@ -15,6 +15,7 @@ from PIL import Image
 import shared.storage as storage_module
 from shared.agent_instructions import agent_instructions
 from shared.agent_profile_resolution import resolve_automation_config
+from shared.database import agent_profile_models
 from shared.database.agent_profile_models import AgentProfile
 from shared.database.automation_models import Automation
 from shared.database.enums import AgentStatus, SenderType
@@ -78,6 +79,30 @@ class TestCrud:
         listed = authenticated_client.get("/api/v1/agents")
         assert listed.status_code == 200
         assert [p["id"] for p in listed.json()] == [created["id"]]
+
+    def test_task_limit_follows_the_default_until_someone_chooses(
+        self, authenticated_client, monkeypatch
+    ):
+        def limits() -> dict[str, int]:
+            agents = authenticated_client.get("/api/v1/agents").json()
+            return {a["name"]: a["max_concurrent_sessions"] for a in agents}
+
+        def choose(limit: int | None) -> None:
+            resp = authenticated_client.patch(
+                f"/api/v1/agents/{chosen}", json={"max_concurrent_sessions": limit}
+            )
+            assert resp.status_code == 200, resp.text
+
+        _create(authenticated_client, name="Untouched")
+        chosen = _create(authenticated_client, name="Chosen").json()["id"]
+        choose(5)
+        assert limits() == {"Untouched": 5, "Chosen": 5}
+
+        monkeypatch.setattr(agent_profile_models, "DEFAULT_PARALLEL_TASKS", 3)
+        assert limits() == {"Untouched": 3, "Chosen": 5}
+
+        choose(None)
+        assert limits() == {"Untouched": 3, "Chosen": 3}
 
     def test_config_is_stored_in_session_config_shape(self, authenticated_client):
         """The whole point of the column: the web can hand a profile's config

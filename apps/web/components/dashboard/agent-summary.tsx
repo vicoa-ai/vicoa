@@ -1,7 +1,7 @@
 'use client';
 
-import { useMemo, useRef, type ReactNode } from 'react';
-import { ChevronDown, FolderOpen, Laptop, NotebookPen } from 'lucide-react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { ChevronDown, FolderOpen, Laptop } from 'lucide-react';
 
 import { shortSchedule } from '@/app/dashboard/automation/lib/frequency';
 import { AutomationIcon } from '@/components/dashboard/automation-icon';
@@ -13,9 +13,11 @@ import {
   SessionRow,
   SessionStanding,
   SummaryGroups,
+  TaskRow,
   useMachineName,
   useStartedSessions,
 } from '@/components/dashboard/session-summary';
+import { Collapse } from '@/components/ui/collapse';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -26,16 +28,25 @@ import {
 import { FlipList } from '@/components/ui/flip-list';
 import { ReferenceLink } from '@/components/workspace/reference-link';
 import { placeUnderAgent, splitAgentSessions } from '@/lib/agent-sidebar';
+import { standingTasks, type TaskStanding } from '@/lib/agent-tasks';
 import type { AgentInstanceResponse, AgentProfile, MachineSummary } from '@/lib/backend-api';
 import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
+import { useCurrentUserId } from '@/lib/hooks/use-current-user-id';
 import { useNow } from '@/lib/hooks/use-session-liveness';
 import { machineDisplayName } from '@/lib/machine-display';
 import { asksUser } from '@/lib/started-sessions';
-import { memoryLines } from '@/lib/use-agent-profiles';
 import { useAgentSchedule } from '@/lib/use-agent-schedule';
+import { useAgentTasks } from '@/lib/use-agent-tasks';
 import { useProjects } from '@/lib/use-projects';
+import { cn } from '@/lib/utils';
 
 const CLOSED_SHOWN = 3;
+const TASKS_SHOWN = 5;
+
+const STANDING_LABEL: Record<TaskStanding, string> = {
+  waiting: 'Waiting on you',
+  in_progress: 'In progress',
+};
 
 /** What an agent has going on, in the place of its chat's session summary. */
 export function AgentSummaryCard({
@@ -44,7 +55,6 @@ export function AgentSummaryCard({
   machines,
   onPickMachine,
   messageCount = 0,
-  onShowMemory,
   onShowSessions,
   onOpenedBeside,
 }: {
@@ -53,13 +63,13 @@ export function AgentSummaryCard({
   /** To choose from, before the chat has a computer of its own. */
   machines?: readonly MachineSummary[];
   onPickMachine?: (machineId: string) => void;
-  /** Grows with the chat, where the agent may have set up an automation. */
+  /** Grows with the chat, where the agent may have set up an automation or got a task. */
   messageCount?: number;
-  onShowMemory: () => void;
   onShowSessions?: () => void;
   onOpenedBeside?: () => void;
 }) {
-  const { recentInstances } = useAgentDashboard();
+  const { api, recentInstances } = useAgentDashboard();
+  const viewerId = useCurrentUserId(api);
   const now = useNow();
   const open = useMemo(
     () => splitAgentSessions(recentInstances, [profile]).agents[0].sessions,
@@ -67,12 +77,17 @@ export function AgentSummaryCard({
   );
   const { closed } = useStartedSessions(profile.chat_session_id ?? null);
   const schedule = useAgentSchedule(profile, messageCount).schedule.filter(({ enabled }) => enabled);
+  const { tasks } = useAgentTasks(profile.id, messageCount);
+  const standing = useMemo(() => standingTasks(tasks, viewerId), [tasks, viewerId]);
   const machineName = useMachineName(machineId);
 
   const waiting = open.filter(asksUser);
   const others = open.filter((session) => !asksUser(session));
 
   const groups: ReactNode[] = [];
+  if (standing.length > 0) {
+    groups.push(<Tasks key="tasks" rows={standing} onOpenedBeside={onOpenedBeside} />);
+  }
   if (waiting.length > 0) {
     groups.push(<Waiting key="waiting" sessions={waiting} onOpenedBeside={onOpenedBeside} />);
   }
@@ -109,19 +124,6 @@ export function AgentSummaryCard({
       </div>,
     );
   }
-  groups.push(
-    <Row
-      key="memory"
-      icon={<NotebookPen className="h-3.5 w-3.5" />}
-      onClick={() => {
-        onShowMemory();
-        onOpenedBeside?.();
-      }}
-      trailing={<Aside>{memoryLines(profile)}</Aside>}
-    >
-      <span className="truncate">Memory</span>
-    </Row>,
-  );
   const computer =
     machines && onPickMachine && machines.length > 1 ? (
       <ComputerPicker machines={machines} machineId={machineId} onPick={onPickMachine} />
@@ -147,8 +149,47 @@ export function AgentSummaryCard({
   return <SummaryGroups groups={groups} />;
 }
 
-function Aside({ children }: { children: ReactNode }) {
-  return <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">{children}</span>;
+function Aside({ className, children }: { className?: string; children: ReactNode }) {
+  return <span className={cn('shrink-0 text-[11px] tabular-nums text-muted-foreground', className)}>{children}</span>;
+}
+
+function Tasks({
+  rows,
+  onOpenedBeside,
+}: {
+  rows: ReturnType<typeof standingTasks>;
+  onOpenedBeside?: () => void;
+}) {
+  const listRef = useRef<HTMLDivElement>(null);
+  const [showsAll, setShowsAll] = useState(false);
+  const row = ({ task, standing }: (typeof rows)[number]) => (
+    <div key={task.id} data-flip={task.id}>
+      <TaskRow
+        task={task}
+        onOpenedBeside={onOpenedBeside}
+        trailing={<Aside className={standing === 'waiting' ? 'text-primary' : undefined}>{STANDING_LABEL[standing]}</Aside>}
+      />
+    </div>
+  );
+  const rest = rows.slice(TASKS_SHOWN);
+  return (
+    <FlipList listRef={listRef} order={rows.map(({ task }) => task.id).join()}>
+      <div ref={listRef}>
+        <Label>Tasks</Label>
+        {rows.slice(0, TASKS_SHOWN).map(row)}
+        <Collapse open={showsAll}>{() => rest.map(row)}</Collapse>
+        {rest.length > 0 && !showsAll && (
+          <button
+            type="button"
+            onClick={() => setShowsAll(true)}
+            className="w-full cursor-pointer rounded-md px-2 py-1 text-left text-xs text-muted-foreground hover:bg-muted"
+          >
+            Show {rest.length} more
+          </button>
+        )}
+      </div>
+    </FlipList>
+  );
 }
 
 function Waiting({

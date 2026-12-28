@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useMemo } from 'react';
 import useSWR from 'swr';
 
 import { isCompleted } from '@/app/dashboard/automation/lib/state';
@@ -8,9 +8,9 @@ import {
   type AgentProfile,
   type AutomationResponse,
 } from '@/lib/backend-api';
+import { useRefreshAfter } from '@/lib/hooks/use-refresh-after';
 import { toast } from '@/lib/toast';
 
-const SETTLE_MS = 1500;
 const NO_AUTOMATIONS: AutomationResponse[] = [];
 
 /** What runs an agent on a schedule, the automations it set up in its chat among
@@ -26,13 +26,7 @@ export function useAgentSchedule(
   const { data, mutate } = useSWR('agent-schedule', () => getBackendAPI(true).listAutomations(), {
     shouldRetryOnError: false,
   });
-  const seen = useRef(messageCount);
-  useEffect(() => {
-    if (seen.current === messageCount) return;
-    seen.current = messageCount;
-    const timer = setTimeout(() => void mutate(), SETTLE_MS);
-    return () => clearTimeout(timer);
-  }, [messageCount, mutate]);
+  useRefreshAfter(messageCount, mutate);
 
   const show = useCallback(
     (changed: AutomationResponse) =>

@@ -449,7 +449,15 @@ export function Row({
   return <div className={cn(shell, 'cursor-default')}>{body}</div>;
 }
 
-function TaskRow({ task, onOpenedBeside }: { task: TaskResponse; onOpenedBeside?: () => void }) {
+export function TaskRow({
+  task,
+  trailing,
+  onOpenedBeside,
+}: {
+  task: TaskResponse;
+  trailing?: ReactNode;
+  onOpenedBeside?: () => void;
+}) {
   return (
     <ReferenceLink
       kind="task"
@@ -460,7 +468,8 @@ function TaskRow({ task, onOpenedBeside }: { task: TaskResponse; onOpenedBeside?
     >
       <StatusIcon status={task.status} className="h-3.5 w-3.5 shrink-0" />
       <TaskIdentifier task={task} className="shrink-0" />
-      <span className="truncate">{task.title}</span>
+      <span className="min-w-0 flex-1 truncate">{task.title}</span>
+      {trailing}
     </ReferenceLink>
   );
 }

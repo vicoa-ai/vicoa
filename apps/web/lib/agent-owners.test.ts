@@ -18,6 +18,7 @@ function agent(id: string, name: string, team_id: string | null = null): AgentPr
     system_prompt: null,
     default_machine_id: null,
     default_project_id: null,
+    max_concurrent_sessions: 5,
     position: 0,
     is_archived: false,
     created_at: '2026-09-01T00:00:00Z',
