@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone as dt_timezone
 from uuid import UUID
 
-from sqlalchemy import Select, exists, select, update
+from sqlalchemy import Select, exists, or_, select, update
 from sqlalchemy.orm import Session
 
 from shared import access, limits
@@ -37,6 +37,7 @@ from shared.database import (
     AutomationRun,
     Machine,
 )
+from shared.database.agent_chat_models import AgentChat
 from shared.database.agent_profile_models import AgentProfile
 from shared.database.enums import AgentStatus
 from shared.database.project_matching import resolve_automation_project_ids
@@ -615,6 +616,30 @@ def pause_automations_on_machine(db: Session, user_id: UUID, machine_id: UUID) -
         .values(enabled=False)
         .execution_options(synchronize_session=False)
     )
+
+
+def pause_automations_of_agent(db: Session, agent_profile_id: UUID) -> int:
+    """Call before deleting the agent, which clears their `agent_profile_id`.
+    Pauses what runs as it or in a chat with it, for everyone on its team, and
+    returns how many were on. Leaves the commit to the caller."""
+    chats = select(AgentChat.agent_instance_id).where(
+        AgentChat.agent_profile_id == agent_profile_id,
+        AgentChat.agent_instance_id.is_not(None),
+    )
+    paused = db.scalars(
+        update(Automation)
+        .where(
+            Automation.enabled.is_(True),
+            or_(
+                Automation.agent_profile_id == agent_profile_id,
+                Automation.agent_instance_id.in_(chats),
+            ),
+        )
+        .values(enabled=False)
+        .returning(Automation.id)
+        .execution_options(synchronize_session=False)
+    )
+    return len(paused.all())
 
 
 def delete_automation(db: Session, user_id: UUID, automation_id: UUID) -> bool:

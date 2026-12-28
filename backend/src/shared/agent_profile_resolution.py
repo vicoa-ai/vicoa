@@ -9,11 +9,12 @@ Sessions and automations bind to a profile differently, on purpose:
   should use the agent as it is *then* — edit the agent, and the next 3am run
   picks the change up.
 
-The reference's one real failure mode is the profile being archived or deleted
-between the last edit and the run. ``automations.session_config`` is therefore
-kept NOT NULL and always holds the last-resolved config as a **fallback
-snapshot**: resolution prefers the live profile and silently degrades to that
-snapshot, so a run never fails for lack of a config.
+The reference's one real failure mode is the profile being archived between the
+last edit and the run (deleting it pauses its automations).
+``automations.session_config`` is therefore kept NOT NULL and always holds the
+last-resolved config as a **fallback snapshot**: resolution prefers the live
+profile and silently degrades to that snapshot, so a run never fails for lack of
+a config.
 
 Shared by ``servers/scheduler`` (which dispatches) and ``backend/api`` (which has
 to show the user what a referenced automation will actually run with) so the two
@@ -112,7 +113,7 @@ def resolve_automation_config(
         )
     ).scalar_one_or_none()
     if profile is None or profile.is_archived:
-        # Deleting a profile already NULLs the FK (ON DELETE SET NULL), so in
+        # Deleting a profile pauses its automations and NULLs the FK, so in
         # practice this is the archived (or no-longer-usable) case — but a row
         # read mid-delete lands here too, and either way the snapshot keeps
         # the run alive.

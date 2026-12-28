@@ -154,8 +154,6 @@ def _cmd_rm(args, api_key: str) -> int:
     if getattr(args, "json", False):
         print(_json.dumps({"deleted": profile["id"]}, indent=2))
         return 0
-    # Automations referencing it keep running off their fallback snapshot; the
-    # count lives on the dashboard's delete response, which this route omits.
     print(f"Deleted agent '{profile['name']}'.")
     return 0
 

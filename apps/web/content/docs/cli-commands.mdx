@@ -635,7 +635,7 @@ Your [agents](/docs/vicoa-features#agents): the ones you create in the app, with
 |---|---|
 | `vicoa agent ls` | List your agents |
 | `vicoa agent add <name> --agent <id>` | Create one. `--model`, `--effort` and `--system-prompt` (text, or `@file`) set it up |
-| `vicoa agent rm <name>` | Delete one |
+| `vicoa agent rm <name>` | Delete one, with its instructions and memory. Its automations are paused |
 | `vicoa agent memory` | Print an agent's memory |
 | `vicoa agent memory --rewrite -` | Replace it with what you pipe in. Add `--revision <N>`, the number `memory` printed, to keep lines added since |
 | `vicoa agent remember "<line>"` | Add a line, under a heading with `--section <heading>` |

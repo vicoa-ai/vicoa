@@ -16,6 +16,7 @@ import shared.storage as storage_module
 from shared.agent_instructions import agent_instructions
 from shared.agent_profile_resolution import resolve_automation_config
 from shared.database import agent_profile_models
+from shared.database.agent_chat_models import AgentChat
 from shared.database.agent_profile_models import AgentProfile
 from shared.database.automation_models import Automation
 from shared.database.enums import AgentStatus, SenderType
@@ -341,15 +342,47 @@ class TestAutomationReference:
         assert resolved.from_profile is False
         assert resolved.session_config["model"] == "claude-haiku-4-5"
 
-    def test_delete_reports_affected_automations(
-        self, authenticated_client, test_db, test_user, machine
+    def test_delete_pauses_its_automations(
+        self, authenticated_client, test_db, test_user, machine, test_agent_type
     ):
+        """What runs as the agent, and what runs in its chat, which a run would
+        open again."""
         profile = self._profile(test_db, test_user)
-        self._automation(test_db, test_user, machine, profile.id)
+        chat = AgentInstance(
+            id=uuid4(),
+            agent_type_id=test_agent_type.id,
+            user_id=test_user.id,
+            status=AgentStatus.ACTIVE,
+            agent_profile_id=profile.id,
+        )
+        test_db.add(chat)
+        test_db.add(
+            AgentChat(
+                user_id=test_user.id,
+                agent_profile_id=profile.id,
+                agent_instance_id=chat.id,
+                home_name="refactorer",
+            )
+        )
+        as_agent = self._automation(test_db, test_user, machine, profile.id)
+        in_chat = self._automation(test_db, test_user, machine, None)
+        in_chat.agent_instance_id = chat.id
+        already_off = self._automation(test_db, test_user, machine, profile.id)
+        already_off.enabled = False
+        other = self._automation(test_db, test_user, machine, None)
+        test_db.commit()
+
         resp = authenticated_client.delete(f"/api/v1/agents/{profile.id}")
+
         assert resp.status_code == 200
-        # Powers the "N automations use this agent" warning — warn, never block.
-        assert resp.json()["automations_affected"] == 1
+        assert resp.json()["automations_affected"] == 2
+        test_db.expire_all()
+        assert [a.enabled for a in (as_agent, in_chat, already_off, other)] == [
+            False,
+            False,
+            False,
+            True,
+        ]
 
 
 class TestRunHistory:

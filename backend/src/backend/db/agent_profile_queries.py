@@ -34,6 +34,7 @@ from shared.database.agent_documents import INSTRUCTIONS, DocumentAuthor
 from shared.database.agent_profile_models import AgentProfile
 
 from .agent_chat_queries import chat_sessions, close_chats
+from .automation_queries import pause_automations_of_agent
 
 
 def _personal_filter(user_id: UUID):
@@ -171,13 +172,15 @@ def _write_instructions(
     INSTRUCTIONS.edit(db, profile.id, content, author=DocumentAuthor(user_id=user_id))
 
 
-def delete_agent_profile(db: Session, profile: AgentProfile) -> None:
-    """Hard delete. Both referencing FKs are ``ON DELETE SET NULL``, so sessions
-    keep their snapshot and automations fall back to theirs (see §4 of the plan).
-    Its chat is archived."""
+def delete_agent_profile(db: Session, profile: AgentProfile) -> int:
+    """Hard delete. Its sessions stay, its chat is archived, and its automations
+    are paused: without it they would run with no instructions and no memory, or
+    open the archived chat again. Returns how many were paused."""
     close_chats(db, profile.id)
+    paused = pause_automations_of_agent(db, profile.id)
     db.delete(profile)
     db.commit()
+    return paused
 
 
 def set_agent_profile_avatar(
@@ -201,20 +204,6 @@ def clear_agent_profile_avatar(db: Session, profile: AgentProfile) -> AgentProfi
     db.commit()
     db.refresh(profile)
     return profile
-
-
-def count_automations_using(db: Session, profile_id: UUID) -> int:
-    """How many automations reference this profile — the delete-warning number."""
-    from shared.database.automation_models import Automation
-
-    return int(
-        db.execute(
-            select(func.count())
-            .select_from(Automation)
-            .where(Automation.agent_profile_id == profile_id)
-        ).scalar()
-        or 0
-    )
 
 
 def session_stats_by_profile(

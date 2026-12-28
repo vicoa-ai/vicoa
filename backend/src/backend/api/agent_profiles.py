@@ -190,10 +190,8 @@ class AgentProfileUpdate(BaseModel):
 
 
 class AgentProfileDeleteResponse(BaseModel):
-    """The affected-automation count powers the delete confirmation copy: those
-    automations keep running off their fallback snapshot (plan §4)."""
-
     id: str
+    # How many automations this paused.
     automations_affected: int
 
 
@@ -470,7 +468,6 @@ def delete_agent(
     db: Session = Depends(get_db),
 ) -> AgentProfileDeleteResponse:
     profile = _load_editable(db, current_user, profile_id)
-    affected = queries.count_automations_using(db, profile.id)
     if profile.avatar_image_uri:
         try:
             storage.delete_object(storage.agent_profile_avatar_key(str(profile.id)))
@@ -478,10 +475,10 @@ def delete_agent(
             # An orphaned S3 object is harmless; never fail the delete on it.
             logger.warning("agent avatar S3 delete failed for %s", profile.id)
     chats = [(s.id, s.user_id) for s in chat_sessions(db, profile.id)]
-    queries.delete_agent_profile(db, profile)
+    paused = queries.delete_agent_profile(db, profile)
     for session_id, owner_id in chats:
         _bridge_instance_update(db, session_id, owner_id)
-    return AgentProfileDeleteResponse(id=str(profile_id), automations_affected=affected)
+    return AgentProfileDeleteResponse(id=str(profile_id), automations_affected=paused)
 
 
 @router.get("/agents/{profile_id}/sessions", response_model=list[AgentInstanceResponse])

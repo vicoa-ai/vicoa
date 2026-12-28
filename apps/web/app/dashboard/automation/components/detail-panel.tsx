@@ -194,6 +194,10 @@ export function DetailPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [automation?.id, template?.id]);
 
+  // Deleting its agent unlinks an automation that is open here.
+  const linkedAgentId = automation?.agent_profile_id ?? null;
+  useEffect(() => setAgentProfileId(linkedAgentId), [linkedAgentId]);
+
   useEffect(() => {
     let cancelled = false;
     api.listAgentProfiles()

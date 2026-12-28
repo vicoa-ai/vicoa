@@ -14,16 +14,17 @@ import { toast } from '@/lib/toast';
 const NO_AUTOMATIONS: AutomationResponse[] = [];
 
 /** What runs an agent on a schedule, the automations it set up in its chat among
- *  them. `messageCount` grows with that chat, where it may set up another. */
+ *  them; nothing without an agent. `messageCount` grows with that chat, where it
+ *  may set up another. */
 export function useAgentSchedule(
-  { id, chat_session_id }: AgentProfile,
+  profile: AgentProfile | null,
   messageCount = 0,
 ): {
   schedule: AutomationResponse[];
   loaded: boolean;
   setEnabled: (automation: AutomationResponse, enabled: boolean) => Promise<void>;
 } {
-  const { data, mutate } = useSWR('agent-schedule', () => getBackendAPI(true).listAutomations(), {
+  const { data, mutate } = useSWR(profile && 'agent-schedule', () => getBackendAPI(true).listAutomations(), {
     shouldRetryOnError: false,
   });
   useRefreshAfter(messageCount, mutate);
@@ -51,10 +52,13 @@ export function useAgentSchedule(
     [show],
   );
 
+  const id = profile?.id;
+  const chat_session_id = profile?.chat_session_id;
   const schedule = useMemo(
     () =>
       (data ?? NO_AUTOMATIONS).filter(
         (automation) =>
+          !!id &&
           !isCompleted(automation) &&
           (automation.agent_profile_id === id ||
             (!!chat_session_id && automation.agent_instance_id === chat_session_id)),
