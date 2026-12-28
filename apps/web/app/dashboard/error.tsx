@@ -5,6 +5,7 @@ import { RotateCw } from 'lucide-react';
 import posthog from 'posthog-js';
 import { Button } from '@/components/ui/button';
 import { OpenSidebarButton } from '@/components/dashboard/page-header-lead';
+import { errorScreenCopy } from '@/lib/old-browser';
 import { getDesktopTelemetryConfig } from '@/lib/runtime-config';
 
 /**
@@ -42,12 +43,14 @@ export default function DashboardError({
     }
   }, [error]);
 
+  const { title, body } = errorScreenCopy('This screen failed to load.');
+
   return (
     <div className="relative flex h-screen w-full flex-col items-center justify-center gap-4 bg-background px-6 text-center">
       <OpenSidebarButton className="absolute left-2 top-2" />
-      <h1 className="text-xl font-semibold text-foreground">Something went wrong</h1>
+      <h1 className="text-xl font-semibold text-foreground">{title}</h1>
       <p className="max-w-sm text-sm text-muted-foreground">
-        This screen failed to load. Reloading usually fixes it.
+        {body}
       </p>
       <Button onClick={() => reset()} className="gap-2">
         <RotateCw className="h-4 w-4" />

@@ -2,6 +2,7 @@
 
 import { useEffect } from 'react';
 import posthog from 'posthog-js';
+import { errorScreenCopy } from '@/lib/old-browser';
 import { getDesktopTelemetryConfig } from '@/lib/runtime-config';
 
 /**
@@ -38,6 +39,8 @@ export default function GlobalError({
     }
   }, [error]);
 
+  const { title, body } = errorScreenCopy('The app hit an unexpected error.');
+
   return (
     <html lang="en" className="dark">
       <body
@@ -45,9 +48,9 @@ export default function GlobalError({
         className="min-h-[100dvh] bg-background text-foreground"
       >
         <div className="flex min-h-[100dvh] flex-col items-center justify-center gap-4 px-6 text-center">
-          <h1 className="text-xl font-semibold">Something went wrong</h1>
+          <h1 className="text-xl font-semibold">{title}</h1>
           <p className="max-w-sm text-sm text-muted-foreground">
-            The app hit an unexpected error. Reloading usually fixes it.
+            {body}
           </p>
           <button
             type="button"
