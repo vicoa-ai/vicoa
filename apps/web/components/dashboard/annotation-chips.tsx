@@ -27,7 +27,7 @@ const MORE_CHIP_ID = 'more';
 const HOVER_CLOSE_DELAY_MS = 150;
 
 const ICON_BUTTON_CLASS =
-  'cursor-pointer rounded p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring';
+  'cursor-pointer rounded p-1 text-muted-foreground transition-colors hover:bg-foreground/[0.06] dark:hover:bg-foreground/10 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring';
 
 /**
  * Annotations waiting in the composer, on one line however many there are: a
@@ -227,7 +227,7 @@ export function AnnotationChips({
               <button
                 type="button"
                 onClick={clear}
-                className="cursor-pointer rounded px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+                className="cursor-pointer rounded px-2 py-1 text-xs text-muted-foreground hover:bg-foreground/[0.06] dark:hover:bg-foreground/10 hover:text-foreground"
               >
                 Remove all
               </button>
@@ -396,7 +396,7 @@ function AnnotationRow({
                 onClick={onEdit}
                 className={
                   annotation.comment
-                    ? '-mx-1 cursor-pointer rounded px-1 text-left whitespace-pre-wrap break-words hover:bg-muted'
+                    ? '-mx-1 cursor-pointer rounded px-1 text-left whitespace-pre-wrap break-words hover:bg-foreground/[0.06] dark:hover:bg-foreground/10'
                     : 'mt-1 cursor-pointer self-start text-[11px] text-muted-foreground/60 hover:text-foreground'
                 }
               >

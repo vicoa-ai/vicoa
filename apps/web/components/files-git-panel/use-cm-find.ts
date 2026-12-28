@@ -15,7 +15,7 @@ import type { FindOptions } from './use-in-file-find';
  * case / whole-word, no extension needed) but paint the hits with our OWN
  * decorations: amber for every match, orange for the focused one — the exact
  * chat-find palette. We deliberately do NOT move the editor selection to the
- * active match, so oneDark's selection background never layers over the orange
+ * active match, so the selection's own background never layers over the orange
  * and the base search theme's cyan/magenta never competes.
  *
  * CodeMirror is code-split; a mounted editor means its chunks are loaded, so

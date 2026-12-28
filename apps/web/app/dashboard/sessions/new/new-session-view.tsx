@@ -2553,7 +2553,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
           next to the controls they are about. */}
       <div
         className={cn(
-          'flex-1 min-h-0 overflow-y-auto p-6 pb-32 [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-border [&::-webkit-scrollbar-thumb]:rounded-full dark:[&::-webkit-scrollbar-thumb]:bg-muted-foreground/20',
+          'flex-1 min-h-0 overflow-y-auto p-6 pb-32 [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-(--scrollbar-thumb) [&::-webkit-scrollbar-thumb]:rounded-full',
           connectComputer ? 'hidden' : composerReveal,
         )}
       >

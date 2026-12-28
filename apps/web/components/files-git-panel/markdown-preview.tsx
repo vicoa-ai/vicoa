@@ -49,12 +49,12 @@ export function MarkdownPreview({ content }: { content: string }) {
           code: ({ className, children }) => {
             const isBlock = (className ?? '').includes('language-') || (className ?? '').includes('hljs');
             if (isBlock) {
-              return <code className={`${className ?? ''} hljs`} style={{ fontFamily: CODE_FONT }}>{children}</code>;
+              return <code className={`${className ?? ''} hljs`} style={{ fontFamily: CODE_FONT, background: 'none' }}>{children}</code>;
             }
             return <code className="rounded bg-muted px-1 py-0.5 text-[0.85em]" style={{ fontFamily: CODE_FONT }}>{children}</code>;
           },
           pre: ({ children }) => (
-            <pre className="custom-scrollbar my-3 overflow-x-auto rounded-md bg-muted p-3 text-xs dark:bg-[#282c34]" style={{ fontFamily: CODE_FONT }}>{children}</pre>
+            <pre className="custom-scrollbar my-3 overflow-x-auto rounded-md bg-muted p-3 text-xs" style={{ fontFamily: CODE_FONT }}>{children}</pre>
           ),
           table: ({ children }) => (
             <div className="custom-scrollbar my-3 overflow-x-auto">

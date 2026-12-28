@@ -276,7 +276,7 @@ const MARKDOWN_COMPONENTS: Components = {
       const unifiedLines = formatDiffLines(text, shouldMergeDiff, { compactContext: true });
 
       return (
-        <code className="block text-xs text-foreground overflow-x-auto [&::-webkit-scrollbar]:h-2 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-border [&::-webkit-scrollbar-thumb]:rounded-full dark:[&::-webkit-scrollbar-thumb]:bg-muted-foreground/20" style={{ whiteSpace: 'break-spaces', fontFamily: CHAT_CODE_FONT_FAMILY }}>
+        <code className="block text-xs text-foreground overflow-x-auto [&::-webkit-scrollbar]:h-2 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-(--scrollbar-thumb) [&::-webkit-scrollbar-thumb]:rounded-full" style={{ whiteSpace: 'break-spaces', fontFamily: CHAT_CODE_FONT_FAMILY }}>
           {unifiedLines.map((item, index: number) => {
             const lineClassName =
               item.type === 'ellipsis'
@@ -315,7 +315,7 @@ const MARKDOWN_COMPONENTS: Components = {
     // For code blocks, don't add padding as <pre> already has it
     return <code className="block text-xs text-foreground" style={{ whiteSpace: 'break-spaces', fontFamily: CHAT_CODE_FONT_FAMILY }}>{restoredChildren}</code>;
   },
-  pre: ({ children }) => <pre className="bg-muted border border-border rounded-md p-3 text-xs overflow-x-auto mb-2 text-foreground [&::-webkit-scrollbar]:h-2 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-border [&::-webkit-scrollbar-thumb]:rounded-full dark:[&::-webkit-scrollbar-thumb]:bg-muted-foreground/20" style={{ whiteSpace: 'break-spaces', fontFamily: CHAT_CODE_FONT_FAMILY }}>{children}</pre>,
+  pre: ({ children }) => <pre className="bg-muted border border-border rounded-md p-3 text-xs overflow-x-auto mb-2 text-foreground [&::-webkit-scrollbar]:h-2 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-(--scrollbar-thumb) [&::-webkit-scrollbar-thumb]:rounded-full" style={{ whiteSpace: 'break-spaces', fontFamily: CHAT_CODE_FONT_FAMILY }}>{children}</pre>,
   ul: ({ children }) => {
     // Check if any of the children are task list items (contain checkboxes)
     const childrenArray = Array.isArray(children) ? children : [children];

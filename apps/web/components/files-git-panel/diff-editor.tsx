@@ -11,7 +11,6 @@ import {
 import { EditorView, keymap } from '@codemirror/view';
 import { indentWithTab } from '@codemirror/commands';
 import { basicSetup } from 'codemirror';
-import { oneDark } from '@codemirror/theme-one-dark';
 import {
   MergeView,
   unifiedMergeView,
@@ -29,6 +28,7 @@ import {
 } from './cm-diff-marks';
 import { lineRefinedDiffConfig } from './cm-line-diff';
 import { SCROLL_PERSIST_MS, scrollToAnchor, topAnchor } from './cm-scroll';
+import { editorTheme } from './editor-themes';
 import { CM_SCROLLBAR_FIREFOX, CM_SCROLLBAR_WEBKIT, PANEL_BG } from './styles';
 import { resolvedThemeNow, useIsDarkTheme } from '@/lib/hooks/use-resolved-theme';
 
@@ -157,13 +157,12 @@ const mergeThemeLight = makeMergeTheme(
   false,
 );
 
-// The full theme swap: syntax colors + diff tints. In light, oneDark is dropped
-// so `basicSetup`'s bundled `defaultHighlightStyle` (a light palette) shows
-// through. The `{dark}` flag on the merge theme matters beyond the tints — it
-// is what tells CodeMirror which base palette to use for selection etc., so it
-// must never claim `dark: true` while the site is light.
-const themeExtensions = (dark: boolean): Extension =>
-  dark ? [oneDark, mergeThemeDark] : [mergeThemeLight];
+// The merge theme's `{dark}` flag also picks CodeMirror's own base colors
+// (selection etc.), so it has to match the site theme.
+const themeExtensions = (dark: boolean): Extension => [
+  editorTheme(dark),
+  dark ? mergeThemeDark : mergeThemeLight,
+];
 
 export function DiffEditor({
   path,

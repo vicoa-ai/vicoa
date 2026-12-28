@@ -149,7 +149,7 @@ function PhoneFiles({ worktree, state, dispatch }: SurfaceProps & { worktree: De
           <FileIcon path={open.path} className="size-4" />
           {baseName(open.path)}
         </button>
-        <pre className={cn('site-bare min-h-0 flex-1 overflow-auto px-4 py-3 !text-[13px]', EDITOR)}><Code code={fileLines(worktree, open.path).filter((l) => l.kind !== 'del').map((l) => l.text).join('\n')} /></pre>
+        <pre className={cn('site-bare min-h-0 flex-1 overflow-auto px-4 py-3 !text-[13px]', EDITOR, 'dark:bg-[#282c34]')}><Code code={fileLines(worktree, open.path).filter((l) => l.kind !== 'del').map((l) => l.text).join('\n')} /></pre>
       </div>
     );
   }

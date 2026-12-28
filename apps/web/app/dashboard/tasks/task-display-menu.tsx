@@ -58,8 +58,6 @@ export function TaskDisplayMenu({
           <span className="hidden md:inline">Display</span>
         </Button>
       </PopoverTrigger>
-      {/* Match the neighbouring header dropdowns (project filter, view) which
-          use bg-menu rather than the lighter bg-popover. */}
       <PopoverContent align="end" className="w-64 bg-menu p-0 text-sm">
         <label className="flex cursor-pointer items-center justify-between border-b px-3 py-2.5">
           <span>Show sub-tasks</span>
