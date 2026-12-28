@@ -30,7 +30,12 @@ def user(test_db) -> User:
 
 @pytest.fixture
 def machine(test_db, user) -> Machine:
-    row = Machine(id=uuid4(), user_id=user.id, display_name="laptop")
+    row = Machine(
+        id=uuid4(),
+        user_id=user.id,
+        display_name="laptop",
+        machine_metadata={"capabilities": ["agent-commands"]},
+    )
     test_db.add(row)
     test_db.commit()
     return row
@@ -87,8 +92,9 @@ class TestClaim:
 
         assert row["agent_profile_id"] == profile.id
         assert row["system_prompt"] == agent_instructions(
-            test_db, user.id, profile, scheduled=True
+            test_db, user.id, profile, machine_id=machine.id, scheduled=True
         )
+        assert "`vicoa agent remember" in row["system_prompt"]
         assert "Prefer small, reviewable diffs." in row["system_prompt"]
 
     def test_an_archived_profile_does_not(self, test_db, bound_session, user, machine):

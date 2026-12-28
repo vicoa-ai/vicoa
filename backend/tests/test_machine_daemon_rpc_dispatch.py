@@ -742,6 +742,11 @@ def test_open_in_methods_and_capability_are_advertised(daemon: MachineDaemon):
     assert "open-in" in daemon._capabilities()
 
 
+def test_the_agents_commands_are_advertised(daemon: MachineDaemon):
+    # The server names them to an agent only where this says they exist.
+    assert "agent-commands" in daemon._capabilities()
+
+
 # --- provider usage + probe cache (agent-integration-followups §2) ---------
 
 

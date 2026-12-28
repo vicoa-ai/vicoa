@@ -22,7 +22,7 @@ from servers.scheduler import task_dispatcher
 from shared.agent_instructions import agent_instructions
 from shared.database.agent_profile_models import AgentProfile
 from shared.database.enums import AgentStatus
-from shared.database.models import AgentInstance, AgentType, User
+from shared.database.models import AgentInstance, AgentType, Machine, User
 from shared.websocket.connection_manager import Connection
 
 # The stamp runs on a worker thread (`asyncio.to_thread`) with its own session,
@@ -30,6 +30,7 @@ from shared.websocket.connection_manager import Connection
 pytestmark = pytest.mark.committed_db
 
 INSTRUCTIONS = "Prefer small, reviewable diffs."
+MACHINE_ID = uuid4()
 
 
 @pytest_asyncio.fixture
@@ -81,8 +82,17 @@ def profile(test_db, user) -> AgentProfile:
 
 @pytest.fixture
 def told(test_db, user, profile) -> str:
-    text = agent_instructions(test_db, user.id, profile)
+    test_db.add(
+        Machine(
+            id=MACHINE_ID,
+            user_id=user.id,
+            machine_metadata={"capabilities": ["agent-commands"]},
+        )
+    )
+    test_db.commit()
+    text = agent_instructions(test_db, user.id, profile, machine_id=MACHINE_ID)
     assert INSTRUCTIONS in text
+    assert "`vicoa agent remember" in text
     # The server opens sessions of its own.
     test_db.rollback()
     return text
@@ -123,7 +133,7 @@ async def _spawn(monkeypatch, conn: Connection, params: dict, instance_id) -> No
         conn,
         {
             "request_id": "r1",
-            "machine_id": "m1",
+            "machine_id": str(MACHINE_ID),
             "method": "spawn-session",
             "params": params,
         },
@@ -361,7 +371,11 @@ def test_team_agent_resolves_for_active_members_only(test_db, bound_session, use
     test_db.add(team_agent)
     test_db.commit()
 
-    resolve = queries_module.resolve_spawn_agent_profile
+    def resolve(user_id: str, profile_id: str) -> dict | None:
+        return queries_module.resolve_spawn_agent_profile(
+            user_id, profile_id, machine_id=None
+        )
+
     resolved = resolve(str(teammate.id), str(team_agent.id))
     assert resolved is not None and "Team rules." in resolved["system_prompt"]
     assert resolve(str(stranger.id), str(team_agent.id)) is None
@@ -402,7 +416,7 @@ async def _prewarm(monkeypatch, conn: Connection, params: dict) -> list[str]:
         conn,
         {
             "request_id": "r1",
-            "machine_id": "m1",
+            "machine_id": str(MACHINE_ID),
             "method": "prewarm-session",
             "params": params,
         },
@@ -479,7 +493,7 @@ async def test_prewarm_is_not_relayed_when_switched_off_server_wide(
         conn,
         {
             "request_id": "r1",
-            "machine_id": "m1",
+            "machine_id": str(MACHINE_ID),
             "method": "prewarm-session",
             "params": {"agent": "claude", "directory": "/tmp/project"},
         },

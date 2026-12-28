@@ -434,9 +434,12 @@ class TestAReplacedChat:
     def _replace(
         self, user: User, scout: AgentProfile, new_session: Callable[[], AgentInstance]
     ) -> tuple[agent_chats.ReplacedChat, AgentInstance]:
-        opening = agent_chats.open_chat_blocking(user.id, scout.id, None)
-        assert opening is not None
         fresh = new_session()
+        assert fresh.machine_id is not None
+        opening = agent_chats.open_chat_blocking(
+            user.id, scout.id, machine_id=fresh.machine_id
+        )
+        assert opening is not None
         replaced = agent_chats.link_chat_blocking(user.id, opening, fresh.id)
         assert replaced is not None
         return replaced, fresh

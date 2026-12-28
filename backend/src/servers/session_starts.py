@@ -52,7 +52,7 @@ def brief_new_session(
     briefed = dict(request_metadata)
     brief = started_session_brief(starter.id, starter.name)
     prompt = request_metadata.get("prompt")
-    if _capable(machine, SYSTEM_PROMPT_CAPABILITY):
+    if machine.has_capability(SYSTEM_PROMPT_CAPABILITY):
         briefed["system_prompt"] = join_instructions(
             request_metadata.get("system_prompt"), brief
         )
@@ -70,18 +70,12 @@ def check_worktree_request(request_metadata: dict, machine: Machine) -> None:
     worktree = request_metadata.get(WORKTREE)
     if not isinstance(worktree, dict) or worktree.get("new") is not True:
         return
-    if not _capable(machine, WORKTREE_REQUEST_CAPABILITY):
+    if not machine.has_capability(WORKTREE_REQUEST_CAPABILITY):
         raise StartRefused(
             f"The Vicoa CLI on {machine.display_name or 'that machine'} is too "
             "old to start a session in a new worktree. Update it there, or "
             "start in a worktree that already exists."
         )
-
-
-def _capable(machine: Machine, capability: str) -> bool:
-    metadata = machine.machine_metadata
-    capabilities = metadata.get("capabilities") if isinstance(metadata, dict) else None
-    return isinstance(capabilities, list) and capability in capabilities
 
 
 def resume_briefs_blocking(user_id: UUID, session_id: UUID) -> str | None:
@@ -110,9 +104,10 @@ def resume_instructions_blocking(user_id: UUID, session_id: UUID) -> str | None:
         if session is None:
             return None
         profile_id = session.agent_profile_id
+        machine_id = session.machine_id
     profile = (
         resolve_spawn_agent_profile(
-            str(user_id), str(profile_id), session_id=session_id
+            user_id, profile_id, machine_id=machine_id, session_id=session_id
         )
         if profile_id is not None
         else None

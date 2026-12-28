@@ -92,6 +92,7 @@ def resolve_automation_config(
     agent_profile_id: UUID | None,
     session_config: dict | None,
     owner_id: UUID,
+    machine_id: UUID | None,
     session_id: UUID | None = None,
     scheduled: bool = False,
 ) -> ResolvedAgentConfig:
@@ -99,8 +100,8 @@ def resolve_automation_config(
 
     `owner_id` is the automation's owner: a profile they can no longer use (a
     team agent after they left the team) falls back to the snapshot exactly
-    like an archived one does. `session_id` and `scheduled` say which session
-    the instructions are for (`agent_instructions`)."""
+    like an archived one does. `machine_id`, `session_id` and `scheduled` say
+    which session the instructions are for (`agent_instructions`)."""
     fallback = dict(session_config or {})
     if agent_profile_id is None:
         return ResolvedAgentConfig(
@@ -124,7 +125,12 @@ def resolve_automation_config(
     return ResolvedAgentConfig(
         session_config=normalize_session_config(profile.config, profile.agent),
         system_prompt=agent_instructions(
-            db, owner_id, profile, session_id=session_id, scheduled=scheduled
+            db,
+            owner_id,
+            profile,
+            machine_id=machine_id,
+            session_id=session_id,
+            scheduled=scheduled,
         ),
         from_profile=True,
     )

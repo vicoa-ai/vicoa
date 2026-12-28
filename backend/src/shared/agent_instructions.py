@@ -11,6 +11,9 @@ one to its memory (`NEW_MEMORY_SINCE`). In order:
   sessions of its own; in a scheduled run: to report to that chat;
 * in both, the project it was given, if any;
 * its memory, and how it keeps both up to date.
+
+The commands for that, and for reporting, are only named where the computer has
+them. In a chat elsewhere it learns that it can't save anything there.
 """
 
 from __future__ import annotations
@@ -20,12 +23,14 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from protocol.agent_chat import AGENT_COMMANDS_CAPABILITY
 from shared.access import can_edit_agent, visible_project_select
 from shared.agent_document import line_changes, under_headings
 from shared.database.agent_chat_models import AgentChat
 from shared.database.agent_chats import agent_home, chat_session, find_chat
 from shared.database.agent_documents import MEMORY
 from shared.database.agent_profile_models import AgentProfile
+from shared.database.models import Machine
 from shared.database.task_models import Project, ProjectDirectory
 from shared.started_session_prompt import join_instructions
 
@@ -87,15 +92,19 @@ _SCHEDULE_OWN = """\
 Something to do regularly is an automation of yours: `vicoa automation create \
 "<title>" --agent-profile "{name}" --directory "{home}" --prompt "…"` and a \
 schedule (`vicoa automation create --help`). Use the project's folder instead \
-when the run works on code. Each run is a session of its own and posts here \
-what the user should know.\
+when the run works on code. {runs}\
 """
 
 _SCHEDULE_TEAM = """\
 Something to do regularly is an automation. You are a team's agent, so the user \
-adds it on the Automations page and picks you as its agent. Each run is a \
-session of its own and posts here what the user should know.\
+adds it on the Automations page and picks you as its agent. {runs}\
 """
+
+_RUNS_REPORT = """\
+Each run is a session of its own and posts here what the user should know.\
+"""
+
+_RUNS_KEEP_IT = "Each run is a session of its own, and its result stays there."
 
 SCHEDULED_RUN_BRIEF = """\
 This is a scheduled run, and nobody is reading it. What the user should know \
@@ -173,6 +182,15 @@ from. No passwords or keys.
 Go on without it.\
 """
 
+CANNOT_KEEP_BRIEF = """\
+## Keeping them up to date
+
+You can't change your instructions or your memory here: Vicoa on this computer is \
+too old for that. When the user tells you something to keep in mind from now on, say \
+so in a line, and that they can write it down on your page in the app, or update \
+Vicoa on this computer.\
+"""
+
 NO_MEMORY_YET = "(empty so far)"
 
 MEMORY_ADDED = """\
@@ -208,14 +226,17 @@ def greeting(profile: AgentProfile) -> str:
     return f"Hi, I'm {profile.name}. What would you like me to look after?"
 
 
-def _chat_brief(profile: AgentProfile, chat: AgentChat, *, opens: bool) -> str:
+def _chat_brief(
+    profile: AgentProfile, chat: AgentChat, *, opens: bool, runs_report: bool
+) -> str:
     home = agent_home(chat.home_name)
     personal = profile.team_id is None
     # The CLI only names the user's own agents, so a team's can't name itself.
+    runs = _RUNS_REPORT if runs_report else _RUNS_KEEP_IT
     schedule = (
-        _SCHEDULE_OWN.format(name=profile.name, home=home)
+        _SCHEDULE_OWN.format(name=profile.name, home=home, runs=runs)
         if personal
-        else _SCHEDULE_TEAM
+        else _SCHEDULE_TEAM.format(runs=runs)
     )
     return CHAT_BRIEF.format(
         name=profile.name,
@@ -291,16 +312,24 @@ def memory_changes(db: Session, profile: AgentProfile, since: int) -> str | None
     return min(changes, whole, key=len)
 
 
+def _has_agent_commands(db: Session, user_id: UUID, machine_id: UUID | None) -> bool:
+    machine = db.scalar(
+        select(Machine).where(Machine.id == machine_id, Machine.user_id == user_id)
+    )
+    return machine is not None and machine.has_capability(AGENT_COMMANDS_CAPABILITY)
+
+
 def agent_instructions(
     db: Session,
     user_id: UUID,
     profile: AgentProfile,
     *,
+    machine_id: UUID | None,
     session_id: UUID | None = None,
     opens_chat: bool = False,
     scheduled: bool = False,
 ) -> str:
-    """What `profile` is told in a session of `user_id`'s.
+    """What `profile` is told in a session of `user_id`'s on `machine_id`.
 
     `session_id` is the session being relaunched, when it isn't a new one; its
     chat with the user is recognised by it. `opens_chat` marks the new session
@@ -311,8 +340,12 @@ def agent_instructions(
         opens_chat or (session_id is not None and chat.agent_instance_id == session_id)
     )
     written = (profile.system_prompt or "").strip()
+    memory = MEMORY.read(db, profile.id).content
+    has_commands = _has_agent_commands(db, user_id, machine_id)
     # Nobody is there to ask for it in a scheduled run.
-    may_rewrite = not scheduled and can_edit_agent(db, user_id, profile)
+    may_rewrite = (
+        has_commands and not scheduled and can_edit_agent(db, user_id, profile)
+    )
     return (
         join_instructions(
             INSTRUCTIONS.format(instructions=written)
@@ -320,18 +353,25 @@ def agent_instructions(
             else NO_INSTRUCTIONS_YET
             if is_chat and may_rewrite
             else None,
-            _chat_brief(profile, chat, opens=opens_chat)
+            _chat_brief(profile, chat, opens=opens_chat, runs_report=has_commands)
             if chat is not None and is_chat
             else None,
             SCHEDULED_RUN_BRIEF
-            if scheduled and chat is not None and chat_session(db, chat) is not None
+            if scheduled
+            and has_commands
+            and chat is not None
+            and chat_session(db, chat) is not None
             else None,
             _project_brief(db, user_id, profile) if is_chat or scheduled else None,
-            _memory_brief(MEMORY.read(db, profile.id).content),
+            _memory_brief(memory) if memory or has_commands else None,
             KEEP_BRIEF.format(
                 instructions=KEEP_INSTRUCTIONS if may_rewrite else "",
                 memory=KEEP_MEMORY,
-            ),
+            )
+            if has_commands
+            else CANNOT_KEEP_BRIEF
+            if is_chat
+            else None,
         )
         or ""
     )

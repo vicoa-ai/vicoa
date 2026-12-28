@@ -70,7 +70,11 @@ class ChatOpening:
 
 
 def open_chat_blocking(
-    user_id: UUID, agent_profile_id: UUID, replaces: UUID | None = None
+    user_id: UUID,
+    agent_profile_id: UUID,
+    *,
+    machine_id: UUID,
+    replaces: UUID | None = None,
 ) -> ChatOpening | None:
     """None when the person can't run this agent. `replaces` is the chat to start
     a new one in place of; if that is no longer the chat, the one there opens."""
@@ -95,7 +99,9 @@ def open_chat_blocking(
             ),
             directory=agent_home(chat.home_name),
             title=profile.name,
-            system_prompt=agent_instructions(db, user_id, profile, opens_chat=True),
+            system_prompt=agent_instructions(
+                db, user_id, profile, machine_id=machine_id, opens_chat=True
+            ),
             greeting=greeting(profile),
             opened_at=datetime.now(timezone.utc),
         )

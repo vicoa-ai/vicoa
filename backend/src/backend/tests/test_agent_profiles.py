@@ -295,11 +295,12 @@ class TestAutomationReference:
             agent_profile_id=automation.agent_profile_id,
             session_config=automation.session_config,
             owner_id=test_user.id,
+            machine_id=machine.id,
         )
         assert resolved.from_profile is True
         assert resolved.session_config["model"] == "claude-opus-5"
         assert resolved.system_prompt == agent_instructions(
-            test_db, test_user.id, profile
+            test_db, test_user.id, profile, machine_id=machine.id
         )
         assert "Refactor ruthlessly." in (resolved.system_prompt or "")
 
@@ -313,6 +314,7 @@ class TestAutomationReference:
             agent_profile_id=automation.agent_profile_id,
             session_config=automation.session_config,
             owner_id=test_user.id,
+            machine_id=machine.id,
         )
         assert resolved.from_profile is False
         assert resolved.session_config["model"] == "claude-haiku-4-5"
@@ -338,6 +340,7 @@ class TestAutomationReference:
             agent_profile_id=None,
             session_config=automation.session_config,
             owner_id=test_user.id,
+            machine_id=machine.id,
         )
         assert resolved.from_profile is False
         assert resolved.session_config["model"] == "claude-haiku-4-5"

@@ -677,6 +677,12 @@ class Machine(Base):
         "MachineSpawnRequest", back_populates="machine", passive_deletes=True
     )
 
+    def has_capability(self, capability: str) -> bool:
+        """Whether its daemon said, when it registered, that it can do this."""
+        metadata = self.machine_metadata
+        said = metadata.get("capabilities") if isinstance(metadata, dict) else None
+        return isinstance(said, list) and capability in said
+
 
 class MachineSpawnRequest(Base):
     __tablename__ = "machine_spawn_requests"

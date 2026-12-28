@@ -15,7 +15,11 @@ from servers.api.auth import get_current_user_id
 from servers.api.routers import agent_router
 from servers.scheduler import loop, session_dispatch, task_dispatcher
 from servers.shared.db import queries
-from shared.agent_instructions import agent_instructions, greeting
+from shared.agent_instructions import (
+    INSTRUCTIONS as INSTRUCTIONS_BLOCK,
+    agent_instructions,
+    greeting,
+)
 from shared.database import (
     Automation,
     AutomationRun,
@@ -60,11 +64,17 @@ def machine(test_db, user) -> Machine:
         user_id=user.id,
         display_name="desk",
         last_heartbeat_at=datetime.now(timezone.utc),
-        machine_metadata={"capabilities": ["system-prompt"]},
+        machine_metadata={"capabilities": ["system-prompt", "agent-commands"]},
     )
     test_db.add(row)
     test_db.commit()
     return row
+
+
+@pytest.fixture
+def older_cli(test_db, machine) -> None:
+    machine.machine_metadata = {"capabilities": ["system-prompt"]}
+    test_db.commit()
 
 
 @pytest.fixture
@@ -173,7 +183,8 @@ def client(user, db_session_factory, pushes) -> Iterator[TestClient]:
 
 
 class Daemon:
-    def __init__(self) -> None:
+    def __init__(self, machine: Machine) -> None:
+        self.machine = machine
         self.session_id = uuid4()
         self.calls: list[dict] = []
         self.error: str | None = None
@@ -188,8 +199,8 @@ class Daemon:
 
 
 @pytest.fixture
-def daemon(monkeypatch) -> Daemon:
-    stand_in = Daemon()
+def daemon(monkeypatch, machine) -> Daemon:
+    stand_in = Daemon(machine)
     monkeypatch.setattr(agent_chats, "generate_conversation_title", lambda _: None)
     monkeypatch.setattr(ws_handler.rpc_router, "call", stand_in.call)
     monkeypatch.setattr(
@@ -198,7 +209,7 @@ def daemon(monkeypatch) -> Daemon:
     return stand_in
 
 
-async def _spawn(user: User, params: dict) -> dict:
+async def _spawn(user: User, daemon: Daemon, params: dict) -> dict:
     conn = Connection(
         connection_id="c1", user_id=str(user.id), scope="user", rooms=frozenset()
     )
@@ -206,7 +217,7 @@ async def _spawn(user: User, params: dict) -> dict:
         conn,
         {
             "request_id": "r1",
-            "machine_id": "m1",
+            "machine_id": str(daemon.machine.id),
             "method": "spawn-session",
             "params": params,
         },
@@ -251,6 +262,7 @@ class TestOpening:
 
         result = await _spawn(
             user,
+            daemon,
             {
                 "agent": "claude",
                 "agent_profile_id": str(scout.id),
@@ -292,6 +304,7 @@ class TestOpening:
 
         await _spawn(
             user,
+            daemon,
             {"agent": "claude", "agent_profile_id": str(scout.id), "agent_chat": True},
         )
 
@@ -312,6 +325,7 @@ class TestOpening:
 
         await _spawn(
             user,
+            daemon,
             {"agent": "claude", "agent_profile_id": str(scout.id), "agent_chat": True},
         )
 
@@ -325,6 +339,7 @@ class TestOpening:
     async def test_there_is_only_one(self, user, scout, chat, daemon):
         result = await _spawn(
             user,
+            daemon,
             {"agent": "claude", "agent_profile_id": str(scout.id), "agent_chat": True},
         )
         assert result == {"agent_instance_id": str(chat.id), "already_open": True}
@@ -338,8 +353,8 @@ class TestOpening:
             "agent_profile_id": str(scout.id),
             "agent_chat": True,
         }
-        first = await _spawn(user, dict(params))
-        second = await _spawn(user, dict(params))
+        first = await _spawn(user, daemon, dict(params))
+        second = await _spawn(user, daemon, dict(params))
         assert second == {**first, "already_open": True}
 
         # It never registered: the next attempt starts another.
@@ -348,13 +363,14 @@ class TestOpening:
         test_db.refresh(row)
         row.updated_at = datetime.now(timezone.utc) - timedelta(minutes=5)
         test_db.commit()
-        await _spawn(user, dict(params))
+        await _spawn(user, daemon, dict(params))
         assert len(daemon.calls) == 2
 
     async def test_a_failed_start_leaves_no_chat(self, test_db, user, scout, daemon):
         daemon.error = "Claude Code isn't installed"
         await _spawn(
             user,
+            daemon,
             {"agent": "claude", "agent_profile_id": str(scout.id), "agent_chat": True},
         )
         test_db.expire_all()
@@ -367,6 +383,7 @@ class TestOpening:
         test_db.commit()
         result = await _spawn(
             other,
+            daemon,
             {"agent": "claude", "agent_profile_id": str(scout.id), "agent_chat": True},
         )
         assert result == {"error": "Agent not found"}
@@ -400,6 +417,7 @@ class TestStartingANewChat:
         async def spawn(replaces: UUID = chat.id) -> dict:
             return await _spawn(
                 user,
+                daemon,
                 {
                     "agent": "claude",
                     "agent_profile_id": str(scout.id),
@@ -788,6 +806,59 @@ class TestItsInstructions:
         assert "This is your chat with them" in told["instructions"]
 
 
+class TestOnAComputerWithAnOlderCLI:
+    """What it can't do there isn't asked of it."""
+
+    async def test_its_chat(self, user, scout, daemon, older_cli):
+        await _spawn(
+            user, daemon, {"agent_chat": True, "agent_profile_id": str(scout.id)}
+        )
+
+        told = daemon.calls[0]["metadata"]["system_prompt"]
+        assert "- Watch the pull requests." in told
+        assert "This is your chat with them" in told
+        assert "`vicoa agent " not in told
+        assert "too old for that" in told
+        assert "posts here what the user should know" not in told
+
+    async def test_a_chat_with_no_instructions_yet(
+        self, test_db, user, scout, daemon, older_cli
+    ):
+        scout.system_prompt = None
+        test_db.commit()
+
+        await _spawn(
+            user, daemon, {"agent_chat": True, "agent_profile_id": str(scout.id)}
+        )
+
+        told = daemon.calls[0]["metadata"]["system_prompt"]
+        assert "`vicoa agent " not in told
+
+    @pytest.mark.parametrize("scheduled", [True, False])
+    def test_a_session_of_its_own(
+        self, test_db, user, scout, chat, machine, older_cli, scheduled
+    ):
+        def told() -> str:
+            return agent_instructions(
+                test_db, user.id, scout, machine_id=machine.id, scheduled=scheduled
+            )
+
+        assert told() == INSTRUCTIONS_BLOCK.format(instructions=scout.system_prompt)
+
+        MEMORY.edit(test_db, scout.id, "- Ships on Fridays", author=DocumentAuthor())
+        assert "- Ships on Fridays" in told()
+        assert "vicoa agent" not in told()
+
+    def test_someone_elses_computer_says_nothing(self, test_db, user, scout, machine):
+        other = User(id=uuid4(), email="other@example.com", display_name="Other")
+        test_db.add(other)
+        test_db.flush()
+        machine.user_id = other.id
+        test_db.commit()
+        told = agent_instructions(test_db, user.id, scout, machine_id=machine.id)
+        assert "vicoa agent" not in told
+
+
 class TestItsProject:
     @pytest.fixture
     def site(self, test_db, user, scout) -> Project:
@@ -819,7 +890,9 @@ class TestItsProject:
     async def test_a_new_chat_is_told_where_it_is(self, user, scout, daemon, check_out):
         check_out(user, "desk", "/code/site")
 
-        await _spawn(user, {"agent_chat": True, "agent_profile_id": str(scout.id)})
+        await _spawn(
+            user, daemon, {"agent_chat": True, "agent_profile_id": str(scout.id)}
+        )
 
         [call] = daemon.calls
         assert call["directory"] == "~/vicoa/agents/scout"
@@ -829,11 +902,15 @@ class TestItsProject:
     def test_on_several_computers(self, test_db, user, scout, chat, check_out):
         check_out(user, "desk", "/code/site")
         check_out(user, "laptop", "/src/site")
-        told = agent_instructions(test_db, user.id, scout, session_id=chat.id)
+        told = agent_instructions(
+            test_db, user.id, scout, machine_id=chat.machine_id, session_id=chat.id
+        )
         assert "\n- /code/site on desk\n- /src/site on laptop\n" in told
 
     def test_in_no_known_folder(self, test_db, user, scout, chat, site):
-        told = agent_instructions(test_db, user.id, scout, session_id=chat.id)
+        told = agent_instructions(
+            test_db, user.id, scout, machine_id=chat.machine_id, session_id=chat.id
+        )
         assert "You work on site. Vicoa doesn't know its folder" in told
 
     def test_a_scheduled_run_knows_it_and_a_task_has_its_own(
@@ -841,7 +918,9 @@ class TestItsProject:
     ):
         assert [
             "## Your project"
-            in agent_instructions(test_db, user.id, scout, scheduled=scheduled)
+            in agent_instructions(
+                test_db, user.id, scout, machine_id=None, scheduled=scheduled
+            )
             for scheduled in (True, False)
         ] == [True, False]
 
@@ -851,7 +930,9 @@ class TestItsProject:
         test_db.flush()
         site.user_id = other.id
         test_db.commit()
-        told = agent_instructions(test_db, user.id, scout, scheduled=True)
+        told = agent_instructions(
+            test_db, user.id, scout, machine_id=None, scheduled=True
+        )
         assert "## Your project" not in told
 
 

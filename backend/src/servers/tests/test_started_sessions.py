@@ -40,7 +40,7 @@ from shared.started_session_prompt import started_session_brief
 # Starts from several connections at once have to see each other's rows.
 pytestmark = pytest.mark.committed_db
 
-CAPABILITIES = ["system-prompt", "worktree-spawn-request"]
+CAPABILITIES = ["system-prompt", "worktree-spawn-request", "agent-commands"]
 
 
 @pytest.fixture
@@ -217,7 +217,10 @@ class TestStarting:
             ),
         )
 
-        told = agent_instructions(test_db, starter.user_id, profile)
+        told = agent_instructions(
+            test_db, starter.user_id, profile, machine_id=machine.id
+        )
+        assert "`vicoa agent remember" in told
         assert "Prefer small diffs." in told
         assert metadata["system_prompt"] == (
             f"{told}\n\n{started_session_brief(starter.id, 'Ship the plan')}"
@@ -414,10 +417,14 @@ class TestResume:
             session_config={"agent": "claude"},
         )
         brief = started_session_brief(starter.id, "Ship the plan")
+        told = agent_instructions(
+            test_db, user.id, profile, machine_id=session.machine_id
+        )
 
+        assert "`vicoa agent remember" in told
         assert resume_briefs_blocking(user.id, session.id) == brief
         assert resume_instructions_blocking(user.id, session.id) == (
-            f"{agent_instructions(test_db, user.id, profile)}\n\n{brief}"
+            f"{told}\n\n{brief}"
         )
 
     def test_a_deleted_starter_is_not_brought_up(

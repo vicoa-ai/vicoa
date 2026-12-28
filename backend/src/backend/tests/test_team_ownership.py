@@ -739,6 +739,7 @@ class TestTeamAgentsInAutomations:
                 agent_profile_id=automation.agent_profile_id,
                 session_config=automation.session_config,
                 owner_id=automation.user_id,
+                machine_id=automation.machine_id,
             )
 
         assert "Team rules." in (resolve().system_prompt or "")

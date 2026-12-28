@@ -1151,9 +1151,10 @@ def _written_by(
 
 
 def resolve_spawn_agent_profile(
-    user_id: str,
-    agent_profile_id: str,
+    user_id: UUID | str,
+    agent_profile_id: UUID | str,
     *,
+    machine_id: UUID | str | None,
     session_id: UUID | None = None,
     scheduled: bool = False,
 ) -> dict | None:
@@ -1167,14 +1168,15 @@ def resolve_spawn_agent_profile(
     id — rather than trusting instructions sent in the spawn metadata — is what
     keeps anyone else's profile out of this user's session.
 
-    ``system_prompt`` is everything the agent is told (``agent_instructions``);
-    ``session_id`` names the session when it is one being resumed, and
-    ``scheduled`` marks an automation's run.
+    ``system_prompt`` is everything the agent is told (``agent_instructions``) on
+    the computer ``machine_id``; ``session_id`` names the session when it is one
+    being resumed, and ``scheduled`` marks an automation's run.
     """
     try:
-        owner_uuid = UUID(user_id)
-        profile_uuid = UUID(agent_profile_id)
-    except (ValueError, TypeError):
+        owner_uuid = UUID(str(user_id))
+        profile_uuid = UUID(str(agent_profile_id))
+        machine_uuid = UUID(str(machine_id)) if machine_id is not None else None
+    except ValueError:
         return None
     with SessionLocal() as db:
         profile = (
@@ -1192,7 +1194,12 @@ def resolve_spawn_agent_profile(
             "id": str(profile.id),
             "agent": profile.agent,
             "system_prompt": agent_instructions(
-                db, owner_uuid, profile, session_id=session_id, scheduled=scheduled
+                db,
+                owner_uuid,
+                profile,
+                machine_id=machine_uuid,
+                session_id=session_id,
+                scheduled=scheduled,
             ),
         }
 

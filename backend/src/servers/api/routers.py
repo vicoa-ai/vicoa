@@ -699,7 +699,9 @@ def create_spawn_request_endpoint(
     # Always server-set: a client-sent value never reaches the daemon.
     request_metadata.pop("system_prompt", None)
     if profile is not None:
-        request_metadata["system_prompt"] = agent_instructions(db, user_uuid, profile)
+        request_metadata["system_prompt"] = agent_instructions(
+            db, user_uuid, profile, machine_id=machine.id
+        )
 
     starter: AgentInstance | None = None
     if request.started_by_session_id is not None:

@@ -436,7 +436,6 @@ async def test_the_spawned_session_is_linked_to_task_and_agent(
         message_prompt="",
         session_config={},
         system_prompt="",
-        spawn_system_prompt="",
         spawns=[],
         placement_problem=None,
         title="",
@@ -608,6 +607,40 @@ async def test_unresumable_session_restarts_in_its_worktree_then_the_project(
     assert second.get("worktree") is None
     assert "could not be resumed" in second["prompt"]
     assert _reload(test_db, row).state == "started"
+
+
+async def test_only_a_computer_that_has_the_agents_commands_is_told_of_them(
+    test_db, harness, user, machine, task, profile, monkeypatch
+):
+    """The task's worktree is on an older computer, its project on this one."""
+    machine.machine_metadata = {"capabilities": ["agent-commands"]}
+    older = Machine(
+        id=uuid4(), user_id=user.id, last_heartbeat_at=datetime.now(timezone.utc)
+    )
+    test_db.add(older)
+    test_db.commit()
+    flaky = FlakySpawn()
+    flaky.deliver_result = DispatchResult(status="failed", detail="no transcript")
+    monkeypatch.setattr(task_dispatcher, "dispatch_automation", flaky.spawn)
+    monkeypatch.setattr(task_dispatcher, "deliver_to_session", flaky.deliver)
+    _session(
+        test_db,
+        user,
+        older,
+        task,
+        profile,
+        status=AgentStatus.COMPLETED,
+        worktree="vic-7-flaky",
+    )
+    _queue(test_db, task, profile)
+    await task_dispatcher.TaskDispatcher().sweep_once()
+
+    [resumed] = flaky.deliveries
+    assert "vicoa agent" not in resumed["system_prompt"]
+    assert [
+        (spawn["machine_id"], "`vicoa agent remember" in spawn["system_prompt"])
+        for spawn in flaky.spawns
+    ] == [(older.id, False), (machine.id, True)]
 
 
 async def test_resuming_a_session_a_person_started_leaves_out_the_worktree_rule(

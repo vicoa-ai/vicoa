@@ -108,6 +108,7 @@ def _agent_instructions(
         agent_profile_id=instance.agent_profile_id,
         session_config=None,
         owner_id=user_id,
+        machine_id=instance.machine_id,
         session_id=instance.id,
     )
     return (

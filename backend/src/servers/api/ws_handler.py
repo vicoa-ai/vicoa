@@ -512,15 +512,20 @@ async def _switch_instead(user_id: UUID, session_id: UUID) -> bool:
 
 
 async def _open_chat(
-    user_id: str, agent_profile_id: object, replaces: object
+    user_id: str, machine_id: str, agent_profile_id: object, replaces: object
 ) -> ChatOpening | None:
     try:
         profile_uuid = UUID(str(agent_profile_id))
+        machine_uuid = UUID(machine_id)
         replaced = UUID(str(replaces)) if replaces else None
     except ValueError:
         return None
     return await asyncio.to_thread(
-        open_chat_blocking, UUID(user_id), profile_uuid, replaced
+        open_chat_blocking,
+        UUID(user_id),
+        profile_uuid,
+        machine_id=machine_uuid,
+        replaces=replaced,
     )
 
 
@@ -586,7 +591,9 @@ async def handle_rpc_call(conn: Connection, frame: dict) -> None:
             metadata = {}
         metadata.pop("system_prompt", None)
         if opens_chat:
-            chat_opening = await _open_chat(conn.user_id, raw_profile_id, replaces)
+            chat_opening = await _open_chat(
+                conn.user_id, machine_id, raw_profile_id, replaces
+            )
             if chat_opening is None:
                 answer({"error": "Agent not found"})
                 return
@@ -607,6 +614,7 @@ async def handle_rpc_call(conn: Connection, frame: dict) -> None:
                 resolve_spawn_agent_profile,
                 conn.user_id,
                 raw_profile_id,
+                machine_id=machine_id,
                 session_id=resumed_id,
                 scheduled=automation_run,
             )

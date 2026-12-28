@@ -64,6 +64,7 @@ from vicoa.terminal.pty_types import TerminalBackend
 from requests.exceptions import HTTPError, RequestException, Timeout
 
 from protocol.agent_ask import ASK_METHOD
+from protocol.agent_chat import AGENT_COMMANDS_CAPABILITY
 from protocol.agent_switch import (
     TAKE_OVER_METHOD,
     TAKE_OVER_TOKEN_ENV,
@@ -1553,6 +1554,11 @@ class MachineDaemon:
         flag the agent would spawn with none of its instructions while the UI
         went on showing the profile's name — the user would just experience it
         as "this agent doesn't listen".
+
+        `agent-commands` tells the server the sessions here have the commands a
+        saved agent keeps its instructions and memory with. On an older one the
+        agent isn't told of them: it would ask the user to allow a command that
+        doesn't exist.
         """
         return [
             "worktree",
@@ -1579,6 +1585,7 @@ class MachineDaemon:
             *(["agent-install"] if has_build_for_this_host() else []),
             SYSTEM_PROMPT_CAPABILITY,
             WORKTREE_REQUEST_CAPABILITY,
+            AGENT_COMMANDS_CAPABILITY,
         ]
 
     def register_machine(self) -> MachineRegistration:

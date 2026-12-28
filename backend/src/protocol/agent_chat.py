@@ -46,6 +46,10 @@ REPLACES_CHAT_PARAM: Final = "replaces_chat"
 #: ``spawn-session`` parameter: this is a run of an automation, started by hand.
 AUTOMATION_RUN_PARAM: Final = "automation_run"
 
+#: Capability flag of a daemon whose sessions have ``vicoa agent instructions``,
+#: ``remember``, ``forget``, ``memory`` and ``report``.
+AGENT_COMMANDS_CAPABILITY: Final = "agent-commands"
+
 #: Where every agent has a folder of its own, on whichever computer it runs. Its
 #: chats run there; nothing in it is a project.
 AGENT_HOMES: Final = "~/vicoa/agents"

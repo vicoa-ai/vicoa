@@ -323,7 +323,7 @@ def create_spawn_request_endpoint(
     request_metadata.pop("system_prompt", None)
     if profile is not None:
         request_metadata["system_prompt"] = agent_instructions(
-            db, current_user.id, profile
+            db, current_user.id, profile, machine_id=machine.id
         )
 
     # Shared with the agent-facing twin in `servers.api.routers` so the two
