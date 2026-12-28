@@ -66,6 +66,7 @@ import { TerminalSessionsProvider, useTerminalSessions } from '@/components/term
 import { matchesShortcut, comboKeycaps, getShortcutCombo } from '@/lib/desktop-shortcuts';
 import { SearchPalette } from '@/components/dashboard/search-palette';
 import { useHiddenSidebarNavItems } from '@/lib/sidebar-nav-pref';
+import { useSidebarWidth, WEB_SIDEBAR } from '@/lib/sidebar-width';
 import { useDesktopNotificationNavigation } from '@/lib/hooks/use-desktop-session-notifications';
 import { useNotificationsOffToast } from '@/lib/hooks/use-notifications-off-toast';
 import { DesktopConnectionBanner } from '@/components/dashboard/desktop-connection-banner';
@@ -95,9 +96,6 @@ const fetcher = (url: string) => fetch(url).then((res) => {
 // state (local vs cloud mode) still comes from lib/runtime-config.ts inside
 // the desktop components.
 const IS_DESKTOP = process.env.NEXT_PUBLIC_VICOA_DESKTOP === '1';
-
-const SIDEBAR_BOUNDS = { min: 180, max: 600 };
-const SIDEBAR_DEFAULT_WIDTH = 256; // w-64
 
 
 /** Below Tailwind's `xl`, where the full sidebar is a drawer over the page. Not
@@ -250,7 +248,7 @@ function DashboardSidebar({
     property: '--sidebar-width',
     width: sidebarWidth,
     inRail: !inFull,
-    bounds: SIDEBAR_BOUNDS,
+    bounds: WEB_SIDEBAR.bounds,
     onRailChange: (rail) => (rail ? hide() : expand()),
     onWidthChange: onSidebarWidthChange,
   });
@@ -856,20 +854,7 @@ export default function DashboardLayout({
 }) {
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isDesktopSidebarCollapsed, setIsDesktopSidebarCollapsed] = useState(false);
-  const [sidebarWidth, setSidebarWidthState] = useState(SIDEBAR_DEFAULT_WIDTH);
-
-  useEffect(() => {
-    const saved = localStorage.getItem('sidebar-width');
-    const parsed = saved ? parseInt(saved, 10) : NaN;
-    if (Number.isFinite(parsed)) {
-      setSidebarWidthState(Math.min(SIDEBAR_BOUNDS.max, Math.max(SIDEBAR_BOUNDS.min, parsed)));
-    }
-  }, []);
-
-  const setSidebarWidth = useCallback((width: number) => {
-    setSidebarWidthState(width);
-    localStorage.setItem('sidebar-width', String(width));
-  }, []);
+  const [sidebarWidth, setSidebarWidth] = useSidebarWidth(WEB_SIDEBAR);
   const [activeTab, setActiveTab] = useState('dashboard');
   const [selectedInstanceId, setSelectedInstanceId] = useState<string | null>(null);
   const pathname = usePathname();

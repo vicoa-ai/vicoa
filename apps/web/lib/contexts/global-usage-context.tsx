@@ -31,6 +31,8 @@ const TICK_MS = 60_000;
 export interface GlobalUsage {
   /** One group per provider that reported windows, in display order. */
   groups: ProviderUsageGroup[];
+  /** An online machine has not answered for the first time yet, so `groups` may still grow. */
+  waiting: boolean;
   /** A fetch of every target is in flight. */
   fetching: boolean;
   /** Ask again unless the last full fetch is under 30 s old. */
@@ -146,9 +148,11 @@ function useGlobalUsageSource(enabled: boolean): GlobalUsage {
     [targets, readings],
   );
 
+  const waiting = targets.some((t) => !readings[usageTargetKey(t)]);
+
   const refresh = useCallback(() => refreshAll(OPEN_MS), [refreshAll]);
 
-  return { groups, fetching, refresh };
+  return { groups, waiting, fetching, refresh };
 }
 
 interface GlobalUsageContextValue {

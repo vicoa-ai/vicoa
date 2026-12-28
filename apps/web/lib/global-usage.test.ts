@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 
 import type { MachineSummary, SessionUsageWindow } from '@/lib/backend-api';
 import {
+  describeSidebarLine,
   groupUsage,
   percentFor,
   shortWindowLabel,
@@ -271,6 +272,16 @@ describe('what the sidebar line shows', () => {
 
   test('nothing ticked is an empty line', () => {
     expect(sidebarLine(groups, new Set())).toEqual([]);
+  });
+
+  test('the line in words, counting up or down', () => {
+    const line = sidebarLine(groups, new Set(['claude:seven_day', 'claude:five_hour', 'codex:session']));
+    expect(describeSidebarLine(line, 'used')).toBe(
+      'Claude Session 60% used, Weekly 70% used; Codex Monthly 5% used',
+    );
+    expect(describeSidebarLine(line, 'left')).toBe(
+      'Claude Session 40% left, Weekly 30% left; Codex Monthly 95% left',
+    );
   });
 });
 

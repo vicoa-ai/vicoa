@@ -12,19 +12,25 @@ import { UsageAccounts } from '@/components/usage/usage-cards';
 import { UsageRing } from '@/components/usage/usage-ring';
 import { useGlobalUsage } from '@/lib/contexts/global-usage-context';
 import {
+  describeSidebarLine,
   percentFor,
   sidebarLine,
   sidebarWindowKeys,
-  usageProviderLabel,
   type SidebarLineProvider,
   type UsagePercentMode,
 } from '@/lib/global-usage';
+import { useFadeOnChange } from '@/lib/hooks/use-fade-on-change';
 import { useNow } from '@/lib/hooks/use-session-liveness';
 import { useSidebarNavItemShown } from '@/lib/sidebar-nav-pref';
+import { DESKTOP_SIDEBAR, useSidebarWidth, WEB_SIDEBAR } from '@/lib/sidebar-width';
 import { useUsagePrefs } from '@/lib/usage-prefs';
 import { cn } from '@/lib/utils';
 
+const IS_DESKTOP = process.env.NEXT_PUBLIC_VICOA_DESKTOP === '1';
+
 export const USAGE_SETTINGS_HREF = '/dashboard/settings?tab=usage';
+
+const LINE_ROW = 'flex w-full min-w-0 items-center rounded-md px-2 py-1.5 text-xs text-muted-foreground';
 
 /**
  * The sidebar's plan usage: the windows ticked in Settings → Usage, across
@@ -46,9 +52,7 @@ export function SidebarUsage({ className }: { className?: string }) {
   const line = sidebarLine(groups, sidebarWindowKeys(sidebarWindows, groups));
   if (!shown || line.length === 0) return null;
 
-  const described = line
-    .map((p) => `${usageProviderLabel(p.provider)} ${p.windows.map((w) => `${w.label} ${Math.round(percentFor(w.usedPct, percentMode))}% ${percentMode}`).join(', ')}`)
-    .join('; ');
+  const described = describeSidebarLine(line, percentMode);
 
   return (
     <div className={cn('shrink-0', className)}>
@@ -64,7 +68,10 @@ export function SidebarUsage({ className }: { className?: string }) {
             type="button"
             title={`Usage: ${described}`}
             aria-label={`Plan usage: ${described}`}
-            className="flex w-full min-w-0 cursor-pointer items-center rounded-md px-2 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-foreground/10"
+            className={cn(
+              LINE_ROW,
+              'cursor-pointer transition-colors hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-foreground/10',
+            )}
           >
             <AdaptiveLine line={line} percentMode={percentMode} />
           </button>
@@ -102,6 +109,57 @@ export function SidebarUsage({ className }: { className?: string }) {
           </div>
         </PopoverContent>
       </Popover>
+    </div>
+  );
+}
+
+/** What each sidebar pads the line with. */
+const LINE_INSET = IS_DESKTOP ? 'p-2' : 'p-1';
+
+/**
+ * A picture of the line for Settings → Usage, as wide as the user's sidebar so
+ * that it takes the same layout. Unlike the sidebar, which leaves an empty line
+ * out, it says that nothing is ticked.
+ */
+export function SidebarUsagePreview({
+  line,
+  chosen,
+  percentMode,
+  waiting,
+}: {
+  line: SidebarLineProvider[];
+  /** The ticks as saved: only the user changes them, so a change fades the line in again. */
+  chosen: readonly string[] | null;
+  percentMode: UsagePercentMode;
+  /** More limits may still arrive, a ticked one among them. */
+  waiting: boolean;
+}) {
+  const [width] = useSidebarWidth(IS_DESKTOP ? DESKTOP_SIDEBAR : WEB_SIDEBAR);
+  const rowRef = useRef<HTMLDivElement>(null);
+  useFadeOnChange(rowRef, chosen === null ? 'default' : chosen.join());
+
+  const empty = line.length === 0;
+  const mayFill = waiting && chosen?.length !== 0;
+  const described = !empty
+    ? describeSidebarLine(line, percentMode)
+    : mayFill
+      ? 'checking your machines'
+      : 'nothing ticked to show';
+  return (
+    <div
+      role="img"
+      aria-label={`Sidebar preview: ${described}`}
+      className="max-w-full select-none rounded-md border border-border bg-surface-nav font-mono"
+    >
+      {/* Less the 1px the sidebar's edge takes. */}
+      <div style={{ width: width - 1 }} className={cn('max-w-full', LINE_INSET)}>
+        <div ref={rowRef} className={cn(LINE_ROW, 'min-h-7')}>
+          {!empty && <AdaptiveLine line={line} percentMode={percentMode} />}
+          {empty && !mayFill && (
+            <span className="text-muted-foreground/60">Nothing ticked to show</span>
+          )}
+        </div>
+      </div>
     </div>
   );
 }
