@@ -30,8 +30,6 @@ const IS_DESKTOP = process.env.NEXT_PUBLIC_VICOA_DESKTOP === '1';
 
 export const USAGE_SETTINGS_HREF = '/dashboard/settings?tab=usage';
 
-const LINE_ROW = 'flex w-full min-w-0 items-center rounded-md px-2 py-1.5 text-xs text-muted-foreground';
-
 /**
  * The sidebar's plan usage: the windows ticked in Settings → Usage, across
  * every online machine, so it answers "how much Claude do I have left"
@@ -68,10 +66,7 @@ export function SidebarUsage({ className }: { className?: string }) {
             type="button"
             title={`Usage: ${described}`}
             aria-label={`Plan usage: ${described}`}
-            className={cn(
-              LINE_ROW,
-              'cursor-pointer transition-colors hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-foreground/10',
-            )}
+            className="flex w-full min-w-0 cursor-pointer items-center rounded-md px-2 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-foreground/10"
           >
             <AdaptiveLine line={line} percentMode={percentMode} />
           </button>
@@ -113,8 +108,9 @@ export function SidebarUsage({ className }: { className?: string }) {
   );
 }
 
-/** What each sidebar pads the line with. */
-const LINE_INSET = IS_DESKTOP ? 'p-2' : 'p-1';
+/** What the sidebar's width loses around the line: its 1px edge, its own padding
+ *  (`p-2` on desktop, `p-1` on web) and the button's `px-2`. */
+const LINE_INSET = 1 + (IS_DESKTOP ? 16 : 8) + 16;
 
 /**
  * A picture of the line for Settings → Usage, as wide as the user's sidebar so
@@ -147,19 +143,14 @@ export function SidebarUsagePreview({
       : 'nothing ticked to show';
   return (
     <div
+      ref={rowRef}
       role="img"
       aria-label={`Sidebar preview: ${described}`}
-      className="max-w-full select-none rounded-md border border-border bg-surface-nav font-mono"
+      style={{ width: width - LINE_INSET }}
+      className="flex min-h-4 max-w-full select-none items-center font-mono text-xs text-muted-foreground sm:justify-end"
     >
-      {/* Less the 1px the sidebar's edge takes. */}
-      <div style={{ width: width - 1 }} className={cn('max-w-full', LINE_INSET)}>
-        <div ref={rowRef} className={cn(LINE_ROW, 'min-h-7')}>
-          {!empty && <AdaptiveLine line={line} percentMode={percentMode} />}
-          {empty && !mayFill && (
-            <span className="text-muted-foreground/60">Nothing ticked to show</span>
-          )}
-        </div>
-      </div>
+      {!empty && <AdaptiveLine line={line} percentMode={percentMode} className="sm:justify-end" />}
+      {empty && !mayFill && <span className="text-muted-foreground/60">Nothing ticked to show</span>}
     </div>
   );
 }
@@ -171,12 +162,20 @@ export function SidebarUsagePreview({
 const LAYOUTS = ['named-bars', 'bars', 'named-rings', 'rings', 'numbers', 'highest'] as const;
 type LineLayout = (typeof LAYOUTS)[number];
 
-function AdaptiveLine({ line, percentMode }: { line: SidebarLineProvider[]; percentMode: UsagePercentMode }) {
+function AdaptiveLine({
+  line,
+  percentMode,
+  className,
+}: {
+  line: SidebarLineProvider[];
+  percentMode: UsagePercentMode;
+  className?: string;
+}) {
   const boxRef = useRef<HTMLSpanElement>(null);
   const measureRef = useRef<HTMLSpanElement>(null);
   const layout = useFittingLayout(boxRef, measureRef);
   return (
-    <span ref={boxRef} className="relative flex min-w-0 flex-1 overflow-hidden">
+    <span ref={boxRef} className={cn('relative flex min-w-0 flex-1 overflow-hidden', className)}>
       <LineItems line={line} percentMode={percentMode} layout={layout} />
       <span ref={measureRef} aria-hidden className="pointer-events-none invisible absolute left-0 top-0 flex flex-col">
         {LAYOUTS.map((candidate) => (
