@@ -254,8 +254,15 @@ The pipeline, step by step:
    master, `icon-src/master-1024.png` (a 1024px square, full-bleed PNG), via
    sips + iconutil + `scripts/icon-shape.swift`. Outputs are committed under
    `resources/` and regenerate idempotently with `pnpm make:icon`:
-   `icon.icns` (mac), `icon-512.png` (dev dock icon), `icon.ico` (win),
-   `icon-linux.png` (linux). Edit the master, never the outputs.
+   `icon.icns` (mac), `Assets.car` (mac, macOS 26+), `icon-512.png` (dev dock
+   icon), `icon.ico` (win), `icon-linux.png` (linux). Edit the master, never
+   the outputs.
+
+   `Assets.car` holds the same art as an Icon Composer icon: macOS 26 and later
+   put an `.icns` on a grey tile at 16 and 32 px. Compiling it needs Xcode 26+,
+   and only happens when the master changed (`Assets.car.sha256` records what it
+   was built from), so CI packages the committed file. If the two are out of
+   step on an older Xcode, `make:icon` fails instead of shipping the old icon.
 
    **macOS does not round app icons for you** — the squircle has to be baked
    into the art. macOS 26 (Tahoe) masks legacy `.icns` at render time, which
@@ -264,8 +271,9 @@ The pipeline, step by step:
    dev only — packaged builds use the `.icns`) on every version. So the mac
    art carries Apple's grid (an 824x824 body centred on a 1024 canvas, 185.4pt
    continuous-curvature radius) and the dev dock PNG is cut from that same
-   shaped source. Windows and Linux stay square and full-bleed — the squircle
-   is a macOS convention, and shipping it elsewhere looks wrong.
+   shaped source. Windows and Linux don't round app icons either: they get the
+   same curve, nearly full-bleed, because Apple's margin would make the icon
+   look small beside its neighbours.
 4. **electron-builder** (`electron-builder.config.cjs`) — appId `ai.vicoa.desktop`,
    dmg+zip, arm64-only, asar for the shell code. The daemon ships via
    `extraResources` (→ `Resources/daemon/`); the renderer is copied by

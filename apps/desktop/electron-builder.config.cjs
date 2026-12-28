@@ -39,8 +39,8 @@
  *                   (scripts/stage-daemon.mjs). after-pack.cjs copies the
  *                   arch matching each pack into Resources/daemon; may be empty
  *                   for an arch — the app then falls back to `vicoa` on PATH.
- *   resources/icon.icns / icon.ico  app icon (`pnpm make:icon`, from
- *                   resources/icon-512.png)
+ *   resources/icon.icns / Assets.car / icon.ico / icon-linux.png  app icons
+ *                   (`pnpm make:icon`, from icon-src/master-1024.png)
  */
 const path = require('node:path');
 
@@ -110,6 +110,8 @@ module.exports = {
       : targetsLinux
         ? ['!resources/icon.icns', '!resources/icon.ico']
         : ['!resources/icon.ico', '!resources/icon-linux.png']),
+    // macOS reads it from Contents/Resources (mac.extraResources), not the asar.
+    '!resources/Assets.car*',
   ],
   // The renderer (renderer-dist -> Resources/renderer) AND the per-arch daemon
   // (daemon-dist/<arch> -> Resources/daemon) are copied by the afterPack hook,
@@ -157,6 +159,10 @@ module.exports = {
     ],
     category: 'public.app-category.developer-tools',
     icon: 'resources/icon.icns',
+    // The macOS 26+ icon (see scripts/make-icons.mjs). Precompiled rather than
+    // `icon: '*.icon'`, which needs Xcode 26 on the release runner.
+    extraResources: [{ from: 'resources/Assets.car', to: 'Assets.car' }],
+    extendInfo: { CFBundleIconName: 'Icon' },
     // The notification helper is a LOOSE Mach-O in Contents/MacOS (not a nested
     // .app/.framework), so electron-builder's signer doesn't discover it on its
     // own — and sealing the main executable then fails with "subcomponent … is
@@ -180,8 +186,6 @@ module.exports = {
     // and for the local pre-flight (VICOA_SKIP_NOTARIZE=1).
     notarize: isFullRelease,
   },
-  // Icons for all three platforms come from `pnpm make:icon` — mac gets the
-  // baked squircle, win/linux stay square and full-bleed.
   win: {
     icon: 'resources/icon.ico',
     // x64 only: that is the sole Windows arch the frozen daemon ships
