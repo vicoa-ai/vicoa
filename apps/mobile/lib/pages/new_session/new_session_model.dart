@@ -76,6 +76,9 @@ class NewSessionModel extends FlutterFlowModel<NewSessionWidget>
 
   List<dynamic> machines = [];
   bool isLoadingMachines = true;
+  /// Nothing to show yet: the first machine list is on its way and none is
+  /// cached, so it isn't known whether a computer is connected at all.
+  bool get awaitingFirstMachine => isLoadingMachines && machines.isEmpty && FFAppState().cachedMachines.isEmpty;
   String? selectedMachineId;
   // Machines a live spawn/resume RPC just failed against (no_handler /
   // disconnected). The heartbeat-driven "online" badge (machine_utils, 90s
