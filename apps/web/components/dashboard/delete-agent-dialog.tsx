@@ -17,14 +17,8 @@ export function DeleteAgentDialog({
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      title="Delete agent"
-      description={
-        <>
-          Delete{profile ? ` “${profile.name}”` : ''}? Its instructions and memory are deleted too, and its chat is
-          archived. Sessions it started stay as they are, and automations that use it keep running with their saved
-          configuration.
-        </>
-      }
+      title={`Delete ${profile?.name ?? 'agent'}?`}
+      description="This also deletes its instructions and memory."
       onConfirm={() => profile && onConfirm(profile)}
     />
   );
