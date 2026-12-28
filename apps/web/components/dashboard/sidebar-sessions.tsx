@@ -47,8 +47,10 @@ import { useRevealClass } from '@/lib/hooks/use-reveal-class';
 import { SessionRowAvatars } from '@/components/dashboard/session-participants';
 import { agentPrincipal, useAgentProfiles } from '@/lib/use-agent-profiles';
 import { agentChatPath, agentNewChatPath, agentSettingsPath } from '@/lib/agent-chat-paths';
+import { deleteAgent } from '@/lib/agent-delete';
 import { placeUnderAgent, splitAgentSessions, type AgentRow } from '@/lib/agent-sidebar';
 import { SidebarAgents } from '@/components/dashboard/sidebar-agents';
+import { DeleteAgentDialog } from '@/components/dashboard/delete-agent-dialog';
 import { NewAgentDialog } from '@/components/dashboard/new-agent-dialog';
 import { WorkingSpinner } from '@/components/dashboard/working-spinner';
 import {
@@ -68,6 +70,7 @@ import { WorktreeSubGroupHeader } from '@/components/dashboard/worktree-sub-grou
 import { MachineBadge } from '@/components/dashboard/machine-badge';
 import type {
   AgentInstanceResponse,
+  AgentProfile,
   MachineSummary,
   ProjectResponse,
 } from '@/lib/backend-api';
@@ -1536,6 +1539,13 @@ export function SidebarSessions({
   );
   const startAgentChat = useCallback(({ profile }: AgentRow) => go(agentNewChatPath(profile)), [go]);
   const [creatingAgent, setCreatingAgent] = useState(false);
+  const [deletingAgent, setDeletingAgent] = useState<AgentProfile | null>(null);
+  const chatAgentId = pathname?.match(/^\/dashboard\/agents\/([^/]+)\/chat$/)?.[1] ?? null;
+  const confirmDeleteAgent = (profile: AgentProfile) => {
+    const isOpen = profile.id === chatAgentId || (!!selectedInstanceId && selectedInstanceId === profile.chat_session_id);
+    if (isOpen) go('/dashboard/agents');
+    void deleteAgent(profile);
+  };
 
   // The order of the Machines view's sections. The machine list carries it
   // (`PUT /machines/order`, the owner's drag), so it is the same on every
@@ -2835,13 +2845,14 @@ export function SidebarSessions({
             rows={agents}
             loadingSessions={isLoadingFirst}
             selectedSessionId={selectedInstanceId}
-            selectedAgentId={pathname?.match(/^\/dashboard\/agents\/([^/]+)\/chat$/)?.[1] ?? null}
+            selectedAgentId={chatAgentId}
             now={livenessNow}
             isCollapsed={(key, byDefault) => isRowCollapsed(collapseOverrides, key, byDefault)}
             onToggle={toggleRow}
             onOpen={openAgent}
             onNewChat={startAgentChat}
-            onEdit={(profile) => go(agentSettingsPath(profile))}
+            onShowSettings={(profile) => go(agentSettingsPath(profile))}
+            onDelete={setDeletingAgent}
             onNewAgent={() => setCreatingAgent(true)}
             renderSession={(session) =>
               renderSession(session, {
@@ -3096,6 +3107,11 @@ export function SidebarSessions({
         open={creatingAgent}
         onOpenChange={setCreatingAgent}
         onCreated={(profile) => go(agentChatPath(profile))}
+      />
+      <DeleteAgentDialog
+        profile={deletingAgent}
+        onClose={() => setDeletingAgent(null)}
+        onConfirm={confirmDeleteAgent}
       />
       <ShareLinkDialog
         open={shareTarget !== null}

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, type ReactNode } from 'react';
-import { ChevronRight, Pause, Pencil, Plus } from 'lucide-react';
+import { ChevronRight, Pause, Plus, Settings } from 'lucide-react';
 
 import {
   SessionActionContextMenuItems,
@@ -36,7 +36,8 @@ export function SidebarAgents({
   onToggle,
   onOpen,
   onNewChat,
-  onEdit,
+  onShowSettings,
+  onDelete,
   onNewAgent,
   renderSession,
 }: {
@@ -50,7 +51,8 @@ export function SidebarAgents({
   onToggle: (key: string, byDefault: boolean) => void;
   onOpen: (row: AgentRow) => void;
   onNewChat: (row: AgentRow) => void;
-  onEdit: (profile: AgentProfile) => void;
+  onShowSettings: (profile: AgentProfile) => void;
+  onDelete: (profile: AgentProfile) => void;
   onNewAgent: () => void;
   renderSession: (session: AgentInstanceResponse) => ReactNode;
 }) {
@@ -77,7 +79,8 @@ export function SidebarAgents({
           onToggle={() => onToggle(foldKey, true)}
           onOpen={() => onOpen(row)}
           onNewChat={() => onNewChat(row)}
-          onEdit={() => onEdit(row.profile)}
+          onShowSettings={() => onShowSettings(row.profile)}
+          onDelete={() => onDelete(row.profile)}
         />
         <Collapse open={isOpen}>{() => (
           // The line stands under the middle of the avatar.
@@ -151,7 +154,8 @@ function AgentHeader({
   onToggle,
   onOpen,
   onNewChat,
-  onEdit,
+  onShowSettings,
+  onDelete,
 }: {
   row: AgentRow;
   now: number;
@@ -160,15 +164,17 @@ function AgentHeader({
   onToggle: () => void;
   onOpen: () => void;
   onNewChat: () => void;
-  onEdit: () => void;
+  onShowSettings: () => void;
+  onDelete: () => void;
 }) {
   const { profile, sessions } = row;
   const paused = !!profile.paused_at;
   const menu = {
     extraActions: [
-      { label: 'Edit agent', icon: Pencil, onClick: onEdit },
-      { label: 'Start a new chat', icon: Plus, onClick: onNewChat },
+      { label: 'New chat', icon: Plus, onClick: onNewChat },
+      { label: 'Settings', icon: Settings, onClick: onShowSettings },
     ],
+    onDelete: profile.can_edit === false ? undefined : onDelete,
   };
   const foldLabel = folded ? 'Show the sessions it started' : 'Hide the sessions it started';
   return (
@@ -188,14 +194,14 @@ function AgentHeader({
                 type="button"
                 data-row-title=""
                 className={cn(
-                  'flex min-w-0 cursor-pointer items-center gap-[7px] text-left outline-none transition-opacity',
+                  'flex min-w-0 cursor-pointer items-center gap-[5px] text-left outline-none transition-opacity',
                   paused && 'opacity-45',
                 )}
               >
-                <PrincipalAvatar principal={agentPrincipal(profile)} size="xs" />
-                <span className="truncate text-xs font-normal text-foreground">{profile.name}</span>
+                <PrincipalAvatar principal={agentPrincipal(profile)} size="xs" className="-ml-0.5 size-5 text-[16px]" />
+                <span className="truncate text-[0.8rem] font-normal text-foreground">{profile.name}</span>
               </button>
-              <Collapse axis="x" open={sessions.length > 0} className="shrink-0 self-stretch">
+              <Collapse axis="x" open={sessions.length > 0} className="shrink-0">
                 <button
                   type="button"
                   onClick={(event) => {
@@ -205,7 +211,7 @@ function AgentHeader({
                   aria-expanded={!folded}
                   aria-label={foldLabel}
                   title={foldLabel}
-                  className="flex cursor-pointer items-center"
+                  className="flex cursor-pointer items-center py-[3px]"
                 >
                   <ChevronRight
                     className={cn(

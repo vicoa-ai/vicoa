@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useRouter } from 'next/navigation';
-import { Pencil, Plus } from 'lucide-react';
+import { Plus, Settings } from 'lucide-react';
 
 import type { DocumentLineActions } from '@/components/dashboard/agent-lines';
 import type { SessionExtraAction } from '@/components/dashboard/session-actions-menu';
@@ -51,8 +51,8 @@ export function useAgentChat({
   const menuActions = useMemo<SessionExtraAction[]>(() => {
     if (!chatAgentId || !startNewChat) return [];
     return [
-      { label: 'Edit agent', icon: Pencil, onClick: () => onShowAgent?.(chatAgentId) },
-      { label: 'Start a new chat', icon: Plus, onClick: startNewChat },
+      { label: 'New chat', icon: Plus, onClick: startNewChat },
+      { label: 'Agent settings', icon: Settings, onClick: () => onShowAgent?.(chatAgentId) },
     ];
   }, [chatAgentId, startNewChat, onShowAgent]);
 

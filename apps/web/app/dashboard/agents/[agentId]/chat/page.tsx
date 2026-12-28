@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
-import { Bot, Loader2, Pencil } from 'lucide-react';
+import { Bot, Loader2, Settings } from 'lucide-react';
 
 import { AgentIntro } from '@/components/dashboard/agent-intro';
 import { AgentSummaryCard } from '@/components/dashboard/agent-summary';
@@ -196,7 +196,7 @@ function NewAgentChat({
             className="ml-auto flex shrink-0 items-center gap-0.5 [:has(>[data-panel=closing])_&]:invisible"
           >
             <SessionActionsMenu
-              extraActions={[{ label: 'Edit agent', icon: Pencil, onClick: () => showAgent() }]}
+              extraActions={[{ label: 'Agent settings', icon: Settings, onClick: () => showAgent() }]}
               className="h-8 w-8 p-0 hover:bg-muted"
               iconClassName="size-3.5"
               contentClassName="font-mono"
