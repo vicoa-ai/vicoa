@@ -4,6 +4,15 @@ vi.mock('posthog-js', () => ({ default: { capture: vi.fn(), identify: vi.fn(), r
 vi.mock('@/lib/agent-instance-api', () => ({ postInstanceMessage: vi.fn() }));
 vi.mock('@/lib/attachment-upload', () => ({ uploadAttachment: vi.fn() }));
 vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn() } }));
+const listeners = vi.hoisted(() => new Set<(payload: unknown) => void>());
+vi.mock('@/lib/ws-client', () => ({
+  getWsClient: () => ({
+    subscribe: (listener: (payload: unknown) => void) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  }),
+}));
 
 import type { NewSessionStart } from '@/lib/new-session-start';
 
@@ -24,10 +33,15 @@ function promptStart(): NewSessionStart<Record<string, unknown>> {
   return {
     spawn: async () => ({ agent_instance_id: 'i1' }),
     started: () => 'i1',
-    registered: async () => true,
+    registered: async () => {},
     prompt: 'Fix the login page',
     images: [],
   };
+}
+
+function promptStored() {
+  const body = { t: 'new-message', id: 'm1', instance_id: 'i1', sender_type: 'USER' };
+  for (const listener of [...listeners]) listener({ entity: 'messages', entity_id: 'm1', event_id: 'e1', body });
 }
 
 beforeEach(() => {
@@ -57,6 +71,8 @@ describe('the plan offer setup arms, after a New Session start', () => {
     expect(onboarding.isDeferredPaywallDue()).toBe(false);
 
     await startNewSession(promptStart());
+    expect(onboarding.isDeferredPaywallDue()).toBe(false);
+    promptStored();
 
     expect(store[onboarding.FIRST_DESKTOP_MESSAGE_KEY]).toBe('1');
     expect(onboarding.isDeferredPaywallDue()).toBe(true);
@@ -66,6 +82,7 @@ describe('the plan offer setup arms, after a New Session start', () => {
     const { startNewSession, onboarding } = await loadDesktop();
 
     await startNewSession(promptStart());
+    promptStored();
 
     expect(store[onboarding.FIRST_DESKTOP_MESSAGE_KEY]).toBe('1');
     expect(onboarding.isDeferredPaywallDue()).toBe(false);

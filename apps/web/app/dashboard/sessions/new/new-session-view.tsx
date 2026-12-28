@@ -1947,7 +1947,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
           return newInstanceId;
         },
         registered: async (newInstanceId) => {
-          const arrived = await getWsClient().waitForEntity('agent_instances', newInstanceId);
+          await getWsClient().waitForEntity('agent_instances', newInstanceId);
 
           // Link the run to its task (§8b): the row exists now (waitForEntity),
           // and the backend re-evaluates the status linkage on this PATCH, so an
@@ -1980,7 +1980,6 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
               .recordReferences(newInstanceId, referencedTasks)
               .catch((error) => console.error('Failed to record referenced tasks:', error));
           }
-          return arrived;
         },
         prompt: finalPrompt,
         images: images.map((img) => img.file),
@@ -2770,7 +2769,7 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
               )}
 
               {/* Pending attachments — previews only; these upload after the
-                  session exists (see handleSubmit). Folder chips reference a
+                  session exists (see startNewSession). Folder chips reference a
                   path and fold into the prompt on submit. */}
               <ComposerTray items={trayItems} />
 

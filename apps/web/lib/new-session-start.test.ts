@@ -1,18 +1,28 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   postInstanceMessage: vi.fn(),
   uploadAttachment: vi.fn(),
   trackFirstMessageSent: vi.fn(),
   toastError: vi.fn(),
+  listeners: new Set<(payload: unknown) => void>(),
 }));
 vi.mock('@/lib/agent-instance-api', () => ({ postInstanceMessage: mocks.postInstanceMessage }));
 vi.mock('@/lib/attachment-upload', () => ({ uploadAttachment: mocks.uploadAttachment }));
 vi.mock('@/lib/desktop-telemetry', () => ({ trackFirstMessageSent: mocks.trackFirstMessageSent }));
 vi.mock('@/lib/toast', () => ({ toast: { error: mocks.toastError } }));
+vi.mock('@/lib/ws-client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/ws-client')>()),
+  getWsClient: () => ({
+    subscribe: (listener: (payload: unknown) => void) => {
+      mocks.listeners.add(listener);
+      return () => mocks.listeners.delete(listener);
+    },
+  }),
+}));
 
 import { startNewSession, type NewSessionStart } from '@/lib/new-session-start';
-import { RpcError } from '@/lib/ws-client';
+import { RpcError, type UpdatePayload } from '@/lib/ws-client';
 
 type Reply = Record<string, unknown>;
 
@@ -21,11 +31,32 @@ const spawnedWith: (string | undefined)[] = [];
 const photo = new File(['p'], 'photo.png', { type: 'image/png' });
 const sketch = new File(['s'], 'sketch.png', { type: 'image/png' });
 
+function stored(instanceId: string, senderType = 'USER') {
+  order.push(`stored ${senderType}`);
+  const payload: UpdatePayload = {
+    entity: 'messages',
+    entity_id: `m-${order.length}`,
+    event_id: `e-${order.length}`,
+    body: {
+      t: 'new-message',
+      id: `m-${order.length}`,
+      instance_id: instanceId,
+      sender_type: senderType,
+      sender_user_id: null,
+      content: 'Fix the login page',
+      created_at: null,
+      requires_user_input: false,
+      message_metadata: null,
+    },
+  };
+  for (const listener of [...mocks.listeners]) listener(payload);
+}
+
 function start(overrides: Partial<NewSessionStart<Reply>> = {}): NewSessionStart<Reply> {
   return {
     spawn: async (initialPrompt) => (order.push('spawn'), spawnedWith.push(initialPrompt), { agent_instance_id: 'i1' }),
     started: (result) => (order.push('started'), String(result.agent_instance_id)),
-    registered: async () => (order.push('registered'), true),
+    registered: async () => void order.push('registered'),
     prompt: 'Fix the login page',
     images: [],
     ...overrides,
@@ -36,36 +67,62 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   order.length = 0;
   spawnedWith.length = 0;
-  for (const mock of Object.values(mocks)) mock.mockReset();
+  mocks.listeners.clear();
+  for (const mock of [mocks.postInstanceMessage, mocks.uploadAttachment, mocks.trackFirstMessageSent, mocks.toastError]) {
+    mock.mockReset();
+  }
   mocks.trackFirstMessageSent.mockImplementation(() => void order.push('track'));
   mocks.uploadAttachment.mockImplementation(async (_id: string, file: File) => (order.push('upload'), { id: `a-${file.name}` }));
   mocks.postInstanceMessage.mockImplementation(async () => void order.push('post'));
 });
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe('a prompt that rides in the spawn', () => {
-  it('counts as the first message once, after the session registered', async () => {
+  it('counts as the first message once, when the session has registered and its prompt is stored', async () => {
     await expect(startNewSession(start())).resolves.toEqual({ instanceId: 'i1', openingMessageSent: true });
-    expect(order).toEqual(['spawn', 'started', 'registered', 'track']);
     expect(spawnedWith).toEqual(['Fix the login page']);
+    expect(mocks.trackFirstMessageSent).not.toHaveBeenCalled();
+    stored('i1', 'AGENT');
+    stored('i1');
+    stored('i1');
+    expect(order).toEqual(['spawn', 'started', 'registered', 'stored AGENT', 'stored USER', 'track', 'stored USER']);
     expect(mocks.trackFirstMessageSent).toHaveBeenCalledTimes(1);
+    expect(mocks.listeners.size).toBe(0);
     expect(mocks.postInstanceMessage).not.toHaveBeenCalled();
   });
 
-  it('is not counted while the session is still registering', async () => {
-    let arrive: (arrived: boolean) => void = () => {};
-    const pending = startNewSession(start({ registered: () => new Promise((resolve) => (arrive = resolve)) }));
-    await vi.waitFor(() => expect(order).toEqual(['spawn', 'started']));
+  it('counts a prompt stored before the spawn answered, once the session registered', async () => {
+    let arrive: () => void = () => {};
+    const pending = startNewSession(
+      start({
+        spawn: async () => (stored('i1'), { agent_instance_id: 'i1' }),
+        registered: () => new Promise((resolve) => (arrive = resolve)),
+      }),
+    );
+    await vi.waitFor(() => expect(order).toEqual(['stored USER']));
     expect(mocks.trackFirstMessageSent).not.toHaveBeenCalled();
-    arrive(true);
+    arrive();
     await pending;
     expect(mocks.trackFirstMessageSent).toHaveBeenCalledTimes(1);
+    expect(mocks.listeners.size).toBe(0);
   });
 
-  it('is not counted when the row never arrived', async () => {
-    await expect(startNewSession(start({ registered: async () => false }))).resolves.toEqual({
-      instanceId: 'i1',
-      openingMessageSent: true,
-    });
+  it("is not counted for another session's message", async () => {
+    await startNewSession(start());
+    stored('i2');
+    expect(mocks.trackFirstMessageSent).not.toHaveBeenCalled();
+  });
+
+  it('is not counted when the agent never starts and the prompt is never stored', async () => {
+    vi.useFakeTimers();
+    await expect(startNewSession(start())).resolves.toEqual({ instanceId: 'i1', openingMessageSent: true });
+    stored('i1', 'AGENT');
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(mocks.listeners.size).toBe(0);
+    stored('i1');
     expect(mocks.trackFirstMessageSent).not.toHaveBeenCalled();
   });
 });
@@ -79,6 +136,7 @@ describe('a start with images', () => {
     expect(mocks.postInstanceMessage).toHaveBeenCalledWith('i1', 'Fix the login page', ['a-photo.png', 'a-sketch.png']);
     expect(mocks.trackFirstMessageSent).toHaveBeenCalledTimes(1);
     expect(mocks.toastError).not.toHaveBeenCalled();
+    expect(mocks.listeners.size).toBe(0);
   });
 
   it('counts images sent with no text', async () => {
@@ -137,6 +195,8 @@ describe('a start that does not get going', () => {
     const steps = start({ spawn: async () => refusal });
     await expect(startNewSession(steps)).resolves.toEqual({ refused: refusal });
     expect(order).toEqual([]);
+    expect(mocks.listeners.size).toBe(0);
+    stored('i1');
     expect(mocks.trackFirstMessageSent).not.toHaveBeenCalled();
   });
 
@@ -144,8 +204,10 @@ describe('a start that does not get going', () => {
     'counts nothing when the spawn call throws (%s)',
     async (code) => {
       const err = new RpcError(code);
+      await expect(startNewSession(start({ spawn: async () => Promise.reject(err) }))).rejects.toBe(err);
       await expect(startNewSession(start({ spawn: async () => Promise.reject(err), images: [photo] }))).rejects.toBe(err);
       expect(order).toEqual([]);
+      expect(mocks.listeners.size).toBe(0);
       expect(mocks.uploadAttachment).not.toHaveBeenCalled();
       expect(mocks.trackFirstMessageSent).not.toHaveBeenCalled();
     },
@@ -156,6 +218,8 @@ describe('a start that does not get going', () => {
     const steps = start({ registered: async () => Promise.reject(err) });
     await expect(startNewSession(steps)).rejects.toBe(err);
     await expect(startNewSession({ ...steps, images: [photo] })).rejects.toBe(err);
+    expect(mocks.listeners.size).toBe(0);
+    stored('i1');
     expect(mocks.postInstanceMessage).not.toHaveBeenCalled();
     expect(mocks.trackFirstMessageSent).not.toHaveBeenCalled();
   });
@@ -164,6 +228,7 @@ describe('a start that does not get going', () => {
     await expect(startNewSession(start({ prompt: '' }))).resolves.toEqual({ instanceId: 'i1', openingMessageSent: false });
     expect(order).toEqual(['spawn', 'started', 'registered']);
     expect(spawnedWith).toEqual([undefined]);
+    expect(mocks.listeners.size).toBe(0);
     expect(mocks.postInstanceMessage).not.toHaveBeenCalled();
     expect(mocks.trackFirstMessageSent).not.toHaveBeenCalled();
   });
