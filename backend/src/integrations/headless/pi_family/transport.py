@@ -303,6 +303,11 @@ class PiTransport:
             raise PiTransportClosed(
                 f"{self._label} transport closed (cannot {command})"
             )
+        if asyncio.current_task() is self._read_task:
+            raise RuntimeError(
+                f"{command!r} requested from an event handler: the reader that is "
+                "running it is what would receive the reply"
+            )
         request_id = f"req_{self._next_id}"
         self._next_id += 1
         future: "asyncio.Future[Dict[str, Any]]" = (

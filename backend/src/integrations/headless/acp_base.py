@@ -52,6 +52,13 @@ from integrations.headless.inline_reasoning import (
 )
 from integrations.headless.thinking import build_thinking_metadata
 from integrations.headless.usage import UsageState
+from integrations.headless.agent_switch import (
+    Handoff,
+    hand_over_blocking,
+    take_over_blocking,
+    take_over_token,
+)
+from integrations.headless.run_with import RUN_WITH_SUPPORT, RunWith, RunWithInbox
 from integrations.headless.session_lifecycle import (
     WRAPPER_STOP_STATUSES,
     instance_update_requests_stop,
@@ -235,6 +242,8 @@ class ACPWrapperBase(ABC):
     _adopted_prompt: Optional[str] = None
     _prompt_post_thread: Optional[threading.Thread] = None
     _adopted_prompt_message_id: Optional[str] = None
+    _handed_over: bool = False
+    _asked_model: Optional[str] = None
 
     def __init__(self, config: ACPWrapperConfig):
         """Initialize ACP wrapper.
@@ -318,6 +327,10 @@ class ACPWrapperBase(ABC):
         # drain, so it can't grow unbounded (a cancel is only broadcast while the
         # row is still queued, i.e. still sitting in ``message_queue``).
         self._cancelled_message_ids: set[str] = set()
+        self._seen_message_ids: set[str] = set()
+        self._run_with = RunWithInbox(self._session_config_agent_id())
+        self._asked_model = getattr(config, "model", None)
+        self._handoff = Handoff()
         # Whether the agent advertised ACP image prompt support at initialize;
         # when false, attachments degrade to local-file path notes.
         self._supports_image_prompts: bool = False
@@ -543,16 +556,20 @@ class ACPWrapperBase(ABC):
 
         # A prewarmed session (``vicoa.standby``) brings the agent up first and
         # registers only once the launcher hands it the prompt.
+        token = take_over_token()
         standby = (
-            take_standby_request()
+            token is None
+            and take_standby_request()
             and not self.config.is_resuming
             and self.vicoa_client is not None
         )
-        if standby:
+        if token is not None:
+            self._take_over(token)
+        elif standby:
             self._standby_bring_up()
 
         # Register with Vicoa if starting new session
-        if not self.config.is_resuming and self.vicoa_client:
+        if token is None and not self.config.is_resuming and self.vicoa_client:
             try:
                 from vicoa.utils import get_project_path
 
@@ -596,7 +613,7 @@ class ACPWrapperBase(ABC):
                 # already-fatal handling of the same failure).
                 self.log(f"[ERROR] Failed to register with Vicoa: {e}")
                 raise
-        elif self.vicoa_client:
+        elif token is None and self.vicoa_client:
             # Resuming skips registration (the row exists; re-registering it
             # returns 409), but the row still has to be reopened — otherwise an
             # archived session stays COMPLETED and nothing visibly happens when
@@ -656,6 +673,8 @@ class ACPWrapperBase(ABC):
         # not the (already-consumed) catch-up SELECT. Mirrors
         # ``codex_native.run()`` — see ``claude_code.initialize()`` for the
         # rationale.
+        for body in self._handoff.messages:
+            self._on_ws_user_message(body)
         if self.vicoa_client and self.config.agent_instance_id:
             self._start_ws_client()
 
@@ -735,6 +754,40 @@ class ACPWrapperBase(ABC):
         if isinstance(prompt, str) and prompt.strip():
             self._adopted_prompt = prompt
         self.log("[INFO] Standby adopted")
+
+    def _take_over(self, token: str) -> None:
+        """Get the agent up, then take the session over from the one it has. Its
+        writes to the row wait until then, like a standby's."""
+        assert self.vicoa_client is not None
+        self._start_acp_client()
+        self._initialize_acp_session()
+        self._standby_offline = True
+        remembers = self._establish_session()
+        if remembers and self._asked_model:
+            self._apply_initial_model(self._asked_model)
+            self._apply_initial_effort()
+        self._standby_session_created = True
+        self._handoff = take_over_blocking(
+            self.vicoa_client,
+            str(self.config.agent_instance_id),
+            token,
+            agent_type=self.config.agent_type,
+            session_config={
+                "agent": self._session_config_agent_id(),
+                **(self.build_session_config() or {}),
+                **RUN_WITH_SUPPORT,
+            },
+            remembers=remembers,
+        )
+
+    def _hand_over(self, message_id: str) -> None:
+        assert self.vicoa_client is not None
+        self._handed_over = hand_over_blocking(
+            self.vicoa_client, str(self.config.agent_instance_id), message_id
+        )
+        if self._handed_over:
+            self.log("[INFO] Another agent has the session; exiting")
+            self.running = False
 
     def _report_standby_session(self) -> None:
         """Send the writes a session created during standby skipped.
@@ -997,8 +1050,9 @@ class ACPWrapperBase(ABC):
 
         self._write_in_order(send)
 
-    def _establish_session(self) -> None:
+    def _establish_session(self) -> bool:
         """Restore the prior conversation when possible, else start a new one.
+        True when it was restored.
 
         Split out of ``_setup`` so the branch is directly testable — it decides
         whether a resumed session actually carries its history, which is the
@@ -1017,13 +1071,14 @@ class ACPWrapperBase(ABC):
             except Exception as exc:
                 self.log(f"[WARNING] session/load raised, starting fresh: {exc}")
             if loaded:
-                return
+                return True
             self.log(
                 "[ACP] Could not restore the prior conversation; "
                 "continuing with a new agent session"
             )
 
         self.create_session()
+        return False
 
     def load_session(self, acp_session_id: str) -> bool:
         """Reload a prior conversation via ``session/load``.
@@ -1322,8 +1377,17 @@ class ACPWrapperBase(ABC):
                 f"(offered: {self._effort_choices()})"
             )
 
-    def _handle_effort_control(self, value: Optional[str]) -> None:
-        """Change the effort mid-session (the gear's ``effort`` control)."""
+    def _apply_run_with(self, run_with: RunWith) -> None:
+        if run_with.model and run_with.model != self._asked_model:
+            self._handle_model_control(run_with.model, announce=False)
+        if run_with.effort and run_with.effort != self._current_effort_value():
+            self._handle_effort_control(run_with.effort, announce=False)
+
+    def _handle_effort_control(
+        self, value: Optional[str], *, announce: bool = True
+    ) -> None:
+        """Change the effort mid-session (the gear's ``effort`` control).
+        ``announce`` covers the success message only."""
         requested = (value or "").strip()
         if not requested:
             self._send_feedback_message("Invalid effort: empty value.")
@@ -1341,7 +1405,8 @@ class ACPWrapperBase(ABC):
             self._send_feedback_message(f"Failed to change effort to {requested}.")
             return
         self._patch_session_config({"thinking_effort": requested})
-        self._send_feedback_message(f"Effort changed to {requested}.")
+        if announce:
+            self._send_feedback_message(f"Effort changed to {requested}.")
 
     def _apply_initial_mode(self) -> None:
         """Apply the spawn-time requested session mode, when supported."""
@@ -1522,7 +1587,11 @@ class ACPWrapperBase(ABC):
         batch = self.message_queue
         self.message_queue = []
         parts: list[tuple[str, tuple[AttachmentRef, ...]]] = []
-        for message, attachments, message_id in batch:
+        first_id: Optional[str] = None
+        for index, (message, attachments, message_id) in enumerate(batch):
+            if parts and self._run_with.starts_own_turn(message_id):
+                self.message_queue[:0] = batch[index:]
+                break
             # Drop a message the user cancelled while the turn preceding this
             # drain was running. The cancel arrived as a message-update after
             # the row was already queued, so this boundary is the first point we
@@ -1530,8 +1599,14 @@ class ACPWrapperBase(ABC):
             # consumed (the backend already stamped it cancelled).
             if message_id and message_id in self._cancelled_message_ids:
                 self._cancelled_message_ids.discard(message_id)
+                self._run_with.drop(message_id)
                 self.log(f"[Vicoa] Dropping cancelled queued message {message_id}")
                 continue
+            if message_id and self._run_with.wants_other_agent(message_id):
+                self.message_queue[:0] = batch[index + 1 :]
+                self._run_with.drop(message_id)
+                self._hand_over(message_id)
+                return
             # The turn starts here, so the row is no longer "queued". Must
             # happen before send_prompt: the API stamps
             # ``message_metadata.queue`` on every message that arrives while
@@ -1545,12 +1620,17 @@ class ACPWrapperBase(ABC):
             # same as the per-message send_prompt path this replaces.
             if message and self._handle_control_command(message):
                 continue
+            if not parts:
+                first_id = message_id
             parts.append((message, attachments))
         if not parts:
             return
         message, attachments = self._coalesce_prompt_parts(parts)
         self._set_agent_status("ACTIVE")
-        self.send_prompt(message, attachments)
+        run_with = self._run_with.take_for_turn(first_id)
+        if run_with is not None:
+            self._apply_run_with(run_with)
+        self.send_prompt(self._handoff.prepend_history(message), attachments)
 
     def _start_ws_client(self) -> None:
         """Spin up the session-scoped /ws subscriber on a background thread.
@@ -1613,6 +1693,7 @@ class ACPWrapperBase(ABC):
             if self._is_adopted_prompt_echo(content, message_id):
                 # Our own adopted-prompt row: it already ran as turn 1.
                 return
+            self._run_with.note(message_id, body.get("message_metadata"))
             self._ingest_user_message(content, attachments, message_id)
         except Exception:
             self.log("[Vicoa] WS callback raised")
@@ -1664,13 +1745,16 @@ class ACPWrapperBase(ABC):
     ) -> None:
         """Route user message to priority handler or normal queue.
 
-        ``message_id`` is optional: catch-up paths (queued messages fetched on
-        an awaiting-input turn) don't carry one, and a priority message is
-        handled inline rather than queued, so neither needs a consumed stamp.
+        A message can come twice: over the WS, and in the answer to an
+        awaiting-input write.
         """
         normalized = str(content or "").strip()
         if not normalized and not attachments:
             return
+        if message_id:
+            if message_id in self._seen_message_ids:
+                return
+            self._seen_message_ids.add(message_id)
         if normalized and self.handle_priority_message(normalized):
             return
         self.message_queue.append((normalized, attachments, message_id))
@@ -1838,12 +1922,15 @@ class ACPWrapperBase(ABC):
             self._send_feedback_message(f"Mode changed to {mode_id}.")
         return True
 
-    def _handle_model_control(self, value: Optional[str]) -> None:
+    def _handle_model_control(
+        self, value: Optional[str], *, announce: bool = True
+    ) -> None:
         """Best-effort mid-session model change via session config options.
 
         ACP's model-selection surface is the config option with
         ``category: "model"`` (``session/set_config_option``). When the agent
         doesn't expose one, the change is persisted for the next session only.
+        ``announce`` covers the message for a change that took effect.
         """
         requested = (value or "").strip()
         if not requested:
@@ -1872,12 +1959,13 @@ class ACPWrapperBase(ABC):
                 )
                 response.raise_for_error()
                 self._apply_session_state(response.result or {})
-                self.current_model_id = requested
+                self.current_model_id = self._asked_model = requested
                 self._report_live_session_state()
                 self._patch_session_config(
                     {"model": requested, "current_model": requested}
                 )
-                self._send_feedback_message(f"Model changed to {requested}.")
+                if announce:
+                    self._send_feedback_message(f"Model changed to {requested}.")
                 return
             except Exception as e:
                 self.log(f"[WARNING] session/set_config_option failed: {e}")
@@ -1891,7 +1979,7 @@ class ACPWrapperBase(ABC):
         # choice so it applies on the next session. (A dedicated set-model
         # wire method exists upstream but is unstable/unversioned — verify at
         # runtime before driving it live.)
-        self.current_model_id = requested
+        self.current_model_id = self._asked_model = requested
         self._patch_session_config({"model": requested, "current_model": requested})
         self._send_feedback_message(
             f"Model set to {requested}. It will take effect on the next session."
@@ -1954,7 +2042,11 @@ class ACPWrapperBase(ABC):
         try:
             self.vicoa_client.patch_agent_instance(
                 self.config.agent_instance_id,
-                session_config={"agent": self._session_config_agent_id(), **updates},
+                session_config={
+                    "agent": self._session_config_agent_id(),
+                    **RUN_WITH_SUPPORT,
+                    **updates,
+                },
             )
         except Exception as e:
             self.log(f"[WARNING] Failed to PATCH session_config: {e}")
@@ -3109,6 +3201,8 @@ class ACPWrapperBase(ABC):
             text = self._extract_text_from_acp_content(payload)
             if text:
                 fragments.append(text)
+            elif payload.get("type") == "text" and payload.get("text") == "":
+                return []
 
             # Common wrappers: {"type":"content","content":{...}}
             nested_content = payload.get("content")
@@ -3374,7 +3468,11 @@ class ACPWrapperBase(ABC):
                         extract_attachment_refs(queued.get("message_metadata"))
                     )
                     if content or refs:
-                        self._ingest_user_message(content, refs)
+                        message_id = queued.get("id")
+                        self._run_with.note(message_id, queued.get("message_metadata"))
+                        self._ingest_user_message(
+                            content, refs, str(message_id) if message_id else None
+                        )
             except Exception as e:
                 self.log(f"[ERROR] Failed to request user input: {e}")
 
@@ -3798,7 +3896,12 @@ class ACPWrapperBase(ABC):
         # Only a row that exists gets a terminal status: `end_session` and the
         # status PATCH both 400/404 on an unregistered id, a wasted round-trip
         # at a server that is already struggling.
-        if self.vicoa_client and self.config.agent_instance_id and self._registered:
+        if (
+            self.vicoa_client
+            and self.config.agent_instance_id
+            and self._registered
+            and not self._handed_over
+        ):
             try:
                 if final_status == "COMPLETED":
                     self.vicoa_client.end_session(self.config.agent_instance_id)
@@ -3811,7 +3914,7 @@ class ACPWrapperBase(ABC):
                     f"[ERROR] Failed to finalize Vicoa session with status {final_status}: {e}"
                 )
 
-        if self.config.agent_instance_id:
+        if self.config.agent_instance_id and not self._handed_over:
             clear_session_registered(self.config.agent_instance_id)
 
         # Close Vicoa client

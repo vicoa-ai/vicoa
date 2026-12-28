@@ -59,6 +59,7 @@ from integrations.headless.codex.transport import (
     CodexTransportClosed,
 )
 from integrations.headless.thinking import build_thinking_metadata
+from integrations.headless.run_with import RUN_WITH_SUPPORT
 from integrations.headless.session_lifecycle import (
     WRAPPER_STOP_STATUSES as _WRAPPER_STOP_STATUSES,
 )
@@ -234,6 +235,7 @@ class CodexAppServerSession:
         self.cwd = cwd
         self.transport = transport
         self.thread_id = thread_id
+        self.resumed = False
         self.agent_type = agent_type
         # Per-turn overrides forwarded to ``turn/start``. Codex's default
         # model (``gpt-5-codex``) is NOT supported on ChatGPT auth, so
@@ -388,6 +390,7 @@ class CodexAppServerSession:
                 # Resuming can hand back a different id; persist so the *next*
                 # resume targets the thread codex actually continued.
                 self._note_thread(result)
+                self.resumed = True
                 if self.permissions.follows_config(self.permission_mode):
                     # The thread comes back with the settings it last had.
                     await self._push_thread_settings()
@@ -547,7 +550,7 @@ class CodexAppServerSession:
         self.discovered_default_model = default_id
         if not models:
             return
-        delta: Dict[str, Any] = {"available_models": models}
+        delta: Dict[str, Any] = {"available_models": models, **RUN_WITH_SUPPORT}
         if current:
             delta["current_model"] = current
         try:

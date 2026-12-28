@@ -174,7 +174,8 @@ interface TranscriptEntry {
 export function buildForkTranscript(input: {
   messages: MessageResponse[];
   boundaryMessageId: string;
-  agentType: ToolUseAgentType;
+  /** By message, since a chat may have had several agents. */
+  agentTypeOf: (message: MessageResponse) => ToolUseAgentType;
   sourceTitle?: string | null;
   sourceDirectory?: string | null;
 }): { text: string; messageCount: number; omittedCount: number } {
@@ -184,7 +185,7 @@ export function buildForkTranscript(input: {
 
   const classified: ForkEntry[] = [];
   for (const message of selected) {
-    const entry = classify(message, input.agentType);
+    const entry = classify(message, input.agentTypeOf(message));
     if (entry) classified.push(entry);
   }
 

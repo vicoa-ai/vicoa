@@ -294,7 +294,7 @@ def create_spawn_request_endpoint(
     # system_prompt: one source of truth, and it is what makes the CLI's
     # `--agent-profile` a one-liner. The config itself still comes from the
     # request — a preset is a shortcut, not a cage, so the user may have tweaked
-    # model/effort in the picker after choosing it.
+    # the agent it runs on, the model or the effort after choosing it.
     profile = None
     if request.agent_profile_id is not None:
         # Personal or one of the caller's teams' agents (§3.6).
@@ -305,11 +305,6 @@ def create_spawn_request_endpoint(
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND, detail="Agent not found"
             )
-        # Provider is identity, not state: a profile whose agent no longer
-        # matches what is being spawned is not this session's agent, so neither
-        # its name nor its instructions should follow.
-        if profile.agent != (request.agent or "claude"):
-            profile = None
 
     request_metadata = (
         dict(request.metadata) if isinstance(request.metadata, dict) else {}

@@ -17,6 +17,8 @@ from typing import Any, Dict, Optional
 
 import pytest
 
+from integrations.headless.agent_switch import Handoff
+from integrations.headless.run_with import RunWithInbox
 from integrations.headless import auq, command_index, permission as permission_module
 from integrations.headless.claude_code import HeadlessClaudeRunner
 from integrations.headless.subagent import SubAgentTracker
@@ -69,6 +71,10 @@ def _build_runner(
     runner._seen_user_message_ids = set()
     runner._seen_user_message_order = deque(maxlen=1024)
     runner._cancelled_message_ids = set()
+    runner._run_with = RunWithInbox("claude")
+    runner._handoff = Handoff()
+    runner._handed_over = False
+    runner._held_message = None
     runner._pending_by_id = {}
     runner._steer_requested_ids = set()
     runner._steer_in_flight = {}

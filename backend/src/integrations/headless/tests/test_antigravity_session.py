@@ -148,6 +148,7 @@ async def test_bring_up_waits_for_init_and_publishes_models(fake_binary, tmp_pat
                 {"id": "m-b", "label": "B"},
             ],
             "current_model": "m-b",
+            "takes_run_with": True,
         }
     finally:
         await session.aclose()

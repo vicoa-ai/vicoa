@@ -705,6 +705,39 @@ class VicoaClient:
             json={"steered": True} if steered else None,
         )
 
+    def switch_agent(
+        self, agent_instance_id: Union[str, uuid.UUID], message_id: str
+    ) -> str:
+        """Sync twin of ``AsyncVicoaClient.switch_agent``."""
+        response = self._make_request(
+            "POST",
+            f"/api/v1/agent-instances/{agent_instance_id}/switch-agent",
+            json={"message_id": message_id},
+        )
+        return str(response["state"])
+
+    def take_over_session(
+        self,
+        agent_instance_id: Union[str, uuid.UUID],
+        token: str,
+        *,
+        agent_type: str,
+        session_config: Dict[str, Any],
+        remembers: bool,
+    ) -> Dict[str, Any]:
+        """Sync twin of ``AsyncVicoaClient.take_over_session``."""
+        return self._make_request(
+            "POST",
+            f"/api/v1/agent-instances/{agent_instance_id}/take-over",
+            json={
+                "token": token,
+                "agent_type": agent_type,
+                "session_config": session_config,
+                "remembers": remembers,
+            },
+            timeout=60,
+        )
+
     def requeue_message(self, message_id: Union[str, uuid.UUID]) -> None:
         """Sync twin of ``AsyncVicoaClient.requeue_message``."""
         self._make_request("PATCH", f"/api/v1/messages/{str(message_id)}/requeue")

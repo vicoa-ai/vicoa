@@ -26,6 +26,7 @@ def test_claude_runner_builds_full_session_config(make_runner) -> None:
         "model": "claude-sonnet-4-6",
         "thinking_effort": "low",
         "permission_mode": "acceptEdits",
+        "takes_run_with": True,
     }
 
 
@@ -38,7 +39,10 @@ def test_claude_runner_strips_unknown_fields(make_runner) -> None:
     runner.thinking_effort = None
     runner.permission_mode = None
 
-    assert runner._build_session_config() == {"agent": "claude"}
+    assert runner._build_session_config() == {
+        "agent": "claude",
+        "takes_run_with": True,
+    }
 
 
 def _build_codex_runner(**overrides):
@@ -60,12 +64,16 @@ def test_codex_runner_builds_full_session_config() -> None:
         "model": "gpt-5-codex",
         "reasoning_effort": "medium",
         "permission_mode": "auto",
+        "takes_run_with": True,
     }
 
 
 def test_codex_runner_strips_unknown_fields() -> None:
     runner = _build_codex_runner()
-    assert runner._build_session_config() == {"agent": "codex"}
+    assert runner._build_session_config() == {
+        "agent": "codex",
+        "takes_run_with": True,
+    }
 
 
 def _build_codex_acp_wrapper():

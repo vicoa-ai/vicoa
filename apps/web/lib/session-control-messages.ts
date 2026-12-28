@@ -66,18 +66,23 @@ export function getPermissionModeLabel(mode: string): string {
   return permissionModeLabels[mode] || mode;
 }
 
-function buildControlMessage(setting: ControlSetting, value: string): string {
-  return JSON.stringify({ type: 'control', setting, value });
+/** `from` is only for the line the chat shows; no agent reads it. */
+export function buildControlMessage(setting: ControlSetting, value: string, from?: string | null): string {
+  return JSON.stringify({ type: 'control', setting, value, ...(from ? { from } : {}) });
 }
 
-export function buildPermissionModeRequestMessage(mode: string, label = getPermissionModeLabel(mode)): string {
+export function buildPermissionModeRequestMessage(
+  mode: string,
+  label = getPermissionModeLabel(mode),
+  from?: string | null,
+): string {
   const humanReadable = `Change the permission mode to ${label}.`;
-  return `${humanReadable} ${buildControlMessage('permission_mode', mode)}`;
+  return `${humanReadable} ${buildControlMessage('permission_mode', mode, from)}`;
 }
 
-export function buildAgentTypeControlMessage(mode: OpencodeAgentModeValue): string {
+export function buildAgentTypeControlMessage(mode: OpencodeAgentModeValue, from?: string | null): string {
   const humanReadable = `Switch agent to ${mode}.`;
-  return `${humanReadable} ${buildControlMessage('agent_type', mode)}`;
+  return `${humanReadable} ${buildControlMessage('agent_type', mode, from)}`;
 }
 
 export function buildThinkingControlMessage(enabled: boolean): string {

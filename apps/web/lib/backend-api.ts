@@ -4,6 +4,7 @@
 import { getBrowserAccessToken } from '@/lib/auth/browser-token';
 import { leaveRejectedSession } from '@/lib/auth/rejected-session';
 import { getCloudApiBase, getDesktopConfig } from '@/lib/runtime-config';
+import type { RunWith } from '@/lib/run-with';
 import type { LiveState } from '@/lib/session-liveness';
 import type { CachedAgentEntry } from '@/lib/agent-catalog';
 
@@ -433,6 +434,7 @@ export interface UserMessageRequest {
   content: string;
   /** Ids of images eagerly uploaded via /api/attachments; ride the message. */
   attachment_ids?: string[];
+  run_with?: RunWith;
 }
 
 export interface MachineSummary {

@@ -49,12 +49,43 @@ def _utc_z(dt: datetime) -> str:
 MAX_ATTACHMENTS_PER_MESSAGE = 5
 
 
+class RunSettings(BaseModel):
+    agent: Optional[str] = Field(default=None, max_length=100)
+    model: Optional[str] = Field(default=None, max_length=200)
+    effort: Optional[str] = Field(default=None, max_length=50)
+    mode: Optional[str] = Field(
+        default=None,
+        max_length=50,
+        description="Permission mode, or OpenCode's agent mode",
+    )
+
+
+class RunWith(RunSettings):
+    """What the turn this message starts should run with.
+
+    An ``agent`` other than the session's moves the session to it, and the other
+    settings are that agent's.
+    """
+
+    replaces: RunSettings = Field(
+        default_factory=RunSettings,
+        description="The values it changes, for the line clients show in the chat",
+    )
+
+
 class UserMessageRequest(BaseModel):
     content: StoredText = Field(..., description="Message content from the user")
     attachment_ids: list[str] = Field(
         default_factory=list,
         max_length=MAX_ATTACHMENTS_PER_MESSAGE,
         description="IDs of previously uploaded attachments to send with this message",
+    )
+    run_with: Optional[RunWith] = Field(
+        default=None,
+        description=(
+            "Only the settings to change. Read by sessions whose session_config "
+            "has takes_run_with; the others need a control message"
+        ),
     )
 
 

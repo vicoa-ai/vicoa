@@ -24,7 +24,7 @@ import { getMessageStore } from '@/lib/message-store';
 import { isAwaitingFirstReply, resumeForSentMessage } from '@/lib/first-send';
 import { useMessageStoreEntry } from '@/lib/hooks/use-message-store-entry';
 import { useScheduledRetry } from '@/lib/hooks/use-retrying-load';
-import { useMessageStream, type MessageDelivery } from '@/lib/hooks/use-ws-stream';
+import { agentChanged, useMessageStream, type MessageDelivery } from '@/lib/hooks/use-ws-stream';
 import { getWsClient, type InstanceBody, type UpdatePayload } from '@/lib/ws-client';
 import { extractMessageOptions, formatTaskNotifications } from '@/components/ui/message-markdown-utils';
 import { cn } from '@/lib/utils';
@@ -38,6 +38,7 @@ import { FileLinkProvider } from '@/components/dashboard/file-link-context';
 import type { WorkspaceFileLink } from '@/lib/message-links';
 import {
   buildTranscriptItems,
+  itemAgentType,
   JumpToLatestButton,
   computeTranscriptPrompts,
   computeTranscriptSpacing,
@@ -130,14 +131,36 @@ import { messageSortKey, groupMessagesByDate } from '@/lib/message-grouping';
 import {
   AGENT_CATALOG_FALLBACK,
   agentById,
-  effortChoices,
-  familyEffortChoices,
-  pickerModels,
+  agentLabel,
+  loadPersistedSelection,
+  pickerAgent,
   runningSessionAgent,
   type CatalogAgent,
+  type PickerAgent,
 } from '@/lib/agent-catalog';
+import { providerSetupHref } from '@/lib/agent-availability';
+import { modesOf } from '@/lib/agent-modes';
+import { pickForOtherAgent, pickForRunningAgent, settingsForAgent } from '@/lib/agent-switch';
+import { machineAgents, machineCatalog } from '@/lib/machine-agents';
 import { buildModelControlMessage, buildEffortControlMessage, extractSessionConfigFromInstance, extractAcpControlsFromInstance, runningModelUnlisted } from '@/lib/session-config-utils';
-import { useMachineAgentModels } from '@/lib/hooks/use-machine-agent-models';
+import { NO_LISTS, useMachineAgentModels } from '@/lib/hooks/use-machine-agent-models';
+import {
+  agentsBefore,
+  loadPickedSettings,
+  pickedAfterRetrieve,
+  runWithFor,
+  runWithOf,
+  savePickedSettings,
+  settingsAfter,
+  settingsOnTheirWay,
+  sinceAgentSwitch,
+  takesRunWith,
+  type RunSettings,
+  type RunWith,
+} from '@/lib/run-with';
+import { isSettingControl, readSettingChanges } from '@/lib/setting-changes';
+import type { RunPick } from '@/components/dashboard/agent-model-picker';
+import type { SettingNames } from '@/components/dashboard/setting-change-line';
 
 // Git diff functionality moved to separate component
 
@@ -170,6 +193,12 @@ function sameRunParams(detail: AgentInstanceDetail): URLSearchParams {
   return query;
 }
 
+function hasOpenQuestion(messages: MessageResponse[]): boolean {
+  const last = newestBesidesSessionMessages(messages);
+  if (!last) return false;
+  return parseAskUserQuestionPayload(last) !== null || extractMessageOptions(last.content || '').options.length > 0;
+}
+
 /** Legacy remote-session marker: headless spawns used to open with a
  *  "You are starting a coding session" prompt. Dropped June 2026, so this only
  *  still identifies sessions started before then. */
@@ -195,15 +224,19 @@ function hasRemoteSessionStartMessage(messages: MessageResponse[]): boolean {
 function buildOptimisticUserMetadata(
   attachments: ChatUploadedAttachment[],
   queued: boolean,
+  runWith: RunWith | null,
 ): Record<string, unknown> | null {
-  if (attachments.length === 0 && !queued) return null;
+  if (attachments.length === 0 && !queued && !runWith) return null;
   return {
     ...(attachments.length > 0 ? { attachments } : {}),
+    ...(runWith ? { run_with: runWith } : {}),
     ...(queued ? { queue: { status: 'queued' as const } } : {}),
   };
 }
 
 type ChatItem = TranscriptItem;
+
+const NO_SETTINGS: RunSettings = {};
 
 const USER_SENDER_TYPES = new Set(['user', 'human', 'USER', 'HUMAN']);
 
@@ -352,12 +385,11 @@ export function ChatView({
   // apply changes optimistically here instead of waiting for an echo.
   const [acpModel, setAcpModel] = useState<string | null>(null);
   const [acpMode, setAcpMode] = useState<string | null>(null);
-  const machineModelLists = useMachineAgentModels(
-    dashboardContext.api,
-    isOwner && instance?.machine_id && runningModelUnlisted(instance, confirmedModel ?? acpModel)
-      ? instance.machine_id
-      : null,
-  );
+  const [pickedSettings, setPickedSettings] = useState<RunSettings>({});
+  const pickSettings = useCallback((picked: RunSettings) => {
+    setPickedSettings(picked);
+    savePickedSettings(instanceId, picked);
+  }, [instanceId]);
   // Whether this session was started with an initial prompt (set by the
   // new-session flow via sessionStorage). true → show the "Starting your
   // session" loader while empty; false/unknown → the idle "Session ready" card.
@@ -622,12 +654,7 @@ export function ChatView({
     // Review state is the owner's: someone the session is shared with only
     // looked, and must not clear the owner's dot for them.
     if (snapshot.instance.is_owner === false) return;
-    const lastMessage = newestBesidesSessionMessages(snapshot?.messages ?? []);
-    if (lastMessage) {
-      const hasAskUserQuestion = Boolean(parseAskUserQuestionPayload(lastMessage));
-      const hasOptions = extractMessageOptions(lastMessage.content || '').options.length > 0;
-      if (hasAskUserQuestion || hasOptions) return;
-    }
+    if (hasOpenQuestion(snapshot.messages)) return;
     // Optimistic local flip (sidebar row + cached message-store snapshot), then
     // persist. Fire-and-forget: the page is unmounting, nothing awaits it.
     updateInstanceStatus(leavingId, 'REVIEWED');
@@ -674,6 +701,13 @@ export function ChatView({
       // The session confirmed the pick, so the optimistic value can go.
       const { currentMode } = extractAcpControlsFromInstance({ session_config: body.session_config });
       setAcpMode((picked) => (picked === currentMode ? null : picked));
+    }
+    const shown = getMessageStore().getSnapshot(instanceId)?.instance;
+    if (shown && agentChanged(shown, { agent_type_id: body.user_agent_id })) {
+      const agent = patch.session_config?.agent;
+      patch.agent_type_id = body.user_agent_id;
+      if (typeof agent === 'string') patch.agent_type_name = agentLabel(agent);
+      void refetchDetailRef.current?.();
     }
     if (Object.keys(patch).length > 0) getMessageStore().patchInstance(instanceId, patch);
   }, [instanceId]);
@@ -1060,8 +1094,12 @@ export function ChatView({
     await load;
   }, [instanceId]);
 
-  const postMessageToInstance = useCallback(async (messageContent: string, attachmentIds: string[] = []) => {
-    const echo = await postInstanceMessage(instanceId, messageContent, attachmentIds);
+  const postMessageToInstance = useCallback(async (
+    messageContent: string,
+    attachmentIds: string[] = [],
+    runWith: RunWith | null = null,
+  ) => {
+    const echo = await postInstanceMessage(instanceId, messageContent, attachmentIds, runWith);
 
     if (!isStreamConnected) {
       await fetchInstanceDetail();
@@ -1083,7 +1121,12 @@ export function ChatView({
     });
   }, [setFollowBottom, stickToBottomNow]);
 
-  const addOptimisticUserMessage = useCallback((content: string, attachments: ChatUploadedAttachment[] = [], queued = false): string => {
+  const addOptimisticUserMessage = useCallback((
+    content: string,
+    attachments: ChatUploadedAttachment[] = [],
+    queued = false,
+    runWith: RunWith | null = null,
+  ): string => {
     const optimisticId = `optimistic-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const optimisticMessage: MessageResponse = {
       id: optimisticId,
@@ -1091,7 +1134,7 @@ export function ChatView({
       sender_type: 'user',
       created_at: new Date().toISOString(),
       requires_user_input: false,
-      message_metadata: buildOptimisticUserMetadata(attachments, queued),
+      message_metadata: buildOptimisticUserMetadata(attachments, queued, runWith),
     };
     optimisticIdsRef.current = [...optimisticIdsRef.current, optimisticId];
     // Flagged optimistic in the store: a background hydrate preserves it and
@@ -1130,11 +1173,20 @@ export function ChatView({
 
   const onSentRef = useRef(onSent);
   onSentRef.current = onSent;
-  const sendMessage = useCallback(async (messageContent: string, attachments: ChatUploadedAttachment[] = []) => {
+  const nextRunWithRef = useRef<RunWith | null>(null);
+  const switchWaitsForAnswerRef = useRef(false);
+  const pickedSettingsRef = useRef(pickedSettings);
+  pickedSettingsRef.current = pickedSettings;
+  const deliverMessage = useCallback(async (
+    messageContent: string,
+    attachments: ChatUploadedAttachment[],
+    runWith: RunWith | null,
+  ) => {
     if ((!messageContent && attachments.length === 0) || isSending) return;
     onSentRef.current?.();
     // Read before the POST: a send to a stopped session resumes it afterwards.
     const resumeTarget = resumeOnSendRef.current;
+    const pickedAtSend = pickedSettingsRef.current;
 
     // Guess where the optimistic row goes for the instant render: the backend
     // stamps a user message `queued` iff the instance was ACTIVE when it arrived
@@ -1147,10 +1199,11 @@ export function ChatView({
     setIsSending(true);
     setIsAgentThinking(true);
 
-    const optimisticId = addOptimisticUserMessage(messageContent, attachments, willQueue);
+    const optimisticId = addOptimisticUserMessage(messageContent, attachments, willQueue, runWith);
 
     try {
-      const echo = await postMessageToInstance(messageContent, attachments.map(a => a.id));
+      const echo = await postMessageToInstance(messageContent, attachments.map(a => a.id), runWith);
+      if (runWith && pickedSettingsRef.current === pickedAtSend) pickSettings({});
       // The POST response carries the backend's real queue decision for THIS
       // message. If the guess above missed — the agent flipped ACTIVE/idle in
       // the round-trip before its status echo landed — restamp the optimistic
@@ -1163,7 +1216,7 @@ export function ChatView({
         getMessageStore().patchMetadata(
           instanceId,
           optimisticId,
-          buildOptimisticUserMetadata(attachments, actuallyQueued),
+          buildOptimisticUserMetadata(attachments, actuallyQueued, runWith),
         );
         // Corrected down into the transcript — re-arm follow so it lands in view
         // like a direct send would (the queued branch had skipped the scroll).
@@ -1186,13 +1239,26 @@ export function ChatView({
     } finally {
       setIsSending(false);
     }
-  }, [isSending, instanceId, postMessageToInstance, addOptimisticUserMessage, removeOptimisticMessage, followOwnSend, resumeAfterSend]);
+  }, [isSending, instanceId, postMessageToInstance, addOptimisticUserMessage, removeOptimisticMessage, followOwnSend, resumeAfterSend, pickSettings]);
+
+  const sendMessage = useCallback((messageContent: string, attachments: ChatUploadedAttachment[] = []) => {
+    void deliverMessage(messageContent, attachments, switchWaitsForAnswerRef.current ? null : nextRunWithRef.current);
+  }, [deliverMessage]);
+
+  const handleRetrieveQueued = useCallback((messageId: string) => {
+    const message = getMessageStore().getSnapshot(instanceId)?.messages.find(({ id }) => id === messageId);
+    const asked = message ? runWithOf(message) : null;
+    if (!asked) return;
+    pickSettings(pickedAfterRetrieve(asked, pickedSettingsRef.current));
+  }, [instanceId, pickSettings]);
 
   // Memoised like the other MessageItem callbacks: a fresh function here
   // defeated MessageItem's memo and re-rendered every row on every page render.
+  // An answer starts no turn, so it leaves the picked settings for the message
+  // that does.
   const handleOptionClick = useCallback((option: string) => {
-    sendMessage(option);
-  }, [sendMessage]);
+    void deliverMessage(option, [], null);
+  }, [deliverMessage]);
 
   const handleAskUserQuestionSubmit = useCallback((payload: AskUserQuestionSubmitPayload) => {
     console.debug('[AskUserQuestion] Submit payload', {
@@ -1231,6 +1297,8 @@ export function ChatView({
     })();
   }, [postMessageToInstance, addOptimisticUserMessage, removeOptimisticMessage]);
 
+  const runningSettingsRef = useRef<{ model?: string | null; effort?: string | null; mode?: string | null }>({});
+
   const handlePermissionModeSelect = useCallback((mode: PermissionModeValue) => {
     if (pendingPermissionMode === mode) {
       return;
@@ -1241,7 +1309,7 @@ export function ChatView({
 
     setPermissionModeError(null);
     setPendingPermissionMode(mode);
-    postMessageToInstance(buildPermissionModeRequestMessage(mode)).catch(err => {
+    postMessageToInstance(buildPermissionModeRequestMessage(mode, undefined, runningSettingsRef.current.mode)).catch(err => {
       console.error('Failed to update permission mode:', err);
       setPendingPermissionMode(prev => (prev === mode ? null : prev));
       setPermissionModeError("Couldn't update permission mode. Please try again.");
@@ -1258,7 +1326,7 @@ export function ChatView({
 
     setPendingOpencodeAgentMode(mode);
     setOpencodeAgentMode(mode);
-    postMessageToInstance(buildAgentTypeControlMessage(mode))
+    postMessageToInstance(buildAgentTypeControlMessage(mode, runningSettingsRef.current.mode))
       .then(() => {
         setPendingOpencodeAgentMode(prev => (prev === mode ? null : prev));
       })
@@ -1271,7 +1339,7 @@ export function ChatView({
   const handleModelChange = useCallback((modelId: string) => {
     const prev = pendingModel;
     setPendingModel(modelId);
-    postMessageToInstance(buildModelControlMessage(modelId)).catch((err) => {
+    postMessageToInstance(buildModelControlMessage(modelId, runningSettingsRef.current.model)).catch((err) => {
       console.error('Failed to update model:', err);
       setPendingModel(prev);
     });
@@ -1280,7 +1348,7 @@ export function ChatView({
   const handleEffortChange = useCallback((effortId: string) => {
     const prev = pendingEffort;
     setPendingEffort(effortId);
-    postMessageToInstance(buildEffortControlMessage(effortId)).catch((err) => {
+    postMessageToInstance(buildEffortControlMessage(effortId, runningSettingsRef.current.effort)).catch((err) => {
       console.error('Failed to update effort:', err);
       setPendingEffort(prev);
     });
@@ -1293,7 +1361,7 @@ export function ChatView({
   // immediately, send the control message, revert only on failure.
   const handleAcpModelChange = useCallback((modelId: string) => {
     setAcpModel(modelId);
-    postMessageToInstance(buildModelControlMessage(modelId)).catch((err) => {
+    postMessageToInstance(buildModelControlMessage(modelId, runningSettingsRef.current.model)).catch((err) => {
       console.error('Failed to update model:', err);
       setAcpModel(null);
     });
@@ -1301,7 +1369,7 @@ export function ChatView({
 
   const handleAcpModeChange = useCallback((modeId: string, label?: string) => {
     setAcpMode(modeId);
-    postMessageToInstance(buildPermissionModeRequestMessage(modeId, label)).catch((err) => {
+    postMessageToInstance(buildPermissionModeRequestMessage(modeId, label, runningSettingsRef.current.mode)).catch((err) => {
       console.error('Failed to update mode:', err);
       setAcpMode(null);
     });
@@ -1527,6 +1595,46 @@ export function ChatView({
     [queueProgressAt],
   );
 
+  const sessionTakesRunWith = takesRunWith(instance);
+  const sentSettings = useMemo(
+    () => settingsOnTheirWay(allMessages.filter((m) => !isDrainedQueued(m))),
+    [allMessages, isDrainedQueued],
+  );
+  const runningAgentId = commandAgentId(instance?.session_config?.agent, instance?.agent_type_name);
+  const arrivingAgent = sentSettings.agent && sentSettings.agent !== runningAgentId ? sentSettings.agent : null;
+  const sentToRunning = arrivingAgent ? NO_SETTINGS : sentSettings;
+  const switchedModel = sessionTakesRunWith ? (sentToRunning.model ?? null) : confirmedModel;
+  const switchedAcpModel = sessionTakesRunWith ? (sentToRunning.model ?? null) : acpModel;
+  const canSwitchAgent = sessionTakesRunWith && isOwner && !isStoredCopy && !!machine;
+  const machineModelLists = useMachineAgentModels(
+    dashboardContext.api,
+    isOwner &&
+      instance?.machine_id &&
+      (canSwitchAgent || runningModelUnlisted(instance, switchedModel ?? switchedAcpModel))
+      ? instance.machine_id
+      : null,
+  );
+  const sessionCatalog = useMemo(
+    () => machineCatalog(AGENT_CATALOG_FALLBACK, machine ?? null, machineModelLists ?? NO_LISTS),
+    [machine, machineModelLists],
+  );
+  const offeredAgents = useMemo(
+    () => (canSwitchAgent ? machineAgents(AGENT_CATALOG_FALLBACK, sessionCatalog, machine ?? null) : null),
+    [canSwitchAgent, sessionCatalog, machine],
+  );
+  const ranBefore = useMemo(() => agentsBefore(allMessages), [allMessages]);
+  const lastUsedConfigs = useMemo(() => loadPersistedSelection().perAgent, []);
+
+  // A model or effort picked for one agent means nothing to the next.
+  const agentAfterSent = sentSettings.agent ?? runningAgentId;
+  const pickedForRef = useRef({ instanceId, agent: agentAfterSent });
+  useEffect(() => {
+    const before = pickedForRef.current;
+    pickedForRef.current = { instanceId, agent: agentAfterSent };
+    if (before.instanceId !== instanceId || !before.agent || before.agent === agentAfterSent) return;
+    if (!pickedSettingsRef.current.agent) pickSettings(NO_SETTINGS);
+  }, [instanceId, agentAfterSent, pickSettings]);
+
   // Who wrote a user message — only once more than one person has written
   // here (§8.2), so a solo session renders exactly as before (null).
   const participants = instance?.participants;
@@ -1562,6 +1670,7 @@ export function ChatView({
         const sent = sessionMessageOf(m);
         const { content } = extractMessageOptions(sent ? sessionMessageLine(sent) : m.content);
         const text = formatTaskNotifications(stripPermissionModeCommandTokens(content) || content) || m.content;
+        const asked = runWithOf(m)?.agent;
         // Optimistic rows have no backend id yet, so cancel/retrieve can't reach
         // the server until the echo swaps in the real id — flagged so the row's
         // actions stay disabled for that sub-second round-trip.
@@ -1574,9 +1683,10 @@ export function ChatView({
           // never reaches the transcript's bylines until consumed).
           author: authorOf?.(m) ?? null,
           fromSessionTitle: sent ? sent.title || 'Another session' : null,
+          forAgent: asked && asked !== runningAgentId ? { id: asked, label: agentLabel(asked, sessionCatalog) } : null,
         };
       });
-  }, [allMessages, isDrainedQueued, authorOf, isStoredCopy]);
+  }, [allMessages, isDrainedQueued, authorOf, isStoredCopy, runningAgentId, sessionCatalog]);
 
   // The transcript hides messages still living in the queue: genuinely pending
   // `queued` ones (shown in the stack above) and `cancelled` ones (removing
@@ -1587,13 +1697,13 @@ export function ChatView({
       if (!USER_SENDER_TYPES.has(m.sender_type)) return true;
       const status = parseQueuePayload(m)?.status;
       if (status === 'cancelled') return false;
-      // A Stop or an AskUserQuestion answer is an action the user already
-      // took, not pending input. It's stamped `queued` purely because it
+      // A Stop, an AskUserQuestion answer or a changed setting is an action the
+      // user already took, not pending input. It's stamped `queued` purely because it
       // lands mid-turn, but it is never surfaced in the queued-messages bar
       // either (that drops every control token), so honouring the stamp here
       // hid it entirely until the *next* message drained the queue: the
       // answer read as never given, the Stop as sent then (`isActionRecord`).
-      if (isActionRecord(m.content || '')) return true;
+      if (isActionRecord(m.content || '') || isSettingControl(m)) return true;
       if (isPendingQueueStatus(status)) return isDrainedQueued(m);
       return true;
     });
@@ -1681,10 +1791,11 @@ export function ChatView({
       // closure predates the pages just loaded, and the shared ordering is
       // what the transcript itself renders from.
       const messages = orderTranscriptMessages(getMessageStore().getSnapshot(instanceId)?.messages ?? []);
+      const { agents } = readSettingChanges(messages);
       const { text, messageCount, omittedCount } = buildForkTranscript({
         messages,
         boundaryMessageId: message.id,
-        agentType: resolveAgentType(detail.agent_type_name || undefined),
+        agentTypeOf: ({ id }) => resolveAgentType(agents.get(id) ?? (detail.agent_type_name || undefined)),
         sourceTitle: detail.name,
         sourceDirectory: toAbsolutePath(detail.project, detail.home_dir),
       });
@@ -1769,7 +1880,7 @@ export function ChatView({
   );
   const turnFiles = useMemo(
     () =>
-      computeTurnFiles(unfoldedItems, turnFolds, resolveAgentType(instance?.agent_type_name || undefined), {
+      computeTurnFiles(unfoldedItems, turnFolds, (item) => itemAgentType(item, instance?.agent_type_name), {
         cwd: instance?.project ?? null,
         homeDir: instance?.home_dir ?? null,
       }),
@@ -1843,12 +1954,12 @@ export function ChatView({
     const needle = findNeedle.toLowerCase();
     const opened = new Set<string>();
     if (!findOpen || !needle || turnFolds.length === 0) return opened;
-    const itemsAgentType = resolveAgentType(instance?.agent_type_name || undefined);
+    const agentTypeName = instance?.agent_type_name;
     const byKey = new Map(unfoldedItems.map((item) => [item.key, item]));
     for (const fold of turnFolds) {
       const hit = fold.hiddenKeys.some((key) => {
         const item = byKey.get(key);
-        return !!item && getChatItemSearchText(item, itemsAgentType).toLowerCase().includes(needle);
+        return !!item && getChatItemSearchText(item, itemAgentType(item, agentTypeName)).toLowerCase().includes(needle);
       });
       if (hit) opened.add(fold.key);
     }
@@ -1880,10 +1991,10 @@ export function ChatView({
   const findMatches = useMemo(() => {
     const needle = findNeedle.toLowerCase();
     if (!findOpen || !needle) return [] as number[];
-    const itemsAgentType = resolveAgentType(instance?.agent_type_name || undefined);
+    const agentTypeName = instance?.agent_type_name;
     const hits: number[] = [];
     chatItems.forEach((item, index) => {
-      if (getChatItemSearchText(item, itemsAgentType).toLowerCase().includes(needle)) {
+      if (getChatItemSearchText(item, itemAgentType(item, agentTypeName)).toLowerCase().includes(needle)) {
         hits.push(index);
       }
     });
@@ -2124,6 +2235,7 @@ export function ChatView({
     setInitialPermissionMode(null);
     setAcpModel(null);
     setAcpMode(null);
+    setPickedSettings(loadPickedSettings(instanceId));
     // Read the new-session hint (kept, not consumed, so a refresh while still
     // empty stays consistent). Absent → null → idle "Session ready".
     try {
@@ -2133,6 +2245,26 @@ export function ChatView({
       setInitialPromptHint(null);
     }
   }, [instanceId]);
+
+  // The scan below only sets what it finds, so clear what the previous agent left.
+  const scannedAgentRef = useRef({ instanceId, agent: runningAgentId });
+  useEffect(() => {
+    const before = scannedAgentRef.current;
+    scannedAgentRef.current = { instanceId, agent: runningAgentId };
+    if (before.instanceId !== instanceId || !before.agent || before.agent === runningAgentId) return;
+    setInitialPermissionMode(null);
+    setPermissionMode(null);
+    setPendingPermissionMode(null);
+    setOpencodeAgentMode(null);
+    setPendingOpencodeAgentMode(null);
+    setThinkingSettingEnabled(null);
+    setConfirmedModel(null);
+    setPendingModel(null);
+    setConfirmedEffort(null);
+    setPendingEffort(null);
+    setAcpModel(null);
+    setAcpMode(null);
+  }, [instanceId, runningAgentId]);
 
   // Full backwards scan of every message — kept on a deliberately narrow dep
   // set so a streaming burst (instance.messages identity flips per WS frame)
@@ -2144,41 +2276,42 @@ export function ChatView({
   const oldestMessageId = instance?.messages?.[0]?.id ?? null;
   useEffect(() => {
     if (!instance?.messages?.length) return;
+    const ownMessages = sinceAgentSwitch(instance.messages, runningAgentId);
     if (!initialPermissionMode) {
-      const initialMode = findInitialPermissionMode(instance.messages);
+      const initialMode = findInitialPermissionMode(ownMessages);
       if (initialMode) {
         setInitialPermissionMode(initialMode);
       } else if (hasRemoteSessionStartMessage(instance.messages)) {
         setInitialPermissionMode('bypassPermissions');
       }
     }
-    const latestMode = findLatestPermissionMode(instance.messages);
+    const latestMode = findLatestPermissionMode(ownMessages);
     if (latestMode) {
       setPermissionMode(prev => (prev === latestMode ? prev : latestMode));
       setPendingPermissionMode(prev => (prev === latestMode ? null : prev));
     }
-    const latestThinking = findLatestThinkingSetting(instance.messages);
+    const latestThinking = findLatestThinkingSetting(ownMessages);
     if (latestThinking !== null) {
       setThinkingSettingEnabled(prev => (prev === latestThinking ? prev : latestThinking));
     }
-    const latestAgentMode = findLatestAgentMode(instance.messages);
+    const latestAgentMode = findLatestAgentMode(ownMessages);
     if (latestAgentMode) {
       setOpencodeAgentMode(prev => (prev === latestAgentMode ? prev : latestAgentMode));
       setPendingOpencodeAgentMode(prev => (prev === latestAgentMode ? null : prev));
     }
-    const latestModel = findLatestModel(instance.messages);
+    const latestModel = findLatestModel(ownMessages);
     if (latestModel) {
       setConfirmedModel(prev => (prev === latestModel ? prev : latestModel));
       setPendingModel(prev => (prev === latestModel ? null : prev));
     }
-    const latestEffort = findLatestEffort(instance.messages);
+    const latestEffort = findLatestEffort(ownMessages);
     if (latestEffort) {
       setConfirmedEffort(prev => (prev === latestEffort ? prev : latestEffort));
       setPendingEffort(prev => (prev === latestEffort ? null : prev));
     }
     // `instance?.messages` is intentionally NOT a dep — see comment above.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [instance?.id, oldestMessageId, isStoredCopy, initialPermissionMode]);
+  }, [instance?.id, oldestMessageId, isStoredCopy, initialPermissionMode, runningAgentId]);
 
   useEffect(() => {
     if (pendingPermissionTimer.current) {
@@ -2350,14 +2483,13 @@ export function ChatView({
   // the *static* catalog entry, so a machine-only slug correctly gets the
   // common set of efforts/permission modes and nothing model-specific.
   const nativeLive = canShowSessionConfig ? extractAcpControlsFromInstance(instance) : null;
-  const sessionEffortLabel = 'Effort';
 
   const codexReportsModes = isCodexAgent && !!nativeLive?.modes.length;
   const sessionPermissionModes = (() => {
     if (codexReportsModes) return nativeLive?.modes;
     const modes = sessionCatalogAgent?.permission_modes;
     if (!modes?.length) return undefined;
-    const activeModelId = confirmedModel ?? sessionConfigSnapshot.model;
+    const activeModelId = switchedModel ?? sessionConfigSnapshot.model;
     const activeModel = sessionCatalogAgent?.models?.find((m) => m.id === activeModelId);
     const optIns = new Set(activeModel?.permission_modes ?? []);
     const filtered = modes.filter((m) => !m.opt_in || optIns.has(m.id));
@@ -2391,29 +2523,18 @@ export function ChatView({
   // there yet, so the gear shows immediately (these agents are all in the
   // catalog) instead of only after the wrapper's first session_config PATCH.
   const isAcpAgent = !isClaudeCodeAgent && !isCodexAgent && !isOpencodeAgent;
-  // `session_config.agent` is the catalog id the daemon was spawned with, so it
-  // is authoritative; `agent_type_name` is the user-editable UserAgent row name
-  // and only a fallback for rows that predate session_config. Deriving the id
-  // from the name alone silently missed every agent whose display name isn't
-  // its id — "Oh My Pi" normalized to `ohmypi`, "Gemini CLI" to `geminicli` —
-  // which left those sessions with no catalog entry, so the gear showed no
-  // permission modes and defaulted the model chip to whichever model happened
-  // to sort first.
-  const configuredAgentId =
-    typeof instance.session_config?.agent === 'string' ? instance.session_config.agent.trim().toLowerCase() : '';
-  const rawAgentId = configuredAgentId || (instance.agent_type_name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
   // Steer (deliver a queued message into the running turn) is a per-agent
   // capability: Codex, Claude Code and pi/omp have a mid-turn primitive; ACP
   // agents and OpenCode only queue. Read from the static catalog entry — the
   // capability is fixed per agent, not per machine.
-  const canSteer = agentById(AGENT_CATALOG_FALLBACK, rawAgentId)?.supports_steer === true;
+  const canSteer = agentById(AGENT_CATALOG_FALLBACK, runningAgentId)?.supports_steer === true;
   const acpLive = isAcpAgent ? extractAcpControlsFromInstance(instance) : null;
-  const acpCatalogAgent = isAcpAgent ? agentById(AGENT_CATALOG_FALLBACK, rawAgentId) : undefined;
+  const acpCatalogAgent = isAcpAgent ? agentById(AGENT_CATALOG_FALLBACK, runningAgentId) : undefined;
   const acpStaticModes = acpCatalogAgent?.permission_modes ?? acpCatalogAgent?.modes ?? [];
   const sessionRunningModel = canShowSessionConfig
-    ? (confirmedModel ?? sessionConfigSnapshot.model ?? nativeLive?.currentModel ?? null)
-    : (acpModel ?? acpLive?.currentModel ?? null);
-  const gearAgentId = isAcpAgent ? rawAgentId : agentType;
+    ? (switchedModel ?? sessionConfigSnapshot.model ?? nativeLive?.currentModel ?? null)
+    : (switchedAcpModel ?? acpLive?.currentModel ?? null);
+  const gearAgentId = isAcpAgent ? runningAgentId : agentType;
   const gearAgentDef: CatalogAgent | undefined = runningSessionAgent(
     AGENT_CATALOG_FALLBACK,
     gearAgentId,
@@ -2432,41 +2553,8 @@ export function ChatView({
   // Gear shows for the catalog-driven big-3 and for ACP agents with controls;
   // SessionConfigDropdown self-hides when handed nothing.
   const showGear = canShowSessionConfig || acpHasControls;
-  // Non-claude/codex agents (opencode + ACP) get the single-column scrollable
-  // model list — their model lists can be long or have long ids.
-  const singleColumnModels = !(isClaudeCodeAgent || isCodexAgent);
-
-  // Resolved config-dropdown inputs. ACP agents apply changes optimistically
-  // (handleAcp*) and show no pending spinner — their raw ids never echo back
-  // through the claude/codex confirm path. Big-3 keep the echo-driven pending.
-  const gearCurrentModel = canShowSessionConfig
-    ? (sessionRunningModel ?? undefined)
-    : (sessionRunningModel ?? acpDefaultModel);
-  const gearModels = (canShowSessionConfig || isAcpAgent) && gearAgentDef?.models?.length
-    ? pickerModels(gearAgentDef, gearCurrentModel ?? undefined)
-    : undefined;
-  const gearPendingModel = isAcpAgent ? null : pendingModel;
-  const gearOnModelChange = isAcpAgent ? handleAcpModelChange : (canShowSessionConfig ? handleModelChange : undefined);
-
-  // Effort: the running model's own efforts when the session reported them,
-  // else the catalog's list for the agent. Where the effort is part of the
-  // model id (Antigravity), the chip switches between the model's ids instead.
-  const gearModelDef = gearAgentDef?.models?.find((m) => m.id === gearCurrentModel);
-  const gearFamilyEfforts = gearAgentDef ? familyEffortChoices(gearAgentDef, gearCurrentModel ?? undefined) : [];
-  const gearEffortsFromModelIds = gearFamilyEfforts.length > 0;
-  const gearEfforts = gearEffortsFromModelIds
-    ? gearFamilyEfforts.map((e) => ({ id: e.modelId, label: e.label }))
-    : (gearAgentDef ? effortChoices(gearAgentDef, gearModelDef) : []).map((e) => ({ id: e.id, label: e.label }));
-  const gearCurrentEffort = gearEffortsFromModelIds
-    ? (gearCurrentModel ?? null)
-    : (confirmedEffort ?? sessionConfigSnapshot.effort);
-  const gearPendingEffort = gearEffortsFromModelIds ? gearPendingModel : pendingEffort;
-  const gearOnEffortChange = gearEfforts.length === 0
-    ? undefined
-    : gearEffortsFromModelIds ? gearOnModelChange : handleEffortChange;
-
   const gearPermissionModes = canShowSessionConfig ? sessionPermissionModes : (acpModes.length > 0 ? acpModes : undefined);
-  // Same fallback shape as gearCurrentModel: the message scan is authoritative
+  // Same fallback shape as the running model: the message scan is authoritative
   // for live switches, but a session that never emitted a permission-mode
   // control message (every headless spawn — the mode rides session_config, not
   // the transcript) would otherwise render "—" instead of what it's running.
@@ -2484,6 +2572,86 @@ export function ChatView({
     : isAcpAgent
       ? (acpModes.length > 0 ? (mode: string) => handleAcpModeChange(mode) : undefined)
       : ((isClaudeCodeAgent || isCodexAgent) ? handlePermissionModeSelect : undefined);
+
+  // What the session runs with now, counting messages on their way to it.
+  const running: RunSettings = {
+    agent: runningAgentId,
+    model: (canShowSessionConfig ? sessionRunningModel : (sessionRunningModel ?? acpDefaultModel)) ?? undefined,
+    effort: (sessionTakesRunWith ? sentToRunning.effort : confirmedEffort) ?? sessionConfigSnapshot.effort ?? undefined,
+    mode: (isOpencodeAgent ? (shownOpencodeMode ?? 'build') : gearCurrentPermissionMode) ?? undefined,
+  };
+  runningSettingsRef.current = running;
+
+  const agentDef = (id: string | undefined) =>
+    id === runningAgentId ? gearAgentDef : id ? agentById(sessionCatalog, id) : undefined;
+  const afterSent = settingsAfter(running, sentSettings);
+  const picksOtherAgent = !!pickedSettings.agent && pickedSettings.agent !== afterSent.agent;
+  // What the message written now will run with: `afterSent`, or what was picked for it.
+  const next = picksOtherAgent
+    ? pickedSettings
+    : pickForRunningAgent(afterSent, pickedSettings, agentDef(afterSent.agent));
+  nextRunWithRef.current = sessionTakesRunWith ? runWithFor(next, running, sentSettings) : null;
+  const staysWithAgent = next.agent === runningAgentId;
+  const runPending = !sessionTakesRunWith && !isAcpAgent && !!(pendingModel ?? pendingEffort);
+  const runOf = (settings: RunSettings & { agent: string }): PickerAgent => {
+    const agent = agentDef(settings.agent);
+    const label = agentLabel(settings.agent, sessionCatalog);
+    if (!agent) return { id: settings.agent, label, models: [], model: null, efforts: [], effort: null };
+    return pickerAgent(agent, settings, { offerDefaultEffort: settings.agent !== runningAgentId });
+  };
+  const settingsOf = (agentId: string) =>
+    settingsForAgent(agentId, {
+      catalog: sessionCatalog,
+      listsSettled: machineModelLists !== null,
+      left: ranBefore.get(agentId),
+      lastUsed: lastUsedConfigs[agentId],
+      switchingFrom: afterSent,
+    });
+  const nextAgent = !staysWithAgent
+    ? runOf({ ...next, agent: next.agent ?? runningAgentId })
+    : gearAgentDef && (canShowSessionConfig || isAcpAgent)
+      ? pickerAgent(
+          gearAgentDef,
+          sessionTakesRunWith
+            ? next
+            : { model: (isAcpAgent ? null : pendingModel) ?? running.model, effort: pendingEffort ?? running.effort },
+        )
+      : null;
+  const stayingAgent = afterSent.agent ?? runningAgentId;
+  const pickableIds = offeredAgents?.installed.map(({ id }) => id);
+  if (pickableIds && !pickableIds.includes(stayingAgent)) pickableIds.unshift(stayingAgent);
+  const pickableAgents = pickableIds?.map((id) => {
+    if (id === nextAgent?.id) return nextAgent;
+    return runOf({ ...(id === stayingAgent ? afterSent : settingsOf(id)), agent: id });
+  });
+  const handlePickRun = ({ agentId, model, effort }: RunPick) => {
+    const pick = { ...(model ? { model } : {}), ...(effort !== undefined ? { effort } : {}) };
+    if (!sessionTakesRunWith) {
+      if (model && model !== running.model) (isAcpAgent ? handleAcpModelChange : handleModelChange)(model);
+      if (effort && effort !== running.effort) handleEffortChange(effort);
+      return;
+    }
+    if (agentId !== stayingAgent) {
+      pickSettings(pickForOtherAgent(agentId === next.agent ? next : settingsOf(agentId), pick, agentDef(agentId)));
+      return;
+    }
+    const picked = { ...(picksOtherAgent ? NO_SETTINGS : pickedSettings), ...pick };
+    delete picked.agent;
+    delete picked.mode;
+    if (picked.model === afterSent.model) delete picked.model;
+    if (picked.effort === afterSent.effort) delete picked.effort;
+    pickSettings(picked);
+  };
+  switchWaitsForAnswerRef.current = next.agent !== afterSent.agent && hasOpenQuestion(orderedVisibleMessages);
+
+  const nextModes = staysWithAgent ? [] : modesOf(agentDef(next.agent), next.model).map(({ id, label }) => ({ value: id, label }));
+  // Once its message is sent, only the new agent itself can change its mode.
+  const pickMode = picksOtherAgent ? (mode: string) => pickSettings({ ...pickedSettings, mode }) : undefined;
+
+  const settingNames = (agent: string | undefined): SettingNames =>
+    agent && agent !== runningAgentId && agent !== instance.agent_type_name
+      ? { agent: agentById(sessionCatalog, agent) }
+      : { agent: gearAgentDef, modes: isOpencodeAgent ? sessionOpencodeModes : gearPermissionModes };
 
   const canAnswer = canPrompt && !isStoredCopy;
   // The actions at the right of the chat's title row, the workspace strip
@@ -2784,6 +2952,8 @@ export function ChatView({
                 forkingMessageId={forkingMessageId}
                 turnCopyText={turnCopyText}
                 turnFiles={turnFiles}
+                settingNames={settingNames}
+                startingAgent={agentGone ? null : arrivingAgent}
                 spacing={rowSpacing.get(item.key)}
                 arrived={arrivedRows.has(item.key)}
                 bylines={bylines}
@@ -2949,32 +3119,33 @@ export function ChatView({
                 canSendMessage={canSendMessage}
                 onSendMessage={sendMessage}
                 isSending={isSending}
-                permissionMode={gearCurrentPermissionMode}
-                pendingPermissionMode={gearPendingPermissionMode}
-                onPermissionModeChange={isOwner ? gearOnPermissionModeChange : undefined}
-                sessionPermissionModes={gearPermissionModes}
-                showControlSettings={showGear}
+                permissionMode={staysWithAgent ? gearCurrentPermissionMode : next.mode}
+                pendingPermissionMode={staysWithAgent ? gearPendingPermissionMode : null}
+                onPermissionModeChange={staysWithAgent && isOwner ? gearOnPermissionModeChange : pickMode}
+                sessionPermissionModes={staysWithAgent ? gearPermissionModes : nextModes}
+                showControlSettings={showGear || !staysWithAgent}
                 // Someone else's session: what it runs shows, only the owner
                 // changes it. A stopped one has no agent to apply a change
                 // until a send resumes it, and the resume relaunches with the
                 // stored config.
-                controlSettingsReadOnly={!isOwner || resumeOnSend || isStoredCopy}
+                controlSettingsReadOnly={
+                  staysWithAgent ? !isOwner || resumeOnSend || isStoredCopy : !picksOtherAgent
+                }
                 onInterrupt={handleInterrupt}
                 agentActive={agentIsWorking && !isStoredCopy}
                 stopping={stopping}
                 instanceId={instanceId}
-                agentType={agentType}
-                commandAgent={commandAgentId(instance.session_config?.agent, instance.agent_type_name)}
-                agentLogoName={instance.agent_type_name}
-                usageProviderId={rawAgentId}
+                agentType={staysWithAgent ? agentType : resolveAgentType(next.agent)}
+                commandAgent={next.agent ?? runningAgentId}
+                usageProviderId={runningAgentId}
                 // `@` mentions list files on the session's machine — the owner's.
                 projectPath={isOwner ? toAbsolutePath(instance.project, instance.home_dir) : undefined}
                 machineId={instance.machine_id ?? null}
-                sessionOpencodeModes={isOpencodeAgent ? sessionOpencodeModes : undefined}
-                opencodeAgentMode={isOpencodeAgent ? shownOpencodeMode : null}
-                pendingOpencodeAgentMode={isOpencodeAgent ? pendingOpencodeAgentMode : null}
+                sessionOpencodeModes={staysWithAgent ? sessionOpencodeModes : nextModes}
+                opencodeAgentMode={staysWithAgent ? shownOpencodeMode : next.mode}
+                pendingOpencodeAgentMode={staysWithAgent ? pendingOpencodeAgentMode : null}
                 onOpencodeAgentModeChange={
-                  isOwner && isOpencodeAgent ? handleOpencodeAgentModeSelect : undefined
+                  !staysWithAgent ? pickMode : isOwner && isOpencodeAgent ? handleOpencodeAgentModeSelect : undefined
                 }
                 disabled={composerClosed}
                 placeholder={
@@ -2986,16 +3157,16 @@ export function ChatView({
                         ? "This session's agent isn't running. Only its owner can resume it."
                         : (chatLiveStateHint ?? undefined)
                 }
-                sessionModels={gearModels}
-                currentModel={gearCurrentModel}
-                pendingModel={gearPendingModel}
-                onModelChange={isOwner ? gearOnModelChange : undefined}
-                sessionEfforts={gearEfforts.length > 0 ? gearEfforts : undefined}
-                sessionEffortLabel={sessionEffortLabel}
-                currentEffort={gearCurrentEffort}
-                pendingEffort={gearPendingEffort}
-                onEffortChange={isOwner ? gearOnEffortChange : undefined}
-                singleColumnModels={singleColumnModels}
+                nextAgent={nextAgent}
+                agents={pickableAgents}
+                missingAgents={offeredAgents?.missing}
+                onSetUpAgent={(agentId) => router.push(providerSetupHref(agentId, instance.machine_id ?? null))}
+                onPickRun={isOwner ? handlePickRun : undefined}
+                runPending={runPending}
+                // Unlike the mode, a pick can wait for the message that
+                // resumes the session, if its agent reads it from there.
+                runReadOnly={!isOwner || isStoredCopy || (resumeOnSend && !sessionTakesRunWith)}
+                onRetrieveQueued={handleRetrieveQueued}
                 usage={instance.instance_metadata?.usage ?? null}
                 queuedItems={queuedItems}
                 canSteer={canSteer}

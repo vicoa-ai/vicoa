@@ -682,10 +682,6 @@ def create_spawn_request_endpoint(
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND, detail="Agent not found"
             )
-        # Provider is identity: a profile for another agent is not this
-        # session's agent, so neither its name nor its instructions follow.
-        if profile.agent != (request.agent or "claude"):
-            profile = None
 
     request_metadata = (
         dict(request.metadata) if isinstance(request.metadata, dict) else {}

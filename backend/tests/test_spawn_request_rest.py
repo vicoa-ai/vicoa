@@ -172,7 +172,7 @@ def test_someone_elses_agent_profile_is_not_found(owners: Owners) -> None:
         )
 
 
-def test_agent_profile_for_another_agent_does_not_follow(owners: Owners) -> None:
+def test_an_agent_profile_can_run_on_another_agent(owners: Owners) -> None:
     profile_id = _add_profile(owners.user_id, agent="codex")
 
     response = _spawn(
@@ -183,8 +183,8 @@ def test_agent_profile_for_another_agent_does_not_follow(owners: Owners) -> None
     )
 
     metadata, agent_profile_id = _stored(response.request_id)
-    assert "system_prompt" not in metadata
-    assert agent_profile_id is None
+    assert metadata["system_prompt"] == "Prefer small, reviewable diffs."
+    assert agent_profile_id == profile_id
 
 
 def test_client_sent_system_prompt_is_dropped(owners: Owners) -> None:

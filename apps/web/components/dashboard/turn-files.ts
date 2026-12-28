@@ -24,23 +24,26 @@ export function turnFilesExpandedKey(replyKey: string): string {
 export function computeTurnFiles(
   items: TranscriptItem[],
   folds: TurnFold[],
-  agentType: ToolUseAgentType,
+  agentTypeOf: (item: TranscriptItem) => ToolUseAgentType,
   workspace: WorkspaceContext,
 ): Map<string, EditedFileSummary[]> {
   const files = new Map<string, EditedFileSummary[]>();
-  const contentsByReply = new Map<string, string[]>(folds.map((fold) => [fold.lastReplyKey, []]));
+  const turnByReply = new Map<string, { contents: string[]; agentType?: ToolUseAgentType }>(
+    folds.map((fold) => [fold.lastReplyKey, { contents: [] }]),
+  );
   const replyAfter = new Map(folds.map((fold) => [fold.afterKey, fold.lastReplyKey]));
-  let contents: string[] | undefined;
+  let turn: { contents: string[]; agentType?: ToolUseAgentType } | undefined;
   for (const item of items) {
     if (item.type === 'message' && isUserMessage(item.message)) {
-      contents = contentsByReply.get(replyAfter.get(item.key) ?? '');
-    } else {
-      contents?.push(...toolMessages(item, agentType).map((message) => message.content));
+      turn = turnByReply.get(replyAfter.get(item.key) ?? '');
+      if (turn) turn.agentType = agentTypeOf(item);
+    } else if (turn?.agentType) {
+      turn.contents.push(...toolMessages(item, turn.agentType).map((message) => message.content));
     }
   }
   const fileKey = (path: string) => workspaceRelativePath(path, workspace) ?? path;
-  for (const [replyKey, run] of contentsByReply) {
-    const changed = editedFilesInRun(run, agentType, fileKey);
+  for (const [replyKey, { contents, agentType }] of turnByReply) {
+    const changed = agentType ? editedFilesInRun(contents, agentType, fileKey) : [];
     if (changed.length > 0) files.set(replyKey, changed);
   }
   return files;

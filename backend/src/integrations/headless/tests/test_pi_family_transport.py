@@ -59,6 +59,23 @@ def make_transport(**kwargs):
     return transport, reader, writer
 
 
+async def test_an_event_handler_cannot_wait_for_a_reply_only_its_reader_can_deliver():
+    refused = []
+
+    async def handler(frame):
+        try:
+            await transport.request("get_state", timeout=5)
+        except RuntimeError as exc:
+            refused.append(str(exc))
+
+    transport, reader, _writer = make_transport(on_event=handler)
+    await transport.start()
+    reader.push({"type": "agent_end"})
+    await asyncio.sleep(0.01)
+    assert len(refused) == 1
+    await transport.aclose()
+
+
 async def test_request_correlates_by_id_and_returns_data():
     transport, reader, writer = make_transport()
     await transport.start()

@@ -62,6 +62,7 @@ from ..models import (
     MessageResponse,
     SessionHistoryItem,
     SessionHistoryResponse,
+    RunWith,
     UserMessageRequest,
     InstanceShareCreateRequest,
     InstanceShareResponse,
@@ -446,6 +447,7 @@ def _write_user_message(
     sender: User,
     content: str,
     attachment_ids: Sequence[UUID] = (),
+    run_with: RunWith | None = None,
 ) -> MessageResponse:
     """Store a message from ``sender`` and announce it once the caller commits."""
     # `create_user_message_with_access` unconditionally flips the
@@ -464,6 +466,12 @@ def _write_user_message(
         content=content,
         mark_as_read=False,
     )
+    owner_id = (
+        db.query(AgentInstance.user_id).filter(AgentInstance.id == instance_id).scalar()
+        or sender.id
+    )
+    if run_with and run_with.agent and sender.id != owner_id:
+        raise PermissionError("Only the session's owner can change its agent")
     if attachment_ids:
         # Stamps message_metadata["attachments"] pre-commit so the
         # response and broadcast envelope below both carry it.
@@ -481,9 +489,13 @@ def _write_user_message(
     # control messages out of the queue bar, so the answer vanished. The
     # session reads ACTIVE while a question is open whenever the agent
     # posts anything after the prompt.
-    if prior_status == AgentStatus.ACTIVE and not is_persist_only_message(content):
+    queued = prior_status == AgentStatus.ACTIVE and not is_persist_only_message(content)
+    if queued or run_with:
         md = dict(message.message_metadata or {})
-        md["queue"] = {"status": "queued"}
+        if queued:
+            md["queue"] = {"status": "queued"}
+        if run_with:
+            md["run_with"] = run_with.model_dump(exclude_none=True)
         message.message_metadata = md
         attributes.flag_modified(message, "message_metadata")
     # Snapshot all ORM attributes before commit — expire_on_commit makes
@@ -500,10 +512,6 @@ def _write_user_message(
         message_metadata=message.message_metadata,
     )
     payload = build_new_message_update(message)
-    owner_id = (
-        db.query(AgentInstance.user_id).filter(AgentInstance.id == instance_id).scalar()
-        or sender.id
-    )
     rooms = _session_rooms(owner_id, instance_id)
     after_commit(db, lambda: post_broadcast(str(owner_id), payload, rooms))
     return response
@@ -524,7 +532,12 @@ def create_user_message_endpoint(
         raise HTTPException(status_code=400, detail="Invalid attachment id")
     try:
         response = _write_user_message(
-            db, instance_id, current_user, request.content, attachment_uuids
+            db,
+            instance_id,
+            current_user,
+            request.content,
+            attachment_uuids,
+            request.run_with,
         )
         db.commit()
 

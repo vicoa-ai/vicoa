@@ -196,6 +196,7 @@ def _pi_session():
 
     s = PiRuntimeSession.__new__(PiRuntimeSession)
     s._settle_task = None
+    s._side_tasks = set()
     s._turn_done = None
     s._mapper = MagicMock()
     s._set_status = AsyncMock()

@@ -26,7 +26,7 @@ import threading
 import time
 import uuid
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any, AsyncGenerator, Optional, List, Dict, Union, cast
@@ -44,6 +44,7 @@ from vicoa.sdk.async_client import AsyncVicoaClient
 from vicoa.session_markers import clear_session_registered, mark_session_registered
 from vicoa.session_ws_client import SessionMessagesWsClient
 from vicoa.started_session_watcher import StartedSessionWatcher
+from vicoa.local_sessions.claude import has_session
 from vicoa.standby import read_go_async, take_standby_request, StandbyDiscarded
 from vicoa.utils import derive_ws_url, get_project_path
 from integrations.headless.session_lifecycle import instance_update_requests_stop
@@ -61,6 +62,13 @@ from integrations.headless.format_tools import (
 from integrations.headless import auq
 from integrations.headless import permission as permission_module
 from integrations.headless import control_command
+from integrations.headless.agent_switch import (
+    Handoff,
+    hand_over,
+    take_over,
+    take_over_token,
+)
+from integrations.headless.run_with import RUN_WITH_SUPPORT, RunWith, RunWithInbox
 from integrations.headless import usage as usage_mod
 from integrations.headless.usage import UsageState
 from integrations.headless.claude_usage_fetcher import (
@@ -524,6 +532,10 @@ class HeadlessClaudeRunner:
         self._rate_limit_gate = _RateLimitNoticeGate()
 
         self._user_message_queue: asyncio.Queue[InboundUserMessage] = asyncio.Queue()
+        self._held_message: Optional[InboundUserMessage] = None
+        self._run_with = RunWithInbox("claude")
+        self._handoff = Handoff()
+        self._handed_over = False
 
         # Cross-channel dedupe: the same user message can arrive both via the
         # WS queue (``_route``) and via the REST ``already_queued`` remainder
@@ -1083,6 +1095,36 @@ class HeadlessClaudeRunner:
             self.logger.error(f"❌ Failed to reconnect Claude client: {e}")
             return False
 
+    async def _apply_run_with(self, run_with: RunWith) -> None:
+        # A mode change still in the worker may be reconnecting the client too.
+        await self._control_command_queue.join()
+        previous = (self.model, self.thinking_effort)
+        self.model = run_with.model or self.model
+        self.thinking_effort = run_with.effort or self.thinking_effort
+        if (self.model, self.thinking_effort) == previous:
+            return
+        if not await self._reconnect_claude_client():
+            self.model, self.thinking_effort = previous
+            await self._reconnect_claude_client()
+            await self._send_feedback_message(
+                "Couldn't change the model or effort, so this runs as before."
+            )
+            return
+        if not (self.vicoa_client and self.session_id):
+            return
+        changed = {
+            "model": self.model,
+            "current_model": self.model,
+            "thinking_effort": self.thinking_effort,
+        }
+        try:
+            await self.vicoa_client.patch_agent_instance(
+                self.session_id,
+                session_config={k: v for k, v in changed.items() if v is not None},
+            )
+        except Exception:
+            self.logger.warning("Failed to PATCH session_config", exc_info=True)
+
     def _build_session_config(self) -> dict:
         """Snapshot of spawn-time config for the chat-header pill.
 
@@ -1097,6 +1139,7 @@ class HeadlessClaudeRunner:
             "model": self.model,
             "thinking_effort": self.thinking_effort,
             "permission_mode": self.permission_mode,
+            **RUN_WITH_SUPPORT,
         }
         return {k: v for k, v in sc.items() if v is not None}
 
@@ -1109,9 +1152,7 @@ class HeadlessClaudeRunner:
         session row exists.
         """
         self.logger.info("Standby: initializing Claude Agent SDK client...")
-        self.claude_client = ClaudeSDKClient(options=self.claude_options)
-        await self.claude_client.connect()
-        self._engine_preconnected = True
+        await self._preconnect_engine()
         self.logger.info("Standby ready; waiting for go")
         go = await read_go_async()
         if go is None:
@@ -1120,6 +1161,40 @@ class HeadlessClaudeRunner:
         if isinstance(prompt, str) and prompt.strip():
             self._adopted_prompt = prompt
         self.logger.info("Standby adopted")
+
+    async def _preconnect_engine(self) -> None:
+        self.claude_client = ClaudeSDKClient(options=self.claude_options)
+        await self.claude_client.connect()
+        self._engine_preconnected = True
+
+    async def _take_over(self, token: str) -> None:
+        assert self.vicoa_client is not None
+        # Its transcript is there when it worked on this session before.
+        self.is_resuming = await asyncio.to_thread(has_session, self.session_id)
+        self.claude_options = self._build_claude_options()
+        self.logger.info("Taking over; own conversation: %s", self.is_resuming)
+        await self._preconnect_engine()
+        self._handoff = await take_over(
+            self.vicoa_client,
+            self.session_id,
+            token,
+            agent_type=self.agent_name,
+            session_config=self._build_session_config(),
+            remembers=self.is_resuming,
+        )
+
+    async def _hand_over(self, message_id: str) -> bool:
+        while self._pending_background_tasks and self.running:
+            # They would die with this process.
+            await asyncio.sleep(1.0)
+        assert self.vicoa_client is not None
+        self._handed_over = await hand_over(
+            self.vicoa_client, self.session_id, message_id
+        )
+        if self._handed_over:
+            self.logger.info("Another agent has the session; exiting")
+            self.running = False
+        return self._handed_over
 
     async def _feed_adopted_prompt(self, prompt: str) -> None:
         """Start turn 1 from the prompt that came with the go, and show it in
@@ -1276,7 +1351,7 @@ class HeadlessClaudeRunner:
                 return
         if not models or not self.vicoa_client or not self.session_id:
             return
-        delta: dict = {"available_models": models}
+        delta: dict = {"available_models": models, **RUN_WITH_SUPPORT}
         # current_model lets the gear open on the running model: the user's
         # explicit spawn pick, else the model the CLI starts on by default
         # (the live list marks it). With neither, the app resolves the picker
@@ -1309,13 +1384,16 @@ class HeadlessClaudeRunner:
             api_key=self.vicoa_api_key, base_url=self.vicoa_base_url
         )
 
-        if take_standby_request() and not self.is_resuming:
+        token = take_over_token()
+        if token is None and take_standby_request() and not self.is_resuming:
             # Engine up now; registration, which makes the session visible,
             # only once the launcher says go.
             self._standby = True
             await self._standby_bring_up()
 
-        if self.is_resuming:
+        if token is not None:
+            await self._take_over(token)
+        elif self.is_resuming:
             # The row already exists, and re-registering the same id is
             # rejected (409). Just reopen it so the UI stops showing the
             # session as stopped while the agent comes back up.
@@ -1413,6 +1491,8 @@ class HeadlessClaudeRunner:
         # shutdown, independent of turn state. See ``_run_stream_reader``.
         self._ensure_stream_reader()
 
+        for body in self._handoff.messages:
+            self._on_ws_user_message(body)
         self._start_ws_client()
         self._control_worker_task = asyncio.create_task(self._run_control_worker())
         self._reconciler_task = asyncio.create_task(self._run_reconcile_backstop())
@@ -2753,6 +2833,7 @@ class HeadlessClaudeRunner:
             attachments = tuple(extract_attachment_refs(msg.get("message_metadata")))
             if not content and not attachments:
                 continue
+            self._run_with.note(msg.get("id"), msg.get("message_metadata"))
             await self._route(content, attachments, msg.get("id"))
 
     def _should_reconcile(self) -> bool:
@@ -2820,6 +2901,7 @@ class HeadlessClaudeRunner:
             loop = self._loop
             if loop is None or loop.is_closed():
                 return
+            self._run_with.note(body.get("id"), body.get("message_metadata"))
             asyncio.run_coroutine_threadsafe(
                 self._route(content, attachments, body.get("id")), loop
             )
@@ -2909,6 +2991,7 @@ class HeadlessClaudeRunner:
             attachments = tuple(extract_attachment_refs(msg.get("message_metadata")))
             if not content and not attachments:
                 continue
+            self._run_with.note(mid, msg.get("message_metadata"))
             if mid:
                 self._pending_by_id[mid] = (content, attachments)
             await self._user_message_queue.put(
@@ -2938,6 +3021,7 @@ class HeadlessClaudeRunner:
             if await self._maybe_route_ask_user_question_reply(content):
                 return
             if await self._maybe_route_permission_reply(content):
+                self._run_with.used_mid_turn(message_id)
                 return
             if (
                 permission_module.looks_like_permission_reply(content)
@@ -2958,6 +3042,7 @@ class HeadlessClaudeRunner:
             # wasn't a picker submit / permission / control reply, take the
             # typed text as the answer rather than stranding the paused turn.
             if await self._maybe_route_free_text_auq_answer(content, message_id):
+                self._run_with.used_mid_turn(message_id)
                 return
         if not self._remember_message_id(message_id):
             return
@@ -3016,6 +3101,7 @@ class HeadlessClaudeRunner:
             outcome.set_result(steered)
         if steered:
             self._pending_by_id.pop(message_id, None)
+            self._run_with.used_mid_turn(message_id)
             if self.vicoa_client:
                 try:
                     await self.vicoa_client.mark_message_consumed(
@@ -3043,14 +3129,16 @@ class HeadlessClaudeRunner:
         self._awaiting_input = True
         try:
             while self.running:
-                try:
-                    message = await asyncio.wait_for(
-                        self._user_message_queue.get(), timeout=5.0
-                    )
-                except asyncio.TimeoutError:
-                    if self.interrupt_requested:
-                        return None
-                    continue
+                message, self._held_message = self._held_message, None
+                if message is None:
+                    try:
+                        message = await asyncio.wait_for(
+                            self._user_message_queue.get(), timeout=5.0
+                        )
+                    except asyncio.TimeoutError:
+                        if self.interrupt_requested:
+                            return None
+                        continue
 
                 accepted = await self._accept_user_message(message)
                 if accepted is None:
@@ -3079,6 +3167,7 @@ class HeadlessClaudeRunner:
             self._pending_by_id.pop(mid, None)
         if mid in self._cancelled_message_ids:
             self._cancelled_message_ids.discard(mid)
+            self._run_with.drop(mid)
             return None
         # A message the user steered was delivered mid-turn already. Its
         # attempt may still be out (the turn ended under it), so wait for the
@@ -3099,13 +3188,17 @@ class HeadlessClaudeRunner:
         ``get_nowait``); we never wait for more to arrive. Each is filtered
         like ``first`` (cancelled ids dropped, control commands handled). When
         nothing else is ready this returns ``first`` unchanged, so the common
-        single-message path is untouched.
+        single-message path is untouched. A message that asks for another model
+        or effort ends the batch: it is held back for a turn of its own.
         """
         accepted = [first]
-        while True:
+        while not self._run_with.wants_other_agent(first.message_id):
             try:
                 message = self._user_message_queue.get_nowait()
             except asyncio.QueueEmpty:
+                break
+            if self._run_with.starts_own_turn(message.message_id):
+                self._held_message = message
                 break
             extra = await self._accept_user_message(message)
             if extra is not None:
@@ -3324,7 +3417,8 @@ class HeadlessClaudeRunner:
                 if success and self.vicoa_client and self.session_id:
                     try:
                         await self.vicoa_client.patch_agent_instance(
-                            self.session_id, session_config={"model": value}
+                            self.session_id,
+                            session_config={"model": value, "current_model": value},
                         )
                     except Exception:
                         self.logger.warning(
@@ -3597,7 +3691,20 @@ class HeadlessClaudeRunner:
         """
         if user_input.message_id in self._cancelled_message_ids:
             self._cancelled_message_ids.discard(user_input.message_id)
+            self._run_with.drop(user_input.message_id)
             return await self._wait_for_user_input()
+
+        if user_input.message_id and self._run_with.wants_other_agent(
+            user_input.message_id
+        ):
+            self._run_with.drop(user_input.message_id)
+            if await self._hand_over(user_input.message_id):
+                return None
+            return await self._wait_for_user_input()
+
+        run_with = self._run_with.take_for_turn(user_input.message_id)
+        if run_with is not None:
+            await self._apply_run_with(run_with)
 
         self.logger.info(
             f"Starting conversation turn with input: {user_input.content[:100]}... "
@@ -3635,7 +3742,12 @@ class HeadlessClaudeRunner:
             return None
 
         try:
-            query_input = await self._build_query_input(user_input)
+            query_input = await self._build_query_input(
+                replace(
+                    user_input,
+                    content=self._handoff.prepend_history(user_input.content),
+                )
+            )
             # The reader normally already runs (started at connect); this is
             # a cheap defensive re-arm for tests and edge paths.
             self._ensure_stream_reader()
@@ -3878,13 +3990,14 @@ class HeadlessClaudeRunner:
                 except Exception as e:
                     self.logger.error(f"Error closing Claude client: {e}")
 
-            if self._registered and self.vicoa_client and self.session_id:
-                try:
-                    await self.vicoa_client.end_session(self.session_id)
-                    self.logger.info("Session ended successfully")
-                except Exception as e:
-                    self.logger.error(f"Error ending session: {e}")
-            clear_session_registered(self.session_id)
+            if not self._handed_over:
+                if self._registered and self.vicoa_client and self.session_id:
+                    try:
+                        await self.vicoa_client.end_session(self.session_id)
+                        self.logger.info("Session ended successfully")
+                    except Exception as e:
+                        self.logger.error(f"Error ending session: {e}")
+                clear_session_registered(self.session_id)
 
             if self.vicoa_client:
                 await self.vicoa_client.close()

@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import type { getBackendAPI, MachineAgentModelsCache } from '@/lib/backend-api';
 
-const NO_LISTS: MachineAgentModelsCache = { models: {}, modes: {} };
+export const NO_LISTS: MachineAgentModelsCache = { models: {}, modes: {} };
 
 /**
  * The machine's cached model lists (`getMachineAgentModels`), fetched when

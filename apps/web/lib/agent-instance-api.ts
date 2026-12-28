@@ -17,6 +17,7 @@ import {
   type AgentInstanceDetail,
   type MessageResponse,
 } from '@/lib/backend-api';
+import type { RunWith } from '@/lib/run-with';
 
 export interface GetInstanceDetailOptions {
   messageLimit?: number;
@@ -46,10 +47,12 @@ export function postInstanceMessage(
   instanceId: string,
   content: string,
   attachmentIds: string[] = [],
+  runWith: RunWith | null = null,
 ): Promise<MessageResponse> {
   return getBackendAPI(true).createUserMessage(instanceId, {
     content,
     ...(attachmentIds.length > 0 ? { attachment_ids: attachmentIds } : {}),
+    ...(runWith ? { run_with: runWith } : {}),
   });
 }
 

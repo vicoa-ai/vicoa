@@ -25,12 +25,19 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from integrations.headless import auq, control_command
+from integrations.headless.agent_switch import (
+    Handoff,
+    hand_over,
+    take_over,
+    take_over_token,
+)
 from integrations.headless.antigravity import spec
 from integrations.headless.antigravity.session import (
     AntigravitySession,
     AntigravityStartupError,
     startup_failure_message,
 )
+from integrations.headless.run_with import RUN_WITH_SUPPORT, RunWith, RunWithInbox
 from integrations.headless.session_lifecycle import instance_update_requests_stop
 from integrations.utils.heartbeat import AsyncSessionHeartbeat
 from integrations.utils.registration import (
@@ -44,6 +51,7 @@ from vicoa.sdk.async_client import AsyncVicoaClient
 from vicoa.sdk.exceptions import AuthenticationError
 from vicoa.session_markers import clear_session_registered, mark_session_registered
 from vicoa.session_ws_client import SessionMessagesWsClient
+from vicoa.standby import StandbyDiscarded
 from vicoa.started_session_watcher import StartedSessionWatcher
 from vicoa.utils import derive_ws_url, get_project_path
 
@@ -134,6 +142,9 @@ class AntigravityRunner:
         #: Serialized turn pipeline: one consumer runs turns one at a time and
         #: coalesces a burst sent during a turn into a single follow-up.
         self._turn_queue: "asyncio.Queue[tuple[str, tuple[AttachmentRef, ...], Optional[str]]]" = asyncio.Queue()
+        self._run_with = RunWithInbox(spec.CATALOG_ID)
+        self._handoff = Handoff()
+        self._handed_over = False
         self._consumer_task: Optional["asyncio.Task[None]"] = None
         #: Queued messages the user cancelled before we picked them up.
         self._cancelled_message_ids: set[str] = set()
@@ -155,6 +166,7 @@ class AntigravityRunner:
             "agent": spec.CATALOG_ID,
             "model": self.model,
             "permission_mode": self.permission_mode,
+            **RUN_WITH_SUPPORT,
         }
         return {key: value for key, value in config.items() if value is not None}
 
@@ -185,7 +197,11 @@ class AntigravityRunner:
             self.vicoa_client = AsyncVicoaClient(
                 api_key=self.api_key, base_url=self.base_url
             )
-            await self._register()
+            token = take_over_token()
+            if token is not None:
+                await self._take_over(token)
+            else:
+                await self._register()
             # The row exists (registered, or reopened on resume). Tell the
             # daemon, which holds the spawn RPC until this lands.
             self._registered = True
@@ -197,9 +213,14 @@ class AntigravityRunner:
             )
             self._heartbeat.start()
 
-            await self._bring_up_agent()
+            if self.session is None:
+                await self._bring_up_agent()
+            else:
+                await self.session.report_started(set_status=not self._handoff.messages)
 
             self._consumer_task = asyncio.create_task(self._consume_user_messages())
+            for body in self._handoff.messages:
+                self._on_ws_user_message(body)
             self._start_ws_client()
             await self._post_initial_prompt()
 
@@ -208,6 +229,10 @@ class AntigravityRunner:
             return 0
         except (KeyboardInterrupt, asyncio.CancelledError):
             logger.info("antigravity: interrupted, shutting down")
+            self.running = False
+            return 0
+        except StandbyDiscarded:
+            logger.info("antigravity: the switch is over; exiting")
             self.running = False
             return 0
         except AntigravityStartupError as exc:
@@ -259,7 +284,21 @@ class AntigravityRunner:
             label="antigravity",
         )
 
-    async def _bring_up_agent(self) -> None:
+    async def _take_over(self, token: str) -> None:
+        assert self.vicoa_client is not None
+        await self._bring_up_agent(report=False)
+        assert self.session is not None
+        self._handoff = await take_over(
+            self.vicoa_client,
+            self.session_id,
+            token,
+            agent_type=spec.CATALOG_ID,
+            session_config=self._build_session_config(),
+            remembers=self.conversation_id is not None
+            and self.session.conversation_id == self.conversation_id,
+        )
+
+    async def _bring_up_agent(self, *, report: bool = True) -> None:
         assert self.vicoa_client is not None
         binary = self.resolve_binary()
         session = AntigravitySession(
@@ -274,7 +313,19 @@ class AntigravityRunner:
             conversation_id=self.conversation_id,
         )
         self.session = session
-        await session.start()
+        await session.start(report=report)
+
+    async def _hand_over(self, message_id: str) -> bool:
+        assert self.vicoa_client is not None and self.session is not None
+        while self.session.turn_active and self.running:
+            await asyncio.sleep(1.0)
+        self._handed_over = await hand_over(
+            self.vicoa_client, self.session_id, message_id
+        )
+        if self._handed_over:
+            logger.info("antigravity: another agent has the session; exiting")
+            self.running = False
+        return self._handed_over
 
     async def _post_initial_prompt(self) -> None:
         """POST the spawn prompt as a user message so it shows in the chat.
@@ -353,7 +404,7 @@ class AntigravityRunner:
             except Exception:
                 logger.exception("antigravity: session aclose failed")
         if self.vicoa_client is not None:
-            if self._registered:
+            if self._registered and not self._handed_over:
                 try:
                     await self.vicoa_client.end_session(self.session_id)
                 except Exception:
@@ -362,7 +413,8 @@ class AntigravityRunner:
                 await self.vicoa_client.close()
             except Exception:
                 pass
-        clear_session_registered(self.session_id)
+        if not self._handed_over:
+            clear_session_registered(self.session_id)
 
     # ------------------------------------------------------------------
     # WebSocket plumbing
@@ -449,6 +501,7 @@ class AntigravityRunner:
             if loop is None or loop.is_closed():
                 return
             message_id = body.get("id")
+            self._run_with.note(message_id, body.get("message_metadata"))
             asyncio.run_coroutine_threadsafe(
                 self._route(
                     content, attachments, str(message_id) if message_id else None
@@ -521,29 +574,48 @@ class AntigravityRunner:
             return
         # Unknown settings are other agents' knobs. Ignore silently.
 
+    async def _apply_run_with(self, run_with: RunWith) -> None:
+        """The effort is part of agy's model id, so there is only a model."""
+        session = self.session
+        if session is None or run_with.model in (None, session.model):
+            return
+        if await session.set_model(run_with.model):
+            self.model = session.model
+        else:
+            await self._send_feedback(f"Could not switch to model {run_with.model}")
+
     async def _consume_user_messages(self) -> None:
         """Single consumer: run queued messages one turn at a time.
 
         Blocks for the next message, drains whatever else is already waiting,
         and coalesces the batch into ONE turn — so a burst the user sent during
-        a turn runs together rather than one turn each.
+        a turn runs together rather than one turn each. A message that asks for
+        another model starts a batch of its own.
         """
+        held = None
         while self.running:
-            try:
-                first = await asyncio.wait_for(self._turn_queue.get(), timeout=5.0)
-            except asyncio.TimeoutError:
-                continue
-            batch = [first]
-            while True:
+            first, held = held, None
+            if first is None:
                 try:
-                    batch.append(self._turn_queue.get_nowait())
+                    first = await asyncio.wait_for(self._turn_queue.get(), timeout=5.0)
+                except asyncio.TimeoutError:
+                    continue
+            batch = [first]
+            while not self._run_with.wants_other_agent(first[2]):
+                try:
+                    item = self._turn_queue.get_nowait()
                 except asyncio.QueueEmpty:
                     break
+                if self._run_with.starts_own_turn(item[2]):
+                    held = item
+                    break
+                batch.append(item)
             kept = []
             for item in batch:
                 message_id = item[2]
                 if message_id and message_id in self._cancelled_message_ids:
                     self._cancelled_message_ids.discard(message_id)
+                    self._run_with.drop(message_id)
                     logger.info(
                         "antigravity: dropping cancelled message %s", message_id
                     )
@@ -551,14 +623,25 @@ class AntigravityRunner:
                 kept.append(item)
             if not kept:
                 continue
+            first_id = kept[0][2]
+            if first_id and self._run_with.wants_other_agent(first_id):
+                self._run_with.drop(first_id)
+                if await self._hand_over(first_id):
+                    return
+                continue
             for _content, _attachments, message_id in kept:
                 await self._mark_message_consumed(message_id)
             text, attachments = self._coalesce(kept)
             session = self.session
             if session is None:
                 continue
+            run_with = self._run_with.take_for_turn(first_id)
+            if run_with is not None:
+                await self._apply_run_with(run_with)
             try:
-                await session.deliver_user_message(text, attachments)
+                await session.deliver_user_message(
+                    self._handoff.prepend_history(text), attachments
+                )
             except asyncio.CancelledError:
                 raise
             except Exception:

@@ -13,7 +13,9 @@ import { useAppCommands, type AppCommandTargets } from '@/lib/hooks/use-app-comm
 import { MentionTextarea } from '@/components/mention-textarea';
 import { appendMention, type ChipTextareaHandle } from '@/components/chip-textarea/chip-textarea';
 import type { AgentType, SlashCommand } from '@/lib/constants/slash-commands';
-import { SessionConfigChips } from '@/components/dashboard/session-config-dropdown';
+import { AgentModelPicker, type RunPick } from '@/components/dashboard/agent-model-picker';
+import { SessionModeChip } from '@/components/dashboard/session-config-dropdown';
+import type { PickerAgent } from '@/lib/agent-catalog';
 import { AddToChatMenu } from '@/components/dashboard/add-to-chat-menu';
 import {
   PluginComposerActions,
@@ -140,10 +142,6 @@ interface ComposerProps {
   // The agent whose `/` commands to offer (`commandAgentId`). `agentType` would
   // offer Claude's to every agent it collapses.
   commandAgent: string;
-  // Raw agent id (e.g. 'kimi', 'cursor') for the config-chip logo. `agentType`
-  // is narrowed to the big-3 for behavior gating, which collapses ACP agents to
-  // the Claude logo; this keeps the chip showing the real agent's mark.
-  agentLogoName?: string | null;
   // Catalog agent id (`session_config.agent`, e.g. 'copilot') for the usage
   // indicator's out-of-band rate-limit refresh — `agentType` collapses ACP
   // agents to 'claude', which would ask the daemon for the wrong account.
@@ -159,20 +157,16 @@ interface ComposerProps {
   onOpencodeAgentModeChange?: (mode: OpencodeAgentModeValue) => void;
   placeholder?: string;
   disabled?: boolean;
-  // Model (all agents)
-  sessionModels?: { id: string; label: string }[];
-  currentModel?: string | null;
-  pendingModel?: string | null;
-  onModelChange?: (id: string) => void;
-  // Effort: "Thinking" for claude, "Reasoning" for codex
-  sessionEfforts?: { id: string; label: string }[];
-  sessionEffortLabel?: string;
-  currentEffort?: string | null;
-  pendingEffort?: string | null;
-  onEffortChange?: (id: string) => void;
-  // Render the gear's model list as a single scrollable column (non-claude/
-  // codex agents, whose model lists can be long or many).
-  singleColumnModels?: boolean;
+  nextAgent?: PickerAgent | null;
+  /** Left out, only `nextAgent` is offered. */
+  agents?: readonly PickerAgent[];
+  missingAgents?: readonly { id: string; label: string }[];
+  onSetUpAgent?: (agentId: string) => void;
+  onPickRun?: (pick: RunPick) => void;
+  runPending?: boolean;
+  /** Like `controlSettingsReadOnly`, for the agent, model and effort. */
+  runReadOnly?: boolean;
+  onRetrieveQueued?: (messageId: string) => void;
   // Live context-window + rate-limit usage (Claude + Codex). Shown as a small
   // ring + popover next to the config chips; omit/null hides it.
   usage?: SessionUsage | null;
@@ -220,7 +214,6 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
   instanceId = null,
   agentType = 'claude',
   commandAgent,
-  agentLogoName,
   usageProviderId = null,
   projectPath,
   machineId = null,
@@ -231,16 +224,14 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
   onOpencodeAgentModeChange,
   placeholder,
   disabled = false,
-  sessionModels,
-  currentModel,
-  pendingModel,
-  onModelChange,
-  sessionEfforts,
-  sessionEffortLabel,
-  currentEffort,
-  pendingEffort,
-  onEffortChange,
-  singleColumnModels = false,
+  nextAgent,
+  agents,
+  missingAgents,
+  onSetUpAgent,
+  onPickRun,
+  runPending = false,
+  runReadOnly = false,
+  onRetrieveQueued,
   usage = null,
   queuedItems = [],
   canSteer = false,
@@ -288,8 +279,9 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
   const changePermissionMode = onPermissionModeChange as ((mode: string) => void) | undefined;
   const changeOpencodeMode = onOpencodeAgentModeChange as ((mode: string) => void) | undefined;
   const chipsWork = showControlSettings && !controlSettingsReadOnly;
-  const canPickModel = chipsWork && !!onModelChange && !!sessionModels?.length;
-  const canPickEffort = chipsWork && !!onEffortChange && !!sessionEfforts?.length;
+  const canPickRun = showControlSettings && !runReadOnly && !!onPickRun;
+  const canPickModel = canPickRun && !!nextAgent?.models.length;
+  const canPickEffort = canPickRun && !!nextAgent?.efforts.length;
   const canPickPermission = chipsWork && !!changePermissionMode && !!permissionModes?.length;
   const canPickOpencodeMode = chipsWork && !!changeOpencodeMode && !!opencodeModes?.length;
   const planMode = canPickPermission ? planModeOf(permissionModes?.map(({ value }) => value)) : null;
@@ -928,7 +920,8 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
             instanceId={instanceId ?? ''}
             items={items}
             canSteer={canSteer}
-            onRetrieve={(text) => {
+            onRetrieve={(text, id) => {
+              onRetrieveQueued?.(id);
               // Append below any in-progress draft so it's never clobbered. The
               // chips in the text bring their reference details back.
               const body = userMessageBody(text);
@@ -1026,30 +1019,34 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
           />
 
           {showControlSettings && (
-            <SessionConfigChips
-              disabled={disabled}
-              readOnly={controlSettingsReadOnly}
-              agentTypeName={agentLogoName ?? agentType}
-              models={sessionModels}
-              currentModel={currentModel}
-              pendingModel={pendingModel}
-              onModelChange={onModelChange}
-              efforts={sessionEfforts}
-              effortLabel={sessionEffortLabel}
-              currentEffort={currentEffort}
-              pendingEffort={pendingEffort}
-              onEffortChange={onEffortChange}
-              permissionModes={permissionModes}
-              currentPermissionMode={permissionMode}
-              pendingPermissionMode={pendingPermissionMode}
-              onPermissionModeChange={changePermissionMode}
-              opencodeModes={opencodeModes}
-              currentOpencodeMode={opencodeAgentMode}
-              pendingOpencodeMode={pendingOpencodeAgentMode}
-              onOpencodeMode={changeOpencodeMode}
-              singleColumnModels={singleColumnModels}
-              controls={chipControls}
-            />
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+              {nextAgent && (runReadOnly || onPickRun) && (
+                <AgentModelPicker
+                  current={nextAgent}
+                  agents={agents ?? [nextAgent]}
+                  onPick={(pick) => onPickRun?.(pick)}
+                  missingAgents={missingAgents}
+                  onSetUpAgent={onSetUpAgent}
+                  busy={runPending}
+                  disabled={disabled}
+                  readOnly={runReadOnly}
+                  control={chipControls.picker}
+                />
+              )}
+              <SessionModeChip
+                disabled={disabled}
+                readOnly={controlSettingsReadOnly}
+                permissionModes={permissionModes}
+                currentPermissionMode={permissionMode}
+                pendingPermissionMode={pendingPermissionMode}
+                onPermissionModeChange={changePermissionMode}
+                opencodeModes={opencodeModes}
+                currentOpencodeMode={opencodeAgentMode}
+                pendingOpencodeMode={pendingOpencodeAgentMode}
+                onOpencodeMode={changeOpencodeMode}
+                control={chipControls.permissions}
+              />
+            </div>
           )}
 
           {/* Context-window + rate-limit usage; self-hides when the session

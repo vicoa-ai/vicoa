@@ -42,7 +42,7 @@ describe('buildForkTranscript', () => {
     const { text } = buildForkTranscript({
       messages: [sent, agent('a1', 'Fixing both.')],
       boundaryMessageId: 'a1',
-      agentType: 'claude',
+      agentTypeOf: () => 'claude',
     });
     expect(bodyOf(text)).toContain(content);
   });
@@ -51,7 +51,7 @@ describe('buildForkTranscript', () => {
     const { text, messageCount, omittedCount } = buildForkTranscript({
       messages: transcript,
       boundaryMessageId: 'm3',
-      agentType: 'claude',
+      agentTypeOf: () => 'claude',
     });
     expect(text).toContain('User: add a login page');
     expect(text).toContain('Agent: Here is the plan.');
@@ -65,7 +65,7 @@ describe('buildForkTranscript', () => {
     const { text } = buildForkTranscript({
       messages: transcript,
       boundaryMessageId: 'm5',
-      agentType: 'claude',
+      agentTypeOf: () => 'claude',
       sourceTitle: 'Login work',
       sourceDirectory: '/Users/nick/app',
     });
@@ -83,7 +83,7 @@ describe('buildForkTranscript', () => {
     const { text } = buildForkTranscript({
       messages: [user('u1', 'look at #VIC-42\n\n---\nReferenced with # in Vicoa:\n\nTask VIC-42: Fix it\nstatus: todo')],
       boundaryMessageId: 'u1',
-      agentType: 'claude',
+      agentTypeOf: () => 'claude',
     });
     expect(text).toContain('look at #VIC-42');
     expect(text).toContain('status: todo');
@@ -93,7 +93,7 @@ describe('buildForkTranscript', () => {
     const { messageCount } = buildForkTranscript({
       messages: transcript,
       boundaryMessageId: 'gone',
-      agentType: 'claude',
+      agentTypeOf: () => 'claude',
     });
     expect(messageCount).toBe(4);
   });
@@ -106,7 +106,7 @@ describe('buildForkTranscript', () => {
         agent('t3', 'Ready.'),
       ],
       boundaryMessageId: 't3',
-      agentType: 'claude',
+      agentTypeOf: () => 'claude',
     });
     expect(text).not.toContain('pondering');
     expect(text).not.toContain('Waiting for your input');
@@ -124,7 +124,7 @@ describe('buildForkTranscript', () => {
     const { text, messageCount, omittedCount } = buildForkTranscript({
       messages: rows,
       boundaryMessageId: 'r650',
-      agentType: 'claude',
+      agentTypeOf: () => 'claude',
     });
     expect(text).toContain('User: ask 1');
     expect(text).toContain('Agent: reply 10');
@@ -156,7 +156,7 @@ describe('buildForkTranscript', () => {
         agent('a11', 'All done.'),
       ],
       boundaryMessageId: 'a11',
-      agentType: 'claude',
+      agentTypeOf: () => 'claude',
       sourceDirectory: '/repo',
     });
     const body = bodyOf(text);
@@ -184,7 +184,7 @@ describe('buildForkTranscript', () => {
         agent('a6', 'Changed z.'),
       ],
       boundaryMessageId: 'a6',
-      agentType: 'claude',
+      agentTypeOf: () => 'claude',
       sourceDirectory: '/repo',
     });
     expect(bodyOf(text)).toBe(
@@ -211,7 +211,7 @@ describe('buildForkTranscript', () => {
     const { text } = buildForkTranscript({
       messages: [user('u1', 'go'), ...edits, agent('done', 'Done.')],
       boundaryMessageId: 'done',
-      agentType: 'claude',
+      agentTypeOf: () => 'claude',
       sourceDirectory: '/repo',
     });
     const line = bodyOf(text).split('\n').at(-1) ?? '';
@@ -229,7 +229,7 @@ describe('buildForkTranscript', () => {
         agent('c3', 'Done.'),
       ],
       boundaryMessageId: 'c3',
-      agentType: 'codex',
+      agentTypeOf: () => 'codex',
       sourceDirectory: '/repo',
     });
     expect(bodyOf(text)).toBe('User: go\nAgent: Done.');
@@ -239,7 +239,7 @@ describe('buildForkTranscript', () => {
     const { text } = buildForkTranscript({
       messages: [agent('big', 'x'.repeat(MAX_ENTRY_CHARS + 100))],
       boundaryMessageId: 'big',
-      agentType: 'claude',
+      agentTypeOf: () => 'claude',
     });
     expect(text).toContain('… (truncated)');
     expect(text).not.toContain('x'.repeat(MAX_ENTRY_CHARS + 1));
@@ -258,7 +258,7 @@ describe('buildForkTranscript', () => {
     const { text, messageCount, omittedCount } = buildForkTranscript({
       messages: rows,
       boundaryMessageId: last,
-      agentType: 'claude',
+      agentTypeOf: () => 'claude',
       sourceDirectory: '/repo',
     });
     expect(omittedCount).toBeGreaterThan(0);

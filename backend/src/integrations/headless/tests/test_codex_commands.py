@@ -507,7 +507,7 @@ async def _consume(session: _CommandSession, *texts: str) -> Any:
     consumer = asyncio.create_task(runner._consume_user_messages())
     try:
         await _wait_until(
-            lambda: runner._turn_queue.empty() and runner._held_command is None
+            lambda: runner._turn_queue.empty() and runner._held_item is None
         )
         await asyncio.sleep(0.02)
     finally:

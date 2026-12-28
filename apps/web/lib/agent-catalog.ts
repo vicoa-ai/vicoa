@@ -191,6 +191,16 @@ export function isDeferModelId(id: string | undefined): boolean {
   return id === 'default' || id === 'auto';
 }
 
+export function agentLabel(agentId: string, catalog: AgentCatalog = AGENT_CATALOG_FALLBACK): string {
+  return agentById(catalog, agentId)?.label ?? customAgentLabel(agentId);
+}
+
+/** The model to ask an agent for, or undefined to leave it to the agent. */
+export function modelToAskFor(agentId: string | undefined, model: string | undefined): string | undefined {
+  const takesAnyId = agentId === 'claude' || agentId === 'codex';
+  return !takesAnyId && isDeferModelId(model) ? undefined : model;
+}
+
 /**
  * What the machine's `machine_agent_models` cache knows besides the model
  * lists. `modes` is the agent's ACP session modes (only for agents whose
@@ -566,6 +576,74 @@ export function pickerModels(agent: CatalogAgent | undefined, currentModelId: st
     out.push({ id: pick.id, label: m.family_label ?? m.family });
   }
   return out;
+}
+
+export interface PickerEffort {
+  id: string;
+  label: string;
+  /** Picking it means switching to this model id (see `familyEffortChoices`). */
+  modelId?: string;
+}
+
+/** An agent as a picker offers it, with what it would run on if picked. */
+export interface PickerAgent {
+  id: string;
+  label: string;
+  models: PickerModel[];
+  model: string | null;
+  efforts: PickerEffort[];
+  effort: string | null;
+}
+
+/** An effort without a rank goes last. */
+function mostEffortFirst<Effort extends { id: string }>(efforts: Effort[]): Effort[] {
+  const rank = (effort: Effort) => EFFORT_RANK.get(effort.id) ?? -1;
+  return [...efforts].sort((a, b) => rank(b) - rank(a));
+}
+
+export function pickerAgent(
+  agent: CatalogAgent,
+  running: { model?: string | null; effort?: string | null },
+  options: {
+    label?: string;
+    /** Offer to leave the effort to an agent that has no list of its own. */
+    offerDefaultEffort?: boolean;
+  } = {},
+): PickerAgent {
+  const model = running.model ?? null;
+  const common = { id: agent.id, label: options.label ?? agent.label, models: pickerModels(agent, model ?? undefined), model };
+  const family = familyEffortChoices(agent, model ?? undefined);
+  if (family.length > 0) {
+    return { ...common, efforts: family, effort: family.find((e) => e.modelId === model)?.id ?? null };
+  }
+  const choices = mostEffortFirst(
+    effortChoices(agent, agent.models?.find((m) => m.id === model)).map(({ id, label }) => ({ id, label })),
+  );
+  const agentDecides = options.offerDefaultEffort === true && choices.length > 0 && agentEffortList(agent).length === 0;
+  return {
+    ...common,
+    efforts: agentDecides ? [{ id: '', label: 'Default' }, ...choices] : choices,
+    effort: running.effort ?? (agentDecides ? '' : null),
+  };
+}
+
+export function effortAfterSwitch(
+  agent: CatalogAgent,
+  modelId: string,
+  effort: string | null | undefined,
+): string | undefined {
+  if (!effort) return undefined;
+  return nearestEffort(effort, effortChoices(agent, agent.models?.find((m) => m.id === modelId)).map((e) => e.id));
+}
+
+/** `effort` is set where the model id carries it. */
+export function modelName(agent: CatalogAgent | undefined, modelId: string): { model: string; effort?: string } {
+  // A session lists what it can switch to now, which may leave out what it ran on.
+  const known = [...(agent?.models ?? []), ...(agentById(AGENT_CATALOG_FALLBACK, agent?.id ?? '')?.models ?? [])];
+  const entry = known.find((m) => m.id === modelId);
+  if (!entry) return { model: modelId };
+  if (!entry.family || !entry.effort) return { model: entry.label };
+  return { model: entry.family_label ?? entry.family, effort: effortLabel(entry.effort, agent) };
 }
 
 // ---------------------------------------------------------------------------

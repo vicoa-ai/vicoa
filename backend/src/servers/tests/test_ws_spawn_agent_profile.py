@@ -151,6 +151,25 @@ async def test_spawn_stamps_the_profile_and_injects_instructions(
 
 
 @pytest.mark.asyncio
+async def test_a_profile_can_run_on_another_agent(
+    test_db, bound_session, monkeypatch, user, profile
+):
+    instance_id = uuid4()
+    _instance(test_db, user, instance_id)
+    params = {
+        "agent": "codex",
+        "metadata": {"prompt": "go"},
+        "agent_profile_id": str(profile.id),
+    }
+
+    await _spawn(monkeypatch, _connection(user.id), params, instance_id)
+
+    assert params["agent"] == "codex"
+    assert params["metadata"]["system_prompt"] == "Prefer small, reviewable diffs."
+    assert await _stamped_profile_id(test_db, instance_id) == profile.id
+
+
+@pytest.mark.asyncio
 async def test_client_sent_system_prompt_is_dropped(
     test_db, bound_session, monkeypatch, user
 ):
