@@ -102,6 +102,7 @@ export function providerSummary(
   if (status?.check?.ok === false) {
     return { text: failedCheckLabel(status.check), attention: true };
   }
+  if (status?.signed_in === false) return { text: SIGN_IN_NEEDED, attention: true };
   const count = provider.models.length;
   const version = status?.version ?? status?.check?.version;
   const parts = [
@@ -112,8 +113,10 @@ export function providerSummary(
   return { text: parts.filter(Boolean).join(' · ') };
 }
 
+export const SIGN_IN_NEEDED = 'Sign in needed';
+
 export function failedCheckLabel(check: Pick<ProviderCheck, 'auth_required'>): string {
-  return check.auth_required ? 'Sign in needed' : 'Check failed';
+  return check.auth_required ? SIGN_IN_NEEDED : 'Check failed';
 }
 
 export function isAgentStatusBusy(statuses: Record<string, AgentStatus> | undefined): boolean {

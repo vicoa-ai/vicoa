@@ -58,6 +58,7 @@ from integrations.headless.codex.transport import (
     CodexTransport,
     CodexTransportClosed,
 )
+from integrations.headless.sign_in import build_sign_in_metadata, codex_needs_sign_in
 from integrations.headless.thinking import build_thinking_metadata
 from integrations.headless.run_with import RUN_WITH_SUPPORT
 from integrations.headless.session_lifecycle import (
@@ -280,6 +281,9 @@ class CodexAppServerSession:
         self._custom_model_server: Optional[str] = None
         self._retry_noted_turn_id: Optional[str] = None
         self._shown_turn_error: Optional[tuple[Optional[str], Optional[str]]] = None
+        #: The runner then starts a new codex before the next turn: a sign-in made
+        #: elsewhere can break the connections this one has open.
+        self.needs_sign_in = False
         self._subagents = CodexSubAgents()
         # Commands codex has running: item id -> (turn id, process id).
         self._running_commands: Dict[str, tuple[str, str]] = {}
@@ -1501,14 +1505,21 @@ class CodexAppServerSession:
             return
         self._shown_turn_error = shown
         server = self._custom_model_server
+        self.needs_sign_in = server is None and codex_needs_sign_in(error)
         await self._send_error_to_vicoa(
             error,
             prefix="Codex error",
             note=model_server_note(server) if server else None,
+            metadata=build_sign_in_metadata("codex") if self.needs_sign_in else None,
         )
 
     async def _send_error_to_vicoa(
-        self, error: Dict[str, Any], *, prefix: str, note: Optional[str] = None
+        self,
+        error: Dict[str, Any],
+        *,
+        prefix: str,
+        note: Optional[str] = None,
+        metadata: Optional[Dict[str, Any]] = None,
     ) -> None:
         message = error.get("message") if isinstance(error, dict) else None
         if not message:
@@ -1538,6 +1549,7 @@ class CodexAppServerSession:
                 content=body,
                 agent_type=self.agent_type,
                 agent_instance_id=self.instance_id,
+                message_metadata=metadata,
             )
         except Exception:
             logger.exception(

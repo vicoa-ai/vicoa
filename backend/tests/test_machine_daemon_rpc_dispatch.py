@@ -927,11 +927,14 @@ def test_a_background_probe_answers_at_once_and_shows_in_agent_status(
         "status",
         lambda agent: {"running": True} if agent == "gemini" else None,
     )
+    monkeypatch.setattr(
+        daemon._agent_sign_ins, "signed_in_many", lambda _agents: {"codex": False}
+    )
     asked = {"agents": ["gemini", "codex", "not-an-agent", 3]}
     assert daemon._handle_rpc_request({"method": "agent-status", "params": asked}) == {
         "agents": {
             "gemini": {"version": "1.0.0", "check": {"running": True}},
-            "codex": {"version": "1.0.0"},
+            "codex": {"version": "1.0.0", "signed_in": False},
         }
     }
     assert "agent-status" in daemon._capabilities()

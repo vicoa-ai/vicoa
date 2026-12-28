@@ -166,6 +166,8 @@ async def test_claude_does_not_merge_a_message_that_asks_for_another_model(
 
 
 class _RecordingSession:
+    needs_sign_in = False
+
     def __init__(self) -> None:
         self.model: Optional[str] = "old"
         self.effort: Optional[str] = "low"

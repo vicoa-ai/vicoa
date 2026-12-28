@@ -87,6 +87,7 @@ from integrations.headless.subagent import (
     SubAgentTracker,
     build_metadata,
 )
+from integrations.headless.sign_in import build_sign_in_metadata, claude_needs_sign_in
 from integrations.headless.thinking import build_thinking_metadata
 from protocol.session_messages import has_session_header
 
@@ -639,6 +640,9 @@ class HeadlessClaudeRunner:
         # A change between turns would mean the SDK created a new conversation —
         # which is what the old code mistakenly warned about on every turn.
         self._last_sdk_session_id: Optional[str] = None
+        self._api_key_source: Optional[str] = None
+        #: The CLI reads its sign-in only when it starts.
+        self._reconnect_for_sign_in = False
 
         # Labels Task/Agent tool launches on the main stream so child SDK
         # messages (stamped with matching ``parent_tool_use_id``) can be
@@ -1087,6 +1091,7 @@ class HeadlessClaudeRunner:
             self.logger.info("Connecting new Claude client...")
             await self.claude_client.connect()
             self._ensure_stream_reader()
+            self._reconnect_for_sign_in = False
 
             self.logger.info("✅ Claude client reconnected successfully")
             return True
@@ -2168,6 +2173,7 @@ class HeadlessClaudeRunner:
                 data = getattr(message, "data", None)
                 if isinstance(data, dict):
                     sdk_session_id = data.get("session_id")
+                    self._api_key_source = data.get("apiKeySource")
                 prior = getattr(self, "_last_sdk_session_id", None)
                 if sdk_session_id and prior and sdk_session_id != prior:
                     self.logger.warning(
@@ -2231,8 +2237,17 @@ class HeadlessClaudeRunner:
             )
 
         formatted_content = self.format_message_content(message)
-        if formatted_content:
-            await self.send_to_vicoa(formatted_content)
+        if not formatted_content:
+            return
+        if isinstance(message, AssistantMessage) and claude_needs_sign_in(
+            formatted_content, message.error, self._api_key_source
+        ):
+            self._reconnect_for_sign_in = True
+            await self.send_to_vicoa(
+                formatted_content, build_sign_in_metadata("claude")
+            )
+            return
+        await self.send_to_vicoa(formatted_content)
 
     async def _send_subagent_result(self, message: TaskNotificationMessage) -> None:
         """Forward a settled sub-agent's report as a tagged message.
@@ -3705,6 +3720,8 @@ class HeadlessClaudeRunner:
         run_with = self._run_with.take_for_turn(user_input.message_id)
         if run_with is not None:
             await self._apply_run_with(run_with)
+        if self._reconnect_for_sign_in:
+            await self._reconnect_claude_client()
 
         self.logger.info(
             f"Starting conversation turn with input: {user_input.content[:100]}... "
