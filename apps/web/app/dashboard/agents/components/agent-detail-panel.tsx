@@ -238,9 +238,10 @@ export function AgentDetailPanel({
 
         <div className="space-y-1.5">
           <Label htmlFor={`agent-desc-${profile.id}`}>Description</Label>
-          <Input
+          <textarea
             id={`agent-desc-${profile.id}`}
             readOnly={!editable}
+            rows={2}
             value={description}
             placeholder="What this agent is for"
             onChange={(e) => setDescription(e.target.value)}
@@ -249,6 +250,7 @@ export function AgentDetailPanel({
                 void save({ description: description.trim() || null });
               }
             }}
+            className="custom-scrollbar block field-sizing-content max-h-[calc(10lh+1rem)] min-h-[calc(2lh+1rem)] w-full resize-none rounded-md border border-border bg-background px-3 py-2 text-sm leading-relaxed outline-none focus:border-primary/60"
           />
         </div>
 

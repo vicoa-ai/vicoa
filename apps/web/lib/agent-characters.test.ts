@@ -5,6 +5,7 @@ import {
   AVATAR_BACKGROUNDS,
   agentBackground,
   agentCharacter,
+  backgroundColor,
   unusedCharacter,
 } from '@/lib/agent-characters';
 
@@ -24,8 +25,17 @@ describe('agentBackground', () => {
   it('falls back to the one the character is drawn for', () => {
     const [character] = AGENT_CHARACTERS;
     expect(agentBackground(character, 'lilac')).toBe('lilac');
-    expect(agentBackground(character, '#ff0000')).toBe(character.background);
+    expect(agentBackground(character, 'no such colour')).toBe(character.background);
     expect(agentBackground(character)).toBe(character.background);
+  });
+
+  it('can be a colour of the user\'s own', () => {
+    const [character] = AGENT_CHARACTERS;
+    expect(backgroundColor(agentBackground(character, '#12ab9F'))).toBe('#12ab9F');
+    expect(backgroundColor('lilac')).toBe(AVATAR_BACKGROUNDS.lilac);
+    for (const broken of ['#fff', '#12ab9', 'red;', '#12ab9g']) {
+      expect(agentBackground(character, broken)).toBe(character.background);
+    }
   });
 });
 

@@ -1,15 +1,15 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ChevronRight, Laptop, Loader2, X } from 'lucide-react';
 
-import { AgentLookPicker, type AgentLook } from '@/components/dashboard/agent-look-picker';
+import type { AgentLook } from '@/components/dashboard/agent-look-picker';
 import { AgentModelPicker } from '@/components/dashboard/agent-model-picker';
+import { AvatarEditor } from '@/components/dashboard/avatar-editor';
 import { ChipDropdown, SessionModeChip, TickItem } from '@/components/dashboard/session-config-dropdown';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { PrincipalAvatar } from '@/components/ui/principal-avatar';
+import { PrincipalAvatarSrcProvider } from '@/components/ui/principal-avatar';
 import { agentAvailability, firstInstalledAgent } from '@/lib/agent-availability';
 import {
   AGENT_CATALOG_FALLBACK,
@@ -24,6 +24,7 @@ import { readAvailableAgents } from '@/lib/desktop-agent-scan';
 import { useRunPicker } from '@/lib/hooks/use-run-picker';
 import { useNow } from '@/lib/hooks/use-session-liveness';
 import { machineDisplayName } from '@/lib/machine-display';
+import type { Principal } from '@/lib/principals';
 import { isMachineOnline } from '@/lib/session-liveness';
 import { toast } from '@/lib/toast';
 import { showAgentProfile, useAgentProfiles } from '@/lib/use-agent-profiles';
@@ -46,6 +47,13 @@ export function NewAgentDialog({ open, onOpenChange, ...rest }: NewAgentDialogPr
       </DialogContent>
     </Dialog>
   );
+}
+
+const NEW_AGENT = 'new';
+
+/** The photo is still a file on this computer: it is uploaded once the agent exists. */
+function newAgentPhoto({ id, avatarImageUri }: Principal): string | null {
+  return (id === NEW_AGENT && avatarImageUri) || null;
 }
 
 function firstLook(profiles: readonly AgentProfile[]): AgentLook {
@@ -71,6 +79,14 @@ function NewAgentForm({
 }: Pick<NewAgentDialogProps, 'teamId' | 'onCreated'> & { onClose: () => void }) {
   const { profiles } = useAgentProfiles();
   const [look, setLook] = useState(() => firstLook(profiles));
+  const [emoji, setEmoji] = useState<string | null>(null);
+  const [photo, setPhoto] = useState<{ file: File; url: string } | null>(null);
+  useEffect(
+    () => () => {
+      if (photo) URL.revokeObjectURL(photo.url);
+    },
+    [photo],
+  );
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [creating, setCreating] = useState(false);
@@ -93,15 +109,25 @@ function NewAgentForm({
   const create = async () => {
     setCreating(true);
     try {
-      const profile = await getBackendAPI(true).createAgentProfile({
+      const api = getBackendAPI(true);
+      let profile = await api.createAgentProfile({
         name: name.trim(),
         description: description.trim() || null,
         character: look.character,
         color: look.background,
+        emoji,
         agent: config.agent,
         config: { ...config },
         ...(teamId ? { team_id: teamId } : { default_machine_id: machine?.machine_id ?? null }),
       });
+      if (photo) {
+        try {
+          profile = await api.uploadAgentProfileAvatar(profile.id, photo.file);
+        } catch (err) {
+          console.error("Failed to upload the new agent's image:", err);
+          toast.error("Couldn't upload the image", { description: refusalReason(err) });
+        }
+      }
       showAgentProfile(profile);
       onClose();
       onCreated(profile);
@@ -131,25 +157,35 @@ function NewAgentForm({
         </button>
       </div>
       <div className="flex items-center gap-3 px-5 pt-1">
-        <Popover>
-          <PopoverTrigger asChild>
-            <button
-              type="button"
-              aria-label="Change avatar"
-              title="Change avatar"
-              className="shrink-0 cursor-pointer rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <PrincipalAvatar
-                principal={{ type: 'agent', id: 'new', name: null, ...look }}
-                size="lg"
-                className="size-12"
-              />
-            </button>
-          </PopoverTrigger>
-          <PopoverContent align="start" className="w-auto p-0">
-            <AgentLookPicker value={look} onPick={setLook} />
-          </PopoverContent>
-        </Popover>
+        <PrincipalAvatarSrcProvider resolve={newAgentPhoto}>
+          <AvatarEditor
+            principal={{
+              type: 'agent',
+              id: NEW_AGENT,
+              name: name.trim() || null,
+              avatarImageUri: photo?.url,
+              emoji,
+              character: look.character,
+              background: look.background,
+            }}
+            onUploadImage={(file) => {
+              setPhoto({ file, url: URL.createObjectURL(file) });
+              setEmoji(null);
+            }}
+            onRemoveImage={() => setPhoto(null)}
+            onSetEmoji={(picked) => {
+              setEmoji(picked);
+              setPhoto(null);
+            }}
+            onClearEmoji={() => setEmoji(null)}
+            look={photo || emoji ? null : look}
+            onPickLook={(picked) => {
+              setLook(picked);
+              setEmoji(null);
+              setPhoto(null);
+            }}
+          />
+        </PrincipalAvatarSrcProvider>
         <input
           type="text"
           value={name}
@@ -166,7 +202,7 @@ function NewAgentForm({
         aria-label="What does it do?"
         placeholder={"What does it do?\nFor example: watches our error reports and tells me what's new"}
         onChange={(event) => setDescription(event.target.value)}
-        className="custom-scrollbar mt-4 block w-full resize-none bg-transparent px-5 text-sm leading-relaxed outline-none placeholder:text-muted-foreground/50"
+        className="custom-scrollbar mt-4 block field-sizing-content max-h-[10lh] min-h-[3lh] w-full resize-none bg-transparent px-5 text-sm leading-relaxed outline-none placeholder:text-muted-foreground/50"
       />
       <div className="mt-3 flex items-center gap-1 px-3">
         {!teamId && machine && (

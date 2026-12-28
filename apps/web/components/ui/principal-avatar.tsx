@@ -32,7 +32,7 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Bot, User as UserIcon, Users } from 'lucide-react';
 
-import { AVATAR_BACKGROUNDS, agentBackground, agentCharacter } from '@/lib/agent-characters';
+import { agentBackground, agentCharacter, backgroundColor } from '@/lib/agent-characters';
 import { cn } from '@/lib/utils';
 import {
   type Principal,
@@ -211,10 +211,7 @@ export function PrincipalAvatar({
         <svg
           viewBox="0 0 128 128"
           className={cn('rounded-full', plain ? flat.image : 'size-full')}
-          style={{
-            backgroundColor:
-              AVATAR_BACKGROUNDS[agentBackground(character, principal.background)],
-          }}
+          style={{ backgroundColor: backgroundColor(agentBackground(character, principal.background)) }}
           dangerouslySetInnerHTML={{ __html: character.art }}
         />
       </span>

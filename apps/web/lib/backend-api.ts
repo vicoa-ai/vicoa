@@ -1862,16 +1862,7 @@ class BackendAPI {
       headers,
       body: form,
     });
-    if (!response.ok) {
-      let message = `Backend API error: ${response.status} ${response.statusText}`;
-      try {
-        const body = await response.json();
-        if (typeof body?.detail === 'string' && body.detail.trim()) message = body.detail;
-      } catch {
-        // fall back to the generic HTTP error
-      }
-      throw Object.assign(new Error(message), { status: response.status });
-    }
+    if (!response.ok) throw await backendApiError(response);
     return response.json();
   }
 
@@ -1931,16 +1922,7 @@ class BackendAPI {
       headers,
       body: form,
     });
-    if (!response.ok) {
-      let message = `Backend API error: ${response.status} ${response.statusText}`;
-      try {
-        const body = await response.json();
-        if (typeof body?.detail === 'string' && body.detail.trim()) message = body.detail;
-      } catch {
-        // fall back to the generic HTTP error
-      }
-      throw Object.assign(new Error(message), { status: response.status });
-    }
+    if (!response.ok) throw await backendApiError(response);
     return response.json();
   }
 

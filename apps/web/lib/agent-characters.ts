@@ -4,7 +4,8 @@
  *
  * An agent that never picked one gets one from its id, so it looks the same on
  * every screen and device without a write. Only the character and the
- * background are choices; the background is stored in `agent_profiles.color`.
+ * background are choices; the background is stored in `agent_profiles.color`,
+ * by name, or as `#rrggbb` when it is a colour of the user's own.
  *
  * Coordinates are local to the head: (0, 0) is the middle of the face.
  */
@@ -12,20 +13,21 @@
 import { hashString } from './project-icons';
 
 export const AVATAR_BACKGROUNDS = {
-  peach: '#FFC9A3',
-  pink: '#FFC2CF',
-  butter: '#FFDF85',
-  mint: '#A5DEC6',
-  sky: '#A9D2F7',
-  lilac: '#CFC4FA',
-  periwinkle: '#86ADF8',
-  blue: '#4A8DF0',
-  green: '#4DB08A',
+  peach: '#FFDCC4',
+  pink: '#FFD8E0',
+  butter: '#FFEBB3',
+  mint: '#C6EBDA',
+  sky: '#C9E3FB',
+  lilac: '#DFD8FC',
+  periwinkle: '#B3CCFB',
+  green: '#A3D9BF',
 } as const;
 
-export type AvatarBackground = keyof typeof AVATAR_BACKGROUNDS;
+type NamedBackground = keyof typeof AVATAR_BACKGROUNDS;
+export type CustomBackground = `#${string}`;
+export type AvatarBackground = NamedBackground | CustomBackground;
 
-export const AVATAR_BACKGROUND_IDS: readonly AvatarBackground[] = [
+export const AVATAR_BACKGROUND_IDS: readonly NamedBackground[] = [
   'peach',
   'pink',
   'butter',
@@ -33,14 +35,13 @@ export const AVATAR_BACKGROUND_IDS: readonly AvatarBackground[] = [
   'sky',
   'lilac',
   'periwinkle',
-  'blue',
   'green',
 ];
 
 export type AgentCharacter = {
   id: string;
   label: string;
-  background: AvatarBackground;
+  background: NamedBackground;
   /** SVG markup of the head, for a `0 0 128 128` view box. */
   art: string;
 };
@@ -89,7 +90,7 @@ const BEHIND_ROUND_HEAD = 'M-52-12C-68 8-80 30-82 60V120H28V40Z';
 
 type Drawing = {
   label: string;
-  background: AvatarBackground;
+  background: NamedBackground;
   face: string;
   blush: string;
   head?: string;
@@ -534,16 +535,24 @@ export function agentCharacter(seed: string, picked?: string | null): AgentChara
   );
 }
 
-function isAvatarBackground(value: string): value is AvatarBackground {
+function isNamedBackground(value: string): value is NamedBackground {
   return Object.hasOwn(AVATAR_BACKGROUNDS, value);
 }
 
-/** The background an agent's character stands on, as a name. */
+export function isCustomBackground(value: string): value is CustomBackground {
+  return /^#[0-9a-f]{6}$/i.test(value);
+}
+
+export function backgroundColor(background: AvatarBackground): CustomBackground {
+  return isNamedBackground(background) ? AVATAR_BACKGROUNDS[background] : background;
+}
+
+/** The background an agent's character stands on. */
 export function agentBackground(
   character: AgentCharacter,
   picked?: string | null,
 ): AvatarBackground {
-  return picked && isAvatarBackground(picked) ? picked : character.background;
+  return picked && (isNamedBackground(picked) || isCustomBackground(picked)) ? picked : character.background;
 }
 
 /** A character no agent in the list has yet, so a new one looks like itself. */

@@ -23,7 +23,9 @@ import { EmojiPicker } from '@/components/ui/emoji-picker';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { PrincipalAvatar, type PrincipalAvatarSize } from '@/components/ui/principal-avatar';
 import { ContentSwap } from '@/components/ui/swap';
+import { refusalReason } from '@/lib/backend-api';
 import type { Principal } from '@/lib/principals';
+import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 
 // Matches MAX_AVATAR_UPLOAD_BYTES in backend/api/users.py and
@@ -65,17 +67,16 @@ export function AvatarEditor({
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [showsEmoji, setShowsEmoji] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const run = async (action: () => Promise<void> | void) => {
     setOpen(false);
     setBusy(true);
-    setError(null);
     try {
       await action();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update the avatar.');
+      console.error('Failed to update the avatar:', err);
+      toast.error("Couldn't change the avatar", { description: refusalReason(err) });
     } finally {
       setBusy(false);
     }
@@ -86,11 +87,11 @@ export function AvatarEditor({
     event.target.value = ''; // allow re-picking the same file
     if (!file) return;
     if (!file.type.startsWith('image/')) {
-      setError('Please choose an image file.');
+      toast.error("Couldn't use that file", { description: 'It is not an image.' });
       return;
     }
     if (file.size > MAX_AVATAR_BYTES) {
-      setError('Image must be under 8MB.');
+      toast.error("Couldn't use that image", { description: 'It is larger than 8 MB.' });
       return;
     }
     await run(() => onUploadImage(file));
@@ -105,8 +106,43 @@ export function AvatarEditor({
     />
   );
 
+  const actions = (
+    <div className={cn('flex items-center gap-1 p-1.5', !onPickLook && 'border-b')}>
+      <button
+        type="button"
+        onClick={() => fileInputRef.current?.click()}
+        className="flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+      >
+        <ImagePlus className="size-3.5" />
+        Upload image
+      </button>
+      {onPickLook && (
+        <button
+          type="button"
+          onClick={() => setShowsEmoji(!showsEmoji)}
+          className="flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+        >
+          {showsEmoji ? <Sprout className="size-3.5" /> : <Smile className="size-3.5" />}
+          {showsEmoji ? 'Characters' : 'Emoji'}
+        </button>
+      )}
+      {/* Only exists once there is a photo to remove. Removing it reveals
+          any emoji picked earlier — they are independent fields. */}
+      {principal.avatarImageUri && (
+        <button
+          type="button"
+          onClick={() => void run(onRemoveImage)}
+          className="flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+        >
+          <Trash2 className="size-3.5" />
+          Remove photo
+        </button>
+      )}
+    </div>
+  );
+
   return (
-    <div className="space-y-2">
+    <div className="shrink-0">
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
           <button
@@ -141,52 +177,25 @@ export function AvatarEditor({
           </button>
         </PopoverTrigger>
         <PopoverContent align="start" className="w-auto p-0">
-          <div className="flex items-center gap-1 border-b p-1.5">
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-            >
-              <ImagePlus className="size-3.5" />
-              Upload image
-            </button>
-            {onPickLook && (
-              <button
-                type="button"
-                onClick={() => setShowsEmoji(!showsEmoji)}
-                className="flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-              >
-                {showsEmoji ? <Sprout className="size-3.5" /> : <Smile className="size-3.5" />}
-                {showsEmoji ? 'Characters' : 'Emoji'}
-              </button>
-            )}
-            {/* Only exists once there is a photo to remove. Removing it reveals
-                any emoji picked earlier — they are independent fields. */}
-            {principal.avatarImageUri && (
-              <button
-                type="button"
-                onClick={() => void run(onRemoveImage)}
-                className="flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-              >
-                <Trash2 className="size-3.5" />
-                Remove photo
-              </button>
-            )}
-          </div>
           {onPickLook ? (
-            <ContentSwap value={showsEmoji ? 'emoji' : 'characters'}>
-              {showsEmoji ? (
-                emojiPicker
-              ) : (
-                <AgentLookPicker value={look ?? null} onPick={(next) => void onPickLook(next)} />
-              )}
-            </ContentSwap>
+            <>
+              <ContentSwap value={showsEmoji ? 'emoji' : 'characters'}>
+                {showsEmoji ? (
+                  emojiPicker
+                ) : (
+                  <AgentLookPicker value={look ?? null} onPick={(next) => void onPickLook(next)} />
+                )}
+              </ContentSwap>
+              {actions}
+            </>
           ) : (
-            emojiPicker
+            <>
+              {actions}
+              {emojiPicker}
+            </>
           )}
         </PopoverContent>
       </Popover>
-      {error && <p className="text-xs text-destructive">{error}</p>}
       <input
         ref={fileInputRef}
         type="file"

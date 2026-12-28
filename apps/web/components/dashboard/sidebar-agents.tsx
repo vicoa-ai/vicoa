@@ -56,8 +56,12 @@ export function SidebarAgents({
 }) {
   const [showsAll, setShowsAll] = useState(false);
   const folded = isCollapsed(GROUP_KEY, false);
+  const isOpenChat = ({ profile }: AgentRow) =>
+    profile.id === selectedAgentId || (!!selectedSessionId && selectedSessionId === profile.chat_session_id);
+  const startedOpenSession = ({ sessions }: AgentRow) => sessions.some(({ id }) => id === selectedSessionId);
   const first = rows.slice(0, SHOWN_AT_FIRST);
   const rest = rows.slice(SHOWN_AT_FIRST);
+  const hidden = showsAll ? [] : rest.filter((row) => !isOpenChat(row) && !startedOpenSession(row));
 
   const agent = (row: AgentRow) => {
     const foldKey = `agent::${row.profile.id}`;
@@ -69,12 +73,7 @@ export function SidebarAgents({
           row={row}
           now={now}
           folded={sessionsFolded}
-          selected={
-            row.profile.id === selectedAgentId ||
-            (!!selectedSessionId &&
-              (selectedSessionId === row.profile.chat_session_id ||
-                (sessionsFolded && row.sessions.some((session) => session.id === selectedSessionId))))
-          }
+          selected={isOpenChat(row) || (sessionsFolded && startedOpenSession(row))}
           onToggle={() => onToggle(foldKey, true)}
           onOpen={() => onOpen(row)}
           onNewChat={() => onNewChat(row)}
@@ -123,18 +122,20 @@ export function SidebarAgents({
         // than folding open on every load.
         <div key={String(loadingSessions)} className="space-y-0.5">
           {first.map(agent)}
-          {rest.length > 0 && (
-            <>
-              <Collapse open={showsAll}>{() => <div className="space-y-0.5">{rest.map(agent)}</div>}</Collapse>
-              <button
-                type="button"
-                onClick={() => setShowsAll(!showsAll)}
-                className="group/label flex w-full cursor-pointer items-center justify-between py-1 pl-[31px] pr-2 text-left text-[11px] text-muted-foreground/70 transition-colors hover:text-foreground"
-              >
-                {showsAll ? 'Show less' : `Show ${rest.length} more`}
-                {!showsAll && <Marks sessions={rest.flatMap(chatAndSessions)} now={now} />}
-              </button>
-            </>
+          {rest.map((row) => (
+            <Collapse key={row.profile.id} open={!hidden.includes(row)}>
+              {() => agent(row)}
+            </Collapse>
+          ))}
+          {(hidden.length > 0 || (showsAll && rest.length > 0)) && (
+            <button
+              type="button"
+              onClick={() => setShowsAll(!showsAll)}
+              className="group/label flex w-full cursor-pointer items-center justify-between py-1 pl-[31px] pr-2 text-left text-[11px] text-muted-foreground/70 transition-colors hover:text-foreground"
+            >
+              {showsAll ? 'Show less' : `Show ${hidden.length} more`}
+              <Marks sessions={hidden.flatMap(chatAndSessions)} now={now} />
+            </button>
           )}
         </div>
       )}</Collapse>
