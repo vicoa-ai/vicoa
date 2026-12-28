@@ -340,7 +340,6 @@ export function SessionModeChip({
           readOnly={readOnly}
           side={side}
           contentClassName={PERMISSION_LIST_WIDTH_CLASS}
-          side={side}
           control={control}
           chip={
             <>
@@ -376,7 +375,6 @@ export function SessionModeChip({
           readOnly={readOnly}
           side={side}
           contentClassName="w-44"
-          side={side}
           control={control}
           chip={
             <>

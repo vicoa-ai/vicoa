@@ -114,7 +114,7 @@ export function AgentSummaryCard({
             id={automation.id}
             onOpenedBeside={onOpenedBeside}
             title={automation.title}
-            className="flex min-w-0 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 hover:bg-muted"
+            className="flex min-w-0 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 hover:bg-foreground/[0.06] dark:hover:bg-foreground/10"
           >
             <AutomationIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
             <span className="min-w-0 flex-1 truncate">{automation.title}</span>
@@ -182,7 +182,7 @@ function Tasks({
           <button
             type="button"
             onClick={() => setShowsAll(true)}
-            className="w-full cursor-pointer rounded-md px-2 py-1 text-left text-xs text-muted-foreground hover:bg-muted"
+            className="w-full cursor-pointer rounded-md px-2 py-1 text-left text-xs text-muted-foreground hover:bg-foreground/[0.06] dark:hover:bg-foreground/10"
           >
             Show {rest.length} more
           </button>
@@ -211,7 +211,7 @@ function Waiting({
             id={session.id}
             onOpenedBeside={onOpenedBeside}
             title={title}
-            className="flex min-w-0 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 hover:bg-muted"
+            className="flex min-w-0 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 hover:bg-foreground/[0.06] dark:hover:bg-foreground/10"
           >
             <span className="flex w-3.5 shrink-0 justify-center">
               <span className="size-2 rounded-full bg-sky-400" />
@@ -273,7 +273,7 @@ function Sessions({
               onShowAll();
               onOpenedBeside?.();
             }}
-            className="w-full cursor-pointer rounded-md px-2 py-1 text-left text-xs text-muted-foreground hover:bg-muted"
+            className="w-full cursor-pointer rounded-md px-2 py-1 text-left text-xs text-muted-foreground hover:bg-foreground/[0.06] dark:hover:bg-foreground/10"
           >
             History
           </button>
@@ -299,7 +299,7 @@ function ComputerPicker({
         <button
           type="button"
           title="Computer"
-          className="flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-muted"
+          className="flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-foreground/[0.06] dark:hover:bg-foreground/10"
         >
           <Laptop className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
           <span className="min-w-0 truncate">{picked ? machineDisplayName(picked) : 'Choose a computer'}</span>
