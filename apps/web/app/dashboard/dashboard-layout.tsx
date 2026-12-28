@@ -43,7 +43,6 @@ import { AgentDashboardProvider, useAgentDashboard } from '@/lib/contexts/agent-
 import useSWR from 'swr';
 import type { AuthUser } from '@/lib/auth/user';
 import { DashboardNavigationContext } from '@/lib/contexts/dashboard-navigation-context';
-import { StartRemoteSessionDialog } from '@/components/dashboard/start-remote-session-dialog';
 import { parseAskUserQuestionPayload } from '@/components/dashboard/ask-user-question-panel';
 import { extractMessageOptions } from '@/components/ui/message-markdown-utils';
 // import { getBillingPlanLabel } from '@/lib/billing';
@@ -690,8 +689,6 @@ type DashboardShellProps = {
   sidebarWidth: number;
   setSidebarWidth: (width: number) => void;
   handleStartRemoteSession: () => void;
-  isSpawnDialogOpen: boolean;
-  setIsSpawnDialogOpen: React.Dispatch<React.SetStateAction<boolean>>;
 };
 
 function DashboardShell({
@@ -706,8 +703,6 @@ function DashboardShell({
   sidebarWidth,
   setSidebarWidth,
   handleStartRemoteSession,
-  isSpawnDialogOpen,
-  setIsSpawnDialogOpen,
 }: DashboardShellProps) {
   const shellPathname = usePathname();
   const isInstancePage = !!shellPathname?.match(/^\/dashboard\/sessions\/[^\/]+$/);
@@ -749,9 +744,6 @@ function DashboardShell({
       // sessionStorage unavailable — "Back to app" falls back to /dashboard.
     }
   }, [shellPathname]);
-  // Kept for the spawn dialog below (StartRemoteSessionDialog needs the API +
-  // a refetch hook). Per-session actions now live in the shared session list.
-  const { api, refreshData } = useAgentDashboard();
   const [reportIssueOpen, setReportIssueOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
 
@@ -840,13 +832,6 @@ function DashboardShell({
         )}
       </div>
 
-      <StartRemoteSessionDialog
-        open={isSpawnDialogOpen}
-        onOpenChange={setIsSpawnDialogOpen}
-        api={api}
-        onSessionRequested={refreshData}
-      />
-
       <ReportIssueDialog
         open={reportIssueOpen}
         onOpenChange={setReportIssueOpen}
@@ -888,8 +873,6 @@ export default function DashboardLayout({
   const pathname = usePathname();
 
   const router = useRouter();
-
-  const [isSpawnDialogOpen, setIsSpawnDialogOpen] = useState(false);
 
   // Function to open a session directly
   const openSession = useCallback((instanceId: string) => {
@@ -995,8 +978,6 @@ export default function DashboardLayout({
           sidebarWidth={sidebarWidth}
           setSidebarWidth={setSidebarWidth}
           handleStartRemoteSession={handleStartRemoteSession}
-          isSpawnDialogOpen={isSpawnDialogOpen}
-          setIsSpawnDialogOpen={setIsSpawnDialogOpen}
         />
         </GlobalUsageProvider>
         </TerminalSessionsProvider>

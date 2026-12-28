@@ -162,6 +162,7 @@ export type DemoAction =
   | { type: 'stage'; worktree: string; path: string }
   | { type: 'commit'; worktree: string; message: string }
   | { type: 'pr-card'; worktree: string | null }
+  | { type: 'switch-agent'; id: string; agent: AgentId }
   | { type: 'start-session'; agent: AgentId; prompt: string; project: ProjectId }
   | { type: 'add-task'; title: string; status: TaskStatus }
   | { type: 'open-task'; id: string | null }
@@ -514,6 +515,8 @@ export function demoReducer(state: DemoState, action: DemoAction): DemoState {
     }
     case 'pr-card':
       return state.prCard === action.worktree ? state : { ...state, prCard: action.worktree };
+    case 'switch-agent':
+      return { ...state, sessions: state.sessions.map((s) => (s.id === action.id ? { ...s, agent: action.agent } : s)) };
     case 'start-session': {
       const prompt = action.prompt.trim();
       if (!prompt) return state;
