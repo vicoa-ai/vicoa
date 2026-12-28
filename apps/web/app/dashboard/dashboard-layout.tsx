@@ -100,11 +100,13 @@ const SIDEBAR_BOUNDS = { min: 180, max: 600 };
 const SIDEBAR_DEFAULT_WIDTH = 256; // w-64
 
 
-/** Below Tailwind's `xl`, where the full sidebar is a drawer over the page. */
-const NARROW_WINDOW = '(width < 80rem)';
+/** Below Tailwind's `xl`, where the full sidebar is a drawer over the page. Not
+ *  `(width < 80rem)`: browsers before Chrome 104 never match that. */
+const NARROW_WINDOW = 'not all and (min-width: 80rem)';
 
 const NAV: NavRowLook = {
-  rowClassName: 'w-full justify-start h-auto py-1.5 mt-1 text-xs overflow-hidden',
+  // `px-3` is what the button's `has-[>svg]` gives; `:has()` needs Chrome 105.
+  rowClassName: 'w-full justify-start h-auto px-3 py-1.5 mt-1 text-xs overflow-hidden',
   iconClassName: 'h-4 w-4 mr-2',
   labelClassName: `${RAIL_LABEL} w-[calc(var(--sidebar-full)-73px)]`,
   selectedClassName: 'bg-foreground/10 text-foreground',

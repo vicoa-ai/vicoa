@@ -6,7 +6,7 @@ const MAX_ARRIVING = 3;
 export function arrivedKeys(previous: readonly string[], current: readonly string[]): string[] {
   const known = new Set(previous);
   const arrived: string[] = [];
-  for (const key of current.toReversed()) {
+  for (const key of [...current].reverse()) {
     if (known.has(key)) return arrived.length > MAX_ARRIVING ? [] : arrived.reverse();
     arrived.push(key);
   }
