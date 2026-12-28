@@ -15,7 +15,7 @@ from datetime import datetime
 from typing import Generic, TypeVar
 from uuid import UUID
 
-from sqlalchemy import delete, select
+from sqlalchemy import ColumnElement, and_, delete, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -23,11 +23,7 @@ from protocol.agent_chat import AGENT_INSTRUCTIONS, AGENT_MEMORY
 from shared import agent_document
 from shared.agent_document import LineRefused
 
-from .agent_chat_models import (
-    AgentInstructionsRevision,
-    AgentMemory,
-    AgentMemoryRevision,
-)
+from .agent_chat_models import AgentContextRevision, AgentMemory
 from .agent_profile_models import AgentProfile
 
 KEPT_REVISIONS = 50
@@ -69,12 +65,11 @@ Holder = TypeVar("Holder", AgentMemory, AgentProfile)
 
 
 class AgentDocument(ABC, Generic[Holder]):
-    #: As it is called in a sentence.
+    #: As it is called in a sentence, and the `kind` of its versions.
     name: str
     max_chars: int
     #: The key in `message_metadata` of the line that tells of a change.
     message_key: str
-    _revisions: type[AgentMemoryRevision] | type[AgentInstructionsRevision]
 
     @abstractmethod
     def _locked(self, db: Session, agent_profile_id: UUID) -> Holder:
@@ -192,10 +187,10 @@ class AgentDocument(ABC, Generic[Holder]):
             )
         revision = before.revision + 1
         self._store(holder, DocumentState(content, revision))
-        kept = self._revisions
         db.add(
-            kept(
+            AgentContextRevision(
                 agent_profile_id=agent_profile_id,
+                kind=self.name,
                 revision=revision,
                 content=content,
                 action=action,
@@ -205,13 +200,19 @@ class AgentDocument(ABC, Generic[Holder]):
             )
         )
         db.execute(
-            delete(kept).where(
-                kept.agent_profile_id == agent_profile_id,
-                kept.revision <= revision - KEPT_REVISIONS,
+            delete(AgentContextRevision).where(
+                self._versions_of(agent_profile_id),
+                AgentContextRevision.revision <= revision - KEPT_REVISIONS,
             )
         )
         db.flush()
         return DocumentChange(content, revision, line)
+
+    def _versions_of(self, agent_profile_id: UUID) -> ColumnElement[bool]:
+        return and_(
+            AgentContextRevision.agent_profile_id == agent_profile_id,
+            AgentContextRevision.kind == self.name,
+        )
 
     def content_at(
         self, db: Session, agent_profile_id: UUID, revision: int
@@ -220,9 +221,9 @@ class AgentDocument(ABC, Generic[Holder]):
         if revision == 0:
             return ""
         return db.scalar(
-            select(self._revisions.content).where(
-                self._revisions.agent_profile_id == agent_profile_id,
-                self._revisions.revision == revision,
+            select(AgentContextRevision.content).where(
+                self._versions_of(agent_profile_id),
+                AgentContextRevision.revision == revision,
             )
         )
 
@@ -230,27 +231,27 @@ class AgentDocument(ABC, Generic[Holder]):
         self, db: Session, agent_profile_id: UUID, revision: int
     ) -> UUID | None:
         return db.scalar(
-            select(self._revisions.agent_instance_id).where(
-                self._revisions.agent_profile_id == agent_profile_id,
-                self._revisions.revision == revision,
+            select(AgentContextRevision.agent_instance_id).where(
+                self._versions_of(agent_profile_id),
+                AgentContextRevision.revision == revision,
             )
         )
 
     def updated_at(self, db: Session, agent_profile_id: UUID) -> datetime | None:
         return db.scalar(
-            select(self._revisions.created_at)
-            .where(self._revisions.agent_profile_id == agent_profile_id)
-            .order_by(self._revisions.revision.desc())
+            select(AgentContextRevision.created_at)
+            .where(self._versions_of(agent_profile_id))
+            .order_by(AgentContextRevision.revision.desc())
             .limit(1)
         )
 
     def revisions(
         self, db: Session, agent_profile_id: UUID
-    ) -> Sequence[AgentMemoryRevision | AgentInstructionsRevision]:
+    ) -> Sequence[AgentContextRevision]:
         return db.scalars(
-            select(self._revisions)
-            .where(self._revisions.agent_profile_id == agent_profile_id)
-            .order_by(self._revisions.revision.desc())
+            select(AgentContextRevision)
+            .where(self._versions_of(agent_profile_id))
+            .order_by(AgentContextRevision.revision.desc())
         ).all()
 
 
@@ -260,7 +261,6 @@ class _Memory(AgentDocument[AgentMemory]):
     # around 2,000 tokens.
     max_chars = 8_000
     message_key = AGENT_MEMORY
-    _revisions = AgentMemoryRevision
 
     def _locked(self, db: Session, agent_profile_id: UUID) -> AgentMemory:
         db.execute(
@@ -297,7 +297,6 @@ class _Instructions(AgentDocument[AgentProfile]):
     name = "instructions"
     max_chars = 40_000
     message_key = AGENT_INSTRUCTIONS
-    _revisions = AgentInstructionsRevision
 
     def _locked(self, db: Session, agent_profile_id: UUID) -> AgentProfile:
         db.flush()

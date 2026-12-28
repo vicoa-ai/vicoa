@@ -251,6 +251,19 @@ class TestMemory:
         )
         assert stale.status_code == 409
 
+    def test_the_instructions_have_versions_of_their_own(self, test_db, scout):
+        INSTRUCTIONS.edit(test_db, scout.id, "Reviews PRs.", author=DocumentAuthor())
+        kept = INSTRUCTIONS.read(test_db, scout.id)
+        for number in range(KEPT_REVISIONS + 5):
+            MEMORY.edit(
+                test_db, scout.id, f"- version {number}", author=DocumentAuthor()
+            )
+
+        [newest, *_] = INSTRUCTIONS.revisions(test_db, scout.id)
+        assert (newest.revision, newest.content) == (kept.revision, "Reviews PRs.")
+        assert INSTRUCTIONS.read(test_db, scout.id) == kept
+        assert MEMORY.content_at(test_db, scout.id, kept.revision) is None
+
 
 class TestTidyingUpByItself:
     def test_it_is_on_until_switched_off(self, authenticated_client, scout):

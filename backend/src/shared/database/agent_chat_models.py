@@ -1,5 +1,5 @@
 """What makes a saved agent someone you keep talking to: its chat, its memory, and
-the versions of its instructions.
+the versions of its instructions and its memory.
 
 An agent (`agent_profiles`) is still only a preset; these tables hang off it.
 
@@ -148,7 +148,29 @@ class AgentMemory(Base):
     )
 
 
-class _DocumentRevision:
+class AgentContextRevision(Base):
+    """A version of what an agent goes by: its instructions, which are now in
+    `agent_profiles.system_prompt`, or its memory."""
+
+    __tablename__ = "agent_context_revisions"
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('instructions','memory')", name="ck_agent_context_revisions_kind"
+        ),
+        CheckConstraint(
+            "action IN ('remember','forget','edit','restore','tidy')",
+            name="ck_agent_context_revisions_action",
+        ),
+        Index(
+            "uq_agent_context_revisions_revision",
+            "agent_profile_id",
+            "kind",
+            "revision",
+            unique=True,
+        ),
+        Index("ix_agent_context_revisions_agent_instance", "agent_instance_id"),
+    )
+
     id: Mapped[UUID] = mapped_column(
         PostgresUUID(as_uuid=True), primary_key=True, default=uuid4
     )
@@ -156,10 +178,12 @@ class _DocumentRevision:
         ForeignKey("agent_profiles.id", ondelete="CASCADE"),
         type_=PostgresUUID(as_uuid=True),
     )
+    kind: Mapped[str] = mapped_column(String(16))
+    # Counted for each kind on its own.
     revision: Mapped[int] = mapped_column(Integer)
-    # The whole document as of this revision.
+    # All of it as of this revision.
     content: Mapped[str] = mapped_column(Text)
-    # `remember` and `forget` are a line added and one dropped, in either document;
+    # `remember` and `forget` are a line added and one dropped, in either kind;
     # `tidy` is what was learned from the chat, in the memory.
     action: Mapped[str] = mapped_column(String(16))
     line: Mapped[str | None] = mapped_column(Text, default=None)
@@ -177,40 +201,4 @@ class _DocumentRevision:
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_utcnow
-    )
-
-
-class AgentMemoryRevision(_DocumentRevision, Base):
-    __tablename__ = "agent_memory_revisions"
-    __table_args__ = (
-        CheckConstraint(
-            "action IN ('remember','forget','edit','restore','tidy')",
-            name="ck_agent_memory_revisions_action",
-        ),
-        Index(
-            "uq_agent_memory_revisions_revision",
-            "agent_profile_id",
-            "revision",
-            unique=True,
-        ),
-        Index("ix_agent_memory_revisions_agent_instance", "agent_instance_id"),
-    )
-
-
-class AgentInstructionsRevision(_DocumentRevision, Base):
-    """The document itself is `agent_profiles.system_prompt`."""
-
-    __tablename__ = "agent_instructions_revisions"
-    __table_args__ = (
-        CheckConstraint(
-            "action IN ('remember','forget','edit','restore')",
-            name="ck_agent_instructions_revisions_action",
-        ),
-        Index(
-            "uq_agent_instructions_revisions_revision",
-            "agent_profile_id",
-            "revision",
-            unique=True,
-        ),
-        Index("ix_agent_instructions_revisions_agent_instance", "agent_instance_id"),
     )
