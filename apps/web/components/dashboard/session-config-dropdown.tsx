@@ -41,6 +41,7 @@ export interface SessionModeChipProps {
    * renders for a list that has entries, handler or not, and never opens.
    */
   readOnly?: boolean;
+  side?: 'top' | 'bottom';
   control?: ChipDropdownControl;
 }
 
@@ -312,6 +313,7 @@ export function SessionModeChip({
   pendingOpencodeMode,
   onOpencodeMode,
   readOnly = false,
+  side,
   control,
 }: SessionModeChipProps) {
   const hasPermissions =
@@ -332,6 +334,7 @@ export function SessionModeChip({
           title="Mode"
           disabled={disabled}
           readOnly={readOnly}
+          side={side}
           contentClassName={PERMISSION_LIST_WIDTH_CLASS}
           control={control}
           chip={
@@ -366,6 +369,7 @@ export function SessionModeChip({
           title="Mode"
           disabled={disabled}
           readOnly={readOnly}
+          side={side}
           contentClassName="w-44"
           control={control}
           chip={

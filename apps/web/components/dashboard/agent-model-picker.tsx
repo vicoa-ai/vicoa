@@ -7,7 +7,7 @@ import { Ban, Bot, Check, ChevronDown, ChevronRight, Loader2, Plus, Search, X } 
 import { AgentTypeIcon } from '@/components/dashboard/agent-type-icon';
 import { CollapseOf } from '@/components/ui/collapse';
 import { StateIcon } from '@/components/ui/icon-swap';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { PrincipalAvatar } from '@/components/ui/principal-avatar';
 import { ScrollRow } from '@/components/ui/scroll-row';
 import { ContentSwap, TextSwap } from '@/components/ui/swap';
@@ -46,6 +46,8 @@ export interface AgentModelPickerProps {
     selected: AgentProfile | null;
     machine: { metadata?: Record<string, unknown> | null } | null | undefined;
     onPick: (profile: AgentProfile | null) => void;
+    /** It runs on what it was saved with: picking an agent or a model leaves it. */
+    keepsOwnRun?: boolean;
   };
   /** The current agent can't start here; says why. */
   warning?: string | null;
@@ -53,6 +55,9 @@ export interface AgentModelPickerProps {
   busy?: boolean;
   disabled?: boolean;
   readOnly?: boolean;
+  side?: 'top' | 'bottom';
+  /** Opens at the end of this box, for a chip whose start moves with its label. */
+  endOf?: HTMLElement | null;
   control?: AgentModelPickerControl;
 }
 
@@ -213,7 +218,7 @@ function focusFirstZone(root: HTMLElement | null, zones: readonly Zone[]): void 
 }
 
 export function AgentModelPicker(props: AgentModelPickerProps) {
-  const { current, savedAgents, warning, busy, disabled, readOnly, control } = props;
+  const { current, savedAgents, warning, busy, disabled, readOnly, endOf, control } = props;
   const [ownOpen, setOwnOpen] = useState(false);
   const open = control?.open ?? ownOpen;
   // A new panel each time it opens, rather than the last search again.
@@ -230,6 +235,7 @@ export function AgentModelPicker(props: AgentModelPickerProps) {
   const setOpen = control?.onOpenChange ?? setOwnOpen;
   return (
     <Popover open={open} onOpenChange={setOpen}>
+      {endOf && <PopoverAnchor virtualRef={{ current: endOf }} />}
       <PopoverTrigger asChild>
         <button
           type="button"
@@ -257,13 +263,18 @@ function PickerPanel({
   missingAgents = [],
   onSetUpAgent,
   savedAgents,
+  side = 'top',
+  endOf,
   control,
   close,
 }: AgentModelPickerProps & { close: () => void }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const focusAfterRender = useRef<Zone[] | null>(null);
+  const saved = savedAgents?.selected ?? null;
+  const onSavedRun = saved !== null && savedAgents?.keepsOwnRun === true;
+  const [openedList, setList] = useState<'missing' | 'saved' | null>(null);
   /** What the body lists instead of models. */
-  const [list, setList] = useState<'missing' | 'saved' | null>(null);
+  const list = openedList ?? (onSavedRun ? 'saved' : null);
   /** null: the search field is closed. */
   const [search, setSearch] = useState<string | null>(null);
   const query = search?.trim().toLowerCase() ?? '';
@@ -300,8 +311,7 @@ function PickerPanel({
   const searchLabel = savedProfiles.length > 0 ? 'Search agents and models' : 'Search models';
   const showsEfforts = !query && !list && current.efforts.length > 0;
   const view = query ? 'search' : (list ?? current.id);
-  const saved = savedAgents?.selected ?? null;
-  const shownTab = list === 'missing' ? 'add' : current.id;
+  const shownTab = list === 'missing' ? 'add' : onSavedRun ? '' : current.id;
 
   const pickSaved = (profile: AgentProfile | null) => {
     savedAgents?.onPick(profile);
@@ -381,8 +391,8 @@ function PickerPanel({
   return (
     <PopoverContent
       ref={rootRef}
-      align="start"
-      side="top"
+      align={endOf ? 'end' : 'start'}
+      side={side}
       collisionPadding={8}
       aria-label="Agent, model and effort"
       onKeyDown={onKeyDown}
@@ -408,7 +418,7 @@ function PickerPanel({
                   className="inset-y-0 rounded-sm bg-foreground/[0.08] dark:bg-foreground/10"
                 />
                 {agents.map((agent) => {
-                  const selected = list !== 'missing' && agent.id === current.id;
+                  const selected = agent.id === shownTab;
                   return (
                     <button
                       key={agent.id}
@@ -514,7 +524,7 @@ function PickerPanel({
                       label={model.label}
                       detail={modelSublabel(model) ?? agent.label}
                       leading={<AgentMark agentId={agent.id} />}
-                      selected={agent.id === current.id && model.id === current.model}
+                      selected={!onSavedRun && agent.id === current.id && model.id === current.model}
                       tabStop={index === 0 && savedHits.length === 0}
                       onClick={() => pickModel(agent.id, model.id)}
                     />

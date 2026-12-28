@@ -21,14 +21,18 @@ function freedomOf(agentId: string, mode: string): number | undefined {
   return FREEDOM[mode];
 }
 
-export function modesOf(agent: CatalogAgent | undefined, modelId: string | undefined): CatalogEnumEntry[] {
+export function startModes(agent: CatalogAgent | undefined, modelId: string | undefined): CatalogEnumEntry[] {
   if (!agent) return [];
   if (agent.modes?.length) return agent.modes;
-  const modes = agent.permission_modes ?? [];
-  // `opt_in` there is for machines too old to switch agents at all.
-  if (agent.live_permission_modes) return modes;
   const optIns = agent.models?.find((model) => model.id === modelId)?.permission_modes ?? [];
-  return modes.filter((mode) => !mode.opt_in || optIns.includes(mode.id));
+  return (agent.permission_modes ?? []).filter((mode) => !mode.opt_in || optIns.includes(mode.id));
+}
+
+export function takeoverModes(agent: CatalogAgent | undefined, modelId: string | undefined): CatalogEnumEntry[] {
+  // With live modes, `opt_in` only marks what machines too old to switch
+  // agents don't take.
+  if (agent?.live_permission_modes && !agent.modes?.length) return agent.permission_modes ?? [];
+  return startModes(agent, modelId);
 }
 
 /** The freest mode of `to` that allows no more than `from` did, else its strictest. */
@@ -37,7 +41,7 @@ export function modeAfterSwitch(
   to: CatalogAgent,
   modelId: string | undefined,
 ): string | undefined {
-  const modes = modesOf(to, modelId);
+  const modes = takeoverModes(to, modelId);
   const allowed = (from.agent && from.mode ? freedomOf(from.agent, from.mode) : undefined) ?? 1;
   // Codex's own default is whatever its config.toml says, so nobody can tell
   // how much that allows.

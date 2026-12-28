@@ -14,9 +14,7 @@ import { MentionPromptField } from '@/components/mention-prompt-field';
 import {
   AGENT_CATALOG_FALLBACK,
   catalogForAutomations,
-  catalogWithCachedModels,
   defaultsFor,
-  reconcileAgainst,
   type AgentCatalog,
   type SessionConfig,
 } from '@/lib/agent-catalog';
@@ -28,7 +26,7 @@ import type {
   MachineSummary,
   ProjectResponse,
 } from '@/lib/backend-api';
-import { readAgentLabels } from '@/lib/desktop-provider-config';
+import { machineCatalog } from '@/lib/machine-agents';
 import {
   automationToDraft,
   defaultScheduleDraft,
@@ -37,6 +35,7 @@ import {
   summarizeSchedule,
   type ScheduleDraft,
 } from '../lib/frequency';
+import { savedAgentConfig, storedConfig } from '../lib/run-config';
 import type { AutomationTemplate } from '../lib/templates';
 import {
   automationState,
@@ -140,15 +139,12 @@ export function DetailPanel({
     };
   }, [api, machineId]);
   const machineListsLoaded = !!machineId && machineModels?.machineId === machineId;
-  const listsMachine = machines.find((m) => m.machine_id === machineId);
+  const listsMachine = machines.find((m) => m.machine_id === machineId) ?? null;
   const editorCatalog = useMemo(
     () =>
       machineListsLoaded && machineModels
         ? catalogForAutomations(
-            catalogWithCachedModels(catalog, machineModels.cache.models, {
-              modes: machineModels.cache.modes,
-              labels: readAgentLabels(listsMachine),
-            }),
+            machineCatalog(catalog, listsMachine, machineModels.cache),
           )
         : catalog,
     [catalog, machineListsLoaded, machineModels, listsMachine],
@@ -167,13 +163,7 @@ export function DetailPanel({
         mode: automation.worktree?.mode ?? 'none',
         path: automation.worktree?.path ?? null,
       });
-      // Kept unlisted: the static catalog can't name a model only the
-      // machine's lists have, and the editor shows the reconciled view anyway.
-      setSessionConfig(
-        reconcileAgainst(automation.session_config as unknown as SessionConfig, catalog, {
-          keepUnlistedModel: true,
-        }),
-      );
+      setSessionConfig(storedConfig(automation.session_config));
       setAgentProfileId(automation.agent_profile_id ?? null);
       setTargetSession(targetOf(automation));
       setSchedule(automationToDraft(automation));
@@ -391,18 +381,11 @@ export function DetailPanel({
             setAgentProfileId(profile?.id ?? null);
             // Mirror the resolved config into the fallback snapshot right away,
             // so what the user sees is what a run would use if the link broke.
-            if (profile) {
-              setSessionConfig(
-                reconcileAgainst(
-                  { ...(profile.config as unknown as SessionConfig), agent: profile.agent },
-                  editorCatalog,
-                  { keepUnlistedModel: !machineListsLoaded },
-                ),
-              );
-            }
+            if (profile) setSessionConfig(savedAgentConfig(profile));
           })}
+          baseCatalog={catalog}
           catalog={editorCatalog}
-          keepUnlistedModel={!machineListsLoaded}
+          listsLoaded={machineListsLoaded}
         />
 
         <FrequencySection draft={schedule} patch={patchSchedule} />

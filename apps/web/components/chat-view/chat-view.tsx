@@ -139,7 +139,7 @@ import {
   type PickerAgent,
 } from '@/lib/agent-catalog';
 import { providerSetupHref } from '@/lib/agent-availability';
-import { modesOf } from '@/lib/agent-modes';
+import { takeoverModes } from '@/lib/agent-modes';
 import { pickForOtherAgent, pickForRunningAgent, settingsForAgent } from '@/lib/agent-switch';
 import { machineAgents, machineCatalog } from '@/lib/machine-agents';
 import { buildModelControlMessage, buildEffortControlMessage, extractSessionConfigFromInstance, extractAcpControlsFromInstance, runningModelUnlisted } from '@/lib/session-config-utils';
@@ -2644,7 +2644,7 @@ export function ChatView({
   };
   switchWaitsForAnswerRef.current = next.agent !== afterSent.agent && hasOpenQuestion(orderedVisibleMessages);
 
-  const nextModes = staysWithAgent ? [] : modesOf(agentDef(next.agent), next.model).map(({ id, label }) => ({ value: id, label }));
+  const nextModes = staysWithAgent ? [] : takeoverModes(agentDef(next.agent), next.model).map(({ id, label }) => ({ value: id, label }));
   // Once its message is sent, only the new agent itself can change its mode.
   const pickMode = picksOtherAgent ? (mode: string) => pickSettings({ ...pickedSettings, mode }) : undefined;
 
