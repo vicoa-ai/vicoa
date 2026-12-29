@@ -2,6 +2,8 @@
 
 import { AgentTypeIcon } from '@/components/dashboard/agent-type-icon';
 import { UsageBar } from '@/components/usage/usage-bar';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Collapse } from '@/components/ui/collapse';
 import { RollingNumber } from '@/components/ui/rolling-number';
 import type { SessionUsageWindow } from '@/lib/backend-api';
 import {
@@ -20,6 +22,8 @@ export interface SidebarChoice {
   /** The windows on the line, as `usageWindowKey`s. */
   keys: ReadonlySet<string>;
   onToggle: (key: string) => void;
+  /** False while the line is switched off: the ticks fold away and the cards only read. */
+  open: boolean;
 }
 
 export interface UsageAccountsProps {
@@ -98,18 +102,30 @@ function UsageAccountCard({
           </div>
         )}
       </div>
-      <div className="space-y-3">
+      <div className={choice ? '-my-1.5' : 'space-y-3'}>
         {account.windows.map((window) => {
+          const figures = <UsageWindowFigures key={window.id} window={window} now={now} percentMode={percentMode} />;
+          if (!choice) return figures;
           const key = usageWindowKey(provider, window.id);
           return (
-            <UsageWindowRow
+            <label
               key={window.id}
-              window={window}
-              now={now}
-              percentMode={percentMode}
-              ticked={choice ? choice.keys.has(key) : null}
-              onToggle={choice ? () => choice.onToggle(key) : undefined}
-            />
+              className={cn(
+                '-mx-2 flex rounded-md px-2 py-1.5 transition-colors',
+                choice.open && 'cursor-pointer hover:bg-accent/40',
+              )}
+            >
+              <Collapse open={choice.open} axis="x" className="shrink-0">
+                <div className="pr-2.5">
+                  <Checkbox
+                    checked={choice.keys.has(key)}
+                    onChange={() => choice.onToggle(key)}
+                    aria-label={`Show ${usageProviderLabel(provider)} ${window.label} in the sidebar`}
+                  />
+                </div>
+              </Collapse>
+              {figures}
+            </label>
           );
         })}
       </div>
@@ -117,44 +133,27 @@ function UsageAccountCard({
   );
 }
 
-/** `ticked` null draws no checkbox; otherwise a checkbox puts the window on the sidebar line. */
-function UsageWindowRow({
+function UsageWindowFigures({
   window,
   now,
   percentMode,
-  ticked,
-  onToggle,
 }: {
   window: SessionUsageWindow;
   now: number;
   percentMode: UsagePercentMode;
-  ticked: boolean | null;
-  onToggle?: () => void;
 }) {
   const pct = percentFor(window.used_pct, percentMode);
   const reset = formatReset(window.resets_at, now);
   return (
-    <div className="flex gap-2.5">
-      {ticked !== null && (
-        <input
-          type="checkbox"
-          checked={ticked}
-          onChange={onToggle}
-          aria-label={`Show ${window.label} in the sidebar`}
-          title="Show in the sidebar"
-          className="mt-0.5 size-3.5 shrink-0 cursor-pointer accent-primary"
-        />
-      )}
-      <div className="min-w-0 flex-1 space-y-1.5">
-        <div className="flex items-baseline gap-2 text-xs">
-          <span className="min-w-0 flex-1 truncate text-foreground/90">{window.label}</span>
-          <span className="shrink-0 tabular-nums text-muted-foreground">
-            <RollingNumber value={Math.round(pct)} suffix="%" /> {percentMode}
-          </span>
-        </div>
-        <UsageBar pct={pct} className="h-1.5 w-full" />
-        {reset && <div className="truncate text-[11px] text-muted-foreground/70">{reset}</div>}
+    <div className="min-w-0 flex-1 space-y-1.5">
+      <div className="flex items-baseline gap-2 text-xs">
+        <span className="min-w-0 flex-1 truncate text-foreground/90">{window.label}</span>
+        <span className="shrink-0 tabular-nums text-muted-foreground">
+          <RollingNumber value={Math.round(pct)} suffix="%" /> {percentMode}
+        </span>
       </div>
+      <UsageBar pct={pct} className="h-1.5 w-full" />
+      {reset && <div className="truncate text-[11px] text-muted-foreground/70">{reset}</div>}
     </div>
   );
 }

@@ -27,6 +27,7 @@ import { getDesktopAuthBridge } from '@/lib/desktop-auth';
 import { DRAG_REGION } from '@/lib/app-region';
 import { useMobileSidebarHidden } from '@/lib/mobile-sidebar-pref';
 import { useHiddenSidebarNavItems } from '@/lib/sidebar-nav-pref';
+import { DESKTOP_SIDEBAR, useSidebarWidth } from '@/lib/sidebar-width';
 import { ReportIssueDialog } from '@/components/dashboard/report-issue-dialog';
 import { DiscordIcon } from '@/components/discord-icon';
 import { DISCORD_APP_INVITE_URL } from '@/lib/constants/links';
@@ -57,15 +58,6 @@ const NAV: NavRowLook = {
  *  highlight isn't cut off. */
 const ACCOUNT_BUTTON =
   'min-w-0 max-w-(--sidebar-full) flex-1 transition-[max-width] duration-(--motion-panel-in) ease-slide rail:max-w-[39px] rail:duration-(--motion-panel-out)';
-
-// Desktop sidebar is user-resizable; width persists across reloads. Clamp keeps
-// the session list usable without letting it eat the chat/files panels.
-const DESKTOP_SIDEBAR_BOUNDS = { min: 200, max: 480 };
-const DESKTOP_SIDEBAR_DEFAULT_WIDTH = 256; // w-64
-const DESKTOP_SIDEBAR_WIDTH_KEY = 'desktop-sidebar-width';
-
-const clampSidebarWidth = (width: number) =>
-  Math.min(DESKTOP_SIDEBAR_BOUNDS.max, Math.max(DESKTOP_SIDEBAR_BOUNDS.min, width));
 
 /**
  * Minimal sidebar for the desktop app: an OS titlebar, "New session" + nav, the
@@ -136,29 +128,18 @@ export function DesktopSidebar({
     setMounted(true);
   }, []);
 
-  // Default on SSR: localStorage read post-mount keeps the first client paint
-  // identical to the server.
-  const [width, setWidth] = useState(DESKTOP_SIDEBAR_DEFAULT_WIDTH);
+  const [width, setWidth] = useSidebarWidth(DESKTOP_SIDEBAR);
   const asideRef = useRef<HTMLElement>(null);
   const expand = () => onCollapsedChange(false);
-
-  useEffect(() => {
-    const saved = window.localStorage.getItem(DESKTOP_SIDEBAR_WIDTH_KEY);
-    const parsed = saved ? parseInt(saved, 10) : NaN;
-    if (Number.isFinite(parsed)) setWidth(clampSidebarWidth(parsed));
-  }, []);
 
   const { startDrag, draggingRef } = useSidebarDrag({
     sidebarRef: asideRef,
     property: '--sidebar-full',
     width,
     inRail: isCollapsed,
-    bounds: DESKTOP_SIDEBAR_BOUNDS,
+    bounds: DESKTOP_SIDEBAR.bounds,
     onRailChange: onCollapsedChange,
-    onWidthChange: (next) => {
-      setWidth(next);
-      window.localStorage.setItem(DESKTOP_SIDEBAR_WIDTH_KEY, String(next));
-    },
+    onWidthChange: setWidth,
   });
 
   const slide = (from: number) => {
