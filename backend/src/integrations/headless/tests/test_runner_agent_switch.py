@@ -412,6 +412,8 @@ async def test_antigravity_starts_before_it_takes_the_session(
 
 
 class _CodexSession:
+    needs_sign_in = False
+
     def __init__(self, resumed: bool) -> None:
         self.resumed = resumed
         self.adopted = False

@@ -99,6 +99,8 @@ def _build_runner(
     runner.cli_path = None
     runner._bypass_blocker = None
     runner.claude_client = None
+    runner._api_key_source = None
+    runner._reconnect_for_sign_in = False
     # Live context-window + rate-limit usage state (see ``__init__``). A full
     # ``run_conversation_turn`` pass stamps context via ``_usage`` and schedules
     # the throttled plan-usage fetch, which reads ``_last_limits_fetch``.

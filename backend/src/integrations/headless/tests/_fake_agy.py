@@ -10,10 +10,12 @@ the session composes with real OS pipes and signals:
   - ``slow …``   — a turn that never finishes on its own (for SIGINT tests);
   - ``deny …``   — a permission-denied tool turn (empty response,
                    ``denied_actions``);
+  - ``expired …`` — a turn that fails because the sign-in is gone;
   - anything else — echoes the prompt back as one ``agent_response``;
 * SIGINT mid-turn emits ``result{ERROR, "interrupted"}`` and exits 1;
 * stdin EOF exits 0;
-* ``--fail-startup`` exits 2 with an error on stderr before ``init``;
+* ``--fail-startup`` is a signed-out agy: an error on stderr and a failed
+  ``result``, then exit 1 before ``init``;
 * argv is echoed to stderr on start so a test can assert the flags.
 
 Leading underscore keeps pytest from collecting it.
@@ -37,12 +39,28 @@ def main() -> int:
     argv = sys.argv[1:]
     sys.stderr.write("argv: " + json.dumps(argv) + "\n")
     sys.stderr.flush()
-    if "--fail-startup" in argv:
-        sys.stderr.write("error: authentication required\n")
-        sys.stderr.flush()
-        return 2
-
     conversation_id = str(uuid.uuid4())
+
+    def emit_auth_failure() -> None:
+        emit(
+            {
+                "event": "result",
+                "result": {
+                    "conversation_id": conversation_id,
+                    "status": "ERROR",
+                    "response": "",
+                    "error": "authentication failed or timed out",
+                    "num_turns": 0,
+                },
+            }
+        )
+
+    if "--fail-startup" in argv:
+        sys.stderr.write("Error: authentication required. Run 'agy' to log in.\n")
+        sys.stderr.flush()
+        emit_auth_failure()
+        return 1
+
     if "--conversation" in argv:
         conversation_id = argv[argv.index("--conversation") + 1]
     model = argv[argv.index("--model") + 1] if "--model" in argv else None
@@ -100,6 +118,10 @@ def main() -> int:
         if content.startswith("slow"):
             while True:
                 time.sleep(0.05)
+        if content.startswith("expired"):
+            emit_auth_failure()
+            in_turn = False
+            continue
         if content.startswith("deny"):
             emit(
                 {

@@ -386,6 +386,11 @@ def cmd_daemon() -> None:
     replace(daemon_module, "_scan_process_list_for_daemons", lambda *_a, **_k: {})
     replace(daemon_module, "_find_cli_in_common_locations", stub_for)
     replace(MachineDaemon, "_find_cli", lambda _self, agent: stub_for(agent))
+    # Claude's is the build inside the SDK, a real one: asked to sign in, it
+    # would open a page in this Mac's browser.
+    replace(
+        MachineDaemon, "_model_listing_binary", lambda _self, agent: stub_for(agent)
+    )
     replace(
         MachineDaemon,
         "_check_agent_installation",

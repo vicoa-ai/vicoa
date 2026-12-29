@@ -19,7 +19,7 @@ import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
 import { AgentInstanceDetail, MessageResponse, SessionInstanceMetadata } from '@/lib/backend-api';
 import { getInstanceDetail, postInstanceMessage } from '@/lib/agent-instance-api';
 import { recordLoadFailure, shouldShowLoadFailure, type LoadFailure } from '@/lib/load-failure';
-import type { ChatUploadedAttachment } from '@/lib/attachment-upload';
+import { uploadAgain, type ChatUploadedAttachment } from '@/lib/attachment-upload';
 import { getMessageStore } from '@/lib/message-store';
 import { isAwaitingFirstReply, resumeForSentMessage } from '@/lib/first-send';
 import { useMessageStoreEntry } from '@/lib/hooks/use-message-store-entry';
@@ -34,6 +34,7 @@ import { commandAgentId } from '@/lib/command-agent';
 import { resolveAgentType, vibingMessages, VibingText } from '@/components/dashboard/chat-message-item';
 import { ChatFindBar } from '@/components/dashboard/chat-find-bar';
 import { FindHighlightProvider } from '@/components/dashboard/chat-find-context';
+import { ChatSignIn } from '@/components/dashboard/chat-sign-in';
 import { FileLinkProvider } from '@/components/dashboard/file-link-context';
 import type { WorkspaceFileLink } from '@/lib/message-links';
 import {
@@ -1254,6 +1255,16 @@ export function ChatView({
   const sendMessage = useCallback((messageContent: string, attachments: ChatUploadedAttachment[] = []) => {
     void deliverMessage(messageContent, attachments, switchWaitsForAnswerRef.current ? null : nextRunWithRef.current);
   }, [deliverMessage]);
+
+  const resendMessage = useCallback(async (message: MessageResponse) => {
+    try {
+      const attachments = await uploadAgain(instanceId, extractChatAttachments(message.message_metadata));
+      sendMessage(message.content, attachments);
+    } catch (err) {
+      console.error('Failed to send message again:', err);
+      toast.error("Couldn't send message");
+    }
+  }, [instanceId, sendMessage]);
 
   const handleRetrieveQueued = useCallback((messageId: string) => {
     const message = getMessageStore().getSnapshot(instanceId)?.messages.find(({ id }) => id === messageId);
@@ -2847,6 +2858,11 @@ export function ChatView({
           the rows keep to the lane left of the card (`chatLane`). */}
       <div className="relative flex min-h-0 flex-1 flex-col overflow-x-clip">
       {/* Messages Area - virtualized via react-virtuoso */}
+      <ChatSignIn
+        messages={orderedVisibleMessages}
+        machine={isOwner && !isStoredCopy ? machine : undefined}
+        onRetry={resendMessage}
+      >
       <FileLinkProvider
         cwd={instance?.project ?? null}
         homeDir={instance?.home_dir ?? null}
@@ -3024,6 +3040,7 @@ export function ChatView({
       </div>
       </FindHighlightProvider>
       </FileLinkProvider>
+      </ChatSignIn>
       <SessionSummaryColumn state={summary}>{summaryCard}</SessionSummaryColumn>
       </div>
 

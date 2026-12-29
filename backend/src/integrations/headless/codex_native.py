@@ -49,6 +49,7 @@ from integrations.headless.codex.spawn import (
     CodexSubprocess,
     spawn_codex_app_server,
 )
+from integrations.headless.codex.transport import CodexRequestError
 from integrations.headless.codex_app_server import Answer, CodexAppServerSession
 from integrations.headless.session_lifecycle import instance_update_requests_stop
 from integrations.utils.heartbeat import AsyncSessionHeartbeat
@@ -1008,6 +1009,8 @@ class CodexNativeRunner:
             run_with = self._run_with.take_for_turn(first_id)
             if run_with is not None:
                 await self._apply_run_with(run_with)
+            if self.session.needs_sign_in and not await self._restart_codex():
+                continue
             try:
                 if command is not None:
                     await self._run_command(command)
@@ -1053,6 +1056,29 @@ class CodexNativeRunner:
             shell_env=codex_shell_env(os.environ),
         )
         await self.session.start(report=report)
+
+    async def _restart_codex(self) -> bool:
+        old = self.session
+        assert old is not None
+        logger.info("codex_native: restarting codex to read the sign-in again")
+        await old.aclose()
+        if self.codex_subproc is not None:
+            await self.codex_subproc.aclose()
+        self.thread_id = old.thread_id
+        self.model, self.effort = old.model, old.effort
+        self.permission_mode = old.permission_mode
+        try:
+            await self._start_codex(report=True)
+        except (CodexRequestError, OSError, RuntimeError, TimeoutError) as exc:
+            logger.warning("codex_native: codex didn't restart", exc_info=True)
+            old.needs_sign_in = True
+            self.session = old
+            await self._send_feedback_message(
+                f"⚠️ **Codex couldn't restart:** {exc}\n\nSend the message again to retry."
+            )
+            await old.mark_awaiting_input()
+            return False
+        return True
 
     async def _take_over(self, token: str) -> None:
         assert self.vicoa_client is not None

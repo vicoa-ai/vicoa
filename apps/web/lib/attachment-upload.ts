@@ -10,6 +10,21 @@ export interface ChatUploadedAttachment {
   filename?: string | null;
 }
 
+/** An attachment belongs to a single message, so sending one again takes a copy. */
+export function uploadAgain(
+  instanceId: string,
+  attachments: readonly { id: string; filename?: string | null; mime_type?: string }[],
+): Promise<ChatUploadedAttachment[]> {
+  return Promise.all(
+    attachments.map(async ({ id, filename, mime_type }) => {
+      const response = await fetch(`/api/attachments/${id}`);
+      if (!response.ok) throw new Error(`download failed (${response.status})`);
+      const bytes = await response.blob();
+      return uploadAttachment(instanceId, new File([bytes], filename ?? 'attachment', { type: mime_type ?? bytes.type }));
+    }),
+  );
+}
+
 export async function uploadAttachment(instanceId: string, file: File): Promise<ChatUploadedAttachment> {
   const formData = new FormData();
   formData.append('agent_instance_id', instanceId);

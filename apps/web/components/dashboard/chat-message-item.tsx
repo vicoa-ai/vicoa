@@ -3,6 +3,7 @@
 import { memo, useState } from 'react';
 import type { MessageResponse, PrincipalResponse } from '@/lib/backend-api';
 import { MessageByline } from '@/components/dashboard/session-participants';
+import { SignInButton } from '@/components/dashboard/chat-sign-in';
 import { MessageMarkdown } from '@/components/ui/message-markdown';
 import { extractMessageOptions, formatTaskNotifications } from '@/components/ui/message-markdown-utils';
 import { hasAnsiCodes, parseAnsiToHtml } from '@/components/ui/ansi-render';
@@ -24,6 +25,7 @@ import { CONTROL_COMMAND_JSON_REGEX, isControlEnvelope } from '@/lib/control-mes
 import { useFindHighlight } from '@/components/dashboard/chat-find-context';
 import { splitInlineReasoning } from '@/lib/inline-reasoning';
 import { SessionMessageRow } from '@/components/dashboard/session-message';
+import { asksToSignIn } from '@/lib/agent-sign-in';
 import { sessionMessageKey, sessionMessageOf } from '@/lib/session-messages';
 
 export type UiAgentType = 'claude' | 'codex' | 'opencode';
@@ -302,6 +304,7 @@ export const MessageItem = memo(function MessageItem({ message, onOptionClick, o
               )}
             </div>
           )}
+          {asksToSignIn(message) && <SignInButton messageId={message.id} />}
           {turnFiles && (
             <TurnFilesLine
               files={turnFiles}

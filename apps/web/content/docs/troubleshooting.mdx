@@ -377,6 +377,23 @@ vicoa
 
 ## Runtime Issues
 
+### The agent isn't signed in, or its sign-in expired
+
+**Problem**: A session answers with an error such as:
+```bash
+Failed to authenticate: OAuth session expired and could not be refreshed
+```
+
+This is the coding agent's own account (Claude, ChatGPT or Google) on the machine that runs the session, not your Vicoa account.
+
+**Solution**: For Claude Code, Codex and Antigravity, sign in from the web or desktop app:
+
+1. Press **Sign in** under the error, or open **Settings → Providers**, pick the machine and the agent, and press **Sign in**
+2. Follow the dialog. If the machine is not the one in front of you, it gives you a link to open, and a code to copy across
+3. Press **Retry** to send your last message again
+
+No **Sign in** button? Update Vicoa on that machine with `npm i -g @vicoa/cli@latest`, or sign in there with the agent's own command: `claude auth login`, `codex login` or `agy login`. Other agents always sign in with their own CLI.
+
 ### Vicoa stops responding
 
 **Problem**: The Vicoa CLI becomes unresponsive or freezes.

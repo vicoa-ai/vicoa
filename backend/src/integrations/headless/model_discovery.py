@@ -434,7 +434,7 @@ class ProbeError(RuntimeError):
     """The CLI could not be asked, or did not answer in time."""
 
 
-class _JsonLineProcess:
+class JsonLineProcess:
     """A child process spoken to in newline-delimited JSON, with a deadline.
 
     stdout is read on a thread so a silent CLI can't hang the caller past
@@ -448,6 +448,7 @@ class _JsonLineProcess:
         env: Mapping[str, str],
         cwd: Optional[str],
         timeout: float,
+        creationflags: int = 0,
     ) -> None:
         self._deadline = time.monotonic() + timeout
         self._lines: queue.Queue[Optional[str]] = queue.Queue()
@@ -462,6 +463,7 @@ class _JsonLineProcess:
                 text=True,
                 encoding="utf-8",
                 errors="replace",
+                creationflags=creationflags,
             )
         except OSError as exc:
             raise ProbeError(f"could not start {argv[0]}: {exc}") from exc
@@ -536,7 +538,7 @@ class _JsonLineProcess:
                 continue
         logger.debug("model probe: child did not exit after kill")
 
-    def __enter__(self) -> "_JsonLineProcess":
+    def __enter__(self) -> "JsonLineProcess":
         return self
 
     def __exit__(self, *_exc: object) -> None:
@@ -568,7 +570,7 @@ def probe_claude(
         "--settings",
         json.dumps({"disableAllHooks": True}),
     ]
-    with _JsonLineProcess(argv, env=env, cwd=cwd, timeout=timeout) as child:
+    with JsonLineProcess(argv, env=env, cwd=cwd, timeout=timeout) as child:
         for request_id, subtype in (("models", "list_models"), ("init", "initialize")):
             child.send(
                 {
@@ -603,7 +605,7 @@ def probe_codex(
     cwd: Optional[str] = None,
     timeout: float = DEFAULT_PROBE_TIMEOUT_SECONDS,
 ) -> CodexProbe:
-    with _JsonLineProcess(
+    with JsonLineProcess(
         [binary, "app-server"], env=env, cwd=cwd, timeout=timeout
     ) as child:
         child.send(
@@ -671,7 +673,7 @@ def probe_pi_family(
     timeout: float = DEFAULT_PROBE_TIMEOUT_SECONDS,
 ) -> list[Any]:
     """pi's or omp's raw ``get_available_models`` list, without saving a session."""
-    with _JsonLineProcess(
+    with JsonLineProcess(
         [binary, "--mode", "rpc", "--no-session"], env=env, cwd=cwd, timeout=timeout
     ) as child:
         child.send({"id": "vicoa-models", "type": "get_available_models"})

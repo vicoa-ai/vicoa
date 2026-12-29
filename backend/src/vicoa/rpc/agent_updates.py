@@ -113,6 +113,13 @@ def fetch_release(url: str) -> Optional[str]:
     return parse_version(version) if isinstance(version, str) else None
 
 
+def cli_env(env: Mapping[str, str], binary: str) -> dict[str, str]:
+    """``env`` with the CLI's own folder first on PATH: that is where a CLI that
+    npm installed finds the ``node`` and ``npm`` it belongs to."""
+    path = [os.path.dirname(binary), env.get("PATH", "")]
+    return {**env, "PATH": os.pathsep.join(p for p in path if p)}
+
+
 @dataclass
 class _Update:
     before: Optional[str]
@@ -229,7 +236,7 @@ class AgentUpdates:
                 text=True,
                 errors="replace",
                 timeout=VERSION_TIMEOUT_SECONDS,
-                env=self._cli_env(agent, binary),
+                env=cli_env(self._env_for(agent, binary), binary),
                 check=False,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
@@ -254,14 +261,6 @@ class AgentUpdates:
         self._releases[url] = (self._clock(), version)
         return version
 
-    def _cli_env(self, agent: str, binary: str) -> dict[str, str]:
-        """The CLI's own folder comes first on PATH: that is where a CLI that
-        npm installed finds the ``node`` and ``npm`` it belongs to."""
-        env = dict(self._env_for(agent, binary))
-        path = [os.path.dirname(binary), env.get("PATH", "")]
-        env["PATH"] = os.pathsep.join(p for p in path if p)
-        return env
-
     def _run(
         self, agent: str, command: list[str], binary: str, update: _Update
     ) -> None:
@@ -281,7 +280,7 @@ class AgentUpdates:
                 stderr=subprocess.STDOUT,
                 text=True,
                 errors="replace",
-                env=self._cli_env(agent, binary),
+                env=cli_env(self._env_for(agent, binary), binary),
                 **own_session,
             )
         except OSError as exc:

@@ -42,7 +42,12 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
+from integrations.headless.antigravity import spec
 from integrations.headless.format_tools import format_tool_use
+from integrations.headless.sign_in import (
+    antigravity_needs_sign_in,
+    build_sign_in_metadata,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -304,7 +309,10 @@ class EventMapper:
         if turn.failed and turn.error:
             rows.extend(
                 self._emit(
-                    f"⚠️ **{self.agent_type} turn failed**\n\n{_truncate(turn.error, 1200)}"
+                    f"⚠️ **{self.agent_type} turn failed**\n\n{_truncate(turn.error, 1200)}",
+                    build_sign_in_metadata(spec.CATALOG_ID)
+                    if antigravity_needs_sign_in(turn.error)
+                    else None,
                 )
             )
         if self._denials_this_turn:
