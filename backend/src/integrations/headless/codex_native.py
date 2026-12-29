@@ -23,10 +23,8 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import json
 import logging
 import os
-import shutil
 import signal
 import sys
 import threading
@@ -1052,6 +1050,7 @@ class CodexNativeRunner:
             permission_mode=self.permission_mode,
             unattended=self.unattended,
             system_prompt=self.system_prompt,
+            shell_env=codex_shell_env(os.environ),
         )
         await self.session.start(report=report)
 
@@ -1274,8 +1273,7 @@ def _effort_id(value: str) -> str:
     """argparse type for an effort: any plain token (``EFFORT_ID_RE``).
 
     Not a fixed list: Codex adds efforts per model (``max``, ``ultra``) faster
-    than Vicoa ships, and the value reaches ``-c model_reasoning_effort=``, so
-    only its shape needs checking here.
+    than Vicoa ships, so only its shape needs checking here.
     """
     if not is_valid_effort_id(value):
         raise argparse.ArgumentTypeError(f"invalid reasoning effort: {value!r}")
@@ -1397,32 +1395,6 @@ def main() -> int:
         else ("openai-api-key" if final_openai_api_key else "chatgpt")
     )
 
-    # Compose `-c key=value` overrides for the codex binary command. Not the
-    # permissions: codex can't tell an override from the user's own config.toml,
-    # so a mode set here would be what "Custom (config.toml)" goes back to.
-    codex_overrides: List[str] = []
-    if args.model:
-        codex_overrides.extend(["-c", f"model={args.model}"])
-    if args.reasoning_effort:
-        codex_overrides.extend(
-            ["-c", f"model_reasoning_effort={args.reasoning_effort}"]
-        )
-    for name, value in codex_shell_env(os.environ).items():
-        codex_overrides.extend(
-            ["-c", f"shell_environment_policy.set.{name}={json.dumps(value)}"]
-        )
-
-    binary_command: Optional[List[str]] = None
-    if args.codex_binary:
-        binary_command = [args.codex_binary, "app-server", *codex_overrides]
-    elif codex_overrides:
-        # Resolve PATH lookup here so we can append overrides even without
-        # an explicit --codex-binary. spawn_codex_app_server's None default
-        # also resolves codex, but it can't accept extra args alongside.
-        codex_binary = shutil.which("codex")
-        if codex_binary:
-            binary_command = [codex_binary, "app-server", *codex_overrides]
-
     runner = CodexNativeRunner(
         vicoa_api_key=args.api_key,
         vicoa_base_url=args.base_url,
@@ -1435,7 +1407,9 @@ def main() -> int:
         auth_method=auth_method,
         codex_api_key=final_codex_api_key,
         openai_api_key=final_openai_api_key,
-        codex_binary_command=binary_command,
+        codex_binary_command=(
+            [args.codex_binary, "app-server"] if args.codex_binary else None
+        ),
         model=args.model,
         effort=args.reasoning_effort,
         permission_mode=args.permission_mode,

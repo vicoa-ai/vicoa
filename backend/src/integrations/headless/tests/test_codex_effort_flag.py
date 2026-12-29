@@ -17,6 +17,5 @@ def test_takes_any_effort_id(value: str) -> None:
 
 @pytest.mark.parametrize("value", ["", "High", "max model=x", "-c"])
 def test_refuses_anything_else(value: str) -> None:
-    """The value lands in ``-c model_reasoning_effort=``; one token only."""
     with pytest.raises(argparse.ArgumentTypeError):
         _effort_id(value)
