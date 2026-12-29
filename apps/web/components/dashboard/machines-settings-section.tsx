@@ -37,6 +37,7 @@ import {
   machinePlatformLabel,
 } from '@/lib/machine-display';
 import { machineAllowance } from '@/lib/machine-limit';
+import { CLI_INSTALL_COMMAND, CLI_INSTALL_COMMAND_WINDOWS } from '@/lib/cli-install';
 import { openExternalUrl } from '@/lib/open-external';
 import { refreshPlanLimits, usePlanLimits } from '@/lib/plan-limits';
 import { canImportFrom } from '@/lib/session-import';
@@ -45,9 +46,6 @@ import { isMachineOnline, sortMachinesOnlineFirst } from '@/lib/session-liveness
 
 const MACHINE_REFRESH_INTERVAL_MS = 30_000;
 const DESKTOP_DOWNLOAD_URL = 'https://vicoa.ai/download';
-// Keep in sync with CLI_INSTALL_COMMAND in components/download/download-catalog.ts
-// (`daemon` appended: servers connect headless, no interactive session).
-const CLI_DAEMON_COMMAND = 'npm i -g @vicoa/cli && vicoa daemon';
 
 function SectionCard({ children }: { children: React.ReactNode }) {
   return (
@@ -273,11 +271,16 @@ export function MachinesSettingsSection() {
               <code className="rounded bg-foreground/[0.06] px-1 py-0.5 font-mono text-[11px]">
                 vicoa
               </code>{' '}
-              for an interactive session) to connect the machine. The CLI also works on macOS and
-              Windows.
+              for an interactive session) to connect the machine. The CLI also works on macOS,
+              and on Windows with{' '}
+              <code className="whitespace-nowrap rounded bg-foreground/[0.06] px-1 py-0.5 font-mono text-[11px]">
+                {CLI_INSTALL_COMMAND_WINDOWS}
+              </code>{' '}
+              in PowerShell.
             </div>
-            <div className="mt-2.5">
-              <CopyCommand command={CLI_DAEMON_COMMAND} />
+            <div className="mt-2.5 space-y-2">
+              <CopyCommand command={CLI_INSTALL_COMMAND} />
+              <CopyCommand command="vicoa daemon" />
             </div>
           </div>
         </SectionCard>

@@ -84,8 +84,8 @@ The one prerequisite: the machine that runs agents needs at least one
 Prefer the terminal?
 
 ```bash
-npm i -g @vicoa/cli     # Node.js 18+
-vicoa                   # start a session, or `vicoa daemon` to just connect this machine
+curl -fsSL https://vicoa.ai/install.sh | sh    # Windows: irm https://vicoa.ai/install.ps1 | iex
+vicoa    # start a session, or `vicoa daemon` to just connect this machine
 ```
 
 On an older Linux where `vicoa` stops with a `GLIBC_… not found` error, follow

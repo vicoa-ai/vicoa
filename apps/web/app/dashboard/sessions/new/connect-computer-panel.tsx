@@ -22,6 +22,7 @@ import { Collapse } from '@/components/ui/collapse';
 import { StateIcon } from '@/components/ui/icon-swap';
 import { ContentSwap, TextSwap } from '@/components/ui/swap';
 import { getBackendAPI, refusalReason } from '@/lib/backend-api';
+import { CLI_INSTALL_COMMAND, CLI_INSTALL_COMMAND_WINDOWS } from '@/lib/cli-install';
 import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 
@@ -131,9 +132,12 @@ function OnComputer({ platform }: { platform: PlatformId | null }) {
       <div className="h-0 w-full">
         <Collapse open={showCli}>
           <div className="space-y-2 pt-3.5 text-left">
-            <CopyCommand command="npm i -g @vicoa/cli" />
+            <CopyCommand command={CLI_INSTALL_COMMAND} />
             <CopyCommand command="vicoa daemon" />
-            <p className="text-[11px] text-muted-foreground/70">Requires Node.js 18+.</p>
+            <p className="text-[11px] text-muted-foreground/70">
+              On Windows, install it in PowerShell with{' '}
+              <code className="whitespace-nowrap">{CLI_INSTALL_COMMAND_WINDOWS}</code>
+            </p>
           </div>
         </Collapse>
       </div>

@@ -107,7 +107,7 @@ export function DownloadRow({
   return (
     // Stacked on a phone; on wider screens the platform on the left and its
     // actions pushed to the right, sharing a line.
-    <div className="grid gap-3 py-5 first:pt-0 last:pb-0 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-3 py-5 first:pt-0 last:pb-0 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
       <span className="inline-flex items-center gap-3 text-sm font-medium text-foreground">
         <Icon name={icon} className="h-5 w-5" />
         {label}
@@ -191,8 +191,8 @@ export function DownloadPill({
 /** A copy-able shell command, shown on the right of a row. */
 export function CommandBlock({ command, event }: { command: string; event: string }) {
   return (
-    <div className="flex w-full items-center gap-2 rounded-lg border border-border/60 bg-background px-3 py-2 sm:w-auto">
-      <code className="flex-1 truncate font-mono text-sm text-foreground">
+    <div className="flex w-full min-w-0 items-center gap-2 rounded-lg border border-border/60 bg-background px-3 py-2 sm:w-auto">
+      <code className="min-w-0 flex-1 truncate font-mono text-[13px] text-foreground sm:text-sm">
         <span className="select-none text-muted-foreground">$ </span>
         {command}
       </code>

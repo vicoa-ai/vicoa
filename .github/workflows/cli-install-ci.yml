@@ -1,0 +1,87 @@
+name: CLI install CI
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'apps/web/public/install.*'
+      - 'apps/web/scripts/check-install.*'
+      - 'backend/npm/cli/**'
+      - '.github/workflows/cli-install-ci.yml'
+  pull_request:
+    paths:
+      - 'apps/web/public/install.*'
+      - 'apps/web/scripts/check-install.*'
+      - 'backend/npm/cli/**'
+      - '.github/workflows/cli-install-ci.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  unix:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check install.sh
+        run: sh apps/web/scripts/check-install.sh
+      - name: Install the published CLI with it
+        run: |
+          sh apps/web/public/install.sh
+          ~/.local/bin/vicoa --version
+
+  # Ubuntu 22.04's own npm: Node.js 12, and global packages in a folder only root
+  # can write to.
+  ubuntu-npm:
+    runs-on: ubuntu-latest
+    container: ubuntu:22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Ubuntu's npm
+        run: |
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq npm curl ca-certificates openssl > /dev/null
+          useradd -m user
+          node --version
+      - name: npm can't install as a normal user, install.sh can
+        run: |
+          if su user -c 'cd ~ && npm install -g @vicoa/cli@latest' > /tmp/npm.log 2>&1; then exit 1; fi
+          grep EACCES /tmp/npm.log
+          su user -c 'cd ~ && sh -s' < apps/web/public/install.sh
+          su user -c '~/.local/bin/vicoa --version'
+      - name: The npm launcher runs on Node.js 12
+        run: |
+          npm install -g @vicoa/cli@latest > /dev/null 2>&1
+          cp backend/npm/cli/bin/vicoa.js /usr/local/lib/node_modules/@vicoa/cli/bin/vicoa.js
+          vicoa --version
+
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        # Windows' own PowerShell 5.1, and PowerShell 7.
+        shell: [powershell, pwsh]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check install.ps1
+        run: ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File apps/web/scripts/check-install.ps1
+      - name: Check it as a download
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          # vicoa.ai serves the script as application/octet-stream.
+          $env:VICOA_INSTALL_DIR = "$env:RUNNER_TEMP\download"
+          $server = Start-Process python -PassThru -ArgumentList '-c', '"import http.server as h; H=h.SimpleHTTPRequestHandler; H.extensions_map={\"\": \"application/octet-stream\"}; h.test(H, port=8765, bind=\"127.0.0.1\")"' -WorkingDirectory apps/web/public
+          foreach ($try in 1..60) {
+            try { [void](Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8765/install.ps1); break } catch { Start-Sleep -Seconds 1 }
+          }
+          ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -Command "irm http://127.0.0.1:8765/install.ps1 | iex; vicoa --version"
+          $code = $LASTEXITCODE
+          Stop-Process -Id $server.Id
+          exit $code

@@ -41,7 +41,7 @@ export function FAQSection() {
     {
       question: "How long does it take to set up Vicoa?",
       answer:
-        "You can go from installation to your agents in minutes. Simply download the desktop app or run 'npm i -g @vicoa/cli' and launch with 'vicoa'."
+        "You can go from installation to your agents in minutes. Simply download the desktop app, or install the CLI with one command and launch it with 'vicoa'."
     },
     {
       question: "What devices does Vicoa support?",

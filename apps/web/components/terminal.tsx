@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { Copy, Check } from 'lucide-react';
+import { CLI_INSTALL_COMMAND } from '@/lib/cli-install';
 import { cn } from '@/lib/utils';
 import { IconSwap } from '@/components/ui/icon-swap';
 
@@ -11,7 +12,7 @@ type TerminalProps = {
   showRunComment?: boolean;
 };
 
-const defaultCommands = ['npm i -g @vicoa/cli && vicoa'];
+const defaultCommands = [CLI_INSTALL_COMMAND];
 
 export function Terminal({
   commands = defaultCommands,

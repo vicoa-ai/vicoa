@@ -12,7 +12,6 @@ export const ANDROID_APP_URL = 'https://play.google.com/store/apps/details?id=ai
 export const WEB_APP_URL = '/dashboard';
 export const CHANGELOG_URL = '/docs/changelog';
 export const RELEASES_URL = 'https://github.com/vicoa-ai/vicoa/releases/latest';
-export const CLI_INSTALL_COMMAND = 'npm i -g @vicoa/cli && vicoa';
 
 export const TAGLINE = 'Orchestrate AI agents in parallel and get 10x more done';
 
