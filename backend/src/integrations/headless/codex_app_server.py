@@ -229,6 +229,7 @@ class CodexAppServerSession:
         permission_mode: Optional[str] = None,
         unattended: bool = False,
         system_prompt: Optional[str] = None,
+        shell_env: Optional[Mapping[str, str]] = None,
     ) -> None:
         self.vicoa_client = vicoa_client
         self.instance_id = instance_id
@@ -246,6 +247,8 @@ class CodexAppServerSession:
         # Custom instructions, passed when the thread is opened (THREAD_PARAM in
         # protocol/system_prompt.py).
         self.system_prompt = system_prompt
+        # Added to the environment of the commands codex runs.
+        self._shell_env = dict(shell_env or {})
         # A ``protocol/codex_modes.py`` id. ``start`` turns the one asked for
         # into one this Codex offers.
         self.permission_mode = permission_mode
@@ -435,9 +438,17 @@ class CodexAppServerSession:
         await self._request_or_empty("thread/unsubscribe", {"threadId": prewarmed})
 
     async def _start_thread(self, permissions: Dict[str, Any]) -> None:
-        result = await self.transport.send_request(
-            "thread/start", {**self._thread_params(), **permissions}
-        )
+        """The model and effort are for a new thread only. ``thread/resume`` drops
+        what the thread last ran with once it is given either of them."""
+        params = {**self._thread_params(), **permissions}
+        if self.model:
+            params["model"] = self.model
+        if self.effort:
+            params["config"] = {
+                **params.get("config", {}),
+                "model_reasoning_effort": self.effort,
+            }
+        result = await self.transport.send_request("thread/start", params)
         self._note_thread(result)
         if not permissions:
             self._config_settings = settings_of_thread(result)
@@ -446,6 +457,12 @@ class CodexAppServerSession:
         params: Dict[str, Any] = {"cwd": self.cwd}
         if self.system_prompt and self.system_prompt.strip():
             params["developerInstructions"] = self.system_prompt.strip()
+        if self._shell_env:
+            # Dotted keys: a nested table would replace the user's own policy.
+            params["config"] = {
+                f"shell_environment_policy.set.{name}": value
+                for name, value in self._shell_env.items()
+            }
         return params
 
     def _note_thread(self, result: Mapping[str, Any]) -> None:
