@@ -76,7 +76,13 @@ If you'd rather use a package manager, `npm i -g @vicoa/cli` (Node.js 18+) and `
 
 #### Upgrade the CLI
 
-Upgrade it the way you installed it:
+```bash
+vicoa upgrade
+```
+
+It upgrades Vicoa the way you installed it, and offers to restart the daemon if it runs in the background. Your sessions keep running. `vicoa` and `vicoa daemon` also offer the upgrade when they start and a new version is out.
+
+Vicoa 1.10.16 and earlier don't have this command. For those, and for npm or pip on Windows, upgrade by hand:
 
 | Installed with | Upgrade with |
 | --- | --- |

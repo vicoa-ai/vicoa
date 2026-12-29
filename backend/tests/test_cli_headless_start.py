@@ -11,6 +11,7 @@ to 30s per attempt when the server is slow).
 from __future__ import annotations
 
 import importlib
+import io
 import sys
 import types
 from argparse import Namespace
@@ -38,6 +39,9 @@ def test_headless_skips_the_update_check(monkeypatch: pytest.MonkeyPatch) -> Non
     calls: list[str] = []
     monkeypatch.setattr(cli, "check_for_updates", lambda: calls.append("update-check"))
     monkeypatch.setattr(
+        cli, "offer_update", lambda *_a, **_k: calls.append("update-check")
+    )
+    monkeypatch.setattr(
         cli, "cmd_headless", lambda args, unknown: calls.append("headless")
     )
     monkeypatch.setattr(sys, "argv", ["vicoa", "headless", "--api-key", "k"])
@@ -47,17 +51,29 @@ def test_headless_skips_the_update_check(monkeypatch: pytest.MonkeyPatch) -> Non
     assert calls == ["headless"]
 
 
+@pytest.mark.parametrize(
+    "argv, runs, expected",
+    [
+        (["daemon"], "cmd_machine_daemon", ["offer daemon=True", "ran"]),
+        (["ls"], "cmd_ls", ["notice", "ran"]),
+    ],
+)
 def test_other_commands_still_check_for_updates(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, argv: list[str], runs: str, expected: list[str]
 ) -> None:
     calls: list[str] = []
-    monkeypatch.setattr(cli, "check_for_updates", lambda: calls.append("update-check"))
-    monkeypatch.setattr(cli, "cmd_machine_daemon", lambda args: calls.append("daemon"))
-    monkeypatch.setattr(sys, "argv", ["vicoa", "daemon"])
+    monkeypatch.setattr(cli, "check_for_updates", lambda: calls.append("notice"))
+    monkeypatch.setattr(
+        cli,
+        "offer_update",
+        lambda current, *, starts_daemon: calls.append(f"offer daemon={starts_daemon}"),
+    )
+    monkeypatch.setattr(cli, runs, lambda args: calls.append("ran"))
+    monkeypatch.setattr(sys, "argv", ["vicoa", *argv])
 
     cli.main()
 
-    assert calls == ["update-check", "daemon"]
+    assert calls == expected
 
 
 def test_sync_user_commands_async_starts_a_daemon_thread(
@@ -117,3 +133,20 @@ def test_headless_runs_the_agent_without_waiting_for_the_command_upload(
     )
 
     assert calls == [("upload", "test-key", "https://api.vicoa.ai", "claude"), "agent"]
+
+
+def test_output_to_a_windows_pipe_survives_any_character(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    written = io.BytesIO()
+    monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(written, encoding="cp1252"))
+    monkeypatch.setattr(cli.os, "name", "nt")
+    try:
+        cli._allow_any_character_in_output()
+    finally:
+        # pathlib reads it too, so it can't stay changed for the teardown.
+        monkeypatch.setattr(cli.os, "name", "posix")
+
+    print("1.10.0 → 1.10.16", flush=True)
+
+    assert written.getvalue().strip() == b"1.10.0 ? 1.10.16"

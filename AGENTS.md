@@ -177,7 +177,8 @@ file named.
 - **CLI installers:** `sh apps/web/scripts/check-install.sh`, and
   `check-install.ps1` on a Windows runner (`cli-install-ci.yml`). They cover
   `apps/web/public/install.sh` and `install.ps1`, and the npm launcher on
-  Node.js 12.
+  Node.js 12. `cli-upgrade-ci.yml` runs `backend/scripts/check_upgrade.py`:
+  `vicoa upgrade` and the offer at start, on a packaged build of each platform.
 - **Local only:** the repo-root `.pre-commit-config.yaml` (run
   `pre-commit install` from the repo root): gitleaks, `ruff --fix` and
   `ruff format`, and a schema change without an Alembic migration. CI runs
