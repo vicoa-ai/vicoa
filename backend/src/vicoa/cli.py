@@ -35,6 +35,7 @@ from .machine_state import read_daemon_entry, wait_for_machine_id
 from . import credentials_state
 from .constants import DEFAULT_API_URL, DEFAULT_AUTH_URL
 from .file_sync import sync_project_files
+from .installation import Installation, current_installation, upgrade_command
 from .utils import get_project_path
 from .commands.automation import add_automation_subparser, run_automation_command
 from .commands.plugin import add_plugin_subparser, run_plugin_command
@@ -217,22 +218,34 @@ def _parse_version(version: str) -> tuple[int, ...]:
     return tuple(parts)
 
 
-def check_for_updates():
-    """Check the npm registry for a newer version of vicoa.
+def _latest_version(installation: Installation) -> str:
+    """The newest version this copy can upgrade to.
 
-    Vicoa is distributed via the ``@vicoa/cli`` npm package, so we compare
-    against the npm ``latest`` dist-tag rather than PyPI.
+    A Python install upgrades from PyPI, which can be missing a release that npm
+    has; everything else comes from the ``@vicoa/cli`` npm package.
+    """
+    if installation.method in ("uv", "pipx", "pip"):
+        response = requests.get("https://pypi.org/pypi/vicoa/json", timeout=2)
+        return response.json()["info"]["version"]
+    # The scoped package's slash must be percent-encoded for the
+    # single-version registry endpoint.
+    response = requests.get("https://registry.npmjs.org/@vicoa%2Fcli/latest", timeout=2)
+    return response.json()["version"]
+
+
+def check_for_updates() -> None:
+    """Say so when a newer version is out, with the command that installs it.
 
     Banner output goes to stderr so it never pollutes structured stdout
     (e.g. ``vicoa ls --json | jq …`` was breaking on the leading banner).
     """
     try:
-        # The scoped package's slash must be percent-encoded for the
-        # single-version registry endpoint.
-        response = requests.get(
-            "https://registry.npmjs.org/@vicoa%2Fcli/latest", timeout=2
-        )
-        latest_version = response.json()["version"]
+        installation = current_installation()
+        command = upgrade_command(installation)
+        if command is None:
+            return
+
+        latest_version = _latest_version(installation)
         current_version = get_current_version()
 
         latest_parsed = _parse_version(latest_version)
@@ -250,9 +263,10 @@ def check_for_updates():
                 f"\n✨ New version available: {current_version} → {latest_version}",
                 file=sys.stderr,
             )
-            print("   Run: npm install -g @vicoa/cli@latest", file=sys.stderr)
+            print(f"   Run: {command}", file=sys.stderr)
             print("   Keep vicoa up-to-date for the best experience\n", file=sys.stderr)
     except Exception:
+        # A failed check must not get in the way of the command that was run.
         pass
 
 

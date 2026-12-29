@@ -34,5 +34,6 @@ const binary = path.join(pkgDir, "bin", isWindows ? "vicoa.exe" : "vicoa");
 try {
   execFileSync(binary, process.argv.slice(2), { stdio: "inherit" });
 } catch (err) {
-  process.exit(err.status ?? 1);
+  // No `??`: the Node.js that Ubuntu 22.04 ships is 12, which can't parse it.
+  process.exit(typeof err.status === "number" ? err.status : 1);
 }
