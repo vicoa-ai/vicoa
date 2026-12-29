@@ -159,6 +159,7 @@ import {
   type RunWith,
 } from '@/lib/run-with';
 import { isSettingControl, readSettingChanges } from '@/lib/setting-changes';
+import { saysModeRefused } from '@/lib/mode-refusals';
 import type { RunPick } from '@/components/dashboard/agent-model-picker';
 import type { SettingNames } from '@/components/dashboard/setting-change-line';
 
@@ -372,6 +373,7 @@ export function ChatView({
   const [pendingPermissionMode, setPendingPermissionMode] = useState<PermissionModeValue | null>(null);
   const [permissionModeError, setPermissionModeError] = useState<string | null>(null);
   const [initialPermissionMode, setInitialPermissionMode] = useState<PermissionModeValue | null>(null);
+  const [modeRefusals, setModeRefusals] = useState(0);
   const [opencodeAgentMode, setOpencodeAgentMode] = useState<OpencodeAgentModeValue | null>(null);
   const [pendingOpencodeAgentMode, setPendingOpencodeAgentMode] = useState<OpencodeAgentModeValue | null>(null);
   const [thinkingSettingEnabled, setThinkingSettingEnabled] = useState<boolean | null>(null);
@@ -523,7 +525,8 @@ export function ChatView({
     const derivedThinking = extractThinkingSettingFromMessage(newMessage.content);
     const derivedModel = extractControlSettingValue(newMessage.content, 'model');
     const derivedEffort = extractControlSettingValue(newMessage.content, 'effort');
-    const isChatMessage = !derivedMode && !derivedRawPermission && !derivedAgentMode && derivedThinking === null && !derivedModel && !derivedEffort;
+    const refusesMode = isAgentMessage && saysModeRefused(newMessage.content);
+    const isChatMessage = !derivedMode && !derivedRawPermission && !derivedAgentMode && derivedThinking === null && !derivedModel && !derivedEffort && !refusesMode;
     // Only a live message says what the session's status is now. A replayed
     // one (missed while away, delivered by the catch-up) says what it was when
     // posted: its `requires_user_input` would turn a session the user has
@@ -588,6 +591,13 @@ export function ChatView({
     if (derivedAgentMode) {
       setOpencodeAgentMode(derivedAgentMode);
       setPendingOpencodeAgentMode(prev => (prev === derivedAgentMode ? null : prev));
+    }
+
+    if (refusesMode) {
+      setPendingPermissionMode(null);
+      setPendingOpencodeAgentMode(null);
+      setAcpMode(null);
+      setModeRefusals((count) => count + 1);
     }
 
     if (derivedThinking !== null) {
@@ -2247,7 +2257,8 @@ export function ChatView({
     }
   }, [instanceId]);
 
-  // The scan below only sets what it finds, so clear what the previous agent left.
+  // The scan below leaves most settings alone when it finds none, so clear what
+  // the previous agent left.
   const scannedAgentRef = useRef({ instanceId, agent: runningAgentId });
   useEffect(() => {
     const before = scannedAgentRef.current;
@@ -2272,8 +2283,9 @@ export function ChatView({
   // doesn't re-walk N messages × 4 scans on every tick. `handleNewMessage`
   // already updates permission/agent/thinking incrementally for live arrivals;
   // this effect just covers (a) the initial REST load, which may join a stored
-  // copy without changing the oldest id, and (b) older messages being prepended
-  // by `loadOlderMessages`, where the oldest id changes.
+  // copy without changing the oldest id, (b) older messages being prepended by
+  // `loadOlderMessages`, where the oldest id changes, and (c) a refused mode,
+  // where the messages say which one still runs.
   const oldestMessageId = instance?.messages?.[0]?.id ?? null;
   useEffect(() => {
     if (!instance?.messages?.length) return;
@@ -2287,19 +2299,15 @@ export function ChatView({
       }
     }
     const latestMode = findLatestPermissionMode(ownMessages);
-    if (latestMode) {
-      setPermissionMode(prev => (prev === latestMode ? prev : latestMode));
-      setPendingPermissionMode(prev => (prev === latestMode ? null : prev));
-    }
+    setPermissionMode(latestMode);
+    if (latestMode) setPendingPermissionMode(prev => (prev === latestMode ? null : prev));
     const latestThinking = findLatestThinkingSetting(ownMessages);
     if (latestThinking !== null) {
       setThinkingSettingEnabled(prev => (prev === latestThinking ? prev : latestThinking));
     }
     const latestAgentMode = findLatestAgentMode(ownMessages);
-    if (latestAgentMode) {
-      setOpencodeAgentMode(prev => (prev === latestAgentMode ? prev : latestAgentMode));
-      setPendingOpencodeAgentMode(prev => (prev === latestAgentMode ? null : prev));
-    }
+    setOpencodeAgentMode(latestAgentMode);
+    if (latestAgentMode) setPendingOpencodeAgentMode(prev => (prev === latestAgentMode ? null : prev));
     const latestModel = findLatestModel(ownMessages);
     if (latestModel) {
       setConfirmedModel(prev => (prev === latestModel ? prev : latestModel));
@@ -2312,7 +2320,7 @@ export function ChatView({
     }
     // `instance?.messages` is intentionally NOT a dep — see comment above.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [instance?.id, oldestMessageId, isStoredCopy, initialPermissionMode, runningAgentId]);
+  }, [instance?.id, oldestMessageId, isStoredCopy, initialPermissionMode, runningAgentId, modeRefusals]);
 
   useEffect(() => {
     if (pendingPermissionTimer.current) {

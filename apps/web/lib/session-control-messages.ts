@@ -1,6 +1,7 @@
 import { MessageResponse } from '@/lib/backend-api';
 import type { PermissionModeValue, OpencodeAgentModeValue } from '@/components/chat-input';
 import { CONTROL_COMMAND_JSON_REGEX, isControlEnvelope, parseControlCommand } from '@/lib/control-messages';
+import { refusedModeChanges } from '@/lib/mode-refusals';
 
 // Parsing + building of the in-band `{type:'control', ...}` command messages the
 // chat uses to drive permission mode, agent mode, thinking, model, and effort.
@@ -139,7 +140,9 @@ export function extractPermissionModeFromMessage(content: string): PermissionMod
 }
 
 export function findLatestPermissionMode(messages: MessageResponse[]): PermissionModeValue | null {
+  const refused = refusedModeChanges(messages);
   for (let idx = messages.length - 1; idx >= 0; idx -= 1) {
+    if (refused.has(messages[idx].id)) continue;
     const detected = extractPermissionModeFromMessage(messages[idx].content);
     if (detected) {
       return detected;
@@ -149,7 +152,9 @@ export function findLatestPermissionMode(messages: MessageResponse[]): Permissio
 }
 
 export function findInitialPermissionMode(messages: MessageResponse[]): PermissionModeValue | null {
+  const refused = refusedModeChanges(messages);
   for (let idx = 0; idx < messages.length; idx += 1) {
+    if (refused.has(messages[idx].id)) continue;
     const detected = extractPermissionModeFromMessage(messages[idx].content);
     if (detected) {
       return detected;
@@ -167,7 +172,9 @@ export function extractAgentModeFromMessage(content: string): OpencodeAgentModeV
 }
 
 export function findLatestAgentMode(messages: MessageResponse[]): OpencodeAgentModeValue | null {
+  const refused = refusedModeChanges(messages);
   for (let idx = messages.length - 1; idx >= 0; idx -= 1) {
+    if (refused.has(messages[idx].id)) continue;
     const detected = extractAgentModeFromMessage(messages[idx].content);
     if (detected) {
       return detected;

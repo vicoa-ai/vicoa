@@ -71,6 +71,11 @@ from integrations.headless.agent_switch import (
 from integrations.headless.run_with import RUN_WITH_SUPPORT, RunWith, RunWithInbox
 from integrations.headless import usage as usage_mod
 from integrations.headless.usage import UsageState
+from integrations.headless.claude_bypass import (
+    ALLOW_FLAG,
+    bypass_blocker,
+    why_mode_refused,
+)
 from integrations.headless.claude_usage_fetcher import (
     fetch_claude_usage,
     read_claude_oauth_token,
@@ -478,6 +483,7 @@ class HeadlessClaudeRunner:
         self.allowed_tools = allowed_tools
         self.disallowed_tools = disallowed_tools
         self.extra_args = extra_args
+        self._bypass_blocker = bypass_blocker(cli_path)
         self.debug = debug
 
         setup_logging(session_id, console_output=console_output, debug=debug)
@@ -767,6 +773,10 @@ class HeadlessClaudeRunner:
             resume_session_id = sdk_session_id
             sdk_session_id = None
 
+        extra_args = dict(self.extra_args or {})
+        if self._bypass_blocker is None:
+            extra_args[ALLOW_FLAG] = None
+
         options_kwargs: Dict[str, Any] = dict(
             permission_mode=cast(PermissionMode, self.permission_mode)
             if self.permission_mode
@@ -775,7 +785,7 @@ class HeadlessClaudeRunner:
             disallowed_tools=self.disallowed_tools or [],
             can_use_tool=self._handle_tool_use,
             cwd=self.cwd,
-            extra_args=self.extra_args or {},
+            extra_args=extra_args,
             system_prompt=system_prompt_option,
             setting_sources=["user", "project", "local"],
             thinking=thinking_config,
@@ -2504,15 +2514,15 @@ class HeadlessClaudeRunner:
     async def _mark_awaiting_input_after_settings_change(self, setting: str) -> None:
         """Flip the agent_instance status to AWAITING_INPUT.
 
-        Called after a successful mid-session model / effort / permission_mode
-        change. The mobile gear toggle fires while the session is idle, so
+        Called after a mid-session model / effort / permission_mode change, and
+        after a refused permission_mode, whose notice sets the row to ACTIVE.
+        The mobile gear toggle fires while the session is idle, so
         without this flip the chat header keeps showing whatever status the
         row carried before the toggle (often a stale ``ACTIVE`` from the
         prior turn) until the next message arrives.
 
-        Failures are warning-logged only; the user-facing change already
-        succeeded — a stale status row is a soft regression, not a reason to
-        unwind the change.
+        Failures are warning-logged only: a stale status row is a soft
+        regression, not a reason to unwind the change.
         """
         if not (self.vicoa_client and self.session_id):
             return
@@ -3344,8 +3354,9 @@ class HeadlessClaudeRunner:
                                 )
                     else:
                         self.logger.error(f"Failed to change permission mode: {e}")
+                        reason = why_mode_refused(str(e), self._bypass_blocker)
                         await self._send_feedback_message(
-                            f"Failed to change permission mode: {str(e)}"
+                            f"Failed to change permission mode: {reason}"
                         )
 
                 if applied:
@@ -3381,6 +3392,10 @@ class HeadlessClaudeRunner:
                         "Successfully changed permission mode to: %s%s",
                         value,
                         " (via reconnect)" if via_reconnect else "",
+                    )
+                elif not self._open_turns:
+                    await self._mark_awaiting_input_after_settings_change(
+                        "permission_mode"
                     )
 
         elif setting == "thinking":

@@ -47,6 +47,39 @@ describe('readSettingChanges', () => {
     expect(read(messages)).toEqual({ lines: { 2: { from: {}, to: { model: 'fable' } } }, hidden: ['2'] });
   });
 
+  it('draws no line for a mode the session refused, and corrects the one after it', () => {
+    const messages = [
+      mode('1', 'bypassPermissions', 'default'),
+      agent('2', 'Failed to change permission mode: Skip permissions is turned off.'),
+      mode('3', 'plan', 'bypassPermissions'),
+      agent('4', 'Permission mode changed to plan'),
+    ];
+    expect(read(messages)).toEqual({
+      lines: { 3: { from: { mode: 'default' }, to: { mode: 'plan' } } },
+      hidden: ['1', '3', '4'],
+    });
+  });
+
+  it('draws nothing when the user goes back to the mode a refusal kept', () => {
+    const messages = [
+      mode('1', 'bypassPermissions', 'plan'),
+      agent('2', 'Failed to change permission mode: no'),
+      mode('3', 'plan', 'bypassPermissions'),
+    ];
+    expect(read(messages).lines).toEqual({});
+  });
+
+  it('follows the mode through refusals in a row', () => {
+    const messages = [
+      mode('1', 'bypassPermissions', 'default'),
+      mode('2', 'auto', 'bypassPermissions'),
+      agent('3', 'Failed to change permission mode: no'),
+      agent('4', 'Failed to change permission mode: no'),
+      mode('5', 'plan', 'auto'),
+    ];
+    expect(read(messages).lines).toEqual({ 5: { from: { mode: 'default' }, to: { mode: 'plan' } } });
+  });
+
   it('keeps an agent sentence that only starts like a confirmation', () => {
     const messages = [user('1', buildEffortControlMessage('max')), agent('2', 'Effort changed to max, so I will read more files.')];
     expect(read(messages).hidden).toEqual(['1']);
