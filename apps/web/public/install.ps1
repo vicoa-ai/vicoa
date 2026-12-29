@@ -45,7 +45,11 @@ $key = 'win32-x64'
 if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') {
   Warn 'Windows on ARM detected - installing the x64 build (runs under emulation).'
 }
-if (-not (Get-Command tar.exe -ErrorAction SilentlyContinue)) {
+# Windows' own tar: in Git Bash the PATH has GNU tar first, which takes the `C:` of
+# a path for the name of another computer.
+$tar = Join-Path $env:SystemRoot 'System32\tar.exe'
+if (-not (Test-Path $tar)) { $tar = 'tar.exe' }
+if (-not (Get-Command $tar -ErrorAction SilentlyContinue)) {
   throw 'tar.exe not found (needs Windows 10 build 17063+). Update Windows or install a tar.'
 }
 
@@ -84,7 +88,7 @@ try {
   Info 'Extracting...'
   $extract = Join-Path $tmp 'x'
   New-Item -ItemType Directory -Force -Path $extract | Out-Null
-  & tar.exe -xf $tgz -C $extract
+  & $tar -xf $tgz -C $extract
   if ($LASTEXITCODE -ne 0) { throw 'tar extraction failed' }
   $stagedBin = Join-Path $extract 'package\bin'
   if (-not (Test-Path (Join-Path $stagedBin 'vicoa.exe'))) { throw 'archive did not contain bin\vicoa.exe' }
