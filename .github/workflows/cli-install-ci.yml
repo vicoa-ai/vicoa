@@ -72,6 +72,7 @@ jobs:
       - name: Check install.ps1
         run: ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File apps/web/scripts/check-install.ps1
       - name: Check it as a download
+        if: ${{ !cancelled() }}
         shell: pwsh
         run: |
           # vicoa.ai serves the script as application/octet-stream.

@@ -7,7 +7,7 @@ description: "Fix common Vicoa issues: CLI install errors, connection and login 
 
 This page covers common issues you might encounter when installing and using Vicoa, along with their solutions.
 
-We have migrated from python to node.js for CLI installation. You can still use the old python installation method, below are troubleshooting tips.
+The [install script](/docs/getting-started#1-install-vicoa-cli) avoids most of the npm and pip problems below: it needs no `sudo`, Node.js or Python.
 
 ## Installation Issues
 
@@ -72,7 +72,7 @@ vicoa
 ```
 The same commands work on Ubuntu 20.04, Debian 11, Fedora and RHEL/Rocky 8 and 9, and need no C compiler.
 
-On an Intel Mac or on Windows, install the npm package instead, which needs no Python at all: `npm i -g @vicoa/cli` (see [Set up Vicoa](/docs/getting-started)).
+On an Intel Mac or on Windows, use the [install script](/docs/getting-started#1-install-vicoa-cli) instead, which needs no Python at all.
 
 ### Invalid requirement: '&&'
 
@@ -156,17 +156,23 @@ npm ERR! errno -13
 npm ERR! Error: EACCES: permission denied, mkdir '/usr/local/lib/node_modules'
 ```
 
-This happens because your user account doesn't have write access to the global `node_modules` directory.
+This happens because your user account doesn't have write access to the global `node_modules` directory. It is how the Node.js packages of most Linux distributions are set up.
 
 **Solutions**:
 
-#### Option 1: Use sudo (simplest)
+#### Option 1: Use the install script (recommended)
+It installs into your home folder, so it needs neither `sudo` nor npm:
 ```bash
-sudo npm i -g @vicoa/cli
+curl -fsSL https://vicoa.ai/install.sh | sh
 ```
 
-#### Option 2: Fix npm permissions (recommended for developers)
-Configure npm to use a directory you own, so you don't need `sudo` for global installs:
+If you installed Vicoa with `sudo npm` before, remove that copy, or it can keep running instead of the new one:
+```bash
+sudo npm uninstall -g @vicoa/cli
+```
+
+#### Option 2: Fix npm permissions
+Configure npm to use a directory you own, so you don't need `sudo` for any global install:
 
 ```bash
 mkdir -p ~/.npm-global
@@ -201,7 +207,7 @@ npm ERR! ENOTEMPTY: directory not empty, rename '/usr/local/lib/node_modules/@vi
 
 npm cannot rename the existing directory during the upgrade because it is not empty.
 
-**Solution**: Remove the existing installation and reinstall:
+**Solution**: Remove the existing installation, then install with the script, which doesn't have this problem:
 
 ```bash
 # Uninstall the current version
@@ -210,8 +216,25 @@ sudo npm uninstall -g @vicoa/cli
 # Remove the leftover directory if it still exists
 sudo rm -rf /usr/local/lib/node_modules/@vicoa/cli
 
-# Reinstall the latest version
-sudo npm i -g @vicoa/cli@latest
+# Install the latest version
+curl -fsSL https://vicoa.ai/install.sh | sh
+```
+
+### SyntaxError: Unexpected token '?'
+
+**Problem**: After installing with npm, `vicoa` stops at once with:
+```bash
+  process.exit(err.status ?? 1);
+                           ^
+SyntaxError: Unexpected token '?'
+```
+
+Your Node.js is older than version 14, for example the Node.js 12 that Ubuntu 22.04 comes with, and can't start Vicoa 1.10.16 or earlier.
+
+**Solution**: Install with the script, which doesn't use Node.js, and remove the npm copy:
+```bash
+curl -fsSL https://vicoa.ai/install.sh | sh
+sudo npm uninstall -g @vicoa/cli
 ```
 
 ### Platform package is not installed
@@ -362,7 +385,7 @@ vicoa
 
 1. **Restart Vicoa**: Press `Ctrl+C` to stop, then run `vicoa` again
 2. **Check system resources**: Ensure you have enough RAM and CPU available
-3. **Update Vicoa**: Run `npm i -g @vicoa/cli@latest`
+3. **Update Vicoa**: See [Upgrade the CLI](/docs/getting-started#upgrade-the-cli)
 
 ### Connection lost: Response ended prematurely
 
@@ -398,11 +421,7 @@ This could be a version compatibility issue between Claude Code and Vicoa.
 
 **Solution**: Check the [version compatibility guide](/docs/version-compatibility) to ensure you're using compatible versions.
 
-If you're using Claude Code 2.1.x, upgrade Vicoa to version 1.3.x or later:
-
-```bash
-npm i -g @vicoa/cli@latest
-```
+If you're using Claude Code 2.1.x, upgrade Vicoa to version 1.3.x or later: see [Upgrade the CLI](/docs/getting-started#upgrade-the-cli).
 
 After upgrading, restart Vicoa:
 ```bash
@@ -475,14 +494,15 @@ If you're still experiencing issues:
 Here are the most commonly used commands for troubleshooting:
 
 ```bash
-# Update to latest version
-npm i -g @vicoa/cli@latest
+# Update to latest version (if you installed with the script)
+curl -fsSL https://vicoa.ai/install.sh | sh
 
 # Check installed version
 vicoa --version
 
 # Uninstall
-npm uninstall -g @vicoa/cli
+rm -rf ~/.local/bin/vicoa ~/.vicoa/runtime   # if you installed with the script
+npm uninstall -g @vicoa/cli                  # if you installed with npm
 ```
 
 For the optional pip-based installation path:

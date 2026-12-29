@@ -29,6 +29,12 @@ npm install -g @vicoa/cli
 vicoa
 ```
 
+If npm stops with `EACCES: permission denied`, use the install script, which needs neither root nor Node.js:
+
+```bash
+curl -fsSL https://vicoa.ai/install.sh | sh
+```
+
 ## Usage
 
 ```bash

@@ -2,6 +2,7 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { SectionHeading } from '@/components/landing/section-heading';
 import { PlatformAvailability } from '../cta/platform-availability';
+import { CLI_INSTALL_COMMAND } from '@/lib/cli-install';
 import { cn } from '@/lib/utils';
 
 const MOBILE_ONELINK_URL =
@@ -91,7 +92,7 @@ export const defaultSteps: Step[] = [
           <p className="mb-2 text-xs text-muted-foreground/70">Prefer the terminal?</p>
           <div className="flex items-center gap-2 site-mono rounded-xl bg-secondary px-4 py-3 text-sm">
             <span className="text-muted-foreground">$</span>
-            <span>npm i -g @vicoa/cli</span>
+            <span>{CLI_INSTALL_COMMAND}</span>
           </div>
         </div>
       </div>

@@ -68,8 +68,15 @@ New-Item -ItemType Directory -Force (Join-Path $npm 'node_modules\@vicoa\cli') |
 $r = Install $dir '' $npm
 Check 'an npm copy that comes first is reported' ($r.Out -match 'npm uninstall -g @vicoa/cli') $r.Out
 
-$accented = Join-Path $work ('Jos' + [char]0xE9)
-$r = Install $accented ''
-Check 'works in a folder with an accented name' ((Version-Of (Join-Path $accented 'bin\vicoa.cmd')) -eq "vicoa version $latest") "$($r.Out) $(Version-Of (Join-Path $accented 'bin\vicoa.cmd'))"
+# An accented letter, and Chinese ones, which the code page of this machine lacks.
+foreach ($name in ('Jos' + [char]0xE9), ([string][char]0x5F20 + [char]0x4E09)) {
+  $there = Join-Path $work $name
+  $r = Install $there ''
+  # From inside the folder: the path can't be passed through this console either.
+  Push-Location (Join-Path $there 'bin')
+  $said = (& cmd.exe /c 'vicoa.cmd --version' 2>&1 | Out-String).Trim()
+  Pop-Location
+  Check "works in a folder named with other letters ($($name.Length))" ($said -eq "vicoa version $latest") "$($r.Out) $said"
+}
 
 exit $script:failed

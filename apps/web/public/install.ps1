@@ -104,7 +104,11 @@ try {
   # Launcher on PATH - a .cmd shim so the onedir exe runs in place next to _internal.
   New-Item -ItemType Directory -Force -Path $binDir | Out-Null
   $shim = Join-Path $binDir 'vicoa.cmd'
-  "@echo off`r`n`"$runtime\vicoa.exe`" %*" | Set-Content -Path $shim -Encoding ASCII
+  $exe = "$runtime\vicoa.exe"
+  # cmd.exe misreads other letters (a user name, say) in a batch file, so the path
+  # to such a folder is left for it to work out from where the shim is.
+  if ($exe -match '[^\x00-\x7F]') { $exe = "%~dp0..\runtime\$ver\vicoa.exe" }
+  "@echo off`r`n`"$exe`" %*" | Set-Content -Path $shim -Encoding ASCII
 
   Info "Installed vicoa $ver -> $shim"
 } finally {
