@@ -6,6 +6,7 @@ This is the main entry point for the vicoa command that supports:
 """
 
 import argparse
+import io
 import sys
 import subprocess
 import json
@@ -1376,8 +1377,19 @@ def sync_user_commands(api_key: str, base_url: str, agent_type: str = "claude"):
 # (scan_project_files and sync_project_files have been moved there)
 
 
+def _allow_any_character_in_output() -> None:
+    """Windows gives output that isn't shown in a console (a pipe, a file) the
+    system code page, where printing a `→` or a task's emoji raises."""
+    if os.name != "nt":
+        return
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(errors="replace")
+
+
 def main():
     """Main entry point with subcommand support"""
+    _allow_any_character_in_output()
     # Create main parser
     parser = argparse.ArgumentParser(
         description="Vicoa - AI Agent Dashboard and Tools",

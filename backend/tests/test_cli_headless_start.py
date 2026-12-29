@@ -11,6 +11,7 @@ to 30s per attempt when the server is slow).
 from __future__ import annotations
 
 import importlib
+import io
 import sys
 import types
 from argparse import Namespace
@@ -132,3 +133,20 @@ def test_headless_runs_the_agent_without_waiting_for_the_command_upload(
     )
 
     assert calls == [("upload", "test-key", "https://api.vicoa.ai", "claude"), "agent"]
+
+
+def test_output_to_a_windows_pipe_survives_any_character(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    written = io.BytesIO()
+    monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(written, encoding="cp1252"))
+    monkeypatch.setattr(cli.os, "name", "nt")
+    try:
+        cli._allow_any_character_in_output()
+    finally:
+        # pathlib reads it too, so it can't stay changed for the teardown.
+        monkeypatch.setattr(cli.os, "name", "posix")
+
+    print("1.10.0 → 1.10.16", flush=True)
+
+    assert written.getvalue().strip() == b"1.10.0 ? 1.10.16"
