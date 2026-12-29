@@ -1,15 +1,15 @@
-"""How the CLI recognises its own install, and the upgrade it suggests for it."""
+"""How the CLI recognises its own install, and what upgrades it."""
 
 from __future__ import annotations
 
 import os
 import sys
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from vicoa import cli, installation
+from vicoa import installation
 from vicoa.installation import (
     INSTALL_SH,
     Installation,
@@ -128,69 +128,26 @@ def test_npm_install_owned_by_root_is_sent_to_the_script(
     assert upgrade_command(found) == INSTALL_SH
 
 
-def _registry(
-    monkeypatch: pytest.MonkeyPatch, versions: dict[str, object]
-) -> list[str]:
-    asked: list[str] = []
-
-    def get(url: str, timeout: int) -> SimpleNamespace:
-        asked.append(url)
-        host = url.split("/")[2]
-        return SimpleNamespace(json=lambda: versions[host])
-
-    monkeypatch.setattr(cli.requests, "get", get)
-    monkeypatch.setattr(cli, "get_current_version", lambda: "1.10.0")
-    return asked
-
-
 @pytest.mark.parametrize(
-    "method, latest, command",
+    "platform, method, able",
     [
-        ("script", "1.10.16", "vicoa.ai/install."),
-        ("pnpm", "1.10.16", "pnpm add -g @vicoa/cli@latest"),
-        ("uv", "1.10.13", "uv tool upgrade vicoa"),
+        ("posix", "script", True),
+        ("posix", "npm", True),
+        ("posix", "uv", True),
+        ("posix", "npx", False),
+        ("nt", "script", True),
+        # A package manager can't replace a running vicoa.exe.
+        ("nt", "npm", False),
+        ("nt", "pip", False),
     ],
 )
-def test_banner_names_the_command_for_this_install(
+def test_which_installs_can_upgrade_themselves(
     monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
+    platform: str,
     method: installation.InstallMethod,
-    latest: str,
-    command: str,
+    able: bool,
 ) -> None:
-    _registry(
-        monkeypatch,
-        {
-            "registry.npmjs.org": {"version": "1.10.16"},
-            "pypi.org": {"info": {"version": "1.10.13"}},
-        },
-    )
-    monkeypatch.setattr(
-        cli,
-        "current_installation",
-        lambda: Installation(method, Path(PurePosixPath("/x/vicoa"))),
-    )
+    found = Installation(method, Path("/x/vicoa"))
+    monkeypatch.setattr(installation, "os", SimpleNamespace(name=platform))
 
-    cli.check_for_updates()
-
-    captured = capsys.readouterr()
-    assert captured.out == ""
-    assert f"1.10.0 → {latest}" in captured.err
-    assert command in captured.err
-
-
-@pytest.mark.parametrize("method", ["desktop", "source"])
-def test_no_banner_and_no_request_when_the_cli_is_not_upgraded_by_hand(
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    method: installation.InstallMethod,
-) -> None:
-    asked = _registry(monkeypatch, {})
-    monkeypatch.setattr(
-        cli, "current_installation", lambda: Installation(method, Path("/x/vicoa"))
-    )
-
-    cli.check_for_updates()
-
-    assert asked == []
-    assert capsys.readouterr().err == ""
+    assert found.can_upgrade_itself is able

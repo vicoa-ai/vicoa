@@ -23,8 +23,10 @@ InstallMethod = Literal[
     "unknown",
 ]
 
-INSTALL_SH = "curl -fsSL https://vicoa.ai/install.sh | sh"
-INSTALL_PS1 = "irm https://vicoa.ai/install.ps1 | iex"
+# Where install.sh and install.ps1 are served from.
+INSTALL_URL = (os.environ.get("VICOA_INSTALL_URL") or "https://vicoa.ai").rstrip("/")
+INSTALL_SH = f"curl -fsSL {INSTALL_URL}/install.sh | sh"
+INSTALL_PS1 = f"irm {INSTALL_URL}/install.ps1 | iex"
 
 
 @dataclass(frozen=True)
@@ -44,6 +46,14 @@ class Installation:
             os.access(folder, os.W_OK)
             for folder in (self.node_modules, self.node_modules / "@vicoa")
         )
+
+    @property
+    def can_upgrade_itself(self) -> bool:
+        if self.method in ("npx", "desktop", "source", "unknown"):
+            return False
+        # Windows doesn't let a package manager replace a vicoa.exe that is
+        # running, and `vicoa upgrade` is one. The script installs beside it.
+        return os.name != "nt" or self.method == "script"
 
 
 def _from_frozen_path(executable: Path) -> Installation:

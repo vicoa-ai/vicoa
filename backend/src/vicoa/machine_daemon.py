@@ -941,8 +941,12 @@ def ensure_background_daemon_running(
     base_url: str,
     cwd: str | None = None,
     state_path: Path = STATE_PATH,
+    vicoa: list[str] | None = None,
 ) -> DaemonStartResult:
-    """Spawn a daemon for ``base_url`` if one isn't already running for it."""
+    """Spawn a daemon for ``base_url`` if one isn't already running for it.
+
+    ``vicoa`` is the command that runs the CLI, when it isn't this one.
+    """
     # If the state file is still in the pre-multi-daemon flat shape, migrate
     # it under the URL the caller is asking us to run against (or whichever
     # URL the live legacy PID was actually using, when discoverable). Doing
@@ -972,7 +976,7 @@ def ensure_background_daemon_running(
     if running_pid is not None:
         return DaemonStartResult.ALREADY_RUNNING
 
-    command = build_daemon_command(api_key=api_key, base_url=base_url)
+    command = build_daemon_command(api_key=api_key, base_url=base_url, vicoa=vicoa)
 
     popen_kwargs: dict[str, Any] = {
         "cwd": cwd or os.getcwd(),
@@ -1001,14 +1005,15 @@ def ensure_background_daemon_running(
     return DaemonStartResult.SPAWNED
 
 
-def build_daemon_command(*, api_key: str, base_url: str) -> list[str]:
-    if getattr(sys, "frozen", False):
-        # Running as a PyInstaller binary — invoke the binary directly
-        return [sys.executable, "daemon", "--api-key", api_key, "--base-url", base_url]
+def build_daemon_command(
+    *, api_key: str, base_url: str, vicoa: list[str] | None = None
+) -> list[str]:
+    if vicoa is None:
+        # A PyInstaller binary is invoked directly.
+        frozen = getattr(sys, "frozen", False)
+        vicoa = [sys.executable] if frozen else [sys.executable, "-m", "vicoa.cli"]
     return [
-        sys.executable,
-        "-m",
-        "vicoa.cli",
+        *vicoa,
         "daemon",
         "--api-key",
         api_key,

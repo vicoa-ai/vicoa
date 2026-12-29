@@ -38,6 +38,9 @@ def test_headless_skips_the_update_check(monkeypatch: pytest.MonkeyPatch) -> Non
     calls: list[str] = []
     monkeypatch.setattr(cli, "check_for_updates", lambda: calls.append("update-check"))
     monkeypatch.setattr(
+        cli, "offer_update", lambda *_a, **_k: calls.append("update-check")
+    )
+    monkeypatch.setattr(
         cli, "cmd_headless", lambda args, unknown: calls.append("headless")
     )
     monkeypatch.setattr(sys, "argv", ["vicoa", "headless", "--api-key", "k"])
@@ -47,17 +50,29 @@ def test_headless_skips_the_update_check(monkeypatch: pytest.MonkeyPatch) -> Non
     assert calls == ["headless"]
 
 
+@pytest.mark.parametrize(
+    "argv, runs, expected",
+    [
+        (["daemon"], "cmd_machine_daemon", ["offer daemon=True", "ran"]),
+        (["ls"], "cmd_ls", ["notice", "ran"]),
+    ],
+)
 def test_other_commands_still_check_for_updates(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, argv: list[str], runs: str, expected: list[str]
 ) -> None:
     calls: list[str] = []
-    monkeypatch.setattr(cli, "check_for_updates", lambda: calls.append("update-check"))
-    monkeypatch.setattr(cli, "cmd_machine_daemon", lambda args: calls.append("daemon"))
-    monkeypatch.setattr(sys, "argv", ["vicoa", "daemon"])
+    monkeypatch.setattr(cli, "check_for_updates", lambda: calls.append("notice"))
+    monkeypatch.setattr(
+        cli,
+        "offer_update",
+        lambda current, *, starts_daemon: calls.append(f"offer daemon={starts_daemon}"),
+    )
+    monkeypatch.setattr(cli, runs, lambda args: calls.append("ran"))
+    monkeypatch.setattr(sys, "argv", ["vicoa", *argv])
 
     cli.main()
 
-    assert calls == ["update-check", "daemon"]
+    assert calls == expected
 
 
 def test_sync_user_commands_async_starts_a_daemon_thread(
