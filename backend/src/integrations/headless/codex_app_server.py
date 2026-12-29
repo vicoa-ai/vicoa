@@ -60,6 +60,7 @@ from integrations.headless.codex.transport import (
     CodexTransport,
     CodexTransportClosed,
 )
+from integrations.headless.sign_in import build_sign_in_metadata, codex_needs_sign_in
 from integrations.headless.thinking import build_thinking_metadata
 from integrations.headless.own_commands import is_own_upkeep
 from integrations.headless.run_with import RUN_WITH_SUPPORT
@@ -234,6 +235,7 @@ class CodexAppServerSession:
         permission_mode: Optional[str] = None,
         unattended: bool = False,
         system_prompt: Optional[str] = None,
+        shell_env: Optional[Mapping[str, str]] = None,
         on_compacted: Optional[Callable[[], None]] = None,
     ) -> None:
         self.vicoa_client = vicoa_client
@@ -253,6 +255,8 @@ class CodexAppServerSession:
         # Custom instructions, passed when the thread is opened (THREAD_PARAM in
         # protocol/system_prompt.py).
         self.system_prompt = system_prompt
+        # Added to the environment of the commands codex runs.
+        self._shell_env = dict(shell_env or {})
         # A ``protocol/codex_modes.py`` id. ``start`` turns the one asked for
         # into one this Codex offers.
         self.permission_mode = permission_mode
@@ -287,6 +291,9 @@ class CodexAppServerSession:
         self._custom_model_server: Optional[str] = None
         self._retry_noted_turn_id: Optional[str] = None
         self._shown_turn_error: Optional[tuple[Optional[str], Optional[str]]] = None
+        #: The runner then starts a new codex before the next turn: a sign-in made
+        #: elsewhere can break the connections this one has open.
+        self.needs_sign_in = False
         self._subagents = CodexSubAgents()
         # Commands codex has running: item id -> (turn id, process id).
         self._running_commands: Dict[str, tuple[str, str]] = {}
@@ -442,9 +449,17 @@ class CodexAppServerSession:
         await self._request_or_empty("thread/unsubscribe", {"threadId": prewarmed})
 
     async def _start_thread(self, permissions: Dict[str, Any]) -> None:
-        result = await self.transport.send_request(
-            "thread/start", {**self._thread_params(), **permissions}
-        )
+        """The model and effort are for a new thread only. ``thread/resume`` drops
+        what the thread last ran with once it is given either of them."""
+        params = {**self._thread_params(), **permissions}
+        if self.model:
+            params["model"] = self.model
+        if self.effort:
+            params["config"] = {
+                **params.get("config", {}),
+                "model_reasoning_effort": self.effort,
+            }
+        result = await self.transport.send_request("thread/start", params)
         self._note_thread(result)
         if not permissions:
             self._config_settings = settings_of_thread(result)
@@ -453,8 +468,15 @@ class CodexAppServerSession:
         params: Dict[str, Any] = {"cwd": self.cwd}
         if self.system_prompt and self.system_prompt.strip():
             params["developerInstructions"] = self.system_prompt.strip()
+        # Dotted keys: a nested table would replace the user's own policy.
+        config: Dict[str, Any] = {
+            f"shell_environment_policy.set.{name}": value
+            for name, value in self._shell_env.items()
+        }
         if in_agent_home(self.cwd) and not self.permissions.config.get(_COMPACT_LIMIT):
-            params["config"] = {_COMPACT_LIMIT: CHAT_COMPACTS_AT}
+            config[_COMPACT_LIMIT] = CHAT_COMPACTS_AT
+        if config:
+            params["config"] = config
         return params
 
     def _note_thread(self, result: Mapping[str, Any]) -> None:
@@ -1518,14 +1540,21 @@ class CodexAppServerSession:
             return
         self._shown_turn_error = shown
         server = self._custom_model_server
+        self.needs_sign_in = server is None and codex_needs_sign_in(error)
         await self._send_error_to_vicoa(
             error,
             prefix="Codex error",
             note=model_server_note(server) if server else None,
+            metadata=build_sign_in_metadata("codex") if self.needs_sign_in else None,
         )
 
     async def _send_error_to_vicoa(
-        self, error: Dict[str, Any], *, prefix: str, note: Optional[str] = None
+        self,
+        error: Dict[str, Any],
+        *,
+        prefix: str,
+        note: Optional[str] = None,
+        metadata: Optional[Dict[str, Any]] = None,
     ) -> None:
         message = error.get("message") if isinstance(error, dict) else None
         if not message:
@@ -1555,6 +1584,7 @@ class CodexAppServerSession:
                 content=body,
                 agent_type=self.agent_type,
                 agent_instance_id=self.instance_id,
+                message_metadata=metadata,
             )
         except Exception:
             logger.exception(

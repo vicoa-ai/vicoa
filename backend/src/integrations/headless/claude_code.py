@@ -74,6 +74,11 @@ from integrations.headless.own_commands import is_own_upkeep
 from integrations.headless.run_with import RUN_WITH_SUPPORT, RunWith, RunWithInbox
 from integrations.headless import usage as usage_mod
 from integrations.headless.usage import UsageState
+from integrations.headless.claude_bypass import (
+    ALLOW_FLAG,
+    bypass_blocker,
+    why_mode_refused,
+)
 from integrations.headless.claude_usage_fetcher import (
     fetch_claude_usage,
     read_claude_oauth_token,
@@ -90,6 +95,7 @@ from integrations.headless.subagent import (
     SubAgentTracker,
     build_metadata,
 )
+from integrations.headless.sign_in import build_sign_in_metadata, claude_needs_sign_in
 from integrations.headless.thinking import build_thinking_metadata
 from protocol.session_messages import has_session_header
 
@@ -488,6 +494,7 @@ class HeadlessClaudeRunner:
         self.allowed_tools = allowed_tools
         self.disallowed_tools = disallowed_tools
         self.extra_args = extra_args
+        self._bypass_blocker = bypass_blocker(cli_path)
         self.debug = debug
 
         setup_logging(session_id, console_output=console_output, debug=debug)
@@ -649,6 +656,9 @@ class HeadlessClaudeRunner:
         # A change between turns would mean the SDK created a new conversation —
         # which is what the old code mistakenly warned about on every turn.
         self._last_sdk_session_id: Optional[str] = None
+        self._api_key_source: Optional[str] = None
+        #: The CLI reads its sign-in only when it starts.
+        self._reconnect_for_sign_in = False
 
         # Labels Task/Agent tool launches on the main stream so child SDK
         # messages (stamped with matching ``parent_tool_use_id``) can be
@@ -777,6 +787,10 @@ class HeadlessClaudeRunner:
             resume_session_id = sdk_session_id
             sdk_session_id = None
 
+        extra_args = dict(self.extra_args or {})
+        if self._bypass_blocker is None:
+            extra_args[ALLOW_FLAG] = None
+
         options_kwargs: Dict[str, Any] = dict(
             permission_mode=cast(PermissionMode, self.permission_mode)
             if self.permission_mode
@@ -785,7 +799,7 @@ class HeadlessClaudeRunner:
             disallowed_tools=self.disallowed_tools or [],
             can_use_tool=self._handle_tool_use,
             cwd=self.cwd,
-            extra_args=self.extra_args or {},
+            extra_args=extra_args,
             system_prompt=system_prompt_option,
             setting_sources=["user", "project", "local"],
             thinking=thinking_config,
@@ -1105,6 +1119,7 @@ class HeadlessClaudeRunner:
             self.logger.info("Connecting new Claude client...")
             await self.claude_client.connect()
             self._ensure_stream_reader()
+            self._reconnect_for_sign_in = False
 
             self.logger.info("✅ Claude client reconnected successfully")
             return True
@@ -2193,6 +2208,7 @@ class HeadlessClaudeRunner:
                 data = getattr(message, "data", None)
                 if isinstance(data, dict):
                     sdk_session_id = data.get("session_id")
+                    self._api_key_source = data.get("apiKeySource")
                 prior = getattr(self, "_last_sdk_session_id", None)
                 if sdk_session_id and prior and sdk_session_id != prior:
                     self.logger.warning(
@@ -2256,8 +2272,17 @@ class HeadlessClaudeRunner:
             )
 
         formatted_content = self.format_message_content(message)
-        if formatted_content:
-            await self.send_to_vicoa(formatted_content)
+        if not formatted_content:
+            return
+        if isinstance(message, AssistantMessage) and claude_needs_sign_in(
+            formatted_content, message.error, self._api_key_source
+        ):
+            self._reconnect_for_sign_in = True
+            await self.send_to_vicoa(
+                formatted_content, build_sign_in_metadata("claude")
+            )
+            return
+        await self.send_to_vicoa(formatted_content)
 
     async def _send_subagent_result(self, message: TaskNotificationMessage) -> None:
         """Forward a settled sub-agent's report as a tagged message.
@@ -2529,15 +2554,15 @@ class HeadlessClaudeRunner:
     async def _mark_awaiting_input_after_settings_change(self, setting: str) -> None:
         """Flip the agent_instance status to AWAITING_INPUT.
 
-        Called after a successful mid-session model / effort / permission_mode
-        change. The mobile gear toggle fires while the session is idle, so
+        Called after a mid-session model / effort / permission_mode change, and
+        after a refused permission_mode, whose notice sets the row to ACTIVE.
+        The mobile gear toggle fires while the session is idle, so
         without this flip the chat header keeps showing whatever status the
         row carried before the toggle (often a stale ``ACTIVE`` from the
         prior turn) until the next message arrives.
 
-        Failures are warning-logged only; the user-facing change already
-        succeeded — a stale status row is a soft regression, not a reason to
-        unwind the change.
+        Failures are warning-logged only: a stale status row is a soft
+        regression, not a reason to unwind the change.
         """
         if not (self.vicoa_client and self.session_id):
             return
@@ -3369,8 +3394,9 @@ class HeadlessClaudeRunner:
                                 )
                     else:
                         self.logger.error(f"Failed to change permission mode: {e}")
+                        reason = why_mode_refused(str(e), self._bypass_blocker)
                         await self._send_feedback_message(
-                            f"Failed to change permission mode: {str(e)}"
+                            f"Failed to change permission mode: {reason}"
                         )
 
                 if applied:
@@ -3406,6 +3432,10 @@ class HeadlessClaudeRunner:
                         "Successfully changed permission mode to: %s%s",
                         value,
                         " (via reconnect)" if via_reconnect else "",
+                    )
+                elif not self._open_turns:
+                    await self._mark_awaiting_input_after_settings_change(
+                        "permission_mode"
                     )
 
         elif setting == "thinking":
@@ -3730,6 +3760,8 @@ class HeadlessClaudeRunner:
         run_with = self._run_with.take_for_turn(user_input.message_id)
         if run_with is not None:
             await self._apply_run_with(run_with)
+        if self._reconnect_for_sign_in:
+            await self._reconnect_claude_client()
 
         self.logger.info(
             f"Starting conversation turn with input: {user_input.content[:100]}... "

@@ -195,3 +195,97 @@ List<PickerModel> pickerModels(CatalogAgent? agent, String? currentModelId) {
   }
   return out;
 }
+
+/// The model to ask an agent for, or null to leave it to the agent.
+String? modelToAskFor(String? agentId, String? model) {
+  final takesAnyId = agentId == 'claude' || agentId == 'codex';
+  return !takesAnyId && isDeferModelId(model) ? null : model;
+}
+
+class PickerEffort {
+  const PickerEffort({required this.id, required this.label, this.modelId});
+
+  /// Empty leaves the effort to the agent.
+  final String id;
+  final String label;
+
+  /// Picking it means switching to this model id (see [familyEffortChoices]).
+  final String? modelId;
+
+  @override
+  bool operator ==(Object other) => other is PickerEffort && other.id == id && other.label == label && other.modelId == modelId;
+
+  @override
+  int get hashCode => Object.hash(id, label, modelId);
+
+  @override
+  String toString() => 'PickerEffort($id, $label, $modelId)';
+}
+
+/// An agent as a picker offers it, with what it would run on if picked.
+class PickerAgent {
+  const PickerAgent({required this.id, required this.label, this.models = const [], this.model, this.efforts = const [], this.effort});
+
+  final String id;
+  final String label;
+  final List<PickerModel> models;
+  final String? model;
+  final List<PickerEffort> efforts;
+  final String? effort;
+
+  String get modelLabel {
+    if (model == null || isDeferModelId(model)) return label;
+    return models.firstWhereOrNull((entry) => entry.id == model)?.label ?? model!;
+  }
+
+  String? get effortText => effort == null ? null : efforts.firstWhereOrNull((entry) => entry.id == effort)?.label;
+}
+
+/// [offerDefaultEffort] offers to leave the effort to an agent that has no list
+/// of its own; [defaultEffortLabel] names that choice.
+PickerAgent pickerAgent(CatalogAgent agent, {String? model, String? effort, String? label, bool offerDefaultEffort = false, String defaultEffortLabel = 'Default'}) {
+  final models = pickerModels(agent, model);
+  final family = familyEffortChoices(agent, model);
+  if (family.isNotEmpty) {
+    return PickerAgent(
+      id: agent.id,
+      label: label ?? agent.label,
+      models: models,
+      model: model,
+      efforts: [for (final choice in family) PickerEffort(id: choice.id, label: choice.label, modelId: choice.modelId)],
+      effort: family.firstWhereOrNull((choice) => choice.modelId == model)?.id,
+    );
+  }
+  final choices = [for (final choice in effortChoices(agent, agent.models?.firstWhereOrNull((entry) => entry.id == model))) PickerEffort(id: choice.id, label: choice.label)];
+  // An effort without a rank goes last.
+  mergeSort(choices, compare: (a, b) => (_rank(b.id) ?? -1) - (_rank(a.id) ?? -1));
+  final agentDecides = offerDefaultEffort && choices.isNotEmpty && agentEffortList(agent).isEmpty;
+  return PickerAgent(
+    id: agent.id,
+    label: label ?? agent.label,
+    models: models,
+    model: model,
+    efforts: [if (agentDecides) PickerEffort(id: '', label: defaultEffortLabel), ...choices],
+    effort: effort ?? (agentDecides ? '' : null),
+  );
+}
+
+String? effortAfterSwitch(CatalogAgent agent, String modelId, String? effort) {
+  if (effort == null || effort.isEmpty) return null;
+  final model = agent.models?.firstWhereOrNull((entry) => entry.id == modelId);
+  return nearestEffort(effort, [for (final choice in effortChoices(agent, model)) choice.id]);
+}
+
+/// The effort is set where the model id carries it.
+({String model, String? effort}) modelName(CatalogAgent? agent, String modelId) {
+  // A session lists what it can switch to now, which may leave out what it ran on.
+  final known = [...?agent?.models, ...?_builtInCatalog.agentById(agent?.id ?? '')?.models];
+  final entry = known.firstWhereOrNull((model) => model.id == modelId);
+  if (entry == null) return (model: modelId, effort: null);
+  final family = entry.family;
+  final effort = entry.effort;
+  if (family == null || effort == null) return (model: entry.label, effort: null);
+  return (model: entry.familyLabel ?? family, effort: effortLabel(effort, agent));
+}
+
+final AgentCatalog _builtInCatalog = agentCatalogFallback();

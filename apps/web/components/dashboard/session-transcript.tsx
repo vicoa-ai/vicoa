@@ -45,7 +45,7 @@ import { parseAskUserQuestionPayload, type AskUserQuestionSubmitPayload } from '
 import { parseThinkingPayload } from '@/components/dashboard/thinking-card';
 import { isPendingQueueStatus, parseQueuePayload } from '@/components/dashboard/queue-status';
 import { FileLinkProvider } from '@/components/dashboard/file-link-context';
-import { extractChatAttachments } from '@/components/chat-attachments';
+import { attachmentCountLabel, extractChatAttachments } from '@/components/chat-attachments';
 import { descriptionPreview } from '@/lib/description-preview';
 import { isSessionMessageKey, sessionMessageKey, sessionMessageOf } from '@/lib/session-messages';
 import { agentLineOf, agentReportOf, type DocumentLine } from '@/lib/agent-chat-messages';
@@ -240,8 +240,7 @@ function promptPreview(message: MessageResponse): string {
   const passage = parseUserMessage(text).passages[0];
   if (passage) return previewLine(passage.comment || passage.quote);
   const attachments = extractChatAttachments(message.message_metadata).length;
-  if (attachments === 0) return '';
-  return attachments === 1 ? '1 attachment' : `${attachments} attachments`;
+  return attachments === 0 ? '' : attachmentCountLabel(attachments);
 }
 
 function replyPreview(text: string): string | null {

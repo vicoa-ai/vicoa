@@ -143,6 +143,8 @@ async def test_steer_without_an_active_turn_is_a_no_op():
 
 
 class _FakeSession:
+    needs_sign_in = False
+
     """Stands in for ``CodexAppServerSession``: records deliveries and steers,
     parks the first turn on ``gate`` so the test can hold it open."""
 

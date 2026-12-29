@@ -12,7 +12,7 @@ Vicoa allows you to run a team of coding agents (Claude Code, Codex, and OpenCod
 
 - **Operating systems**: macOS 11+, Windows 10+, or Linux x64 with glibc 2.35+ (Ubuntu 22.04+, Debian 12+). On an older Linux, install the pip package instead: see [GLIBC version error on Linux](/docs/troubleshooting#glibc-version-error-on-linux).
 - **Hardware**: 4 GB RAM or more
-- **Software**: Node.js installed, one of [Claude Code](https://docs.claude.com/en/docs/claude-code/setup#system-requirements), [Codex](https://openai.com/codex/), or [OpenCode](https://opencode.ai)
+- **Software**: One of [Claude Code](https://docs.claude.com/en/docs/claude-code/setup#system-requirements), [Codex](https://openai.com/codex/), or [OpenCode](https://opencode.ai)
 - **Network**: Internet connection required for authentication and AI processing
 - **Shell**: Works best in Bash, Zsh, Fish, or PowerShell
 
@@ -55,25 +55,44 @@ Watch these complete walkthroughs from CLI installation to sending messages remo
 
 ### 1. Install Vicoa CLI
 
+**macOS / Linux**
 ```bash
-npm i -g @vicoa/cli
+curl -fsSL https://vicoa.ai/install.sh | sh
 ```
 
-To update to the latest version at any time:
-```bash
-npm i -g @vicoa/cli@latest
+**Windows** (PowerShell)
+```powershell
+irm https://vicoa.ai/install.ps1 | iex
 ```
+
+It installs into your home folder, so it needs neither `sudo` nor Node.js. If it says it added Vicoa to your `PATH`, open a new terminal before you go on.
 
 Check your installed version:
 ```bash
 vicoa --version
 ```
 
-Alternatively, you can install via pip:
+If you'd rather use a package manager, `npm i -g @vicoa/cli` (Node.js 18+) and `pip install vicoa` (Python 3.10+) work too.
+
+#### Upgrade the CLI
 
 ```bash
-pip install vicoa
+vicoa upgrade
 ```
+
+It upgrades Vicoa the way you installed it, and offers to restart the daemon if it runs in the background. Your sessions keep running. `vicoa` and `vicoa daemon` also offer the upgrade when they start and a new version is out.
+
+Vicoa 1.10.16 and earlier don't have this command. For those, and for npm or pip on Windows, upgrade by hand:
+
+| Installed with | Upgrade with |
+| --- | --- |
+| The command above | The same command again |
+| npm | `npm i -g @vicoa/cli@latest` |
+| pip | `pip install --upgrade vicoa` |
+| uv | `uv tool upgrade vicoa` |
+| The desktop app | Nothing to do: it updates with the app |
+
+Then restart the daemon if it is running: stop it with `vicoa stop daemon` and run `vicoa daemon` again.
 
 > **Linux server users**: If `vicoa` fails to start with a `GLIBC_… not found` error, your server's glibc is older than 2.35, which the pre-built binary needs. Install the pip package instead, with the steps in [GLIBC version error on Linux](/docs/troubleshooting#glibc-version-error-on-linux).
 

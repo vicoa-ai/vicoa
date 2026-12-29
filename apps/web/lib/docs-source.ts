@@ -1,8 +1,9 @@
 import { docs, meta } from '@/.source/index';
+import { DEFAULT_DOC_SLUG, docSlugFromPath, getDocUrl } from './docs-url';
+
+export { DEFAULT_DOC_SLUG, getDocUrl };
 
 export type DocEntry = (typeof docs)[number];
-
-export const DEFAULT_DOC_SLUG = 'index';
 
 /** Appended to every docs <title>; frontmatter titles stay unbranded. */
 export const DOCS_TITLE_SUFFIX = ' - Vicoa Docs';
@@ -11,8 +12,7 @@ export const DOCS_BASE_URL = 'https://vicoa.ai';
 
 export const docsBySlug = new Map(
   docs.map((doc) => {
-    const slug = doc.info.path.replace(/\.mdx$/, '');
-    return [slug, doc] as const;
+    return [docSlugFromPath(doc.info.path), doc] as const;
   })
 );
 
@@ -55,12 +55,6 @@ export function toDocSlugKey(slug?: string[]) {
 export function resolveDoc(slug?: string[]): DocEntry | undefined {
   const key = toDocSlugKey(slug);
   return docsBySlug.get(key) ?? docsBySlug.get(`${key}/${DEFAULT_DOC_SLUG}`);
-}
-
-/** Canonical path for a slug: `index` -> /docs, `agents/index` -> /docs/agents. */
-export function getDocUrl(slug: string) {
-  const canonical = slug.replace(new RegExp(`(^|/)${DEFAULT_DOC_SLUG}$`), '');
-  return canonical ? `/docs/${canonical}` : '/docs';
 }
 
 /** Frontmatter title without the brand suffix — for sidebars, breadcrumbs, H1s. */

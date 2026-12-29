@@ -53,6 +53,7 @@ _NON_TUI_VICOA_TOKENS = frozenset(
         "ls",
         "mcp",
         "pty-host",
+        "upgrade",
     }
 )
 

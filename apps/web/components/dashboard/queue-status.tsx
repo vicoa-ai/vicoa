@@ -1,14 +1,15 @@
 'use client';
 
 import { useState } from 'react';
-import { X, Loader2, MessageCircle, Undo2, Zap } from 'lucide-react';
+import { X, Loader2, MessageCircle, MessageSquareQuote, Paperclip, Undo2, Zap } from 'lucide-react';
 import type { MessageResponse, PrincipalResponse } from '@/lib/backend-api';
 import { principalDisplayName, principalFromResponse } from '@/lib/principals';
+import { attachmentCountLabel } from '@/components/chat-attachments';
 import { AgentTypeIcon } from '@/components/dashboard/agent-type-icon';
 import { PrincipalAvatar } from '@/components/ui/principal-avatar';
 import { cancelQueuedMessage, steerQueuedMessage } from '@/lib/agent-instance-api';
 import { cn } from '@/lib/utils';
-import { userMessagePreview } from '@/lib/user-message-parts';
+import { parseUserMessage, userMessagePreview, type PickedPassage } from '@/lib/user-message-parts';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 
 /**
@@ -79,6 +80,7 @@ export function queueDrainedBefore(
 export interface QueuedMessageItem {
   id: string;
   text: string;
+  attachmentCount?: number;
   /** Optimistic row whose real backend id hasn't echoed back yet. Cancel and
    *  retrieve both call the backend by id, so they're disabled until the echo
    *  swaps in the real id (a sub-second round-trip). */
@@ -104,6 +106,26 @@ function QueuedAuthor({ person }: { person: PrincipalResponse }) {
   );
 }
 
+/** Styled after the composer's chip. A quote with a comment is cut short to
+ *  leave the comment room in the row's two lines. */
+function QueuedPassage({ quote, comment }: PickedPassage) {
+  return (
+    <span className="mr-2">
+      <MessageSquareQuote className="mr-1 inline size-3.5 align-[-3px] text-muted-foreground" aria-hidden />
+      {comment ? (
+        <>
+          <span className="inline-block max-w-[24ch] truncate align-bottom">{quote}</span>
+          <span className="mx-1.5 inline-block h-3 w-px align-[-2px] bg-muted-foreground/40" aria-hidden />
+          <span className="sr-only">Comment: </span>
+          {comment}
+        </>
+      ) : (
+        <span className="whitespace-normal">{quote}</span>
+      )}
+    </span>
+  );
+}
+
 /**
  * One not-yet-sent message in the queue stack. Owns only its cancel-in-flight
  * (spinner/disabled) state — it never optimistically drops itself. On success
@@ -114,6 +136,7 @@ function QueuedMessageRow({
   instanceId,
   id,
   text,
+  attachmentCount = 0,
   pending,
   steering,
   author,
@@ -125,6 +148,7 @@ function QueuedMessageRow({
   instanceId: string;
   id: string;
   text: string;
+  attachmentCount?: number;
   pending?: boolean;
   steering?: boolean;
   author?: PrincipalResponse | null;
@@ -188,6 +212,8 @@ function QueuedMessageRow({
   };
 
   const showSteering = !!steering || isSteering;
+  const typed = userMessagePreview(text);
+  const { passages } = parseUserMessage(text);
 
   return (
     // The optimistic row only: its stored twin takes its place a moment later.
@@ -200,7 +226,17 @@ function QueuedMessageRow({
             <span className="text-muted-foreground">{fromSessionTitle}: </span>
           </>
         )}
-        {userMessagePreview(text)}
+        {typed}
+        {typed && passages.length > 0 && ' '}
+        {passages.map((passage, i) => (
+          <QueuedPassage key={i} {...passage} />
+        ))}
+        {!typed && passages.length === 0 && attachmentCount > 0 && (
+          <>
+            <Paperclip className="mr-1 inline size-3.5 align-[-3px] text-muted-foreground" aria-hidden />
+            {attachmentCountLabel(attachmentCount)}
+          </>
+        )}
       </span>
       {forAgent && (
         <span className="mt-0.5 flex h-[18px] shrink-0 items-center gap-1.5 text-[11px] text-muted-foreground/70">
@@ -315,6 +351,7 @@ export function QueuedMessagesBar({
               instanceId={instanceId}
               id={item.id}
               text={item.text}
+              attachmentCount={item.attachmentCount}
               pending={item.pending}
               steering={item.steering}
               author={item.author}

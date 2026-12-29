@@ -11,6 +11,7 @@ import 'package:vicoa/custom_code/utils/slash_command_utils.dart';
 import 'package:vicoa/custom_code/widgets/reference_chip_controller.dart';
 import 'package:vicoa/l10n/app_localizations.dart';
 import 'package:vicoa/pages/agent_chat/agent_chat_model.dart';
+import 'package:vicoa/pages/agent_chat/components/chat_agent_picker.dart';
 import 'package:vicoa/pages/agent_chat/components/chat_input_area.dart';
 import 'package:vicoa/pages/agent_chat/components/chat_usage_indicator.dart';
 import 'package:vicoa/pages/agent_chat/components/slash_commands.dart';
@@ -90,16 +91,16 @@ void main() {
       expect(_chat('Codex', {'agent': 'codex'}).resolveAppCommands(), {...config, ...session});
     });
 
-    test('an ACP agent has what it reported', () {
+    test('an ACP agent has what it reported, and the models the catalog lists until it reports its own', () {
       final modes = [
         {'id': 'https://example.com/session-modes#agent', 'label': 'Agent'},
         {'id': 'https://example.com/session-modes#plan', 'label': 'Plan'},
       ];
       expect(
         _chat('Copilot CLI', {'agent': 'copilot', 'available_modes': modes}).resolveAppCommands(),
-        {AppCommand.permissions, AppCommand.plan, ...session},
+        {AppCommand.model, AppCommand.permissions, AppCommand.plan, ...session},
       );
-      expect(_chat('Gemini CLI', {'agent': 'gemini'}).resolveAppCommands(), session);
+      expect(_chat('My Agent', {'agent': 'my-agent'}).resolveAppCommands(), session);
     });
 
     test('a stopped agent has nothing to configure', () {
@@ -198,8 +199,7 @@ void main() {
     expect(lastAgentMessage([{'id': '3', 'sender_type': 'USER'}]), isNull);
   });
 
-  testWidgets('the composer opens its sheets for the page', (tester) async {
-    final configPill = GlobalKey<AgentConfigPillState>();
+  testWidgets('the composer opens its sheets', (tester) async {
     final usage = GlobalKey<ChatUsageIndicatorState>();
     final chat = _chat('Claude Code', {'agent': 'claude'}, extra: {
       'machine_id': null,
@@ -219,11 +219,10 @@ void main() {
           alignment: Alignment.bottomCenter,
           child: ChatInputArea(
             model: chat,
-            supportsControlSettings: true,
+            onPickAgent: () => showChatAgentPicker(tester.element(find.byType(ChatInputArea)), chat, ValueNotifier(0)),
             onSendMessage: (_) async {},
             onRequestAutoScroll: () {},
             onOpenWebPreview: () {},
-            configPillKey: configPill,
             usageKey: usage,
           ),
         ),
@@ -237,12 +236,11 @@ void main() {
     Navigator.of(tester.element(find.text(l10n.sessionUsageTitle))).pop();
     await tester.pumpAndSettle();
 
-    final closed = configPill.currentState!.openSheet();
+    await tester.tap(find.byIcon(Icons.settings_outlined));
     await tester.pumpAndSettle();
-    expect(find.text(l10n.chatInputModelConfig), findsOneWidget);
-    Navigator.of(tester.element(find.text(l10n.chatInputModelConfig))).pop();
+    expect(find.text(l10n.agentConfigEffort), findsOneWidget);
+    Navigator.of(tester.element(find.text(l10n.agentConfigEffort))).pop();
     await tester.pumpAndSettle();
-    await closed;
   });
 
   testWidgets('each is described in the app\'s language', (tester) async {

@@ -18,17 +18,21 @@ import useSWR from 'swr';
 import { ArrowLeft, ChevronRight, ExternalLink, Loader2, Plus, RefreshCw } from 'lucide-react';
 
 import { AddProviderDialog } from '@/components/dashboard/add-provider-dialog';
+import { AgentSignInDialog } from '@/components/dashboard/agent-sign-in-dialog';
 import { AgentTypeIcon } from '@/components/dashboard/agent-type-icon';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { providerSetupHref } from '@/lib/agent-availability';
+import { canSignInFromApp } from '@/lib/agent-sign-in';
 import { AGENT_CATALOG_FALLBACK, type AcpCatalogEntry, type CachedAgentEntry } from '@/lib/agent-catalog';
 import { getBackendAPI, type MachineSummary } from '@/lib/backend-api';
+import { CODE_FONT } from '@/lib/code-font';
 import { machineSupportsAgentScan, rpcScanAgents } from '@/lib/desktop-agent-scan';
 import {
   canProbeProvider,
   failedCheckStage,
+  machineFailureReason,
   machineSupportsAgentStatus,
   machineSupportsProviderConfig,
   rpcAgentStatus,
@@ -51,6 +55,7 @@ import {
   providerSummary,
   providersSettingsHref,
   setupGuideUrl,
+  SIGN_IN_NEEDED,
   withMachineAgents,
   type MachineProvider,
 } from '@/lib/provider-settings';
@@ -59,22 +64,12 @@ import { toast } from '@/lib/toast';
 import { useLocalMachineId } from '@/lib/use-is-local-machine';
 import { MACHINES_KEY } from '@/lib/use-machines';
 import { cn } from '@/lib/utils';
-import { RpcError } from '@/lib/ws-client';
 
 /** Heartbeats age: without a refetch an open page would show every machine offline. */
 const MACHINES_REFRESH_MS = 30_000;
 const STATUS_POLL_MS = 2_000;
 const SCAN_AGAIN_MS = 10_000;
 const INSTALL_WAIT_MS = 10 * 60_000;
-
-/** `font-mono` is Geist Sans in this app (globals.css). */
-const CODE_FONT = 'font-[family-name:var(--font-geist-mono)]';
-
-/** The daemon refuses in sentences; the connection fails in codes (`timeout`, `no_handler`). */
-function failureReason(err: unknown): string {
-  if (err instanceof RpcError && err.code.includes(' ')) return err.code;
-  return "The machine didn't answer.";
-}
 
 function SectionCard({ children }: { children: ReactNode }) {
   return (
@@ -256,7 +251,7 @@ export function ProvidersSettingsSection() {
       void mutateStatuses();
       void mutateModels();
     } catch (err) {
-      toast.error(`Couldn't refresh ${machineDisplayName(machine)}`, { description: failureReason(err) });
+      toast.error(`Couldn't refresh ${machineDisplayName(machine)}`, { description: machineFailureReason(err) });
     } finally {
       setRefreshing(false);
     }
@@ -268,7 +263,7 @@ export function ProvidersSettingsSection() {
       await applyAgents(machine.machine_id, result.available_agents, { [entry.id]: result.label ?? entry.label });
       return true;
     } catch (err) {
-      toast.error(`Couldn't add ${entry.label}`, { description: failureReason(err) });
+      toast.error(`Couldn't add ${entry.label}`, { description: machineFailureReason(err) });
       return false;
     }
   };
@@ -280,7 +275,7 @@ export function ProvidersSettingsSection() {
       router.replace(providersSettingsHref(machine.machine_id), { scroll: false });
       return true;
     } catch (err) {
-      toast.error(`Couldn't remove ${provider.label}`, { description: failureReason(err) });
+      toast.error(`Couldn't remove ${provider.label}`, { description: machineFailureReason(err) });
       return false;
     }
   };
@@ -513,7 +508,7 @@ function ProviderDetail({
       if (result.ok && result.models?.length) onModels(result.models);
     } catch (err) {
       setDirectCheck(null);
-      toast.error(`Couldn't check ${provider?.label ?? id}`, { description: failureReason(err) });
+      toast.error(`Couldn't check ${provider?.label ?? id}`, { description: machineFailureReason(err) });
     }
   };
 
@@ -527,7 +522,7 @@ function ProviderDetail({
       await rpcAgentUpdate(machine.machine_id, target.id);
       await onStatus?.();
     } catch (err) {
-      toast.error(`Couldn't update ${target.label}`, { description: failureReason(err) });
+      toast.error(`Couldn't update ${target.label}`, { description: machineFailureReason(err) });
     }
   };
 
@@ -566,7 +561,7 @@ function ProviderDetail({
       <div className="mt-8">
         <SectionCard>
           <Row label="Status">
-            <StatusValue provider={provider} online={online} check={check} />
+            <StatusValue provider={provider} online={online} check={check} signedIn={status?.signed_in} />
           </Row>
           {!provider.installed && <InstallRow provider={provider} machineName={machineName} wait={waitForInstall} />}
           {canCheck && (
@@ -575,6 +570,14 @@ function ProviderDetail({
               machineName={machineName}
               check={check}
               onCheck={() => void runCheck(provider.id)}
+            />
+          )}
+          {provider.installed && online && canSignInFromApp(machine, provider.id) && (
+            <SignInRow
+              provider={provider}
+              machine={machine}
+              signedIn={status?.signed_in}
+              onSignedIn={() => void onStatus?.()}
             />
           )}
           {provider.installed && version && <Row label="Version">{version}</Row>}
@@ -722,10 +725,12 @@ function StatusValue({
   provider,
   online,
   check,
+  signedIn,
 }: {
   provider: MachineProvider;
   online: boolean;
   check: ProviderCheck | undefined;
+  signedIn: boolean | undefined;
 }) {
   if (!provider.installed) return 'Not installed';
   if (check?.running) {
@@ -736,11 +741,11 @@ function StatusValue({
       </span>
     );
   }
-  if (check?.ok === false) {
+  if (check?.ok === false || signedIn === false) {
     return (
       <span className="flex items-center gap-2 text-danger">
         <span className="h-1.5 w-1.5 rounded-full bg-danger" />
-        {failedCheckLabel(check)}
+        {check?.ok === false ? failedCheckLabel(check) : SIGN_IN_NEEDED}
       </span>
     );
   }
@@ -749,6 +754,39 @@ function StatusValue({
       <OnlineDot online={online} />
       {check?.ok || provider.models.length > 0 ? 'Ready' : 'Installed'}
     </span>
+  );
+}
+
+function SignInRow({
+  provider,
+  machine,
+  signedIn,
+  onSignedIn,
+}: {
+  provider: MachineProvider;
+  machine: MachineSummary;
+  signedIn: boolean | undefined;
+  onSignedIn: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Row
+        label={signedIn ? 'Account' : `Sign in to ${provider.label}`}
+        hint={signedIn && 'Signed in. Do it again if it expired, or to switch accounts.'}
+      >
+        <SoftButton onClick={() => setOpen(true)}>{signedIn ? 'Sign in again' : 'Sign in'}</SoftButton>
+      </Row>
+      {open && (
+        <AgentSignInDialog
+          agentId={provider.id}
+          agentLabel={provider.label}
+          machine={machine}
+          onSignedIn={onSignedIn}
+          onClose={() => setOpen(false)}
+        />
+      )}
+    </>
   );
 }
 

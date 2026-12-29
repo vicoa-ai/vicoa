@@ -47,6 +47,10 @@ from integrations.headless.jsonl_stream import (
 )
 from integrations.headless.model_discovery import antigravity_entries
 from integrations.headless.run_with import RUN_WITH_SUPPORT
+from integrations.headless.sign_in import (
+    antigravity_needs_sign_in,
+    build_sign_in_metadata,
+)
 from integrations.headless.session_lifecycle import (
     WRAPPER_STOP_STATUSES as _WRAPPER_STOP_STATUSES,
 )
@@ -98,26 +102,21 @@ class AntigravityStartupError(RuntimeError):
     Raised with a message already fit for the chat surface.
     """
 
+    def __init__(self, message: str, *, needs_sign_in: bool = False) -> None:
+        super().__init__(message)
+        self.needs_sign_in = needs_sign_in
+
 
 def startup_failure_message(*, stderr_tail: str, reason: str = "") -> str:
     """Human-readable explanation for a failed bring-up.
 
-    Same shape and tone as the Pi/ACP equivalents. The auth case is worded
-    conditionally: ``agy`` keeps its Google login in the OS keyring, and an
-    agent that works in a terminal can still fail when the *daemon* spawns it
-    with launchd's reduced environment.
+    Same shape and tone as the Pi/ACP equivalents. The auth case names the
+    command too: the mobile app has no Sign in button.
     """
-    lowered = stderr_tail.lower()
-    if (
-        "authentication required" in lowered
-        or "not authenticated" in lowered
-        or "sign in" in lowered
-    ):
+    if antigravity_needs_sign_in(stderr_tail):
         return (
-            f"{spec.DISPLAY_NAME} couldn't start: not signed in. Run `agy` on "
-            f"this machine and complete the Google sign-in, then retry. If it "
-            f"works when you run it directly, the daemon may not see the same "
-            f"environment — let us know at hi@vicoa.ai."
+            f"{spec.DISPLAY_NAME} isn't signed in on this machine. Sign in, or "
+            f"run `agy login` there, then send your message again."
         )
     detail = reason or "it exited before emitting its init event"
     tail = f"\n\n```\n{stderr_tail.strip()}\n```" if stderr_tail.strip() else ""
@@ -181,6 +180,7 @@ class AntigravitySession:
         #: A launch flag changed while the process was up; restart it before
         #: the next turn so the change takes effect on the same conversation.
         self._restart_pending = False
+        self._models_report_pending = False
         self.last_activity = 0.0
 
         #: Until ``report_started``: the row is still another agent's.
@@ -202,7 +202,17 @@ class AntigravitySession:
         self._holds_writes = not report
         if self._watchdog_task is None:
             self._watchdog_task = asyncio.create_task(self._run_status_watchdog())
-        await self._spawn()
+        try:
+            await self._spawn()
+        except AntigravityStartupError as exc:
+            if not (report and exc.needs_sign_in):
+                raise
+            # The first message fails the same way, and its error is where the
+            # user can sign in; ending the session here would leave none.
+            logger.info("antigravity: not signed in")
+            self._models_report_pending = True
+            await self._set_status(_STATUS_AWAITING_INPUT)
+            return
         if report:
             await self.report_started()
 
@@ -303,7 +313,8 @@ class AntigravitySession:
             await self._terminate()
         await self._reap()
         raise AntigravityStartupError(
-            startup_failure_message(stderr_tail=self.stderr_tail(), reason=reason)
+            startup_failure_message(stderr_tail=self.stderr_tail(), reason=reason),
+            needs_sign_in=antigravity_needs_sign_in(self.stderr_tail()),
         )
 
     # ------------------------------------------------------------------
@@ -345,6 +356,7 @@ class AntigravitySession:
         if not isinstance(frame, dict):
             return
         self.last_activity = asyncio.get_running_loop().time()
+        starting = self._init_seen is not None and not self._init_seen.done()
         emissions = self._mapper.handle(frame)
         kind = frame.get("event")
         if kind == "init":
@@ -358,7 +370,9 @@ class AntigravitySession:
                 await self._persist_conversation_id()
             self._apply_context_window()
         for emission in emissions:
-            await self._post(emission.content, emission.metadata)
+            raised_by_spawn = starting and "sign_in" in (emission.metadata or {})
+            if not raised_by_spawn:
+                await self._post(emission.content, emission.metadata)
         if self._mapper.context_used_tokens is not None:
             self._usage.set_context_usage(self._mapper.context_used_tokens)
         if kind == "result":
@@ -413,9 +427,19 @@ class AntigravitySession:
             try:
                 await self._spawn()
             except AntigravityStartupError as exc:
-                await self._post(str(exc))
+                if exc.needs_sign_in:
+                    self._models_report_pending = True
+                await self._post(
+                    str(exc),
+                    build_sign_in_metadata(spec.CATALOG_ID)
+                    if exc.needs_sign_in
+                    else None,
+                )
                 await self._set_status(_STATUS_AWAITING_INPUT)
                 return
+            if self._models_report_pending:
+                self._models_report_pending = False
+                self._models_task = asyncio.create_task(self._report_models())
 
         process = self._process
         assert process is not None and process.stdin is not None
@@ -468,6 +492,8 @@ class AntigravitySession:
                 f"(code {code}).{detail}\n\nSend another message to continue the "
                 f"same conversation."
             )
+        if result is not None and antigravity_needs_sign_in(result.error or ""):
+            self._schedule_restart()
         completed = (
             result is not None
             and not self._interrupting

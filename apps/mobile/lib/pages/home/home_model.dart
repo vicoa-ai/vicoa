@@ -9,6 +9,7 @@ import 'checkout_pull_requests.dart';
 import 'collapsed_groups.dart';
 import 'instance_merge.dart';
 import 'machine_sections.dart';
+import '/custom_code/utils/agent_change.dart';
 import '/custom_code/utils/machine_utils.dart' as machine_utils;
 import '/custom_code/utils/session_liveness.dart' show SessionLiveness, isHeartbeatFresh;
 import 'project_groups.dart';
@@ -508,7 +509,7 @@ class HomeModel extends FlutterFlowModel<HomeWidget> {
       if (idx != -1) {
         final updated = Map<String, dynamic>.from(agentInstances[idx] as Map);
         final before = updated['status']?.toString();
-        updated.addAll(patch);
+        updated.addAll({...patch, ...?agentChangeIn(updated, patch)});
         agentInstances = List.from(agentInstances)..[idx] = updated;
         FFAppState().cachedAgentInstances = agentInstances;
         FFAppState().cachedAgentInstancesTimestamp = DateTime.now();

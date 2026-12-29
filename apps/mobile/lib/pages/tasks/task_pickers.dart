@@ -61,12 +61,12 @@ class PillButton extends StatelessWidget {
 class PickerOption<T> {
   const PickerOption({
     required this.value,
-    required this.leading,
     required this.label,
+    this.leading,
   });
 
   final T value;
-  final Widget leading;
+  final Widget? leading;
   final String label;
 }
 
@@ -164,7 +164,7 @@ Future<R?> _showAnchoredDropdown<R>({
 }
 
 Widget _row({
-  required Widget leading,
+  required Widget? leading,
   required String label,
   required bool selected,
   required VoidCallback onTap,
@@ -179,8 +179,7 @@ Widget _row({
               const EdgeInsets.symmetric(horizontal: 14.0, vertical: 10.0),
           child: Row(
             children: [
-              leading,
-              const SizedBox(width: 10.0),
+              if (leading != null) ...[leading, const SizedBox(width: 10.0)],
               Expanded(
                 child: Text(
                   label,

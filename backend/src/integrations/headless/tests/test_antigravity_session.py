@@ -33,13 +33,21 @@ class RecordingClient:
 
     def __init__(self) -> None:
         self.messages: List[str] = []
+        self.message_metadata: List[Optional[Dict[str, Any]]] = []
         self.statuses: List[str] = []
         self.turn_end_statuses: List[str] = []
         self.session_config_patches: List[Dict[str, Any]] = []
         self.metadata_patches: List[Dict[str, Any]] = []
 
-    async def send_message(self, *, content: str, **_: Any) -> None:
+    async def send_message(
+        self,
+        *,
+        content: str,
+        message_metadata: Optional[Dict[str, Any]] = None,
+        **_: Any,
+    ) -> None:
         self.messages.append(content)
+        self.message_metadata.append(message_metadata)
 
     async def update_agent_instance_status(
         self, _instance_id: str, status: str, *, turn_end: bool = False
@@ -287,7 +295,7 @@ async def test_model_switch_restarts_before_next_turn(fake_binary, tmp_path):
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX shell shim + SIGINT")
-async def test_startup_failure_is_a_chat_ready_error(
+async def test_a_standby_that_cannot_start_raises_a_chat_ready_error(
     fake_binary, tmp_path, monkeypatch
 ):
     client = RecordingClient()
@@ -297,10 +305,65 @@ async def test_startup_failure_is_a_chat_ready_error(
         session, "build_command", lambda: [fake_binary, "--fail-startup"]
     )
     with pytest.raises(AntigravityStartupError) as excinfo:
-        await session.start()
-    assert "not signed in" in str(excinfo.value)
+        await session.start(report=False)
+    assert "isn't signed in" in str(excinfo.value)
     assert not session.process_alive
     await session.aclose()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX shell shim + SIGINT")
+async def test_signed_out_session_stays_open_until_the_user_signs_in(
+    fake_binary, tmp_path, monkeypatch
+):
+    client = RecordingClient()
+    session = _session(client, fake_binary, tmp_path)
+    try:
+        with monkeypatch.context() as signed_out:
+            signed_out.setattr(
+                session, "build_command", lambda: [fake_binary, "--fail-startup"]
+            )
+            await session.start()
+            assert client.messages == []
+            assert client.statuses[-1] == "AWAITING_INPUT"
+
+            await session.deliver_user_message("hello")
+            [message] = client.messages
+            assert "isn't signed in" in message
+            assert client.message_metadata == [{"sign_in": {"agent": "antigravity"}}]
+            assert client.statuses[-1] == "AWAITING_INPUT"
+            assert not session.available_models
+
+            signed_out.setattr(session, "build_command", lambda: ["/usr/bin/false"])
+            await session.deliver_user_message("hello")
+            assert client.message_metadata[1:] == [None]
+
+        await session.deliver_user_message("hello")
+        assert client.messages[2:] == ["echo: hello"]
+        await _wait_for(lambda: bool(session.available_models))
+    finally:
+        await session.aclose()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX shell shim + SIGINT")
+async def test_a_sign_in_lost_in_a_turn_is_read_again_before_the_next(
+    fake_binary, tmp_path
+):
+    client = RecordingClient()
+    session = _session(client, fake_binary, tmp_path)
+    try:
+        await session.start()
+        conversation = session.conversation_id
+        before = session._process
+        await session.deliver_user_message("expired")
+        assert client.message_metadata == [{"sign_in": {"agent": "antigravity"}}]
+
+        await session.deliver_user_message("hello")
+        assert client.messages[1:] == ["echo: hello"]
+        assert client.message_metadata[1:] == [None]
+        assert session._process is not before
+        assert session.conversation_id == conversation
+    finally:
+        await session.aclose()
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX shell shim + SIGINT")

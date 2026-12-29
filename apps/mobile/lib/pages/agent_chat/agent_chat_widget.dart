@@ -1,3 +1,4 @@
+import '/backend/agent_catalog.dart' show customAgentLabel;
 import '/components/motion.dart';
 import '/flutter_flow/flutter_flow_icon_button.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
@@ -12,7 +13,9 @@ import '/custom_code/utils/session_liveness.dart' show SessionLiveness;
 import '/custom_code/utils/chat_annotations.dart';
 import '/custom_code/utils/user_message_parts.dart';
 import '/custom_code/utils/fork_transcript.dart';
-import '/custom_code/utils/message_time.dart';
+import '/custom_code/utils/open_question.dart';
+import '/custom_code/utils/run_with.dart';
+import '/custom_code/utils/setting_changes.dart';
 import '/custom_code/utils/session_messages.dart';
 import '/pages/common/open_reference.dart' show openSessionChat;
 import '/pages/common/session_actions.dart';
@@ -24,6 +27,7 @@ import '/pages/agent_chat/components/file_mentions.dart';
 import '/custom_code/widgets/reference_suggestions.dart';
 import '/custom_code/widgets/transcript_selection.dart';
 import '/constants/slash_commands.dart';
+import '/pages/agent_chat/components/chat_agent_picker.dart';
 import '/pages/agent_chat/components/chat_input_area.dart';
 import '/pages/agent_chat/components/chat_usage_indicator.dart' show ChatUsageIndicatorState;
 import '/pages/agent_chat/components/annotations_chip.dart';
@@ -37,6 +41,7 @@ import '/pages/agent_chat/components/queued_messages_bar.dart';
 import '/pages/agent_chat/components/read_only_composer.dart';
 import '/pages/agent_chat/components/session_loading_indicator.dart';
 import '/pages/agent_chat/components/session_message_row.dart';
+import '/pages/agent_chat/components/setting_change_lines.dart';
 import '/pages/agent_chat/components/chat_block_spacing.dart';
 import '/pages/files_screen/file_viewer/file_viewer_widget.dart' show FileViewerWidget, kFileViewerAddToContextKey;
 import '/components/welcome_demo/welcome_demo_cta.dart';
@@ -139,6 +144,8 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
   // The open queue sheet rebuilds off this so it stays live while the chat
   // page is behind it. The collapsed bar rebuilds with the page itself.
   final ValueNotifier<int> _queueRevision = ValueNotifier<int>(0);
+  // Ticks while the agent picker may be open over a chat that moves on.
+  final ValueNotifier<int> _runChanges = ValueNotifier<int>(0);
 
   final scaffoldKey = GlobalKey<ScaffoldState>();
   final GlobalKey _chatOptionsButtonKey = GlobalKey();
@@ -161,8 +168,7 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
   // Track state to avoid unnecessary rebuilds
   bool _previousSendingState = false;
   bool _previousIndicatorState = false;
-  AgentPermissionMode _previousPermissionMode = AgentPermissionMode.defaultMode;
-  final _configPillKey = GlobalKey<AgentConfigPillState>();
+  int _previousRunRevision = 0;
   final _usageKey = GlobalKey<ChatUsageIndicatorState>();
   bool _previousShowSlashCommands = false;
   int _previousSlashCommandCount = 0;
@@ -212,46 +218,7 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
     indicesById: {},
   );
 
-  // Cache computed build values to prevent recomputation on every rebuild
-  String? _cachedAgentTypeName;
-  bool? _cachedSupportsControlSettings;
-
-  Map<String, dynamic>? _newestBesidesSessionMessages() {
-    final lastMessage = newestBesidesSessionMessages(_model.messages);
-    if (lastMessage is! Map) {
-      return null;
-    }
-
-    return Map<String, dynamic>.from(lastMessage);
-  }
-
-  bool _hasValidOptionsBlock(String content) {
-    if (!content.contains('[OPTIONS]') || !content.contains('[/OPTIONS]')) {
-      return false;
-    }
-
-    final optionsStart = content.lastIndexOf('[OPTIONS]');
-    final optionsEnd = content.lastIndexOf('[/OPTIONS]');
-    if (optionsStart == -1 || optionsEnd == -1 || optionsEnd <= optionsStart) {
-      return false;
-    }
-
-    final afterOptions = content.substring(optionsEnd + '[/OPTIONS]'.length).trim();
-    if (afterOptions.isNotEmpty) {
-      return false;
-    }
-
-    final optionsContent =
-        content.substring(optionsStart + '[OPTIONS]'.length, optionsEnd).trim();
-    final lines = optionsContent.split('\n');
-    final validOptions = lines
-        .where((line) =>
-            line.trim().isNotEmpty &&
-            RegExp(r'^\d+\.\s+.+').hasMatch(line.trim()))
-        .length;
-
-    return validOptions > 0;
-  }
+  SettingChanges _settingChanges = const SettingChanges();
 
   /// Optimistically update the cached instance.
   ///
@@ -358,19 +325,7 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
       return;
     }
 
-    final lastMessage = _newestBesidesSessionMessages();
-    if (lastMessage == null) {
-      return;
-    }
-
-    final hasAskUserQuestion =
-        parseAskUserQuestionPayload(lastMessage) != null;
-    final hasOptions =
-        _hasValidOptionsBlock(lastMessage['content']?.toString() ?? '');
-
-    if (hasAskUserQuestion || hasOptions) {
-      return;
-    }
+    if (_model.messages.isEmpty || hasOpenQuestion(_model.messages)) return;
 
     _setLocalSessionStatus('REVIEWED');
     final success =
@@ -457,6 +412,9 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
     };
     // A send to a stopped session resumed it: finish the way Resume does.
     _model.onResumedAfterSend = _afterResume;
+    _model.onRunChangeFailed = () {
+      if (mounted) unawaited(SessionActions.showSnack(context, AppLocalizations.of(context).chatChangeFailed, waitTime: SessionActions.errorSnackMs));
+    };
     
     logFirebaseEvent('screen_view', parameters: {'screen_name': 'AgentChat'});
     
@@ -469,6 +427,7 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
         // Before anything shows: cached messages can be selected from while the
         // load below is still running, and an add writes the whole list through.
         _model.restoreAnnotations();
+        _model.restorePickedSettings();
 
         // Check if we have cached messages
         final cachedMessages = FFAppState().getCachedMessages(widget.instanceId);
@@ -487,10 +446,6 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
 
         // Build initial message metadata cache
         _rebuildMessageMetadataCache();
-
-        // Cache agent type information
-        _cachedAgentTypeName = (_model.instanceData?['agent_type_name'] ?? widget.instanceData?['agent_type_name'] ?? '').toString();
-        _cachedSupportsControlSettings = _cachedAgentTypeName!.toLowerCase().contains('claude');
 
         // Check if there are new messages to show the banner
         if (_model.hasNewMessages()) {
@@ -549,6 +504,7 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
     _model.saveLastSeenMessage();
     _model.onScrollToBottomRequested = null;
     _queueRevision.dispose();
+    _runChanges.dispose();
     _model.dispose();
     super.dispose();
   }
@@ -636,10 +592,15 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
     _isLastAgentMessageCache.clear();
     _dateLabelCache.clear();
     _subagentGrouping = custom_widgets.computeSubagentGrouping(_model.messages);
+    _settingChanges = readSettingChanges([
+      for (final message in _model.messages)
+        if (message is Map && sendStatus(message) != kSendStatusFailed && (isSettingControl(message) || !isHiddenByQueueStatus(message))) message,
+    ]);
 
     // Find last user message index ONCE for all messages
     _cachedLastUserMessageIndex = null;
     for (int i = _model.messages.length - 1; i >= 0; i--) {
+      if (_isSettingChange(i)) continue;
       final msgSender = _model.messages[i]['sender_type']?.toString().toLowerCase() ?? '';
       if (msgSender == 'user' || msgSender == 'human') {
         _cachedLastUserMessageIndex = i;
@@ -658,6 +619,25 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
   }
 
 
+  /// The message only asked for or confirmed a change, which a line stands for.
+  bool _isSettingChange(int index) => _settingChanges.hidden.contains('${_model.messages[index]['id']}');
+
+  /// The agent [message] was for or from. A chat can have had several.
+  String? _agentNameOf(dynamic message) => _settingChanges.agents['${message['id']}'] ?? _instanceField('agent_type_name');
+
+  Widget? _buildSettingChange(String messageId) {
+    final change = _settingChanges.lines[messageId];
+    if (change == null) return null;
+    final run = _model.chatRun();
+    final isLastSwitch = change.to.agent != null && _settingChanges.lines.entries.lastWhere((line) => line.value.to.agent != null).key == messageId;
+    return SettingChangeLines(
+      change: change,
+      agentId: _settingChanges.agents[messageId] ?? run.running.agent,
+      agentOf: run.agentOf,
+      starting: isLastSwitch && change.to.agent == run.arrivingAgent && !actions.liveStateBlocksSending(_model.liveState),
+    );
+  }
+
   String? _dateLabelForMessage(int index) {
     return _dateLabelCache[index];
   }
@@ -673,12 +653,7 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
       return null;
     }
 
-    final timestamp = _model.messages[index]['created_at']?.toString() ?? '';
-    if (timestamp.isEmpty) {
-      return null;
-    }
-
-    final messageDate = parseMessageTimestamp(timestamp);
+    final messageDate = messageTakenAt(_model.messages[index]);
     if (messageDate == null) {
       return null;
     }
@@ -688,13 +663,7 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
       return formattedDate;
     }
 
-    final previousTimestamp =
-        _model.messages[index - 1]['created_at']?.toString() ?? '';
-    if (previousTimestamp.isEmpty) {
-      return formattedDate;
-    }
-
-    final previousDate = parseMessageTimestamp(previousTimestamp);
+    final previousDate = messageTakenAt(_model.messages[index - 1]);
     if (previousDate == null) {
       return formattedDate;
     }
@@ -865,7 +834,7 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
     final hasNewMessages = messageCount > _lastKnownMessageCount;
     final currentSendingState = _model.isSendingMessage;
     final currentIndicatorState = _shouldShowTypingIndicator;
-    final permissionModeChanged = _model.permissionMode != _previousPermissionMode;
+    final runChanged = _model.runRevision != _previousRunRevision;
     final slashCommandStateChanged = _model.showSlashCommandSuggestions != _previousShowSlashCommands ||
         _model.filteredSlashCommands.length != _previousSlashCommandCount;
     final fileMentionStateChanged = _model.showFileMentionSuggestions != _previousShowFileMentions ||
@@ -888,7 +857,7 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
         hasNewMessages ||
         sendingStateChanged ||
         indicatorStateChanged ||
-        permissionModeChanged ||
+        runChanged ||
         slashCommandStateChanged ||
         fileMentionStateChanged ||
         referenceStateChanged ||
@@ -900,7 +869,7 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
     // Update tracked state (do this BEFORE early return to stay in sync)
     _previousSendingState = currentSendingState;
     _previousIndicatorState = currentIndicatorState;
-    _previousPermissionMode = _model.permissionMode;
+    _previousRunRevision = _model.runRevision;
     _previousShowSlashCommands = _model.showSlashCommandSuggestions;
     _previousSlashCommandCount = _model.filteredSlashCommands.length;
     _previousShowFileMentions = _model.showFileMentionSuggestions;
@@ -925,7 +894,7 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
 
     // Rebuild cache when messages change or the typing indicator toggles
     // (indicator state affects which messages show action buttons)
-    if (hasNewMessages || indicatorStateChanged) {
+    if (hasNewMessages || indicatorStateChanged || messageMetadataStateChanged) {
       _rebuildMessageMetadataCache();
     }
 
@@ -991,6 +960,7 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
     if (messageMetadataStateChanged || hasNewMessages) {
       _queueRevision.value++;
     }
+    if (messageMetadataStateChanged || hasNewMessages || runChanged) _runChanges.value++;
     safeSetState(() {});
 
     // After rebuild, check if we should auto-scroll
@@ -1167,7 +1137,7 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
     // they render here as a normal message). Cancelled ones just vanish.
     // A queued AskUserQuestion answer summary is never consumed, so it stays
     // (see isHiddenByQueueStatus).
-    if (isHiddenByQueueStatus(message)) {
+    if (isHiddenByQueueStatus(message) || _isSettingChange(messageIndex)) {
       return const SizedBox.shrink();
     }
 
@@ -1333,8 +1303,7 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
       }
       final groupKey = custom_widgets.subagentToolUseIdOf(message) ??
           'idx_$messageIndex';
-      final agentType = _model.instanceData?['agent_type_name'] ??
-          widget.instanceData?['agent_type_name'];
+      final agentType = _agentNameOf(message);
       final runIsLastAgent = runIndices.isNotEmpty &&
           _isLastAgentResponseInGroup(runIndices.last);
 
@@ -1399,8 +1368,7 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
     // message always has content, so this ordering is belt-and-braces).
     if (_isThinkingMessage(messageIndex)) {
       final groupKey = messageId.isNotEmpty ? messageId : 'idx_$messageIndex';
-      final agentType = _model.instanceData?['agent_type_name'] ??
-          widget.instanceData?['agent_type_name'];
+      final agentType = _agentNameOf(message);
 
       return RepaintBoundary(
         child: Container(
@@ -1474,8 +1442,7 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
               _model.messages[i]['content']?.toString() ?? ''),
       ];
       final groupKey = messageId.isNotEmpty ? messageId : 'idx_$messageIndex';
-      final agentType = _model.instanceData?['agent_type_name'] ??
-          widget.instanceData?['agent_type_name'];
+      final agentType = _agentNameOf(message);
       final runIsLastAgent = runIndices.isNotEmpty &&
           _isLastAgentResponseInGroup(runIndices.last);
 
@@ -1711,7 +1678,7 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
       isAskUserQuestionTool: custom_widgets.isAskUserQuestionToolContent(c),
       isSubagentMessage: _isSubagentMessage(index),
       isToolUseContent: _isToolUseMessage(c),
-      hasValidOptionsBlock: _hasValidOptionsBlock(c),
+      hasValidOptionsBlock: hasOptionsBlock(c),
     );
   }
 
@@ -1908,7 +1875,7 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
                 true,
                 onSendMessage: (_) {},
                 filterProjectRoot: _model.filterProjectRootFromContent,
-                agentTypeName: _model.instanceData?['agent_type_name'] ?? widget.instanceData?['agent_type_name'],
+                agentTypeName: _agentNameOf(message),
               ),
             );
             if (!sent.isInstruction) return text;
@@ -1944,8 +1911,7 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
           await _model.sendMessage(context, text, isOptionClick: true);
         },
         filterProjectRoot: _model.filterProjectRootFromContent,
-        agentTypeName: _model.instanceData?['agent_type_name'] ??
-            widget.instanceData?['agent_type_name'],
+        agentTypeName: _agentNameOf(_model.messages[messageIndex]),
         toolUseIsFirst: toolUseIsFirst,
         toolUseIsLast: toolUseIsLast,
         onOpenFile: isUser ? null : _openFileCallback(),
@@ -2080,6 +2046,7 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
   /// they settle to `consumed` or back to `queued`.
   List<QueuedMessageEntry> _collectQueuedMessages() {
     final result = <QueuedMessageEntry>[];
+    final run = _model.chatRun();
     for (final message in _model.messages) {
       final senderType = message['sender_type']?.toString().toLowerCase() ?? '';
       final isUser = senderType == 'user' || senderType == 'human';
@@ -2101,11 +2068,13 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
           ? _model.sanitizeMessageContent(message['content']?.toString() ?? '').trim()
           : sessionMessageLine(AppLocalizations.of(context), sent);
       if (text.isEmpty) continue;
+      final asked = runWithOf(message)?.asks.agent;
       result.add(QueuedMessageEntry(
         id: id,
         text: text,
         steering: status == kQueueStatusSteer,
         fromSessionTitle: sent == null ? null : sent.title ?? AppLocalizations.of(context).sessionMessageUnnamedSender,
+        forAgent: asked == null || asked == run.running.agent ? null : (id: asked, label: run.agentOf(asked)?.label ?? customAgentLabel(asked)),
       ));
     }
     return result;
@@ -2119,9 +2088,7 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
       isCancelling: (id) => _cancellingMessageIds.contains(id),
       onCancel: _cancelQueuedMessage,
       onRevert: _revertQueuedMessage,
-      // Steer is a per-agent capability (catalog `supports_steer`), fixed
-      // for the session's whole life — read once when the sheet opens.
-      canSteer: _model.canSteerQueuedMessages(),
+      canSteer: _model.canSteerQueuedMessages,
       isSteering: (id) => _steeringMessageIds.contains(id),
       onSteer: _steerQueuedMessage,
     );
@@ -2163,6 +2130,7 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
     _model.filterSlashCommands(controller.text);
     _model.filterFileMentions(controller.text);
     _model.filterReferences(controller.text);
+    _model.takeBackSettings(messageId);
     safeSetState(() {});
     _model.messageFocusNode.requestFocus();
     await _cancelQueuedMessage(messageId);
@@ -2512,6 +2480,7 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
     // Check if this is the last agent message in the group
     bool isLastInGroup = false;
     for (int i = index + 1; i < _model.messages.length; i++) {
+      if (_isSettingChange(i)) continue;
       final nextSender = _model.messages[i]['sender_type']?.toString().toLowerCase() ?? '';
 
       if (nextSender == 'assistant' || nextSender == 'agent') {
@@ -3043,9 +3012,9 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
   Future<void> _runAppCommand(AppCommand command) async {
     switch (command) {
       case AppCommand.model || AppCommand.effort || AppCommand.permissions:
-        await _configPillKey.currentState?.openSheet();
+        await showChatAgentPicker(context, _model, _runChanges);
       case AppCommand.plan:
-        await _model.switchToPlanMode();
+        _model.pickPlanMode();
       case AppCommand.usage:
         _usageKey.currentState?.openSheet();
       case AppCommand.newSession:
@@ -3142,27 +3111,6 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
     DebugFlutterFlowModelContext.maybeOf(context)
         ?.parentModelCallback
         ?.call(_model);
-
-    // Use cached values to avoid recomputation on every rebuild (especially during keyboard transitions)
-    final agentTypeName = _cachedAgentTypeName ?? (_model.instanceData?['agent_type_name'] ?? widget.instanceData?['agent_type_name'] ?? '').toString();
-    final supportsControlSettings = _cachedSupportsControlSettings ?? agentTypeName.toLowerCase().contains('claude');
-
-    // Claude's bypassPermissions is sticky in the interactive CLI — its
-    // Shift+Tab cycle can't reach YOLO unless the session launched in it — so
-    // the TUI wrapper can't be switched into YOLO mid-session and the sheet
-    // hides it there. Headless (daemon-spawned) sessions set it through the
-    // SDK's set_permission_mode, so they can switch in freely:
-    // `instance_metadata.source == 'app'` marks those (the TUI wrapper stamps
-    // "terminal"). A session already running in YOLO always keeps the entry so
-    // the sheet can label its own current value.
-    // `hasRemoteSessionStartMessage` only still matches sessions started before
-    // June 2026, when headless spawns stopped sending that bootstrap prompt —
-    // relying on it alone is what hid YOLO from every remote Claude session.
-    final showYoloMode = functions.hasInitialBypassPermissionMode(_model.messages) ||
-        functions.hasRemoteSessionStartMessage(_model.messages) ||
-        _instanceMap('instance_metadata')?['source'] == 'app' ||
-        _instanceMap('session_config')?['permission_mode'] == 'bypassPermissions';
-
 
     return Builder(
       builder: (context) {
@@ -3502,11 +3450,13 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
                                 children: [
                                   if (dateLabel != null)
                                     _buildDateSeparator(dateLabel),
-                                  FadeIn(play: _arrivedMessageIds.remove('$messageId'), child: _buildMessage(
-                                    message,
-                                    messageIndex: actualIndex,
-                                    isLastAgentMessage: shouldShowActions,
-                                  )),
+                                  FadeIn(
+                                    play: _arrivedMessageIds.remove('$messageId'),
+                                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                                      if (_buildSettingChange('$messageId') case final line?) line,
+                                      _buildMessage(message, messageIndex: actualIndex, isLastAgentMessage: shouldShowActions),
+                                    ]),
+                                  ),
                                 ],
                               );
                             }
@@ -3632,8 +3582,6 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
                     canPrompt: _model.canPrompt,
                     composer: (_) => ChatInputArea(
                       model: _model,
-                      supportsControlSettings: supportsControlSettings,
-                      showYoloMode: showYoloMode,
                       onSendMessage: (message) async {
                         final typedCommand = _model.typedAppCommand(message);
                         if (typedCommand != null) {
@@ -3651,7 +3599,7 @@ class _AgentChatWidgetState extends State<AgentChatWidget> with RouteAware, Tick
                       onRequestAutoScroll: _requestAutoScrollForNextMessages,
                       onOpenWebPreview: _openLatestWebPreview,
                       onOpenFiles: _openFilesCallback(),
-                      configPillKey: _configPillKey,
+                      onPickAgent: () => showChatAgentPicker(context, _model, _runChanges),
                       usageKey: _usageKey,
                     ),
                   ),

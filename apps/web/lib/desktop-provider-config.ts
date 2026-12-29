@@ -104,6 +104,8 @@ export interface ProviderCheck
 /** What `agent-status` says about one agent; a key without an answer is left out. */
 export interface AgentStatus {
   version?: string | null;
+  /** An expired sign-in still counts as one. */
+  signed_in?: boolean;
   /** A newer release that `agent-update` can install. */
   latest?: string;
   /** The last update started from Vicoa. */
@@ -122,6 +124,12 @@ export function canProbeProvider(provider: Pick<ProviderRow, 'id' | 'source'>): 
 function unwrap<T>(result: Record<string, unknown>): T {
   if (typeof result.error === 'string') throw new RpcError(result.error);
   return result as unknown as T;
+}
+
+/** The daemon refuses in sentences; the connection fails in codes (`timeout`, `no_handler`). */
+export function machineFailureReason(err: unknown): string {
+  if (err instanceof RpcError && err.code.includes(' ')) return err.code;
+  return "The machine didn't answer.";
 }
 
 export async function rpcProviderList(machineId: string): Promise<ProviderRow[]> {

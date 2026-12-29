@@ -60,9 +60,10 @@ class SurfaceEntrance extends StatelessWidget {
 /// Not for the chat transcript, which pins its scroll position by row height:
 /// use [FadeIn] there.
 class Collapse extends StatefulWidget {
-  const Collapse({super.key, required this.open, required this.builder});
+  const Collapse({super.key, required this.open, this.axis = Axis.vertical, required this.builder});
 
   final bool open;
+  final Axis axis;
   final WidgetBuilder builder;
 
   @override
@@ -96,7 +97,7 @@ class _CollapseState extends State<Collapse> with SingleTickerProviderStateMixin
         animation: _controller,
         builder: (context, _) => _controller.isDismissed
             ? const SizedBox.shrink()
-            : SizeTransition(sizeFactor: _curved, alignment: Alignment.topCenter, child: FadeTransition(opacity: _curved, child: widget.builder(context))),
+            : SizeTransition(sizeFactor: _curved, axis: widget.axis, alignment: widget.axis == Axis.vertical ? Alignment.topCenter : Alignment.centerLeft, child: FadeTransition(opacity: _curved, child: widget.builder(context))),
       );
 }
 

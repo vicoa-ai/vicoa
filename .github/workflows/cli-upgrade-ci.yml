@@ -1,0 +1,64 @@
+name: CLI upgrade CI
+
+# A CLI that can't upgrade itself keeps its users on that version, so this runs
+# the upgrade on a packaged build of each platform.
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'apps/web/public/install.*'
+      - 'backend/scripts/check_upgrade.py'
+      - 'backend/src/vicoa/commands/upgrade.py'
+      - 'backend/src/vicoa/installation.py'
+      - 'backend/src/vicoa/menu.py'
+      - 'backend/src/vicoa/updates.py'
+      - 'backend/pyinstaller/**'
+      - '.github/workflows/cli-upgrade-ci.yml'
+  pull_request:
+    paths:
+      - 'apps/web/public/install.*'
+      - 'backend/scripts/check_upgrade.py'
+      - 'backend/src/vicoa/commands/upgrade.py'
+      - 'backend/src/vicoa/installation.py'
+      - 'backend/src/vicoa/menu.py'
+      - 'backend/src/vicoa/updates.py'
+      - 'backend/pyinstaller/**'
+      - '.github/workflows/cli-upgrade-ci.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  upgrade:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: backend
+        shell: bash
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+
+      - name: Build a CLI with a lower version than the published one
+        run: |
+          python -c "import pathlib, re; p = pathlib.Path('pyproject.toml'); p.write_text(re.sub(r'(?m)^version = .*', 'version = \"1.10.0\"', p.read_text()))"
+          pip install -q -e . pyinstaller
+          cd pyinstaller && pyinstaller --log-level WARN vicoa.spec
+
+      - name: Install the pseudo-terminal for Windows
+        if: runner.os == 'Windows'
+        run: pip install -q pywinpty
+
+      - name: Upgrade it
+        run: python scripts/check_upgrade.py pyinstaller/dist/vicoa

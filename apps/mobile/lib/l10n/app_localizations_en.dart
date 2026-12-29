@@ -1,6 +1,5 @@
 // ignore: unused_import
 import 'package:intl/intl.dart' as intl;
-
 import 'app_localizations.dart';
 
 // ignore_for_file: type=lint
@@ -248,9 +247,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get agentChatAddToChat => 'Add to chat';
 
   @override
-  String get agentChatAgentMode => 'Agent Mode';
-
-  @override
   String get agentChatCancelQueuedMessageTooltip => 'Cancel message';
 
   @override
@@ -316,9 +312,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get agentChatNoMessagesToShare => 'No messages to share';
-
-  @override
-  String get agentChatPermissionMode => 'Permission Mode';
 
   @override
   String get agentChatPinFailed => 'Couldn\'t pin session';
@@ -400,15 +393,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get agentChatStartingYourSession => 'Starting your session';
 
   @override
-  String get agentChatThinking => 'Thinking';
-
-  @override
-  String get agentChatThinkingOff => 'Off';
-
-  @override
-  String get agentChatThinkingOn => 'On';
-
-  @override
   String get agentChatTranscribing => 'Transcribing...';
 
   @override
@@ -435,9 +419,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'You can view this session. Only its owner and editors can send messages.';
 
   @override
-  String get agentConfigAgent => 'Agent';
-
-  @override
   String get agentConfigEffort => 'Effort';
 
   @override
@@ -445,9 +426,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get agentConfigMode => 'Mode';
-
-  @override
-  String get agentConfigModel => 'Model';
 
   @override
   String get agentConfigMyAgents => 'My agents';
@@ -470,39 +448,35 @@ class AppLocalizationsEn extends AppLocalizations {
   String get agentConfigNotInstalledSuffix => ' to use it.';
 
   @override
-  String get agentConfigPanelAgent => 'Agent';
-
-  @override
-  String get agentConfigPanelMode => 'Mode';
-
-  @override
-  String get agentConfigPanelModel => 'Model';
-
-  @override
-  String get agentConfigPanelPermission => 'Permission';
-
-  @override
-  String get agentConfigPanelReasoning => 'Reasoning';
-
-  @override
-  String get agentConfigPanelThinking => 'Thinking';
-
-  @override
-  String get agentConfigPanelUnknownAgent =>
-      'Unknown agent — update the app to configure this.';
-
-  @override
   String get agentConfigPermission => 'Permission';
 
   @override
-  String get agentConfigReasoningEffort => 'Reasoning Effort';
+  String get agentPickerTitle => 'Agent, model and effort';
 
   @override
-  String get agentConfigThinkingEffort => 'Thinking Effort';
+  String get agentPickerSearch => 'Search models';
 
   @override
-  String get agentConfigUnknownAgent =>
-      'Unknown agent — update the app to configure this.';
+  String get agentPickerSearchWithAgents => 'Search agents and models';
+
+  @override
+  String get agentPickerCloseSearch => 'Close search';
+
+  @override
+  String get agentPickerNoModelMatch => 'No models match';
+
+  @override
+  String get agentPickerNothingMatches => 'Nothing matches';
+
+  @override
+  String get agentPickerOwnModel => 'Picks its own model';
+
+  @override
+  String get agentPickerNoSavedAgent => 'None';
+
+  @override
+  String get agentPickerOwnerOnly =>
+      'Only the session\'s owner can change this.';
 
   @override
   String get appLanguageTitle => 'Language';
@@ -672,7 +646,26 @@ class AppLocalizationsEn extends AppLocalizations {
       'Your computer is offline. Bring it back online to send messages.';
 
   @override
-  String get chatInputModelConfig => 'Model Config';
+  String chatChangeEffort(String effort) {
+    return 'Effort $effort';
+  }
+
+  @override
+  String chatChangeEffortSet(String effort) {
+    return 'Effort set to $effort';
+  }
+
+  @override
+  String get chatChangeFailed =>
+      'Couldn\'t change the setting. Check your connection and try again.';
+
+  @override
+  String get chatChangeStarting => 'Starting';
+
+  @override
+  String chatChangeSwitchedTo(String name) {
+    return 'Switched to $name';
+  }
 
   @override
   String get chatInputOpenWebPreview => 'Open web preview';
@@ -687,9 +680,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get chatInputReferencesSearching => 'Searching…';
-
-  @override
-  String get chatInputSessionConfig => 'Session Config';
 
   @override
   String get chatInputSendToResumeArchived =>

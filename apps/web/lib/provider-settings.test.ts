@@ -106,6 +106,11 @@ describe('providerSummary', () => {
       attention: true,
     });
     expect(text(2, { check: { ok: false } })).toBe('Check failed');
+    expect(providerSummary({ installed: true, models: [model('a')] }, { version: '2.1.0', signed_in: false })).toEqual({
+      text: 'Sign in needed',
+      attention: true,
+    });
+    expect(text(1, { version: '2.1.0', signed_in: true })).toBe('2.1.0 · 1 model');
   });
 });
 

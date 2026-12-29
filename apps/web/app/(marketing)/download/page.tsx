@@ -9,10 +9,10 @@ import {
 import {
   ANDROID_APP_URL,
   CHANGELOG_URL,
-  CLI_INSTALL_COMMAND,
   IOS_APP_URL,
   WEB_APP_URL,
 } from '@/components/download/download-catalog';
+import { CLI_INSTALL_COMMAND, CLI_INSTALL_COMMAND_WINDOWS } from '@/lib/cli-install';
 import { getDesktopDownloadUrls } from '@/lib/desktop-release';
 import { pageMetadata } from '@/lib/seo';
 
@@ -104,10 +104,13 @@ export default async function DownloadPage() {
             title="CLI"
             description="Run Vicoa on a server, remote dev box, or headless setup"
             icon="terminal"
-            footnote="Requires Node.js 18+. The same command works over SSH."
+            footnote="Then run vicoa. The same command works over SSH and upgrades an older version."
           >
-            <DownloadRow icon="terminal" label="npm">
-              <CommandBlock command={CLI_INSTALL_COMMAND} event="cli_npm" />
+            <DownloadRow icon="terminal" label="macOS and Linux">
+              <CommandBlock command={CLI_INSTALL_COMMAND} event="cli_sh" />
+            </DownloadRow>
+            <DownloadRow icon="terminal" label="Windows">
+              <CommandBlock command={CLI_INSTALL_COMMAND_WINDOWS} event="cli_ps1" />
             </DownloadRow>
           </DownloadSection>
         </div>

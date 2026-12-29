@@ -1675,6 +1675,22 @@ def test_an_agents_own_folder_keeps_the_chat_small(
     assert session._thread_params().get("config") == expected
 
 
+def test_an_agents_own_folder_keeps_the_shell_env(monkeypatch, tmp_path):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    pipe = FakeCodexPipe()
+    session = CodexAppServerSession(
+        vicoa_client=FakeAsyncVicoaClient(),
+        instance_id="inst-1",
+        cwd=str(tmp_path / "vicoa/agents/scout"),
+        transport=CodexTransport(reader=pipe, writer=pipe),
+        shell_env={"ZDOTDIR": "/z"},
+    )
+    assert session._thread_params()["config"] == {
+        "shell_environment_policy.set.ZDOTDIR": "/z",
+        "model_auto_compact_token_limit": 100_000,
+    }
+
+
 async def test_a_compaction_of_its_own_thread_is_passed_on():
     session, _vicoa_client = _idle_session()
     compactions: list[bool] = []

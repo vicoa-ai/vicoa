@@ -13,6 +13,7 @@
 #   VICOA_NPM_REGISTRY  registry base (e.g. https://registry.npmmirror.com for a
 #                       China-friendly mirror); default: https://registry.npmjs.org
 #   VICOA_INSTALL_DIR   install root; default: $HOME/.vicoa
+#   VICOA_NO_MODIFY_PATH  set to 1 to leave your shell profile alone
 set -eu
 
 PKG_ENC='@vicoa%2Fcli'
@@ -103,22 +104,81 @@ chmod +x "$runtime/vicoa" 2>/dev/null || true
 ln -sfn "$VER" "$INSTALL_DIR/runtime/current"
 
 # Launcher on PATH — a wrapper (not a symlink) so the onedir exe always runs in
-# place next to its _internal/.
+# place next to its _internal/. Moved into place: uv, pipx or npm can own a symlink
+# of this name, and writing to it would overwrite the file it points at.
 mkdir -p "$BIN_DIR"
-cat > "$BIN_DIR/vicoa" <<EOF
+cat > "$BIN_DIR/.vicoa.new" <<EOF
 #!/bin/sh
 exec "$INSTALL_DIR/runtime/current/vicoa" "\$@"
 EOF
-chmod +x "$BIN_DIR/vicoa"
+chmod +x "$BIN_DIR/.vicoa.new"
+mv -f "$BIN_DIR/.vicoa.new" "$BIN_DIR/vicoa"
 
 info "Installed vicoa $VER -> $BIN_DIR/vicoa"
 
-case ":$PATH:" in
-  *":$BIN_DIR:"*) : ;;
-  *)
-    warn "$BIN_DIR is not on your PATH. Add this to your shell profile:"
-    warn "  export PATH=\"$BIN_DIR:\$PATH\""
+# --- PATH --------------------------------------------------------------------
+path_line='export PATH="$HOME/.local/bin:$PATH"'
+case "$(basename "${SHELL:-sh}")" in
+  zsh) profile="${ZDOTDIR:-$HOME}/.zshrc" ;;
+  bash)
+    profile="$HOME/.bashrc"
+    if [ "$plat" = darwin ]; then
+      # Terminals on macOS open login shells, which read only the first of these.
+      profile="$HOME/.bash_profile"
+      for f in "$HOME/.bash_profile" "$HOME/.bash_login" "$HOME/.profile"; do
+        if [ -f "$f" ]; then profile="$f"; break; fi
+      done
+    fi
     ;;
+  fish)
+    profile="${XDG_CONFIG_HOME:-$HOME/.config}/fish/conf.d/vicoa.fish"
+    path_line='fish_add_path -g "$HOME/.local/bin"'
+    ;;
+  *) profile="$HOME/.profile" ;;
 esac
 
-info "Done. Run 'vicoa --help' to get started."
+add_to_profile() {
+  [ "${VICOA_NO_MODIFY_PATH:-}" != 1 ] || return 1
+  if grep -qsF "$path_line" "$profile"; then return 0; fi
+  { mkdir -p "$(dirname "$profile")" &&
+    printf '\n# Added by the Vicoa installer\n%s\n' "$path_line" >> "$profile"; } 2>/dev/null
+}
+
+# The copy `vicoa` runs in this terminal, when it isn't the one just installed.
+other="$(command -v vicoa 2>/dev/null || true)"
+if [ "$other" = "$BIN_DIR/vicoa" ]; then other=""; fi
+
+remove_hint() {
+  case "$(readlink "$other" 2>/dev/null || true)" in
+    *node_modules*)
+      sudo=""
+      [ -w "$(dirname "$other")" ] || sudo="sudo "
+      warn "Remove it with: ${sudo}npm uninstall -g @vicoa/cli"
+      ;;
+    *) warn "Remove it if you no longer need it." ;;
+  esac
+}
+
+case ":$PATH:" in
+  *":$BIN_DIR:"*)
+    if [ -n "$other" ]; then
+      warn "Another vicoa comes first on your PATH, so 'vicoa' still runs that one: $other"
+      remove_hint
+    else
+      info "Done. Run 'vicoa' to get started."
+    fi
+    ;;
+  *)
+    if add_to_profile; then
+      info "Added $BIN_DIR to your PATH in $profile."
+      info "Done. Open a new terminal, then run 'vicoa' to get started."
+    else
+      warn "$BIN_DIR is not on your PATH. Add this to $profile:"
+      warn "  $path_line"
+    fi
+    if [ -n "$other" ]; then
+      warn "Another copy of vicoa is still installed: $other"
+      remove_hint
+    fi
+    ;;
+esac

@@ -6,6 +6,7 @@ This is the main entry point for the vicoa command that supports:
 """
 
 import argparse
+import io
 import sys
 import subprocess
 import json
@@ -18,7 +19,6 @@ import urllib.parse
 from http.server import HTTPServer, BaseHTTPRequestHandler
 import secrets
 import shlex
-import requests
 import time
 import threading
 from typing import Optional
@@ -32,9 +32,10 @@ from .machine_daemon import (
     stop_background_daemon,
 )
 from .machine_state import read_daemon_entry, wait_for_machine_id
-from . import credentials_state
+from . import credentials_state, menu
 from .constants import DEFAULT_API_URL, DEFAULT_AUTH_URL
 from .file_sync import sync_project_files
+from .updates import available_update, print_notice
 from .utils import get_project_path
 from .commands.automation import add_automation_subparser, run_automation_command
 from .commands.plugin import add_plugin_subparser, run_plugin_command
@@ -47,6 +48,7 @@ from .commands.agent import run_agent_command
 from .commands.label import run_label_command
 from .commands.project import run_project_command
 from .commands.task import TASK_PRIORITIES, TASK_STATUSES, run_task_command
+from .commands.upgrade import offer_update, run_upgrade_command
 
 
 AGENT_CHOICES = ["claude", "amp", "codex", "opencode"]
@@ -201,59 +203,11 @@ def get_current_version():
         return "unknown"
 
 
-def _parse_version(version: str) -> tuple[int, ...]:
-    """Parse the numeric release portion of a version into a comparable tuple.
-
-    Handles plain semver (``1.5.4``) and trims any pre-release/build suffix
-    (``1.5.4-darwin-arm64`` -> ``(1, 5, 4)``). Returns an empty tuple when the
-    string has no leading numeric components so callers can detect failure.
-    """
-    release = version.strip().lstrip("v").split("-", 1)[0].split("+", 1)[0]
-    parts: list[int] = []
-    for piece in release.split("."):
-        if not piece.isdigit():
-            break
-        parts.append(int(piece))
-    return tuple(parts)
-
-
-def check_for_updates():
-    """Check the npm registry for a newer version of vicoa.
-
-    Vicoa is distributed via the ``@vicoa/cli`` npm package, so we compare
-    against the npm ``latest`` dist-tag rather than PyPI.
-
-    Banner output goes to stderr so it never pollutes structured stdout
-    (e.g. ``vicoa ls --json | jq …`` was breaking on the leading banner).
-    """
-    try:
-        # The scoped package's slash must be percent-encoded for the
-        # single-version registry endpoint.
-        response = requests.get(
-            "https://registry.npmjs.org/@vicoa%2Fcli/latest", timeout=2
-        )
-        latest_version = response.json()["version"]
-        current_version = get_current_version()
-
-        latest_parsed = _parse_version(latest_version)
-        current_parsed = _parse_version(current_version)
-
-        # Only nudge when the registry version is strictly newer — never on a
-        # downgrade or an unparseable/dev version.
-        if (
-            current_version != "unknown"
-            and latest_parsed
-            and current_parsed
-            and latest_parsed > current_parsed
-        ):
-            print(
-                f"\n✨ New version available: {current_version} → {latest_version}",
-                file=sys.stderr,
-            )
-            print("   Run: npm install -g @vicoa/cli@latest", file=sys.stderr)
-            print("   Keep vicoa up-to-date for the best experience\n", file=sys.stderr)
-    except Exception:
-        pass
+def check_for_updates() -> None:
+    """Say so when a newer version is out, with the command that installs it."""
+    update = available_update(get_current_version())
+    if update is not None:
+        print_notice(update)
 
 
 def get_credentials_path():
@@ -837,111 +791,15 @@ def cmd_headless(args, unknown_args):
         sys.argv = original_argv
 
 
-def _enable_windows_vt() -> None:
-    """Turn on ANSI escape processing for the Windows console; no-op elsewhere.
-
-    Modern terminals (Windows Terminal, PowerShell 7) enable this already, but
-    legacy conhost does not, so the cursor-movement escapes below would print
-    literally. Best-effort: any failure just leaves the console as-is.
-    """
-    if os.name != "nt":
-        return
-    try:
-        import ctypes
-
-        kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
-        STD_OUTPUT_HANDLE = -11
-        ENABLE_VIRTUAL_TERMINAL_PROCESSING = 0x0004
-        handle = kernel32.GetStdHandle(STD_OUTPUT_HANDLE)
-        mode = ctypes.c_uint32()
-        if kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
-            kernel32.SetConsoleMode(
-                handle, mode.value | ENABLE_VIRTUAL_TERMINAL_PROCESSING
-            )
-    except Exception:
-        pass
-
-
 def _arrow_yes_no(question: str) -> bool:
     """Arrow-key Yes/No prompt. Returns True for Yes, False for No/cancel."""
-    RESET = "\x1b[0m"
-    BOLD = "\x1b[1m"
-    DIM = "\x1b[2m"
-    CYAN = "\x1b[36m"
-
-    options = ["Yes", "No"]
-
-    def _render(selected: int) -> None:
-        sys.stdout.write(f"{question}\r\n")
-        for i, opt in enumerate(options):
-            if i == selected:
-                sys.stdout.write(f"{CYAN}{BOLD}> {opt}{RESET}\r\n")
-            else:
-                sys.stdout.write(f"  {DIM}{opt}{RESET}\r\n")
-        sys.stdout.flush()
-
-    def _clear(lines: int) -> None:
-        for _ in range(lines):
-            sys.stdout.write("\x1b[1A\x1b[2K")
-        sys.stdout.flush()
-
-    if not sys.stdin.isatty():
+    if not menu.can_ask():
         return False
-
-    selected = 0
-    total_lines = 1 + len(options)  # question + options
-
-    # Windows has no termios/tty (they are POSIX-only, and the frozen build
-    # ships without them, so importing crashes the process). Read keys through
-    # msvcrt instead. This branch must come before any termios import.
-    if os.name == "nt":
-        import msvcrt
-
-        _enable_windows_vt()
-        _render(selected)
-        while True:
-            ch = msvcrt.getwch()
-            # Arrow keys arrive as a two-char sequence: a \x00 or \xe0 prefix
-            # then H (up) / P (down). Either arrow just toggles the two options.
-            if ch in ("\x00", "\xe0"):
-                ch2 = msvcrt.getwch()
-                if ch2 in ("H", "P"):
-                    selected = 1 - selected
-            elif ch in ("\r", "\n"):
-                _clear(total_lines)
-                return selected == 0
-            elif ch == "\x03":  # Ctrl-C
-                _clear(total_lines)
-                return False
-            _clear(total_lines)
-            _render(selected)
-
-    import tty
-    import termios
-
-    fd = sys.stdin.fileno()
-    old = termios.tcgetattr(fd)
+    print(question)
     try:
-        tty.setraw(fd)
-        _render(selected)
-        while True:
-            ch = sys.stdin.read(1)
-            if ch == "\x1b":
-                ch2 = sys.stdin.read(1)
-                if ch2 == "[":
-                    ch3 = sys.stdin.read(1)
-                    if ch3 in ("A", "B"):
-                        selected = 1 - selected
-            elif ch in ("\r", "\n"):
-                _clear(total_lines)
-                return selected == 0
-            elif ch in ("\x03", "\x04"):
-                _clear(total_lines)
-                return False
-            _clear(total_lines)
-            _render(selected)
-    finally:
-        termios.tcsetattr(fd, termios.TCSADRAIN, old)
+        return menu.choose(["Yes", "No"]) == 0
+    except KeyboardInterrupt:
+        return False
 
 
 def _resolve_local_listener_settings(args):
@@ -1519,8 +1377,19 @@ def sync_user_commands(api_key: str, base_url: str, agent_type: str = "claude"):
 # (scan_project_files and sync_project_files have been moved there)
 
 
+def _allow_any_character_in_output() -> None:
+    """Windows gives output that isn't shown in a console (a pipe, a file) the
+    system code page, where printing a `→` or a task's emoji raises."""
+    if os.name != "nt":
+        return
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(errors="replace")
+
+
 def main():
     """Main entry point with subcommand support"""
+    _allow_any_character_in_output()
     # Create main parser
     parser = argparse.ArgumentParser(
         description="Vicoa - AI Agent Dashboard and Tools",
@@ -1558,6 +1427,9 @@ Examples:
 
   # Show version
   vicoa --version
+
+  # Upgrade to the latest version
+  vicoa upgrade
 
   # Set default agent for future runs
   vicoa --set-default opencode
@@ -1801,6 +1673,18 @@ Examples:
             "Only stop the daemon for this base URL. "
             "Without it, `stop daemon` stops every running daemon."
         ),
+    )
+
+    upgrade_parser = subparsers.add_parser(
+        "upgrade",
+        help="Upgrade vicoa to the latest version, the way it was installed",
+    )
+    upgrade_parser.add_argument(
+        "-y",
+        "--yes",
+        action="store_true",
+        help="Don't ask: restart the background daemon, and leave an npm folder "
+        "that needs sudo for one in your home folder",
     )
 
     # 'disconnect' alias — daemon-only stop, kept for backwards compat
@@ -2930,7 +2814,17 @@ Examples:
     # Check for updates. Not for `headless`: that is an agent session the
     # daemon launches in the background, nobody reads its banner, and the
     # registry request (up to 2s) would sit in front of every session start.
-    if args.command != "headless":
+    if args.command in (None, "claude", "opencode", "daemon"):
+        try:
+            offer_update(
+                get_current_version(),
+                # A bare `vicoa` runs the daemon on Windows, see below.
+                starts_daemon=args.command == "daemon"
+                or platform.system() == "Windows",
+            )
+        except KeyboardInterrupt:
+            sys.exit(130)
+    elif args.command not in ("headless", "upgrade"):
         check_for_updates()
 
     # Handle subcommands
@@ -2940,6 +2834,11 @@ Examples:
         cmd_headless(args, unknown_args)
     elif args.command == "daemon":
         cmd_machine_daemon(args)
+    elif args.command == "upgrade":
+        try:
+            sys.exit(run_upgrade_command(args, get_current_version()))
+        except KeyboardInterrupt:
+            sys.exit(130)
     elif args.command == "ls":
         cmd_ls(args)
     elif args.command == "stop":

@@ -30,6 +30,8 @@ pytestmark = pytest.mark.asyncio
 
 
 class _FakeSession:
+    needs_sign_in = False
+
     def __init__(self) -> None:
         self.delivered: List[Tuple[str, tuple]] = []
         self.permission_answer = False

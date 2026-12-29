@@ -312,6 +312,16 @@ export function shortWindowLabel(window: Pick<SessionUsageWindow, 'label'>): str
 
 export type UsagePercentMode = 'used' | 'left';
 
+/** The line in words: "Claude Session 64% used, Weekly 30% used; Codex Weekly 47% used". */
+export function describeSidebarLine(line: readonly SidebarLineProvider[], mode: UsagePercentMode): string {
+  return line
+    .map(({ provider, windows }) => {
+      const limits = windows.map((w) => `${w.label} ${Math.round(percentFor(w.usedPct, mode))}% ${mode}`);
+      return `${usageProviderLabel(provider)} ${limits.join(', ')}`;
+    })
+    .join('; ');
+}
+
 export function percentFor(usedPct: number, mode: UsagePercentMode): number {
   const used = Math.max(0, Math.min(100, usedPct));
   return mode === 'left' ? 100 - used : used;

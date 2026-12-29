@@ -1,6 +1,7 @@
 ---
 name: trim-comments
-description: Before opening a PR, have someone other than the author judge every comment and docstring the change adds against the Comments rule in AGENTS.md, delete or shorten the ones that fail it, and check that the trim touched nothing but comments. Use when a change is ready for review, when asked to trim or review the comments in a diff, or as an independent reviewer of another session's commit.
+description: Have someone other than the author judge every comment and docstring a change adds against the Comments rule in AGENTS.md, delete or shorten the ones that fail it, and check that the trim touched nothing but comments. Run it only when a person asks to trim or review the comments in a diff; it is not a step of opening a PR.
+disable-model-invocation: true
 ---
 
 # trim-comments
