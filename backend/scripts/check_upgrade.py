@@ -50,6 +50,12 @@ class StandInServer(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, directory=str(INSTALLERS), **kwargs)
 
+    def handle(self) -> None:
+        try:
+            super().handle()
+        except ConnectionResetError:
+            pass  # Windows reports a daemon that was stopped this way.
+
     def log_message(self, format: str, *args) -> None:
         pass
 
