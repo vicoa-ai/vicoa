@@ -135,7 +135,8 @@ function OnComputer({ platform }: { platform: PlatformId | null }) {
             <CopyCommand command={CLI_INSTALL_COMMAND} />
             <CopyCommand command="vicoa daemon" />
             <p className="text-[11px] text-muted-foreground/70">
-              On Windows, install it with <code>{CLI_INSTALL_COMMAND_WINDOWS}</code> in PowerShell.
+              On Windows, install it in PowerShell with{' '}
+              <code className="whitespace-nowrap">{CLI_INSTALL_COMMAND_WINDOWS}</code>
             </p>
           </div>
         </Collapse>

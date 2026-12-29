@@ -273,7 +273,7 @@ export function MachinesSettingsSection() {
               </code>{' '}
               for an interactive session) to connect the machine. The CLI also works on macOS,
               and on Windows with{' '}
-              <code className="rounded bg-foreground/[0.06] px-1 py-0.5 font-mono text-[11px]">
+              <code className="whitespace-nowrap rounded bg-foreground/[0.06] px-1 py-0.5 font-mono text-[11px]">
                 {CLI_INSTALL_COMMAND_WINDOWS}
               </code>{' '}
               in PowerShell.

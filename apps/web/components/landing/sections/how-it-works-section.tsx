@@ -90,7 +90,7 @@ export const defaultSteps: Step[] = [
         </Link>
         <div>
           <p className="mb-2 text-xs text-muted-foreground/70">Prefer the terminal?</p>
-          <div className="flex items-center gap-2 site-mono rounded-xl bg-secondary px-4 py-3 text-sm">
+          <div className="flex items-center gap-2 site-mono rounded-xl bg-secondary px-3 py-3 text-xs tracking-tight">
             <span className="text-muted-foreground">$</span>
             <span>{CLI_INSTALL_COMMAND}</span>
           </div>
