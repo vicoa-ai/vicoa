@@ -62,6 +62,10 @@ $running.Kill(); $running.WaitForExit()
 $r = Install $dir ''
 Check 'the next install removes it once it has stopped' (-not (Test-Path (Join-Path $dir "runtime\$older"))) $r.Out
 
+$git = Join-Path $env:ProgramFiles 'Git\usr\bin'
+$r = Install (Join-Path $work 'git-bash') '' $git
+Check "works with Git's tar first on the PATH" ((Test-Path (Join-Path $git 'tar.exe')) -and $r.Code -eq 0) $r.Out
+
 $npm = Join-Path $work 'npm'
 New-Item -ItemType Directory -Force (Join-Path $npm 'node_modules\@vicoa\cli') | Out-Null
 '@echo off' | Set-Content (Join-Path $npm 'vicoa.cmd')
