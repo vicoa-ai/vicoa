@@ -2260,7 +2260,8 @@ Examples:
         "--agent",
         choices=spawn_agent_choices,
         default=None,
-        help="Agent to run (default: claude); also filters --list-models",
+        help="Agent to run (default: claude, or inside a session the one it runs "
+        "on, with its model and effort); also filters --list-models",
     )
     session_start.add_argument(
         "--agent-profile",
@@ -2268,7 +2269,8 @@ Examples:
         metavar="NAME",
         help=(
             "Start from a saved agent (`vicoa agent ls`). Supplies the provider, "
-            "model, config and instructions; any explicit flag below still wins."
+            "model, config and instructions, not the machine; any explicit flag "
+            "below still wins."
         ),
     )
     session_start.add_argument(

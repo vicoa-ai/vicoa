@@ -1167,6 +1167,9 @@ def _format_agent_instance(instance: AgentInstance) -> RegisterAgentInstanceResp
         home_dir=instance.home_dir,
         machine_id=str(instance.machine_id) if instance.machine_id else None,
         session_config=session_config,
+        agent_profile_id=(
+            str(instance.agent_profile_id) if instance.agent_profile_id else None
+        ),
     )
 
 

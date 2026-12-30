@@ -169,10 +169,10 @@ not in this terminal.
 | `--machine <ID\|NAME>` | this host's daemon | Target machine: full id, or a display-name/hostname substring (`--list-machines`) |
 | `--dir <PATH>` | — (**required**) | Directory on the target machine |
 | `--allow-offline` | off | Queue the request; it runs when the daemon reconnects |
-| `--agent <name>` | `claude` | Agent to run — every supported agent **except `amp`**, which only runs locally. Also filters `--list-models` |
-| `--agent-profile <NAME>` | — | Start from a saved agent (`vicoa agent ls`); explicit flags still win |
-| `--model <slug>` | — | Model slug |
-| `--effort <level>` | — | Effort for any agent except Antigravity (whose model id carries it). Checked against the efforts the target machine lists for the model (`--list-models --machine`); refused if that model doesn't list it |
+| `--agent <name>` | `claude`; inside a session, the agent it runs on | Agent to run — every supported agent **except `amp`**, which only runs locally. Also filters `--list-models` |
+| `--agent-profile <NAME>` | — | Start from a saved agent (`vicoa agent ls`); explicit flags still win. It doesn't choose the machine: without `--machine` the session starts on this host, and when the agent's default is another machine, stderr names it |
+| `--model <slug>` | agent default; inside a session, its model for the same agent | Model slug |
+| `--effort <level>` | agent default; inside a session, its effort for the same model | Effort for any agent except Antigravity (whose model id carries it). Checked against the efforts the target machine lists for the model (`--list-models --machine`); refused if that model doesn't list it |
 | `--permission-mode <mode>` | — | Permission mode (claude/codex/ACP agents). For Codex: `default`, `ask`, `auto` (Approve for me), `bypassPermissions` (Full Access), `readOnly`, or `profile:<id>`; `--list-models --machine` lists what the machine takes. Started from a session: the agent's mode that doesn't stop for approvals, where it has one |
 | `--opencode-mode <mode>` | — | OpenCode mode (`build`\|`plan`) |
 | `--prompt <text>` | — | First user message; omit to start blank. `-` reads it from standard input |
@@ -185,11 +185,15 @@ not in this terminal.
 | `--list-machines` | | List registered machines and exit |
 | `--list-models` | | List agents/models/efforts/modes and exit. With `--machine`: that machine's own lists, each model with its efforts, and the permission modes Codex takes there |
 
-**Nothing is inherited from the calling session.** `--agent` defaults to
-`claude` and the rest to that agent's defaults, regardless of what the session
-running the command is configured with — only `--agent-profile` fills flags
-from somewhere else. To start a copy of the current session, read its config
-and pass the flags explicitly:
+**Inside a session, unset flags come from that session**: the agent, model and
+effort it runs on now, printed as `Runs on …` on stderr. The
+model is only carried to the same agent and the effort to the same model; another
+agent starts on its own defaults. An effort the target machine doesn't list for the
+model is left out. The permission mode is never carried over. `--agent-profile`
+fills flags from the saved agent instead, unless the session runs as that agent:
+then what it runs on now wins over what is saved.
+
+To read a session's settings yourself:
 
 ```bash
 vicoa session get "$VICOA_AGENT_INSTANCE_ID" --json --limit 1 \
@@ -202,11 +206,8 @@ vicoa session get "$VICOA_AGENT_INSTANCE_ID" --json --limit 1 \
 `agent_type_name` is a display label (`claude code`) and is **not** a valid
 `--agent` value. `current_model` is the model the session is running now,
 `model` only what it was spawned with. Efforts live under `reasoning_effort`
-(codex) or `thinking_effort` (every other agent) — both map to the one
+(codex) or `thinking_effort` (every other agent); both map to the one
 `--effort` flag.
-Carry model/effort only when the new session runs the **same** agent; those
-vocabularies are per-agent. Leave the permission mode out: yours may be one that
-asks.
 
 **Started from inside a session** (`$VICOA_AGENT_INSTANCE_ID` is set), the new
 session is told who started it and to report back; what happens to it arrives in

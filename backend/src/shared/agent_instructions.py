@@ -65,12 +65,15 @@ changes code, or takes more than a few minutes, goes into a session of its own \
 in the project's folder (`vicoa project ls` lists the user's projects, `vicoa \
 project get <name>` shows where one is):
 
-  vicoa session start --dir <folder> --prompt - <<'EOF'
+  vicoa session start --dir <folder>{on_agent} --prompt - <<'EOF'
   everything the session needs to know, since it can't see this chat
   EOF
 
   It writes back here when it is done{own_session}. Tell the user what you \
 started, then how it went, in a line or two.
+- {runs_on}When the user names another coding agent or model for such work, here or \
+in your instructions, add `--agent` and `--model`. If they name only a model, \
+`vicoa session start --list-models` shows which agent has it.
 - {schedule}
 - What a scheduled run posts here does not wake you, and you may not have seen \
 it. When the user answers or mentions something you don't know, read the chat \
@@ -87,6 +90,10 @@ yourself again:
 """
 
 _OWN_SESSION = ' (add `--agent-profile "{name}"` if it should have your memory)'
+
+_RUNS_ON_THE_SAME = """\
+That session runs on the same coding agent, model and effort as you do now. \
+"""
 
 _SCHEDULE_OWN = """\
 Something to do regularly is an automation of yours: `vicoa automation create \
@@ -227,12 +234,12 @@ def greeting(profile: AgentProfile) -> str:
 
 
 def _chat_brief(
-    profile: AgentProfile, chat: AgentChat, *, opens: bool, runs_report: bool
+    profile: AgentProfile, chat: AgentChat, *, opens: bool, has_commands: bool
 ) -> str:
     home = agent_home(chat.home_name)
     personal = profile.team_id is None
     # The CLI only names the user's own agents, so a team's can't name itself.
-    runs = _RUNS_REPORT if runs_report else _RUNS_KEEP_IT
+    runs = _RUNS_REPORT if has_commands else _RUNS_KEEP_IT
     schedule = (
         _SCHEDULE_OWN.format(name=profile.name, home=home, runs=runs)
         if personal
@@ -243,6 +250,9 @@ def _chat_brief(
         home=home,
         greeted=_GREETED.format(greeting=greeting(profile)) if opens else "",
         own_session=_OWN_SESSION.format(name=profile.name) if personal else "",
+        # An older CLI starts Claude Code unless told otherwise.
+        on_agent="" if has_commands else f" --agent {profile.agent}",
+        runs_on=_RUNS_ON_THE_SAME if has_commands else "",
         schedule=schedule,
     )
 
@@ -353,7 +363,7 @@ def agent_instructions(
             else NO_INSTRUCTIONS_YET
             if is_chat and may_rewrite
             else None,
-            _chat_brief(profile, chat, opens=opens_chat, runs_report=has_commands)
+            _chat_brief(profile, chat, opens=opens_chat, has_commands=has_commands)
             if chat is not None and is_chat
             else None,
             SCHEDULED_RUN_BRIEF

@@ -55,6 +55,11 @@ class FakeServer:
                 return reply
         raise AssertionError(f"unexpected {method} {endpoint}")
 
+    def runs_on(self, **session_config: str) -> None:
+        self.replies["GET", f"/agent-instances/{OWN}"] = {
+            "session_config": session_config
+        }
+
     def body(self, tail: str) -> dict:
         return next(body for _, path, body in self.sent if path.endswith(tail))
 
@@ -252,6 +257,171 @@ class TestStart:
         body = server.body("/spawn-requests")
         assert body == {"directory": str(tmp_path), "agent": "claude"}
         assert "end your turn" not in capsys.readouterr().out
+
+    @pytest.mark.parametrize(
+        ("flags", "agent", "model", "effort"),
+        [
+            ([], "codex", "gpt-6-astra", "high"),
+            (["--agent", "codex"], "codex", "gpt-6-astra", "high"),
+            (["--effort", "low"], "codex", "gpt-6-astra", "low"),
+            (["--model", "gpt-6-luna"], "codex", "gpt-6-luna", None),
+            (["--agent", "claude"], "claude", None, None),
+            (["--agent", "codex", "--model", "m"], "codex", "m", None),
+            (["--detached"], "codex", "gpt-6-astra", "high"),
+        ],
+    )
+    def test_runs_on_what_this_session_does_unless_told_otherwise(
+        self,
+        run: Run,
+        server: FakeServer,
+        tmp_path: Path,
+        flags: list[str],
+        agent: str,
+        model: str | None,
+        effort: str | None,
+    ) -> None:
+        server.runs_on(
+            agent="codex",
+            model="gpt-6-luna",
+            current_model="gpt-6-astra",
+            reasoning_effort="high",
+            permission_mode="readOnly",
+        )
+
+        run("start", "--dir", str(tmp_path), *flags)
+
+        body = server.body("/spawn-requests")
+        config = body.get("metadata", {})
+        assert body["agent"] == agent
+        assert config.get("model") == model
+        assert (
+            config.get("reasoning_effort") or config.get("thinking_effort")
+        ) == effort
+        assert config.get("permission_mode") != "readOnly"
+
+    def test_says_what_it_runs_on(
+        self, run: Run, server: FakeServer, tmp_path: Path, capsys
+    ) -> None:
+        server.runs_on(agent="opencode", current_model="anthropic/claude-opus-5-6")
+
+        run("start", "--dir", str(tmp_path))
+
+        said = capsys.readouterr().err
+        assert "Runs on opencode, anthropic/claude-opus-5-6." in said
+        assert "isn't a catalog model" not in said
+
+    def test_an_agent_the_user_added(
+        self, run: Run, server: FakeServer, tmp_path: Path
+    ) -> None:
+        server.runs_on(agent="my-agent", current_model="fast")
+
+        assert run("start", "--dir", str(tmp_path)) == 0
+
+        body = server.body("/spawn-requests")
+        assert (body["agent"], body["metadata"]) == ("my-agent", {"model": "fast"})
+
+    def test_a_terminal_session_that_recorded_no_settings(
+        self, run: Run, server: FakeServer, tmp_path: Path
+    ) -> None:
+        server.replies["GET", f"/agent-instances/{OWN}"] = {
+            "agent_type_name": "OpenCode"
+        }
+
+        run("start", "--dir", str(tmp_path))
+
+        assert server.body("/spawn-requests")["agent"] == "opencode"
+
+    def test_an_effort_the_other_computer_does_not_take_is_left_out(
+        self, run: Run, server: FakeServer, tmp_path: Path, capsys
+    ) -> None:
+        server.runs_on(agent="codex", model="gpt-6-astra", reasoning_effort="max")
+        server.replies["GET", "/agent-models"] = {
+            "agent_models": {"codex": [{"id": "gpt-6-astra", "efforts": ["low"]}]}
+        }
+
+        assert run("start", "--dir", str(tmp_path)) == 0
+
+        config = server.body("/spawn-requests")["metadata"]
+        assert config["model"] == "gpt-6-astra"
+        assert "reasoning_effort" not in config
+        assert "doesn't take this session's effort 'max'" in capsys.readouterr().err
+
+    @pytest.mark.parametrize(
+        ("runs_as", "model", "effort"),
+        [("p-1", "claude-sonnet-5-6", "low"), ("p-2", "claude-opus-5-6", "max")],
+    )
+    def test_a_saved_agent_brings_its_own_settings_except_to_itself(
+        self,
+        run: Run,
+        server: FakeServer,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        runs_as: str,
+        model: str,
+        effort: str,
+    ) -> None:
+        scout = {
+            "id": "p-1",
+            "agent": "claude",
+            "config": {
+                "model": "claude-opus-5-6",
+                "thinking_effort": "max",
+                "permission_mode": "plan",
+            },
+        }
+        monkeypatch.setattr(
+            "vicoa.commands.agent.resolve_profile_by_name", lambda *_: scout
+        )
+        server.runs_on(agent="claude", model="claude-sonnet-5-6", thinking_effort="low")
+        server.replies["GET", f"/agent-instances/{OWN}"]["agent_profile_id"] = runs_as
+
+        run("start", "--dir", str(tmp_path), "--agent-profile", "Scout")
+
+        config = server.body("/spawn-requests")["metadata"]
+        assert (config["model"], config["thinking_effort"]) == (model, effort)
+        assert config["permission_mode"] == "plan"
+
+    @pytest.mark.parametrize(
+        ("usual", "flags", "starts_on", "says"),
+        [
+            ("m-2", [], "m-1", "Scout usually runs on studio."),
+            ("m-2", ["--machine", "studio"], "m-2", None),
+            ("m-2", ["--machine", "desk"], "m-1", None),
+            ("m-1", [], "m-1", None),
+            ("m-removed", [], "m-1", None),
+            (None, [], "m-1", None),
+        ],
+    )
+    def test_a_saved_agent_starts_here_and_says_where_it_usually_runs(
+        self,
+        run: Run,
+        server: FakeServer,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys,
+        usual: str | None,
+        flags: list[str],
+        starts_on: str,
+        says: str | None,
+    ) -> None:
+        scout = {
+            "id": "p-1",
+            "name": "Scout",
+            "agent": "claude",
+            "config": {},
+            "default_machine_id": usual,
+        }
+        monkeypatch.setattr(
+            "vicoa.commands.agent.resolve_profile_by_name", lambda *_: scout
+        )
+        studio = {**MACHINE, "machine_id": "m-2", "display_name": "studio"}
+        server.replies["GET", "/machines"] = {"machines": [MACHINE, studio]}
+
+        run("start", "--dir", str(tmp_path), "--agent-profile", "Scout", *flags)
+
+        assert server.body(f"/machines/{starts_on}/spawn-requests")
+        said = capsys.readouterr().err
+        assert says in said if says else "usually runs on" not in said
 
     def test_prompt_from_standard_input(
         self,

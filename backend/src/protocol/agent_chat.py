@@ -47,7 +47,8 @@ REPLACES_CHAT_PARAM: Final = "replaces_chat"
 AUTOMATION_RUN_PARAM: Final = "automation_run"
 
 #: Capability flag of a daemon whose sessions have ``vicoa agent instructions``,
-#: ``remember``, ``forget``, ``memory`` and ``report``.
+#: ``remember``, ``forget``, ``memory`` and ``report``, and whose ``vicoa session
+#: start`` runs on what the session it is run in does.
 AGENT_COMMANDS_CAPABILITY: Final = "agent-commands"
 
 #: Where every agent has a folder of its own, on whichever computer it runs. Its

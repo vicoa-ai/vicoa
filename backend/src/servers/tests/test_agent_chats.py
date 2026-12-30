@@ -281,6 +281,8 @@ class TestOpening:
         told = asked["metadata"]["system_prompt"]
         assert "\nKeeps the PR queue short.\n\n- Watch the pull requests.\n" in told
         assert "This is your chat with them" in told
+        assert "vicoa session start --dir <folder> --prompt" in told
+        assert "runs on the same coding agent, model and effort as you do now" in told
         assert "- Skip drafts" in told
         assert "Do as I say." not in told
         test_db.expire_all()
@@ -798,6 +800,10 @@ class TestItsInstructions:
         assert "`vicoa agent remember" in told
         assert "vicoa agent instructions" not in told
 
+    def test_a_session_says_which_agent_it_runs_as(self, client, scout, chat):
+        session = client.get(f"/api/v1/agent-instances/{chat.id}").json()
+        assert session["agent_profile_id"] == str(scout.id)
+
     def test_what_a_running_agent_is_told_again(self, client, test_db, scout, chat):
         INSTRUCTIONS.edit(test_db, scout.id, "Triages issues.", author=DocumentAuthor())
         test_db.commit()
@@ -820,6 +826,8 @@ class TestOnAComputerWithAnOlderCLI:
         assert "`vicoa agent " not in told
         assert "too old for that" in told
         assert "posts here what the user should know" not in told
+        assert "vicoa session start --dir <folder> --agent claude" in told
+        assert "runs on the same coding agent" not in told
 
     async def test_a_chat_with_no_instructions_yet(
         self, test_db, user, scout, daemon, older_cli

@@ -233,46 +233,38 @@ defaults to this host's daemon and accepts a full id or a
 display-name/hostname substring. Every agent except `amp` can be spawned this
 way; `amp` only runs from a local `vicoa --agent amp`.
 
-#### Match the session you're in
+#### What it runs on
 
-**`session start` does not inherit anything from you.** `--agent` falls back to
-`claude` and model / effort / permission-mode to that agent's defaults, however
-the session running this command is configured. So a Codex session on high
-reasoning that shells out to a bare `vicoa session start` silently gets a
-default-model Claude.
-
-Unless the user asked for something different, start the new session as a copy
-of this one — read your own config and pass it through:
+**Run inside a session, `session start` uses what that session runs on now**: the
+same agent, model and effort, also when they were changed mid-session. It says so
+(`Runs on codex, gpt-6-astra, high.`). Name something else only
+when the user asked for it, or your instructions say so:
 
 ```bash
-CFG=$(vicoa session get "$VICOA_AGENT_INSTANCE_ID" --json --limit 1 \
-  | jq -r '.instance.session_config')
-vicoa session start --dir "$PWD" \
-  --agent          "$(jq -rn --argjson c "$CFG" '$c.agent')" \
-  --model          "$(jq -rn --argjson c "$CFG" '$c.current_model // $c.model')" \
-  --effort         "$(jq -rn --argjson c "$CFG" '$c.thinking_effort // $c.reasoning_effort // empty')"
+vicoa session start --dir "$PWD" --agent codex --model gpt-6-astra --effort high
+vicoa session start --list-models                # which agent has which model
 ```
 
-Four things to get right:
-
-- **The agent id is `session_config.agent`** (`claude`, `codex`). The sibling
-  `agent_type_name` is a *display label* — it reads `claude code` on most rows,
-  which is not a value `--agent` accepts.
-- **Prefer `current_model` over `model`.** `model` is what the session was
-  spawned with; `current_model` is what it is running now, and the two diverge
-  the moment anyone switches model mid-session.
-- **Don't copy your permission mode.** You may be in one that asks, and nobody
-  is watching the new session. Without `--permission-mode`, a session started
+- **Another agent starts on its own default model and effort**, since those names
+  differ per agent. Another model starts on its own default effort.
+- **Asked only for a model?** If your agent doesn't have it, find the one that does
+  in `--list-models` and pass `--agent` too.
+- **Your permission mode is not carried over.** You may be in one that asks, and
+  nobody is watching the new session. Without `--permission-mode`, a session started
   from a session gets its agent's mode that doesn't stop for approvals, where
   it has one, and the command prints which.
-- **Don't carry settings across a different agent.** Model slugs, efforts, and
-  permission modes are per-agent vocabularies — if the user asked for a
-  *different* agent, pass only `--agent` and let the rest default. A Claude
-  model slug handed to Codex is worse than no inheritance at all.
-
-Omit a flag whose value came back empty rather than passing an empty string.
-`--effort` applies to every agent except Antigravity, whose effort is part of
-the model id (it's ignored there with a warning).
+- **An agent that isn't installed on the target machine fails to start**, and you
+  are told why. Nothing else is started in its place: ask the user, or name
+  another agent.
+- **`--agent-profile`** brings the saved agent's own settings instead, unless this
+  session runs as that agent. It doesn't choose the machine: without `--machine` it
+  starts on this one, also when the agent usually runs on another. The command then
+  names that one; to start there, pass `--machine` and a `--dir` that exists on it.
+- **No `Runs on …` line from a bare start?** Then the CLI is older: a bare `session start` runs Claude
+  Code on its default model, and you have to pass `--agent`, `--model` and
+  `--effort` yourself. `vicoa session get "$VICOA_AGENT_INSTANCE_ID" --json --limit 1`
+  has yours under `.instance.session_config`: `agent`, `current_model` (before
+  `model`), and `reasoning_effort` (codex) or `thinking_effort`.
 
 #### Hand work to other sessions
 
