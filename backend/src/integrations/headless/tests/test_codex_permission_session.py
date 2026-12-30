@@ -226,6 +226,32 @@ async def test_questions_are_asked_one_at_a_time() -> None:
     await _with_session(scenario, handlers=_handlers())
 
 
+async def test_an_agent_keeps_its_own_notes_without_asking() -> None:
+    remember = """/bin/zsh -lc 'vicoa agent remember "Likes tea"'"""
+
+    async def scenario(codex, session, client) -> None:
+        turn = await _open_turn(codex, session)
+        _run_command(codex, "a", remember)
+        await _wait_until(lambda: "a" in codex.replies)
+        assert codex.replies["a"] == {"decision": "accept"}
+        assert _texts(client) == []
+
+        codex.request(
+            "b",
+            "item/commandExecution/requestApproval",
+            threadId=THREAD,
+            turnId="turn-1",
+            command=remember,
+            networkApprovalContext={"host": "example.com"},
+        )
+        await _wait_until(lambda: len(_texts(client)) == 1)
+        await session.take_answer("Decline")
+        codex.turn_completed("turn-1")
+        await turn
+
+    await _with_session(scenario, handlers=_handlers())
+
+
 async def test_typing_instead_declines_and_goes_into_the_turn() -> None:
     async def scenario(codex, session, client) -> None:
         turn = await _open_turn(codex, session)

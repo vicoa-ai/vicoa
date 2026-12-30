@@ -58,6 +58,8 @@ export type InstanceBody = {
   project_id?: string | null;
   /** The task it works on. Absent from an older server. */
   task_id?: string | null;
+  /** The saved agent it runs as. Absent from an older server. */
+  agent_profile_id?: string | null;
   home_dir: string | null;
   started_at: string | null;
   ended_at: string | null;

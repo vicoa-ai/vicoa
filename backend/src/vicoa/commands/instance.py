@@ -1409,9 +1409,16 @@ def _fetch_machine_models(args, api_key: str, machine_id: str) -> Optional[dict]
 
 
 def _check_effort_on_machine(
-    args, api_key: str, machine: dict, agent: str, meta: dict
+    args,
+    api_key: str,
+    machine: dict,
+    agent: str,
+    meta: dict,
+    *,
+    asked_for: bool = True,
 ) -> None:
-    """Refuse an effort the machine's CLI doesn't list for the chosen model.
+    """Refuse an effort the machine's CLI doesn't list for the chosen model, or
+    leave it out when it wasn't ``asked_for`` but taken from this session.
 
     The model is ``--model``, or the agent's own default when none was given.
     Only checked when the machine reported that model with its efforts; with
@@ -1441,6 +1448,14 @@ def _check_effort_on_machine(
         return
     which = f"'{entry['id']}'" if model else f"The default model ('{entry['id']}')"
     where = _machine_label(machine)
+    if not asked_for:
+        del meta[key]
+        print(
+            f"{which} on {where} doesn't take this session's effort '{effort}', "
+            "so it starts on its default.",
+            file=sys.stderr,
+        )
+        return
     if efforts:
         print(
             f"{which} on {where} doesn't take effort '{effort}'. "
@@ -1543,8 +1558,6 @@ def _apply_profile_defaults(args, profile: dict) -> None:
     # refused, rather than started with more freedom than the profile gives.
     if not getattr(args, "permission_mode", None) and config.get("permission_mode"):
         args.permission_mode = config["permission_mode"]
-    if not getattr(args, "machine", None) and profile.get("default_machine_id"):
-        args.machine = profile["default_machine_id"]
     if args.agent != profile.get("agent"):
         return
     if not getattr(args, "model", None) and config.get("model"):
@@ -1556,8 +1569,88 @@ def _apply_profile_defaults(args, profile: dict) -> None:
         args.opencode_mode = config["opencode_mode"]
 
 
-def _validate_and_build_metadata(args, agent: str) -> dict:
+def _say_where_it_usually_runs(
+    args, api_key: str, profile: dict, machine_id: str
+) -> None:
+    """Name the saved agent's default computer when the session starts elsewhere.
+
+    It isn't used by itself: ``--dir`` is a folder on the computer the command
+    runs on, and a daemon creates a start folder it doesn't have.
+    """
+    usual_id = profile.get("default_machine_id")
+    if not usual_id or usual_id == machine_id:
+        return
+    for m in _fetch_machines(args, api_key):
+        if str(m.get("machine_id")) == usual_id:
+            print(
+                f"{profile['name']} usually runs on {_machine_label(m)}. To start it "
+                "there, pass --machine and a --dir on that computer.",
+                file=sys.stderr,
+            )
+            return
+
+
+def _take_own_settings(
+    args, api_key: str, own_id: str, profile: Optional[dict]
+) -> frozenset[str]:
+    """Fill unset flags with what this session runs on now, and return which.
+
+    Its model goes to the same agent only, and its effort to the same model only.
+    A saved agent brings settings of its own, unless this session runs as it: then
+    what was picked in this session since wins over what is saved.
+    """
+    from vicoa.commands.session_started import runs_on
+
+    if args.agent and args.model:
+        return frozenset()
+    try:
+        session = request(
+            args,
+            api_key,
+            "GET",
+            f"/api/v1/agent-instances/{own_id}",
+            raise_on_error=True,
+        )
+    except RequestError as exc:
+        # The command may go to another server or account than this session is on.
+        if exc.status_code == 404:
+            return frozenset()
+        print(f"Error: {exc}", file=sys.stderr)
+        sys.exit(1)
+    own = runs_on(session)
+    if own is None or (
+        profile is not None and own.agent_profile_id != str(profile["id"])
+    ):
+        return frozenset()
+    taken: set[str] = set()
+    if not args.agent:
+        args.agent = own.agent
+        taken.add("agent")
+    if args.agent == own.agent and not args.model and own.model:
+        args.model = own.model
+        taken.add("model")
+        if not args.effort and own.effort:
+            args.effort = own.effort
+            taken.add("effort")
+    if taken:
+        settings = ", ".join(
+            value for value in (args.agent, args.model, args.effort) if value
+        )
+        print(
+            f"Runs on {settings}. What you didn't name is this session's; pass "
+            "--agent, --model or --effort to choose.",
+            file=sys.stderr,
+        )
+    return frozenset(taken)
+
+
+def _validate_and_build_metadata(
+    args, agent: str, taken: frozenset[str] = frozenset()
+) -> dict:
     """Validate the picked config against the catalog and build spawn metadata.
+
+    What was ``taken`` from this session (``_take_own_settings``) is in use
+    already, so the catalog needn't know it: an agent the user added, say.
 
     Mirrors the web's ``toSpawnMetadata`` (apps/web/lib/agent-catalog.ts): the
     daemon's ``_extract_*`` helpers read these exact keys when building the
@@ -1569,6 +1662,8 @@ def _validate_and_build_metadata(args, agent: str) -> dict:
 
     catalog, permission_modes = _load_agent_catalog()
     entry = _agent_entry(catalog, agent)
+    if entry is None and "agent" in taken:
+        entry = {}
     if entry is None:
         known = ", ".join(a["id"] for a in catalog.get("agents", []))
         print(f"Unknown agent '{agent}'. Known agents: {known}.", file=sys.stderr)
@@ -1580,7 +1675,7 @@ def _validate_and_build_metadata(args, agent: str) -> dict:
     opencode_mode = getattr(args, "opencode_mode", None)
 
     # Soft-validate the model against the static catalog.
-    if model:
+    if model and "model" not in taken:
         known_models = {m["id"] for m in entry.get("models") or []}
         if known_models and model not in known_models:
             print(
@@ -1766,6 +1861,11 @@ def _cmd_start(args, api_key: str) -> int:
         from vicoa.commands.agent import resolve_profile_by_name
 
         profile = resolve_profile_by_name(args, api_key, args.agent_profile)
+    own_id = _own_session_id()
+    taken = (
+        _take_own_settings(args, api_key, own_id, profile) if own_id else frozenset()
+    )
+    if profile is not None:
         _apply_profile_defaults(args, profile)
 
     from vicoa.commands.session_message import read_text
@@ -1776,7 +1876,7 @@ def _cmd_start(args, api_key: str) -> int:
     )
 
     agent = (getattr(args, "agent", None) or "claude").strip().lower()
-    starter_id = None if getattr(args, "detached", False) else _own_session_id()
+    starter_id = None if getattr(args, "detached", False) else own_id
     if starter_id is not None and not getattr(args, "permission_mode", None):
         args.permission_mode = UNATTENDED_PERMISSION_MODES.get(agent)
         if args.permission_mode:
@@ -1785,11 +1885,15 @@ def _cmd_start(args, api_key: str) -> int:
                 "for approvals. Pass --permission-mode to choose another.",
                 file=sys.stderr,
             )
-    metadata = _validate_and_build_metadata(args, agent)
+    metadata = _validate_and_build_metadata(args, agent, taken)
 
     machine = _select_machine(args, api_key, machine_ref)
     machine_id = str(machine["machine_id"])
-    _check_effort_on_machine(args, api_key, machine, agent, metadata)
+    if profile is not None and not machine_ref:
+        _say_where_it_usually_runs(args, api_key, profile, machine_id)
+    _check_effort_on_machine(
+        args, api_key, machine, agent, metadata, asked_for="effort" not in taken
+    )
 
     worktree = getattr(args, "worktree", None)
     if worktree is not None:

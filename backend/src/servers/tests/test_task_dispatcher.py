@@ -15,6 +15,7 @@ import pytest
 from servers.scheduler import task_dispatcher
 from servers.scheduler.dispatch import DispatchResult
 from shared.database import Project, Task, TaskDispatch
+from shared.database.agent_chats import ensure_chat
 from shared.database.agent_profile_models import AgentProfile
 from shared.database.enums import AgentStatus
 from shared.database.models import AgentInstance, AgentType, Machine, User
@@ -435,7 +436,6 @@ async def test_the_spawned_session_is_linked_to_task_and_agent(
         message_prompt="",
         session_config={},
         system_prompt="",
-        spawn_system_prompt="",
         spawns=[],
         placement_problem=None,
         title="",
@@ -609,6 +609,40 @@ async def test_unresumable_session_restarts_in_its_worktree_then_the_project(
     assert _reload(test_db, row).state == "started"
 
 
+async def test_only_a_computer_that_has_the_agents_commands_is_told_of_them(
+    test_db, harness, user, machine, task, profile, monkeypatch
+):
+    """The task's worktree is on an older computer, its project on this one."""
+    machine.machine_metadata = {"capabilities": ["agent-commands"]}
+    older = Machine(
+        id=uuid4(), user_id=user.id, last_heartbeat_at=datetime.now(timezone.utc)
+    )
+    test_db.add(older)
+    test_db.commit()
+    flaky = FlakySpawn()
+    flaky.deliver_result = DispatchResult(status="failed", detail="no transcript")
+    monkeypatch.setattr(task_dispatcher, "dispatch_automation", flaky.spawn)
+    monkeypatch.setattr(task_dispatcher, "deliver_to_session", flaky.deliver)
+    _session(
+        test_db,
+        user,
+        older,
+        task,
+        profile,
+        status=AgentStatus.COMPLETED,
+        worktree="vic-7-flaky",
+    )
+    _queue(test_db, task, profile)
+    await task_dispatcher.TaskDispatcher().sweep_once()
+
+    [resumed] = flaky.deliveries
+    assert "vicoa agent" not in resumed["system_prompt"]
+    assert [
+        (spawn["machine_id"], "`vicoa agent remember" in spawn["system_prompt"])
+        for spawn in flaky.spawns
+    ] == [(older.id, False), (machine.id, True)]
+
+
 async def test_resuming_a_session_a_person_started_leaves_out_the_worktree_rule(
     test_db, harness, user, machine, task, profile
 ):
@@ -735,3 +769,18 @@ def test_resolve_worktree_spawn_passes_on_suffix_if_taken():
         "/repo",
         {"new": True, "name": "mine"},
     )
+
+
+async def test_a_paused_agents_tasks_wait(
+    test_db, harness, task, profile, machine, user
+):
+    _, recorder = harness
+    ensure_chat(test_db, user.id, profile).paused_at = datetime.now(timezone.utc)
+    row = _queue(test_db, task, profile)
+
+    await task_dispatcher.TaskDispatcher().sweep_once()
+
+    assert recorder.spawns == []
+    waiting = _reload(test_db, row)
+    assert (waiting.state, waiting.detail) == ("queued", "waiting: Claude is paused")
+    assert waiting.next_attempt_at > datetime.now(timezone.utc)

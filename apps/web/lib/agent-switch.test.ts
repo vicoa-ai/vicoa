@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentCatalog, CatalogAgent } from '@/lib/agent-catalog';
-import { pickForOtherAgent, pickForRunningAgent, settingsForAgent, withModeOf } from './agent-switch';
+import { configAfterPick, pickForOtherAgent, pickForRunningAgent, settingsForAgent, withModeOf } from './agent-switch';
 
 const codex: CatalogAgent = {
   id: 'codex',
@@ -95,5 +95,26 @@ describe('withModeOf', () => {
 
   it('leaves an agent it does not know alone', () => {
     expect(withModeOf({ agent: 'other' }, { agent: 'claude', permission_mode: 'plan' }, both)).toEqual({ agent: 'other' });
+  });
+});
+
+describe('configAfterPick', () => {
+  const running = { agent: 'codex', model: 'gpt', reasoning_effort: 'high', permission_mode: 'ask' };
+
+  it('changes only what was picked', () => {
+    const options = { catalog, lastUsed: { codex: { agent: 'codex', model: 'gpt-mini' } } };
+    expect(configAfterPick(running, { agentId: 'codex', effort: 'low' }, options)).toEqual({
+      ...running,
+      reasoning_effort: 'low',
+    });
+    expect(configAfterPick(running, { agentId: 'codex', effort: '' }, options).reasoning_effort).toBeUndefined();
+  });
+
+  it('starts another agent as it was last used, and no freer than before', () => {
+    const lastUsed = { codex: { agent: 'codex', model: 'gpt-mini', permission_mode: 'bypassPermissions' } };
+    const claude = { agent: 'claude', model: 'opus', permission_mode: 'default' };
+    const next = configAfterPick(claude, { agentId: 'codex' }, { catalog, lastUsed });
+    expect(next).toEqual({ agent: 'codex', model: 'gpt-mini', permission_mode: 'ask' });
+    expect(configAfterPick(claude, { agentId: 'codex', model: 'gpt' }, { catalog, lastUsed }).model).toBe('gpt');
   });
 });

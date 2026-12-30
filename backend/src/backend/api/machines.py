@@ -12,6 +12,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from protocol.agent_models import visible_entries
+from shared.agent_instructions import agent_instructions
 from shared.database import (
     Machine,
     MachineAgentModels,
@@ -320,8 +321,10 @@ def create_spawn_request_endpoint(
     # Always server-set: drop anything the client sent under this key so a stale
     # or hand-crafted value can't outlive the profile it came from.
     request_metadata.pop("system_prompt", None)
-    if profile is not None and (profile.system_prompt or "").strip():
-        request_metadata["system_prompt"] = profile.system_prompt
+    if profile is not None:
+        request_metadata["system_prompt"] = agent_instructions(
+            db, current_user.id, profile, machine_id=machine.id
+        )
 
     # Shared with the agent-facing twin in `servers.api.routers` so the two
     # cannot drift again — that drift is what left CLI/agent-started sessions

@@ -13,6 +13,7 @@ import {
 } from 'react';
 import { useRouter } from 'next/navigation';
 import {
+  Bot,
   ChevronDown,
   Clock,
   FileDiff,
@@ -50,6 +51,7 @@ import { IconSwap } from '@/components/ui/icon-swap';
 import { useChanged } from '@/lib/hooks/use-changed';
 import { useFadeOnChange } from '@/lib/hooks/use-fade-on-change';
 import { useLayoutHold } from '@/lib/hooks/use-layout-hold';
+import { isAgentWorkspace } from '@/lib/agent-chat-paths';
 import { DRAG_REGION, NO_DRAG } from '@/lib/app-region';
 import type { AgentInstanceResponse } from '@/lib/backend-api';
 import { focusPage } from '@/lib/browser/pages';
@@ -67,7 +69,6 @@ import {
   isChatRef,
   isSideGroup,
   openInGroup,
-  openNewChat,
   pinTab,
   resizeSplit,
   setMaximized,
@@ -98,6 +99,7 @@ import { NarrowOverlay } from './narrow-overlay';
 import { ResizeHandle } from './resize-handle';
 import { readPanes, slidePanes, type PaneSizes } from './slide-panes';
 import { bodyKey, tabKind } from './tab-kinds';
+import { useWorkspaceAgent } from './use-workspace-agent';
 import { useWorkspaceSession } from './use-workspace-session';
 import { useWorkspaceWidth } from './use-workspace-width';
 import { BodyCoveredProvider, GroupIdProvider, useWorkspace } from './workspace-context';
@@ -623,10 +625,12 @@ export function SidePanelButton({ shown, onToggle }: { shown: boolean; onToggle:
   );
 }
 
-/** A chat-only workspace has a side panel only once a link opened one. */
+/** A chat-only workspace has a side panel only once a link opened one, unless it
+ *  is an agent's. */
 function useSideToggleOffered(): boolean {
   const ws = useWorkspace();
-  return ws.identity.hasFolder || sideGroups(ws.layout.root).length > 0;
+  const { agent } = useWorkspaceAgent();
+  return ws.identity.hasFolder || agent !== null || sideGroups(ws.layout.root).length > 0;
 }
 
 function SidePanelToggle() {
@@ -811,6 +815,7 @@ function useOpeners(group: Group) {
   const ws = useWorkspace();
   const session = useWorkspaceSession();
   const target = useNewChatTarget();
+  const { agent } = useWorkspaceAgent();
   // What the + menu (or an empty side group's tiles) opens shows in this
   // group, the strip it was asked from.
   const open = (ref: TabRef) => ws.update((l) => openInGroup(l, ref, group.id));
@@ -819,22 +824,43 @@ function useOpeners(group: Group) {
     canUseTerminal: ws.canUseTerminal,
     canUseBrowser: ws.canUseBrowser,
     linkedTaskId: session?.task_id ?? null,
-    newChat: ws.chats && target ? () => ws.update((l) => openNewChat(l, group.id, { here: true })) : null,
+    newChat: ws.chats && target ? () => ws.newChat(group.id, { here: true }) : null,
     openChanges: () => open({ kind: 'changes' }),
     openFiles: () => open({ kind: 'files' }),
     openTasks: () => open({ kind: 'tasks' }),
     openHistory: () => open({ kind: 'history' }),
+    openAgent: agent ? () => open({ kind: 'agent', agentProfileId: agent.id }) : null,
     openTerminal: () => ws.newTerminal(group.id, { here: true }),
     openBrowser: () => ws.newBrowser(group.id, { here: true }),
     openTask: (taskId: string) => open({ kind: 'task', taskId }),
   };
 }
 
+const PLUS_BUTTON =
+  'ml-0.5 inline-flex h-7 w-7 flex-shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground';
+
 function PlusMenu({ group }: { group: Group }) {
   const ws = useWorkspace();
   const o = useOpeners(group);
   // Someone else's session: nothing of the owner's to open here.
   if (!ws.isOwner) return null;
+  // An agent's chat has the middle to itself: what "+" adds goes beside it, and
+  // the side panel's own "+" has the rest.
+  if (isAgentWorkspace(ws.identity) && !isSideGroup(group)) {
+    return (
+      <button
+        type="button"
+        aria-label="New chat"
+        title="New chat"
+        data-flip="+"
+        style={NO_DRAG}
+        onClick={() => ws.newChat(group.id)}
+        className={PLUS_BUTTON}
+      >
+        <Plus className="h-3.5 w-3.5" />
+      </button>
+    );
+  }
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -844,7 +870,7 @@ function PlusMenu({ group }: { group: Group }) {
           title="Open a tab"
           data-flip="+"
           style={NO_DRAG}
-          className="ml-0.5 inline-flex h-7 w-7 flex-shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
+          className={PLUS_BUTTON}
         >
           <Plus className="h-3.5 w-3.5" />
         </button>
@@ -856,6 +882,12 @@ function PlusMenu({ group }: { group: Group }) {
             <MessageCircle className="h-4 w-4 text-muted-foreground" />
             Chat
             <ShortcutKeys id="chat-new" />
+          </DropdownMenuItem>
+        )}
+        {o.openAgent && (
+          <DropdownMenuItem className="cursor-pointer gap-2" onSelect={o.openAgent}>
+            <Bot className="h-4 w-4 text-muted-foreground" />
+            Agent
           </DropdownMenuItem>
         )}
         {o.folder && (
@@ -1032,6 +1064,7 @@ function EmptySideGroup({ group }: { group: Group }) {
   if (!ws.isOwner) return null;
   const tiles = [
     o.newChat && <OpenTile key="chat" icon={<MessageCircle />} label="Chat" onClick={o.newChat} />,
+    o.openAgent && <OpenTile key="agent" icon={<Bot />} label="Agent" onClick={o.openAgent} />,
     o.folder && <OpenTile key="files" icon={<FilesIcon />} label="Files" onClick={o.openFiles} />,
     o.canUseTerminal && <OpenTile key="terminal" icon={<TerminalIcon />} label="Terminal" onClick={o.openTerminal} />,
     o.canUseBrowser && <OpenTile key="browser" icon={<Globe />} label="Browser" onClick={o.openBrowser} />,

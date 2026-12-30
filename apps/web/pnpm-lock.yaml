@@ -218,6 +218,9 @@ importers:
       react:
         specifier: 19.1.0
         version: 19.1.0
+      react-colorful:
+        specifier: 5.9.0
+        version: 5.9.0(react-dom@19.1.0(react@19.1.0))(react@19.1.0)
       react-day-picker:
         specifier: ^10.0.1
         version: 10.0.1(@types/react@19.1.4)(react@19.1.0)
@@ -3581,6 +3584,12 @@ packages:
         optional: true
       '@types/react-dom':
         optional: true
+
+  react-colorful@5.9.0:
+    resolution: {integrity: sha512-EAAw6DWt6ZbF+s2xZThTOce1KFvr6tKHoQ7UA1WmJmlfISWYPtOnwqteYRYxY1p8gEb11ieM40/mqArDSk8SPQ==}
+    peerDependencies:
+      react: '>=16.8.0'
+      react-dom: '>=16.8.0'
 
   react-day-picker@10.0.1:
     resolution: {integrity: sha512-eNh6BlwcYInWaJtRv18mXQ06Ys/H6rdTZAnTaSdOYJuTpwP1JMCHNd1FDRadA+gbeinq+psdULN5Xnowy9mV8w==}
@@ -7741,6 +7750,11 @@ snapshots:
     optionalDependencies:
       '@types/react': 19.1.4
       '@types/react-dom': 19.1.5(@types/react@19.1.4)
+
+  react-colorful@5.9.0(react-dom@19.1.0(react@19.1.0))(react@19.1.0):
+    dependencies:
+      react: 19.1.0
+      react-dom: 19.1.0(react@19.1.0)
 
   react-day-picker@10.0.1(@types/react@19.1.4)(react@19.1.0):
     dependencies:

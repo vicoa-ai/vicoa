@@ -13,6 +13,8 @@ server-side, and it is server-generated and globally unique.
 import asyncio
 from uuid import uuid4
 
+from protocol.agent_ask import ASK_METHOD, TIMEOUT_SECONDS
+
 from .connection_manager import Connection
 
 DEFAULT_TIMEOUT = 30.0
@@ -20,7 +22,10 @@ DEFAULT_TIMEOUT = 30.0
 #: Methods that legitimately run longer than the default. An import reads a
 #: whole transcript (Codex through a fresh app-server) and posts it, which for
 #: a session of thousands of messages can take more than 30 s.
-_METHOD_TIMEOUTS: dict[str, float] = {"import-local-session": 120.0}
+_METHOD_TIMEOUTS: dict[str, float] = {
+    "import-local-session": 120.0,
+    ASK_METHOD: TIMEOUT_SECONDS + 30.0,
+}
 
 
 def timeout_for(method: str) -> float:
@@ -70,6 +75,11 @@ class RpcRouter:
         """The daemon currently serving `method` for `(user_id, machine_id)`,
         for pushing a frame to it outside a call (see `servers.worktree_naming`)."""
         return self._handlers.get((user_id, machine_id, method))
+
+    def machines_serving(self, method: str) -> set[str]:
+        return {
+            machine_id for _, machine_id, served in self._handlers if served == method
+        }
 
     def unregister(self, daemon: Connection) -> None:
         """Drop a disconnected daemon's handlers and fail its in-flight calls."""

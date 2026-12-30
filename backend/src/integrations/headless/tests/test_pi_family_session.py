@@ -588,3 +588,21 @@ async def test_the_subagent_event_firehose_is_dropped():
         {"type": "subagent_event", "payload": {"id": "d", "event": {"type": "x"}}}
     )
     assert client.rows == []
+
+
+async def test_only_a_compaction_that_happened_is_passed_on():
+    compactions: list[bool] = []
+    session, transport, _client = make_session(
+        on_compacted=lambda: compactions.append(True)
+    )
+    await start_and_report(session)
+
+    for frame in (
+        {"type": "compaction_end", "aborted": True},
+        {"type": "auto_compaction_end", "skipped": True},
+        {"type": "compaction_end", "errorMessage": "too short"},
+        {"type": "auto_compaction_end"},
+    ):
+        await transport.emit(frame)
+
+    assert compactions == [True]

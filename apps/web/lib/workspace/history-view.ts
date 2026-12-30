@@ -1,12 +1,16 @@
 import { useCallback, useState } from 'react';
 import type { HistoryShow } from '@/lib/session-history';
+import { tabRequest } from '@/lib/workspace/tab-request';
+
+/** One of the coding agents, or one of the user's own. */
+export type HistoryAgent = { id: string; serverNames: string[] } | { profileId: string };
 
 export interface HistoryView {
   /** Holds while the workspace stays on `workspaceProjectId`; a null
    *  `projectId` is every project. */
   pickedProject: { workspaceProjectId: string | null; projectId: string | null } | null;
   show: HistoryShow;
-  agent: { id: string; serverNames: string[] } | null;
+  agent: HistoryAgent | null;
   search: string;
 }
 
@@ -16,7 +20,15 @@ const DEFAULT_VIEW: HistoryView = { pickedProject: null, show: 'all', agent: nul
 const views = new Map<string, HistoryView>();
 const scrollTops = new Map<string, number>();
 
-export function useHistoryView(tabId: string): [HistoryView, (patch: Partial<HistoryView>) => void] {
+const { ask, useTake } = tabRequest<Partial<HistoryView>>();
+
+/** What the History tab shows next: the one on screen, or the one about to open. */
+export const askHistoryFor: (view: Partial<HistoryView>) => void = ask;
+
+export function useHistoryView(
+  tabId: string,
+  workspaceProjectId: string | null,
+): [HistoryView, (patch: Partial<HistoryView>) => void] {
   const [view, setView] = useState(() => views.get(tabId) ?? DEFAULT_VIEW);
   const update = useCallback(
     (patch: Partial<HistoryView>) => {
@@ -26,6 +38,13 @@ export function useHistoryView(tabId: string): [HistoryView, (patch: Partial<His
       setView(next);
     },
     [tabId],
+  );
+  useTake(
+    useCallback(
+      (asked: Partial<HistoryView>) =>
+        update({ ...DEFAULT_VIEW, pickedProject: { workspaceProjectId, projectId: null }, ...asked }),
+      [update, workspaceProjectId],
+    ),
   );
   return [view, update];
 }

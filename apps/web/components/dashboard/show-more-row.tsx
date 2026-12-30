@@ -1,0 +1,48 @@
+import type { ReactNode } from 'react';
+import { ChevronDown } from 'lucide-react';
+
+import { buttonVariants } from '@/components/ui/button';
+import { TextSwap } from '@/components/ui/swap';
+import { cn } from '@/lib/utils';
+
+/** What the rows above it look like, and the column their picture is in. */
+const ROWS = {
+  agent: { row: 'pl-3 pr-2 text-[0.8rem]', picture: 'mr-2 h-[22px] w-4' },
+  session: { row: 'px-2 text-xs', picture: 'mr-1 h-4 w-2.5' },
+} as const;
+
+export function ShowMoreRow({
+  under,
+  hiddenCount,
+  open,
+  onToggle,
+  children,
+}: {
+  under: keyof typeof ROWS;
+  hiddenCount: number;
+  open: boolean;
+  onToggle: () => void;
+  /** At the right end: what goes on in the hidden rows. */
+  children?: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-expanded={open}
+      className={cn(
+        buttonVariants({ variant: 'subtle' }),
+        'flex h-auto w-full justify-between gap-1 py-1.5 text-left font-normal text-muted-foreground',
+        ROWS[under].row,
+      )}
+    >
+      <span className="flex min-w-0 items-center">
+        <span className={cn('flex shrink-0 items-center justify-center', ROWS[under].picture)}>
+          <ChevronDown className={cn('size-3.5 transition-transform', open && 'rotate-180')} />
+        </span>
+        <TextSwap>{open ? 'Show less' : `${hiddenCount} more`}</TextSwap>
+      </span>
+      {children}
+    </button>
+  );
+}

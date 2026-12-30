@@ -5,11 +5,16 @@ import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { Loader2 } from 'lucide-react';
 import { newSessionParams, type NewSessionTarget } from '@/components/dashboard/new-session-button';
+import { AgentIntro } from '@/components/dashboard/agent-intro';
 import type { NewSessionEmbed, StartedIn } from '@/app/dashboard/sessions/new/new-session-view';
+import { isAgentWorkspace } from '@/lib/agent-chat-paths';
+import type { AgentProfile, MachineSummary } from '@/lib/backend-api';
 import { chatPlaceDraftKey, newChatDraftKey } from '@/lib/new-session-draft';
 import { canonicalPath } from '@/lib/project-paths';
+import { useMachines } from '@/lib/use-machines';
 import { activeTab, findGroup, startChat } from '@/lib/workspace/layout';
 import type { TabBodyProps } from './tab-kinds';
+import { useWorkspaceAgent } from './use-workspace-agent';
 import { useWorkspaceSession } from './use-workspace-session';
 import { useWorkspace } from './workspace-context';
 
@@ -61,6 +66,42 @@ export function useNewChatTarget(): NewSessionTarget | null {
  * new worktree's does: its setup commands run in its own workspace.
  */
 export function NewChatTabBody({ tab }: TabBodyProps) {
+  const { identity } = useWorkspace();
+  const forTask = tab.ref.kind === 'new-chat' && !!tab.ref.taskId;
+  if (isAgentWorkspace(identity) && !forTask) return <AgentChatTab tab={tab} />;
+  return <ProjectChatTab tab={tab} />;
+}
+
+/** One more session with the agent whose folder this is, in place of the
+ *  new-session composer: what it runs as and where is settled. */
+function AgentChatTab({ tab }: Pick<TabBodyProps, 'tab'>) {
+  const ws = useWorkspace();
+  const { agent, loaded } = useWorkspaceAgent();
+  const machine = useWorkspaceMachine();
+  if (!agent) return loaded ? <ProjectChatTab tab={tab} /> : <Loading />;
+  const group = findGroup(ws.layout.root, ws.layout.focusedGroupId);
+  return (
+    <AgentIntro
+      profile={agent}
+      {...machine}
+      beside={agent.home ?? ws.identity.cwd}
+      draftKey={newChatDraftKey(tab.ref.kind === 'new-chat' ? tab.ref.draftId : '')}
+      inUse={(group ? activeTab(group)?.id : null) === tab.id}
+      onStarted={(sessionId) => ws.update((layout) => startChat(layout, tab.id, sessionId))}
+    />
+  );
+}
+
+function useWorkspaceMachine(): { machine: MachineSummary | null; machinesLoaded: boolean } {
+  const { machineId } = useWorkspace().identity;
+  const { machines } = useMachines();
+  return {
+    machine: machines?.find((machine) => machine.machine_id === machineId) ?? null,
+    machinesLoaded: machines !== undefined,
+  };
+}
+
+function ProjectChatTab({ tab }: Pick<TabBodyProps, 'tab'>) {
   const ws = useWorkspace();
   const wsRef = useRef(ws);
   wsRef.current = ws;
@@ -115,6 +156,32 @@ export function NewChatTabBody({ tab }: TabBodyProps) {
 /** The composer for a workspace with no session left to offer: set to its
  *  folder, or to the last setup used when it has none. */
 export function ChatPlaceComposer({ focused }: { focused: boolean }) {
+  const { identity } = useWorkspace();
+  const { agent, loaded } = useWorkspaceAgent();
+  if (isAgentWorkspace(identity)) {
+    if (!loaded) return <Loading />;
+    if (agent) return <AgentChatPlace agent={agent} focused={focused} />;
+  }
+  return <ProjectChatPlace focused={focused} />;
+}
+
+function AgentChatPlace({ agent, focused }: { agent: AgentProfile; focused: boolean }) {
+  const { identity } = useWorkspace();
+  const router = useRouter();
+  const machine = useWorkspaceMachine();
+  return (
+    <AgentIntro
+      profile={agent}
+      {...machine}
+      beside={agent.chat_session_id ? (agent.home ?? identity.cwd) : null}
+      draftKey={chatPlaceDraftKey(identity.key)}
+      inUse={focused}
+      onStarted={(sessionId) => router.push(`/dashboard/sessions/${encodeURIComponent(sessionId)}`)}
+    />
+  );
+}
+
+function ProjectChatPlace({ focused }: { focused: boolean }) {
   const { identity } = useWorkspace();
   const router = useRouter();
   const target = useNewChatTarget();

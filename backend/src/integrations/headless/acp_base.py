@@ -59,6 +59,12 @@ from integrations.headless.agent_switch import (
     take_over_blocking,
     take_over_token,
 )
+from integrations.headless.chat_news import tell_news_blocking
+from integrations.headless.instructions_file import (
+    InstructionsFile,
+    write_instructions_file,
+)
+from integrations.headless.own_commands import is_own_upkeep
 from integrations.headless.run_with import RUN_WITH_SUPPORT, RunWith, RunWithInbox
 from integrations.headless.session_lifecycle import (
     WRAPPER_STOP_STATUSES,
@@ -81,6 +87,7 @@ from vicoa.attachments import (
 )
 from protocol.session_messages import has_session_header
 from protocol.system_prompt import format_prompt_prefix
+from vicoa.agent_homes import in_agent_home
 from vicoa.sdk.client import VicoaClient
 from vicoa.sdk.exceptions import AuthenticationError
 from vicoa.session_markers import clear_session_registered, mark_session_registered
@@ -111,9 +118,18 @@ CONTROL_JSON_PATTERN = re.compile(r'\{[^}]*"type"\s*:\s*"control"[^}]*\}')
 # How long a session_config PATCH waits for the bring-up ones still in flight
 # before sending anyway (see ``ACPWrapperBase._patch_session_config``).
 _BACKGROUND_CONFIG_PATCH_WAIT_SECONDS = 10.0
+
+# A conversation that takes up less than this much of what it did was compacted.
+_COMPACTED_TO = 0.6
 # How long an agent message waits for the POST that files a prewarmed session's
 # first prompt, so the reply is not filed above it (see ``_feed_adopted_prompt``).
 _ADOPTED_PROMPT_POST_WAIT_SECONDS = 15.0
+
+
+def _raw_command(tool_call: Dict[str, Any]) -> str:
+    raw_input = tool_call.get("rawInput")
+    command = raw_input.get("command") if isinstance(raw_input, dict) else None
+    return command if isinstance(command, str) else ""
 
 
 class ConversationRestoreTimeout(ACPError):
@@ -170,10 +186,10 @@ class ACPWrapperConfig(ABC):
     # in their own session history, since an unused prewarm must not; see
     # ``ACPWrapperBase._standby_bring_up``.
     standby_creates_session: bool = False
-    # Custom instructions from an agent profile. ACP agents are the
-    # PROMPT_PREFIX transport (protocol/system_prompt.py): ACP has no
-    # system-prompt slot in v1 or v2, so the text rides as a leading content
-    # block on EVERY turn. See _build_prompt_blocks.
+    # Custom instructions from an agent profile. ACP has no system-prompt slot in
+    # v1 or v2 (protocol/system_prompt.py): an agent that reads a file of ours
+    # gets them there, for the others they ride as a leading content block on
+    # EVERY turn. See _start_acp_client and _build_prompt_blocks.
     system_prompt: Optional[str] = None
 
     @abstractmethod
@@ -242,6 +258,9 @@ class ACPWrapperBase(ABC):
     # skipped then and sent once it registers (``_report_standby_session``).
     _standby_offline: bool = False
     _standby_session_created: bool = False
+    # Set while the agent has its instructions in its system prompt.
+    _instructions_file: Optional[InstructionsFile] = None
+    _context_used: Optional[int] = None
     # The first prompt a prewarmed session was adopted with, the thread that
     # POSTs it to the chat, and the id that POST returned: the server's echo of
     # that row is dropped by id, since the prompt already ran.
@@ -903,6 +922,17 @@ class ACPWrapperBase(ABC):
         """Start ACP client and connect to agent."""
         command = self.config.get_acp_command()
         env = self.config.get_acp_env()
+        try:
+            self._instructions_file = write_instructions_file(
+                self._session_config_agent_id(),
+                str(self.config.agent_instance_id),
+                self.config.system_prompt or "",
+                {**os.environ, **env},
+            )
+        except OSError as e:
+            self.log(f"[WARNING] No instructions file: {e}")
+        if self._instructions_file is not None:
+            env = {**env, **self._instructions_file.env}
 
         self.log(f"[ACP] Starting agent: {' '.join(command)}")
         self.log(f"[ACP] Project path: {self.config.project_path}")
@@ -956,6 +986,13 @@ class ACPWrapperBase(ABC):
                 self.negotiated_protocol_version = result.get("protocolVersion")
                 self.agent_capabilities = result.get("agentCapabilities") or {}
                 self.auth_methods = result.get("authMethods") or []
+                agent_info = result.get("agentInfo")
+                if (
+                    self._instructions_file is not None
+                    and not self._instructions_file.is_read_by(agent_info)
+                ):
+                    self.log(f"[ACP] {agent_info} reads no instructions file")
+                    self._drop_instructions_file()
                 self._supports_image_prompts = self._read_image_capability(
                     self.agent_capabilities
                 )
@@ -983,6 +1020,11 @@ class ACPWrapperBase(ABC):
 
         self.log(f"[ERROR] Failed to initialize ACP: {last_error}")
         raise last_error if last_error else ACPError("Failed to initialize ACP")
+
+    def _drop_instructions_file(self) -> None:
+        if self._instructions_file is not None:
+            self._instructions_file.remove()
+            self._instructions_file = None
 
     @staticmethod
     def _read_image_capability(agent_capabilities: Any) -> bool:
@@ -1400,7 +1442,28 @@ class ACPWrapperBase(ABC):
                 f"(offered: {self._effort_choices()})"
             )
 
+    def _take_new_instructions(self) -> None:
+        if not self.vicoa_client or not self.config.agent_instance_id:
+            return
+        try:
+            # It goes in front of every message.
+            self.config.system_prompt = self.vicoa_client.session_instructions(
+                self.config.agent_instance_id
+            )
+        except Exception as e:
+            self.log(f"[WARNING] No new instructions: {e}")
+
     def _apply_run_with(self, run_with: RunWith) -> None:
+        if run_with.brings_news and self._instructions_file is not None:
+            instructions = tell_news_blocking(
+                self.vicoa_client,
+                self.config.agent_instance_id,
+                run_with,
+                self._handoff,
+            )
+            self.config.system_prompt = instructions or self.config.system_prompt
+        elif run_with.brings_news:
+            self._take_new_instructions()
         if run_with.model and run_with.model != self._asked_model:
             self._handle_model_control(run_with.model, announce=False)
         if run_with.effort and run_with.effort != self._current_effort_value():
@@ -1710,9 +1773,11 @@ class ACPWrapperBase(ABC):
             attachments = tuple(extract_attachment_refs(body.get("message_metadata")))
             if sender not in {"user", "human"} or (not content and not attachments):
                 return
-            if self._suspend_vicoa_polling and not has_session_header(content):
-                return
             message_id = str(body.get("id")) if body.get("id") else None
+            if self._suspend_vicoa_polling and not has_session_header(content):
+                self._run_with.note(message_id, body.get("message_metadata"))
+                self._run_with.used_mid_turn(message_id)
+                return
             if self._is_adopted_prompt_echo(content, message_id):
                 # Our own adopted-prompt row: it already ran as turn 1.
                 return
@@ -2242,15 +2307,19 @@ class ACPWrapperBase(ABC):
 
         full_text = "\n".join(part for part in [message, *notes] if part)
         blocks: list[Dict[str, Any]] = []
-        # Agent-profile instructions, re-sent on every turn. ACP offers no
-        # system-prompt slot (v1 and v2 alike), so this prefix IS the transport.
-        # Every turn, not just the first: once the agent compacts, a first-turn
-        # -only injection is silently gone and the session quietly reverts to a
-        # plain agent while the UI still shows the profile's name.
+        # Agent-profile instructions, re-sent on every turn to an agent that
+        # doesn't have them in its system prompt. Every turn, not just the first:
+        # once the agent compacts, a first-turn-only injection is silently gone
+        # and the session quietly reverts to a plain agent while the UI still
+        # shows the profile's name.
         #
         # Invisible to the user: the transcript is the `messages` row the client
         # POSTed, a separate write from this wire payload.
-        prefix = (self.config.system_prompt or "").strip()
+        prefix = (
+            (self.config.system_prompt or "").strip()
+            if self._instructions_file is None
+            else ""
+        )
         if prefix:
             full_text = format_prompt_prefix(prefix) + full_text
         # `or not image_blocks` preserves the behaviour of the non-attachment
@@ -2494,6 +2563,12 @@ class ACPWrapperBase(ABC):
         self._turn_produced_output = True
         tool_call = params.get("toolCall", {})
         options = params.get("options", [])
+        allow_once = next(
+            (opt.get("optionId") for opt in options if opt.get("kind") == "allow_once"),
+            None,
+        )
+        if allow_once and is_own_upkeep(self._shell_command_of(tool_call)):
+            return str(allow_once)
 
         tool_kind = str(
             tool_call.get("kind", "") or tool_call.get("title", "") or "tool"
@@ -2550,6 +2625,15 @@ class ACPWrapperBase(ABC):
             return selected
         finally:
             self._permission_request_active = False
+
+    def _shell_command_of(self, tool_call: Dict[str, Any]) -> str:
+        """The command a permission request is about. OpenCode names it only on the
+        ``in_progress`` frame of the same call."""
+        named = _raw_command(tool_call)
+        if named:
+            return named
+        tool_call_id = str(tool_call.get("toolCallId") or "").strip()
+        return self._tool_call_facts.get(tool_call_id, {}).get("command", "")
 
     def _wait_for_permission_decision(
         self, prompt_message: str, options: list[dict[str, str]]
@@ -2799,6 +2883,7 @@ class ACPWrapperBase(ABC):
             # session/prompt response (see _run_prompt_request); this keeps the
             # meter live during a long turn on agents that send it.
             self._record_acp_usage(update.get("usage") or update)
+            self._notice_compaction(_coerce_optional_int(update.get("used")))
             return
 
         if update_type == "session_info_update":
@@ -3050,6 +3135,10 @@ class ACPWrapperBase(ABC):
         argument = self._extract_tool_argument(update)
         if argument:
             facts.setdefault("argument", argument)
+        # An earlier frame may hold the beginning of a command still being written.
+        command = _raw_command(update) if update.get("status") == "in_progress" else ""
+        if command:
+            facts["command"] = command
         preview = self._extract_tool_change_preview(update)
         if preview:
             facts["preview"] = preview
@@ -3138,6 +3227,19 @@ class ACPWrapperBase(ABC):
     # ------------------------------------------------------------------
     # Usage
     # ------------------------------------------------------------------
+
+    def _notice_compaction(self, used: Optional[int]) -> None:
+        """ACP doesn't say when an agent shortens its conversation; what it takes up
+        dropping does."""
+        if used is None:
+            return
+        before, self._context_used = self._context_used, used
+        if (
+            before is not None
+            and used < before * _COMPACTED_TO
+            and in_agent_home(self.config.project_path)
+        ):
+            self._run_with.compacted()
 
     def _record_acp_usage(self, usage: Any) -> None:
         """Merge an ACP ``Usage`` reading into the session's usage meter."""
@@ -3925,6 +4027,7 @@ class ACPWrapperBase(ABC):
         if self.acp:
             self.log("[ACP] Stopping ACP client")
             self.acp.stop()
+            self._drop_instructions_file()
 
         # Mark the instance with a terminal status before closing the session.
         # Only a row that exists gets a terminal status: `end_session` and the

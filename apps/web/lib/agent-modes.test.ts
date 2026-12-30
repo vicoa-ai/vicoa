@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { AGENT_CATALOG_FALLBACK, agentById, type CatalogAgent } from '@/lib/agent-catalog';
-import { modeAfterSwitch, takeoverModes, startModes } from './agent-modes';
+import { AGENT_CATALOG_FALLBACK, agentById, reconcileAgainst, type CatalogAgent } from '@/lib/agent-catalog';
+import { modeAfterSwitch, onAutoMode, startModes, takeoverModes } from './agent-modes';
 
 function agent(id: string): CatalogAgent {
   const found = agentById(AGENT_CATALOG_FALLBACK, id);
@@ -66,5 +66,24 @@ describe('startModes', () => {
     expect(ids(takeoverModes(agent('codex'), undefined))).toContain('ask');
     expect(ids(startModes(agent('codex'), undefined))).not.toContain('ask');
     expect(ids(startModes(agent('opencode'), undefined))).toEqual(['build', 'plan']);
+  });
+});
+
+describe('onAutoMode', () => {
+  const codexOnANewMachine = {
+    ...AGENT_CATALOG_FALLBACK,
+    agents: AGENT_CATALOG_FALLBACK.agents.map((entry) => ({
+      ...entry,
+      permission_modes: entry.permission_modes?.map(({ opt_in: _, ...mode }) => mode),
+    })),
+  };
+
+  it.each([
+    ['claude', { permission_mode: 'bypassPermissions' }, { permission_mode: 'auto' }],
+    ['codex', { permission_mode: 'readOnly' }, { permission_mode: 'auto' }],
+    ['omp', { permission_mode: 'yolo' }, { permission_mode: 'default' }],
+    ['opencode', { opencode_mode: 'plan' }, { opencode_mode: 'build' }],
+  ])('%s, last used with %o, starts with %o', (id, lastUsed, expected) => {
+    expect(reconcileAgainst(onAutoMode({ agent: id, ...lastUsed }), codexOnANewMachine)).toMatchObject(expected);
   });
 });

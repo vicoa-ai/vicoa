@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import useSWR from 'swr';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { Plus, Loader2, LogIn, LogOut, MessageCircle, ListTodo, BookOpen, Bot, Settings, Smartphone, Flag, Search } from 'lucide-react';
+import { Plus, Loader2, LogIn, LogOut, MessageCircle, ListTodo, BookOpen, Settings, Smartphone, Flag, Search } from 'lucide-react';
 import { AutomationIcon } from '@/components/dashboard/automation-icon';
 import { Button } from '@/components/ui/button';
 import {
@@ -49,8 +49,8 @@ import { useTerminalSessions } from '@/components/terminal-pane/terminal-session
 
 const NAV: NavRowLook = {
   rowClassName: 'w-full justify-start h-auto py-1.5 mb-0.5 text-xs font-normal overflow-hidden',
-  iconClassName: 'h-4 w-4 mr-1.5',
-  labelClassName: `${RAIL_LABEL} w-[calc(var(--sidebar-full)-71px)]`,
+  iconClassName: 'h-4 w-4',
+  labelClassName: `${RAIL_LABEL} w-[calc(var(--sidebar-full)-65px)]`,
   selectedClassName: 'bg-foreground/[0.08] dark:bg-foreground/10 text-foreground',
 };
 
@@ -198,11 +198,6 @@ export function DesktopSidebar({
             {!hiddenNav.has('automations') && (
               <NavRow {...NAV} icon={AutomationIcon} label="Automations" selected={pathname === '/dashboard/automation'} onClick={() => router.push('/dashboard/automation')} />
             )}
-            {/* Saved agent presets (provider + model + instructions). Distinct from
-                the session list below, which is what those agents are doing. */}
-            {!hiddenNav.has('agents') && (
-              <NavRow {...NAV} icon={Bot} label="Agents" selected={pathname === '/dashboard/agents'} onClick={() => router.push('/dashboard/agents')} />
-            )}
             {/* Agent skills installed per machine. */}
             {!hiddenNav.has('skills') && (
               <NavRow {...NAV} icon={BookOpen} label="Skills" selected={pathname === '/dashboard/skills'} onClick={() => router.push('/dashboard/skills')} />
@@ -279,7 +274,7 @@ function LocalAccountArea() {
             title="Connect account"
             onClick={() => router.push('/desktop-signin')}
           >
-            <LogIn className="h-4 w-4 mr-2" />
+            <LogIn className="h-4 w-4" />
             <span className="transition-opacity rail:opacity-0">Connect account</span>
           </Button>
         </div>

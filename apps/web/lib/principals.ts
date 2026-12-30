@@ -2,8 +2,9 @@
  * Principal identity helpers — the data half of `<PrincipalAvatar>`.
  *
  * Collaboration has three principals (user, team, agent) and they all render
- * the same way, so the fallback chain lives in one place: stored image →
- * initials on a deterministic palette color → a generic glyph. The palette and
+ * the same way, so the fallback chain lives in one place: stored image → emoji
+ * → an agent's drawn character, or anyone else's initial on a deterministic
+ * palette color → a generic glyph. The palette and
  * hash are the ones project icons already use (`lib/project-icons.ts`), so a
  * principal and a project seeded from the same id get the same color.
  */
@@ -36,6 +37,10 @@ export type Principal = {
    * it. Same role as `projects.icon`.
    */
   emoji?: string | null;
+  /** An agent's drawn character and its background (`lib/agent-characters.ts`).
+   *  Neither set: the id gives it one. */
+  character?: string | null;
+  background?: string | null;
   /** Cache-buster — the row's `updated_at`; the avatar URL itself is stable. */
   updatedAt?: string | null;
 };
@@ -71,6 +76,8 @@ export function principalFromResponse(
     name: string | null;
     avatar_image_uri: string | null;
     emoji: string | null;
+    character?: string | null;
+    color?: string | null;
     updated_at: string | null;
   } | null
   | undefined,
@@ -84,6 +91,8 @@ export function principalFromResponse(
     name: response.name,
     avatarImageUri: response.avatar_image_uri,
     emoji: response.emoji,
+    character: response.character,
+    background: response.color,
     updatedAt: response.updated_at,
   };
 }

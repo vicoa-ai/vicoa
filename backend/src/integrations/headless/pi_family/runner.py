@@ -30,6 +30,7 @@ from integrations.headless.agent_switch import (
     take_over,
     take_over_token,
 )
+from integrations.headless.chat_news import tell_news
 from integrations.headless.pi_family.host_tools import HostToolRouter
 from integrations.headless.pi_family.protocol import (
     PiStartupError,
@@ -53,6 +54,7 @@ from integrations.utils.registration import (
     report_fatal_before_registration,
 )
 from protocol.session_messages import has_session_header
+from vicoa.agent_homes import in_agent_home
 from vicoa.attachments import AttachmentRef, extract_attachment_refs
 from vicoa.sdk.async_client import AsyncVicoaClient
 from vicoa.sdk.exceptions import AuthenticationError
@@ -424,6 +426,7 @@ class PiFamilyRunner:
             thinking_effort=self.thinking_effort,
             permission_mode=self.permission_mode,
             stderr_tail=self.subprocess.stderr_tail,
+            on_compacted=self._run_with.compacted if in_agent_home(self.cwd) else None,
         )
         host_tools = None
         if self.spec.supports_host_tools:
@@ -927,6 +930,11 @@ class PiFamilyRunner:
         session = self.session
         if session is None:
             return
+        if run_with.brings_news:
+            instructions = await tell_news(
+                self.vicoa_client, self.session_id, run_with, self._handoff
+            )
+            self.system_prompt = instructions or self.system_prompt
         if run_with.model:
             if await session.set_model(run_with.model):
                 self.model = run_with.model

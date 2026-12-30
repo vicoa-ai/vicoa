@@ -8,12 +8,15 @@ import {
   loadPanelSessionView,
   loadPanelState,
 } from '@/components/files-git-panel/panel-storage';
+import { isAgentWorkspace } from '@/lib/agent-chat-paths';
 import { loadPromptDraft, newChatDraftKey } from '@/lib/new-session-draft';
 import {
+  carrySidePanel,
   defaultLayout,
   ensureChat,
   pruneTabs,
   showNewChat,
+  takeChatPlace,
   type TabRef,
   type WorkspaceLayout,
 } from '@/lib/workspace/layout';
@@ -21,7 +24,9 @@ import { layoutFromLegacyPanel } from '@/lib/workspace/legacy-panel';
 import { loadLayout, saveLayout, treeStorageKey } from '@/lib/workspace/persist';
 import {
   arrived,
+  arrivesInPlaceOf,
   arrivesWithNewChat,
+  arrivesWithPanel,
   onNewChatRequest,
   onOpenSessionRequest,
 } from '@/lib/workspace/session-signals';
@@ -43,6 +48,7 @@ function allowedWithoutFolder(ref: TabRef): boolean {
     ref.kind === 'task' ||
     ref.kind === 'automation' ||
     ref.kind === 'history' ||
+    ref.kind === 'agent' ||
     ref.kind === 'local-session'
   );
 }
@@ -70,9 +76,20 @@ function hasDraft(draftId: string): boolean {
   return loadPromptDraft(newChatDraftKey(draftId)) !== '';
 }
 
-function arriveOn(layout: WorkspaceLayout, instanceId: string): WorkspaceLayout {
-  const withChat = ensureChat(layout, instanceId);
-  return arrivesWithNewChat(instanceId) ? showNewChat(withChat, hasDraft) : withChat;
+function addNewChat(layout: WorkspaceLayout, identity: WorkspaceIdentity | null): WorkspaceLayout {
+  return showNewChat(layout, hasDraft, { side: isAgentWorkspace(identity) });
+}
+
+function arriveOn(
+  layout: WorkspaceLayout,
+  instanceId: string,
+  identity: WorkspaceIdentity | null,
+): WorkspaceLayout {
+  const replaced = arrivesInPlaceOf(instanceId);
+  const withChat = ensureChat(replaced ? takeChatPlace(layout, replaced, instanceId) : layout, instanceId);
+  const panel = arrivesWithPanel(instanceId);
+  if (panel) return carrySidePanel(withChat, panel, () => true);
+  return arrivesWithNewChat(instanceId) ? addNewChat(withChat, identity) : withChat;
 }
 
 function load(identity: WorkspaceIdentity | null, instanceId: string): WorkspaceLayout {
@@ -82,7 +99,7 @@ function load(identity: WorkspaceIdentity | null, instanceId: string): Workspace
   const legacy = !saved && identity?.hasFolder && store ? fromLegacyPanel(store, instanceId) : null;
   let layout = saved ?? legacy ?? defaultLayout(instanceId);
   if (identity && !identity.hasFolder) layout = pruneTabs(layout, allowedWithoutFolder);
-  return identity ? arriveOn(layout, instanceId) : ensureChat(layout, instanceId);
+  return identity ? arriveOn(layout, instanceId, identity) : ensureChat(layout, instanceId);
 }
 
 /**
@@ -108,7 +125,7 @@ export function useWorkspaceLayout(identity: WorkspaceIdentity | null, instanceI
   } else if (state.instanceId !== instanceId) {
     // Only on arrival: closing the tab of the session the URL still names
     // must not bring it straight back.
-    current = { ...state, instanceId, layout: arriveOn(state.layout, instanceId) };
+    current = { ...state, instanceId, layout: arriveOn(state.layout, instanceId, identity) };
     setState(current);
   }
 
@@ -165,10 +182,10 @@ export function useWorkspaceLayout(identity: WorkspaceIdentity | null, instanceI
     () =>
       onNewChatRequest((workspaceKey) => {
         if (workspaceKey !== key) return false;
-        update((layout) => showNewChat(layout, hasDraft));
+        update((layout) => addNewChat(layout, identity));
         return true;
       }),
-    [key, update],
+    [key, identity, update],
   );
 
   return { key: current.key, layout: current.layout, update };

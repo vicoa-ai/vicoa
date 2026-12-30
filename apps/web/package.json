@@ -85,6 +85,7 @@
     "posthog-node": "^5.33.3",
     "radix-ui": "^1.4.2",
     "react": "19.1.0",
+    "react-colorful": "5.9.0",
     "react-day-picker": "^10.0.1",
     "react-dom": "19.1.0",
     "react-markdown": "^10.1.0",

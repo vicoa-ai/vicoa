@@ -296,18 +296,25 @@ export function agentSessionHandle(
 export function resumeSpawnMetadata(
   instance: ResumableInstance
 ): Record<string, unknown> {
-  const cfg = instance.session_config ?? {};
+  return toSpawnMetadata(storedSessionConfig(resumeAgentSlug(instance), instance.session_config));
+}
+
+/** A config as a session row or a saved agent stores it. */
+export function storedSessionConfig(
+  agent: string,
+  stored: Record<string, unknown> | null | undefined
+): SessionConfig {
+  const cfg = stored ?? {};
   const str = (v: unknown): string | undefined =>
     typeof v === 'string' && v.trim() ? v : undefined;
-  const config: SessionConfig = {
-    agent: resumeAgentSlug(instance),
+  return {
+    agent,
     model: str(cfg.model),
     thinking_effort: str(cfg.thinking_effort),
     reasoning_effort: str(cfg.reasoning_effort),
     permission_mode: str(cfg.permission_mode),
     opencode_mode: str(cfg.opencode_mode),
   };
-  return toSpawnMetadata(config);
 }
 
 export interface ResumeResult {

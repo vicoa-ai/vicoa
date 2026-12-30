@@ -20,6 +20,7 @@ from shared.database import automation_models as _automation_models  # noqa: F40
 # Same again for agent_profiles (collaboration P1) — the named provider+model
 # presets the UI calls "Agents". Not to be confused with `agent_types`.
 from shared.database import agent_profile_models as _agent_profile_models  # noqa: F401
+from shared.database import agent_chat_models as _agent_chat_models  # noqa: F401
 
 # Same again for teams / team_members / team_invites / project_grants
 # (collaboration P3 — the project-anchored access core).

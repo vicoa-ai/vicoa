@@ -39,6 +39,7 @@ from integrations.headless.agent_switch import (
     take_over,
     take_over_token,
 )
+from integrations.headless.chat_news import tell_news
 from integrations.headless.run_with import RUN_WITH_SUPPORT, RunWith, RunWithInbox
 from integrations.headless.codex.commands import (
     GOAL_ACTIVE,
@@ -62,6 +63,7 @@ from integrations.utils.registration import (
     report_fatal_before_registration,
 )
 from vicoa.agents.codex_acp import read_codex_auth_openai_key
+from vicoa.agent_homes import in_agent_home
 from vicoa.attachments import AttachmentRef, extract_attachment_refs
 from vicoa.cli_shim import codex_shell_env
 from vicoa.sdk.async_client import AsyncVicoaClient
@@ -1025,6 +1027,13 @@ class CodexNativeRunner:
 
     async def _apply_run_with(self, run_with: RunWith) -> None:
         assert self.session is not None
+        if run_with.brings_news:
+            instructions = await tell_news(
+                self.vicoa_client, self.session_id, run_with, self._handoff
+            )
+            self.system_prompt = instructions or self.system_prompt
+        if not (run_with.model or run_with.effort):
+            return
         changed: Dict[str, Any] = {}
         if run_with.model:
             self.session.model = run_with.model
@@ -1054,6 +1063,7 @@ class CodexNativeRunner:
             unattended=self.unattended,
             system_prompt=self.system_prompt,
             shell_env=codex_shell_env(os.environ),
+            on_compacted=self._run_with.compacted if in_agent_home(self.cwd) else None,
         )
         await self.session.start(report=report)
 

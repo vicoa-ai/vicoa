@@ -51,6 +51,9 @@ def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
+DEFAULT_PARALLEL_TASKS = 5
+
+
 class AgentProfile(Base):
     __tablename__ = "agent_profiles"
     __table_args__ = (
@@ -97,6 +100,8 @@ class AgentProfile(Base):
     )
 
     name: Mapped[str] = mapped_column(String(64))
+    # No longer written: it is the first paragraph of `system_prompt` now. The
+    # column goes once no release that reads it is running.
     description: Mapped[str | None] = mapped_column(Text, default=None)
 
     # Identity, mirroring users.avatar_* as-built (collab P0, shared/avatars.py):
@@ -108,6 +113,9 @@ class AgentProfile(Base):
     # Generated-fallback seeds for <PrincipalAvatar>, same role as projects.color/icon.
     color: Mapped[str | None] = mapped_column(String(16), default=None)
     emoji: Mapped[str | None] = mapped_column(String(16), default=None)
+    # One of the drawn characters (`apps/web/lib/agent-characters.ts`), on `color`
+    # as its background. A photo or an emoji, when set, is shown instead.
+    character: Mapped[str | None] = mapped_column(String(32), default=None)
 
     # Catalog agent id ('claude' | 'codex' | 'opencode' | 'omp' | …). Validated
     # against the server-side catalog on write; authoritative over config['agent'].
@@ -115,10 +123,20 @@ class AgentProfile(Base):
     config: Mapped[dict] = mapped_column(
         JSONB, default=dict, server_default=text("'{}'")
     )
-    # Optional instructions prepended at spawn. Delivery is per-provider (plan §5):
-    # a native in-process channel where one exists, else a per-turn prompt prefix.
-    # No provider writes this to disk.
+    # Its instructions, one Markdown document: what it is for in the first
+    # paragraph, then how it works. Changed through `INSTRUCTIONS`
+    # (`agent_documents.py`), which keeps the versions. How each agent gets them:
+    # `protocol/system_prompt.py`.
     system_prompt: Mapped[str | None] = mapped_column(Text, default=None)
+    # Counts up with every change to them.
+    instructions_revision: Mapped[int] = mapped_column(
+        Integer, default=0, server_default=text("0")
+    )
+    # Whether what was said in its chats goes into its memory by itself
+    # (`servers/memory_tidy_up.py`).
+    tidies_memory: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default=text("true")
+    )
 
     # Prefills for the new-session flow; SET NULL so removing a machine or project
     # degrades the preset rather than breaking it.
@@ -139,10 +157,8 @@ class AgentProfile(Base):
     # How many of this agent's task sessions may be mid-turn at once; the rest of
     # its task dispatches wait in the queue (plans/todos/task-assignment-agents.md
     # D7). Counts only sessions working on a task, never ones started by hand.
-    # The API accepts 1-5.
-    max_concurrent_sessions: Mapped[int] = mapped_column(
-        Integer, default=2, server_default=text("2")
-    )
+    # The API accepts 1-5. NULL: nobody chose, so it goes by the default.
+    max_concurrent_sessions: Mapped[int | None] = mapped_column(Integer, default=None)
     is_archived: Mapped[bool] = mapped_column(Boolean, default=False)
 
     created_at: Mapped[datetime] = mapped_column(
@@ -151,3 +167,7 @@ class AgentProfile(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_utcnow, onupdate=_utcnow
     )
+
+    @property
+    def parallel_tasks(self) -> int:
+        return self.max_concurrent_sessions or DEFAULT_PARALLEL_TASKS

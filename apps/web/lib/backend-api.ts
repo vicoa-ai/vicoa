@@ -62,14 +62,17 @@ export interface AgentProfile {
   avatar_source: string | null;
   color: string | null;
   emoji: string | null;
+  /** Its drawn character (`lib/agent-characters.ts`); `color` is the
+   *  background. Null: its id gives it one. */
+  character?: string | null;
   agent: string;
   config: Record<string, unknown>;
   system_prompt: string | null;
   default_machine_id: string | null;
   default_project_id: string | null;
   /** How many of this agent's task sessions may be mid-turn at once; the rest
-   *  of its task runs queue. Absent on older backends (treat as 2). */
-  max_concurrent_sessions?: number;
+   *  of its task runs queue. */
+  max_concurrent_sessions: number;
   position: number;
   is_archived: boolean;
   created_at: string;
@@ -81,6 +84,45 @@ export interface AgentProfile {
    *  newest start time, so a long session still being worked in reads as
    *  recent. Null when the agent has never run (or from the CLI mirror). */
   last_active_at?: string | null;
+  /** The caller's standing chat with it, once they opened one. */
+  chat_session_id?: string | null;
+  /** What that chat opens with. */
+  greeting?: string | null;
+  /** Its own folder (`~/vicoa/agents/<name>`), once it has one. */
+  home?: string | null;
+  /** When the caller paused it: its schedules and task runs wait. */
+  paused_at?: string | null;
+  memory_lines?: number | null;
+  /** Whether what was said in its chats goes into its memory by itself. */
+  tidies_memory?: boolean;
+}
+
+/** The two Markdown documents an agent has: what it goes by, and what it keeps
+ *  between sessions. */
+export type AgentDocumentName = 'instructions' | 'memory';
+
+export interface AgentDocument {
+  content: string;
+  /** Goes up by one with every change; 0 when nothing was ever written. */
+  revision: number;
+  lines: number;
+  max_chars: number;
+  updated_at: string | null;
+}
+
+export interface AgentDocumentRevision {
+  revision: number;
+  action: 'remember' | 'forget' | 'edit' | 'restore' | 'tidy';
+  /** The line added or removed, for `remember` and `forget`. */
+  line: string | null;
+  created_at: string;
+  /** Null when the change before it is no longer kept. */
+  lines_added: number | null;
+  lines_removed: number | null;
+  /** The person who edited it; null when the agent itself did. */
+  author: { user_id: string; name: string | null; avatar_image_uri: string | null } | null;
+  session_id: string | null;
+  session_name: string | null;
 }
 
 export interface AgentProfileInput {
@@ -89,14 +131,16 @@ export interface AgentProfileInput {
   description?: string | null;
   color?: string | null;
   emoji?: string | null;
+  character?: string | null;
   config?: Record<string, unknown>;
   system_prompt?: string | null;
   default_machine_id?: string | null;
   default_project_id?: string | null;
-  /** 1–20. */
+  /** 1–5. */
   max_concurrent_sessions?: number;
   position?: number;
   is_archived?: boolean;
+  tidies_memory?: boolean;
   /** Create in (or move to) a team's list; `null` moves it back to yours. */
   team_id?: string | null;
 }
@@ -227,6 +271,8 @@ export interface SessionHistoryItem {
   project_id: string | null;
   /** The agent's own id for it; null for Claude, which uses `id`. */
   native_session_id: string | null;
+  /** An automation started it. Absent from an older server. */
+  is_scheduled?: boolean;
   last_active_at: string;
 }
 
@@ -244,6 +290,8 @@ export interface SessionHistoryQuery {
   search?: string;
   /** Names as `agents` lists them. */
   agents?: string[];
+  /** Only the sessions of this saved agent, its chat included. */
+  agentProfileId?: string | null;
   archivedOnly?: boolean;
 }
 
@@ -1820,16 +1868,7 @@ class BackendAPI {
       headers,
       body: form,
     });
-    if (!response.ok) {
-      let message = `Backend API error: ${response.status} ${response.statusText}`;
-      try {
-        const body = await response.json();
-        if (typeof body?.detail === 'string' && body.detail.trim()) message = body.detail;
-      } catch {
-        // fall back to the generic HTTP error
-      }
-      throw Object.assign(new Error(message), { status: response.status });
-    }
+    if (!response.ok) throw await backendApiError(response);
     return response.json();
   }
 
@@ -1889,16 +1928,7 @@ class BackendAPI {
       headers,
       body: form,
     });
-    if (!response.ok) {
-      let message = `Backend API error: ${response.status} ${response.statusText}`;
-      try {
-        const body = await response.json();
-        if (typeof body?.detail === 'string' && body.detail.trim()) message = body.detail;
-      } catch {
-        // fall back to the generic HTTP error
-      }
-      throw Object.assign(new Error(message), { status: response.status });
-    }
+    if (!response.ok) throw await backendApiError(response);
     return response.json();
   }
 
@@ -1906,12 +1936,50 @@ class BackendAPI {
     return this.request<AgentProfile>(`/api/v1/agents/${id}/avatar`, { method: 'DELETE' });
   }
 
-  /** This agent's run history: the sessions it started, newest first. Stamped at
-   *  spawn, so editing the agent never rewrites what already ran. */
-  async listAgentProfileSessions(id: string, limit = 50): Promise<AgentInstanceResponse[]> {
-    return this.request<AgentInstanceResponse[]>(
-      `/api/v1/agents/${id}/sessions?limit=${limit}`,
-    );
+  /** Pausing is the caller's own: it holds back their schedules and task runs. */
+  async setAgentProfilePaused(id: string, paused: boolean): Promise<AgentProfile> {
+    return this.request<AgentProfile>(`/api/v1/agents/${id}/paused`, {
+      method: 'PUT',
+      body: JSON.stringify({ paused }),
+    });
+  }
+
+  async getAgentDocument(id: string, name: AgentDocumentName): Promise<AgentDocument> {
+    return this.request<AgentDocument>(`/api/v1/agents/${id}/documents/${name}`);
+  }
+
+  /** `baseRevision` is the revision the edit started from: lines changed since
+   *  then are kept. */
+  async saveAgentDocument(
+    id: string,
+    name: AgentDocumentName,
+    content: string,
+    baseRevision: number,
+  ): Promise<AgentDocument> {
+    return this.request<AgentDocument>(`/api/v1/agents/${id}/documents/${name}`, {
+      method: 'PUT',
+      body: JSON.stringify({ content, base_revision: baseRevision }),
+    });
+  }
+
+  /** Newest first. */
+  async listAgentDocumentRevisions(id: string, name: AgentDocumentName): Promise<AgentDocumentRevision[]> {
+    return this.request<AgentDocumentRevision[]>(`/api/v1/agents/${id}/documents/${name}/revisions`);
+  }
+
+  async restoreAgentDocument(id: string, name: AgentDocumentName, revision: number): Promise<AgentDocument> {
+    return this.request<AgentDocument>(`/api/v1/agents/${id}/documents/${name}/restore`, {
+      method: 'POST',
+      body: JSON.stringify({ revision }),
+    });
+  }
+
+  /** Take back one change, keeping the ones made after it. */
+  async undoAgentDocumentChange(id: string, name: AgentDocumentName, revision: number): Promise<AgentDocument> {
+    return this.request<AgentDocument>(`/api/v1/agents/${id}/documents/${name}/undo`, {
+      method: 'POST',
+      body: JSON.stringify({ revision }),
+    });
   }
 
   // API Key management
@@ -1947,6 +2015,7 @@ class BackendAPI {
     if (query.projectId) params.set('project_id', query.projectId);
     if (query.search) params.set('q', query.search);
     for (const agent of query.agents ?? []) params.append('agent', agent);
+    if (query.agentProfileId) params.set('agent_profile_id', query.agentProfileId);
     if (query.archivedOnly) params.set('archived_only', 'true');
     return this.request<SessionHistoryPage>(`/api/v1/agent-instances/history?${params.toString()}`);
   }

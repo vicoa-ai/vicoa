@@ -218,6 +218,7 @@ Add `--wait` when you want the command to block until the session is actually `A
 An agent can hand part of its work to other sessions: ask it to, and it runs `vicoa session start` itself. Any agent can start any other, on any of your machines, so a Claude Code session on your laptop can give a job to Codex on your desktop.
 
 - **They report back.** The new session is told who started it and sends its result there as a message. The session that started it can end its turn, and is woken when the other one reports, finishes, asks something, fails, or when its computer goes offline and comes back.
+- **They run on the same model.** A new session uses the agent, model and effort of the one that started it, as they are at that moment. Ask for another one in the chat ("have Codex do this") and it uses that agent's default model, or the one you name. If that agent isn't installed on the machine, the session fails to start and says so.
 - **They work in the same folder.** A new session starts in the folder it is given, as it is. It gets a git worktree of its own only when you ask for one, or when the agent sees that several sessions would change the same files at once.
 - **You see it as one piece of work.** A session's summary lists the ones it started, and the sidebar folds them under it, whichever folder or machine they run in. What they report is one line in the chat, which opens to the rest. You get a notification when the whole thing is done, not for every part.
 - **They don't wait for approvals.** Without `--permission-mode`, a session started this way uses its agent's mode that doesn't stop to ask, where it has one: `auto` for Claude Code, full access for Codex. Pass a mode to choose another. When one does ask, you are notified as usual, and either you or the session that started it can answer.
@@ -628,6 +629,26 @@ vicoa label delete marketing ops             # asks first; --yes to skip
 `update` and `delete` take a label's name or its id (`vicoa label ls`). Deleting a label takes it off every task that carries it, and the tasks stay. `delete` asks before it deletes anything; without a terminal to ask on (an agent), pass `--yes` or it stops. Every name is checked first, so a typo deletes nothing.
 
 `create` and `update --name` refuse a name another label already has, so `--label <name>` can never be ambiguous. Team labels are managed in the apps.
+
+## vicoa agent
+
+Your [agents](/docs/vicoa-features#agents): the ones you create in the app, with a name, instructions and a memory.
+
+| Command | What it does |
+|---|---|
+| `vicoa agent ls` | List your agents |
+| `vicoa agent add <name> --agent <id>` | Create one. `--model`, `--effort` and `--system-prompt` (text, or `@file`) set it up |
+| `vicoa agent rm <name>` | Delete one, with its instructions and memory. Its automations are paused |
+| `vicoa agent memory` | Print an agent's memory |
+| `vicoa agent memory --rewrite -` | Replace it with what you pipe in. Add `--revision <N>`, the number `memory` printed, to keep lines added since |
+| `vicoa agent remember "<line>"` | Add a line, under a heading with `--section <heading>` |
+| `vicoa agent forget "<text>"` | Remove the line with this text in it |
+| `vicoa agent instructions` | Print an agent's instructions |
+| `vicoa agent instructions --add "<line>"` | Add a line, under a heading with `--section <heading>`. `--remove "<text>"` drops the line with this text in it |
+| `vicoa agent instructions --rewrite -` | Replace them with what you pipe in. `--revision <N>` works as for `memory` |
+| `vicoa agent report -` | From one of an agent's sessions: post the result you pipe in to its chat with you |
+
+Agents run the memory and instructions commands themselves, from their own sessions. One whose session was started by a schedule can read its instructions but not change them. In a terminal, say which agent you mean with `--agent-profile <name>`.
 
 ## vicoa automation
 

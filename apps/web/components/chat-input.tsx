@@ -106,6 +106,8 @@ interface SendToSession {
   // task or moves the task's status.
   onReferenceTasks?: (taskIds: string[]) => void;
   onFirstSend?: undefined;
+  onDraft?: undefined;
+  shownAsSent?: undefined;
   draftKey?: undefined;
 }
 
@@ -113,6 +115,12 @@ interface SendToUnimportedSession {
   draftKey: string;
   /** What was written stays until this resolves to true. */
   onFirstSend: (send: FirstSend) => Promise<boolean>;
+  /** Called once there is something to send, and again whenever the text or this
+   *  function changes. */
+  onDraft?: () => void;
+  /** What was written is in the chat already: the composer reads empty until
+   *  the send succeeds, and has it back if the send fails. */
+  shownAsSent?: boolean;
   instanceId?: undefined;
   onSendMessage?: undefined;
   onReferenceTasks?: undefined;
@@ -181,6 +189,8 @@ interface ComposerProps {
   /** What `/new`, `/fork` and `/rename` do; without one its command isn't
    *  offered. Keep them stable: the command list is rebuilt when they change. */
   onNewSession?: () => void;
+  /** What `/new` says it does, where it isn't a session in this project. */
+  newSessionHint?: string;
   onForkSession?: () => void;
   onRenameSession?: () => void;
   /** The window's keys and pastes with no target come here (⌘L, a pasted
@@ -201,6 +211,8 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
   canSendMessage,
   onSendMessage,
   onFirstSend,
+  onDraft,
+  shownAsSent = false,
   draftKey,
   isSending,
   permissionMode,
@@ -238,6 +250,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
   referencesEnabled = false,
   onReferenceTasks,
   onNewSession,
+  newSessionHint,
   onForkSession,
   onRenameSession,
   windowInputs = true,
@@ -307,7 +320,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
       canShowUsage, changePermissionMode, changeOpencodeMode, onNewSession, onForkSession, onRenameSession,
     ],
   );
-  const { commands: slashCommands, runCommand, runTypedCommand, chipControls } = useAppCommands({
+  const { commands: offeredCommands, runCommand, runTypedCommand, chipControls } = useAppCommands({
     agentType: commandAgent,
     commands: agentCommands,
     targets: appCommandTargets,
@@ -315,6 +328,15 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
     onChange: setMessage,
     fieldRef: textareaRef,
   });
+  const slashCommands = useMemo(
+    () =>
+      newSessionHint
+        ? offeredCommands.map((command) =>
+            command.action === 'new' ? { ...command, description: newSessionHint } : command,
+          )
+        : offeredCommands,
+    [offeredCommands, newSessionHint],
+  );
   // The trigger list the field advertises, so `#` is discoverable from the
   // same place `@` and `/` are. Callers that pass their own copy (the
   // closed-session / offline hints) win.
@@ -364,6 +386,9 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
   // folder, or an annotation.
   const hasComposerContent =
     !!message.trim() || hasReadyAttachments || pendingFolderRefs.length > 0 || annotations.length > 0;
+  useEffect(() => {
+    if (hasComposerContent) onDraft?.();
+  }, [hasComposerContent, message, onDraft]);
   const showStopButton = shouldShowStopButton({
     canInterrupt: !!onInterrupt,
     agentActive,
@@ -958,7 +983,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
         </div>
       )}
 
-      <ComposerTray items={trayItems} />
+      <ComposerTray items={shownAsSent ? [] : trayItems} />
 
       {/* Hidden file picker for the "Add files" action (all types; the backend
           enforces the blocklist and size cap) */}
@@ -981,7 +1006,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, ChatInputProps>(functi
           )}
           <MentionTextarea
             ref={textareaRef}
-            value={message}
+            value={shownAsSent ? '' : message}
             onChange={handleMessageChange}
             projectPath={projectPath}
             machineId={machineId}

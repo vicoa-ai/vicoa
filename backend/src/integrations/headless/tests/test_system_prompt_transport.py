@@ -15,6 +15,7 @@ from unittest.mock import MagicMock
 
 from integrations.headless.acp_base import ACPWrapperBase, ACPWrapperConfig
 from integrations.headless.pi_family.spec import PI_FAMILY_AGENTS
+from integrations.headless.instructions_file import READERS
 from protocol.system_prompt import (
     SystemPromptTransport,
     cli_flag_for,
@@ -32,10 +33,15 @@ class TestTransportTable:
         assert transport_for("pi") is SystemPromptTransport.CLI_FLAG
         assert transport_for("omp") is SystemPromptTransport.CLI_FLAG
 
-    def test_acp_agents_fall_back_to_the_prefix(self):
+    def test_the_acp_agents_that_read_a_file_of_ours(self):
+        for agent in ("opencode", "copilot"):
+            assert transport_for(agent) is SystemPromptTransport.INSTRUCTIONS_FILE
+            assert agent in READERS
+
+    def test_other_acp_agents_fall_back_to_the_prefix(self):
         """ACP has no system-prompt field in v1 or v2, and `_meta.systemPrompt`
         is a claude-agent-acp-only convention every other agent ignores."""
-        for agent in ("opencode", "cursor", "gemini", "copilot", "kimi", "hermes"):
+        for agent in ("cursor", "gemini", "kimi", "hermes"):
             assert transport_for(agent) is SystemPromptTransport.PROMPT_PREFIX
 
     def test_unknown_agent_gets_the_universal_fallback_not_nothing(self):

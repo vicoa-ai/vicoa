@@ -386,26 +386,13 @@ def provider_probe(
             return result
 
         result["stage"] = "initialize"
-        init_result: Optional[dict[str, Any]] = None
-        last_error: Optional[Exception] = None
-        for payload in initialize_payloads():
-            remaining = budget - (time.monotonic() - started)
-            if remaining <= 0:
-                break
-            try:
-                response = client.send_request("initialize", payload, timeout=remaining)
-                response.raise_for_error()
-                init_result = response.result or {}
-                break
-            except ACPError as exc:
-                last_error = exc
-                if client.process is not None and client.process.poll() is not None:
-                    break  # it died; retrying a payload will not help
-        if init_result is None:
+        try:
+            init_result = _initialize(client, started + budget)
+        except ACPError as exc:
             result["error"] = _explain_failure(
                 f"no answer to initialize within {budget:.0f}s"
-                if last_error is None or "timed out" in str(last_error).lower()
-                else str(last_error),
+                if "timed out" in str(exc).lower()
+                else str(exc),
                 client,
                 stderr_tail,
             )
@@ -418,11 +405,7 @@ def provider_probe(
                 for k, v in agent_info.items()
                 if k in ("name", "title", "version") and v
             }
-        auth_methods = [
-            str(m.get("id"))
-            for m in (init_result.get("authMethods") or [])
-            if isinstance(m, dict) and m.get("id")
-        ]
+        auth_methods = _auth_methods(init_result)
         result["auth_methods"] = auth_methods
 
         result["stage"] = "session_new"
@@ -434,13 +417,8 @@ def provider_probe(
         except ACPError as exc:
             if is_auth_required_error(exc) and auth_methods:
                 try:
-                    remaining = max(1.0, budget - (time.monotonic() - started))
-                    auth = client.send_request(
-                        "authenticate", {"methodId": auth_methods[0]}, timeout=remaining
-                    )
-                    auth.raise_for_error()
-                    session = _session_new(
-                        client, params, budget - (time.monotonic() - started)
+                    session = _sign_in_and_open(
+                        client, params, auth_methods[0], started + budget
                     )
                 except ACPError as auth_exc:
                     result.update(_sign_in_needed(auth_exc, init_result))
@@ -473,6 +451,110 @@ def provider_probe(
             client.stop()
         except Exception:
             logger.debug("probe %s: stop failed", provider_id, exc_info=True)
+
+
+def provider_ask(
+    provider_id: str, prompt: str, *, model: Optional[str], timeout: float
+) -> str:
+    """What the provider answers to one prompt; ``ACPError`` when it can't be asked.
+
+    Nothing it wants to run is run for it, and its session is closed afterwards.
+    """
+    spec = effective_acp_agents().get(provider_id)
+    if spec is None:
+        raise ACPError(f"unknown provider '{provider_id}'")
+    binary = resolve_agent_binary(spec, which=_which())
+    if binary is None:
+        raise ACPError(f"'{spec.binaries[0]}' is not installed")
+
+    said: list[str] = []
+
+    def _listen(method: str, params: dict[str, Any]) -> None:
+        update = params.get("update") if method == "session/update" else None
+        if not isinstance(update, dict):
+            return
+        content = update.get("content")
+        if update.get("sessionUpdate") == "agent_message_chunk" and isinstance(
+            content, dict
+        ):
+            said.append(str(content.get("text") or ""))
+
+    deadline = time.monotonic() + timeout
+    PROBE_DIR.mkdir(parents=True, exist_ok=True)
+    params = {"cwd": str(PROBE_DIR), "mcpServers": []}
+    client = ACPClient(
+        command=[binary, *spec.acp_args],
+        cwd=str(PROBE_DIR),
+        env=dict(spec.env),
+        on_notification=_listen,
+        on_request=_refuse_to_act,
+        log_func=lambda msg: logger.debug("[ask %s] %s", provider_id, msg),
+    )
+    try:
+        client.start()
+    except OSError as exc:
+        raise ACPError(f"could not start '{binary}': {exc}") from exc
+    try:
+        init_result = _initialize(client, deadline)
+        try:
+            session = _session_new(client, params, deadline - time.monotonic())
+        except ACPError as exc:
+            methods = _auth_methods(init_result)
+            if not methods or not is_auth_required_error(exc):
+                raise
+            session = _sign_in_and_open(client, params, methods[0], deadline)
+        session_id = str(session["sessionId"])
+        if model:
+            _choose_model(client, session, model)
+        said.clear()
+        client.send_request(
+            "session/prompt",
+            {"sessionId": session_id, "prompt": [{"type": "text", "text": prompt}]},
+            timeout=max(1.0, deadline - time.monotonic()),
+        ).raise_for_error()
+        if _supports_session_close(init_result):
+            _close_session(client, session_id)
+        return "".join(said)
+    finally:
+        client.stop()
+
+
+def _refuse_to_act(method: str, params: dict[str, Any]) -> Optional[dict[str, Any]]:
+    if method == "session/request_permission":
+        for option in params.get("options") or []:
+            if isinstance(option, dict) and str(option.get("kind")).startswith(
+                "reject"
+            ):
+                chosen = {"outcome": "selected", "optionId": option.get("optionId")}
+                return {"outcome": chosen}
+    raise ACPMethodNotFound(method)
+
+
+def _choose_model(client: ACPClient, session: dict[str, Any], model: str) -> None:
+    """An agent that doesn't offer it keeps its own default."""
+    for option in session.get("configOptions") or []:
+        if not isinstance(option, dict) or option.get("category") != "model":
+            continue
+        offered = [
+            choice.get("value")
+            for choice in option.get("options") or []
+            if isinstance(choice, dict)
+        ]
+        if model not in offered or option.get("currentValue") == model:
+            return
+        try:
+            client.send_request(
+                "session/set_config_option",
+                {
+                    "sessionId": session["sessionId"],
+                    "configId": option.get("id"),
+                    "value": model,
+                },
+                timeout=10.0,
+            ).raise_for_error()
+        except ACPError as exc:
+            logger.info("model %s was not taken: %s", model, exc)
+        return
 
 
 class ProviderChecks:
@@ -574,6 +656,43 @@ def _models_with_efforts(session: dict[str, Any]) -> list[dict[str, Any]]:
             if current_effort:
                 model["default_effort"] = current_effort
     return models
+
+
+def _initialize(client: ACPClient, deadline: float) -> dict[str, Any]:
+    last_error = ACPError("initialize timed out")
+    for payload in initialize_payloads():
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        try:
+            response = client.send_request("initialize", payload, timeout=remaining)
+            response.raise_for_error()
+            return response.result or {}
+        except ACPError as exc:
+            last_error = exc
+            if client.process is not None and client.process.poll() is not None:
+                break  # it died; retrying a payload will not help
+    raise last_error
+
+
+def _auth_methods(init_result: dict[str, Any]) -> list[str]:
+    return [
+        str(m.get("id"))
+        for m in (init_result.get("authMethods") or [])
+        if isinstance(m, dict) and m.get("id")
+    ]
+
+
+def _sign_in_and_open(
+    client: ACPClient, params: dict[str, Any], method: str, deadline: float
+) -> dict[str, Any]:
+    auth = client.send_request(
+        "authenticate",
+        {"methodId": method},
+        timeout=max(1.0, deadline - time.monotonic()),
+    )
+    auth.raise_for_error()
+    return _session_new(client, params, deadline - time.monotonic())
 
 
 def _supports_session_close(init_result: dict[str, Any]) -> bool:

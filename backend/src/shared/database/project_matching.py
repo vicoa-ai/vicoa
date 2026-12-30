@@ -76,6 +76,9 @@ session never attaches to someone else's project — attaching is
 contributing. Auto-create, when nothing matches, always mints a *personal*
 project.
 
+An agent's own folder (``~/vicoa/agents/<name>``) is never a project, nor in one:
+what runs there is filed under the agent.
+
 Auto-create is skipped for a machine-less session with no remote: such a
 project could never get a directory row, so nothing would ever match it again
 and the next machine-less session in the same folder would mint another. It
@@ -104,6 +107,7 @@ from sqlalchemy.orm import Session
 
 from protocol.git_remotes import canonical_git_remote
 
+from .agent_chats import home_name_in
 from .automation_models import Automation
 from .models import AgentInstance, Machine
 from .task_models import Project, ProjectDirectory, ProjectFollow
@@ -220,6 +224,8 @@ def _match_project(
     Deliberately does not exclude ``is_archived`` rows: activity in an archived
     project must re-match it so the caller can un-archive rather than duplicate.
     """
+    if home_name_in(project_path, home_dir) is not None:
+        return None
     own, shared = _attachable_projects(user_id)
 
     # Tier 1 — canonical git remote (dormant until the daemon reports a remote).
@@ -451,6 +457,8 @@ def resolve_or_create_project_id_for_session(
 
     Does not commit — the register handler owns the surrounding transaction.
     """
+    if home_name_in(project_path, home_dir) is not None:
+        return None
     name_source = project_root or repo_root or project_path
     match = _match_project(
         db, user_id, machine_id, project_path, git_remote_url, repo_root, home_dir
@@ -645,7 +653,9 @@ def resolve_automation_project_ids(
 
     matched: dict[UUID, UUID] = {}
     for automation in rows:
-        if automation.machine_id is None:
+        if automation.machine_id is None or home_name_in(
+            automation.directory, homes.get(automation.machine_id)
+        ):
             continue
         directory = _normalize_path(
             automation.directory, homes.get(automation.machine_id)

@@ -31,6 +31,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, AsyncGenerator, Optional, List, Dict, Union, cast
 
+from vicoa.agent_homes import CHAT_COMPACTS_AT, in_agent_home
 from vicoa.attachments import (
     AttachmentRef,
     attachment_note,
@@ -68,6 +69,8 @@ from integrations.headless.agent_switch import (
     take_over,
     take_over_token,
 )
+from integrations.headless.chat_news import tell_news
+from integrations.headless.own_commands import is_own_upkeep
 from integrations.headless.run_with import RUN_WITH_SUPPORT, RunWith, RunWithInbox
 from integrations.headless import usage as usage_mod
 from integrations.headless.usage import UsageState
@@ -206,6 +209,13 @@ _RECONCILE_INTERVAL = 10.0
 _CLAUDE_STDOUT_MAX_BUFFER_SIZE = int(
     os.environ.get("VICOA_CLAUDE_MAX_BUFFER_SIZE", str(50 * 1024 * 1024))
 )
+# Claude in a saved agent's own folder (`vicoa.agent_homes`). Its own memory is
+# off there: notes it kept in that would never reach the agent's memory in
+# Vicoa, which the user sees and its other sessions are given.
+_AGENT_CHAT_ENV = {
+    "CLAUDE_CODE_AUTO_COMPACT_WINDOW": str(CHAT_COMPACTS_AT),
+    "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
+}
 # Raw-byte ceiling for delivering a file inline as a base64 block. Base64
 # inflates by ~4/3, so 20MB encodes to ~27MB — safely under Anthropic's 32MB
 # per-request limit. Larger files are handed to the agent by path instead.
@@ -797,6 +807,12 @@ class HeadlessClaudeRunner:
             resume=resume_session_id,
             max_buffer_size=_CLAUDE_STDOUT_MAX_BUFFER_SIZE,
         )
+        if in_agent_home(self.cwd):
+            options_kwargs["env"] = {
+                name: value
+                for name, value in _AGENT_CHAT_ENV.items()
+                if name not in os.environ
+            }
         if self.model:
             options_kwargs["model"] = self.model
         if effort_for_options is not None:
@@ -1011,7 +1027,9 @@ class HeadlessClaudeRunner:
         if not self.vicoa_client or not self.session_id:
             return PermissionResultDeny(message="Vicoa client not initialized")
 
-        if self._permission_cache.is_cached(tool_name, tool_input):
+        if self._permission_cache.is_cached(tool_name, tool_input) or (
+            tool_name == "Bash" and is_own_upkeep(tool_input.get("command"))
+        ):
             return PermissionResultAllow(updated_input=tool_input)
 
         prompt_text = permission_module.render_permission_prompt(tool_name, tool_input)
@@ -1113,6 +1131,11 @@ class HeadlessClaudeRunner:
     async def _apply_run_with(self, run_with: RunWith) -> None:
         # A mode change still in the worker may be reconnecting the client too.
         await self._control_command_queue.join()
+        if run_with.brings_news:
+            instructions = await tell_news(
+                self.vicoa_client, self.session_id, run_with, self._handoff
+            )
+            self.system_prompt = instructions or self.system_prompt
         previous = (self.model, self.thinking_effort)
         self.model = run_with.model or self.model
         self.thinking_effort = run_with.effort or self.thinking_effort
@@ -2170,6 +2193,8 @@ class HeadlessClaudeRunner:
             # Compaction shrinks the window; stamp it so a turn ending right
             # after compacting doesn't leave a stale near-full reading up.
             if getattr(message, "subtype", None) == "compact_boundary":
+                if in_agent_home(self.cwd):
+                    self._run_with.compacted()
                 await self._stamp_context_usage(
                     usage_mod.claude_compaction_post_tokens(
                         getattr(message, "data", None)

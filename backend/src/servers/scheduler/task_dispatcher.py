@@ -41,7 +41,10 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, attributes
 
 from backend.db.task_timeline_queries import resolve_principals
-from shared.agent_profile_resolution import resolve_automation_config
+from shared.agent_profile_resolution import (
+    ResolvedAgentConfig,
+    resolve_automation_config,
+)
 from shared.config import settings
 from shared.database import (
     AgentInstance,
@@ -51,6 +54,7 @@ from shared.database import (
     TaskComment,
     TaskDispatch,
 )
+from shared.database.agent_chats import is_paused
 from shared.database.agent_profile_models import AgentProfile
 from shared.database.enums import AgentStatus
 from shared.database.session import SessionLocal
@@ -90,6 +94,8 @@ CLAIM_LIMIT = 20
 # A profile at its cap, or a machine that's offline, is looked at again after:
 BUSY_RETRY = timedelta(seconds=5)
 OFFLINE_RETRY = timedelta(seconds=60)
+# Taking the agent off pause makes its queue due at once; this is the fallback.
+PAUSED_RETRY = timedelta(minutes=10)
 STALE_DISPATCHING = timedelta(minutes=5)
 # Comments a few seconds older than the dispatch still count as "since" it: the
 # row is created in the comment's own transaction, a moment after its insert.
@@ -110,6 +116,9 @@ class _SpawnPlan:
     # Run in it as it is: never a new worktree.
     directory: str
     prompt: str
+    # The profile's instructions for that computer plus the task brief, with
+    # the worktree rule.
+    system_prompt: str
 
 
 @dataclass
@@ -128,8 +137,6 @@ class _Claim:
     # The profile's instructions plus the task brief, for resuming
     # `session_id`: with the worktree rule only if a dispatch started it.
     system_prompt: str
-    # The same for a session started here, which always has the rule.
-    spawn_system_prompt: str
     # How to start a new session when there is none or it can't be resumed,
     # tried in order: the task's own worktree first, then the project folder.
     spawns: list[_SpawnPlan]
@@ -322,6 +329,12 @@ def _plan(
         prior_agent = other.name if other is not None else None
     lost = session is not None  # a fresh start loses this agent's own context
 
+    def told_on(machine_id: UUID) -> str:
+        return system_prompt_with_brief(
+            _resolved_for(db, profile, machine_id).system_prompt,
+            task_brief(dispatch_started=True),
+        )
+
     spawns: list[_SpawnPlan] = []
     # A computer or folder picked in the assign dialog beats the task's worktree.
     # (`row.worktree` is no longer read: Vicoa doesn't make task worktrees.)
@@ -336,6 +349,7 @@ def _plan(
                     continuity=lost,
                     earlier=EarlierSession(prior.id, prior_agent, same_folder=True),
                 ),
+                system_prompt=told_on(folder[0]),
             )
         )
     placement = resolve_placement(
@@ -356,9 +370,22 @@ def _plan(
                         else None
                     ),
                 ),
+                system_prompt=told_on(placement.machine_id),
             )
         )
     return prompt, spawns, placement.reason
+
+
+def _resolved_for(
+    db: Session, profile: AgentProfile, machine_id: UUID | None
+) -> ResolvedAgentConfig:
+    return resolve_automation_config(
+        db,
+        agent_profile_id=profile.id,
+        session_config=None,
+        owner_id=profile.user_id,
+        machine_id=machine_id,
+    )
 
 
 def _fail_stale_blocking(db: Session, now: datetime) -> None:
@@ -404,6 +431,10 @@ def _claim_blocking() -> list[_Claim]:
             if check.reason is not None:
                 row.state, row.detail = "failed", check.reason
                 continue
+            if is_paused(db, profile.user_id, profile.id):
+                row.detail = f"waiting: {profile.name} is paused"
+                row.next_attempt_at = now + PAUSED_RETRY
+                continue
 
             session = task_session(
                 db, owner_id=profile.user_id, task_id=task.id, profile_id=profile.id
@@ -429,7 +460,7 @@ def _claim_blocking() -> list[_Claim]:
                     count = busy_sessions(
                         db, owner_id=profile.user_id, profile_id=profile.id
                     )
-                cap = max(1, profile.max_concurrent_sessions)
+                cap = profile.parallel_tasks
                 if count >= cap:
                     row.detail = f"queued: {count} of {cap} sessions busy"
                     row.next_attempt_at = now + BUSY_RETRY
@@ -438,11 +469,8 @@ def _claim_blocking() -> list[_Claim]:
                 busy[profile.id] = count + 1
 
             prompt, spawns, problem = _plan(db, row, task, profile, session)
-            resolved = resolve_automation_config(
-                db,
-                agent_profile_id=profile.id,
-                session_config=None,
-                owner_id=profile.user_id,
+            resolved = _resolved_for(
+                db, profile, session.machine_id if session is not None else None
             )
             # A live session that was never given the brief gets it in front of
             # its first task message (its system prompt can't change mid-run).
@@ -471,9 +499,6 @@ def _claim_blocking() -> list[_Claim]:
                     session_config=resolved.session_config,
                     system_prompt=system_prompt_with_brief(
                         resolved.system_prompt, resume_brief
-                    ),
-                    spawn_system_prompt=system_prompt_with_brief(
-                        resolved.system_prompt, task_brief(dispatch_started=True)
                     ),
                     spawns=spawns,
                     placement_problem=problem,
@@ -798,7 +823,7 @@ class TaskDispatcher:
                 directory=plan.directory,
                 session_config=claim.session_config,
                 prompt=plan.prompt,
-                system_prompt=claim.spawn_system_prompt,
+                system_prompt=plan.system_prompt,
                 title=claim.title,
             )
             if result.status == "fired":

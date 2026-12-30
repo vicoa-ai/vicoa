@@ -80,18 +80,27 @@ export interface SessionHistory extends HistoryList {
 
 /** While another filter's list loads, the last one stays. */
 export function useSessionHistory(filter: HistoryFilter, agentNames: string[]): SessionHistory {
-  const { projectId, show, agent, search } = filter;
+  const { projectId, show, agent, agentProfileId, search } = filter;
   const fromServer = show !== 'not-imported';
   const { data, error, size, setSize, mutate } = useSWRInfinite(
     (index: number, previous: SessionHistoryPage | null) => {
       if (!fromServer || (index > 0 && !previous?.next_cursor)) return null;
-      return ['session-history', projectId, show, agent, search, previous?.next_cursor ?? null] as const;
+      return [
+        'session-history',
+        projectId,
+        show,
+        agent,
+        agentProfileId,
+        search,
+        previous?.next_cursor ?? null,
+      ] as const;
     },
-    ([, , , , , cursor]) =>
+    ([, , , , , , cursor]) =>
       getBackendAPI(true).listSessionHistory({
         limit: PAGE_SIZE,
         cursor,
         projectId,
+        agentProfileId,
         search,
         agents: agent === null ? [] : agentNames.length > 0 ? agentNames : [agent],
         archivedOnly: show === 'archived',
@@ -120,15 +129,15 @@ export function useSessionHistory(filter: HistoryFilter, agentNames: string[]): 
     const hasMore = pages.length > 0 && pages[pages.length - 1].next_cursor !== null;
     const items = pages.flatMap((page) => page.items);
     return {
-      rows: historyRows(items, hasMore, local.sessions, imports, { projectId, show, agent, search }),
+      rows: historyRows(items, hasMore, local.sessions, imports, { projectId, show, agent, agentProfileId, search }),
       agents: historyAgents(serverNames ?? [], local.sessions),
       hasMore,
     };
-  }, [pages, serverNames, local.sessions, imports, projectId, show, agent, search]);
+  }, [pages, serverNames, local.sessions, imports, projectId, show, agent, agentProfileId, search]);
 
   const waitsForServer = fromServer && pages.length === 0;
   const waitsForLocal =
-    show !== 'archived' && local.isLoading && (list.rows.length === 0 || !waitedForLocal);
+    show !== 'archived' && agentProfileId === null && local.isLoading && (list.rows.length === 0 || !waitedForLocal);
   const ready = !waitsForServer && !waitsForLocal;
   const [shown, setShown] = useState<HistoryList | null>(null);
   if (ready && shown !== list) setShown(list);

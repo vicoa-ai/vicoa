@@ -44,6 +44,7 @@ import type { WakeContext } from '@/lib/task-mentions';
 import { askersFromTask } from '@/lib/task-questions';
 import { useAgentDashboard } from '@/lib/contexts/agent-dashboard-context';
 import { labelOwnerForProject } from '@/lib/project-vocabulary';
+import { refreshAgentTasks } from '@/lib/use-agent-tasks';
 import { useTaskLiveRefresh } from '@/lib/use-task-live-refresh';
 import type { Principal } from '@/lib/principals';
 import { projectMentionTarget } from '@/lib/project-mention-target';
@@ -224,6 +225,7 @@ export function useTaskDetail(
       setTask({ ...task, ...patch } as TaskResponse);
       try {
         setTask(await api.updateTask(task.id, patch));
+        refreshAgentTasks();
         // A field change writes activity server-side, so the timeline is stale
         // the moment the PATCH lands.
         void load();
@@ -246,6 +248,7 @@ export function useTaskDetail(
         ...run,
       });
       setTask(updated);
+      refreshAgentTasks();
       void load();
     },
     [api, task, load],

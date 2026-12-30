@@ -1,5 +1,6 @@
 'use client';
 
+import type { WorkspaceLayout } from './layout';
 import { workspaceIsIn, type MachineFolder } from './workspace-key';
 
 /**
@@ -37,7 +38,7 @@ const folderGone = channel<{ folder: MachineFolder; href: string }>();
  * URL already names changes nothing there; this still brings its tab back.
  */
 export function requestOpenSession(instanceId: string): void {
-  arrivingWithNewChat = null;
+  arrived();
   opened.emit(instanceId);
 }
 
@@ -50,6 +51,8 @@ type NewChatHandler = (workspaceKey: string) => boolean;
 
 const newChatHandlers = new Set<NewChatHandler>();
 let arrivingWithNewChat: string | null = null;
+let arrivingInPlaceOf: { instanceId: string; replacedId: string } | null = null;
+let arrivingWithPanel: { instanceId: string; panel: WorkspaceLayout } | null = null;
 
 /** Show a new chat in the workspace in view, if that is `workspaceKey`. False
  *  when it isn't: open it through one of its sessions, after
@@ -76,8 +79,32 @@ export function arrivesWithNewChat(instanceId: string): boolean {
   return arrivingWithNewChat === instanceId;
 }
 
+/** Call just before navigating to `instanceId`, a chat that took the place of
+ *  `replacedId`: it then has that one's tab. */
+export function arriveInPlaceOf(instanceId: string, replacedId: string): void {
+  arrivingInPlaceOf = { instanceId, replacedId };
+}
+
+/** Only a read, like {@link arrivesWithNewChat}. */
+export function arrivesInPlaceOf(instanceId: string): string | null {
+  return arrivingInPlaceOf?.instanceId === instanceId ? arrivingInPlaceOf.replacedId : null;
+}
+
+/** Call just before navigating to `instanceId`, a session that was started beside
+ *  `panel`: its workspace then has what was open there. */
+export function arriveWithPanel(instanceId: string, panel: WorkspaceLayout): void {
+  arrivingWithPanel = { instanceId, panel };
+}
+
+/** Only a read, like {@link arrivesWithNewChat}. */
+export function arrivesWithPanel(instanceId: string): WorkspaceLayout | null {
+  return arrivingWithPanel?.instanceId === instanceId ? arrivingWithPanel.panel : null;
+}
+
 export function arrived(): void {
   arrivingWithNewChat = null;
+  arrivingInPlaceOf = null;
+  arrivingWithPanel = null;
 }
 
 type OpenUrlHandler = (url: string) => boolean;

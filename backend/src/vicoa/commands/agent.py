@@ -1,4 +1,5 @@
-"""``vicoa agent`` — list, create, and remove named agent profiles.
+"""``vicoa agent`` — named agent profiles, their instructions and memory, and what
+they report.
 
 An "Agent" here is the user-facing preset: a saved provider + model + config +
 instructions with a name, the same thing the web app's Agents page edits
@@ -17,8 +18,11 @@ from __future__ import annotations
 import json as _json
 import sys
 from typing import Any, Optional
+from uuid import uuid4
 
+from vicoa.commands.instance import _own_session_id
 from vicoa.commands.project import resolve_project_ref
+from vicoa.commands.session_message import read_text
 from vicoa.commands.task import _fit, _request, _resolve_api_key
 
 _NAME_W = 24
@@ -150,13 +154,173 @@ def _cmd_rm(args, api_key: str) -> int:
     if getattr(args, "json", False):
         print(_json.dumps({"deleted": profile["id"]}, indent=2))
         return 0
-    # Automations referencing it keep running off their fallback snapshot; the
-    # count lives on the dashboard's delete response, which this route omits.
     print(f"Deleted agent '{profile['name']}'.")
     return 0
 
 
-_HANDLERS = {"ls": _cmd_ls, "add": _cmd_add, "rm": _cmd_rm}
+# -- Instructions, memory and reports -----------------------------------------
+
+_NOT_AN_AGENTS_SESSION = (
+    "Run this in a session of the agent, or name the agent with "
+    "--agent-profile <name> (`vicoa agent ls`)."
+)
+
+
+def _whose(args, api_key: str) -> dict[str, str]:
+    """The agent named, else the one whose session this command runs in."""
+    name = getattr(args, "agent_profile", None)
+    if name:
+        return {
+            "agent_profile_id": str(resolve_profile_by_name(args, api_key, name)["id"])
+        }
+    session_id = _own_session_id()
+    if session_id is None:
+        print(_NOT_AN_AGENTS_SESSION, file=sys.stderr)
+        sys.exit(2)
+    return {"session_id": session_id}
+
+
+def _document(
+    args,
+    api_key: str,
+    method: str,
+    path: str,
+    body: dict[str, Any] | None = None,
+) -> dict:
+    return _request(
+        args,
+        api_key,
+        method,
+        f"/api/v1/agent-documents/{path}",
+        params=_whose(args, api_key),
+        json=body,
+    )
+
+
+def _print_or_rewrite(args, api_key: str, name: str) -> int:
+    if args.rewrite is not None:
+        body: dict[str, Any] = {"content": read_text(args.rewrite)}
+        if args.revision is not None:
+            body["base_revision"] = args.revision
+        saved = _document(args, api_key, "PUT", name, body)
+        if args.json:
+            print(_json.dumps(saved, indent=2))
+        else:
+            print(f"Saved {saved['agent_name']}'s {name}.")
+        return 0
+    document = _document(args, api_key, "GET", name)
+    if args.json:
+        print(_json.dumps(document, indent=2))
+        return 0
+    if document["content"]:
+        print(document["content"])
+    # Not part of the document, which may be piped to a file and back.
+    print(
+        f"({document['agent_name']}'s {name}, revision {document['revision']}. To "
+        f"replace the text: vicoa agent {name} --rewrite - --revision "
+        f"{document['revision']})",
+        file=sys.stderr,
+    )
+    return 0
+
+
+def _cmd_memory(args, api_key: str) -> int:
+    return _print_or_rewrite(args, api_key, "memory")
+
+
+def _cmd_instructions(args, api_key: str) -> int:
+    if args.add is not None:
+        body = {"note": read_text(args.add)}
+        if args.section:
+            body["section"] = args.section
+        done, path = "Added", "instructions/add"
+    elif args.remove is not None:
+        body = {"note": read_text(args.remove)}
+        done, path = "Removed", "instructions/drop"
+    else:
+        return _print_or_rewrite(args, api_key, "instructions")
+    if not body["note"]:
+        print("Say which line.", file=sys.stderr)
+        return 2
+    saved = _document(args, api_key, "POST", path, body)
+    if args.json:
+        print(_json.dumps(saved, indent=2))
+    elif saved["changed"]:
+        print(f"{done}: {saved['line']}")
+    else:
+        print("The instructions say that already.")
+    return 0
+
+
+def _cmd_remember(args, api_key: str) -> int:
+    note = read_text(args.note)
+    if not note:
+        print("Say what to remember.", file=sys.stderr)
+        return 2
+    body = {"note": note}
+    if args.section:
+        body["section"] = args.section
+    saved = _document(args, api_key, "POST", "memory/add", body)
+    if args.json:
+        print(_json.dumps(saved, indent=2))
+    elif saved["changed"]:
+        print(f"Saved to memory: {saved['line']}")
+    else:
+        print("That is in memory already.")
+    return 0
+
+
+def _cmd_forget(args, api_key: str) -> int:
+    note = read_text(args.note)
+    if not note:
+        print("Say which line to forget.", file=sys.stderr)
+        return 2
+    saved = _document(args, api_key, "POST", "memory/drop", {"note": note})
+    if args.json:
+        print(_json.dumps(saved, indent=2))
+    else:
+        print(f"Removed from memory: {saved['line']}")
+    return 0
+
+
+def _cmd_report(args, api_key: str) -> int:
+    content = read_text(args.text)
+    if not content:
+        print("The report is empty. Nothing was posted.", file=sys.stderr)
+        return 2
+    session_id = _own_session_id()
+    if session_id is None:
+        print("A report is posted from a session of the agent.", file=sys.stderr)
+        return 2
+    posted = _request(
+        args,
+        api_key,
+        "POST",
+        "/api/v1/agent-reports",
+        json={
+            "session_id": session_id,
+            "content": content,
+            # The client retries a request whose reply was lost.
+            "message_id": str(uuid4()),
+        },
+    )
+    if args.json:
+        print(_json.dumps(posted, indent=2))
+    else:
+        print("Posted to your chat with the user.")
+    return 0
+
+
+_HANDLERS = {
+    "ls": _cmd_ls,
+    "add": _cmd_add,
+    "rm": _cmd_rm,
+    "instructions": _cmd_instructions,
+    "memory": _cmd_memory,
+    "remember": _cmd_remember,
+    "forget": _cmd_forget,
+    "report": _cmd_report,
+}
 
 
 def run_agent_command(args) -> int:
@@ -165,7 +329,8 @@ def run_agent_command(args) -> int:
     handler = _HANDLERS.get(sub) if sub else None
     if handler is None:
         print(
-            "usage: vicoa agent {ls,add,rm} ...\nRun `vicoa agent --help` for details.",
+            f"usage: vicoa agent {{{','.join(_HANDLERS)}}} ...\n"
+            "Run `vicoa agent --help` for details.",
             file=sys.stderr,
         )
         return 2

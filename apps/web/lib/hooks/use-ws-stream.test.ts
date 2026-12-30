@@ -46,3 +46,10 @@ describe('agentChanged', () => {
     expect(agentChanged(row, {})).toBe(false);
   });
 });
+
+describe('bodyToInstancePatch — agent_profile_id', () => {
+  it('carries the agent, which a session gets once it is up', () => {
+    expect(bodyToInstancePatch(body({ agent_profile_id: 'scout' })).agent_profile_id).toBe('scout');
+    expect('agent_profile_id' in bodyToInstancePatch(body())).toBe(false);
+  });
+});

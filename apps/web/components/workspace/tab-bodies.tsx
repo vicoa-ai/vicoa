@@ -86,14 +86,15 @@ import {
   findGroup,
   hasChat,
   newId,
-  openNewChat,
   pinTab,
   tabKey,
   updateTabRef,
+  type AgentTabView,
   type FileBaseRef,
   type Tab,
   type TabRef,
 } from '@/lib/workspace/layout';
+import { askHistoryFor } from '@/lib/workspace/history-view';
 import { WorkspaceLinksProvider, type WorkspaceLinks } from '@/lib/workspace/links-context';
 import { workspaceOfRow } from '@/lib/workspace/workspace-key';
 import { useFadeOnChange } from '@/lib/hooks/use-fade-on-change';
@@ -116,7 +117,7 @@ function useWorkspaceRef(): React.MutableRefObject<WorkspaceApi> {
 
 /** Links inside a tab open beside it, in the side panel: tasks, automations
  *  and sessions, from any folder, and web pages. */
-function useBesideLinks(): WorkspaceLinks {
+export function useBesideLinks(): WorkspaceLinks {
   const wsRef = useWorkspaceRef();
   const groupId = useGroupId();
   const { canUseBrowser } = useWorkspace();
@@ -172,8 +173,17 @@ function useChatOpeners() {
     () => wsRef.current.openBeside({ kind: 'changes' }, groupId),
     [wsRef, groupId],
   );
-  const onNewChat = useCallback(
-    () => wsRef.current.update((layout) => openNewChat(layout, groupId)),
+  const onNewChat = useCallback(() => wsRef.current.newChat(groupId), [wsRef, groupId]);
+  const onShowAgent = useCallback(
+    (agentProfileId: string, view?: AgentTabView) =>
+      wsRef.current.openBeside({ kind: 'agent', agentProfileId, ...(view ? { view } : {}) }, groupId),
+    [wsRef, groupId],
+  );
+  const onShowAgentSessions = useCallback(
+    (agentProfileId: string) => {
+      askHistoryFor({ agent: { profileId: agentProfileId } });
+      wsRef.current.openBeside({ kind: 'history' }, groupId);
+    },
     [wsRef, groupId],
   );
   const onAskInNewChat = useCallback(
@@ -184,14 +194,23 @@ function useChatOpeners() {
     },
     [wsRef, groupId],
   );
-  return { onOpenFile, onOpenFolder, onShowChanges, onNewChat, onAskInNewChat };
+  return {
+    onOpenFile,
+    onOpenFolder,
+    onShowChanges,
+    onNewChat,
+    onAskInNewChat,
+    onShowAgent,
+    onShowAgentSessions,
+  };
 }
 
 export function ChatTabBody({ tab, actionsContainer }: TabBodyProps) {
   const wsRef = useWorkspaceRef();
   const ws = useWorkspace();
   const links = useBesideLinks();
-  const { onOpenFile, onOpenFolder, onShowChanges, onNewChat, onAskInNewChat } = useChatOpeners();
+  const { onOpenFile, onOpenFolder, onShowChanges, onNewChat, onAskInNewChat, onShowAgent, onShowAgentSessions } =
+    useChatOpeners();
   const instanceId = tab.ref.kind === 'chat' ? tab.ref.instanceId : '';
   const hasFolder = ws.identity.hasFolder;
   const onAgentWorkingChange = useCallback(
@@ -217,6 +236,8 @@ export function ChatTabBody({ tab, actionsContainer }: TabBodyProps) {
         onAgentWorkingChange={onAgentWorkingChange}
         onNewChat={hasFolder && ws.chats ? onNewChat : undefined}
         onAskInNewChat={hasFolder && ws.chats ? onAskInNewChat : undefined}
+        onShowAgent={onShowAgent}
+        onShowAgentSessions={onShowAgentSessions}
         // The chat the URL names is the one in use (the last chat focused).
         focused={instanceId === ws.instanceId && !usedElsewhere}
       />
@@ -248,6 +269,8 @@ export function SessionTabBody({ tab, actionsContainer }: TabBodyProps) {
         onShowChanges={worksInThisFolder ? openers.onShowChanges : undefined}
         onNewChat={worksInThisFolder && ws.chats ? openers.onNewChat : undefined}
         onAskInNewChat={worksInThisFolder && ws.chats ? openers.onAskInNewChat : undefined}
+        onShowAgent={openers.onShowAgent}
+        onShowAgentSessions={openers.onShowAgentSessions}
         onSent={tab.preview ? () => ws.update((l) => pinTab(l, tab.id)) : undefined}
         focused={inUse}
       />

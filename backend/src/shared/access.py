@@ -35,6 +35,7 @@ from uuid import UUID
 from sqlalchemy import Select, and_, or_, select, union
 from sqlalchemy.orm import Session
 
+from shared.database.agent_profile_models import AgentProfile
 from shared.database.collab_models import (
     GRANT_SCOPES,
     ProjectGrant,
@@ -169,6 +170,14 @@ def team_role(db: Session, user_id: UUID, team_id: UUID) -> str | None:
 def team_roles(db: Session, user_id: UUID) -> dict[UUID, str]:
     """{team_id: role} for every team `user_id` is an active member of."""
     return _active_team_roles(db, user_id)
+
+
+def can_edit_agent(db: Session, user_id: UUID, profile: AgentProfile) -> bool:
+    """Personal: its owner. Team: the team's owner or admins — a plain member
+    can run a team agent but not rewrite what it tells everyone's agents."""
+    if profile.team_id is None:
+        return profile.user_id == user_id
+    return team_role(db, user_id, profile.team_id) in ("owner", "admin")
 
 
 def can_edit_in_team(role: str | None) -> bool:

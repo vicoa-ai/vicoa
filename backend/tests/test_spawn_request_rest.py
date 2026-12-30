@@ -149,7 +149,7 @@ def test_agent_profile_instructions_reach_the_daemon(owners: Owners) -> None:
     )
 
     metadata, agent_profile_id = _stored(response.request_id)
-    assert metadata["system_prompt"] == "Prefer small, reviewable diffs."
+    assert "Prefer small, reviewable diffs." in metadata["system_prompt"]
     assert agent_profile_id == profile_id
 
 
@@ -183,7 +183,7 @@ def test_an_agent_profile_can_run_on_another_agent(owners: Owners) -> None:
     )
 
     metadata, agent_profile_id = _stored(response.request_id)
-    assert metadata["system_prompt"] == "Prefer small, reviewable diffs."
+    assert "Prefer small, reviewable diffs." in metadata["system_prompt"]
     assert agent_profile_id == profile_id
 
 

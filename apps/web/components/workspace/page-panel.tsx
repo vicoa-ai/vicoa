@@ -1,7 +1,6 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { useRouter } from 'next/navigation';
 import { clearWorkspaceLayout, loadPanelSessionView } from '@/components/files-git-panel/panel-storage';
 import { SlidePanel } from '@/components/ui/slide-panel';
 import { getPref, setPref } from '@/lib/desktop-prefs';
@@ -12,6 +11,7 @@ import {
   carrySidePanel,
   defaultLayout,
   findGroup,
+  openTab,
   pruneTabs,
   type TabRef,
   type WorkspaceLayout,
@@ -26,13 +26,15 @@ import { useWorkspaceApi } from './use-workspace-api';
 import { useWorkspaceWidth } from './use-workspace-width';
 import { WorkspaceProvider } from './workspace-context';
 
-/** Whether the page's panel is left open: one choice, whatever the folder. */
+/** Whether the new-session page's panel is left open: one choice, whatever the
+ *  folder. */
 const OPEN_PREF = 'newSession:panelOpen';
 /** The id the composer goes by while it is in use, in place of a group's:
  *  the panel's own keys (⌘W, Ctrl+Tab) leave its tabs alone meanwhile. */
 const COMPOSER = 'composer';
-/** The old panel's keys for this page, read once for whether it was open. */
-const OLD_PANEL_ID = 'new-session';
+/** What the new-session page goes by. Its old panel had keys under this too, read
+ *  once for whether it was open. */
+const NEW_SESSION = 'new-session';
 /** The panel is drawn right of the composer, reaching the window's top and
  *  right edges. */
 const PANEL_CORNER: Corner = { top: true, left: false, right: true };
@@ -51,16 +53,18 @@ function storage(): Storage | null {
 function loadOpen(store: Storage | null): boolean {
   const open = getPref<boolean>(OPEN_PREF);
   if (typeof open === 'boolean') return open;
-  return store ? loadPanelSessionView(store, OLD_PANEL_ID).open : false;
+  return store ? loadPanelSessionView(store, NEW_SESSION).open : false;
 }
 
-function loadPanel(key: string): WorkspaceLayout {
+function loadPanel(key: string, agentProfileId: string | null): WorkspaceLayout {
   const store = storage();
   const saved = store ? loadLayout(store, panelLayoutKey(key)) : null;
-  return fixPanel({ ...(saved ?? emptyPanel(true)), sideHidden: !loadOpen(store) });
+  if (agentProfileId === null) return fixPanel({ ...(saved ?? emptyPanel(true)), sideHidden: !loadOpen(store) });
+  const first = () => openTab(emptyPanel(true), { kind: 'agent', agentProfileId });
+  return fixPanel(saved ?? { ...first(), sideHidden: true });
 }
 
-/** Where the page's composer will start a session. */
+/** Where the page's composer will start a session; nulls while it isn't known. */
 export interface PanelFolder {
   machineId: string | null;
   /** As picked (`~` allowed). */
@@ -68,7 +72,10 @@ export interface PanelFolder {
   homeDir: string | null;
 }
 
-export interface NewSessionPanelState {
+export interface PagePanelState {
+  /** What the page goes by where a session's id is asked for. */
+  pageId: string;
+  agentProfileId: string | null;
   /** Loaded from this device (after the page is live): from then on it can
    *  be drawn. */
   ready: boolean;
@@ -93,6 +100,8 @@ export interface NewSessionPanelState {
   carryTo: (instanceId: string, startedIn: { machineId: string; cwd: string; homeDir: string | null }) => void;
 }
 
+const NO_FOLDER: PanelFolder = { machineId: null, cwd: null, homeDir: null };
+
 /**
  * The new-session page's side panel: the workspace's side panel for the
  * folder the composer is pointed at, with tabs of its own. Each folder keeps
@@ -100,17 +109,32 @@ export interface NewSessionPanelState {
  * is one choice for the page. `enabled` is false where the composer is a tab
  * in a workspace, which has a side panel already.
  */
-export function useNewSessionPanel(folder: PanelFolder, enabled: boolean): NewSessionPanelState {
+export function useNewSessionPanel(folder: PanelFolder, enabled: boolean): PagePanelState {
+  return usePagePanel(NEW_SESSION, folder, enabled, null);
+}
+
+/** The side panel of an agent's page before its first message, which begins on
+ *  the agent itself. Its folder is only made when the chat starts. */
+export function useAgentPagePanel(agentProfileId: string): PagePanelState {
+  return usePagePanel(`agent:${agentProfileId}`, NO_FOLDER, true, agentProfileId);
+}
+
+function usePagePanel(
+  pageId: string,
+  folder: PanelFolder,
+  enabled: boolean,
+  agentProfileId: string | null,
+): PagePanelState {
   const identity = useMemo(
     () =>
       workspaceFor({
-        instanceId: OLD_PANEL_ID,
+        instanceId: pageId,
         machineId: folder.machineId,
         cwd: folder.cwd,
         homeDir: folder.homeDir,
         isOwner: true,
       }),
-    [folder.machineId, folder.cwd, folder.homeDir],
+    [pageId, folder.machineId, folder.cwd, folder.homeDir],
   );
   // The layout is this device's, so it is read once the page is live: the
   // server, and the browser's first pass over its HTML, see it put away.
@@ -125,7 +149,7 @@ export function useNewSessionPanel(folder: PanelFolder, enabled: boolean): NewSe
   // last one's tabs.
   let current = state;
   if (state.key !== key) {
-    current = { key, layout: key === null ? state.layout : loadPanel(key) };
+    current = { key, layout: key === null ? state.layout : loadPanel(key, agentProfileId) };
     setState(current);
   }
   const stateRef = useRef(current);
@@ -139,19 +163,19 @@ export function useNewSessionPanel(folder: PanelFolder, enabled: boolean): NewSe
   const hidden = current.layout.sideHidden;
   const savedOpenRef = useRef<boolean | null>(null);
   useEffect(() => {
-    if (current.key === null || savedOpenRef.current === !hidden) return;
+    if (agentProfileId !== null || current.key === null || savedOpenRef.current === !hidden) return;
     if (savedOpenRef.current === null) {
       // From here on the choice is this pref; the old panel's keys go.
       const store = storage();
       try {
-        if (store) clearWorkspaceLayout(store, OLD_PANEL_ID);
+        if (store) clearWorkspaceLayout(store, NEW_SESSION);
       } catch {
         // Blocked: the old keys stay, and are never read again.
       }
     }
     savedOpenRef.current = !hidden;
     setPref(OPEN_PREF, !hidden);
-  }, [current.key, hidden]);
+  }, [agentProfileId, current.key, hidden]);
 
   const update = useCallback((change: (layout: WorkspaceLayout) => WorkspaceLayout) => {
     setState((prev) => {
@@ -173,7 +197,7 @@ export function useNewSessionPanel(folder: PanelFolder, enabled: boolean): NewSe
   const kindInUse = groupInUse ? activeTab(groupInUse)?.ref.kind : undefined;
 
   const homeDir = identity.homeDir;
-  const carryTo = useCallback<NewSessionPanelState['carryTo']>(
+  const carryTo = useCallback<PagePanelState['carryTo']>(
     (instanceId, startedIn) => {
       const { key: panelKey, layout: panel } = stateRef.current;
       const store = storage();
@@ -199,13 +223,15 @@ export function useNewSessionPanel(folder: PanelFolder, enabled: boolean): NewSe
   );
 
   return {
+    pageId,
+    agentProfileId,
     ready: current.key !== null,
     identity,
     layout,
     update,
     shown: current.key !== null && !hidden,
     toggle,
-    offered: identity.hasFolder || tabCount(current.layout) > 0,
+    offered: agentProfileId !== null || identity.hasFolder || tabCount(current.layout) > 0,
     focusComposer,
     focusPanel,
     sessionInUse: !hidden && (kindInUse === 'session' || kindInUse === 'local-session'),
@@ -217,33 +243,23 @@ export function useNewSessionPanel(folder: PanelFolder, enabled: boolean): NewSe
  * The panel itself, right of the page's composer: the workspace's side
  * panel (tabs, groups, the + menu, the tiles of an empty one) for the
  * composer's folder. Laid over the page from the right on a narrow window.
- * Its tasks are the folder's project's, and "Start session" on one picks it
- * in the composer.
  */
-export function NewSessionPanel({
+export function PagePanel({
   panel,
   projectId,
   machineOnline,
+  startTaskSession,
 }: {
-  panel: NewSessionPanelState;
+  panel: PagePanelState;
   projectId: string | null;
   machineOnline: boolean;
+  startTaskSession: (taskId: string, subtaskIds: string[]) => void;
 }) {
-  const router = useRouter();
-  const startTaskSession = useCallback(
-    (taskId: string, subtaskIds: string[]) => {
-      const params = new URLSearchParams(window.location.search);
-      params.set('taskId', taskId);
-      if (subtaskIds.length > 0) params.set('subtasks', subtaskIds.join(','));
-      else params.delete('subtasks');
-      router.replace(`/dashboard/sessions/new?${params.toString()}`, { scroll: false });
-    },
-    [router],
-  );
   const { api, dialogs } = useWorkspaceApi({
     identity: panel.identity,
     key: panel.identity.key,
-    instanceId: OLD_PANEL_ID,
+    instanceId: panel.pageId,
+    agentProfileId: panel.agentProfileId,
     isOwner: true,
     chats: false,
     projectId,
@@ -265,7 +281,7 @@ export function NewSessionPanel({
 }
 
 /** Beside the composer, a divider between them. */
-function WidePanel({ panel }: { panel: NewSessionPanelState }) {
+function WidePanel({ panel }: { panel: PagePanelState }) {
   const [dragSize, setDragSize] = useState<number | null>(null);
   const size = dragSize ?? panel.layout.sideSize ?? DEFAULT_SIDE_SIZE;
   const { update } = panel;
@@ -307,7 +323,7 @@ function WidePanel({ panel }: { panel: NewSessionPanelState }) {
   );
 }
 
-function OverlayPanel({ panel, arrives }: { panel: NewSessionPanelState; arrives: boolean }) {
+function OverlayPanel({ panel, arrives }: { panel: PagePanelState; arrives: boolean }) {
   return (
     <NarrowOverlay
       arrives={arrives}

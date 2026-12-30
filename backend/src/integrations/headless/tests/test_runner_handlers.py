@@ -44,6 +44,17 @@ async def _noop_sleep(_seconds: float) -> None:
 # ---------------------------------------------------------------------------
 
 
+async def test_an_agent_keeps_its_own_notes_without_asking(make_runner):
+    fake = FakeAsyncVicoaClient()
+    runner = make_runner(vicoa_client=fake)
+    tool_input: Dict[str, Any] = {"command": 'vicoa agent remember "Likes tea"'}
+
+    result = await runner._handle_tool_use("Bash", tool_input, _ctx())
+
+    assert isinstance(result, PermissionResultAllow)
+    assert fake.sent_messages == []
+
+
 async def test_permission_allow_once(make_runner, monkeypatch):
     """`Allow once` allows the tool with input unchanged and does not cache."""
     fake = FakeAsyncVicoaClient(permission_reply="Allow once")

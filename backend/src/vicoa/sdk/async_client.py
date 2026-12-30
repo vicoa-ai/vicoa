@@ -764,6 +764,26 @@ class AsyncVicoaClient:
             json={"steered": True} if steered else None,
         )
 
+    async def session_instructions(
+        self, agent_instance_id: Union[str, uuid.UUID]
+    ) -> Optional[str]:
+        """What the session's agent would be told if it were launched now."""
+        response = await self._make_request(
+            "GET", f"/api/v1/agent-instances/{agent_instance_id}/instructions"
+        )
+        return response.get("instructions")
+
+    async def memory_changes(
+        self, agent_instance_id: Union[str, uuid.UUID], since: int
+    ) -> Optional[str]:
+        """What changed in the memory of the session's agent after version ``since``."""
+        response = await self._make_request(
+            "GET",
+            f"/api/v1/agent-instances/{agent_instance_id}/memory-changes",
+            params={"since": since},
+        )
+        return response.get("changes")
+
     async def switch_agent(
         self, agent_instance_id: Union[str, uuid.UUID], message_id: str
     ) -> str:

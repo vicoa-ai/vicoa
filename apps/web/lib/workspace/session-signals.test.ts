@@ -1,5 +1,37 @@
 import { describe, expect, it, vi } from 'vitest';
-import { leaveWorkspacesIn, onOpenUrlRequest, onWorkspaceFolderGone, requestOpenUrl } from './session-signals';
+import { defaultLayout } from './layout';
+import {
+  arrived,
+  arriveInPlaceOf,
+  arrivesInPlaceOf,
+  arrivesWithPanel,
+  arriveWithPanel,
+  leaveWorkspacesIn,
+  onOpenUrlRequest,
+  onWorkspaceFolderGone,
+  requestOpenUrl,
+} from './session-signals';
+
+describe('arriveWithPanel', () => {
+  it('hands the panel to the session it was started beside, once', () => {
+    const panel = defaultLayout('page');
+    arriveWithPanel('s1', panel);
+    expect(arrivesWithPanel('s2')).toBeNull();
+    expect(arrivesWithPanel('s1')).toBe(panel);
+    arrived();
+    expect(arrivesWithPanel('s1')).toBeNull();
+  });
+});
+
+describe('arriveInPlaceOf', () => {
+  it('names the chat a new one took the place of, once', () => {
+    arriveInPlaceOf('new', 'old');
+    expect(arrivesInPlaceOf('other')).toBeNull();
+    expect(arrivesInPlaceOf('new')).toBe('old');
+    arrived();
+    expect(arrivesInPlaceOf('new')).toBeNull();
+  });
+});
 
 describe('leaveWorkspacesIn', () => {
   it('reaches a workspace in the deleted folder only, while it is open', () => {

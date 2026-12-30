@@ -49,8 +49,11 @@ import { notifyOnboardingProgress } from '@/lib/onboarding-progress';
 import { toast } from '@/lib/toast';
 import { useAgentProfiles } from '@/lib/use-agent-profiles';
 import { useProjects } from '@/lib/use-projects';
+import { refreshAgentTasks } from '@/lib/use-agent-tasks';
+import { useAskedTasks, type TasksFilters } from '@/lib/workspace/tasks-view';
 import { ProjectScopeMenu } from './project-scope-menu';
 import { ToolRow, useOpenFromTool } from './tab-bodies';
+import type { TabBodyProps } from './tab-kinds';
 import { useGroupId, useWorkspace } from './workspace-context';
 
 /** The tab's one view, kept like a Tasks page view but apart from them. */
@@ -68,9 +71,10 @@ function loadTabView(): TaskView {
 
 /**
  * The Tasks page's list or board, opening on the workspace's project (every
- * task when it has none). Saved views stay on the Tasks page, one click away.
+ * task when it has none), or on an agent's tasks when its page asked for them.
+ * Saved views stay on the Tasks page, one click away.
  */
-export function TasksTabBody() {
+export function TasksTabBody({ tab }: TabBodyProps) {
   const ws = useWorkspace();
   const groupId = useGroupId();
   const openFromTool = useOpenFromTool();
@@ -78,7 +82,13 @@ export function TasksTabBody() {
   const [picked, setPicked] = useState<{ workspaceProjectId: string | null; projectId: string | null } | null>(
     null,
   );
-  const projectId = picked && picked.workspaceProjectId === ws.projectId ? picked.projectId : ws.projectId;
+  const [askedFilters, setAskedFilters] = useAskedTasks(
+    tab.id,
+    useCallback(() => setPicked(null), []),
+  );
+  // An agent's tasks are in any project.
+  const opensOn = askedFilters ? null : ws.projectId;
+  const projectId = picked && picked.workspaceProjectId === ws.projectId ? picked.projectId : opensOn;
   const pickProject = useCallback(
     (id: string | null) => setPicked({ workspaceProjectId: ws.projectId, projectId: id }),
     [ws.projectId],
@@ -87,8 +97,9 @@ export function TasksTabBody() {
   const project = projectId ? (projects.find((p) => p.id === projectId) ?? null) : null;
   const pickableProjects = projects.filter((p) => !p.is_archived || p.id === projectId);
 
-  const [view, setView] = useState<TaskView>(defaultTabView);
+  const [keptView, setView] = useState<TaskView>(defaultTabView);
   useEffect(() => setView(loadTabView()), []);
+  const view = useMemo(() => ({ ...keptView, ...askedFilters }), [keptView, askedFilters]);
   const updateView = useCallback((patch: Partial<Omit<TaskView, 'id'>>) => {
     setView((prev) => {
       const next = { ...prev, ...patch };
@@ -96,6 +107,13 @@ export function TasksTabBody() {
       return next;
     });
   }, []);
+  const updateFilters = useCallback(
+    (patch: Partial<TasksFilters>) => {
+      if (askedFilters) setAskedFilters({ ...askedFilters, ...patch });
+      else updateView(patch);
+    },
+    [askedFilters, setAskedFilters, updateView],
+  );
   const [creating, setCreating] = useState<{ status?: TaskStatus } | null>(null);
   const [deleting, setDeleting] = useState<TaskResponse | null>(null);
   // "Start session" on a task with sub-tasks asks which ride along first.
@@ -122,7 +140,7 @@ export function TasksTabBody() {
   const viewer = useCurrentUserPrincipal(api);
   const { profiles: agentProfiles } = useAgentProfiles();
   const assigneeAgents = useMemo(
-    () => agentProfiles.filter((profile) => !profile.is_archived && !profile.team_id),
+    () => agentProfiles.filter((profile) => !profile.is_archived),
     [agentProfiles],
   );
   const labelOptions = useMemo(() => labelFilterOptions(labels, tasks), [labels, tasks]);
@@ -139,15 +157,15 @@ export function TasksTabBody() {
       assignee: assigneeFilter,
       relation: relationFilter,
       label: labelFilter,
-      onAssigneeChange: (values) => updateView({ assigneeFilter: values }),
-      onRelationChange: (values) => updateView({ relationFilter: values }),
-      onLabelChange: (ids) => updateView({ labelFilter: ids }),
+      onAssigneeChange: (values) => updateFilters({ assigneeFilter: values }),
+      onRelationChange: (values) => updateFilters({ relationFilter: values }),
+      onLabelChange: (ids) => updateFilters({ labelFilter: ids }),
     }),
-    [assigneeAgents, labelOptions, assigneeFilter, relationFilter, labelFilter, updateView],
+    [assigneeAgents, labelOptions, assigneeFilter, relationFilter, labelFilter, updateFilters],
   );
   const clearFilters = useCallback(
-    () => updateView({ assigneeFilter: [], relationFilter: [], labelFilter: [] }),
-    [updateView],
+    () => updateFilters({ assigneeFilter: [], relationFilter: [], labelFilter: [] }),
+    [updateFilters],
   );
 
   const visibleTasks = useMemo(
@@ -203,6 +221,7 @@ export function TasksTabBody() {
       void mutate(
         async (current) => {
           const updated = await api.updateTask(taskId, change);
+          refreshAgentTasks();
           return (current ?? []).map((t) => (t.id === taskId ? updated : t));
         },
         {
@@ -223,6 +242,7 @@ export function TasksTabBody() {
       void mutate(
         async (current) => {
           await api.deleteTask(task.id);
+          refreshAgentTasks();
           return (current ?? []).filter((t) => t.id !== task.id);
         },
         {
@@ -245,6 +265,7 @@ export function TasksTabBody() {
       const created = await api.createTask(newTaskRequest(values, tasks));
       await mutate((current) => [...(current ?? []), created], { revalidate: false });
       notifyOnboardingProgress();
+      refreshAgentTasks();
       return created;
     },
     [api, tasks, mutate],

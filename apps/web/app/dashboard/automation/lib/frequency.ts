@@ -357,6 +357,39 @@ export function summarizeFrequency(f: AutomationFrequency): string {
   return 'Custom';
 }
 
+export function shortSchedule({
+  schedule_kind,
+  frequency,
+}: Pick<AutomationResponse, 'schedule_kind' | 'frequency'>): string {
+  if (schedule_kind === 'once') return 'Once';
+  switch (frequency?.kind) {
+    case 'hourly':
+      return 'Hourly';
+    case 'daily':
+      return `Daily ${formatTime12(frequency.time)}`;
+    case 'weekdays':
+      return `Weekdays ${formatTime12(frequency.time)}`;
+    case 'weekly':
+      return `${
+        frequency.weekdays.length === 1
+          ? `${DAY_LABELS_FULL[frequency.weekdays[0]]}s`
+          : joinDays(frequency.weekdays)
+      } ${formatTime12(frequency.time)}`;
+    case 'custom':
+      return `Every ${pluralN(frequency.interval, CUSTOM_UNIT_NAME[frequency.unit])}`;
+    default:
+      return '';
+  }
+}
+
+const CUSTOM_UNIT_NAME = {
+  minutely: 'minute',
+  hourly: 'hour',
+  daily: 'day',
+  weekly: 'week',
+  monthly: 'month',
+} as const;
+
 /** One-line summary for the list / header. */
 export function summarizeSchedule(a: AutomationResponse): string {
   if (a.schedule_kind === 'once') {

@@ -1,0 +1,275 @@
+"""The dashboard's side of an agent's chat, its memory and its instructions.
+
+The router has checked that the caller may run the agent. Everything here that
+writes commits.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from uuid import UUID
+
+from sqlalchemy import select, update
+from sqlalchemy.orm import Session
+
+from protocol.agent_chat import CHANGE_UNDONE
+from shared.agent_document import line_changes, note_text
+from shared.database.agent_chat_models import AgentChat
+from shared.database.agent_chats import (
+    agent_home,
+    chats_of,
+    ensure_chat,
+    live_chat_sessions,
+)
+from shared.database.agent_documents import (
+    AgentDocument,
+    DocumentAuthor,
+    DocumentChange,
+    StaleEdit,
+    memory_lines,
+)
+from shared.database.agent_profile_models import AgentProfile
+from shared.database.enums import AgentStatus
+from shared.database.models import AgentInstance, Message, User
+from shared.database.task_dispatch_models import TaskDispatch
+
+from .queries import archive_and_commit
+
+
+@dataclass(frozen=True)
+class AgentStanding:
+    """What the caller has with one agent beyond its settings."""
+
+    chat_session_id: UUID | None = None
+    #: None until the agent's folder has a name, at its first chat.
+    home: str | None = None
+    paused_at: datetime | None = None
+    memory_lines: int = 0
+
+
+def standing_of(
+    db: Session, user_id: UUID, profile_ids: Sequence[UUID]
+) -> dict[UUID, AgentStanding]:
+    chats = chats_of(db, user_id, profile_ids)
+    sessions = live_chat_sessions(db, chats.values())
+    remembered = memory_lines(db, profile_ids)
+    standing: dict[UUID, AgentStanding] = {}
+    for profile_id in profile_ids:
+        chat = chats.get(profile_id)
+        session = sessions.get(profile_id)
+        standing[profile_id] = AgentStanding(
+            chat_session_id=session.id if session else None,
+            home=agent_home(chat.home_name) if chat else None,
+            paused_at=chat.paused_at if chat else None,
+            memory_lines=remembered.get(profile_id, 0),
+        )
+    return standing
+
+
+def set_paused(db: Session, user_id: UUID, profile: AgentProfile, paused: bool) -> None:
+    chat = ensure_chat(db, user_id, profile)
+    if paused != (chat.paused_at is not None):
+        now = datetime.now(timezone.utc)
+        chat.paused_at = now if paused else None
+        if not paused:
+            db.execute(
+                update(TaskDispatch)
+                .where(
+                    TaskDispatch.user_id == user_id,
+                    TaskDispatch.agent_profile_id == profile.id,
+                    TaskDispatch.state == "queued",
+                )
+                .values(next_attempt_at=now)
+            )
+    db.commit()
+
+
+def chat_sessions(db: Session, agent_profile_id: UUID) -> list[AgentInstance]:
+    """Everybody's chat with the agent: a team's has one per person."""
+    return list(
+        db.scalars(
+            select(AgentInstance)
+            .join(AgentChat, AgentChat.agent_instance_id == AgentInstance.id)
+            .where(
+                AgentChat.agent_profile_id == agent_profile_id,
+                AgentInstance.user_id == AgentChat.user_id,
+                AgentInstance.status != AgentStatus.DELETED,
+            )
+        )
+    )
+
+
+def close_chats(db: Session, agent_profile_id: UUID) -> list[AgentInstance]:
+    closed = [
+        session
+        for session in chat_sessions(db, agent_profile_id)
+        if session.status != AgentStatus.COMPLETED
+    ]
+    archive_and_commit(db, closed)
+    return closed
+
+
+# ---------------------------------------------------------------------------
+# Memory and instructions
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class DocumentVersion:
+    revision: int
+    action: str
+    line: str | None
+    created_at: datetime
+    lines_added: int | None
+    lines_removed: int | None
+    author: User | None
+    session_id: UUID | None
+    session_name: str | None
+
+
+def save_document(
+    db: Session,
+    document: AgentDocument,
+    user_id: UUID,
+    agent_profile_id: UUID,
+    content: str,
+    base_revision: int | None,
+) -> None:
+    document.edit(
+        db,
+        agent_profile_id,
+        content,
+        author=DocumentAuthor(user_id=user_id),
+        base_revision=base_revision,
+    )
+    db.commit()
+
+
+def restore_document(
+    db: Session,
+    document: AgentDocument,
+    user_id: UUID,
+    agent_profile_id: UUID,
+    revision: int,
+) -> None:
+    document.restore(
+        db, agent_profile_id, revision, author=DocumentAuthor(user_id=user_id)
+    )
+    db.commit()
+
+
+def undo_document_change(
+    db: Session,
+    document: AgentDocument,
+    user_id: UUID,
+    agent_profile_id: UUID,
+    revision: int,
+    announce: Callable[[Message, UUID], None],
+) -> DocumentChange:
+    """Take back what one version changed and keep what came after it. The line
+    in the chat that told of the change says so from now on: `announce` gets it
+    and its session's owner, before the commit."""
+    before = document.content_at(db, agent_profile_id, revision - 1)
+    if before is None:
+        raise StaleEdit()
+    change = document.edit(
+        db,
+        agent_profile_id,
+        before,
+        author=DocumentAuthor(user_id=user_id),
+        base_revision=revision,
+    )
+    key = document.message_key
+    for message, owner_id in _lines_telling_of(
+        db, document, agent_profile_id, revision
+    ):
+        metadata = message.message_metadata or {}
+        message.message_metadata = {
+            **metadata,
+            key: {**metadata[key], CHANGE_UNDONE: True},
+        }
+        announce(message, owner_id)
+    db.commit()
+    return change
+
+
+def _lines_telling_of(
+    db: Session, document: AgentDocument, agent_profile_id: UUID, revision: int
+) -> list[tuple[Message, UUID]]:
+    session_id = document.session_of(db, agent_profile_id, revision)
+    if session_id is None:
+        return []
+    told = Message.message_metadata[document.message_key]
+    rows = db.execute(
+        select(Message, AgentInstance.user_id)
+        .join(AgentInstance, AgentInstance.id == Message.agent_instance_id)
+        .where(
+            Message.agent_instance_id == session_id,
+            told["agent_profile_id"].as_string() == str(agent_profile_id),
+            told["revision"].as_integer() == revision,
+        )
+    )
+    return [(message, owner_id) for message, owner_id in rows]
+
+
+def _only_line(changes: tuple[list[str], list[str]] | None) -> str | None:
+    if changes is None:
+        return None
+    added, removed = changes
+    lines = added or removed
+    return note_text(lines[0]) if len(lines) == 1 else None
+
+
+def document_versions(
+    db: Session, document: AgentDocument, user_id: UUID, agent_profile_id: UUID
+) -> list[DocumentVersion]:
+    """Newest first."""
+    revisions = document.revisions(db, agent_profile_id)
+    authors = {
+        user.id: user
+        for user in db.scalars(
+            select(User).where(
+                User.id.in_({r.author_user_id for r in revisions if r.author_user_id})
+            )
+        )
+    }
+    sessions = {
+        session_id: name
+        for session_id, name in db.execute(
+            select(AgentInstance.id, AgentInstance.name).where(
+                AgentInstance.id.in_(
+                    {r.agent_instance_id for r in revisions if r.agent_instance_id}
+                ),
+                AgentInstance.user_id == user_id,
+                AgentInstance.status != AgentStatus.DELETED,
+            )
+        )
+    }
+    contents = {r.revision: r.content for r in revisions} | {0: ""}
+    versions: list[DocumentVersion] = []
+    for revision in revisions:
+        before = contents.get(revision.revision - 1)
+        changes = line_changes(before, revision.content) if before is not None else None
+        own_session = (
+            revision.agent_instance_id
+            if revision.agent_instance_id in sessions
+            else None
+        )
+        versions.append(
+            DocumentVersion(
+                revision=revision.revision,
+                action=revision.action,
+                line=revision.line or _only_line(changes),
+                created_at=revision.created_at,
+                lines_added=len(changes[0]) if changes else None,
+                lines_removed=len(changes[1]) if changes else None,
+                author=authors.get(revision.author_user_id)
+                if revision.author_user_id
+                else None,
+                session_id=own_session,
+                session_name=sessions.get(own_session) if own_session else None,
+            )
+        )
+    return versions

@@ -31,7 +31,7 @@ import { cn } from '@/lib/utils';
 import { useRevealClass } from '@/lib/hooks/use-reveal-class';
 import { WorktreeSetupBadge } from '@/components/dashboard/worktree-setup-badge';
 import { commandAgentId } from '@/lib/command-agent';
-import { resolveAgentType, vibingMessages, VibingText } from '@/components/dashboard/chat-message-item';
+import { resolveAgentType, vibingWord } from '@/components/dashboard/chat-message-item';
 import { ChatFindBar } from '@/components/dashboard/chat-find-bar';
 import { FindHighlightProvider } from '@/components/dashboard/chat-find-context';
 import { ChatSignIn } from '@/components/dashboard/chat-sign-in';
@@ -39,6 +39,7 @@ import { FileLinkProvider } from '@/components/dashboard/file-link-context';
 import type { WorkspaceFileLink } from '@/lib/message-links';
 import {
   buildTranscriptItems,
+  ChatTail,
   itemAgentType,
   JumpToLatestButton,
   computeTranscriptPrompts,
@@ -75,13 +76,17 @@ import {
 } from '@/components/dashboard/session-project-choices';
 import { newProjectFolder } from '@/lib/project-paths';
 import { useProjects } from '@/lib/use-projects';
+import type { AgentTabView } from '@/lib/workspace/layout';
 import {
   SessionSummaryCard,
   SessionSummaryColumn,
   SessionSummaryToggle,
   useSessionSummary,
 } from '@/components/dashboard/session-summary';
+import { AgentPausedNotice } from '@/components/dashboard/agent-paused-notice';
+import { AgentSummaryCard } from '@/components/dashboard/agent-summary';
 import { SUMMARY_CHAT_LANE, type ChatLane } from '@/lib/session-summary';
+import { useAgentChat } from './use-agent-chat';
 import { useLaneGlide } from './use-lane-glide';
 import { toAbsolutePath } from '@/lib/utils';
 import { RenameSessionDialog, DeleteSessionDialog } from '@/components/dashboard/session-dialogs';
@@ -256,6 +261,13 @@ const REATTACH_PX = 8;
 // still followed.
 const STICK_TOLERANCE_PX = 72;
 
+/** A day, a greeting, and a message or two with their answers. */
+const FEW_ROWS = 6;
+
+const JUST_LOADED_MS = 5000;
+
+const isRunningStatus = (status: string | undefined) => status === 'STARTING' || status === 'ACTIVE';
+
 export interface ChatViewProps {
   instanceId: string;
   /** Opens a file the chat links to (a path in a message, a tool chip). Only
@@ -279,6 +291,9 @@ export interface ChatViewProps {
   /** Opens a new chat on a passage selected in the transcript, beside this one
    *  and on its agent. Without it, the passage goes to the new-session page. */
   onAskInNewChat?: (quote: string, agent: string | null) => void;
+  /** Shows the agent this session runs as, or one of its documents. */
+  onShowAgent?: (agentProfileId: string, view?: AgentTabView) => void;
+  onShowAgentSessions?: (agentProfileId: string) => void;
   onSent?: () => void;
   /** The chat in use, of those on screen: the window's shortcuts (⌘F, ⌘L,
    *  ⇧⌘A) and pastes with no target act on it alone. */
@@ -294,6 +309,8 @@ export function ChatView({
   onAgentWorkingChange,
   onNewChat,
   onAskInNewChat,
+  onShowAgent,
+  onShowAgentSessions,
   onSent,
   focused = true,
 }: ChatViewProps) {
@@ -346,14 +363,19 @@ export function ChatView({
   // A resume is in flight, from the menu or from a send to a stopped session.
   const [isResuming, setIsResuming] = useState(false);
   const [streamEnabled] = useState(true);
-  const [isAgentThinking, setIsAgentThinking] = useState(() => isAwaitingFirstReply(instanceId));
+  const opensAtWorkRef = useRef<boolean | null>(null);
+  opensAtWorkRef.current ??=
+    Date.now() - (storeEntry?.lastFetchedAt ?? 0) < JUST_LOADED_MS && isRunningStatus(instance?.status);
+  const [isAgentThinking, setIsAgentThinking] = useState(
+    () => isAwaitingFirstReply(instanceId) || opensAtWorkRef.current === true,
+  );
   // The vibing row's *visibility*, debounced. `isAgentThinking` gets toggled
   // off→on by separate stream events (every agent message clears it; mode/status
   // pings clear it with nothing re-arming until the next content message), which
   // made the row blink and the list jitter. Showing is immediate; hiding waits a
   // grace window so those sub-second off-blips never remove the row — it only
   // disappears once the agent is genuinely idle.
-  const [showThinking, setShowThinking] = useState(false);
+  const [showThinking, setShowThinking] = useState(isAgentThinking);
   const hideThinkingTimerRef = useRef<number | null>(null);
   const [renameDialog, setRenameDialog] = useState<{
     open: boolean;
@@ -466,12 +488,11 @@ export function ChatView({
   const INITIAL_MESSAGE_PAGE_SIZE = 200;
   const OLDER_MESSAGE_PAGE_SIZE = 200;
 
-  // Generate a random vibing message (regenerates when messages change)
-  const vibingMessage = useMemo(() => {
-    const message = vibingMessages[Math.floor(Math.random() * vibingMessages.length)];
-    // Capitalize first letter only
-    return message.charAt(0).toUpperCase() + message.slice(1).toLowerCase() + '…';
-  }, [instance?.messages.length]);
+  // Another word per message, but not per word of a reply that streams in.
+  const vibingMessage = useMemo(
+    () => vibingWord(instance?.messages.at(-1)?.content ?? ''),
+    [instance?.messages.length],
+  );
 
   // Debounce the vibing row's hide so brief isAgentThinking off-blips (mode/
   // status pings between content messages) don't flicker the row in and out.
@@ -572,7 +593,7 @@ export function ChatView({
       });
     }
 
-    if (isChatMessage && isAgentMessage && !newMessage.requires_user_input) {
+    if (isChatMessage && isAgentMessage && !newMessage.requires_user_input && !replayed) {
       // Agent is still working
       setIsAgentThinking(true);
     }
@@ -706,6 +727,7 @@ export function ChatView({
     // Linked to its task after it started (task dispatch stamps it a few
     // seconds in), or linked/unlinked elsewhere: the summary card follows.
     if (body.task_id !== undefined) patch.task_id = body.task_id;
+    if (body.agent_profile_id !== undefined) patch.agent_profile_id = body.agent_profile_id;
     // What the agent offers and runs, which it reports once it is up.
     if (body.session_config && !body.grantee_view) {
       patch.session_config = body.session_config;
@@ -1024,9 +1046,9 @@ export function ChatView({
         });
         if (currentInstanceIdRef.current !== targetId) return;
         setLoadFailure(null);
-        if (detail.status === 'STARTING' || detail.status === 'ACTIVE') {
-          setIsAgentThinking(true);
-        }
+        if (isRunningStatus(detail.status)) setIsAgentThinking(true);
+        else if (opensAtWorkRef.current) setIsAgentThinking(false);
+        opensAtWorkRef.current = false;
       } catch (err) {
         const isGone = (err as { status?: number }).status === 404;
         if (isGone) forgetSession(targetId);
@@ -1541,6 +1563,8 @@ export function ChatView({
     onAgentWorkingChangeRef.current?.(agentIsWorking);
   }, [agentIsWorking]);
 
+  const { chatOf, menuActions, startNewChat, documentActions } = useAgentChat({ instance, isOwner, onShowAgent });
+
   const { stopping, begin: beginStop, cancel: cancelStop } = useStopRequest(agentIsWorking, () =>
     toast.error("Couldn't stop the agent yet", {
       description: "It hasn't answered. The stop will reach it once it reconnects.",
@@ -1838,7 +1862,8 @@ export function ChatView({
   // Read through a ref: these change with every message, and the composer
   // rebuilds its command list when its props change.
   const startNewSession = () => {
-    if (onNewChat) onNewChat();
+    if (startNewChat) startNewChat();
+    else if (onNewChat) onNewChat();
     else if (instance) router.push(`/dashboard/sessions/new?${sameRunParams(instance).toString()}`);
   };
   const forkBoundary = useMemo(() => lastAgentMessage(orderedVisibleMessages), [orderedVisibleMessages]);
@@ -2138,7 +2163,7 @@ export function ChatView({
   const canOpenLinkedFiles = !!onOpenFile && !!instance?.machine_id && !!instance?.project;
 
   useEffect(() => {
-    if (!focused || !instance || instance.is_owner === false) return;
+    if (!focused || !instance || instance.is_owner === false || chatOf) return;
     const archivable = instance.status !== 'COMPLETED';
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.repeat) return;
@@ -2155,7 +2180,7 @@ export function ChatView({
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [instance, handleOpenRenameDialog, archiveSession, focused]);
+  }, [instance, handleOpenRenameDialog, archiveSession, focused, chatOf]);
 
   useEffect(() => {
     // Cold session: this fetch fills the store before first paint (skeleton
@@ -2471,10 +2496,25 @@ export function ChatView({
   const projectRootPath = toAbsolutePath(instance.project, instance.home_dir);
 
   const startError = instance.instance_metadata?.start_error;
+  const agentPlaceholder = chatOf ? `Message ${chatOf.name}` : undefined;
 
   // One summary card, two homes: its own column beside the chat, or the
   // header toggle's menu. Only one shows at a time.
-  const summaryCard = (
+  const summaryCard = chatOf ? (
+    <AgentSummaryCard
+      profile={chatOf}
+      machineId={instance.machine_id ?? null}
+      messageCount={instance.messages.length}
+      onShowSessions={
+        onShowAgentSessions &&
+        (() => {
+          setSummaryFloating(false);
+          onShowAgentSessions(chatOf.id);
+        })
+      }
+      onOpenedBeside={() => setSummaryFloating(false)}
+    />
+  ) : (
     <SessionSummaryCard
       instance={instance}
       project={headerProject}
@@ -2709,23 +2749,30 @@ export function ChatView({
       ) : (
         <SessionActionsMenu
           isSessionInView
+          extraActions={menuActions}
           trailingItems={
-            <OpenInSubMenu
-              machineId={instance.machine_id ?? null}
-              cwd={instance.project ?? null}
-              separatorBefore
-            />
+            chatOf ? undefined : (
+              <OpenInSubMenu
+                machineId={instance.machine_id ?? null}
+                cwd={instance.project ?? null}
+                separatorBefore
+              />
+            )
           }
-          projectChoices={sessionProjectChoices(
-            fileable,
-            instance.project_id ?? null,
-            (projectId) => void handleMoveToProject(projectId),
-            newFolder
-              ? { folder: newFolder, onCreate: () => void handleMoveToNewProject() }
-              : undefined,
-          )}
+          projectChoices={
+            chatOf
+              ? undefined
+              : sessionProjectChoices(
+                  fileable,
+                  instance.project_id ?? null,
+                  (projectId) => void handleMoveToProject(projectId),
+                  newFolder
+                    ? { folder: newFolder, onCreate: () => void handleMoveToNewProject() }
+                    : undefined,
+                )
+          }
           onResume={() => void handleResumeSession()}
-          showResume={canResume}
+          showResume={canResume && !chatOf}
           resumeDisabledReason={
             isResuming
               ? 'Resuming…'
@@ -2740,12 +2787,12 @@ export function ChatView({
                 ? resumeBlockedShortLabel(resumeBlocked)
                 : null
           }
-          onPin={handleTogglePin}
+          onPin={chatOf ? undefined : handleTogglePin}
           isPinned={!!instance.pinned_at}
           onShare={
             !isDesktopLocal() && instance.is_owner !== false ? () => setShareOpen(true) : undefined
           }
-          onRename={handleOpenRenameDialog}
+          onRename={chatOf ? undefined : handleOpenRenameDialog}
           onCopyId={() => {
             void handleCopySessionId();
           }}
@@ -2753,7 +2800,7 @@ export function ChatView({
           onMarkDone={
             instance.status !== 'COMPLETED' ? archiveSession : undefined
           }
-          showMarkDone={instance.status !== 'COMPLETED'}
+          showMarkDone={instance.status !== 'COMPLETED' && !chatOf}
           onStopAllWork={
             isOwner && hasWorkToStop(instanceId, dashboardContext.recentInstances)
               ? () => void stopAllWork(instanceId)
@@ -2767,10 +2814,14 @@ export function ChatView({
               : undefined
           }
           showUnread={instance.status === 'REVIEWED'}
-          onDelete={() => {
-            const sessionName = instance.name || '';
-            handleDeleteSession(instanceId, sessionName);
-          }}
+          onDelete={
+            chatOf
+              ? undefined
+              : () => {
+                  const sessionName = instance.name || '';
+                  handleDeleteSession(instanceId, sessionName);
+                }
+          }
           className="h-8 w-8 p-0 hover:bg-muted"
           iconClassName="size-3.5"
           contentClassName="font-mono"
@@ -2800,6 +2851,31 @@ export function ChatView({
           when there is room, a menu off this button when not. */}
       <SessionSummaryToggle state={summary}>{summaryCard}</SessionSummaryToggle>
     </div>
+  );
+
+  const renderRow = (item: ChatItem) => (
+    <TranscriptRow
+      item={item}
+      agentTypeName={instance.agent_type_name}
+      projectPath={projectRootPath}
+      expandedKeys={expandedToolItems}
+      onToggleExpanded={toggleTranscriptItem}
+      findActiveKey={findActiveKey}
+      onOptionClick={canAnswer ? handleOptionClick : undefined}
+      onAskUserQuestionSubmit={canAnswer ? handleAskUserQuestionSubmit : undefined}
+      onAskUserQuestionCancel={canAnswer ? handleAskUserQuestionCancel : undefined}
+      // A fork starts on the source's machine and folder — the owner's.
+      onFork={isOwner ? handleForkMessage : undefined}
+      documentActions={documentActions}
+      forkingMessageId={forkingMessageId}
+      turnCopyText={turnCopyText}
+      turnFiles={turnFiles}
+      settingNames={settingNames}
+      startingAgent={agentGone ? null : arrivingAgent}
+      spacing={rowSpacing.get(item.key)}
+      arrived={arrivedRows.has(item.key)}
+      bylines={bylines}
+    />
   );
 
   return (
@@ -2961,29 +3037,7 @@ export function ChatView({
             // and the only height changes left are real per-message growth.
             increaseViewportBy={{ top: 3000, bottom: 1200 }}
             computeItemKey={(_, item) => item.key}
-            itemContent={(_, item) => (
-              <TranscriptRow
-                item={item}
-                agentTypeName={instance.agent_type_name}
-                projectPath={projectRootPath}
-                expandedKeys={expandedToolItems}
-                onToggleExpanded={toggleTranscriptItem}
-                findActiveKey={findActiveKey}
-                onOptionClick={canAnswer ? handleOptionClick : undefined}
-                onAskUserQuestionSubmit={canAnswer ? handleAskUserQuestionSubmit : undefined}
-                onAskUserQuestionCancel={canAnswer ? handleAskUserQuestionCancel : undefined}
-                // A fork starts on the source's machine and folder — the owner's.
-                onFork={isOwner ? handleForkMessage : undefined}
-                forkingMessageId={forkingMessageId}
-                turnCopyText={turnCopyText}
-                turnFiles={turnFiles}
-                settingNames={settingNames}
-                startingAgent={agentGone ? null : arrivingAgent}
-                spacing={rowSpacing.get(item.key)}
-                arrived={arrivedRows.has(item.key)}
-                bylines={bylines}
-              />
-            )}
+            itemContent={(_, item) => renderRow(item)}
             context={virtuosoContext}
             components={VIRTUOSO_COMPONENTS}
           />
@@ -3011,9 +3065,25 @@ export function ChatView({
 
         {/* Holds back the paint until Virtuoso has measured and scrolled to the
            tail. Without this the list visibly seeks down through 3-4 reposition
-           steps as item heights are discovered. */}
+           steps as item heights are discovered. A chat of a few rows is drawn
+           on it meanwhile, where the list will have it, so it opens with no
+           blank. */}
         {!isViewReady && hasMessageItems && (
-          <div className="absolute inset-0 z-10 bg-background pointer-events-none" />
+          <div
+            inert
+            className="absolute inset-0 z-10 flex flex-col justify-end overflow-hidden bg-background pointer-events-none"
+          >
+            {chatItems.length <= FEW_ROWS && (
+              <>
+                {chatItems.map((item) => (
+                  <div key={item.key} style={lanePadding(chatLane)}>
+                    {renderRow(item)}
+                  </div>
+                ))}
+                <VIRTUOSO_COMPONENTS.Footer context={virtuosoContext} />
+              </>
+            )}
+          </div>
         )}
 
         <JumpToLatestButton
@@ -3138,6 +3208,7 @@ export function ChatView({
                 Streaming connection error - messages will refresh manually
               </div>
             )}
+            {chatOf && <AgentPausedNotice profile={chatOf} />}
             {canPrompt ? (
               <ChatInput
                 ref={chatInputRef}
@@ -3178,10 +3249,10 @@ export function ChatView({
                   composerClosed
                     ? 'Session closed. This chat is no longer available for new messages.'
                     : resumeOnSend
-                      ? resumeOnSendPlaceholder(instance.status)
+                      ? agentPlaceholder ?? resumeOnSendPlaceholder(instance.status)
                       : !isOwner && livenessBlocksSending
                         ? "This session's agent isn't running. Only its owner can resume it."
-                        : (chatLiveStateHint ?? undefined)
+                        : (chatLiveStateHint ?? agentPlaceholder)
                 }
                 nextAgent={nextAgent}
                 agents={pickableAgents}
@@ -3201,8 +3272,9 @@ export function ChatView({
                 referencesEnabled={isOwner}
                 onReferenceTasks={handleReferenceTasks}
                 onNewSession={isOwner ? handleNewCommand : undefined}
+                newSessionHint={chatOf ? `Start a new chat with ${chatOf.name}` : undefined}
                 onForkSession={isOwner && forkBoundary ? handleForkCommand : undefined}
-                onRenameSession={isOwner ? handleRenameCommand : undefined}
+                onRenameSession={isOwner && !chatOf ? handleRenameCommand : undefined}
               />
             ) : (
               // A viewer reads along; sending is for the owner and editors.
@@ -3284,22 +3356,9 @@ const VIRTUOSO_COMPONENTS = {
     ) : (
       <div className="h-6" />
     ),
-  // Tail spacer, and the home of the "working…" indicator. The word sits at
-  // the top of this fixed-height block (in the message column, at the offset
-  // the old inline row had), so it reads as the tail of the conversation —
-  // but because the block is the same height whether or not the word is
-  // showing, the list never grows or shrinks when the agent starts or stops.
-  // A data row did: every appear pushed the transcript up and every
-  // disappear dropped it back.
   Footer: ({ context }: { context?: TranscriptListContext }) => (
     <div style={lanePadding(context?.lane)}>
-      <div className="h-32 max-w-4xl mx-auto px-6" role="status">
-        {context?.vibing && (
-          <div className="px-4 pt-6 text-sm text-muted-foreground motion-fade-in">
-            <VibingText text={context.vibing} />
-          </div>
-        )}
-      </div>
+      <ChatTail working={context?.vibing ?? null} />
     </div>
   ),
   // Every row's wrapper. Virtuoso's own props (its data-* attributes and

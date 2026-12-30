@@ -10,6 +10,7 @@ import { ancestorPaths } from '@/components/files-git-panel/tree';
 import { useTerminalSessions } from '@/components/terminal-pane/terminal-sessions';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { closePage, focusPage, openPage, takesLinkTo } from '@/lib/browser/pages';
+import { isAgentWorkspace } from '@/lib/agent-chat-paths';
 import { clearAnnotationHandoff } from '@/lib/chat-annotations';
 import { getDesktopBrowserBridge } from '@/lib/desktop-browser';
 import { clearPromptDraft, newChatDraftKey } from '@/lib/new-session-draft';
@@ -25,6 +26,7 @@ import {
   newId,
   openBeside as openLayoutBeside,
   openInGroup,
+  openNewChat,
   openTab,
   pruneTabs,
   tabKey,
@@ -67,6 +69,7 @@ export interface WorkspaceApiInput {
    *  terminals live under this. Null until a session's folder is known. */
   key: string | null;
   instanceId: string;
+  agentProfileId?: string | null;
   isOwner: boolean;
   chats: boolean;
   projectId: string | null;
@@ -342,6 +345,11 @@ export function useWorkspaceApi(input: WorkspaceApiInput): WorkspaceRuntime {
     },
     [update],
   );
+  const side = isAgentWorkspace(identity);
+  const newChat = useCallback<WorkspaceApi['newChat']>(
+    (fromGroupId, { here = false } = {}) => update((l) => openNewChat(l, fromGroupId, { here, side })),
+    [update, side],
+  );
   const [reveal, setReveal] = useState<RevealRequest | null>(null);
   const openFileAt = useCallback(
     (path: string, line: number | undefined, fromGroupId: string) => {
@@ -452,18 +460,20 @@ export function useWorkspaceApi(input: WorkspaceApiInput): WorkspaceRuntime {
     if (canSearchFiles) setFileSearchOpen((v) => !v);
   }, [canSearchFiles]);
 
-  const { isOwner, chats, projectId, sideShown, toggleSide, startTaskSession } = input;
+  const { agentProfileId = null, isOwner, chats, projectId, sideShown, toggleSide, startTaskSession } = input;
   const api = useMemo<WorkspaceApi>(
     () => ({
       identity,
       instanceId,
       isOwner,
       chats,
+      agentProfileId,
       projectId,
       layout,
       update,
       sideShown,
       toggleSide,
+      newChat,
       startTaskSession,
       openBeside,
       openHere,
@@ -498,11 +508,13 @@ export function useWorkspaceApi(input: WorkspaceApiInput): WorkspaceRuntime {
       instanceId,
       isOwner,
       chats,
+      agentProfileId,
       projectId,
       layout,
       update,
       sideShown,
       toggleSide,
+      newChat,
       startTaskSession,
       openBeside,
       openHere,

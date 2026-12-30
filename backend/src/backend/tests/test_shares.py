@@ -795,6 +795,8 @@ class TestPublicSession:
             "name": "Test User",
             "avatar_image_uri": None,
             "emoji": None,
+            "character": None,
+            "color": None,
             "updated_at": body["owner"]["updated_at"],
         }
         assert "email" not in body["owner"]

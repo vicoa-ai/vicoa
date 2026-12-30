@@ -35,6 +35,9 @@ class Handoff:
     #: ``new-message`` bodies to answer, in order.
     messages: List[Dict[str, Any]] = field(default_factory=list)
 
+    def tell(self, note: str) -> None:
+        self.history = f"{self.history}\n\n{note}" if self.history else note
+
     def prepend_history(self, prompt: str) -> str:
         if self.history is None or prompt.lstrip().startswith("/"):
             return prompt

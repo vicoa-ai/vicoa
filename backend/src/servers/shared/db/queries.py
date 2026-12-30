@@ -33,7 +33,9 @@ from protocol.session_messages import (
     ANSWERS,
     parse_session_message,
 )
+from shared.agent_instructions import agent_instructions
 from shared.agent_profile_resolution import usable_profile_filter
+from shared.database.agent_chats import home_name_in
 from shared.database.agent_instances import (
     lock_for_metadata,
     note_open_prompt,
@@ -512,7 +514,7 @@ def push_recent_directory_after_spawn(
             .filter(Machine.id == machine_uuid, Machine.user_id == owner_uuid)
             .first()
         )
-        if machine is None:
+        if machine is None or home_name_in(directory, machine.home_dir) is not None:
             return
         metadata = (
             machine.machine_metadata
@@ -1148,7 +1150,14 @@ def _written_by(
     return sender_metadata(sender, instance)
 
 
-def resolve_spawn_agent_profile(user_id: str, agent_profile_id: str) -> dict | None:
+def resolve_spawn_agent_profile(
+    user_id: UUID | str,
+    agent_profile_id: UUID | str,
+    *,
+    machine_id: UUID | str | None,
+    session_id: UUID | None = None,
+    scheduled: bool = False,
+) -> dict | None:
     """Load an agent profile for a spawn, scoped to who may run it.
 
     Returns ``{"id", "agent", "system_prompt"}`` or ``None`` when the id is
@@ -1158,11 +1167,16 @@ def resolve_spawn_agent_profile(user_id: str, agent_profile_id: str) -> dict | N
     text injected into the agent process, so resolving it server-side from an
     id — rather than trusting instructions sent in the spawn metadata — is what
     keeps anyone else's profile out of this user's session.
+
+    ``system_prompt`` is everything the agent is told (``agent_instructions``) on
+    the computer ``machine_id``; ``session_id`` names the session when it is one
+    being resumed, and ``scheduled`` marks an automation's run.
     """
     try:
-        owner_uuid = UUID(user_id)
-        profile_uuid = UUID(agent_profile_id)
-    except (ValueError, TypeError):
+        owner_uuid = UUID(str(user_id))
+        profile_uuid = UUID(str(agent_profile_id))
+        machine_uuid = UUID(str(machine_id)) if machine_id is not None else None
+    except ValueError:
         return None
     with SessionLocal() as db:
         profile = (
@@ -1179,7 +1193,14 @@ def resolve_spawn_agent_profile(user_id: str, agent_profile_id: str) -> dict | N
         return {
             "id": str(profile.id),
             "agent": profile.agent,
-            "system_prompt": profile.system_prompt,
+            "system_prompt": agent_instructions(
+                db,
+                owner_uuid,
+                profile,
+                machine_id=machine_uuid,
+                session_id=session_id,
+                scheduled=scheduled,
+            ),
         }
 
 

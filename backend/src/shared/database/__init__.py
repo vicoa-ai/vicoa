@@ -54,6 +54,12 @@ from .task_models import (
     TASK_STATUSES,
 )
 from .agent_profile_models import AgentProfile
+from .agent_chat_models import (
+    AgentChat,
+    AgentChatTidyUp,
+    AgentContextRevision,
+    AgentMemory,
+)
 from .task_dispatch_models import (
     TaskDispatch,
     TASK_DISPATCH_FINAL_STATES,
@@ -135,6 +141,10 @@ __all__ = [
     "session_actor",
     "set_session_actor",
     "AgentProfile",
+    "AgentChat",
+    "AgentChatTidyUp",
+    "AgentMemory",
+    "AgentContextRevision",
     "TaskDispatch",
     "TASK_DISPATCH_FINAL_STATES",
     "TASK_DISPATCH_MODES",

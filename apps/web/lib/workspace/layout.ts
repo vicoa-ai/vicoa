@@ -49,7 +49,12 @@ export type TabRef =
    *  was opened from. */
   | { kind: 'session'; instanceId: string }
   | { kind: 'history' }
+  /** One of the user's agents: who it is and how it is set up. */
+  | { kind: 'agent'; agentProfileId: string; view?: AgentTabView }
   | LocalSessionRef;
+
+/** One of an agent's documents, opened from the overview its tab begins on. */
+export type AgentTabView = 'instructions' | 'memory';
 
 /** A session not imported yet; the tab becomes a `session` tab once it is. */
 export interface LocalSessionRef extends ImportItem {
@@ -164,6 +169,8 @@ export function tabKey(ref: TabRef): string {
       return `session:${ref.instanceId}`;
     case 'history':
       return 'history';
+    case 'agent':
+      return `agent:${ref.agentProfileId}`;
     case 'local-session':
       return `local-session:${ref.machineId}:${ref.agent}:${ref.nativeId}`;
   }
@@ -461,6 +468,7 @@ export interface OpenTabOptions {
 /** A choice to compare with what is staged was made in the tab itself, so only
  *  another branch ends it. */
 function reopenedAs(open: TabRef, ref: TabRef): TabRef {
+  if (ref.kind === 'agent') return ref;
   if (open.kind !== 'file' || ref.kind !== 'file' || ref.mode !== 'diff') return open;
   const againstBranch = typeof ref.baseRef === 'object' || typeof open.baseRef === 'object';
   return againstBranch ? ref : open;
@@ -699,10 +707,11 @@ function appendSideGroup(layout: WorkspaceLayout, group: Group): WorkspaceLayout
 }
 
 /** The window's one action: show or hide the side panel. With nothing in it,
- *  showing it opens an empty group that lists what can be opened. */
-export function toggleSide(layout: WorkspaceLayout): WorkspaceLayout {
+ *  showing it opens `first`, or an empty group that lists what can be opened. */
+export function toggleSide(layout: WorkspaceLayout, first?: TabRef): WorkspaceLayout {
   const sides = sideGroups(layout.root);
   if (sides.length === 0) {
+    if (first) return openBeside(layout, first, layout.focusedGroupId);
     return { ...appendSideGroup(layout, emptyGroup({ side: true })), sideHidden: false };
   }
   if (layout.sideHidden) return { ...layout, sideHidden: false };
@@ -823,34 +832,47 @@ export function ensureChat(layout: WorkspaceLayout, instanceId: string): Workspa
   return openWhereChatsGo(peek ? closeTab(layout, peek.tab.id) : layout, ref);
 }
 
+export function takeChatPlace(layout: WorkspaceLayout, replacedId: string, instanceId: string): WorkspaceLayout {
+  const replaced = findTabByKey(layout.root, tabKey({ kind: 'chat', instanceId: replacedId }));
+  return replaced ? updateTabRef(layout, replaced.tab.id, { kind: 'chat', instanceId }) : layout;
+}
+
 /** A new chat to write, as a tab: in the group `fromGroupId` when that holds
  *  chats, else where chats go. With `here` (a strip's + menu, the side
  *  panel's Chat tile) it opens in that group whatever it holds, which makes a
  *  side group a chat group. Started from a task, it opens with that task (and
- *  the sub-tasks chosen to ride along) picked. */
+ *  the sub-tasks chosen to ride along) picked. With `side` it is part of the
+ *  side panel, beside the chat rather than one more of them. */
 export function openNewChat(
   layout: WorkspaceLayout,
   fromGroupId: string,
-  opts: { here?: boolean; taskId?: string; subtaskIds?: string[] } = {},
+  opts: { here?: boolean; side?: boolean; taskId?: string; subtaskIds?: string[] } = {},
 ): WorkspaceLayout {
   const ref: TabRef = {
     kind: 'new-chat',
     draftId: newId('d'),
+    ...(opts.side ? { side: true } : {}),
     ...(opts.taskId ? { taskId: opts.taskId } : {}),
     ...(opts.taskId && opts.subtaskIds?.length ? { subtaskIds: opts.subtaskIds } : {}),
   };
-  if (opts.here && findGroup(layout.root, fromGroupId)) return openTab(layout, ref, { groupId: fromGroupId });
+  const from = findGroup(layout.root, fromGroupId);
+  if (opts.here && from && (!opts.side || isSideGroup(from))) return openTab(layout, ref, { groupId: from.id });
+  if (opts.side) return openBeside(layout, ref, fromGroupId);
   return openWhereChatsGo(layout, ref, fromGroupId);
 }
 
 /** Unlike {@link openNewChat}, goes back to an open new chat with nothing
  *  written in it when there is one. */
-export function showNewChat(layout: WorkspaceLayout, hasDraft: (draftId: string) => boolean): WorkspaceLayout {
+export function showNewChat(
+  layout: WorkspaceLayout,
+  hasDraft: (draftId: string) => boolean,
+  { side = false }: { side?: boolean } = {},
+): WorkspaceLayout {
   const blank = findTab(
     layout.root,
-    ({ ref }) => ref.kind === 'new-chat' && !ref.side && !ref.taskId && !hasDraft(ref.draftId),
+    ({ ref }) => ref.kind === 'new-chat' && !!ref.side === side && !ref.taskId && !hasDraft(ref.draftId),
   );
-  const next = blank ? activateTab(layout, blank.tab.id) : openNewChat(layout, layout.focusedGroupId);
+  const next = blank ? activateTab(layout, blank.tab.id) : openNewChat(layout, layout.focusedGroupId, { side });
   return next.maximizedGroupId === next.focusedGroupId ? next : setMaximized(next, null);
 }
 

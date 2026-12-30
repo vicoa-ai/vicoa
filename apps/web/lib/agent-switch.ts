@@ -69,7 +69,7 @@ export function pickForOtherAgent(
   };
 }
 
-function modeField(agent: CatalogAgent | undefined): 'opencode_mode' | 'permission_mode' {
+export function modeField(agent: CatalogAgent | undefined): 'opencode_mode' | 'permission_mode' {
   return agent?.modes?.length ? 'opencode_mode' : 'permission_mode';
 }
 
@@ -80,4 +80,19 @@ export function withModeOf(config: SessionConfig, from: SessionConfig, catalog: 
   const mode = from[modeField(agentById(catalog, from.agent))];
   const { model } = reconcileAgainst(config, catalog);
   return { ...config, [modeField(agent)]: modeAfterSwitch({ agent: from.agent, mode }, agent, model) };
+}
+
+/** `config` after a pick in the agent and model picker. Another agent runs as it
+ *  was last used, and no freer than `config` does. */
+export function configAfterPick(
+  config: SessionConfig,
+  { agentId, model, effort }: { agentId: string; model?: string; effort?: string },
+  { catalog, lastUsed }: { catalog: AgentCatalog; lastUsed: Record<string, SessionConfig> },
+): SessionConfig {
+  const pick: Partial<SessionConfig> = {
+    ...(model ? { model } : {}),
+    ...(effort !== undefined ? { [effortField(agentId)]: effort || undefined } : {}),
+  };
+  if (agentId === config.agent) return { ...config, ...pick };
+  return withModeOf({ ...lastUsed[agentId], agent: agentId, ...pick }, config, catalog);
 }

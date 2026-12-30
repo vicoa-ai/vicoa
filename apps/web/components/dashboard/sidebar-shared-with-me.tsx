@@ -170,7 +170,7 @@ export function LeaveProjectDialog({
   };
   return (
     <>
-      {error && <p className="px-2 text-[11px] text-destructive">{error}</p>}
+      {error && <p className="px-3 text-[11px] text-destructive">{error}</p>}
       <ConfirmDeleteDialog
         open={project !== null}
         onOpenChange={(open) => {
@@ -240,7 +240,7 @@ export function SidebarSharedWithMe({
         type="button"
         onClick={() => setSectionCollapsed((v) => !v)}
         aria-expanded={!sectionCollapsed}
-        className="group/label flex w-full cursor-pointer items-center gap-1 px-2 py-1 text-left"
+        className="group/label flex w-full cursor-pointer items-center gap-1 pl-3 pr-2 py-1 text-left"
       >
         <span className="truncate text-[0.8rem] font-normal text-muted-foreground">Shared with me</span>
         <ChevronRight
@@ -258,13 +258,13 @@ export function SidebarSharedWithMe({
           const ownerName = group.owner?.name?.trim();
           return (
             <div key={group.key} className="mb-1">
-              <div className="group/label flex w-full items-center gap-1 px-2 py-1">
+              <div className="group/label flex w-full items-center gap-1 pl-3 pr-2 py-1">
                 <button
                   type="button"
                   onClick={() => toggle(group.key)}
                   aria-expanded={!isCollapsed}
                   title={ownerName ? `Shared by ${ownerName}` : undefined}
-                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left"
+                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
                 >
                   {group.kind === 'owner' ? (
                     <PrincipalAvatar
@@ -346,7 +346,7 @@ export function SidebarSharedWithMe({
                 )}
               </div>
               <Collapse open={!isCollapsed}>{() => (
-                <div className="space-y-0.5 pl-2">
+                <div className="space-y-0.5 pl-3.5">
                   {group.instances.map((instance) => {
                     const href = sessionHref(instance.id);
                     return (

@@ -14,22 +14,61 @@
  * to serve a purely cosmetic field.
  */
 
-import useSWR from 'swr';
+import { useMemo } from 'react';
+import useSWR, { mutate } from 'swr';
 
 import { getBackendAPI, type AgentProfile } from '@/lib/backend-api';
+import { humanizeDuration } from '@/lib/machine-display';
 import type { Principal } from '@/lib/principals';
 
 const KEY = 'agent-profiles';
 
+const NO_PROFILES: AgentProfile[] = [];
+
 export function useAgentProfiles(): {
   profiles: AgentProfile[];
   byId: Map<string, AgentProfile>;
+  loaded: boolean;
+  error: unknown;
 } {
-  const { data } = useSWR<AgentProfile[]>(KEY, () =>
+  const { data, error } = useSWR<AgentProfile[]>(KEY, () =>
     getBackendAPI(true).listAgentProfiles(),
   );
-  const profiles = data ?? [];
-  return { profiles, byId: new Map(profiles.map((p) => [p.id, p])) };
+  const profiles = data ?? NO_PROFILES;
+  const byId = useMemo(() => new Map(profiles.map((p) => [p.id, p])), [profiles]);
+  return { profiles, byId, loaded: data !== undefined, error };
+}
+
+/** The agent whose standing chat with the user a session is, if it is one. */
+export function useAgentOfChat(sessionId: string | null | undefined): AgentProfile | null {
+  const { profiles } = useAgentProfiles();
+  return (sessionId && profiles.find((profile) => profile.chat_session_id === sessionId)) || null;
+}
+
+export function refreshAgentProfiles(): void {
+  void mutate(KEY);
+}
+
+/** Read the list again; rejects when that fails. */
+export async function loadAgentProfiles(): Promise<void> {
+  await mutate(KEY, getBackendAPI(true).listAgentProfiles(), { revalidate: false });
+}
+
+export function dropAgentProfile(id: string): void {
+  void mutate<AgentProfile[]>(KEY, (list) => list?.filter((p) => p.id !== id), { revalidate: false });
+}
+
+/** Put a changed or new agent into the list every surface reads. */
+export function showAgentProfile(profile: AgentProfile): void {
+  void mutate<AgentProfile[]>(
+    KEY,
+    (list) =>
+      list &&
+      (list.some((p) => p.id === profile.id)
+        ? list.map((p) => (p.id === profile.id ? profile : p))
+        : [...list, profile]),
+    { revalidate: false },
+  );
 }
 
 /** `<PrincipalAvatar>` input for a profile. */
@@ -40,8 +79,22 @@ export function agentPrincipal(profile: AgentProfile): Principal {
     name: profile.name,
     avatarImageUri: profile.avatar_image_uri,
     emoji: profile.emoji,
+    character: profile.character,
+    background: profile.color,
     updatedAt: profile.updated_at,
   };
+}
+
+export function memoryLines({ memory_lines }: Pick<AgentProfile, 'memory_lines'>): string {
+  if (!memory_lines) return 'Empty';
+  return memory_lines === 1 ? '1 line' : `${memory_lines} lines`;
+}
+
+/** "2h ago" since the agent last did anything, or null when it never has. */
+export function lastUsed({ last_active_at }: Pick<AgentProfile, 'last_active_at'>, now: number): string | null {
+  if (!last_active_at) return null;
+  const active = new Date(last_active_at).getTime();
+  return Number.isNaN(active) ? null : `${humanizeDuration(now - active)} ago`;
 }
 
 /**

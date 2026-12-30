@@ -8,7 +8,7 @@ const NOW = new Date(2026, 5, 15, 12).getTime();
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
-const ALL: HistoryFilter = { projectId: null, show: 'all', agent: null, search: '' };
+const ALL: HistoryFilter = { projectId: null, show: 'all', agent: null, agentProfileId: null, search: '' };
 const NO_IMPORTS = new Map<string, ImportState>();
 
 function inVicoa(id: string, hoursAgo: number, over: Partial<SessionHistoryItem> = {}): SessionHistoryItem {
@@ -90,6 +90,22 @@ describe('historyRows', () => {
     expect(shown({ search: 'notes' })).toEqual(['Local y']);
     expect(shown({ search: 'storefront', projectId: 'p1' })).toEqual([]);
     expect(shown({ show: 'archived' })).toEqual([]);
+  });
+
+  it('leaves out what is not in Vicoa when it is about one of the agents', () => {
+    const rows = historyRows([inVicoa('a', 1)], false, [onMachine('x', 3)], NO_IMPORTS, { ...ALL, agentProfileId: 'scout' });
+    expect(titles(rows)).toEqual(['Session a']);
+  });
+
+  it("says Schedule, not a project, for a run in an agent's own folder", () => {
+    const scheduled = { project: '/Users/ada/vicoa/agents/scout', project_id: null, is_scheduled: true };
+    const items = [
+      inVicoa('run', 1, scheduled),
+      inVicoa('chat', 2, { ...scheduled, is_scheduled: false }),
+      inVicoa('run in a project', 3, { is_scheduled: true }),
+    ];
+    const rows = historyRows(items, false, [], NO_IMPORTS, ALL);
+    expect(rows.map((row) => row.fallbackProjectName)).toEqual(['Schedule', null, 'storefront']);
   });
 
   it('leaves an imported session out of the ones that are not', () => {

@@ -23,6 +23,7 @@ from sqlalchemy.exc import OperationalError as SAOperationalError
 from sqlalchemy.orm import Session, attributes, joinedload
 
 from shared import limits, storage
+from shared.agent_instructions import agent_instructions
 from shared.database.errors import is_db_disconnect
 import json
 import base64
@@ -45,6 +46,7 @@ from shared.database import (
 from protocol.agent_models import normalize_model_entries, visible_entries
 from protocol.self_archive import TURN_END_PARAM
 from protocol.started_sessions import ARCHIVE_STARTED_PARAM, START_ERROR
+from shared.database.agent_chats import agent_of_home
 from shared.database.agent_instances import (
     archive_after_turn_requested,
     create_agent_instance,
@@ -696,8 +698,10 @@ def create_spawn_request_endpoint(
 
     # Always server-set: a client-sent value never reaches the daemon.
     request_metadata.pop("system_prompt", None)
-    if profile is not None and (profile.system_prompt or "").strip():
-        request_metadata["system_prompt"] = profile.system_prompt
+    if profile is not None:
+        request_metadata["system_prompt"] = agent_instructions(
+            db, user_uuid, profile, machine_id=machine.id
+        )
 
     starter: AgentInstance | None = None
     if request.started_by_session_id is not None:
@@ -1163,6 +1167,9 @@ def _format_agent_instance(instance: AgentInstance) -> RegisterAgentInstanceResp
         home_dir=instance.home_dir,
         machine_id=str(instance.machine_id) if instance.machine_id else None,
         session_config=session_config,
+        agent_profile_id=(
+            str(instance.agent_profile_id) if instance.agent_profile_id else None
+        ),
     )
 
 
@@ -1289,6 +1296,10 @@ def register_agent_instance_endpoint(
                 )
             if request.home_dir:
                 existing.home_dir = request.home_dir
+            if existing.agent_profile_id is None:
+                existing.agent_profile_id = agent_of_home(
+                    db, UUID(user_id), existing.project, existing.home_dir
+                )
             # `session_config` is overwritten only when the wrapper explicitly
             # sent the field (incl. explicit null). Absent in the JSON =
             # preserve any value pre-staged by an earlier code path (see
@@ -1349,6 +1360,9 @@ def register_agent_instance_endpoint(
                 home_dir=request.home_dir,
                 machine_id=resolved_machine_id,
                 session_config=request.session_config,
+                agent_profile_id=agent_of_home(
+                    db, UUID(user_id), request.project, request.home_dir
+                ),
             )
             _set_transport_metadata(instance, request.transport)
             if task_uuid is not None:

@@ -14,6 +14,7 @@ import pytest
 
 from servers.scheduler import loop
 from servers.scheduler.dispatch import DispatchResult
+from shared.agent_instructions import agent_instructions
 from shared.database.agent_profile_models import AgentProfile
 from shared.database.automation_models import Automation
 from shared.database.models import Machine, User
@@ -29,7 +30,12 @@ def user(test_db) -> User:
 
 @pytest.fixture
 def machine(test_db, user) -> Machine:
-    row = Machine(id=uuid4(), user_id=user.id, display_name="laptop")
+    row = Machine(
+        id=uuid4(),
+        user_id=user.id,
+        display_name="laptop",
+        machine_metadata={"capabilities": ["agent-commands"]},
+    )
     test_db.add(row)
     test_db.commit()
     return row
@@ -85,7 +91,11 @@ class TestClaim:
         (row,) = loop._claim_due_blocking()
 
         assert row["agent_profile_id"] == profile.id
-        assert row["system_prompt"] == "Prefer small, reviewable diffs."
+        assert row["system_prompt"] == agent_instructions(
+            test_db, user.id, profile, machine_id=machine.id, scheduled=True
+        )
+        assert "`vicoa agent remember" in row["system_prompt"]
+        assert "Prefer small, reviewable diffs." in row["system_prompt"]
 
     def test_an_archived_profile_does_not(self, test_db, bound_session, user, machine):
         """The run falls back to the stored snapshot, so it is not that agent's

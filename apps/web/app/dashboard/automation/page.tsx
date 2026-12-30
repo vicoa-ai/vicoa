@@ -36,6 +36,7 @@ import {
   type AgentCatalog,
   type SessionConfig,
 } from '@/lib/agent-catalog';
+import { onAutomationsPaused } from '@/lib/agent-delete';
 import { useAgentProfiles } from '@/lib/use-agent-profiles';
 import { useProjects } from '@/lib/use-projects';
 import { machineDisplayName } from '@/lib/machine-display';
@@ -266,6 +267,20 @@ function AutomationPageInner() {
       });
   }, [api, refresh]);
   const { failure: loadFailure, retry: retryLoad } = useRetryingLoad(load);
+
+  useEffect(
+    () =>
+      onAutomationsPaused(() => {
+        refresh()
+          .then((list) =>
+            setSelection((sel) =>
+              sel && sel !== 'new' ? list?.find((a) => a.id === sel.id) ?? sel : sel,
+            ),
+          )
+          .catch((err) => console.error('Failed to reload automations:', err));
+      }),
+    [refresh],
+  );
 
   // Poll the machine list so liveness stays fresh while the tab is open.
   useEffect(() => {
@@ -507,6 +522,7 @@ function AutomationPageInner() {
           metadata: toSpawnMetadata(config, a.prompt),
           ...(spawn.worktree ? { worktree: spawn.worktree } : {}),
           ...(a.agent_profile_id ? { agent_profile_id: a.agent_profile_id } : {}),
+          automation_run: true,
         });
         if (result.error) {
           await api

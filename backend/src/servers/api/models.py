@@ -630,6 +630,9 @@ class RegisterAgentInstanceResponse(BaseModel):
         default=None,
         description="Spawn-time user-visible config persisted on the row",
     )
+    agent_profile_id: str | None = Field(
+        default=None, description="Id of the saved agent this session runs as, if any"
+    )
 
 
 class MessageResponse(BaseModel):

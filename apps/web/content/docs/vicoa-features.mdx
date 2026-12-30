@@ -133,6 +133,74 @@ Open **Settings → Tasks** and pick what archiving does to a task:
 
 The setting is kept on the device you change it on, the browser or the desktop app, so set it on each one you use. The phone does not have it yet: archiving there leaves the task as it is. Deleting a worktree archives all of its sessions at once and never asks: with **Mark the task done** their tasks are closed, and otherwise they are left as they are.
 
+## Agents
+
+An agent of your own has a name, a face, instructions, and a memory. You talk to it in one chat that stays, instead of starting a new session each time, and it can start and follow other sessions for you.
+
+Agents are in the sidebar of the web app and the desktop app. The phone app does not show them there yet.
+
+### Create One
+
+Click **+** next to **Agents** in the sidebar, give it a name, and create it. The dialog already has a computer, a coding agent and a model picked, the ones you used last; change any of them there. **What does it do?** is optional: what you write becomes the agent's [instructions](#its-instructions). So is **Link project**, for an agent that works mostly in one project. It offers the projects that have a folder on the computer you picked.
+
+A new agent starts in auto mode, so it works without asking you about each step. If its coding agent or model has no such mode, it starts in that one's default mode. Change it later under [**Runs on**](#change-an-agent), and link a project there too.
+
+Click its face to choose another character and the color behind it, one of the eight or your own, or to use an emoji or an image instead.
+
+Its chat opens with a first message from the agent. Answer it and it starts working, in a folder of its own on that computer (`~/vicoa/agents/<name>`). When something needs a project's files, it starts a session in that project's folder: the project you gave the agent, unless you name another one. Its chat stays in its own folder.
+
+You can change the model and the permission mode under the message box at any time, as in any other chat. That changes this chat; what the agent uses elsewhere, such as in its scheduled runs, is under [**Runs on**](#change-an-agent).
+
+### Change an Agent
+
+The **Agent** tab in the panel to the right of its chat has everything about it: name and face, the computer, project, coding agent, model and permission mode it runs with, its instructions, its memory, its schedule, and its tasks with how many it works on at a time. It is what the panel shows the first time you open it. **Agent settings** in the `⋯` menu, **Settings** when you right-click the agent in the sidebar, and an agent on the **Agents** page open it too. What you change there is saved right away; instructions and memory have a **Save** button.
+
+**Runs on** is for the sessions the agent starts from now on. A chat that is open keeps the model and permission mode picked under its message box.
+
+### Its Instructions
+
+Instructions are a short document that says what the agent is for and how it should work. Every session it runs as itself starts with them. Change them while a chat is open and the agent goes by the new ones from your next message.
+
+You can also tell it in the chat ("from now on, answer in English"). It changes its own instructions then, under headings such as *How to work*, *Style* and *Never*, and the chat shows that with **Undo**. **History** and **Restore** work as they do for its memory.
+
+### What It Is Doing
+
+Everything an agent starts is listed under it in the sidebar, and in the card at the top right of its chat: the sessions that wait on you, the ones at work, and its schedule. The card also has its tasks that are in progress or waiting on you: a question to answer, work to review, or a task it couldn't start. Click one to open it beside the chat. **All tasks** in the agent's side panel opens the Tasks tab with only that agent's tasks. Next to it you choose how many it works on at a time, up to 5, which is what a new agent starts with; the rest wait their turn.
+
+A session it started in a project is also listed under that project. **History**, below those sessions and in the agent's side panel, opens [the list of past sessions](#find-a-past-session) with everything it has started.
+
+When one of its sessions finishes a turn or needs something, the agent hears of it and can tell you in its chat.
+
+### Memory
+
+Tell an agent something it should keep, such as "always ask me before merging", and it writes a line into its memory. The chat shows what it wrote, with **Undo**. Its memory is part of what it knows in every session it runs as itself: its chat, its scheduled runs, and its tasks.
+
+Memory is a short document. Open it from the agent's [side panel](#change-an-agent) to read or change it, or ask the agent to tidy it up. **History** has its last 50 versions; **Restore** goes back to one. It holds up to 8,000 characters. An open chat hears what changed with your next message.
+
+An agent also goes through its chat by itself for what is worth keeping. It does so once you have been away from the chat for an hour and said at least five things in it since the last time, and right after you start a new chat. If it learned something, the chat shows a line such as "Tidied its memory: 2 saved, 1 removed", with **Undo**. Only its chats with you are read, not the sessions it runs in your projects. This runs on the agent's computer with its own coding agent and model, so it counts toward your plan with that provider, and it waits while the computer is off. Turn it off with **Tidy up automatically**, under **Memory** in the side panel.
+
+An agent doesn't ask for permission to keep its own memory and instructions up to date. Everything else it runs asks as usual.
+
+### Schedules
+
+Ask for something regular in its chat ("every weekday at 9, check the open pull requests"), or pick the agent in an [automation](/docs/cli-commands#vicoa-automation). Each run is a session of its own. When there is something to tell you, the result is posted in the agent's chat, with a link to the run.
+
+### Start a New Chat
+
+Type `/new` in the agent's chat, or pick **New chat** in its `⋯` menu. The new chat takes the place of the old one as soon as you send the first message. The agent brings its instructions and its memory, and nothing else of what was said. The old chat is in the agent's **History**, under a title that says what it was about. One that is still working, or that waits for a session it started, stays open until you archive it.
+
+### Pause
+
+**Pause**, next to **Schedule** in the agent's side panel, puts its schedule and tasks on hold. Scheduled runs that come due are skipped, and tasks assigned to it wait. You can still talk to it, and run an automation yourself with **Run now**. **Resume** lets it go on. To stop one scheduled run and keep the rest, use the switch next to it.
+
+### Delete an Agent
+
+**Delete** in an agent's right-click menu, or **Delete agent** in its side panel, also deletes its instructions and memory. Its chat is archived and stays in **History**, and so do the sessions it ran. Its automations are paused, not deleted: pick another agent for one on the **Automations** page and turn it on again, or delete it there.
+
+### Agents of a Team
+
+Everyone on a team who can run a team's agent has a chat of their own with it. Its memory is shared: what it writes down for one person, it knows for all, and everyone who can run it can read and change it. The team's owner and admins decide whether it tidies up automatically. Pausing it holds back your own schedule only.
+
 ## Assigning Tasks to People and Agents
 
 The assignee is who owns the work. Assign a task to a person and it is theirs; assign it to an agent and the agent starts working on it. When you assign someone a task, they get a push on their phone.
@@ -160,7 +228,7 @@ To skip the question, tick **Don't ask again**, or turn off **Confirm when assig
 
 A task in Backlog starts when you move it out of Backlog. While an agent is on a task, the task shows what it is doing: **Queued**, **Starting**, **&lt;agent&gt; working**, or **Failed** with the reason. Click it to open the session.
 
-Each agent works on one task in one session, named after the task ("VIC-42: Fix the login"). The session starts in the project folder as it is. Reading the code, answering a comment or planning happens there; when the work means changing code in a git repository, the agent first makes a worktree for it (its own checkout on a new branch, named `vic-42`, or `vic-42-2` if that name is taken) and works there, and the task's later sessions start in it. Later requests go into that session (it resumes if it stopped), so you can open it and watch or steer at any time. Hand a task back to the agent that had it and it picks up in that session, told what changed while you had it (new comments, edits, the status). Hand it to a different agent and it continues in the task's existing worktree, with a pointer to the earlier session. An agent runs at most two task sessions at once by default; change it (1 to 5) in the agent's configuration in **Agents**.
+Each agent works on one task in one session, named after the task ("VIC-42: Fix the login"). The session starts in the project folder as it is. Reading the code, answering a comment or planning happens there; when the work means changing code in a git repository, the agent first makes a worktree for it (its own checkout on a new branch, named `vic-42`, or `vic-42-2` if that name is taken) and works there, and the task's later sessions start in it. Later requests go into that session (it resumes if it stopped), so you can open it and watch or steer at any time. Hand a task back to the agent that had it and it picks up in that session, told what changed while you had it (new comments, edits, the status). Hand it to a different agent and it continues in the task's existing worktree, with a pointer to the earlier session. An agent runs at most two task sessions at once by default; change it (1 to 5) under **Runs on** in the agent's [side panel](#change-an-agent).
 
 ### Comments That Wake an Agent
 

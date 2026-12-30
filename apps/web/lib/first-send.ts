@@ -4,7 +4,7 @@ import { useSyncExternalStore } from 'react';
 
 import { getInstanceDetail, postInstanceMessage } from '@/lib/agent-instance-api';
 import { uploadAttachment } from '@/lib/attachment-upload';
-import { getBackendAPI } from '@/lib/backend-api';
+import { getBackendAPI, type AgentInstanceDetail, type MessageResponse } from '@/lib/backend-api';
 import { trackFirstMessageSent } from '@/lib/desktop-telemetry';
 import { saveDraftForUnopenedChat } from '@/lib/message-draft';
 import { getMessageStore } from '@/lib/message-store';
@@ -38,7 +38,7 @@ export async function resumeForSentMessage(instance: ResumableInstance): Promise
 let sending: ReadonlySet<string> = new Set();
 const listeners = new Set<() => void>();
 
-function setSending(key: string, on: boolean): void {
+export function setFirstSending(key: string, on: boolean): void {
   const next = new Set(sending);
   if (on) next.add(key);
   else next.delete(key);
@@ -53,8 +53,7 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
-export function useIsFirstSending(item: ImportItem): boolean {
-  const key = importKey(item);
+export function useIsFirstSending(key: string): boolean {
   return useSyncExternalStore(subscribe, () => sending.has(key), () => false);
 }
 
@@ -69,7 +68,7 @@ export function isAwaitingFirstReply(instanceId: string): boolean {
   );
 }
 
-async function post(instanceId: string, { message, files, taskIds }: FirstSend): Promise<void> {
+export async function postFirstMessage(instanceId: string, { message, files, taskIds }: FirstSend): Promise<void> {
   const uploaded = await Promise.all(files.map((file) => uploadAttachment(instanceId, file)));
   await postInstanceMessage(instanceId, message, uploaded.map(({ id }) => id));
   trackFirstMessageSent();
@@ -82,16 +81,57 @@ async function post(instanceId: string, { message, files, taskIds }: FirstSend):
 
 const NEWEST_MESSAGES = 200;
 
+/** A chat loaded this way opens with its messages, not with a skeleton. */
+export async function loadChat(instanceId: string): Promise<AgentInstanceDetail> {
+  const detail = await getInstanceDetail(instanceId, { messageLimit: NEWEST_MESSAGES });
+  getMessageStore().hydrateFromDetail(instanceId, detail, {
+    hasOlder: detail.messages.length >= NEWEST_MESSAGES,
+  });
+  return detail;
+}
+
+/** A first message as the chat draws it before the server has it. */
+export function sentMessage(content: string): MessageResponse {
+  return {
+    id: 'optimistic-first',
+    content,
+    sender_type: 'user',
+    created_at: new Date().toISOString(),
+    requires_user_input: false,
+  };
+}
+
+const isUserMessage = ({ sender_type }: MessageResponse) => ['user', 'human'].includes(sender_type.toLowerCase());
+
+/** What was last sent in a chat that is loaded. */
+export function lastSentIn(instanceId: string): MessageResponse | null {
+  return getMessageStore().getSnapshot(instanceId)?.messages.findLast(isUserMessage) ?? null;
+}
+
+export function showUntilStored(instanceId: string, sent: MessageResponse): void {
+  const store = getMessageStore();
+  const isStored = () =>
+    store.getSnapshot(instanceId)?.messages.some((m) => isUserMessage(m) && !m.id.startsWith('optimistic-'));
+  if (isStored()) return;
+  const newest = store.getSnapshot(instanceId)?.messages.at(-1)?.created_at ?? '';
+  store.appendOptimistic(instanceId, {
+    ...sent,
+    created_at: newest > sent.created_at ? newest : sent.created_at,
+  });
+  const stop = store.subscribe(instanceId, () => {
+    if (!isStored()) return;
+    stop();
+    store.removeMessage(instanceId, sent.id);
+  });
+}
+
 export async function importAndSend(item: ImportItem, send: FirstSend): Promise<string | null> {
-  setSending(importKey(item), true);
+  setFirstSending(importKey(item), true);
   try {
     const instanceId = await importNow(item, 'history');
     try {
-      await post(instanceId, send);
-      const detail = await getInstanceDetail(instanceId, { messageLimit: NEWEST_MESSAGES });
-      getMessageStore().hydrateFromDetail(instanceId, detail, {
-        hasOlder: detail.messages.length >= NEWEST_MESSAGES,
-      });
+      await postFirstMessage(instanceId, send);
+      const detail = await loadChat(instanceId);
       if (await resumeForSentMessage(detail)) awaitingReply.add(instanceId);
     } catch (err) {
       console.error('Failed to send message:', err);
@@ -106,6 +146,6 @@ export async function importAndSend(item: ImportItem, send: FirstSend): Promise<
     });
     return null;
   } finally {
-    setSending(importKey(item), false);
+    setFirstSending(importKey(item), false);
   }
 }

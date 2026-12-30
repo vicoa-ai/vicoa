@@ -2,15 +2,13 @@
 
 import dynamic from 'next/dynamic';
 import { useParams } from 'next/navigation';
+import { loadWorkspace } from '@/components/workspace/load-workspace';
 
 // The workspace is the browser's own (its layout is stored there), so it is
 // drawn once the page is live rather than on the server, which would lay it
 // out with ids the browser doesn't share. Loaded apart from this layout, so
 // the new-session page under it hydrates as it always has.
-const WorkspaceShell = dynamic(
-  () => import('@/components/workspace/workspace-shell').then((m) => m.WorkspaceShell),
-  { ssr: false },
-);
+const WorkspaceShell = dynamic(loadWorkspace, { ssr: false });
 
 /**
  * /dashboard/sessions/*. A session opens in its workspace: tabs and groups

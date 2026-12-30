@@ -18,6 +18,7 @@ from uuid import UUID
 from shared.agent_profile_resolution import resolve_automation_config
 from shared.config import settings
 from shared.database import Automation, AgentInstance, AutomationRun
+from shared.database.agent_chats import paused_agent_of_automation
 from shared.database.session import SessionLocal
 from shared.scheduling import compute_next_run
 from servers.profile_provenance import stamp_agent_profile_in_background
@@ -77,6 +78,8 @@ def _claim_due_blocking() -> list[dict]:
                 agent_profile_id=row.agent_profile_id,
                 session_config=row.session_config,
                 owner_id=row.user_id,
+                machine_id=row.machine_id,
+                scheduled=True,
             )
             if resolved.from_profile and resolved.session_config != row.session_config:
                 row.session_config = resolved.session_config
@@ -95,6 +98,7 @@ def _claim_due_blocking() -> list[dict]:
                         row.agent_profile_id if resolved.from_profile else None
                     ),
                     "agent_instance_id": row.agent_instance_id,
+                    "paused_agent": paused_agent_of_automation(db, row),
                     "prompt": row.prompt,
                     "planned_at": row.next_run_at,
                 }
@@ -203,7 +207,14 @@ class AutomationScheduler:
         escape unlogged: a dispatch that raises is recorded as ``failed``, and a
         record that raises is at least logged."""
         try:
-            if row.get("agent_instance_id") is not None:
+            if row.get("paused_agent") is not None:
+                result, linked = (
+                    DispatchResult(
+                        status="skipped", detail=f"{row['paused_agent']} is paused"
+                    ),
+                    None,
+                )
+            elif row.get("agent_instance_id") is not None:
                 result, linked = await self._dispatch_session_row(row)
             else:
                 result, linked = await self._dispatch_row(row)

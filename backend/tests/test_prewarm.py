@@ -17,6 +17,7 @@ from vicoa import machine_daemon, prewarm
 from vicoa.machine_daemon import MachineDaemon
 from vicoa.prewarm import PrewarmPool, Standby
 from vicoa.session_markers import mark_standby_ready, standby_is_ready
+from vicoa.utils import SESSION_TITLE_ENV
 
 
 class _FakeStdin:
@@ -256,6 +257,22 @@ def test_prewarm_launches_a_standby_with_a_stdin_pipe(
     assert call["command"][-1] == "--standby"
     assert "--prompt" not in call["command"]
     assert call["env_id"] == call["session_id"]
+
+
+def test_a_saved_agent_is_prewarmed_in_a_folder_of_its_own(
+    daemon, launches, tmp_path, monkeypatch
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    params = {**_params(tmp_path), "directory": "~/vicoa/agents/scout"}
+
+    result = daemon.prewarm_session_rpc({"params": {**params, "title": "Scout"}})
+
+    home = tmp_path / "vicoa" / "agents" / "scout"
+    assert result == {"status": "started"}
+    assert home.is_dir()
+    [call] = launches
+    assert call["cwd"] == str(home)
+    assert call["env"][SESSION_TITLE_ENV] == "Scout"
 
 
 def test_the_same_prewarm_twice_keeps_one_standby(daemon, launches, tmp_path) -> None:

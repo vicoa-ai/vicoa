@@ -1268,3 +1268,21 @@ def test_import_again_says_what_came_in(monkeypatch, capsys, appended, line):
 def test_first_import_says_imported(monkeypatch, capsys):
     assert _cli_import(monkeypatch, _FakeClient()) == 0
     assert capsys.readouterr().out.strip() == 'Imported "thread-1" as vicoa-1'
+
+
+def test_an_agents_own_folder_is_not_offered_for_import(home, monkeypatch):
+    for folder in ("vicoa/agents/scout", "notes"):
+        (home / folder).mkdir(parents=True)
+    monkeypatch.setattr(
+        local_sessions,
+        "_collect",
+        lambda *_, **__: (
+            [
+                _session("codex", "a", 2, cwd=str(home / "vicoa/agents/scout")),
+                _session("codex", "b", 1, cwd=str(home / "notes")),
+            ],
+            {},
+        ),
+    )
+    listed = local_sessions.list_pending_sessions(_FakeClient(), "machine-1")
+    assert [session["native_id"] for session in listed["sessions"]] == ["b"]

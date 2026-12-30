@@ -34,6 +34,14 @@ logger = logging.getLogger(__name__)
 _CATCH_UP_REQUEST_ID = "catch-up"
 
 
+def _was_taken(row: dict) -> bool:
+    """Already given to a runner. The catch-up fetch starts a little before the
+    watermark, so a runner that was just relaunched would otherwise get again what the
+    one before it took."""
+    queue = (row.get("message_metadata") or {}).get("queue") or {}
+    return queue.get("status") == "consumed"
+
+
 class CatchUpBuffer:
     """Holds live `new-message` bodies until catch-up completes (§2.6).
 
@@ -305,7 +313,10 @@ class SessionMessagesWsClient:
         if frame_type == "ping":
             self._send(socket, {"type": "pong"})
         elif frame_type == "fetch_messages_response":
-            delivered = self._buffer.complete_fetch(frame.get("rows", []))
+            rows = frame.get("rows", [])
+            if self._watermark is not None:
+                rows = [row for row in rows if not _was_taken(row)]
+            delivered = self._buffer.complete_fetch(rows)
             if delivered:
                 # Fires on the connect catch-up AND on every reconcile refetch,
                 # so a message recovered after a dropped realtime broadcast is

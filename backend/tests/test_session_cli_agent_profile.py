@@ -11,13 +11,12 @@ REVIEWER = {
         "thinking_effort": "max",
         "permission_mode": "plan",
     },
-    "default_machine_id": "m1",
 }
 
 
 def _flags(**given: str) -> Namespace:
     unset = dict.fromkeys(
-        ("agent", "model", "effort", "permission_mode", "opencode_mode", "machine")
+        ("agent", "model", "effort", "permission_mode", "opencode_mode")
     )
     return Namespace(**{**unset, **given})
 
@@ -28,7 +27,7 @@ def test_the_profile_fills_what_was_not_given() -> None:
     _apply_profile_defaults(args, REVIEWER)
 
     assert (args.agent, args.model, args.effort) == ("claude", "claude-opus-5-6", "low")
-    assert (args.permission_mode, args.machine) == ("plan", "m1")
+    assert args.permission_mode == "plan"
 
 
 def test_on_another_agent_only_its_model_and_effort_stay_behind() -> None:
@@ -38,4 +37,4 @@ def test_on_another_agent_only_its_model_and_effort_stay_behind() -> None:
 
     assert args.agent == "codex"
     assert (args.model, args.effort) == (None, None)
-    assert (args.permission_mode, args.machine) == ("plan", "m1")
+    assert args.permission_mode == "plan"

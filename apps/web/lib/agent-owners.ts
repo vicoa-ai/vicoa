@@ -42,13 +42,3 @@ export function groupAgentsByOwner(
   if (personal.length) groups.push({ key: 'personal', label: 'Yours', team: null, profiles: personal });
   return [...groups, ...teamGroups];
 }
-
-/** A free "New agent", "New agent 2", … within one owner's list. */
-export function nextAgentName(profiles: AgentProfile[], teamId: string | null): string {
-  const taken = new Set(
-    profiles.filter((p) => (p.team_id ?? null) === teamId).map((p) => p.name.toLowerCase()),
-  );
-  let name = 'New agent';
-  for (let i = 2; taken.has(name.toLowerCase()); i += 1) name = `New agent ${i}`;
-  return name;
-}

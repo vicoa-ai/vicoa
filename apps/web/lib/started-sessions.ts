@@ -72,6 +72,11 @@ export function awaitsUser(session: WithMetadata & { status: string }): boolean 
   return session.status === 'AWAITING_INPUT' && session.instance_metadata?.quiet_turn_end !== true;
 }
 
+/** Stopped at a question or a permission, not merely done with its turn. */
+export function asksUser(session: WithMetadata & { status: string }): boolean {
+  return awaitsUser(session) && !!session.instance_metadata?.open_prompt;
+}
+
 export interface StartedSessions {
   /** What is drawn under it: every session it started, and those they started,
    *  side by side in the order they began. */
@@ -86,10 +91,16 @@ export interface StartedSessions {
 /**
  * Which of the listed sessions go under the one that started them, wherever
  * they run. One whose starter isn't listed (archived, filtered out, not loaded
- * yet) stays where it is, so none disappears; so does a pinned one.
+ * yet) stays where it is, so none disappears; so does a pinned one. The ones in
+ * `elsewhere` are drawn outside this list, and only count as belonging here.
  */
-export function groupStartedSessions(listed: readonly AgentInstanceResponse[]): StartedSessions {
-  const byId = new Map(listed.map((session) => [session.id, session] as const));
+export function groupStartedSessions(
+  listed: readonly AgentInstanceResponse[],
+  elsewhere: ReadonlySet<string> = new Set(),
+): StartedSessions {
+  const byId = new Map(
+    listed.filter((session) => !elsewhere.has(session.id)).map((session) => [session.id, session] as const),
+  );
   const topOf = (session: AgentInstanceResponse): AgentInstanceResponse => {
     const seen = new Set([session.id]);
     let top = session;
@@ -103,7 +114,7 @@ export function groupStartedSessions(listed: readonly AgentInstanceResponse[]): 
     return top;
   };
   const byTopId = new Map<string, AgentInstanceResponse[]>();
-  const nested = new Set<string>();
+  const nested = new Set(elsewhere);
   let spansMachines = false;
   for (const session of byId.values()) {
     const top = topOf(session);

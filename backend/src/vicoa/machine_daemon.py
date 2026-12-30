@@ -48,6 +48,7 @@ from vicoa.prewarm import (
     send_go,
     standby_key,
 )
+from vicoa.rpc.agent_ask import AgentQuestions
 from vicoa.rpc.agent_models import (
     AgentChoices,
     AgentModelsRefresher,
@@ -63,6 +64,8 @@ from vicoa.terminal.host_client import create_terminal_backend
 from vicoa.terminal.pty_types import TerminalBackend
 from requests.exceptions import HTTPError, RequestException, Timeout
 
+from protocol.agent_ask import ASK_METHOD
+from protocol.agent_chat import AGENT_COMMANDS_CAPABILITY
 from protocol.agent_switch import (
     TAKE_OVER_METHOD,
     TAKE_OVER_TOKEN_ENV,
@@ -97,6 +100,7 @@ from vicoa.cli_shim import path_with_own_command
 from vicoa.constants import HOSTED_API_URL
 from vicoa.machine_fingerprint import compute_stable_machine_id, hardware_id_hash
 from vicoa.sdk.exceptions import AuthenticationError, MachineLimitReached
+from vicoa.agent_homes import in_agent_home
 from vicoa.agent_install import (
     MANAGED_AGENTS,
     SELF_UPDATE_OFF,
@@ -1150,6 +1154,10 @@ class MachineDaemon:
             env_for=self._model_listing_env,
             publish=self._publish_agent_models,
         )
+        self._agent_questions = AgentQuestions(
+            binary_for=self._model_listing_binary,
+            env_for=self._model_listing_env,
+        )
         self._agent_updates = AgentUpdates(
             binary_for=self._agent_cli,
             env_for=self._model_listing_env,
@@ -1564,6 +1572,11 @@ class MachineDaemon:
         flag the agent would spawn with none of its instructions while the UI
         went on showing the profile's name — the user would just experience it
         as "this agent doesn't listen".
+
+        `agent-commands` tells the server the sessions here have the commands a
+        saved agent keeps its instructions and memory with. On an older one the
+        agent isn't told of them: it would ask the user to allow a command that
+        doesn't exist.
         """
         return [
             "worktree",
@@ -1591,6 +1604,7 @@ class MachineDaemon:
             *(["agent-install"] if has_build_for_this_host() else []),
             SYSTEM_PROMPT_CAPABILITY,
             WORKTREE_REQUEST_CAPABILITY,
+            AGENT_COMMANDS_CAPABILITY,
         ]
 
     def register_machine(self) -> MachineRegistration:
@@ -3223,6 +3237,8 @@ class MachineDaemon:
                 self._provider_checks.start(str(params.get("provider_id")))
                 return {"started": True}
             return self._provider_checks.run(**params)
+        if method == ASK_METHOD:
+            return self._agent_questions.rpc(frame.get("params") or {})
         if method == "agent-status":
             return self.agent_status_rpc(frame.get("params") or {})
         if method == "agent-update":
@@ -3311,6 +3327,7 @@ class MachineDaemon:
             "provider-remove",
             "provider-set-enabled",
             "provider-probe",
+            ASK_METHOD,
             "agent-status",
             "agent-update",
             "agent-sign-in",
@@ -4031,8 +4048,13 @@ class MachineDaemon:
         if self._fatal_auth.is_set():
             return {"skipped": "auth"}
         expanded_directory = os.path.expanduser(directory.strip())
+        # A saved agent's own folder is made for its first chat.
+        if in_agent_home(expanded_directory):
+            os.makedirs(expanded_directory, exist_ok=True)
         if not os.path.isdir(expanded_directory):
             return {"skipped": "directory"}
+        title = params.get("title")
+        session_title = title.strip() if isinstance(title, str) else None
 
         key = self._standby_key_for(expanded_directory, agent, metadata)
         if self._prewarm.refresh(key) is not None:
@@ -4055,7 +4077,7 @@ class MachineDaemon:
             process = self._launch_session_process(
                 command,
                 cwd=expanded_directory,
-                env=self._session_env(agent, session_id),
+                env=self._session_env(agent, session_id, session_title),
                 session_id=session_id,
                 stdin_pipe=True,
             )

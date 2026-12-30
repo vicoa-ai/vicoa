@@ -25,6 +25,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { PrincipalAvatar } from '@/components/ui/principal-avatar';
+import { agentSettingsPath } from '@/lib/agent-chat-paths';
 import {
   getBackendAPI,
   projectRoleAtLeast,
@@ -211,7 +212,7 @@ export function TeamAgentsSection({ team }: { team: TeamDetail }) {
         team_id: team.id,
       });
       await mutate(AGENTS_KEY);
-      router.push(`/dashboard/agents?agent=${encodeURIComponent(profile.id)}`);
+      router.push(agentSettingsPath(profile));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to create the agent');
       setCreating(false);
@@ -255,7 +256,7 @@ export function TeamAgentsSection({ team }: { team: TeamDetail }) {
           agents.map((profile) => (
             <Link
               key={profile.id}
-              href={`/dashboard/agents?agent=${encodeURIComponent(profile.id)}`}
+              href={agentSettingsPath(profile)}
               className={ROW}
             >
               <PrincipalAvatar principal={agentPrincipal(profile)} size="sm" />

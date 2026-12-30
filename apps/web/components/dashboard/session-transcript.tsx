@@ -36,6 +36,7 @@ import {
   DateSeparator,
   MessageItem,
   ThinkingIndicator,
+  VibingText,
   getMessageVisibleText,
   resolveAgentType,
   type UiAgentType,
@@ -47,6 +48,8 @@ import { FileLinkProvider } from '@/components/dashboard/file-link-context';
 import { attachmentCountLabel, extractChatAttachments } from '@/components/chat-attachments';
 import { descriptionPreview } from '@/lib/description-preview';
 import { isSessionMessageKey, sessionMessageKey, sessionMessageOf } from '@/lib/session-messages';
+import { agentLineOf, agentReportOf, type DocumentLine } from '@/lib/agent-chat-messages';
+import { AgentLineRow, type DocumentLineActions } from '@/components/dashboard/agent-lines';
 import { parseUserMessage, userMessagePreview } from '@/lib/user-message-parts';
 import { applyTurnFolds, computeTurnFolds, formatWorkDuration, isTurnFoldKey } from '@/components/dashboard/turn-folds';
 import { computeTurnFiles, turnFilesExpandedKey } from '@/components/dashboard/turn-files';
@@ -66,6 +69,7 @@ interface AgentRow {
 export type TranscriptItem =
   | { type: 'separator'; date: string; key: string }
   | ({ type: 'message'; message: MessageResponse; key: string } & FoldableRow & AgentRow)
+  | ({ type: 'agent-line'; message: MessageResponse; line: DocumentLine; key: string } & AgentRow)
   | ({ type: 'tool-group'; messages: MessageResponse[]; key: string } & FoldableRow & AgentRow)
   | ({
       type: 'subagent-group';
@@ -157,6 +161,12 @@ export function buildTranscriptItems(
         items.push({ type: 'setting-change', change, sentWithMessage, key: `set-${msg.id}`, ...agentRow(msg) });
         if (!sentWithMessage) continue;
       }
+      const line = USER_SENDER_TYPES.has(msg.sender_type) ? null : agentLineOf(msg);
+      if (line) {
+        flushToolRun();
+        items.push({ type: 'agent-line', message: msg, line, key: msg.id });
+        continue;
+      }
       // Interactive messages (AskUserQuestion, permission prompts) look like
       // tool uses but must render through MessageItem so their panels show;
       // reasoning rows render as their own collapsed "Thinking" card.
@@ -203,6 +213,7 @@ export function computeTranscriptTurns(items: TranscriptItem[]): Map<string, str
 
 function turnKind(message: MessageResponse, text: string): TurnMessageEntry['kind'] {
   if (USER_SENDER_TYPES.has(message.sender_type)) return 'user';
+  if (agentReportOf(message)) return 'report';
   return parseThinkingPayload(message) || isToolUseContent(text) ? 'other' : 'agent';
 }
 
@@ -266,7 +277,8 @@ export function computeTranscriptPrompts(items: TranscriptItem[]): TranscriptPro
 /** Whether a list has any real message rows (a lone thinking item doesn't count). */
 export function hasTranscriptMessages(items: TranscriptItem[]): boolean {
   return items.some(
-    (it) => it.type === 'message' || it.type === 'tool-group' || it.type === 'subagent-group',
+    (it) =>
+      it.type === 'message' || it.type === 'agent-line' || it.type === 'tool-group' || it.type === 'subagent-group',
   );
 }
 
@@ -285,7 +297,10 @@ function rowMargins(item: TranscriptItem): RowSpacing {
       return { top: 12, bottom: 12 };
     case 'message':
       if (isReport(item.message)) return { top: 8, bottom: 8 };
+      if (agentReportOf(item.message)) return { top: 16, bottom: 4 };
       return isUserMessage(item.message) ? { top: 24, bottom: 24 } : { top: 0, bottom: 4 };
+    case 'agent-line':
+      return { top: 8, bottom: 8 };
     case 'work-fold':
       return { top: 0, bottom: 8 };
     case 'setting-change':
@@ -332,6 +347,7 @@ export interface TranscriptRowProps {
   onAskUserQuestionSubmit?: (payload: AskUserQuestionSubmitPayload) => void;
   onAskUserQuestionCancel?: (messageId: string) => void;
   onFork?: (message: MessageResponse) => void;
+  documentActions?: DocumentLineActions;
   /** Message whose fork is loading the full history — its button spins. */
   forkingMessageId?: string | null;
   /** Turn-end copy text by message id (see `computeTranscriptTurns`). */
@@ -396,6 +412,7 @@ export function TranscriptRow({
   onAskUserQuestionSubmit,
   onAskUserQuestionCancel,
   onFork,
+  documentActions,
   forkingMessageId = null,
   turnCopyText,
   turnFiles,
@@ -441,6 +458,16 @@ export function TranscriptRow({
         durationMs={item.durationMs}
         expanded={item.expanded}
         onToggle={() => onToggleExpanded(item.key)}
+      />,
+    );
+  }
+  if (item.type === 'agent-line') {
+    return shell(
+      <AgentLineRow
+        messageId={item.key}
+        line={item.line}
+        documentActions={documentActions}
+        isFindActive={findActiveKey === item.key}
       />,
     );
   }
@@ -611,8 +638,25 @@ export function JumpToLatestButton({
   );
 }
 
+/** Keeps its height with no word in it, so the list never grows or shrinks when
+ *  the agent starts or stops. */
+export function ChatTail({ working }: { working: string | null }) {
+  const [opensAtWork, setOpensAtWork] = useState(working !== null);
+  if (opensAtWork && !working) setOpensAtWork(false);
+  return (
+    <div className="h-32 max-w-4xl mx-auto px-6" role="status">
+      {working && (
+        <div className={cn('px-4 pt-6 text-sm text-muted-foreground', !opensAtWork && 'motion-fade-in')}>
+          <VibingText text={working} />
+        </div>
+      )}
+    </div>
+  );
+}
+
 interface ListContext {
   loadingOlder: boolean;
+  working?: string | null;
 }
 
 // Module-level: Virtuoso treats each entry as a component type, and an inline
@@ -626,7 +670,8 @@ const LIST_COMPONENTS = {
     ) : (
       <div className="h-6" />
     ),
-  Footer: () => <div className="h-24" />,
+  Footer: ({ context }: { context?: ListContext }) =>
+    context?.working === undefined ? <div className="h-24" /> : <ChatTail working={context.working} />,
 };
 
 // A large virtual index so prepended history can decrement it without ever
@@ -665,6 +710,8 @@ export interface SessionTranscriptProps {
   projectPath?: string | null;
   /** Show the "working…" indicator at the tail (the session is mid-turn). */
   thinking?: boolean;
+  /** Ends the list as the chat does, with this word while the agent works. */
+  working?: string | null;
   /** Where the list opens: a document reads from the top, a live session from the tail. */
   startAt?: 'top' | 'bottom';
   /** Messages too few to fill the list sit at its bottom, as in the chat. */
@@ -688,6 +735,7 @@ export function SessionTranscript({
   agentTypeName,
   projectPath = null,
   thinking = false,
+  working,
   startAt = 'top',
   alignToBottom = false,
   hasOlder = false,
@@ -748,7 +796,10 @@ export function SessionTranscript({
     prevFirstMessageIdRef.current = current;
   }, [items]);
 
-  const context = useMemo<ListContext>(() => ({ loadingOlder: hasOlder || loadingOlder }), [hasOlder, loadingOlder]);
+  const context = useMemo<ListContext>(
+    () => ({ loadingOlder: hasOlder || loadingOlder, working }),
+    [hasOlder, loadingOlder, working],
+  );
   const hasRows = hasTranscriptMessages(items);
   const scrollToBottom = useCallback(() => {
     virtuosoRef.current?.scrollToIndex({ index: 'LAST', align: 'end', behavior: 'smooth' });
@@ -767,8 +818,12 @@ export function SessionTranscript({
             data={items}
             firstItemIndex={firstItemIndex}
             className="absolute inset-0 overscroll-none [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar]:h-2 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-corner]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-(--scrollbar-thumb) [&::-webkit-scrollbar-thumb]:rounded-full"
+            // Virtuoso hides the list until it has scrolled there. One message
+            // is at the bottom without that.
             initialTopMostItemIndex={
-              startAt === 'bottom' ? { index: Math.max(0, items.length - 1), align: 'end' } : 0
+              startAt === 'bottom' && !(alignToBottom && messages.length === 1)
+                ? { index: Math.max(0, items.length - 1), align: 'end' }
+                : 0
             }
             defaultItemHeight={120}
             alignToBottom={alignToBottom}

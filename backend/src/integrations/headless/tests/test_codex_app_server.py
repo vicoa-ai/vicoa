@@ -19,6 +19,9 @@ from typing import Any, Dict, List
 
 from _fakes import FakeAsyncVicoaClient
 
+import pytest
+
+from integrations.headless.codex.permission_modes import CodexPermissions
 from integrations.headless.codex.transport import CodexTransport
 from integrations.headless.codex_app_server import CodexAppServerSession
 
@@ -1645,3 +1648,58 @@ async def test_empty_reasoning_item_is_dropped():
     await session._handle_item({"type": "reasoning", "summary": [], "content": []})
 
     assert vicoa_client.sent_messages == []
+
+
+@pytest.mark.parametrize(
+    ("folder", "own_config", "expected"),
+    [
+        ("vicoa/agents/scout", {}, {"model_auto_compact_token_limit": 100_000}),
+        ("vicoa/agents/scout", {"model_auto_compact_token_limit": 5_000}, None),
+        ("src/app", {}, None),
+    ],
+)
+def test_an_agents_own_folder_keeps_the_chat_small(
+    monkeypatch, tmp_path, folder, own_config, expected
+):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    pipe = FakeCodexPipe()
+    session = CodexAppServerSession(
+        vicoa_client=FakeAsyncVicoaClient(),
+        instance_id="inst-1",
+        cwd=str(tmp_path / folder),
+        transport=CodexTransport(reader=pipe, writer=pipe),
+    )
+    session.permissions = CodexPermissions(
+        profiles=None, config=own_config, requirements={}
+    )
+    assert session._thread_params().get("config") == expected
+
+
+def test_an_agents_own_folder_keeps_the_shell_env(monkeypatch, tmp_path):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    pipe = FakeCodexPipe()
+    session = CodexAppServerSession(
+        vicoa_client=FakeAsyncVicoaClient(),
+        instance_id="inst-1",
+        cwd=str(tmp_path / "vicoa/agents/scout"),
+        transport=CodexTransport(reader=pipe, writer=pipe),
+        shell_env={"ZDOTDIR": "/z"},
+    )
+    assert session._thread_params()["config"] == {
+        "shell_environment_policy.set.ZDOTDIR": "/z",
+        "model_auto_compact_token_limit": 100_000,
+    }
+
+
+async def test_a_compaction_of_its_own_thread_is_passed_on():
+    session, _vicoa_client = _idle_session()
+    compactions: list[bool] = []
+    session._on_compacted = lambda: compactions.append(True)
+    item = {"type": "contextCompaction", "id": "c-1"}
+
+    for thread_id in ("a-sub-agents", session.thread_id):
+        await session._handle_notification(
+            "item/completed", {"threadId": thread_id, "turnId": "t", "item": item}
+        )
+
+    assert compactions == [True]

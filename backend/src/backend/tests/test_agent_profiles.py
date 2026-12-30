@@ -13,10 +13,14 @@ import pytest
 from PIL import Image
 
 import shared.storage as storage_module
+from shared.agent_instructions import agent_instructions
 from shared.agent_profile_resolution import resolve_automation_config
+from shared.database import agent_profile_models
+from shared.database.agent_chat_models import AgentChat
 from shared.database.agent_profile_models import AgentProfile
 from shared.database.automation_models import Automation
-from shared.database.models import Machine, User
+from shared.database.enums import AgentStatus, SenderType
+from shared.database.models import AgentInstance, Machine, Message, User
 
 
 def _png_bytes(color=(20, 120, 200)) -> bytes:
@@ -76,6 +80,30 @@ class TestCrud:
         listed = authenticated_client.get("/api/v1/agents")
         assert listed.status_code == 200
         assert [p["id"] for p in listed.json()] == [created["id"]]
+
+    def test_task_limit_follows_the_default_until_someone_chooses(
+        self, authenticated_client, monkeypatch
+    ):
+        def limits() -> dict[str, int]:
+            agents = authenticated_client.get("/api/v1/agents").json()
+            return {a["name"]: a["max_concurrent_sessions"] for a in agents}
+
+        def choose(limit: int | None) -> None:
+            resp = authenticated_client.patch(
+                f"/api/v1/agents/{chosen}", json={"max_concurrent_sessions": limit}
+            )
+            assert resp.status_code == 200, resp.text
+
+        _create(authenticated_client, name="Untouched")
+        chosen = _create(authenticated_client, name="Chosen").json()["id"]
+        choose(5)
+        assert limits() == {"Untouched": 5, "Chosen": 5}
+
+        monkeypatch.setattr(agent_profile_models, "DEFAULT_PARALLEL_TASKS", 3)
+        assert limits() == {"Untouched": 3, "Chosen": 5}
+
+        choose(None)
+        assert limits() == {"Untouched": 3, "Chosen": 3}
 
     def test_config_is_stored_in_session_config_shape(self, authenticated_client):
         """The whole point of the column: the web can hand a profile's config
@@ -266,10 +294,15 @@ class TestAutomationReference:
             test_db,
             agent_profile_id=automation.agent_profile_id,
             session_config=automation.session_config,
+            owner_id=test_user.id,
+            machine_id=machine.id,
         )
         assert resolved.from_profile is True
         assert resolved.session_config["model"] == "claude-opus-5"
-        assert resolved.system_prompt == "Refactor ruthlessly."
+        assert resolved.system_prompt == agent_instructions(
+            test_db, test_user.id, profile, machine_id=machine.id
+        )
+        assert "Refactor ruthlessly." in (resolved.system_prompt or "")
 
     def test_archived_profile_falls_back_to_snapshot(self, test_db, test_user, machine):
         """The 3am run must still have something to spawn with."""
@@ -280,6 +313,8 @@ class TestAutomationReference:
             test_db,
             agent_profile_id=automation.agent_profile_id,
             session_config=automation.session_config,
+            owner_id=test_user.id,
+            machine_id=machine.id,
         )
         assert resolved.from_profile is False
         assert resolved.session_config["model"] == "claude-haiku-4-5"
@@ -304,19 +339,51 @@ class TestAutomationReference:
             test_db,
             agent_profile_id=None,
             session_config=automation.session_config,
+            owner_id=test_user.id,
+            machine_id=machine.id,
         )
         assert resolved.from_profile is False
         assert resolved.session_config["model"] == "claude-haiku-4-5"
 
-    def test_delete_reports_affected_automations(
-        self, authenticated_client, test_db, test_user, machine
+    def test_delete_pauses_its_automations(
+        self, authenticated_client, test_db, test_user, machine, test_agent_type
     ):
         profile = self._profile(test_db, test_user)
-        self._automation(test_db, test_user, machine, profile.id)
+        chat = AgentInstance(
+            id=uuid4(),
+            agent_type_id=test_agent_type.id,
+            user_id=test_user.id,
+            status=AgentStatus.ACTIVE,
+            agent_profile_id=profile.id,
+        )
+        test_db.add(chat)
+        test_db.add(
+            AgentChat(
+                user_id=test_user.id,
+                agent_profile_id=profile.id,
+                agent_instance_id=chat.id,
+                home_name="refactorer",
+            )
+        )
+        as_agent = self._automation(test_db, test_user, machine, profile.id)
+        in_chat = self._automation(test_db, test_user, machine, None)
+        in_chat.agent_instance_id = chat.id
+        already_off = self._automation(test_db, test_user, machine, profile.id)
+        already_off.enabled = False
+        other = self._automation(test_db, test_user, machine, None)
+        test_db.commit()
+
         resp = authenticated_client.delete(f"/api/v1/agents/{profile.id}")
+
         assert resp.status_code == 200
-        # Powers the "N automations use this agent" warning — warn, never block.
-        assert resp.json()["automations_affected"] == 1
+        assert resp.json()["automations_affected"] == 2
+        test_db.expire_all()
+        assert [a.enabled for a in (as_agent, in_chat, already_off, other)] == [
+            False,
+            False,
+            False,
+            True,
+        ]
 
 
 class TestRunHistory:
@@ -324,9 +391,6 @@ class TestRunHistory:
 
     @staticmethod
     def _instance(test_db, user, agent_type, profile_id, *, started_at=None):
-        from shared.database.agent_instances import AgentInstance
-        from shared.database.enums import AgentStatus
-
         instance = AgentInstance(
             id=uuid4(),
             agent_type_id=agent_type.id,
@@ -338,6 +402,17 @@ class TestRunHistory:
         test_db.add(instance)
         test_db.commit()
         return instance
+
+    @staticmethod
+    def _message(test_db, instance: AgentInstance, said_at: datetime) -> None:
+        test_db.add(
+            Message(
+                agent_instance_id=instance.id,
+                sender_type=SenderType.AGENT,
+                content="Done.",
+                created_at=said_at,
+            )
+        )
 
     def test_lists_only_this_profiles_sessions_newest_first(
         self, authenticated_client, test_db, test_user, test_agent_type
@@ -430,12 +505,8 @@ class TestRunHistory:
     def test_recency_follows_activity_not_start_time(
         self, authenticated_client, test_db, test_user, test_agent_type
     ):
-        """ "Last used" means the last time the agent was *doing* something.
-
-        A long session opened days ago and worked in minutes ago must read as
-        recent, which is why the column is ``max(updated_at)`` rather than
-        ``max(started_at)``.
-        """
+        """ "Last used" is when something was last said in one of its sessions:
+        not when the newest began, and not the heartbeat of an idle one."""
         profile = _create(authenticated_client).json()
         old_session = self._instance(
             test_db,
@@ -452,8 +523,8 @@ class TestRunHistory:
             started_at=datetime(2026, 2, 1, tzinfo=timezone.utc),
         )
         # The older session is the one still being worked in.
-        old_session.updated_at = datetime(2026, 3, 1, tzinfo=timezone.utc)
-        recent_start.updated_at = datetime(2026, 2, 1, tzinfo=timezone.utc)
+        self._message(test_db, old_session, datetime(2026, 3, 1, tzinfo=timezone.utc))
+        recent_start.updated_at = datetime(2026, 4, 1, tzinfo=timezone.utc)
         test_db.commit()
 
         listed = authenticated_client.get("/api/v1/agents").json()
@@ -468,7 +539,7 @@ class TestRunHistory:
         profile = _create(authenticated_client).json()
         instance = self._instance(test_db, test_user, test_agent_type, profile["id"])
         active = datetime(2026, 3, 1, 12, 30, tzinfo=timezone.utc)
-        instance.updated_at = active
+        self._message(test_db, instance, active)
         test_db.commit()
 
         listed = authenticated_client.get("/api/v1/agents").json()

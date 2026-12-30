@@ -24,10 +24,12 @@ import {
   resizeSplit,
   setMaximized,
   showNewChat,
+  sideGroups,
   sideVisible,
   splitWith,
   splitWithTab,
   startChat,
+  takeChatPlace,
   tabKey,
   toggleSide,
   updateTabRef,
@@ -394,6 +396,33 @@ describe('toggleSide', () => {
     expect(shape(layout.root)).toEqual({ row: [['chat:a'], ['files']] });
     expect(groupOf(layout, 'files').side).toBeUndefined();
   });
+
+  it('begins on the tab it is given, and only when nothing is there yet', () => {
+    const agent: TabRef = { kind: 'agent', agentProfileId: 'p1' };
+    let layout = toggleSide(defaultLayout('a'), agent);
+    expect(shape(layout.root)).toEqual({ row: [['chat:a'], ['agent:p1']] });
+    expect(sideVisible(layout)).toBe(true);
+    layout = openBeside(layout, { kind: 'files' }, chatGroupId(layout));
+    layout = closeTab(layout, groupOf(layout, 'agent:p1').tabs[0].id);
+    layout = toggleSide(toggleSide(layout, agent), agent);
+    expect(shape(layout.root)).toEqual({ row: [['chat:a'], ['files']] });
+  });
+});
+
+describe('the tab of an agent', () => {
+  it('is one per agent, and shows what it was last opened on', () => {
+    const base = defaultLayout('a');
+    const agent = (view?: 'instructions' | 'memory'): TabRef => ({
+      kind: 'agent',
+      agentProfileId: 'p1',
+      ...(view ? { view } : {}),
+    });
+    let layout = openBeside(base, agent(), base.root.id);
+    layout = openBeside(layout, agent('memory'), chatGroupId(layout));
+    expect(groupOf(layout, 'agent:p1').tabs.map(({ ref }) => ref)).toEqual([agent('memory')]);
+    layout = openBeside(layout, agent(), chatGroupId(layout));
+    expect(groupOf(layout, 'agent:p1').tabs.map(({ ref }) => ref)).toEqual([agent()]);
+  });
 });
 
 describe('moving and splitting tabs', () => {
@@ -438,6 +467,21 @@ describe('moving and splitting tabs', () => {
     layout = updateTabRef(layout, t1?.id ?? '', { kind: 'tasks' });
     expect(shape(layout.root)).toEqual({ row: [['chat:a'], ['tasks', 'task:t2']] });
     expect(groupOf(layout, 'tasks').activeTabId).toBe(t1?.id);
+  });
+});
+
+describe('takeChatPlace', () => {
+  it('puts a chat where the one it replaces was, and leaves the one in view', () => {
+    const base = ensureChat(ensureChat(defaultLayout('a'), 'b'), 'c');
+    const layout = takeChatPlace(base, 'b', 'd');
+    expect(shape(layout.root)).toEqual(['chat:a', 'chat:d', 'chat:c']);
+    expect(focusedChatId(layout)).toBe('c');
+    expect(focusedChatId(takeChatPlace(layout, 'c', 'e'))).toBe('e');
+  });
+
+  it('changes nothing when that one is not open', () => {
+    const base = defaultLayout('a');
+    expect(takeChatPlace(base, 'b', 'd')).toBe(base);
   });
 });
 
@@ -629,6 +673,25 @@ describe('new chats', () => {
     expect(focusedChatId(layout)).toBe('b');
     // Only a new chat becomes one.
     expect(startChat(layout, draft.id, 'c')).toBe(layout);
+  });
+});
+
+describe("a new chat beside an agent's own", () => {
+  const drafts = (layout: WorkspaceLayout) =>
+    allGroups(layout.root).map((g) => g.tabs.map((t) => t.ref.kind === 'new-chat' && t.ref.side === true));
+
+  it('leaves the chat alone in the middle, wherever it was asked for', () => {
+    const base = defaultLayout('a');
+    let layout = openNewChat(base, base.root.id, { here: true, side: true });
+    expect(drafts(layout)).toEqual([[false], [true]]);
+    layout = openNewChat(layout, sideGroups(layout.root)[0].id, { here: true, side: true });
+    expect(drafts(layout)).toEqual([[false], [true, true]]);
+  });
+
+  it('goes back to one with nothing in it', () => {
+    const layout = showNewChat(defaultLayout('a'), () => false, { side: true });
+    expect(drafts(showNewChat(layout, () => false, { side: true }))).toEqual([[false], [true]]);
+    expect(drafts(showNewChat(layout, () => true, { side: true }))).toEqual([[false], [true, true]]);
   });
 });
 

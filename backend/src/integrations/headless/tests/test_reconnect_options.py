@@ -162,3 +162,22 @@ def test_initial_connect_flag_defaults_false_on_real_init(monkeypatch) -> None:
         console_output=False,
     )
     assert runner._initial_connect_done is False
+
+
+def test_an_agents_own_folder_keeps_the_chat_small(
+    make_runner, monkeypatch, tmp_path
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "0")
+    monkeypatch.delenv("CLAUDE_CODE_AUTO_COMPACT_WINDOW", raising=False)
+    runner = make_runner()
+    _prime(runner)
+    runner._initial_connect_done = False
+    assert runner._build_claude_options().env == {}
+
+    runner.cwd = str(tmp_path / "vicoa" / "agents" / "scout")
+
+    # What the user set themselves is left alone.
+    assert runner._build_claude_options().env == {
+        "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "100000"
+    }

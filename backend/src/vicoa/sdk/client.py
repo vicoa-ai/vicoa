@@ -705,6 +705,26 @@ class VicoaClient:
             json={"steered": True} if steered else None,
         )
 
+    def session_instructions(
+        self, agent_instance_id: Union[str, uuid.UUID]
+    ) -> Optional[str]:
+        """Sync twin of ``AsyncVicoaClient.session_instructions``."""
+        response = self._make_request(
+            "GET", f"/api/v1/agent-instances/{agent_instance_id}/instructions"
+        )
+        return response.get("instructions")
+
+    def memory_changes(
+        self, agent_instance_id: Union[str, uuid.UUID], since: int
+    ) -> Optional[str]:
+        """Sync twin of ``AsyncVicoaClient.memory_changes``."""
+        response = self._make_request(
+            "GET",
+            f"/api/v1/agent-instances/{agent_instance_id}/memory-changes",
+            params={"since": since},
+        )
+        return response.get("changes")
+
     def switch_agent(
         self, agent_instance_id: Union[str, uuid.UUID], message_id: str
     ) -> str:

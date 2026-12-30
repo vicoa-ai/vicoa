@@ -34,14 +34,14 @@ afterEach(() => {
 });
 
 describe('sidebar nav visibility', () => {
-  test('Agents and Skills start hidden, every other row is shown', () => {
-    expect(Array.from(hiddenSidebarNavItems())).toEqual(['agents', 'skills']);
+  test('Skills starts hidden, every other row is shown', () => {
+    expect(Array.from(hiddenSidebarNavItems())).toEqual(['skills']);
     for (const item of SIDEBAR_NAV_ITEMS) {
-      const startsHidden = item.id === 'agents' || item.id === 'skills';
+      const startsHidden = item.id === 'skills';
       expect(isSidebarNavItemHidden(item.id)).toBe(startsHidden);
       expect(isSidebarNavItemHiddenByDefault(item.id)).toBe(startsHidden);
     }
-    expect(DEFAULT_HIDDEN_NAV_ITEMS).toEqual(['agents', 'skills']);
+    expect(DEFAULT_HIDDEN_NAV_ITEMS).toEqual(['skills']);
   });
 
   test('reading the defaults writes nothing', () => {
@@ -60,13 +60,12 @@ describe('sidebar nav visibility', () => {
 
   test('toggling one row keeps the defaults that were never touched', () => {
     setSidebarNavItemHidden('search', true);
-    expect(Array.from(hiddenSidebarNavItems())).toEqual(['agents', 'skills', 'search']);
+    expect(Array.from(hiddenSidebarNavItems())).toEqual(['skills', 'search']);
   });
 
   test('showing a hidden-by-default row sticks', () => {
-    setSidebarNavItemHidden('agents', false);
-    expect(isSidebarNavItemHidden('agents')).toBe(false);
-    expect(isSidebarNavItemHidden('skills')).toBe(true);
+    setSidebarNavItemHidden('skills', false);
+    expect(isSidebarNavItemHidden('skills')).toBe(false);
   });
 
   test('hidden ids are stored in sidebar order', () => {
@@ -74,14 +73,12 @@ describe('sidebar nav visibility', () => {
     setSidebarNavItemHidden('tasks', true);
     expect(JSON.parse(storage.getItem(KEY) as string)).toEqual([
       'tasks',
-      'agents',
       'skills',
       'search',
     ]);
   });
 
   test('showing every row is stored as an empty list, not as the defaults', () => {
-    setSidebarNavItemHidden('agents', false);
     setSidebarNavItemHidden('skills', false);
     expect(JSON.parse(storage.getItem(KEY) as string)).toEqual([]);
     expect(hiddenSidebarNavItems().size).toBe(0);
@@ -90,7 +87,6 @@ describe('sidebar nav visibility', () => {
   test('a saved choice wins over the defaults, including for an existing account', () => {
     storage.setItem(KEY, JSON.stringify(['search']));
     expect(Array.from(hiddenSidebarNavItems())).toEqual(['search']);
-    expect(isSidebarNavItemHidden('agents')).toBe(false);
     expect(isSidebarNavItemHidden('skills')).toBe(false);
   });
 
@@ -104,6 +100,6 @@ describe('sidebar nav visibility', () => {
 
   test('a malformed value falls back to the defaults', () => {
     storage.setItem(KEY, JSON.stringify('skills'));
-    expect(Array.from(hiddenSidebarNavItems())).toEqual(['agents', 'skills']);
+    expect(Array.from(hiddenSidebarNavItems())).toEqual(['skills']);
   });
 });

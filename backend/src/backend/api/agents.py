@@ -17,7 +17,9 @@ from fastapi import (
     Query,
 )
 from fastapi.responses import Response, StreamingResponse
+from protocol.agent_chat import NEW_INSTRUCTIONS, NEW_MEMORY_SINCE
 from shared.agent_catalog import AGENT_CATALOG_ETAG, AGENT_CATALOG_JSON
+from shared.database.agent_chats import ChatNews, take_chat_news
 from shared.database.agent_instances import (
     lock_for_metadata,
     note_stopped_with_starter,
@@ -70,6 +72,7 @@ from ..models import (
 )
 from servers.shared.db import update_session_title_if_needed
 from integrations.headless.auq import is_persist_only_message
+from integrations.headless.control_command import is_control_envelope
 from shared.websocket import (
     after_commit,
     build_instance_update,
@@ -191,6 +194,7 @@ def list_agent_instance_history(
     limit: int = Query(default=50, ge=1, le=100),
     cursor: str | None = Query(default=None, max_length=100),
     project_id: UUID | None = Query(default=None),
+    agent_profile_id: UUID | None = Query(default=None),
     q: str = Query(default="", max_length=200),
     agent: list[str] = Query(default=[], max_length=20),
     archived_only: bool = Query(default=False),
@@ -200,7 +204,8 @@ def list_agent_instance_history(
     """The caller's own sessions, open and archived, last active first.
 
     `agent` takes agent names as `agents` in the response lists them, and may
-    repeat.
+    repeat. `agent_profile_id` is one of the saved agents instead: its sessions,
+    with every session started from them.
     """
     items, next_position = list_session_history(
         db,
@@ -208,6 +213,7 @@ def list_agent_instance_history(
         limit=limit,
         before=_parse_history_cursor(cursor) if cursor else None,
         project_id=project_id,
+        agent_profile_id=agent_profile_id,
         query=q,
         agents=agent,
         archived_only=archived_only,
@@ -441,6 +447,16 @@ def _announce_message_change(db: Session, message: Message, owner_id: UUID) -> N
     after_commit(db, lambda: post_broadcast(str(owner_id), payload, rooms))
 
 
+def _opens_a_turn(content: str) -> bool:
+    """Whether news for the agent can go along with this message. The agent never
+    reads some of them, and a slash command only works at the start of a prompt."""
+    return not (
+        content.lstrip().startswith("/")
+        or is_control_envelope(content)
+        or is_persist_only_message(content)
+    )
+
+
 def _write_user_message(
     db: Session,
     instance_id: UUID,
@@ -490,8 +506,17 @@ def _write_user_message(
     # session reads ACTIVE while a question is open whenever the agent
     # posts anything after the prompt.
     queued = prior_status == AgentStatus.ACTIVE and not is_persist_only_message(content)
-    if queued or run_with:
+    news = (
+        take_chat_news(db, owner_id, instance_id)
+        if _opens_a_turn(content)
+        else ChatNews()
+    )
+    if queued or run_with or news != ChatNews():
         md = dict(message.message_metadata or {})
+        if news.instructions:
+            md[NEW_INSTRUCTIONS] = True
+        if news.memory_since is not None:
+            md[NEW_MEMORY_SINCE] = news.memory_since
         if queued:
             md["queue"] = {"status": "queued"}
         if run_with:

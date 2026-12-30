@@ -42,6 +42,7 @@ from servers.api.projects import project_router
 from servers.api.routers import agent_router
 from servers.api.session_imports import import_router
 from servers.api.session_messages import session_message_router
+from servers.api.agent_documents import agent_documents_router
 from servers.api.agent_switch import agent_switch_router
 from servers.api.agent_profiles import agent_profile_router
 from servers.api.shares import share_router
@@ -51,6 +52,7 @@ from servers.api.ws_handler import ws_router
 from servers.db_disconnect import on_db_disconnect
 from servers.presence import LeaseFlusher, presence
 from servers.scheduler import AutomationScheduler, TaskDispatcher
+from servers.scheduler.memory_tidy_ups import memory_tidy_ups
 from shared.pg_listener import start_hub, stop_hub
 
 
@@ -191,6 +193,7 @@ async def lifespan(app: FastAPI):
         # profiles over the same daemon RPC (plans/todos/task-assignment-agents.md).
         task_dispatcher = TaskDispatcher()
         await task_dispatcher.start()
+        await memory_tidy_ups.start()
         # Heartbeat ticks land in the in-memory presence registry; this task
         # renews their `last_heartbeat_at` leases in one batched UPDATE per
         # interval instead of one transaction per tick (servers/presence.py).
@@ -201,6 +204,7 @@ async def lifespan(app: FastAPI):
         finally:
             logger.info("Shutting down unified server")
             await lease_flusher.stop()
+            await memory_tidy_ups.stop()
             await task_dispatcher.stop()
             await scheduler.stop()
             await stop_hub()
@@ -288,6 +292,7 @@ app.include_router(project_router, prefix="/api/v1")
 # backend/api/shares.py's management half; the public viewer stays on backend.
 app.include_router(share_router, prefix="/api/v1")
 app.include_router(agent_profile_router, prefix="/api/v1")
+app.include_router(agent_documents_router, prefix="/api/v1")
 # Scheduled-automation CRUD for CLI agents (agent-facing mirror of
 # backend/api/automations.py). Dispatch stays in this process's scheduler sweep.
 app.include_router(automation_router, prefix="/api/v1")

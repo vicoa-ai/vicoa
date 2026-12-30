@@ -19,7 +19,7 @@ import uuid
 from collections import deque
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any, Deque, Dict, List, Mapping, Optional
+from typing import Any, Callable, Deque, Dict, List, Mapping, Optional
 
 from integrations.headless import auq
 from integrations.headless import usage as usage_mod
@@ -45,6 +45,8 @@ from integrations.headless.codex.permission import (
     command_prompt,
     elicitation_prompt,
     file_change_prompt,
+    runs_a_command,
+    script_of,
 )
 from integrations.headless.codex.permission_modes import (
     CodexPermissions,
@@ -60,11 +62,13 @@ from integrations.headless.codex.transport import (
 )
 from integrations.headless.sign_in import build_sign_in_metadata, codex_needs_sign_in
 from integrations.headless.thinking import build_thinking_metadata
+from integrations.headless.own_commands import is_own_upkeep
 from integrations.headless.run_with import RUN_WITH_SUPPORT
 from integrations.headless.session_lifecycle import (
     WRAPPER_STOP_STATUSES as _WRAPPER_STOP_STATUSES,
 )
 from protocol.codex_modes import ASK, DEFAULT, READ_ONLY
+from vicoa.agent_homes import CHAT_COMPACTS_AT, in_agent_home
 from vicoa.attachments import (
     AttachmentRef,
     attachment_note,
@@ -89,6 +93,7 @@ _AUQ_TIMEOUT_SECONDS = 24 * 60 * 60
 _TURN_START_TIMEOUT = 90.0
 _MODEL_LIST_TIMEOUT = 10.0
 _READ_TIMEOUT = 10.0
+_COMPACT_LIMIT = "model_auto_compact_token_limit"
 _APPROVE_TIMEOUT = 10.0
 _INTERRUPT_TIMEOUT = 10.0
 _STEER_TIMEOUT = 10.0
@@ -231,8 +236,10 @@ class CodexAppServerSession:
         unattended: bool = False,
         system_prompt: Optional[str] = None,
         shell_env: Optional[Mapping[str, str]] = None,
+        on_compacted: Optional[Callable[[], None]] = None,
     ) -> None:
         self.vicoa_client = vicoa_client
+        self._on_compacted = on_compacted
         self.instance_id = instance_id
         self.cwd = cwd
         self.transport = transport
@@ -461,12 +468,15 @@ class CodexAppServerSession:
         params: Dict[str, Any] = {"cwd": self.cwd}
         if self.system_prompt and self.system_prompt.strip():
             params["developerInstructions"] = self.system_prompt.strip()
-        if self._shell_env:
-            # Dotted keys: a nested table would replace the user's own policy.
-            params["config"] = {
-                f"shell_environment_policy.set.{name}": value
-                for name, value in self._shell_env.items()
-            }
+        # Dotted keys: a nested table would replace the user's own policy.
+        config: Dict[str, Any] = {
+            f"shell_environment_policy.set.{name}": value
+            for name, value in self._shell_env.items()
+        }
+        if in_agent_home(self.cwd) and not self.permissions.config.get(_COMPACT_LIMIT):
+            config[_COMPACT_LIMIT] = CHAT_COMPACTS_AT
+        if config:
+            params["config"] = config
         return params
 
     def _note_thread(self, result: Mapping[str, Any]) -> None:
@@ -1146,6 +1156,8 @@ class CodexAppServerSession:
         return items
 
     async def _handle_command_approval(self, params: Dict[str, Any]) -> Dict[str, Any]:
+        if runs_a_command(params) and is_own_upkeep(script_of(params["command"])):
+            return {"decision": "accept"}
         return await self._ask(command_prompt(params), params)
 
     async def _handle_file_change_approval(
@@ -1295,6 +1307,12 @@ class CodexAppServerSession:
             item = params.get("item") or {}
             self._running_commands.pop(item.get("id", ""), None)
             self._pending_changes.pop(item.get("id", ""), None)
+            if (
+                item.get("type") == "contextCompaction"
+                and self._is_this_thread(params)
+                and self._on_compacted is not None
+            ):
+                self._on_compacted()
             await self._handle_item(
                 item, thread_id=params.get("threadId"), turn_id=params.get("turnId")
             )

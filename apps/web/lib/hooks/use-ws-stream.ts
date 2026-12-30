@@ -71,6 +71,7 @@ export function bodyToInstancePatch(
     // (the row's Project menu, `vicoa session update --project`) moves live.
     // Only when sent — an older server's frame must not unfile the row.
     ...(body.project_id !== undefined ? { project_id: body.project_id } : {}),
+    ...(body.agent_profile_id !== undefined ? { agent_profile_id: body.agent_profile_id } : {}),
     home_dir: body.home_dir,
     ...(body.started_at ? { started_at: body.started_at } : {}),
     ended_at: body.ended_at,
@@ -112,6 +113,7 @@ function detailToInstanceResponse(detail: AgentInstanceDetail): AgentInstanceRes
     // session land in its own basename-keyed group — a second "vicoa" beside
     // the real project — until the next REST list load replaced the row.
     project_id: detail.project_id,
+    agent_profile_id: detail.agent_profile_id,
     home_dir: detail.home_dir,
     // The worktree sub-grouping's git RPCs are addressed by machine_id and,
     // for a project with only worktree sessions, by the daemon-stamped

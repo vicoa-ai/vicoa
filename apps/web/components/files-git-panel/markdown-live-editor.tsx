@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import { EditorState, Compartment, Annotation } from '@codemirror/state';
-import { EditorView, keymap } from '@codemirror/view';
+import { EditorView, keymap, placeholder as placeholderExtension } from '@codemirror/view';
 import { indentWithTab } from '@codemirror/commands';
 import { basicSetup } from 'codemirror';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
@@ -30,6 +30,9 @@ export interface MarkdownLiveEditorProps {
   /** The current buffer to display/edit. */
   value: string;
   wrap?: boolean;
+  /** The document is text to read, not a file among source files. */
+  prose?: boolean;
+  placeholder?: string;
   onChange: (value: string) => void;
   /** Fired on Cmd/Ctrl+S. */
   onSave: () => void;
@@ -62,10 +65,23 @@ const baseTheme = EditorView.theme({
   ...CM_SCROLLBAR_WEBKIT,
 });
 
+/** Over `editorTheme`: the type of the page around the editor instead of a
+ *  code editor's. */
+const proseTheme = EditorView.theme({
+  '&': { color: 'hsl(var(--foreground))' },
+  '.cm-scroller': { fontFamily: 'inherit' },
+  '.cm-activeLine': { backgroundColor: 'transparent' },
+  '.cm-placeholder': { color: 'hsl(var(--muted-foreground) / 0.6)' },
+  // `defaultHighlightStyle` underlines headings.
+  '.cm-line[class*="cm-md-h"] span': { textDecoration: 'none' },
+});
+
 export function MarkdownLiveEditor({
   path,
   value,
   wrap = true,
+  prose = false,
+  placeholder,
   onChange,
   onSave,
   initialScrollLine,
@@ -121,6 +137,8 @@ export function MarkdownLiveEditor({
           saveKeymap, // highest precedence so Cmd/Ctrl+S is ours, not the browser's
           keymap.of([indentWithTab]),
           basicSetup,
+          prose ? proseTheme : [],
+          placeholder ? placeholderExtension(placeholder) : [],
           themeComp.current.of(editorTheme(resolvedThemeNow() === 'dark')),
           baseTheme,
           // GFM base (not commonmark) so tables + strikethrough are parsed —
@@ -164,7 +182,8 @@ export function MarkdownLiveEditor({
       view.destroy();
       viewRef.current = null;
     };
-    // Only `path` — value/wrap are reconfigured live below.
+    // Only `path`: `value` and `wrap` are applied by the effects below, and
+    // `prose` and `placeholder` are read once per file.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path]);
 

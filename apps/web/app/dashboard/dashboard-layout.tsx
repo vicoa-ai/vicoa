@@ -24,7 +24,6 @@ import {
   Key,
   Cog,
   BookOpen,
-  Bot,
   Layers2,
   Plus,
   Sidebar,
@@ -105,8 +104,8 @@ const NARROW_WINDOW = 'not all and (min-width: 80rem)';
 const NAV: NavRowLook = {
   // `px-3` is what the button's `has-[>svg]` gives; `:has()` needs Chrome 105.
   rowClassName: 'w-full justify-start h-auto px-3 py-1.5 mt-1 text-xs overflow-hidden',
-  iconClassName: 'h-4 w-4 mr-2',
-  labelClassName: `${RAIL_LABEL} w-[calc(var(--sidebar-full)-73px)]`,
+  iconClassName: 'h-4 w-4',
+  labelClassName: `${RAIL_LABEL} w-[calc(var(--sidebar-full)-65px)]`,
   selectedClassName: 'bg-foreground/10 text-foreground',
 };
 
@@ -204,8 +203,6 @@ function DashboardSidebar({
       router.push('/dashboard/tasks');
     } else if (tab === 'automation') {
       router.push('/dashboard/automation');
-    } else if (tab === 'agents') {
-      router.push('/dashboard/agents');
     } else if (tab === 'skills') {
       router.push('/dashboard/skills');
     }
@@ -409,12 +406,6 @@ function DashboardSidebar({
           {/* Scheduled agent runs. */}
           {!hiddenNav.has('automations') && (
             <NavRow {...NAV} icon={AutomationIcon} label="Automations" selected={activeTab === 'automation'} onClick={() => handleTabClick('automation')} />
-          )}
-
-          {/* Saved agent presets (provider + model + instructions). Distinct
-              from the session list below, which is what those agents are doing. */}
-          {!hiddenNav.has('agents') && (
-            <NavRow {...NAV} icon={Bot} label="Agents" selected={activeTab === 'agents'} onClick={() => handleTabClick('agents')} />
           )}
 
           {/* Agent skills installed per machine. */}
@@ -660,7 +651,7 @@ function DashboardContent({
     pathname === '/dashboard/skills' ||
     pathname === '/dashboard/agents' ||
     !!pathname?.startsWith(PLUGIN_ROUTE_PREFIX) ||
-    !!pathname?.match(/^\/dashboard\/sessions\/[^\/]+$/);
+    !!pathname?.match(/^\/dashboard\/(sessions\/[^\/]+|agents\/[^\/]+\/chat)$/);
   if (isFullHeightPage) {
     return (
       <main className="flex-1 flex flex-col h-full overflow-hidden">
@@ -717,6 +708,7 @@ function DashboardShell({
     shellPathname === '/dashboard/tasks' ||
     shellPathname === '/dashboard/skills' ||
     shellPathname === '/dashboard/agents' ||
+    !!shellPathname?.match(/^\/dashboard\/agents\/[^\/]+\/chat$/) ||
     !!shellPathname?.startsWith(PLUGIN_ROUTE_PREFIX);
   // Frameless windows (Windows, and Linux unless the user kept their desktop
   // environment's title bar) draw their own min/max/close cluster fixed at the
@@ -911,7 +903,7 @@ export default function DashboardLayout({
     } else if (pathname === '/dashboard/skills') {
       setActiveTab('skills');
       setSelectedInstanceId(null);
-    } else if (pathname === '/dashboard/agents') {
+    } else if (pathname.startsWith('/dashboard/agents')) {
       setActiveTab('agents');
       setSelectedInstanceId(null);
     } else if (pathname.startsWith(PLUGIN_ROUTE_PREFIX)) {

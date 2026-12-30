@@ -36,7 +36,7 @@ import { agentProfileBlockedReason } from '@/lib/use-agent-profiles';
 import { ChipDropdown, ModeIcon, PERMISSION_LIST_WIDTH_CLASS, TickItem } from '@/components/dashboard/session-config-dropdown';
 import { rpcGitStatus, rpcGitWorktreeListWithMain, type WorktreeListing } from '@/components/files-git-panel/rpc';
 import { SidePanelButton } from '@/components/workspace/layout-view';
-import { NewSessionPanel, useNewSessionPanel } from '@/components/workspace/new-session-panel';
+import { PagePanel, useNewSessionPanel } from '@/components/workspace/page-panel';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -142,6 +142,7 @@ import { loadPromptDraft, savePromptDraft, clearPromptDraft } from '@/lib/new-se
 import { clearForkContext, loadForkContext, type ForkContext } from '@/lib/fork-session';
 import { currentPathname, openCreatedSession, shouldOpenCreatedSession } from '@/lib/new-session-navigation';
 import { getSessionPrewarmer, machineSupportsPrewarm, shouldPrewarm } from '@/lib/session-prewarm';
+import { markSessionHasPrompt } from '@/lib/session-prompt-hint';
 import { getDesktopConfig } from '@/lib/runtime-config';
 import { DRAG_REGION, NO_DRAG } from '@/lib/app-region';
 import { PageHeaderLead } from '@/components/dashboard/page-header-lead';
@@ -191,19 +192,6 @@ interface PendingImage {
   previewUrl: string;
   file: File;
   isImage: boolean;
-}
-
-/**
- * Tell the chat page whether a first message is on its way, so it shows the
- * "Starting your session" loader instead of the idle "Session ready" state
- * (web's equivalent of mobile's hasInitialPrompt nav arg).
- */
-function markSessionHasPrompt(instanceId: string, hasPrompt: boolean) {
-  try {
-    if (instanceId) {
-      sessionStorage.setItem(`vicoa.session.${instanceId}.hasPrompt`, hasPrompt ? '1' : '0');
-    }
-  } catch { /* sessionStorage unavailable — chat page falls back to idle */ }
 }
 
 /**
@@ -649,6 +637,16 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
   const panel = useNewSessionPanel(
     { machineId: selectedMachineId || null, cwd: launchDirectory || null, homeDir: currentHomeDir ?? null },
     !embedded,
+  );
+  const pickTaskFromPanel = useCallback(
+    (taskId: string, subtaskIds: string[]) => {
+      const params = new URLSearchParams(window.location.search);
+      params.set('taskId', taskId);
+      if (subtaskIds.length > 0) params.set('subtasks', subtaskIds.join(','));
+      else params.delete('subtasks');
+      router.replace(`/dashboard/sessions/new?${params.toString()}`, { scroll: false });
+    },
+    [router],
   );
   const panelRef = useRef(panel);
   panelRef.current = panel;
@@ -2947,10 +2945,11 @@ function NewSessionContent({ embed }: { embed?: NewSessionEmbed }) {
       </div>
       </div>
       {panel.ready && (
-        <NewSessionPanel
+        <PagePanel
           panel={panel}
           projectId={directoryProject?.project.id ?? null}
           machineOnline={currentMachine !== null && isMachineOnline(currentMachine)}
+          startTaskSession={pickTaskFromPanel}
         />
       )}
       <SetProjectLocationDialog

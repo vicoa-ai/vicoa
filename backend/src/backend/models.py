@@ -176,6 +176,9 @@ class PrincipalResponse(BaseModel):
     name: str | None = None
     avatar_image_uri: str | None = None
     emoji: str | None = None
+    # An agent's drawn character and the background it stands on.
+    character: str | None = None
+    color: str | None = None
     # Cache-buster for the avatar proxy; the URL itself is stable.
     updated_at: datetime | None = None
 
@@ -308,6 +311,8 @@ class SessionHistoryItem(BaseModel):
     project_id: UUID | None = None
     # The agent's own id for it. None for Claude, which uses `id`.
     native_session_id: str | None = None
+    # An automation started it.
+    is_scheduled: bool = False
     last_active_at: datetime
 
     @field_serializer("last_active_at")

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { AgentProfile, TeamSummary } from './backend-api';
-import { groupAgentsByOwner, nextAgentName } from './agent-owners';
+import { groupAgentsByOwner } from './agent-owners';
 
 function agent(id: string, name: string, team_id: string | null = null): AgentProfile {
   return {
@@ -18,6 +18,7 @@ function agent(id: string, name: string, team_id: string | null = null): AgentPr
     system_prompt: null,
     default_machine_id: null,
     default_project_id: null,
+    max_concurrent_sessions: 5,
     position: 0,
     is_archived: false,
     created_at: '2026-09-01T00:00:00Z',
@@ -46,14 +47,5 @@ describe('groupAgentsByOwner', () => {
   it('omits an empty personal group', () => {
     const groups = groupAgentsByOwner([agent('a', 'Z', 't1')], [team('t1', 'Alpha')]);
     expect(groups.map((g) => g.key)).toEqual(['t1']);
-  });
-});
-
-describe('nextAgentName', () => {
-  it('counts within one owner only', () => {
-    const profiles = [agent('a', 'New agent'), agent('b', 'New agent', 't1')];
-    expect(nextAgentName(profiles, null)).toBe('New agent 2');
-    expect(nextAgentName(profiles, 't1')).toBe('New agent 2');
-    expect(nextAgentName(profiles, 't2')).toBe('New agent');
   });
 });

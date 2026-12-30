@@ -13,6 +13,7 @@
 import { useState, type ReactNode } from 'react';
 import { ChevronRight, Users } from 'lucide-react';
 
+import { ShowMoreRow } from '@/components/dashboard/show-more-row';
 import { WorkingSpinner } from '@/components/dashboard/working-spinner';
 import { TEAM_ROWS_SHOWN } from '@/components/dashboard/team-sessions';
 import { Collapse } from '@/components/ui/collapse';
@@ -36,8 +37,7 @@ export function TeamSubGroup({
   renderSession: (instance: AgentInstanceResponse) => ReactNode;
 }) {
   const [showAll, setShowAll] = useState(false);
-  const shown = showAll ? sessions : sessions.slice(0, TEAM_ROWS_SHOWN);
-  const more = sessions.length - shown.length;
+  const rest = sessions.slice(TEAM_ROWS_SHOWN);
 
   return (
     <div>
@@ -46,9 +46,9 @@ export function TeamSubGroup({
         data-flip={`team:${label}`}
         onClick={onToggle}
         aria-expanded={expanded}
-        className="group/label flex w-full cursor-pointer select-none items-center gap-1 py-0.5 pl-3 pr-2 text-left"
+        className="group/label flex w-full cursor-pointer select-none items-center gap-1 py-0.5 pl-4.5 pr-2 text-left"
       >
-        <Users className="h-3 w-3 shrink-0 text-muted-foreground/60" />
+        <Users className="mx-px h-3 w-3 shrink-0 text-muted-foreground/60" />
         <span className="truncate text-[11px] font-light text-muted-foreground/60">{label}</span>
         <span className="shrink-0 text-[11px] font-light text-muted-foreground/40">· {sessions.length}</span>
         <ChevronRight
@@ -64,16 +64,16 @@ export function TeamSubGroup({
         )}
       </button>
       <Collapse open={expanded}>{() => (
-        <div className="space-y-0.5 pl-2">
-          {shown.map(renderSession)}
-          {more > 0 && (
-            <button
-              type="button"
-              onClick={() => setShowAll(true)}
-              className="w-full cursor-pointer py-0.5 pl-3 text-left text-[11px] font-light text-muted-foreground/60 hover:text-muted-foreground"
-            >
-              Show {more} more
-            </button>
+        <div className="space-y-0.5 pl-3.5">
+          {sessions.slice(0, TEAM_ROWS_SHOWN).map(renderSession)}
+          <Collapse open={showAll}>{() => <div className="space-y-0.5">{rest.map(renderSession)}</div>}</Collapse>
+          {rest.length > 0 && (
+            <ShowMoreRow
+              under="session"
+              hiddenCount={rest.length}
+              open={showAll}
+              onToggle={() => setShowAll(!showAll)}
+            />
           )}
         </div>
       )}</Collapse>

@@ -32,7 +32,9 @@ from backend.api.agent_profiles import (
     to_response,
 )
 from backend.db import agent_profile_queries as queries
+from backend.db.task_queries import get_accessible_project
 from shared.agent_catalog import normalize_session_config
+from shared.database.agent_documents import DocumentFull
 from shared.database.session import get_db
 
 from .auth import get_current_user_id
@@ -49,6 +51,16 @@ def _user_uuid(user_id: str) -> UUID:
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Token subject is not a valid user id",
         ) from exc
+
+
+def _require_project(db: Session, user_id: UUID, project_id: UUID | None) -> None:
+    if (
+        project_id is not None
+        and get_accessible_project(db, user_id, project_id) is None
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Project not found"
+        )
 
 
 @agent_profile_router.get("/agents", response_model=list[AgentProfileResponse])
@@ -74,6 +86,7 @@ def create_agent(
     db: Session = Depends(get_db),
 ) -> AgentProfileResponse:
     uid = _user_uuid(user_id)
+    _require_project(db, uid, payload.default_project_id)
     try:
         profile = queries.create_agent_profile(
             db,
@@ -82,6 +95,7 @@ def create_agent(
             description=payload.description,
             color=payload.color,
             emoji=payload.emoji,
+            character=payload.character,
             agent=payload.agent,
             config=normalize_session_config(payload.config, payload.agent),
             system_prompt=payload.system_prompt,
@@ -89,6 +103,11 @@ def create_agent(
             default_project_id=payload.default_project_id,
             position=queries.next_position(db, uid),
         )
+    except DocumentFull as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=str(exc)
+        ) from exc
     except IntegrityError as exc:
         db.rollback()
         raise HTTPException(
@@ -105,12 +124,13 @@ def update_agent(
     user_id: Annotated[str, Depends(get_current_user_id)],
     db: Session = Depends(get_db),
 ) -> AgentProfileResponse:
-    profile = queries.get_agent_profile(db, _user_uuid(user_id), profile_id)
+    uid = _user_uuid(user_id)
+    profile = queries.get_agent_profile(db, uid, profile_id)
     if profile is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Agent not found"
         )
-    supplied = payload.model_dump(exclude_unset=True)
+    supplied = payload.changes()
     # This route edits the caller's own agents only. Moving one into a team's
     # list needs that team's owner/admin, which the dashboard route checks, so
     # it is refused here before anything is written. An explicit null is a
@@ -120,13 +140,20 @@ def update_agent(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Moving an agent into a team's list isn't supported here. Use the Vicoa app.",
         )
+    if supplied.get("default_project_id") != profile.default_project_id:
+        _require_project(db, uid, supplied.get("default_project_id"))
     next_agent = supplied.get("agent", profile.agent)
     if "config" in supplied or "agent" in supplied:
         supplied["config"] = normalize_session_config(
             supplied.get("config", profile.config), next_agent
         )
     try:
-        return to_response(queries.update_agent_profile(db, profile, supplied))
+        return to_response(queries.update_agent_profile(db, uid, profile, supplied))
+    except DocumentFull as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=str(exc)
+        ) from exc
     except IntegrityError as exc:
         db.rollback()
         raise HTTPException(

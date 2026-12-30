@@ -1129,6 +1129,9 @@ def get_agent_instance_detail(
         is_owner=is_owner,
         instance_metadata=metadata,
         session_config=session_config,
+        agent_profile_id=str(instance.agent_profile_id)
+        if instance.agent_profile_id
+        else None,
         project=instance.project,
         project_id=str(instance.project_id) if instance.project_id else None,
         task_id=str(instance.task_id) if instance.task_id else None,

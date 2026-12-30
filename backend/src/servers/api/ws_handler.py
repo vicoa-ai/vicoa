@@ -28,6 +28,11 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from starlette.websockets import WebSocketState
 
+from protocol.agent_chat import (
+    AGENT_CHAT_PARAM,
+    AUTOMATION_RUN_PARAM,
+    REPLACES_CHAT_PARAM,
+)
 from protocol.started_sessions import HAS_STARTED_SESSIONS
 from protocol.ws_frames import frame_text
 from shared.auth import (
@@ -71,7 +76,19 @@ from servers.scheduler.task_dispatcher import (
     mark_brief_in_background,
     task_visible_blocking,
 )
-from servers.session_starts import resume_briefs_blocking, resumed_session_id
+from servers.agent_chats import (
+    ChatOpening,
+    ReplacedChat,
+    link_chat_blocking,
+    name_replaced_chat_blocking,
+    open_chat_blocking,
+)
+from servers.scheduler.memory_tidy_ups import memory_tidy_ups
+from servers.session_starts import (
+    resume_briefs_blocking,
+    resume_instructions_blocking,
+    resumed_session_id,
+)
 from shared.started_session_prompt import join_instructions
 from shared.task_dispatch_prompts import system_prompt_with_brief
 from servers.watchers import (
@@ -494,6 +511,38 @@ async def _switch_instead(user_id: UUID, session_id: UUID) -> bool:
     return state == "starting"
 
 
+async def _open_chat(
+    user_id: str, machine_id: str, agent_profile_id: object, replaces: object
+) -> ChatOpening | None:
+    try:
+        profile_uuid = UUID(str(agent_profile_id))
+        machine_uuid = UUID(machine_id)
+        replaced = UUID(str(replaces)) if replaces else None
+    except ValueError:
+        return None
+    return await asyncio.to_thread(
+        open_chat_blocking,
+        UUID(user_id),
+        profile_uuid,
+        machine_id=machine_uuid,
+        replaces=replaced,
+    )
+
+
+#: Held here because the event loop itself keeps no hold on a task.
+_naming: set[asyncio.Task] = set()
+
+
+def _settle_replaced_chat(chat: ReplacedChat) -> None:
+    """What can wait until the new chat is open: a good name for the one it
+    replaced, and what the agent should remember of it."""
+    if chat.began_with is not None:
+        task = asyncio.create_task(asyncio.to_thread(name_replaced_chat_blocking, chat))
+        _naming.add(task)
+        task.add_done_callback(_naming.discard)
+    memory_tidy_ups.wake()
+
+
 async def handle_rpc_call(conn: Connection, frame: dict) -> None:
     """Route a client's `rpc-call` to the owning daemon and return the result.
 
@@ -520,6 +569,11 @@ async def handle_rpc_call(conn: Connection, frame: dict) -> None:
     # `system_prompt` cannot ride along and the two can never disagree.
     agent_profile: dict | None = None
     started_with_brief = False
+    chat_opening: ChatOpening | None = None
+
+    def answer(result: dict) -> None:
+        conn.enqueue({"type": "rpc-result", "request_id": request_id, "result": result})
+
     # `prewarm-session` launches early exactly the session a later
     # `spawn-session` will ask for, and the daemon only hands the prompt to a
     # prewarmed session whose settings match. So it needs the same
@@ -528,14 +582,42 @@ async def handle_rpc_call(conn: Connection, frame: dict) -> None:
     # recent-directory push.
     if method in ("spawn-session", "prewarm-session") and isinstance(params, dict):
         raw_profile_id = params.pop("agent_profile_id", None)
-        if isinstance(raw_profile_id, str) and raw_profile_id:
-            agent_profile = await asyncio.to_thread(
-                resolve_spawn_agent_profile, conn.user_id, raw_profile_id
-            )
+        opens_chat = params.pop(AGENT_CHAT_PARAM, None) is True
+        replaces = params.pop(REPLACES_CHAT_PARAM, None)
+        automation_run = params.pop(AUTOMATION_RUN_PARAM, None) is True
+        resumed_id = resumed_session_id(params) if method == "spawn-session" else None
         metadata = params.get("metadata")
         if not isinstance(metadata, dict):
             metadata = {}
         metadata.pop("system_prompt", None)
+        if opens_chat:
+            chat_opening = await _open_chat(
+                conn.user_id, machine_id, raw_profile_id, replaces
+            )
+            if chat_opening is None:
+                answer({"error": "Agent not found"})
+                return
+            if chat_opening.session_id is not None:
+                answer(
+                    {
+                        "agent_instance_id": chat_opening.session_id,
+                        "already_open": True,
+                    }
+                )
+                return
+            params["directory"] = chat_opening.directory
+            params["title"] = chat_opening.title
+            params.pop("worktree", None)
+            metadata["system_prompt"] = chat_opening.system_prompt
+        elif isinstance(raw_profile_id, str) and raw_profile_id:
+            agent_profile = await asyncio.to_thread(
+                resolve_spawn_agent_profile,
+                conn.user_id,
+                raw_profile_id,
+                machine_id=machine_id,
+                session_id=resumed_id,
+                scheduled=automation_run,
+            )
         if agent_profile and (agent_profile["system_prompt"] or "").strip():
             metadata["system_prompt"] = agent_profile["system_prompt"]
         # A session started from a task (`task_id`, the task page's Start
@@ -550,23 +632,21 @@ async def handle_rpc_call(conn: Connection, frame: dict) -> None:
                 started_with_brief = True
         # A resume relaunches the agent, so what the session was told when it
         # started has to come back too.
-        resumed_id = resumed_session_id(params)
-        if method == "spawn-session" and resumed_id and not started_with_brief:
-            switched = await _switch_instead(UUID(conn.user_id), resumed_id)
-            if switched:
-                conn.enqueue(
-                    {
-                        "type": "rpc-result",
-                        "request_id": request_id,
-                        "result": {"agent_instance_id": str(resumed_id)},
-                    }
-                )
+        if resumed_id and not started_with_brief:
+            if await _switch_instead(UUID(conn.user_id), resumed_id):
+                answer({"agent_instance_id": str(resumed_id)})
                 return
-            instructions = join_instructions(
-                metadata.get("system_prompt"),
-                await asyncio.to_thread(
-                    resume_briefs_blocking, UUID(conn.user_id), resumed_id
-                ),
+            instructions = (
+                join_instructions(
+                    metadata.get("system_prompt"),
+                    await asyncio.to_thread(
+                        resume_briefs_blocking, UUID(conn.user_id), resumed_id
+                    ),
+                )
+                if agent_profile
+                else await asyncio.to_thread(
+                    resume_instructions_blocking, UUID(conn.user_id), resumed_id
+                )
             )
             if instructions:
                 metadata["system_prompt"] = instructions
@@ -581,7 +661,19 @@ async def handle_rpc_call(conn: Connection, frame: dict) -> None:
         )
         if method == "read-file" and isinstance(result, dict):
             attach_stream_url(conn.user_id, machine_id, params, result)
-        conn.enqueue({"type": "rpc-result", "request_id": request_id, "result": result})
+        # Before the answer: the caller opens the session as soon as it has it.
+        if isinstance(result, dict) and not result.get("error"):
+            instance_id = result.get("agent_instance_id")
+            if chat_opening is not None and isinstance(instance_id, str):
+                replaced = await asyncio.to_thread(
+                    link_chat_blocking,
+                    UUID(conn.user_id),
+                    chat_opening,
+                    UUID(instance_id),
+                )
+                if replaced is not None:
+                    _settle_replaced_chat(replaced)
+        answer(result)
         # Mirror the legacy HTTP spawn-session side effect: when the web/CLI
         # spawns a session through the daemon, push the directory onto the
         # machine's recent_directories so the new-session picker shows it

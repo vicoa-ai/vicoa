@@ -1697,7 +1697,7 @@ Examples:
     # running agent (`vicoa task create ...`), so every leaf accepts --json.
     agent_parser = subparsers.add_parser(
         "agent",
-        help="List, create, or remove named agent profiles (provider + model + config)",
+        help="Your saved agents: list, create or remove them, and their memory",
     )
     agent_sub = agent_parser.add_subparsers(dest="agent_command")
 
@@ -1749,12 +1749,18 @@ Examples:
         "--opencode-mode", dest="opencode_mode", help="OpenCode agent mode (build|plan)"
     )
     agent_add.add_argument(
+        "--instructions",
         "--system-prompt",
         dest="system_prompt",
         metavar="TEXT|@FILE",
-        help="Custom instructions; `@path` reads them from a file",
+        help="What this agent is for, in the first paragraph, then how it works; "
+        "`@path` reads them from a file",
     )
-    agent_add.add_argument("--description", help="What this agent is for")
+    agent_add.add_argument(
+        "--description",
+        help="What this agent is for, given apart: it becomes the first paragraph "
+        "of the instructions",
+    )
     agent_add.add_argument("--emoji", help="Emoji shown when there's no avatar")
     agent_add.add_argument("--color", help="Fallback avatar colour")
     agent_add.add_argument(
@@ -1770,6 +1776,77 @@ Examples:
         "rm", parents=[agent_common], help="Delete an agent"
     )
     agent_rm.add_argument("name", help="Agent name")
+
+    # An agent runs these about itself, from any of its sessions.
+    agent_whose = argparse.ArgumentParser(add_help=False)
+    agent_whose.add_argument(
+        "--agent-profile",
+        dest="agent_profile",
+        metavar="NAME",
+        help="Which agent (default: the one whose session this runs in)",
+    )
+
+    _REWRITE_HELP = "Replace the whole text with this Markdown; `-` reads stdin"
+    _REVISION_HELP = (
+        "With --rewrite: the revision the text was edited from. Lines added since "
+        "then are kept"
+    )
+    agent_instructions = agent_sub.add_parser(
+        "instructions",
+        parents=[agent_common, agent_whose],
+        help="Print what an agent is told to do, or change it",
+    )
+    agent_instructions_change = agent_instructions.add_mutually_exclusive_group()
+    agent_instructions_change.add_argument(
+        "--add", metavar="LINE", help="Add a line; `-` reads stdin"
+    )
+    agent_instructions_change.add_argument(
+        "--remove",
+        metavar="LINE",
+        help="Drop a line of a list: the line, or a part that only it has",
+    )
+    agent_instructions_change.add_argument(
+        "--rewrite", metavar="TEXT", help=_REWRITE_HELP
+    )
+    agent_instructions.add_argument("--revision", type=int, help=_REVISION_HELP)
+    agent_instructions.add_argument(
+        "--section",
+        help="With --add: the heading to put it under, made if it isn't there",
+    )
+
+    agent_memory = agent_sub.add_parser(
+        "memory",
+        parents=[agent_common, agent_whose],
+        help="Print an agent's memory, or replace it",
+    )
+    agent_memory.add_argument("--rewrite", metavar="TEXT", help=_REWRITE_HELP)
+    agent_memory.add_argument("--revision", type=int, help=_REVISION_HELP)
+
+    agent_remember = agent_sub.add_parser(
+        "remember",
+        parents=[agent_common, agent_whose],
+        help="Add a line to an agent's memory",
+    )
+    agent_remember.add_argument("note", help="One short line; `-` reads stdin")
+    agent_remember.add_argument(
+        "--section", help="The heading to put it under, made if it isn't there"
+    )
+
+    agent_forget = agent_sub.add_parser(
+        "forget",
+        parents=[agent_common, agent_whose],
+        help="Drop a line from an agent's memory",
+    )
+    agent_forget.add_argument(
+        "note", help="The line, or a part that only it has; `-` reads stdin"
+    )
+
+    agent_report = agent_sub.add_parser(
+        "report",
+        parents=[agent_common],
+        help="Post this session's result into the agent's chat with you",
+    )
+    agent_report.add_argument("text", help="The result; `-` reads stdin")
 
     task_parser = subparsers.add_parser(
         "task",
@@ -2183,7 +2260,8 @@ Examples:
         "--agent",
         choices=spawn_agent_choices,
         default=None,
-        help="Agent to run (default: claude); also filters --list-models",
+        help="Agent to run (default: claude, or inside a session the one it runs "
+        "on, with its model and effort); also filters --list-models",
     )
     session_start.add_argument(
         "--agent-profile",
@@ -2191,7 +2269,8 @@ Examples:
         metavar="NAME",
         help=(
             "Start from a saved agent (`vicoa agent ls`). Supplies the provider, "
-            "model, config and instructions; any explicit flag below still wins."
+            "model, config and instructions, not the machine; any explicit flag "
+            "below still wins."
         ),
     )
     session_start.add_argument(

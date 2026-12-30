@@ -51,6 +51,16 @@ class TestClassifyFrozenTui:
         assert _classify(f"{_FROZEN_BIN} opencode") == ("opencode", "tui")
 
 
+def test_what_an_agent_is_told_does_not_make_it_a_vicoa_process():
+    """The CLI the Claude runner starts gets the agent's instructions in its argv."""
+    told = "--append-system-prompt Run `vicoa agent remember`. Prefers codex headless"
+    assert _classify(f"/opt/claude --output-format stream-json {told}") == (None, None)
+    assert _classify(f"python3 -m vicoa.cli headless --agent claude {told}") == (
+        "claude",
+        "headless",
+    )
+
+
 class TestClassifyBareFrozenTui:
     """A frozen `vicoa` started with no subcommand (default agent) keeps the
     plain `.../vicoa` argv — the wrapper runs in-process and pty.forks the
