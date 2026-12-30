@@ -1603,7 +1603,20 @@ def _take_own_settings(
 
     if args.agent and args.model:
         return frozenset()
-    session = request(args, api_key, "GET", f"/api/v1/agent-instances/{own_id}")
+    try:
+        session = request(
+            args,
+            api_key,
+            "GET",
+            f"/api/v1/agent-instances/{own_id}",
+            raise_on_error=True,
+        )
+    except RequestError as exc:
+        # The command may go to another server or account than this session is on.
+        if exc.status_code == 404:
+            return frozenset()
+        print(f"Error: {exc}", file=sys.stderr)
+        sys.exit(1)
     own = runs_on(session)
     if own is None or (
         profile is not None and own.agent_profile_id != str(profile["id"])

@@ -331,6 +331,31 @@ class TestStart:
 
         assert server.body("/spawn-requests")["agent"] == "opencode"
 
+    def test_a_session_the_server_does_not_know_brings_nothing(
+        self, run: Run, server: FakeServer, tmp_path: Path
+    ) -> None:
+        """The command goes to another server or account than this session is on."""
+        server.replies["GET", f"/agent-instances/{OWN}"] = RequestError(
+            404, "Agent instance not found"
+        )
+
+        assert run("start", "--dir", str(tmp_path), "--detached") == 0
+
+        assert server.body("/spawn-requests") == {
+            "directory": str(tmp_path),
+            "agent": "claude",
+        }
+
+    def test_a_failed_lookup_starts_nothing(
+        self, run: Run, server: FakeServer, tmp_path: Path, capsys
+    ) -> None:
+        server.replies["GET", f"/agent-instances/{OWN}"] = RequestError(500, "Oops")
+
+        assert run("start", "--dir", str(tmp_path), "--detached") == 1
+
+        assert "Oops (HTTP 500)" in capsys.readouterr().err
+        assert not [path for method, path, _ in server.sent if method == "POST"]
+
     def test_an_effort_the_other_computer_does_not_take_is_left_out(
         self, run: Run, server: FakeServer, tmp_path: Path, capsys
     ) -> None:
