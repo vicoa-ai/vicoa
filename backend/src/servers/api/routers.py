@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session, attributes, joinedload
 
 from shared import limits, storage
 from shared.agent_instructions import agent_instructions
-from shared.database.errors import is_db_disconnect
+from shared.database.errors import is_db_disconnect, is_db_unreachable
 import json
 import base64
 import binascii
@@ -2160,8 +2160,9 @@ def get_pending_messages(
         # *_user_id_fkey -> 401 via app-level handler.
         raise
     except SAOperationalError as exc:
-        # Transient flycast disconnect — propagate so global handler 503s it.
-        if is_db_disconnect(exc):
+        # A transient disconnect or an unreachable database: propagate so the
+        # app's handler answers 503 (servers/db_disconnect.py).
+        if is_db_disconnect(exc) or is_db_unreachable(exc):
             raise
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,

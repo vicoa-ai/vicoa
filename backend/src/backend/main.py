@@ -11,7 +11,12 @@ from fastapi.responses import JSONResponse
 import sentry_sdk
 from sqlalchemy.exc import OperationalError as SAOperationalError
 from shared.config import settings
-from shared.database.errors import is_db_disconnect
+from shared.database.errors import (
+    UNREACHABLE_RETRY_AFTER_SECONDS,
+    is_db_disconnect,
+    is_db_unreachable,
+    unreachable_log,
+)
 from shared.telemetry import (
     VersionTelemetryMiddleware,
     sentry_before_send,
@@ -149,11 +154,14 @@ install_validation_error_handler(app)
 
 @app.exception_handler(SAOperationalError)
 async def _on_db_disconnect(request: Request, exc: SAOperationalError):
-    """Convert transient flycast disconnects to 503 + Retry-After.
+    """Convert transient flycast disconnects, and a database that can't be
+    reached, to 503 + Retry-After.
 
     Daemon clients (CLI wrappers, machine heartbeats) retry on 503 naturally.
     This stops disconnect-class errors from polluting Sentry as 500s and
-    keeps user-facing surfaces clean during flycast proxy resets.
+    keeps user-facing surfaces clean during flycast proxy resets. An
+    unreachable database is logged once per outage, then as a count a minute
+    (`unreachable_log`), instead of once per request.
     """
     if is_db_disconnect(exc):
         inner = getattr(exc, "orig", exc)
@@ -163,12 +171,17 @@ async def _on_db_disconnect(request: Request, exc: SAOperationalError):
             request.url.path,
             str(inner)[:200],
         )
-        return JSONResponse(
-            status_code=503,
-            headers={"Retry-After": "1"},
-            content={"detail": "Service temporarily unavailable. Please try again."},
-        )
-    raise exc
+        retry_after = 1
+    elif is_db_unreachable(exc):
+        unreachable_log.record(f"{request.method} {request.url.path}", exc)
+        retry_after = UNREACHABLE_RETRY_AFTER_SECONDS
+    else:
+        raise exc
+    return JSONResponse(
+        status_code=503,
+        headers={"Retry-After": str(retry_after)},
+        content={"detail": "Service temporarily unavailable. Please try again."},
+    )
 
 
 # Include routers with versioned API prefix
