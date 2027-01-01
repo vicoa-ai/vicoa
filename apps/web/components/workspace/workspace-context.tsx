@@ -87,8 +87,9 @@ export interface WorkspaceApi {
   changedStatus: ReadonlyMap<string, string>;
   /** Folders holding a change (tinted in the tree). */
   changedDirs: ReadonlySet<string>;
-  /** Paths with staged content (the diff baseline toggle applies to these). */
-  stagedPaths: ReadonlySet<string>;
+  /** Paths changed again since they were staged: their diff can leave out what
+   *  is staged. */
+  partlyStagedPaths: ReadonlySet<string>;
   /** Open files with unsaved edits. */
   dirtyPaths: ReadonlySet<string>;
   /** Re-read the tree, the Changes view and the history. */

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { Fragment, useCallback, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { AlertTriangle, Check, ChevronRight, Loader2, RotateCcw } from 'lucide-react';
 import { NO_DRAG } from '@/lib/app-region';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -11,7 +11,6 @@ import { CommitsSection } from './commits-section';
 import type { OpenFile } from './file-tabs';
 import type { FileDownloadStatus } from './use-file-download';
 import type { useCommits } from './use-commits';
-import { TAB_SCROLL_STYLE } from './styles';
 
 // Pieces the files/git panel is built from, shared with the workspace's
 // Changes, Files and file tabs.
@@ -105,8 +104,9 @@ export function GitMenuItem({
 }
 
 /** The open file's project-relative path as clickable folder crumbs + filename.
- *  A path too long for the row is scrolled to its end, so the filename is what
- *  stays visible. Folder crumbs reveal that folder. */
+ *  A path too long for the row loses its first folders to an ellipsis, and the
+ *  filename is cut only once no folder is left. Folder crumbs reveal that
+ *  folder. */
 export function FileBreadcrumb({
   path,
   onOpenDir,
@@ -115,47 +115,42 @@ export function FileBreadcrumb({
   onOpenDir: (dirPath: string) => void;
 }) {
   const segments = path.split('/').filter(Boolean);
-  const scrollerRef = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const el = scrollerRef.current;
-    if (!el) return;
-    const toEnd = () => {
-      el.scrollLeft = el.scrollWidth;
-    };
-    toEnd();
-    const observer = new ResizeObserver(toEnd);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [path]);
+  const folders = segments.slice(0, -1);
   return (
-    <div
-      ref={scrollerRef}
-      className={`flex min-w-0 flex-1 items-center overflow-x-auto ${TAB_SCROLL_STYLE}`}
-      style={NO_DRAG}
-    >
-      <div className="flex items-center gap-1 whitespace-nowrap text-xs font-mono">
-        {segments.map((seg, i) => {
-          const isLast = i === segments.length - 1;
-          const dirPath = segments.slice(0, i + 1).join('/');
-          return (
-            <span key={dirPath} className="flex items-center gap-1">
-              {i > 0 && <span className="flex-shrink-0 text-muted-foreground/50">›</span>}
-              {isLast ? (
-                <span className="text-foreground" title={path}>{seg}</span>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => onOpenDir(dirPath)}
-                  className="flex-shrink-0 cursor-pointer text-muted-foreground hover:text-foreground"
-                  title={`Reveal ${dirPath}`}
-                >
-                  {seg}
-                </button>
-              )}
-            </span>
-          );
-        })}
-      </div>
+    <div title={path} className="flex min-w-0 flex-1 items-center font-mono text-xs" style={NO_DRAG}>
+      {folders.length > 0 && (
+        // Right to left puts the ellipsis at the start; the crumbs inside
+        // still read left to right.
+        <span className="min-w-[1.25rem] shrink-[9999] truncate text-muted-foreground [direction:rtl]">
+          <span dir="ltr">
+            {folders.map((folder, i) => {
+              const dirPath = segments.slice(0, i + 1).join('/');
+              return (
+                <Fragment key={dirPath}>
+                  {/* Not a <button>: the ellipsis would drop that whole and
+                      leave its width blank, where text is cut mid-name. */}
+                  <span
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => onOpenDir(dirPath)}
+                    onKeyDown={(event) => {
+                      if (event.key !== 'Enter' && event.key !== ' ') return;
+                      event.preventDefault();
+                      onOpenDir(dirPath);
+                    }}
+                    className="cursor-pointer transition-colors hover:text-foreground"
+                    title={`Reveal ${dirPath}`}
+                  >
+                    {folder}
+                  </span>
+                  <span className="mx-1 text-muted-foreground/50">›</span>
+                </Fragment>
+              );
+            })}
+          </span>
+        </span>
+      )}
+      <span className="truncate text-foreground">{segments.at(-1)}</span>
     </div>
   );
 }
@@ -175,13 +170,17 @@ export function DownloadBanner({
         {({ path, received, total }) => (
           <div className="flex items-center gap-2 border-b border-border bg-muted/40 px-3 py-1.5 text-xs text-foreground flex-shrink-0">
             <Loader2 className="h-3.5 w-3.5 flex-shrink-0 animate-spin" />
-            <span className="min-w-0 flex-1 truncate">
-              Downloading {basename(path)}
-              {total ? ` · ${Math.floor((received / total) * 100)}%` : '…'}
-            </span>
+            <div className="flex min-w-0 flex-1">
+              <span className="truncate" title={path}>
+                Downloading {basename(path)}
+              </span>
+              <span className="flex-shrink-0 whitespace-pre tabular-nums">
+                {` · ${total ? Math.floor((received / total) * 100) : 0}%`}
+              </span>
+            </div>
             <button
               onClick={onCancel}
-              className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-muted"
+              className="inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             >
               Cancel
             </button>
