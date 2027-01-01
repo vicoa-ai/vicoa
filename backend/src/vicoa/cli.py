@@ -21,7 +21,7 @@ import secrets
 import shlex
 import time
 import threading
-from typing import Optional
+from typing import Optional, Protocol
 from .machine_daemon import (
     DaemonStartResult,
     machine_limit_message,
@@ -303,7 +303,6 @@ class AuthCallbackHandler(BaseHTTPRequestHandler):
                     api_key = params["api_key"][0]
                     # Store the API key in the server instance
                     server.api_key = api_key
-                    print("\n✓ Vicoa CLI connected!")
 
                     # Send success response with nice styling
                     self.send_response(200)
@@ -524,6 +523,49 @@ def _open_auth_url(url: str) -> None:
         pass
 
 
+class _Console(Protocol):
+    """The part of ``msvcrt`` the paste reader uses."""
+
+    def kbhit(self) -> bool: ...
+
+    def getwch(self) -> str: ...
+
+
+def _read_console_line(console: _Console, typed: list[str]) -> Optional[str]:
+    """Take the keys waiting in the Windows console without blocking.
+
+    ``console`` is ``msvcrt``. Printable characters collect in ``typed`` and are
+    echoed; Backspace removes the last one. Enter returns the stripped line, or
+    keeps waiting when it is empty. Returns None until a line is entered.
+    """
+    echo: list[str] = []
+    line: Optional[str] = None
+    while line is None and console.kbhit():
+        ch = console.getwch()
+        if ch in ("\r", "\n"):
+            entered = "".join(typed).strip()
+            typed.clear()
+            if entered:
+                line = entered
+                echo.append("\n")
+        elif ch == "\x03":
+            raise KeyboardInterrupt
+        elif ch in ("\x00", "\xe0"):
+            # An arrow or function key: a prefix, then its key code.
+            console.getwch()
+        elif ch == "\b":
+            if typed:
+                typed.pop()
+                echo.append("\b \b")
+        elif ch.isprintable():
+            typed.append(ch)
+            echo.append(ch)
+    if echo:
+        sys.stdout.write("".join(echo))
+        sys.stdout.flush()
+    return line
+
+
 def authenticate_via_browser(auth_url="https://vicoa.ai"):
     """Connect Vicoa CLI via browser and return the API key"""
 
@@ -540,7 +582,7 @@ def authenticate_via_browser(auth_url="https://vicoa.ai"):
     auth_base = auth_url.rstrip("/")
     auth_url = f"{auth_base}/cli-auth?port={port}&state={urllib.parse.quote(state)}"
 
-    print("\nOWelcome to Vicoa")
+    print("\nWelcome to Vicoa")
     print("Browser didn't open? Use the url below to sign in:")
     print(f"\n  {auth_url}\n")
 
@@ -567,45 +609,61 @@ def authenticate_via_browser(auth_url="https://vicoa.ai"):
 
     import select as _select
 
+    # select() takes only sockets on Windows, so the console is read key by key.
+    console: Optional[_Console] = None
+    if sys.platform == "win32":
+        import msvcrt as console
+    typed: list[str] = []
+
     api_key = None
     start_time = time.time()
     timeout = 300
 
-    while time.time() - start_time < timeout:
-        # Check if browser authenticated
-        if server.api_key:
-            print("\n✓ Vicoa CLI connected!")
-            api_key = server.api_key
-            break
+    try:
+        while time.time() - start_time < timeout:
+            # Check if browser authenticated
+            if server.api_key:
+                print("\n✓ Vicoa CLI connected!")
+                api_key = server.api_key
+                break
 
-        # Poll stdin without blocking — works in frozen binaries unlike subprocess(sys.executable)
-        try:
-            readable, _, _ = _select.select([sys.stdin], [], [], 0.1)
-            if readable:
-                line = sys.stdin.readline().strip()
+            if console is not None:
+                line = _read_console_line(console, typed)
                 if line:
                     print("✓ Token received!")
                     api_key = line
                     break
-        except (OSError, ValueError):
-            time.sleep(0.1)
+                time.sleep(0.1)
+                continue
 
-    if not api_key:
-        print("\n✗ Authentication timed out")
+            # Poll stdin without blocking — works in frozen binaries unlike subprocess(sys.executable)
+            try:
+                readable, _, _ = _select.select([sys.stdin], [], [], 0.1)
+                if readable:
+                    line = sys.stdin.readline().strip()
+                    if line:
+                        print("✓ Token received!")
+                        api_key = line
+                        break
+            except (OSError, ValueError):
+                time.sleep(0.1)
 
-    # If we got the API key, wait a bit for the browser to process
-    if api_key and server.api_key:
-        time.sleep(1.5)  # Give browser time to receive response and start redirect
+        if not api_key:
+            print("\n✗ Authentication timed out")
 
-    # Shutdown server in a separate thread to avoid deadlock
-    def shutdown_server():
-        server.shutdown()
+        # If we got the API key, wait a bit for the browser to process
+        if api_key and server.api_key:
+            time.sleep(1.5)  # Give browser time to receive response and start redirect
+    finally:
+        # Shutdown server in a separate thread to avoid deadlock
+        def shutdown_server():
+            server.shutdown()
 
-    shutdown_thread = threading.Thread(target=shutdown_server)
-    shutdown_thread.start()
-    shutdown_thread.join(timeout=1)  # Wait max 1 second for shutdown
+        shutdown_thread = threading.Thread(target=shutdown_server)
+        shutdown_thread.start()
+        shutdown_thread.join(timeout=1)  # Wait max 1 second for shutdown
 
-    server.server_close()
+        server.server_close()
 
     if api_key:
         return api_key
