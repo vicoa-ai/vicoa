@@ -183,10 +183,10 @@ export function useWorkspaceApi(input: WorkspaceApiInput): WorkspaceRuntime {
     [revealDir],
   );
 
-  const { changedStatus, changedDirs, stagedPaths } = useMemo(() => {
+  const { changedStatus, changedDirs, partlyStagedPaths } = useMemo(() => {
     const statusMap = new Map<string, string>();
     const dirs = new Set<string>();
-    const staged = new Set<string>();
+    const partlyStaged = new Set<string>();
     const s = git.status;
     if (s) {
       for (const list of [s.staged, s.unstaged, s.untracked]) {
@@ -198,9 +198,10 @@ export function useWorkspaceApi(input: WorkspaceApiInput): WorkspaceRuntime {
           if (slash > 0) for (const dir of ancestorPaths(path.slice(0, slash))) dirs.add(dir);
         }
       }
-      for (const e of s.staged) staged.add(workspacePath(shownRepo, e.path));
+      const staged = new Set(s.staged.map((e) => e.path));
+      for (const e of s.unstaged) if (staged.has(e.path)) partlyStaged.add(workspacePath(shownRepo, e.path));
     }
-    return { changedStatus: statusMap, changedDirs: dirs, stagedPaths: staged };
+    return { changedStatus: statusMap, changedDirs: dirs, partlyStagedPaths: partlyStaged };
   }, [git.status, shownRepo]);
   const dirtyPaths = useMemo(() => {
     const out = new Set<string>();
@@ -490,7 +491,7 @@ export function useWorkspaceApi(input: WorkspaceApiInput): WorkspaceRuntime {
       refreshGit,
       changedStatus,
       changedDirs,
-      stagedPaths,
+      partlyStagedPaths,
       dirtyPaths,
       refreshAll,
       canUseTerminal,
@@ -536,7 +537,7 @@ export function useWorkspaceApi(input: WorkspaceApiInput): WorkspaceRuntime {
       refreshGit,
       changedStatus,
       changedDirs,
-      stagedPaths,
+      partlyStagedPaths,
       dirtyPaths,
       refreshAll,
       canUseTerminal,

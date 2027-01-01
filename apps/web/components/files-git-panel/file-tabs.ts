@@ -37,8 +37,8 @@ export interface OpenFile {
   viewMode: 'edit' | 'diff';
   /** The baseline for diff mode; `null` until first requested. */
   base: DiffBase | null;
-  /** Which revision {@link base} is diffed against. Defaults to `'HEAD'`; the
-   * toolbar's staged-file toggle flips it to `'index'`. */
+  /** Which revision {@link base} is diffed against. Defaults to `'HEAD'`;
+   * "Unstaged" in the toolbar makes it `'index'`. */
   baseRef: FileBaseRef;
   /** A transient "preview" tab (opened by a single click). At most one exists;
    * the next single-click reuses its slot. A double-click, or editing it, makes

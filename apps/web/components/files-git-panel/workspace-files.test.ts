@@ -517,6 +517,69 @@ describe('WorkspaceFiles', () => {
     expect(shows).toEqual(['HEAD:a.ts', ':a.ts', 'HEAD:new.ts']);
   });
 
+  it('reads a loaded baseline again, keeping it on screen until a different one is in', async () => {
+    const disk = fakeDisk({ 'a.ts': 'one' });
+    let staged = async (): Promise<{ content: string }> => ({ content: 'first' });
+    const store = new WorkspaceFiles({ ...disk.rpc, gitShowFile: () => staged() }, env());
+    const base = () => store.getSnapshot().bases.get(baseKey('a.ts', 'index'));
+    store.open('a.ts', 'tab-1');
+    store.ensureBase('a.ts', 'index');
+    await flush();
+    const first = base();
+    expect(first?.content).toBe('first');
+
+    store.ensureBase('a.ts', 'index');
+    await flush();
+    expect(base()).toBe(first);
+
+    staged = async () => {
+      throw new RpcError('timeout');
+    };
+    store.ensureBase('a.ts', 'index');
+    await flush();
+    expect(base()).toBe(first);
+
+    staged = async () => ({ content: 'second' });
+    store.ensureBase('a.ts', 'index');
+    expect(base()).toBe(first);
+    await flush();
+    expect(base()).toEqual({ loading: false, content: 'second', error: null });
+  });
+
+  it('does not go back to loading when a file without a usable baseline is read again', async () => {
+    const disk = fakeDisk({ 'a.bin': 'one' });
+    const store = new WorkspaceFiles({ ...disk.rpc, gitShowFile: async () => ({ is_binary: true }) }, env());
+    store.open('a.bin', 'tab-1');
+    store.ensureBase('a.bin', 'HEAD');
+    await flush();
+    const base = store.getSnapshot().bases.get(baseKey('a.bin', 'HEAD'));
+    expect(base?.error).toBe('unsupported');
+    store.ensureBase('a.bin', 'HEAD');
+    expect(store.getSnapshot().bases.get(baseKey('a.bin', 'HEAD'))).toBe(base);
+  });
+
+  it('reads the merge base with a branch once', async () => {
+    const disk = fakeDisk({ 'a.ts': 'one' });
+    let reads = 0;
+    const store = new WorkspaceFiles(
+      {
+        ...disk.rpc,
+        gitShowFile: async () => {
+          reads += 1;
+          return { content: 'then' };
+        },
+      },
+      env(),
+    );
+    const branch = { commit: 'abcdef1', branch: 'main' };
+    store.open('a.ts', 'tab-1');
+    store.ensureBase('a.ts', branch);
+    await flush();
+    store.ensureBase('a.ts', branch);
+    await flush();
+    expect(reads).toBe(1);
+  });
+
   it('reads a baseline from the repository holding the file, and forgets it with the file', async () => {
     const disk = fakeDisk({ 'web/a.ts': 'one', 'web/new-name.ts': 'two' });
     const shows: string[] = [];

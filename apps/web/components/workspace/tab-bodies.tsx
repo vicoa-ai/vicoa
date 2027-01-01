@@ -52,14 +52,14 @@ import {
 } from '@/components/files-git-panel/panel-parts';
 import { RefreshButton } from '@/components/files-git-panel/refresh-button';
 import { RepoPicker } from '@/components/files-git-panel/repo-picker';
-import { ScopeMenu } from '@/components/files-git-panel/scope-menu';
+import { DiffScopeMenu, ScopeMenu } from '@/components/files-git-panel/scope-menu';
 import { PANEL_BG } from '@/components/files-git-panel/styles';
 import { useBranchCompareSnapshot } from '@/components/files-git-panel/use-branch-compare';
 import { useCmFind } from '@/components/files-git-panel/use-cm-find';
 import { useFileDownload } from '@/components/files-git-panel/use-file-download';
 import { useInFileFind, type FindOptions } from '@/components/files-git-panel/use-in-file-find';
 import { useSelectionQuote } from '@/components/files-git-panel/use-selection-quote';
-import { fileViewState, readDiffBaseRefPref } from '@/components/files-git-panel/workspace-files';
+import { fileViewState } from '@/components/files-git-panel/workspace-files';
 import { useTerminalSessions } from '@/components/terminal-pane/terminal-sessions';
 import {
   DropdownMenu,
@@ -727,16 +727,22 @@ function FileView({
   const ws = useWorkspace();
   const wsRef = useWorkspaceRef();
   const { files, filesSnapshot, identity } = ws;
+  const gitStatus = ws.git.status;
   const ref = tab.ref.kind === 'file' ? tab.ref : null;
   const path = ref?.path ?? '';
   const mode = ref?.mode ?? 'edit';
-  const baseRef = ref ? (ref.baseRef ?? readDiffBaseRefPref()) : 'HEAD';
+  const partlyStaged = ws.partlyStagedPaths.has(path);
+  // With everything staged there is nothing unstaged to show. The choice is
+  // kept for the next change to the file.
+  const nothingUnstaged = gitStatus !== null && !partlyStaged;
+  const baseRef = !ref?.baseRef || (ref.baseRef === 'index' && nothingUnstaged) ? 'HEAD' : ref.baseRef;
   const branchBase = typeof baseRef === 'object' ? baseRef : null;
   const repo = ref?.repo;
 
   useEffect(() => {
     if (files && path && mode === 'diff') files.ensureBase(path, baseRef, repo);
-  }, [files, path, mode, baseRef, repo]);
+    // Read again with every new status: a commit or staging moves the baseline.
+  }, [files, path, mode, baseRef, repo, gitStatus]);
 
   const anchor = scrollAnchors.get(tab.id);
   const state = fileViewState(
@@ -816,7 +822,8 @@ function FileView({
   const viewerRef = useRef<HTMLDivElement>(null);
   useLayoutHold(bodyRef, 'start');
   const waiting = state.loading || (mode === 'diff' && !state.error && (!state.base || state.base.loading));
-  useFadeOnChange(viewerRef, waiting ? null : [path, mode, sourceView, mode === 'diff' && diffSideBySide].join('\n'));
+  const drawnAs = mode === 'diff' ? [diffSideBySide, baseRef === 'index'] : [];
+  useFadeOnChange(viewerRef, waiting ? null : [path, mode, sourceView, ...drawnAs].join('\n'));
   const getViewer = useCallback(() => viewerRef.current, []);
 
   if (!ref || !files) return null;
@@ -828,7 +835,6 @@ function FileView({
   const hasRendered = isMarkdown || isHtml || isCsv;
   const unsaved = state.editing && (state.dirty || state.saving);
   const changed = ws.changedStatus.has(path);
-  const staged = ws.stagedPaths.has(path);
   const inDiff = mode === 'diff';
   const rendered = hasRendered && !inDiff && !sourceView;
   const showsLines =
@@ -861,7 +867,7 @@ function FileView({
       <div className="col-span-full row-start-1 min-w-0">
         <ToolRow>
           <FileBreadcrumb path={path} onOpenDir={onRevealDir} />
-          <div className="flex flex-shrink-0 items-center gap-0.5">
+          <div className="ml-3 flex flex-shrink-0 items-center gap-0.5">
             <Collapse axis="x" open={unsaved}>
               <TipButton
                 label={
@@ -877,6 +883,16 @@ function FileView({
                   {state.saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
                 </StateIcon>
               </TipButton>
+            </Collapse>
+            <Collapse axis="x" open={inDiff && partlyStaged && !branchBase}>
+              <DiffScopeMenu
+                scope={baseRef === 'index' ? 'unstaged' : 'uncommitted'}
+                onChange={(scope) =>
+                  wsRef.current.update((l) =>
+                    updateTabRef(l, tab.id, { ...ref, baseRef: scope === 'unstaged' ? 'index' : 'HEAD' }),
+                  )
+                }
+              />
             </Collapse>
             {inDiff && branchBase && (
               <span
@@ -940,43 +956,33 @@ function FileView({
                   <MoreHorizontal className="h-4 w-4" />
                 </button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="min-w-[13rem] p-0 py-1">
-                {inDiff && staged && !branchBase && (
-                  <GitMenuItem
-                    icon={<GitCompareArrows className="h-3.5 w-3.5" />}
-                    label="Compare against staged"
-                    active={baseRef === 'index'}
-                    onClick={() =>
-                      wsRef.current.update((l) =>
-                        updateTabRef(l, tab.id, { ...ref, baseRef: baseRef === 'index' ? 'HEAD' : 'index' }),
-                      )
-                    }
-                  />
-                )}
-                {showsLines && (
-                  <GitMenuItem
-                    icon={<WrapText className="h-3.5 w-3.5" />}
-                    label="Word wrap"
-                    active={wrap}
-                    onClick={onToggleWrap}
-                  />
-                )}
-                {((inDiff && staged && !branchBase) || showsLines) && <DropdownMenuSeparator />}
+              <DropdownMenuContent align="end" className="min-w-[9rem] p-0 py-1">
                 <GitMenuItem
                   icon={<IconSwap active={copied === 'contents'} from={<Copy className="h-3.5 w-3.5" />} to={<Check className="h-3.5 w-3.5" />} />}
-                  label={copied === 'contents' ? 'Copied' : 'Copy file contents'}
+                  label={copied === 'contents' ? 'Copied' : 'Copy contents'}
                   onClick={() => void copy('contents')}
                 />
                 <GitMenuItem
                   icon={<IconSwap active={copied === 'path'} from={<LinkIcon className="h-3.5 w-3.5" />} to={<Check className="h-3.5 w-3.5" />} />}
-                  label={copied === 'path' ? 'Copied' : 'Copy file path'}
+                  label={copied === 'path' ? 'Copied' : 'Copy path'}
                   onClick={() => void copy('path')}
                 />
                 <GitMenuItem
                   icon={<Download className="h-3.5 w-3.5" />}
-                  label="Download file"
+                  label="Download"
                   onClick={() => void download.start(path)}
                 />
+                {showsLines && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <GitMenuItem
+                      icon={<WrapText className="h-3.5 w-3.5" />}
+                      label="Word wrap"
+                      active={wrap}
+                      onClick={onToggleWrap}
+                    />
+                  </>
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
           </div>

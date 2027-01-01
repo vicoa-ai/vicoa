@@ -413,20 +413,25 @@ export class WorkspaceFiles {
 
   // ── Diff baselines ───────────────────────────────────────────────────────
 
-  /** Load the baseline unless it's loading or loaded; a failed one retries. */
+  /** Load the baseline unless it's loading; a failed one retries. One already
+   *  loaded is read again, as a commit moves `HEAD` and staging moves the
+   *  index; only the merge base with a branch is a fixed commit. */
   ensureBase(path: string, ref: FileBaseRef, repo = ''): void {
     const base = this.snap.bases.get(baseKey(path, ref, repo));
-    if (base && (base.loading || base.error === null)) return;
+    if (base?.loading || (base?.error === null && typeof ref === 'object')) return;
     void this.fetchBase(path, ref, repo);
   }
 
   /** Load `path` at `ref` as the diff's read-only original. A path absent there
    *  (new, untracked, nothing staged) is an empty original; binary/truncated/
    *  old-daemon answers set `error`, and the viewer falls back to the read-only
-   *  inline diff. */
+   *  inline diff. An answer already in stays on screen while it is read again,
+   *  and when that fails. */
   fetchBase = async (path: string, ref: FileBaseRef, repo = ''): Promise<void> => {
     const key = baseKey(path, ref, repo);
-    this.setBase(path, key, { loading: true, content: '', error: null });
+    const current = this.snap.bases.get(key);
+    const settled = current?.loading === false ? current : undefined;
+    if (!settled) this.setBase(path, key, { loading: true, content: '', error: null });
     const branch = typeof ref === 'object' ? ref : null;
     const revision = branch ? branch.commit : ref === 'index' ? '' : 'HEAD';
     try {
@@ -439,9 +444,10 @@ export class WorkspaceFiles {
       } else {
         base = { loading: false, content: res.content, error: null };
       }
+      if (settled?.content === base.content && settled.error === base.error) return;
       this.setBase(path, key, base);
     } catch (err) {
-      this.setBase(path, key, { loading: false, content: '', error: errorCode(err) });
+      if (!settled) this.setBase(path, key, { loading: false, content: '', error: errorCode(err) });
     }
   };
 
