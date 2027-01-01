@@ -129,6 +129,8 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_POLL_INTERVAL_SECONDS = 5
 DEFAULT_HEARTBEAT_INTERVAL_SECONDS = 30
+# The first retry after a failed heartbeat; each further failure doubles it.
+HEARTBEAT_RETRY_FIRST_SECONDS = 5.0
 # How long `spawn-session` waits for the child to register before reporting
 # failure. The runner's own retry budget is 20s
 # (integrations/utils/registration.py); the rest is process-start slack. Must
@@ -1130,8 +1132,10 @@ class MachineDaemon:
         # would restart a daemon that failed to register.
         self.retry_registration: bool = False
         self._last_heartbeat_sent: float = 0.0
-        # Cadence for the next tick; the server adjusts it per response.
+        # Cadence for the next tick; the server adjusts it per response, and a
+        # failure shortens it (see ``send_heartbeat``).
         self._heartbeat_interval_next: float = float(self.heartbeat_interval)
+        self._heartbeat_failures: int = 0
         # Set by any REST 401 (see ``_raise_for_auth``). The cross-thread
         # signal that the credential is dead: a background heartbeat thread
         # sets it, the main loop watches it to stop the stream and exit.
@@ -1735,6 +1739,7 @@ class MachineDaemon:
             )
             response.raise_for_status()
             self._last_heartbeat_sent = time.time()
+            self._heartbeat_failures = 0
             # Server-driven cadence: while the server can see this daemon's
             # WebSocket it asks for a slow tick (the socket is the liveness
             # signal); an older server sends no field and the configured
@@ -1746,9 +1751,24 @@ class MachineDaemon:
             except ValueError:
                 self._heartbeat_interval_next = float(self.heartbeat_interval)
         except RequestException as exc:
-            logger.debug(f"Heartbeat failed (will retry): {exc}")
-            # A failed tick is a reason to try again soon, not to wait long.
-            self._heartbeat_interval_next = float(self.heartbeat_interval)
+            # Soon after a failure, but backing off, so a server that keeps
+            # failing isn't sent one every tick while it tries to recover.
+            self._last_heartbeat_sent = time.time()
+            self._heartbeat_failures += 1
+            # Capped so a long outage can't overflow the float.
+            doublings = min(self._heartbeat_failures - 1, 16)
+            self._heartbeat_interval_next = min(
+                HEARTBEAT_RETRY_FIRST_SECONDS * 2**doublings,
+                float(self.heartbeat_interval),
+            )
+            logger.debug(
+                "Heartbeat failed, next try in %.0fs: %s",
+                self._heartbeat_interval_next,
+                exc,
+            )
+
+    def _heartbeat_due(self) -> bool:
+        return time.time() - self._last_heartbeat_sent >= self._heartbeat_interval_next
 
     def _spawn_time_heartbeat(self) -> None:
         """The "this machine is active" heartbeat a spawn sends, off its path.
@@ -5079,10 +5099,7 @@ class MachineDaemon:
 
         def _heartbeat_loop() -> None:
             while not stop_heartbeat.wait(1):
-                if (
-                    time.time() - self._last_heartbeat_sent
-                    >= self._heartbeat_interval_next
-                ):
+                if self._heartbeat_due():
                     try:
                         self.send_heartbeat()
                     except AuthenticationError:
@@ -5135,8 +5152,7 @@ class MachineDaemon:
                 time.sleep(1)
                 if stop_heartbeat:
                     break
-                now = time.time()
-                if now - self._last_heartbeat_sent >= self._heartbeat_interval_next:
+                if self._heartbeat_due():
                     self.send_heartbeat()
 
         hb_thread = Thread(target=_heartbeat_loop, daemon=True)
