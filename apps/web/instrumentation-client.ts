@@ -1,5 +1,19 @@
 import posthog from 'posthog-js'
 import { registerSuperProperties } from '@/lib/desktop-telemetry'
+import { createRecoveryReporter, installDomMutationGuard } from '@/lib/dom-mutation-guard'
+
+// Next runs this file before React hydrates, so the guard is in place for the
+// first render on the web and in the desktop renderer alike.
+installDomMutationGuard<Node>(
+  Node.prototype,
+  createRecoveryReporter({
+    send: (report) => posthog.capture('dom_mutation_recovered', { ...report }),
+    schedule: (flush, delayMs) => {
+      window.setTimeout(flush, delayMs)
+    },
+    pathname: () => window.location.pathname,
+  }),
+)
 
 const posthogToken = process.env.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN
 
