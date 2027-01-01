@@ -13,6 +13,7 @@ import { CheckCircle, ExternalLink, Copy, Eye, EyeOff } from 'lucide-react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { MobileDownloadCta } from '@/components/landing/cta/mobile-download-cta';
+import { cliCallbackUrl, sendKeyToLocalCli } from '@/lib/cli-connect';
 
 /** The signed-in user, from whichever auth provider this deployment runs. */
 type CliAuthIdentity = { id: string; email?: string };
@@ -25,6 +26,108 @@ function builtinIdentity(): CliAuthIdentity | null {
 async function supabaseIdentity(): Promise<CliAuthIdentity | null> {
   const { data: { session } } = await createClient().auth.getSession();
   return session ? { id: session.user.id, email: session.user.email } : null;
+}
+
+const scrollbarHiddenStyle = `
+  .scrollbar-hidden::-webkit-scrollbar {
+    display: none;
+  }
+  .scrollbar-hidden {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+`;
+
+function maskApiKey(apiKey: string) {
+  if (apiKey.length <= 8) return '*'.repeat(apiKey.length);
+  return apiKey.slice(0, 4) + '*'.repeat(apiKey.length - 8) + apiKey.slice(-4);
+}
+
+type ApiKeyRowProps = {
+  apiKey: string;
+  shown: boolean;
+  copied: boolean;
+  onToggleShown: () => void;
+  onCopy: () => void;
+};
+
+function ApiKeyRow({ apiKey, shown, copied, onToggleShown, onCopy }: ApiKeyRowProps) {
+  return (
+    <div className="flex items-center gap-2">
+      <div className="flex-1 font-mono text-sm bg-muted rounded-md overflow-x-auto scrollbar-hidden h-12 flex items-center px-3">
+        <div className="whitespace-nowrap">
+          {shown ? apiKey : maskApiKey(apiKey)}
+        </div>
+      </div>
+      <Button
+        variant="outline"
+        size="sm"
+        onClick={onToggleShown}
+        className="h-12 w-12"
+      >
+        <IconSwap
+          active={shown}
+          from={<Eye className="h-4 w-4" />}
+          to={<EyeOff className="h-4 w-4" />}
+        />
+      </Button>
+      <Button
+        variant="outline"
+        size="sm"
+        onClick={onCopy}
+        className="h-12 w-12"
+      >
+        <IconSwap
+          active={copied}
+          from={<Copy className="h-4 w-4" />}
+          to={<CheckCircle className="h-4 w-4 text-green-500" />}
+        />
+      </Button>
+    </div>
+  );
+}
+
+/** Generate API Key, then the key to paste into the CLI's terminal. */
+function ApiKeyOption({
+  apiKey,
+  generating,
+  onGenerate,
+  ...row
+}: Omit<ApiKeyRowProps, 'apiKey'> & {
+  apiKey: string | null;
+  generating: boolean;
+  onGenerate: () => void;
+}) {
+  if (apiKey) {
+    return (
+      <div className="motion-swap-in space-y-3 pt-4">
+        <p className="text-sm text-muted-foreground text-left">
+          Copy this API key and paste it in your terminal:
+        </p>
+        <ApiKeyRow apiKey={apiKey} {...row} />
+      </div>
+    );
+  }
+  return (
+    <Button
+      onClick={onGenerate}
+      variant="outline"
+      className="w-full h-12 text-base font-medium"
+      disabled={generating}
+    >
+      {generating ? (
+        <>
+          <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-current mr-2"></div>
+          Generating...
+        </>
+      ) : (
+        <>
+          <Copy className="h-4 w-4 mr-2" />
+          Generate API Key
+        </>
+      )}
+    </Button>
+  );
 }
 
 function AuthPageLogo() {
@@ -45,22 +148,19 @@ function AuthPageLogo() {
   );
 }
 
+/**
+ * Where Connect stands: `pending` while the key is made and handed to the CLI,
+ * `slow` once that has taken longer than the hint delay, then what the call to
+ * the CLI settled on.
+ */
+type ConnectState = 'idle' | 'pending' | 'slow' | 'connected' | 'unreachable';
+
 function CliAuthContent() {
-  const scrollbarHiddenStyle = `
-    .scrollbar-hidden::-webkit-scrollbar {
-      display: none;
-    }
-    .scrollbar-hidden {
-      -ms-overflow-style: none;
-      scrollbar-width: none;
-    }
-  `;
-  
   const searchParams = useSearchParams();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [authenticated, setAuthenticated] = useState(false);
-  const [connected, setConnected] = useState(false);
+  const [connectState, setConnectState] = useState<ConnectState>('idle');
   const [copyingKey, setCopyingKey] = useState(false);
   const [copiedKey, setCopiedKey] = useState(false);
   const [generatedApiKey, setGeneratedApiKey] = useState<string | null>(null);
@@ -68,11 +168,6 @@ function CliAuthContent() {
   
   const port = searchParams.get('port');
   const state = searchParams.get('state');
-
-  const maskApiKey = (apiKey: string) => {
-    if (apiKey.length <= 8) return '*'.repeat(apiKey.length);
-    return apiKey.slice(0, 4) + '*'.repeat(apiKey.length - 8) + apiKey.slice(-4);
-  };
 
   useEffect(() => {
     checkAuthentication();
@@ -122,9 +217,8 @@ function CliAuthContent() {
     posthog.capture('cli_connect_clicked', { method: 'auto' });
 
     try {
-      setLoading(true);
-      
-      // Generate API key for the CLI
+      setConnectState('pending');
+
       const response = await fetch('/api/cli-auth/generate-key', {
         method: 'POST',
         headers: {
@@ -139,15 +233,17 @@ function CliAuthContent() {
 
       const { apiKey } = await response.json();
 
-      // Notify local CLI server with the API key
-      const callbackUrl = `http://127.0.0.1:${port}?api_key=${encodeURIComponent(apiKey)}&state=${encodeURIComponent(state)}`;
-      await fetch(callbackUrl, { mode: 'no-cors' }).catch(() => {});
-
-      setConnected(true);
-
+      const outcome = await sendKeyToLocalCli(cliCallbackUrl(port, apiKey, state), {
+        onSlow: () => {
+          posthog.capture('cli_connect_result', { reached: 'slow' });
+          setConnectState('slow');
+        },
+      });
+      posthog.capture('cli_connect_result', { reached: outcome === 'connected' });
+      setConnectState(outcome);
     } catch (err) {
+      setConnectState('idle');
       setError(err instanceof Error ? err.message : 'Failed to authenticate CLI');
-      setLoading(false);
     }
   };
 
@@ -198,17 +294,32 @@ function CliAuthContent() {
     }
   };
 
-  if (connected) {
+  const apiKeyOption = (
+    <ApiKeyOption
+      apiKey={generatedApiKey}
+      generating={copyingKey}
+      onGenerate={handleGenerateApiKey}
+      shown={showApiKey}
+      copied={copiedKey}
+      onToggleShown={() => setShowApiKey(!showApiKey)}
+      onCopy={handleCopyApiKey}
+    />
+  );
+
+  if (connectState === 'connected') {
     return (
       <div className="min-h-[100dvh] flex flex-col justify-center py-12 px-4 sm:px-8 lg:px-16 bg-background">
         <div className="mx-auto w-full max-w-4xl text-center">
           <AuthPageLogo />
-          <p className="text-foreground text-3xl mt-10">
-            Your Vicoa CLI should be connected.
+          <h2 className="text-foreground text-3xl mt-10">
+            Your computer is connected
+          </h2>
+          <p className="text-muted-foreground text-base mt-4">
+            The Vicoa CLI on this computer is signed in. Start a session to put an agent to work on it.
           </p>
-          <p className="text-foreground text-3xl mt-5">
-            Open <a href="/dashboard" className="text-primary underline">dashboard</a> to view your connected sessions.
-          </p>
+          <Button asChild className="h-12 px-8 text-base font-medium mt-8">
+            <Link href="/dashboard/sessions/new">Start a session</Link>
+          </Button>
           <MobileDownloadCta
             title="Download Vicoa on Your Phone"
             text="Login with the same account to run a team of coding agents on the go."
@@ -252,6 +363,59 @@ function CliAuthContent() {
           </div>
         </div>
       </div>
+    );
+  }
+
+  if (connectState === 'pending' || connectState === 'slow') {
+    return (
+      <>
+        <style dangerouslySetInnerHTML={{ __html: scrollbarHiddenStyle }} />
+        <div className="min-h-[100dvh] flex flex-col justify-center py-12 px-4 sm:px-6 lg:px-8 bg-background">
+          <div className="sm:mx-auto sm:w-full sm:max-w-md text-center">
+            <AuthPageLogo />
+            <div className="flex items-center justify-center space-x-2 mt-4">
+              <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-primary"></div>
+              <span className="text-sm text-muted-foreground">Connecting to the Vicoa CLI...</span>
+            </div>
+            {connectState === 'slow' && (
+              <div className="motion-swap-in space-y-4 mt-8 text-left">
+                <p className="text-sm text-muted-foreground">
+                  Still waiting for the CLI on this computer. If your browser asks to allow a connection to it, allow it.
+                </p>
+                <p className="text-sm text-muted-foreground">
+                  If the CLI runs on another machine, such as a server over SSH, use an API key instead:
+                </p>
+                {apiKeyOption}
+              </div>
+            )}
+          </div>
+        </div>
+      </>
+    );
+  }
+
+  if (connectState === 'unreachable') {
+    return (
+      <>
+        <style dangerouslySetInnerHTML={{ __html: scrollbarHiddenStyle }} />
+        <div className="min-h-[100dvh] flex flex-col justify-center py-12 px-4 sm:px-6 lg:px-8 bg-background">
+          <div className="sm:mx-auto sm:w-full sm:max-w-md">
+            <AuthPageLogo />
+            <h2 className="text-center text-2xl text-foreground mb-4">
+              Couldn&apos;t reach the Vicoa CLI on this computer
+            </h2>
+            <div className="space-y-4">
+              <p className="text-sm text-muted-foreground">
+                If the CLI runs on another machine, such as a server over SSH, connect it with an API key: generate one here and paste it into that terminal.
+              </p>
+              {apiKeyOption}
+              <p className="text-sm text-muted-foreground pt-2">
+                If the CLI runs on this computer, check that it is still waiting in your terminal. If it stopped, run it again and open the new link it prints.
+              </p>
+            </div>
+          </div>
+        </div>
+      </>
     );
   }
 
@@ -339,66 +503,7 @@ function CliAuthContent() {
                       )}
                     </Button>
                     
-                    {generatedApiKey ? (
-                      <div className="motion-swap-in space-y-3 pt-4">
-                        <p className="text-sm text-muted-foreground text-left">
-                          Copy this API key and paste it in your terminal:
-                        </p>
-                        <div className="flex items-center gap-2">
-                          <div className="flex-1 font-mono text-sm bg-muted rounded-md overflow-x-auto scrollbar-hidden h-12 flex items-center px-3">
-                            <div className="whitespace-nowrap">
-                              {showApiKey ? generatedApiKey : maskApiKey(generatedApiKey)}
-                            </div>
-                          </div>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => setShowApiKey(!showApiKey)}
-                            className="h-12 w-12"
-                          >
-                            <IconSwap
-                              active={showApiKey}
-                              from={<Eye className="h-4 w-4" />}
-                              to={<EyeOff className="h-4 w-4" />}
-                            />
-                          </Button>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={handleCopyApiKey}
-                            className="h-12 w-12"
-                          >
-                            <IconSwap
-                              active={copiedKey}
-                              from={<Copy className="h-4 w-4" />}
-                              to={<CheckCircle className="h-4 w-4 text-green-500" />}
-                            />
-                          </Button>
-                        </div>
-                        {/* <p className="text-sm text-muted-foreground text-left">
-                          Or use CLI: <code className="px-1 py-0.5 bg-muted rounded">vicoa auth --api-key [YOUR_KEY]</code>
-                        </p> */}
-                      </div>
-                    ) : (
-                      <Button 
-                        onClick={handleGenerateApiKey}
-                        variant="outline"
-                        className="w-full h-12 text-base font-medium"
-                        disabled={copyingKey}
-                      >
-                        {copyingKey ? (
-                          <>
-                            <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-current mr-2"></div>
-                            Generating...
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="h-4 w-4 mr-2" />
-                            Generate API Key
-                          </>
-                        )}
-                      </Button>
-                    )}
+                    {apiKeyOption}
                   </>
                 ) : (
                   <>
@@ -407,37 +512,13 @@ function CliAuthContent() {
                         <p className="text-sm text-muted-foreground text-left">
                           Copy this API key and paste it in your terminal
                         </p>
-                        <div className="flex items-center gap-2">
-                          <div className="flex-1 font-mono text-sm bg-muted rounded-md overflow-x-auto scrollbar-hidden h-12 flex items-center px-3">
-                            <div className="whitespace-nowrap">
-                              {showApiKey ? generatedApiKey : maskApiKey(generatedApiKey)}
-                            </div>
-                          </div>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => setShowApiKey(!showApiKey)}
-                            className="h-12 w-12"
-                          >
-                            <IconSwap
-                              active={showApiKey}
-                              from={<Eye className="h-4 w-4" />}
-                              to={<EyeOff className="h-4 w-4" />}
-                            />
-                          </Button>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={handleCopyApiKey}
-                            className="h-12 w-12"
-                          >
-                            <IconSwap
-                              active={copiedKey}
-                              from={<Copy className="h-4 w-4" />}
-                              to={<CheckCircle className="h-4 w-4 text-green-500" />}
-                            />
-                          </Button>
-                        </div>
+                        <ApiKeyRow
+                          apiKey={generatedApiKey}
+                          shown={showApiKey}
+                          copied={copiedKey}
+                          onToggleShown={() => setShowApiKey(!showApiKey)}
+                          onCopy={handleCopyApiKey}
+                        />
                         <p className="text-xs text-muted-foreground text-left">
                           Or use CLI: <code className="px-1 py-0.5 bg-muted rounded">vicoa auth --api-key [YOUR_KEY]</code>
                         </p>
