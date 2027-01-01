@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 import { RotateCw } from 'lucide-react';
 import posthog from 'posthog-js';
 import { Button } from '@/components/ui/button';
+import { retryAfterError } from '@/lib/chunk-load-error';
 import { errorScreenCopy } from '@/lib/old-browser';
 
 // Error boundary for the public marketing segment. Before the (dashboard) group
@@ -36,7 +37,7 @@ export default function MarketingError({
       <p className="max-w-sm text-sm text-muted-foreground">
         {body}
       </p>
-      <Button onClick={() => reset()} className="gap-2">
+      <Button onClick={() => retryAfterError(error, reset)} className="gap-2">
         <RotateCw className="h-4 w-4" />
         Reload
       </Button>

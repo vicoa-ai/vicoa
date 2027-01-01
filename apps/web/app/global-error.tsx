@@ -2,6 +2,7 @@
 
 import { useEffect } from 'react';
 import posthog from 'posthog-js';
+import { retryAfterError } from '@/lib/chunk-load-error';
 import { errorScreenCopy } from '@/lib/old-browser';
 import { getDesktopTelemetryConfig } from '@/lib/runtime-config';
 
@@ -54,7 +55,7 @@ export default function GlobalError({
           </p>
           <button
             type="button"
-            onClick={() => reset()}
+            onClick={() => retryAfterError(error, reset)}
             className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
             style={{ background: '#ededed', color: '#171717' }}
           >

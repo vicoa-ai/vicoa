@@ -5,6 +5,7 @@ import { RotateCw } from 'lucide-react';
 import posthog from 'posthog-js';
 import { Button } from '@/components/ui/button';
 import { OpenSidebarButton } from '@/components/dashboard/page-header-lead';
+import { retryAfterError } from '@/lib/chunk-load-error';
 import { errorScreenCopy } from '@/lib/old-browser';
 import { getDesktopTelemetryConfig } from '@/lib/runtime-config';
 
@@ -52,7 +53,7 @@ export default function DashboardError({
       <p className="max-w-sm text-sm text-muted-foreground">
         {body}
       </p>
-      <Button onClick={() => reset()} className="gap-2">
+      <Button onClick={() => retryAfterError(error, reset)} className="gap-2">
         <RotateCw className="h-4 w-4" />
         Reload
       </Button>
