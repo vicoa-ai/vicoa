@@ -7,7 +7,7 @@ import { Virtuoso, type ItemProps, type VirtuosoHandle } from 'react-virtuoso';
 import { SessionParticipants } from '@/components/dashboard/session-participants';
 import { isFromSomeoneElse, messageAuthorResolver, transcriptBylines } from '@/lib/session-people';
 import { useCurrentUserId } from '@/lib/hooks/use-current-user-id';
-import { X, Loader2, Share } from 'lucide-react';
+import { X, Share } from 'lucide-react';
 import { NO_DRAG } from '@/lib/app-region';
 import { attachSelectionDragFix } from '@/lib/selection-drag-fix';
 import { attachSelectionDragTrace, selectionTraceEnabled } from '@/lib/selection-drag-trace';
@@ -56,12 +56,23 @@ import {
 import { applyTurnFolds, computeTurnFolds } from '@/components/dashboard/turn-folds';
 import { computeTurnFiles } from '@/components/dashboard/turn-files';
 import { PromptRail } from '@/components/chat-view/prompt-rail';
+import { TranscriptHeader } from '@/components/chat-view/transcript-header';
 import { LoadError } from '@/components/dashboard/load-error';
 import { getChatItemSearchText } from '@/lib/chat-search';
 import { buildForkTranscript, lastAgentMessage, saveForkContext } from '@/lib/fork-session';
 import { createAnnotation, saveAnnotationHandoff, type AnnotationSubject } from '@/lib/chat-annotations';
 import { SelectionActionsMenu } from '@/components/dashboard/selection-actions-menu';
 import { loadFullHistory } from '@/lib/fork-history';
+import {
+  FIRST_ITEM_INDEX_BASE,
+  findStatus,
+  pickPrependAnchor,
+  searchEarlierStep,
+  shiftFirstItemIndex,
+  shouldLoadOlderPage,
+  transcriptHeaderMode,
+  type OlderPageResult,
+} from '@/lib/transcript-paging';
 import { OpenInSubMenu } from '@/components/files-git-panel';
 import { ChatInput, PermissionModeValue, OpencodeAgentModeValue, type ChatInputHandle } from '@/components/chat-input';
 import { ComposerDropOverlay, useComposerDropZone } from '@/components/composer-drop-zone';
@@ -467,6 +478,19 @@ export function ChatView({
   const [isNearBottom, setIsNearBottom] = useState(true);
   const [isLoadingOlder, setIsLoadingOlder] = useState(false);
   const isLoadingOlderRef = useRef(false);
+  // Virtuoso's last at-top report, and how the last older page ended until
+  // the list has settled after it (then it may ask for the next one).
+  const atTopRef = useRef(false);
+  const lastOlderPageRef = useRef<OlderPageResult | null>(null);
+  const olderPageSettleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const loadOlderMessagesRef = useRef<(() => Promise<OlderPageResult>) | null>(null);
+  // The row at the top of the view when an older page lands, and its top then.
+  const prependAnchorRef = useRef<{ itemIndex: string; top: number } | null>(null);
+  // Virtuoso's firstItemIndex and the row keys it was computed from.
+  const firstItemIndexRef = useRef<{ keys: readonly string[]; index: number }>({
+    keys: [],
+    index: FIRST_ITEM_INDEX_BASE,
+  });
   // The scroll-triggered page load in flight, if any. A fork waits for it
   // before walking the history itself: two loaders racing on the same cursor
   // would hand the store a fully-duplicate page, which it reads as "no older
@@ -487,6 +511,9 @@ export function ChatView({
   // viewport paint fast. Older messages lazy-load when the user scrolls up.
   const INITIAL_MESSAGE_PAGE_SIZE = 200;
   const OLDER_MESSAGE_PAGE_SIZE = 200;
+  // Longer than the gaps between Virtuoso's measurement passes after a prepend
+  // (the reveal waits 220 ms for the same signal on first paint).
+  const OLDER_PAGE_SETTLE_MS = 200;
 
   // Another word per message, but not per word of a reply that streams in.
   const vibingMessage = useMemo(
@@ -954,12 +981,14 @@ export function ChatView({
   }, [setFollowBottom]);
 
   const handleScrollerWheel = useCallback((event: WheelEvent) => {
+    prependAnchorRef.current = null;
     if (event.deltaY < 0) userScrollUpIntentRef.current = true;
   }, []);
   const handleScrollerTouchStart = useCallback((event: TouchEvent) => {
     lastTouchYRef.current = event.touches[0]?.clientY ?? null;
   }, []);
   const handleScrollerTouchMove = useCallback((event: TouchEvent) => {
+    prependAnchorRef.current = null;
     const y = event.touches[0]?.clientY;
     const previousY = lastTouchYRef.current;
     if (y != null && previousY != null && y > previousY + 1) {
@@ -968,6 +997,7 @@ export function ChatView({
     if (y != null) lastTouchYRef.current = y;
   }, []);
   const handleScrollerPointerDown = useCallback(() => {
+    prependAnchorRef.current = null;
     pointerScrollActiveRef.current = true;
   }, []);
   const handleScrollerPointerUp = useCallback(() => {
@@ -1094,16 +1124,80 @@ export function ChatView({
     };
   }, [isOwner, instanceId, fetchInstanceDetail]);
 
-  const loadOlderMessages = useCallback(async () => {
-    if (isLoadingOlderRef.current) return;
+  // Virtuoso places the rows on screen by the heights it knows for the rows
+  // above them, and a prepend can hand one of those heights to another row,
+  // which leaves the view off by about a row. Each measurement pass puts the
+  // remembered row back where it was.
+  const rememberPrependAnchor = useCallback(() => {
+    prependAnchorRef.current = null;
+    const el = scrollerElRef.current;
+    // Not while following the bottom (the stick keeps the tail in view) or
+    // while the person drags the scrollbar.
+    if (!el || followBottomRef.current || pointerScrollActiveRef.current) return;
+    const rows = Array.from(el.querySelectorAll<HTMLElement>('[data-item-index]'), (row) => {
+      const rect = row.getBoundingClientRect();
+      return { itemIndex: Number(row.dataset.itemIndex), top: rect.top, bottom: rect.bottom };
+    });
+    const anchor = pickPrependAnchor(rows, el.getBoundingClientRect().top, firstItemIndexRef.current.index);
+    prependAnchorRef.current = anchor ? { itemIndex: String(anchor.itemIndex), top: anchor.top } : null;
+  }, []);
+
+  const holdPrependAnchor = useCallback(() => {
+    const anchor = prependAnchorRef.current;
+    const el = scrollerElRef.current;
+    if (!anchor || !el) return;
+    const row = el.querySelector<HTMLElement>(`[data-item-index="${anchor.itemIndex}"]`);
+    if (!row) return;
+    const drift = row.getBoundingClientRect().top - anchor.top;
+    if (Math.abs(drift) >= 1) el.scrollTop += drift;
+  }, []);
+
+  // Once a page has landed and the list stops resizing, load the next one if
+  // the person is still at the top. Virtuoso measures the new rows over several
+  // frames, so each height change pushes the check back.
+  const armOlderPageSettle = useCallback(() => {
+    if (olderPageSettleTimerRef.current) clearTimeout(olderPageSettleTimerRef.current);
+    olderPageSettleTimerRef.current = setTimeout(() => {
+      olderPageSettleTimerRef.current = null;
+      holdPrependAnchor();
+      prependAnchorRef.current = null;
+      const page = lastOlderPageRef.current;
+      lastOlderPageRef.current = null;
+      if (!page || currentInstanceIdRef.current !== instanceId) return;
+      const next = shouldLoadOlderPage(
+        { kind: 'page-settled', page },
+        {
+          viewReady: viewReadyRef.current,
+          atTop: atTopRef.current,
+          hasOlder: getMessageStore().getSnapshot(instanceId)?.hasOlder ?? false,
+          loading: isLoadingOlderRef.current,
+        },
+      );
+      if (next) void loadOlderMessagesRef.current?.();
+    }, OLDER_PAGE_SETTLE_MS);
+  }, [instanceId, holdPrependAnchor]);
+
+  useEffect(() => {
+    atTopRef.current = false;
+    lastOlderPageRef.current = null;
+    prependAnchorRef.current = null;
+    return () => {
+      if (olderPageSettleTimerRef.current) clearTimeout(olderPageSettleTimerRef.current);
+      olderPageSettleTimerRef.current = null;
+    };
+  }, [instanceId]);
+
+  const loadOlderMessages = useCallback(async (): Promise<OlderPageResult> => {
+    if (isLoadingOlderRef.current) return 'skipped';
     const store = getMessageStore();
     const entry = store.getSnapshot(instanceId);
-    if (!entry?.hasOlder) return;
+    if (!entry?.hasOlder) return 'skipped';
     const oldest = entry.messages[0];
-    if (!oldest || oldest.id.startsWith('optimistic-')) return;
+    if (!oldest || oldest.id.startsWith('optimistic-')) return 'skipped';
 
     isLoadingOlderRef.current = true;
     setIsLoadingOlder(true);
+    let result: OlderPageResult = 'failed';
     const load = (async () => {
       try {
         const detail = await getInstanceDetail(instanceId, {
@@ -1112,9 +1206,11 @@ export function ChatView({
         });
 
         const older: MessageResponse[] = detail.messages ?? [];
+        if (currentInstanceIdRef.current === instanceId) rememberPrependAnchor();
         // The store dedupes by id; a fully-duplicate page clears hasOlder even
         // when the size heuristic (full page ⇒ assume more remain) says otherwise.
         store.prependOlder(instanceId, oldest.id, older, older.length >= OLDER_MESSAGE_PAGE_SIZE);
+        result = 'loaded';
       } catch (err) {
         console.error('Failed to load older messages:', err);
       } finally {
@@ -1125,7 +1221,13 @@ export function ChatView({
     })();
     olderLoadRef.current = load;
     await load;
-  }, [instanceId]);
+    if (currentInstanceIdRef.current === instanceId) {
+      lastOlderPageRef.current = result;
+      armOlderPageSettle();
+    }
+    return result;
+  }, [instanceId, armOlderPageSettle, rememberPrependAnchor]);
+  loadOlderMessagesRef.current = loadOlderMessages;
 
   const postMessageToInstance = useCallback(async (
     messageContent: string,
@@ -1991,6 +2093,9 @@ export function ChatView({
   const [findOpen, setFindOpen] = useState(false);
   const [findQuery, setFindQuery] = useState('');
   const [findActive, setFindActive] = useState(0);
+  const [findSearchingEarlier, setFindSearchingEarlier] = useState(false);
+  // The row "search earlier" found, scrolled to once the list has settled.
+  const [findJumpKey, setFindJumpKey] = useState<string | null>(null);
   // Incremented by every ⌘F; the find bar focuses + selects its input on change.
   const [findFocusToken, setFindFocusToken] = useState(0);
   // Trimmed: the highlighters must use the exact term the match set was built
@@ -2018,6 +2123,15 @@ export function ChatView({
     const expanded = findOpenedFolds.size ? new Set([...expandedToolItems, ...findOpenedFolds]) : expandedToolItems;
     return applyTurnFolds(unfoldedItems, turnFolds, expanded);
   }, [unfoldedItems, turnFolds, expandedToolItems, findOpenedFolds]);
+  // Recomputing from the previous list is idempotent, so a render React
+  // repeats or drops leaves the ref as a committed one would.
+  const firstItemIndex = useMemo(() => {
+    const keys = chatItems.map((item) => item.key);
+    const prev = firstItemIndexRef.current;
+    const index = shiftFirstItemIndex(prev.keys, prev.index, keys);
+    firstItemIndexRef.current = { keys, index };
+    return index;
+  }, [chatItems]);
   const rowSpacing = useMemo(() => computeTranscriptSpacing(chatItems), [chatItems]);
   const arrivedRows = useArrivedRows(chatItems);
   const transcriptPrompts = useMemo(() => computeTranscriptPrompts(chatItems), [chatItems]);
@@ -2106,7 +2220,64 @@ export function ChatView({
     setFindFocusToken((token) => token + 1);
   }, []);
 
-  const closeFind = useCallback(() => setFindOpen(false), []);
+  const closeFind = useCallback(() => {
+    setFindOpen(false);
+    setFindSearchingEarlier(false);
+    setFindJumpKey(null);
+  }, []);
+
+  const findBarStatus = findStatus({
+    query: findOpen ? findQuery : '',
+    matchCount: findMatches.length,
+    hasOlder: hasOlderMessages,
+    searchingEarlier: findSearchingEarlier,
+  });
+
+  useEffect(() => setFindSearchingEarlier(false), [instanceId]);
+
+  // One older page at a time; each page re-runs this through the new matches.
+  useEffect(() => {
+    if (!findSearchingEarlier) return;
+    const step = searchEarlierStep({
+      matchCount: findMatches.length,
+      hasOlder: hasOlderMessages,
+      loading: isLoadingOlder,
+    });
+    if (step === 'wait') return;
+    if (step === 'load') {
+      void loadOlderMessages().then((page) => {
+        if (page !== 'failed') return;
+        setFindSearchingEarlier(false);
+        toast.error("Couldn't load earlier messages", { description: 'Please try again.' });
+      });
+      return;
+    }
+    setFindSearchingEarlier(false);
+    if (step === 'found') {
+      // Every match is older than what was loaded before, so the newest of
+      // them is the one nearest where the person was reading.
+      const last = findMatches.length - 1;
+      setFindActive(last);
+      setFindJumpKey(chatItems[findMatches[last]]?.key ?? null);
+    }
+  }, [findSearchingEarlier, findMatches, chatItems, hasOlderMessages, isLoadingOlder, loadOlderMessages]);
+
+  // Each page the search prepended kept the view on the bottom it was
+  // following, and the scroll events that left behind would put it back there
+  // after a jump made right away.
+  const chatItemsRef = useRef(chatItems);
+  chatItemsRef.current = chatItems;
+  useEffect(() => {
+    if (!findJumpKey) return;
+    const timer = setTimeout(() => {
+      setFindJumpKey(null);
+      const index = chatItemsRef.current.findIndex((item) => item.key === findJumpKey);
+      if (index < 0) return;
+      setFollowBottom(false);
+      virtuosoRef.current?.scrollToIndex({ index, align: 'center' });
+    }, OLDER_PAGE_SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [findJumpKey, setFollowBottom]);
 
   // Clamp the active index when the match set shrinks (query narrowed).
   useEffect(() => {
@@ -2126,6 +2297,8 @@ export function ChatView({
     if (findQuery === prevFindQueryRef.current) return;
     prevFindQueryRef.current = findQuery;
     setFindActive(0);
+    setFindSearchingEarlier(false);
+    setFindJumpKey(null);
     if (findMatches.length > 0) {
       setFollowBottom(false);
       virtuosoRef.current?.scrollToIndex({ index: findMatches[0], align: 'center' });
@@ -2234,8 +2407,10 @@ export function ChatView({
   // that lands between two measurements still detaches cleanly.
   const handleListHeightChanged = useCallback(() => {
     armStabilize();
+    holdPrependAnchor();
+    if (lastOlderPageRef.current) armOlderPageSettle();
     if (followBottomRef.current) stickToBottomNow('auto');
-  }, [armStabilize, stickToBottomNow]);
+  }, [armStabilize, holdPrependAnchor, armOlderPageSettle, stickToBottomNow]);
 
   useEffect(() => {
     // Gate on real messages: the virtual list only mounts once there's a
@@ -2412,7 +2587,7 @@ export function ChatView({
   // `context` prop instead of closures.
   const virtuosoContext = useMemo<TranscriptListContext>(
     () => ({
-      loadingOlder: hasOlderMessages || isLoadingOlder,
+      header: transcriptHeaderMode({ hasOlder: hasOlderMessages, loading: isLoadingOlder }),
       vibing: showVibing ? vibingMessage : null,
       lane: chatLane,
     }),
@@ -2969,6 +3144,9 @@ export function ChatView({
             ref={virtuosoRef}
             scrollerRef={handleScrollerRef}
             data={chatItems}
+            // Lowered by the rows each older page adds, so the rows on screen
+            // stay put instead of the new page's oldest rows taking their place.
+            firstItemIndex={firstItemIndex}
             // overscroll-none kills the rubber-band/bounce when scrolling past
             // the last message (contain only stops chaining, not the bounce).
             className="absolute inset-0 overscroll-none [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar]:h-2 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-corner]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-(--scrollbar-thumb) [&::-webkit-scrollbar-thumb]:rounded-full"
@@ -2998,13 +3176,19 @@ export function ChatView({
             atTopStateChange={(atTop) => {
               // Virtuoso's measure-then-scroll loop on first paint briefly
               // parks scrollTop at 0 before settling at the bottom — without
-              // this gate, loadOlderMessages fires there, prepends 200 rows,
-              // and forces another full reflow. Defer until the first paint
-              // has stabilized.
-              if (!viewReadyRef.current) return;
-              if (atTop && hasOlderMessages && !isLoadingOlderRef.current) {
-                void loadOlderMessages();
-              }
+              // the view-ready gate, loadOlderMessages fires there, prepends
+              // 200 rows, and forces another full reflow.
+              atTopRef.current = atTop;
+              const load = shouldLoadOlderPage(
+                { kind: 'reached-top' },
+                {
+                  viewReady: viewReadyRef.current,
+                  atTop,
+                  hasOlder: hasOlderMessages,
+                  loading: isLoadingOlderRef.current,
+                },
+              );
+              if (load) void loadOlderMessages();
             }}
             atBottomStateChange={(atBottom) => {
               // Reaching the bottom always re-arms follow + hides the button.
@@ -3101,7 +3285,9 @@ export function ChatView({
             onQueryChange={setFindQuery}
             matchCount={findMatches.length}
             activeOrdinal={findMatches.length > 0 ? findActive + 1 : 0}
-            onNext={() => gotoRelativeMatch(1)}
+            scope={findBarStatus === 'loaded-only' || findBarStatus === 'searching' ? findBarStatus : undefined}
+            onSearchEarlier={() => setFindSearchingEarlier(true)}
+            onNext={() => (findBarStatus === 'loaded-only' ? setFindSearchingEarlier(true) : gotoRelativeMatch(1))}
             onPrev={() => gotoRelativeMatch(-1)}
             onClose={closeFind}
             clearRight={chatLane?.right}
@@ -3327,7 +3513,7 @@ export function ChatView({
 
 /** What the transcript list's header/footer need to know; passed via Virtuoso `context`. */
 interface TranscriptListContext {
-  loadingOlder: boolean;
+  header: 'spinner' | 'spacer';
   /** The "working…" word to show under the last message, or null while idle. */
   vibing: string | null;
   /** Where the rows sit while the summary card is docked; null for the full width. */
@@ -3348,14 +3534,9 @@ function laneBox(lane: ChatLane | null): CSSProperties | undefined {
 // module-level: an inline `{ Header: () => … }` object hands it a new type per
 // render and remounts the header/footer every time.
 const VIRTUOSO_COMPONENTS = {
-  Header: ({ context }: { context?: TranscriptListContext }) =>
-    context?.loadingOlder ? (
-      <div className="flex items-center justify-center py-3 text-muted-foreground" style={lanePadding(context.lane)}>
-        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-      </div>
-    ) : (
-      <div className="h-6" />
-    ),
+  Header: ({ context }: { context?: TranscriptListContext }) => (
+    <TranscriptHeader mode={context?.header ?? 'spacer'} style={lanePadding(context?.lane)} />
+  ),
   Footer: ({ context }: { context?: TranscriptListContext }) => (
     <div style={lanePadding(context?.lane)}>
       <ChatTail working={context?.vibing ?? null} />
