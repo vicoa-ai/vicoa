@@ -1153,6 +1153,8 @@ class ClaudeWrapper:
             except Exception as e:
                 self.log(f"[ERROR] Failed to end session: {e}")
 
+        # Read before close(), which clears it.
+        claude_started = self.pty_manager.child_pid is not None
         # Close PTY (restores the user's terminal mode so prints land cleanly).
         try:
             self.pty_manager.close()
@@ -1169,7 +1171,7 @@ class ClaudeWrapper:
         # Tell the user how to resume this session. Use the agent-explicit form
         # (`vicoa claude --resume …`) so the command keeps working even if the
         # user has changed their default agent via `vicoa --set-default`.
-        if self.config.agent_instance_id:
+        if self.config.agent_instance_id and claude_started:
             print(
                 f"Resume vicoa session with:\nvicoa claude --resume {self.config.agent_instance_id}",
                 flush=True,

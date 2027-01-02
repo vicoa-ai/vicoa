@@ -433,3 +433,45 @@ def test_the_message_checks_the_server_it_was_given(
 
     assert "connected" in claude_missing_message("http://localhost:8080")
     assert "connected" not in claude_missing_message("https://agents.vicoa.ai")
+
+
+class _Pty:
+    """Clears ``child_pid`` on close, as ``PTYManager.close`` does."""
+
+    def __init__(self, child_pid: int | None) -> None:
+        self.child_pid = child_pid
+
+    def close(self) -> None:
+        self.child_pid = None
+
+
+def _wrapper_for_cleanup(child_pid: int | None) -> ClaudeWrapper:
+    wrapper = ClaudeWrapper.__new__(ClaudeWrapper)
+    wrapper.config = SimpleNamespace(agent_instance_id="a-1")  # type: ignore[assignment]  # only the id is read
+    wrapper.log = lambda *a, **k: None  # type: ignore[method-assign]
+    wrapper.running = True
+    wrapper.vicoa_client_async = None
+    wrapper.vicoa_client_sync = None
+    wrapper.debug_log_file = None
+    stopped = SimpleNamespace(stop=lambda: None)
+    wrapper.input_request_manager = stopped  # type: ignore[assignment]  # only stop() is called
+    wrapper.heartbeat = stopped  # type: ignore[assignment]
+    wrapper.jsonl_monitor = stopped  # type: ignore[assignment]
+    wrapper.pty_manager = _Pty(child_pid)  # type: ignore[assignment]
+    return wrapper
+
+
+def test_no_resume_hint_when_claude_never_started(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _wrapper_for_cleanup(None)._cleanup()
+
+    assert "--resume" not in capsys.readouterr().out
+
+
+def test_the_resume_hint_stays_once_claude_ran(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _wrapper_for_cleanup(4242)._cleanup()
+
+    assert "vicoa claude --resume a-1" in capsys.readouterr().out
