@@ -120,6 +120,7 @@ def _build_wrapper(
     wrapper._prompt_in_flight = False
     wrapper._queued_prompts = []
     wrapper._prompt_cancel_event = threading.Event()
+    wrapper._timed_out_prompt_request_id = None
     wrapper._interrupt_active = False
     wrapper._permission_request_active = False
     wrapper._permission_lock = threading.Lock()
