@@ -298,6 +298,10 @@ class ACPWrapperBase(ABC):
         self._prompt_in_flight = False
         self._queued_prompts: list[tuple[str, tuple[AttachmentRef, ...]]] = []
         self._prompt_cancel_event = threading.Event()
+        # The request id of the last prompt that timed out, until the next
+        # prompt starts: its late answer ends that turn
+        # (``_handle_late_acp_response``).
+        self._timed_out_prompt_request_id: Optional[int] = None
         self._interrupt_active = False
         self._permission_request_active = False
         # One user-facing prompt at a time — see _handle_permission_request.
@@ -2379,15 +2383,17 @@ class ACPWrapperBase(ABC):
             interrupted = (
                 self._prompt_cancel_event.is_set() or "interrupted locally" in str(e)
             )
-            if not interrupted:
-                self._awaiting_after_next_agent_output = True
-                self._flush_assistant_chunk_buffer()
-            self._set_awaiting_input_state()
             if interrupted:
                 self.log("[ACP] Prompt interrupted")
             else:
                 self.log(f"[ERROR] Failed to send prompt: {e}")
+                if isinstance(e, ACPTimeoutError):
+                    self._timed_out_prompt_request_id = e.request_id
+                self._flush_assistant_chunk_buffer()
+                # Before the wait, not after it: the server sets the session
+                # working again on any agent message that doesn't ask for input.
                 self._send_feedback_message(self._prompt_failure_message(e))
+            self._set_awaiting_input_state()
         finally:
             next_prompt: Optional[tuple[str, tuple[AttachmentRef, ...]]] = None
             with self._prompt_state_lock:
@@ -2423,6 +2429,7 @@ class ACPWrapperBase(ABC):
     def _prepare_for_new_prompt(self) -> None:
         """Reset transient interrupt/cancellation state before each prompt."""
         self._prompt_cancel_event.clear()
+        self._timed_out_prompt_request_id = None
         self._interrupt_active = False
         self._drop_stream_output_until_next_prompt = False
         self._turn_produced_output = False
@@ -3971,10 +3978,23 @@ class ACPWrapperBase(ABC):
         self._set_awaiting_input_state()
 
     def _handle_late_acp_response(self, request_id: int, response: ACPResponse) -> None:
-        """Handle a response that arrived after its local timeout. Subclasses can override."""
-        self.log(
-            f"[ACP] Late response received for request {request_id} (base handler: no-op)"
-        )
+        """End the turn of a timed-out prompt once its answer arrives.
+
+        At the timeout the session was set to wait for input, and whatever the
+        agent streamed since set it working again. Its answer to the prompt is
+        the real end of that turn. Any other late answer, or one that comes
+        after a newer prompt started, is left alone.
+        """
+        with self._prompt_state_lock:
+            ends_the_turn = request_id == self._timed_out_prompt_request_id
+            if ends_the_turn:
+                self._timed_out_prompt_request_id = None
+        if not ends_the_turn:
+            self.log(f"[ACP] Late response for request {request_id}, ignored")
+            return
+        self.log(f"[ACP] Late prompt response for request {request_id}, turn ended")
+        self._flush_assistant_chunk_buffer()
+        self._set_awaiting_input_state()
 
     def _handle_acp_error(self, line: str) -> None:
         """Handle stderr output from agent.

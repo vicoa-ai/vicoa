@@ -212,15 +212,6 @@ class OpenCodeACPWrapper(ACPWrapperBase):
             self.log(f"[ERROR] Failed to create session: {e}")
             raise
 
-    def _handle_late_acp_response(self, request_id: int, response) -> None:
-        """Flush final buffered output when a timed-out prompt response arrives late."""
-        self.log(
-            f"[ACP] Late prompt response for request {request_id}, flushing final output"
-        )
-        self._awaiting_after_next_agent_output = True
-        self._flush_assistant_chunk_buffer()
-        self._set_awaiting_input_state()
-
     def handle_notification(self, method: str, params: Dict[str, Any]) -> None:
         if method == "agent_type":
             self._handle_agent_type_control(params.get("value"))

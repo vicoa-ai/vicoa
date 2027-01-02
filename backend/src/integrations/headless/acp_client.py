@@ -29,7 +29,15 @@ class ACPError(Exception):
 
 
 class ACPTimeoutError(ACPError):
-    """The agent may still be working on the request."""
+    """The agent may still be working on the request.
+
+    ``request_id`` is the id its answer will carry if it comes late
+    (``on_late_response``).
+    """
+
+    def __init__(self, message: str, request_id: Optional[int] = None) -> None:
+        super().__init__(message)
+        self.request_id = request_id
 
 
 class ACPMethodNotFound(ACPError):
@@ -341,7 +349,8 @@ class ACPClient:
                         self._timed_out_response_ids.add(request_id)
                     raise ACPTimeoutError(
                         f"Request {request_id} ({method}) timed out after {timeout}s"
-                        + (" without a message from the agent" if idle else "")
+                        + (" without a message from the agent" if idle else ""),
+                        request_id=request_id,
                     )
 
                 wait_for = min(poll_interval, remaining)
