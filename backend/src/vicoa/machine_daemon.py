@@ -921,10 +921,9 @@ def web_address(base_url: str, auth_url: str | None) -> str | None:
 def connected_notice(*, web_url: str | None, foreground: bool) -> str:
     """What ``vicoa daemon`` prints once it has registered this computer.
 
-    ``foreground`` says its output is a terminal someone could close. ASCII
-    only: a daemon the CLI starts writes to DEVNULL, and on Windows a stream
-    that isn't the console uses the ANSI code page (Python's ``sys.stdout``
-    docs).
+    ``foreground`` adds the line about keeping the window open. ASCII only: on
+    Windows, output that isn't the console (a file, a pipe, NUL) is encoded
+    with a legacy code page (Python's ``sys.stdout`` docs).
     """
     where = f": {web_url}/dashboard/sessions/new" if web_url else "."
     lines = [

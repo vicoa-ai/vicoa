@@ -219,7 +219,7 @@ def test_vicoa_daemon_asks_for_the_window_only_on_a_terminal(
     tty: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The daemon `vicoa` starts for you writes to DEVNULL
-    (`ensure_background_daemon_running`), so it is never a terminal."""
+    (`ensure_background_daemon_running`), so nobody reads its line either way."""
     notices: list[str | None] = []
     monkeypatch.setattr(cli, "find_running_daemon_pid", lambda base_url: None)
     monkeypatch.setattr(cli, "migrate_legacy_flat_state", lambda base_url: None)
