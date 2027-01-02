@@ -44,6 +44,30 @@ from vicoa.sdk.async_client import AsyncVicoaClient
 from vicoa.sdk.client import VicoaClient
 
 
+CLAUDE_CODE_DOCS_URL = "https://code.claude.com/docs"
+
+
+def claude_missing_message(base_url: str) -> str:
+    """What ``vicoa`` prints when Claude Code isn't installed.
+
+    ``vicoa`` has started the daemon by then. Once that daemon has registered
+    this computer, the app can start sessions on it with another agent.
+    """
+    # Imported here: only this error path needs the daemon module.
+    from vicoa.machine_daemon import wait_for_registered_daemon
+
+    if not wait_for_registered_daemon(base_url):
+        return f"Error: Claude Code not installed\nGet started: {CLAUDE_CODE_DOCS_URL}"
+    return "\n".join(
+        [
+            "Claude Code isn't installed on this computer.",
+            "It is connected to Vicoa: start a session with another agent from"
+            " New Session in the Vicoa app.",
+            f"To use Claude Code, install it: {CLAUDE_CODE_DOCS_URL}",
+        ]
+    )
+
+
 class _WrapperLogHandler(logging.Handler):
     """Routes Python ``logging`` records through ``ClaudeWrapper.log``.
 
@@ -265,8 +289,7 @@ class ClaudeWrapper:
             self.log("[INFO] Interrupted by user")
             return 0
         except FileNotFoundError as e:
-            print("Error: Claude Code not installed")
-            print("Get started: https://code.claude.com/docs")
+            print(claude_missing_message(self.config.base_url))
             self.log(f"[ERROR] Fatal error: {e}")
             return 1
         except Exception as e:
@@ -1130,6 +1153,8 @@ class ClaudeWrapper:
             except Exception as e:
                 self.log(f"[ERROR] Failed to end session: {e}")
 
+        # Read before close(), which clears it.
+        claude_started = self.pty_manager.child_pid is not None
         # Close PTY (restores the user's terminal mode so prints land cleanly).
         try:
             self.pty_manager.close()
@@ -1146,7 +1171,7 @@ class ClaudeWrapper:
         # Tell the user how to resume this session. Use the agent-explicit form
         # (`vicoa claude --resume …`) so the command keeps working even if the
         # user has changed their default agent via `vicoa --set-default`.
-        if self.config.agent_instance_id:
+        if self.config.agent_instance_id and claude_started:
             print(
                 f"Resume vicoa session with:\nvicoa claude --resume {self.config.agent_instance_id}",
                 flush=True,

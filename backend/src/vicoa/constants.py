@@ -20,5 +20,8 @@ HOSTED_API_URL = "https://agents.vicoa.ai"
 # another running daemon uses (see ``machine_daemon._daemon_base_url``).
 DEFAULT_API_URL = os.environ.get("VICOA_API_URL") or HOSTED_API_URL
 
+# The hosted web app, where the hosted server's users sign in.
+HOSTED_WEB_URL = "https://vicoa.ai"
+
 # Default frontend URL for authentication
-DEFAULT_AUTH_URL = os.environ.get("VICOA_AUTH_URL") or "https://vicoa.ai"
+DEFAULT_AUTH_URL = os.environ.get("VICOA_AUTH_URL") or HOSTED_WEB_URL

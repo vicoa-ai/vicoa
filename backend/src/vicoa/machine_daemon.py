@@ -97,7 +97,7 @@ from vicoa.machine_identity import (
     decide_identity_action,
 )
 from vicoa.cli_shim import path_with_own_command
-from vicoa.constants import HOSTED_API_URL
+from vicoa.constants import HOSTED_API_URL, HOSTED_WEB_URL
 from vicoa.machine_fingerprint import compute_stable_machine_id, hardware_id_hash
 from vicoa.sdk.exceptions import AuthenticationError, MachineLimitReached
 from vicoa.agent_homes import in_agent_home
@@ -903,6 +903,66 @@ def machine_limit_message(detail: str, upgrade_url: str = "") -> str:
     return "\n".join(lines)
 
 
+def web_address(base_url: str, auth_url: str | None) -> str | None:
+    """The web app to name for the server at ``base_url``, or None.
+
+    The CLI signs in on ``auth_url``, which falls back to the hosted site, so a
+    self-hosted server with no ``--auth-url`` or ``VICOA_AUTH_URL`` of its own
+    would be pointed there. The hosted site is named only for the hosted server.
+    """
+    web = (auth_url or HOSTED_WEB_URL).rstrip("/")
+    hosted_web = normalize_base_url(web) == normalize_base_url(HOSTED_WEB_URL)
+    hosted_api = normalize_base_url(base_url) == normalize_base_url(HOSTED_API_URL)
+    if hosted_web and not hosted_api:
+        return None
+    return web
+
+
+def connected_notice(*, web_url: str | None, foreground: bool) -> str:
+    """What ``vicoa daemon`` prints once it has registered this computer.
+
+    ``foreground`` adds the line about keeping the window open. ASCII only: on
+    Windows, output that isn't the console (a file, a pipe, NUL) is encoded
+    with a legacy code page (Python's ``sys.stdout`` docs).
+    """
+    where = f": {web_url}/dashboard/sessions/new" if web_url else "."
+    lines = [
+        "This computer is connected to Vicoa.",
+        f"Start a session from New Session in the Vicoa app{where}",
+    ]
+    if foreground:
+        lines.append(
+            "Keep this window open so the app can start sessions on this computer."
+        )
+    return "\n".join(lines)
+
+
+def wait_for_registered_daemon(
+    base_url: str,
+    *,
+    timeout_seconds: float = 10.0,
+    state_path: Path = STATE_PATH,
+) -> bool:
+    """Whether a daemon for ``base_url`` runs and has registered this computer.
+
+    One the CLI has just started may still be registering, so this waits up to
+    ``timeout_seconds`` for it to register, be refused, or exit.
+    """
+    deadline = time.monotonic() + timeout_seconds
+    while True:
+        pid = find_running_daemon_pid(base_url, state_path)
+        if pid is None:
+            return False
+        entry = read_daemon_entry(base_url, state_path)
+        if entry.get("machine_limit_at") or entry.get("auth_invalid_at"):
+            return False
+        if entry.get("registered_pid") == pid:
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.2)
+
+
 def _refused_again(
     base_url: str,
     earlier_refusal: str,
@@ -1131,6 +1191,9 @@ class MachineDaemon:
         # Set by the desktop runner, whose process outlives `run()`: nothing
         # would restart a daemon that failed to register.
         self.retry_registration: bool = False
+        # Printed after the first registration of this process, then cleared,
+        # so a later registration stays quiet. Set by ``run_daemon``.
+        self.connected_notice: str | None = None
         self._last_heartbeat_sent: float = 0.0
         # Cadence for the next tick; the server adjusts it per response, and a
         # failure shortens it (see ``send_heartbeat``).
@@ -1623,7 +1686,9 @@ class MachineDaemon:
         entry = self._load_entry()
         # Stamp our PID immediately so a concurrent `vicoa daemon` invocation
         # sees us as the live owner before the register round-trip completes.
-        self._persist_entry({"daemon_pid": os.getpid()})
+        # `registered_pid` is set again only once the server has accepted us
+        # (`wait_for_registered_daemon`).
+        self._persist_entry({"daemon_pid": os.getpid(), "registered_pid": None})
         # Prefer the cached id; when the cache is empty (fresh install, or the
         # state file / machine row was deleted) fall back to an id derived
         # deterministically from this host's hardware GUID + API key, so the
@@ -1689,12 +1754,16 @@ class MachineDaemon:
                 "machine_limit_at": None,
                 "machine_limit_detail": None,
                 "machine_limit_upgrade_url": None,
+                "registered_pid": os.getpid(),
             }
         )
 
         print(
             f"[daemon] machine registered as {self.machine_id} (hostname={data.get('hostname')})"
         )
+        if self.connected_notice:
+            print(self.connected_notice, flush=True)
+            self.connected_notice = None
         self._notify_cloud_status("connected")
 
         return MachineRegistration(
@@ -5207,6 +5276,7 @@ def run_daemon(
     heartbeat_interval: int = DEFAULT_HEARTBEAT_INTERVAL_SECONDS,
     cli_version: str | None = None,
     ws_url: str | None = None,
+    connected_notice: str | None = None,
 ) -> None:
     logging.basicConfig(
         level=logging.INFO,
@@ -5225,4 +5295,5 @@ def run_daemon(
         # (localhost:8080). `VICOA_WS_URL` overrides when host differs.
         ws_url=ws_url or os.getenv("VICOA_WS_URL") or derive_ws_url(base_url),
     )
+    daemon.connected_notice = connected_notice
     daemon.run()
