@@ -24,12 +24,14 @@ import threading
 from typing import Optional, Protocol
 from .machine_daemon import (
     DaemonStartResult,
+    connected_notice,
     machine_limit_message,
     ensure_background_daemon_running,
     find_running_daemon_pid,
     migrate_legacy_flat_state,
     run_daemon,
     stop_background_daemon,
+    web_address,
 )
 from .machine_state import read_daemon_entry, wait_for_machine_id
 from . import credentials_state, menu
@@ -996,6 +998,12 @@ def cmd_machine_daemon(args):
                 poll_interval=poll_interval,
                 heartbeat_interval=heartbeat_interval,
                 cli_version=get_current_version(),
+                connected_notice=connected_notice(
+                    web_url=web_address(
+                        base_url, getattr(args, "auth_url", None) or DEFAULT_AUTH_URL
+                    ),
+                    foreground=bool(sys.stdout and sys.stdout.isatty()),
+                ),
             )
     except KeyboardInterrupt:
         print("\n[INFO] Daemon stopped by user")
